@@ -1,3 +1,4 @@
+import { INVOICE_SELLER, BILLING_EMAIL } from "@/lib/brand";
 import Link from "next/link";
 import { withTenantPage } from "@/lib/db/request-tenant";
 import { redirect } from "next/navigation";
@@ -51,15 +52,15 @@ async function WorkspaceBillingPageImpl({
   const isArabic = lang === "ar";
   const remainingMessages = Math.max(
     0,
-    plan.monthlyMessages - billing.usage.messages
+    plan.monthlyMessages - billing.usage.messages,
   );
   const remainingAgentRuns = Math.max(
     0,
-    plan.monthlyAgentRuns - billing.usage.agentRuns
+    plan.monthlyAgentRuns - billing.usage.agentRuns,
   );
   const remainingWebSearches = Math.max(
     0,
-    plan.monthlyWebSearches - billing.usage.webSearches
+    plan.monthlyWebSearches - billing.usage.webSearches,
   );
 
   return (
@@ -68,6 +69,10 @@ async function WorkspaceBillingPageImpl({
         <p className="text-muted-foreground text-sm">
           {displayWorkspaceName(context.workspace.name, lang)}
         </p>
+        <div>
+          <p>{INVOICE_SELLER}</p>
+          <a href={`mailto:${BILLING_EMAIL}`}>{BILLING_EMAIL}</a>
+        </div>
         <h1 className="font-semibold text-2xl">
           {isArabic ? "الباقة والاستخدام" : "Plan and usage"}
         </h1>

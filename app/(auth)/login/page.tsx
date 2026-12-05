@@ -1,3 +1,4 @@
+import { brandTitle, TAGLINE_AR, TAGLINE_EN } from "@/lib/brand";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { safeCallbackPath } from "@/lib/auth/safe-callback";
@@ -10,9 +11,15 @@ import {
 } from "../auth";
 import { LoginClient } from "./login-client";
 
-export const metadata: Metadata = {
-  title: "تسجيل الدخول",
-};
+export async function generateMetadata() {
+  const lang = await getLang();
+  return {
+    title: {
+      absolute: brandTitle(lang === "ar" ? "تسجيل الدخول" : "Sign in", lang),
+    },
+    description: lang === "ar" ? TAGLINE_AR : TAGLINE_EN,
+  };
+}
 
 export default function Page({
   searchParams,

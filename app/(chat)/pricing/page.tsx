@@ -1,15 +1,26 @@
-import { publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
+import {
+  brandTitle,
+  TAGLINE_AR,
+  TAGLINE_EN,
+  PRODUCT_NAME_AR,
+  APP_STORE_NAME,
+} from "@/lib/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SiteHeader } from "@/components/marketing/site-header";
+import { LanguageToggle } from "@/components/language-toggle";
 import { PricingCheckoutButton } from "@/components/pricing-checkout-button";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { getStripePriceId, workspacePlans } from "@/lib/saas/plans";
 
-export const metadata: Metadata = {
-  title: "الأسعار | Pricing",
-  description: "ZOOKA-AI plans and pricing — خطط وأسعار ZOOKA-AI",
-};
+export async function generateMetadata() {
+  const lang = await getLang();
+  return {
+    title: {
+      absolute: brandTitle(lang === "ar" ? "الأسعار" : "Pricing", lang),
+    },
+    description: lang === "ar" ? TAGLINE_AR : TAGLINE_EN,
+  };
+}
 
 const pricingPlanKeys = ["free", "pro", "business"] as const;
 
@@ -17,8 +28,7 @@ const strings = {
   ar: {
     eyebrow: "باقات بسيطة وواضحة",
     title: "اختر الباقة المناسبة لعملك",
-    subtitle:
-      "زوكا AI خدمة أعمال مدفوعة. التجربة التعريفية محدودة، والتشغيل التجاري يتم بباقة اشتراك.",
+    subtitle: `${PRODUCT_NAME_AR} خدمة أعمال مدفوعة. التجربة التعريفية محدودة، والتشغيل التجاري يتم بباقة اشتراك.`,
     canceled: "تم إلغاء الدفع. لم يتم أي تغيير على حسابك.",
     plans: {
       free: {
@@ -64,8 +74,7 @@ const strings = {
   en: {
     eyebrow: "Simple, transparent plans",
     title: "Choose the right workspace plan",
-    subtitle:
-      "ZOOKA-AI is a paid business service. The preview is limited; commercial use runs on a paid plan.",
+    subtitle: `${APP_STORE_NAME} is a paid business service. The preview is limited; commercial use runs on a paid plan.`,
     canceled: "Checkout was canceled. No changes were made.",
     plans: {
       free: {
@@ -120,15 +129,14 @@ export default async function PricingPage({
   const t = strings[lang];
 
   return (
-    <>
-      <SiteHeader lang={lang} />
-      <main
-      className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 p-4 py-8 sm:p-6 md:gap-8 md:py-12"
+    <main
+      className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-10 p-6 py-16"
       dir={dirOf(lang)}
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
       <div className="absolute top-4 end-4 z-10">
+        <LanguageToggle lang={lang} />
       </div>
       <header className="mx-auto flex max-w-2xl flex-col items-center gap-4 text-center">
         <p className="text-muted-foreground text-sm">{t.eyebrow}</p>
@@ -162,7 +170,7 @@ export default async function PricingPage({
                 : t.billingSetup;
           return (
             <article
-              className="flex flex-col gap-6 rounded-2xl border p-6"
+              className="flex flex-col gap-6 rounded-xl border p-6"
               key={planKey}
             >
               <div className="flex flex-col gap-2">
@@ -184,9 +192,7 @@ export default async function PricingPage({
                   <li key={feature}>✓ {feature}</li>
                 ))}
               </ul>
-              {isPaid && !publicCheckoutEnabled() ? (
-                <p>{lang === "ar" ? "الاشتراكات المدفوعة غير متاحة حاليًا" : "Paid subscriptions are not open yet"}</p>
-              ) : isPaid ? (
+              {isPaid ? (
                 <PricingCheckoutButton
                   label={`${t.upgradeTo} ${t.plans[planKey].name}`}
                   plan={planKey}
@@ -228,6 +234,5 @@ export default async function PricingPage({
         </a>
       </footer>
     </main>
-    </>
   );
 }

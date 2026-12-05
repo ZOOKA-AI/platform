@@ -1,18 +1,16 @@
+import { PRODUCT_NAME } from "@/lib/brand";
 import {
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
   streamText,
   type UIMessage,
-  wrapLanguageModel,
 } from "ai";
-import { demoBusyMessage, demoRetryMiddleware, rateLimitRetrySeconds } from "@/lib/ai/demo-rate-limit";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { getLanguageModel } from "@/lib/ai/providers";
 import { ChatbotError } from "@/lib/errors";
 import {
   commitGuestMessage,
-  checkDemoMinuteLimit,
   releaseGuestHold,
   reserveGuestMessage,
 } from "@/lib/guest-quota";
@@ -35,7 +33,7 @@ type DemoBody = {
   agentMode?: boolean;
 };
 
-const DEMO_SYSTEM = `You are ZOOKA-AI's public preview inside the marketing site.
+const DEMO_SYSTEM = `You are ${PRODUCT_NAME}'s public preview inside the marketing site.
 Answer in the user's language (Arabic or English).
 You cannot access Gmail, Drive, files, calendars, code or any account, and you have no tools.
 If the visitor asks you to connect a tool or read their inbox, say that real connections and Agent mode start on the Pro plan after sign-up, then finish the writing task they asked for with what you have.
@@ -44,7 +42,9 @@ Keep replies short and immediately useful.`;
 
 function textOf(message: UIMessage | undefined) {
   return (message?.parts ?? [])
-    .filter((part): part is { type: "text"; text: string } => part.type === "text")
+    .filter(
+      (part): part is { type: "text"; text: string } => part.type === "text",
+    )
     .map((part) => part.text)
     .join("")
     .trim();
@@ -63,12 +63,12 @@ export async function POST(request: Request) {
     return new ChatbotError("bad_request:api").toResponse();
   }
 
-  const lang = await getLang();
   const hold = await reserveGuestMessage(request);
   if (!hold.ok) {
     return new ChatbotError("payment_required:chat").toResponse();
   }
 
+  const lang = await getLang();
   let committed = false;
   const commit = () => {
     if (committed) {
@@ -85,31 +85,8 @@ export async function POST(request: Request) {
     void releaseGuestHold(hold.id);
   };
 
-  // A visitor who drops the connection before the first token keeps their allowance.
+  // A visitor who drops the connection before the first token keeps the message.
   request.signal.addEventListener("abort", releaseOnce, { once: true });
-  if (request.signal.aborted) {
-    releaseOnce();
-    return new Response(null, { status: 499 });
-  }
-
-  let allowed: boolean;
-  try {
-    allowed = await checkDemoMinuteLimit(hold.id);
-  } catch {
-    releaseOnce();
-    return new ChatbotError("offline:chat").toResponse();
-  }
-  if (request.signal.aborted) {
-    releaseOnce();
-    return new Response(null, { status: 499 });
-  }
-  if (!allowed) {
-    releaseOnce();
-    return Response.json(
-      { code: "demo_busy", message: demoBusyMessage(60, lang), retryAfter: 60 },
-      { status: 429, headers: { "Retry-After": "60" } }
-    );
-  }
 
   const history = (body.history ?? [])
     .filter((entry) => entry.role === "user" || entry.role === "assistant")
@@ -124,17 +101,9 @@ export async function POST(request: Request) {
     const stream = createUIMessageStream({
       execute: ({ writer }) => {
         const result = streamText({
-          model: wrapLanguageModel({
-            model: getLanguageModel(DEFAULT_CHAT_MODEL),
-            middleware: demoRetryMiddleware,
-          }),
+          model: getLanguageModel(DEFAULT_CHAT_MODEL),
           system: DEMO_SYSTEM,
           messages: modelMessages,
-          providerOptions: {
-            gateway: { models: ["google/gemini-2.5-flash-lite"] },
-          },
-          maxRetries: 2,
-          abortSignal: request.signal,
           experimental_activeTools: [],
           onChunk: commit,
         });
@@ -142,10 +111,6 @@ export async function POST(request: Request) {
           result.toUIMessageStream({
             onError: (error) => {
               releaseOnce();
-              const retrySeconds = rateLimitRetrySeconds(error);
-              if (retrySeconds !== null) {
-                return `demo_busy:${retrySeconds}:${demoBusyMessage(retrySeconds, lang)}`;
-              }
               console.error({
                 code: "offline:chat",
                 surface: "demo",
@@ -155,16 +120,12 @@ export async function POST(request: Request) {
                 ? "انقطع الرد قبل ما يكتمل. أعد المحاولة، ولن يُحسب من رصيدك."
                 : "The reply stopped early. Try again — it will not use one of your messages.";
             },
-          })
+          }),
         );
       },
       generateId: generateUUID,
       onError: (error) => {
         releaseOnce();
-        const retrySeconds = rateLimitRetrySeconds(error);
-        if (retrySeconds !== null) {
-          return `demo_busy:${retrySeconds}:${demoBusyMessage(retrySeconds, lang)}`;
-        }
         console.error({
           code: "offline:chat",
           surface: "demo",
@@ -179,13 +140,6 @@ export async function POST(request: Request) {
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
     releaseOnce();
-    const retrySeconds = rateLimitRetrySeconds(error);
-    if (retrySeconds !== null) {
-      return Response.json(
-        { code: "demo_busy", message: demoBusyMessage(retrySeconds, lang), retryAfter: retrySeconds },
-        { status: 429, headers: { "Retry-After": String(retrySeconds) } }
-      );
-    }
     console.error({
       code: "offline:chat",
       surface: "demo",
