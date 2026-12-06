@@ -10,6 +10,7 @@ import { afterEach, test, vi } from "vitest";
  */
 const { h } = vi.hoisted(() => ({
   h: {
+    isEmergencyStopped: vi.fn(),
     authenticateAgent: vi.fn(),
     hasScope: vi.fn(),
     requestApproval: vi.fn(),
@@ -23,6 +24,7 @@ const { h } = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: h.isEmergencyStopped }));
 vi.mock("@/lib/agents/command-center", () => ({
   authenticateAgent: h.authenticateAgent,
   hasScope: h.hasScope,
@@ -97,17 +99,31 @@ test("only an owner or admin may enqueue work", async () => {
   assert.equal((await denied.json()).reason, "owner_or_admin_required");
   assert.equal(h.createTask.mock.calls.length, 0, "must not write for a member");
 
+  assert.equal(h.isEmergencyStopped.mock.calls.length, 0);
   h.getWorkspaceContext.mockResolvedValue(owner);
+  h.isEmergencyStopped.mockResolvedValueOnce(false);
   h.createTask.mockResolvedValue({ id: "task-created" });
   const created = await tasksPOST(
     req({ title: "do", instruction: "something", priority: "high" })
   );
+  assert.deepEqual(h.isEmergencyStopped.mock.calls, [[owner.organizationId]]);
   assert.equal(created.status, 201);
   assert.equal((await created.json()).task.id, "task-created");
   const args = h.createTask.mock.calls[0][0];
   assert.equal(args.priority, "high");
   assert.equal(args.approvalRequired, false);
   assert.match(args.createdBy, /^owner:/);
+});
+
+test("the workspace emergency stop prevents an owner from enqueueing work", async () => {
+  h.getWorkspaceContext.mockResolvedValue(owner);
+  h.isEmergencyStopped.mockResolvedValueOnce(true);
+
+  const response = await tasksPOST(req({ title: "do", instruction: "something" }));
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).reason, "emergency_stop_active");
+  assert.deepEqual(h.isEmergencyStopped.mock.calls, [[owner.organizationId]]);
+  assert.equal(h.createTask.mock.calls.length, 0);
 });
 
 test("a human cannot request an approval; an agent without the scope cannot either", async () => {
