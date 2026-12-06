@@ -4,7 +4,8 @@ import { codeDocumentHandler } from "@/artifacts/code/server";
 import { sheetDocumentHandler } from "@/artifacts/sheet/server";
 import { textDocumentHandler } from "@/artifacts/text/server";
 import type { ArtifactKind } from "@/components/artifact";
-import { saveDocument } from "../db/queries";
+import { getDocumentById, saveDocument } from "../db/queries";
+import { persistVerifiedDocument } from "./document-lifecycle";
 import type { Document } from "../db/schema";
 import type { ChatMessage } from "../types";
 
@@ -21,6 +22,7 @@ export type CreateDocumentCallbackProps = {
   title: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
+  abortSignal?: AbortSignal;
 };
 
 export type UpdateDocumentCallbackProps = {
@@ -28,6 +30,7 @@ export type UpdateDocumentCallbackProps = {
   description: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
+  abortSignal?: AbortSignal;
 };
 
 export type DocumentHandler<T = ArtifactKind> = {
@@ -44,42 +47,72 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
   return {
     kind: config.kind,
     onCreateDocument: async (args: CreateDocumentCallbackProps) => {
+      if (!args.session?.user?.id || !args.session.user.organizationId) {
+        throw new Error("document_session_required");
+      }
+
       const draftContent = await config.onCreateDocument({
         id: args.id,
         title: args.title,
         dataStream: args.dataStream,
         session: args.session,
+        abortSignal: args.abortSignal,
       });
 
-      if (args.session?.user?.id) {
-        await saveDocument({
-          id: args.id,
-          title: args.title,
+      {
+        await persistVerifiedDocument({
           content: draftContent,
-          kind: config.kind,
-          userId: args.session.user.id,
-          organizationId: args.session.user.organizationId,
+          signal: args.abortSignal ?? new AbortController().signal,
+          save: () =>
+            saveDocument({
+              id: args.id,
+              title: args.title,
+              content: draftContent,
+              kind: config.kind,
+              userId: args.session.user.id,
+              organizationId: args.session.user.organizationId,
+            }),
+          read: () =>
+            getDocumentById({
+              id: args.id,
+              organizationId: args.session.user.organizationId,
+            }),
         });
       }
 
       return;
     },
     onUpdateDocument: async (args: UpdateDocumentCallbackProps) => {
+      if (!args.session?.user?.id || !args.session.user.organizationId) {
+        throw new Error("document_session_required");
+      }
+
       const draftContent = await config.onUpdateDocument({
         document: args.document,
         description: args.description,
         dataStream: args.dataStream,
         session: args.session,
+        abortSignal: args.abortSignal,
       });
 
-      if (args.session?.user?.id) {
-        await saveDocument({
-          id: args.document.id,
-          title: args.document.title,
+      {
+        await persistVerifiedDocument({
           content: draftContent,
-          kind: config.kind,
-          userId: args.session.user.id,
-          organizationId: args.session.user.organizationId,
+          signal: args.abortSignal ?? new AbortController().signal,
+          save: () =>
+            saveDocument({
+              id: args.document.id,
+              title: args.document.title,
+              content: draftContent,
+              kind: config.kind,
+              userId: args.session.user.id,
+              organizationId: args.session.user.organizationId,
+            }),
+          read: () =>
+            getDocumentById({
+              id: args.document.id,
+              organizationId: args.session.user.organizationId,
+            }),
         });
       }
 

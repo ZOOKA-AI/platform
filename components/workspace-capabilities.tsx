@@ -48,15 +48,15 @@ export function CapabilityGrid({
                   return (
                     <li key={item.id}>
                       <Link
-                        className="hover:bg-muted focus-visible:ring-ring relative flex min-h-28 flex-col items-center justify-center gap-3 rounded-xl border p-3 text-center transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                        className="hover:bg-muted focus-visible:ring-ring flex min-h-28 flex-col items-center justify-center gap-3 rounded-xl border p-3 text-center transition-colors focus-visible:ring-2 focus-visible:outline-none"
                         href={item.href}
                       >
                         {notReady && (
                           <span
-                            className="absolute end-2 top-2 rounded-full border px-2 py-0.5 text-[10px] leading-none"
+                            className="rounded-full border px-2 py-0.5 text-[10px] leading-none"
                             data-testid="capability-studio-not-ready"
                           >
-                            {isArabic ? "غير جاهز" : "Not ready"}
+                            {isArabic ? "معالجة الفيديو غير متاحة" : "Video processing unavailable"}
                           </span>
                         )}
                         <Icon aria-hidden="true" className="size-6" />

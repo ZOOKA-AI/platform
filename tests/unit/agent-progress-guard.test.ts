@@ -159,10 +159,10 @@ describe("bounded read continuation", () => {
       "utf8"
     );
     expect(route).toContain(
-      "if (!focusedToolNames && steps.length === 0) return {};"
+      "focusedToolNames !== null || steps.length > 0"
     );
     expect(route).toContain(
-      "progressGuard(steps, focusedToolNames ?? Object.keys(tools))"
+      "progressGuard(steps, activeToolNames)"
     );
     expect(route).toContain(
       "stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5)"

@@ -12,16 +12,16 @@ import {
   parseReceipt,
   pollVideoJob,
   submitVideoJob,
+  type VideoMode,
   videoModelFor,
   videoProviderReadiness,
-  type VideoMode,
 } from "@/lib/media/video-provider";
+import { jobDiagnostic, readJobDiagnostic } from "@/lib/studio/job-diagnostics";
 import {
   paidGenerationEnabled,
   spendCapUsd,
   videoMonthlyCapUsd,
 } from "@/lib/studio/paid-switch";
-import { jobDiagnostic, readJobDiagnostic } from "@/lib/studio/job-diagnostics";
 
 /**
  * Video generation for the chat agent.
@@ -44,11 +44,22 @@ export type MediaJobState =
 
 export const CANCELLED_ERROR = "cancelled_by_user";
 
-export function mapJobState(status: string, error?: string | null): MediaJobState {
-  if (status === "succeeded") return "COMPLETED";
-  if (status === "queued") return "QUEUED";
-  if (status === "running") return "PROCESSING";
-  if (status === "failed") return error === CANCELLED_ERROR ? "CANCELLED" : "FAILED";
+export function mapJobState(
+  status: string,
+  error?: string | null
+): MediaJobState {
+  if (status === "succeeded") {
+    return "COMPLETED";
+  }
+  if (status === "queued") {
+    return "QUEUED";
+  }
+  if (status === "running") {
+    return "PROCESSING";
+  }
+  if (status === "failed") {
+    return error === CANCELLED_ERROR ? "CANCELLED" : "FAILED";
+  }
   return "FAILED";
 }
 
@@ -56,10 +67,39 @@ const NOT_A_VIDEO_NOTE =
   "A job id is not a video. Report the state exactly as returned and never describe a film that was not produced.";
 
 export type GenerateVideoResult =
-  | { state: "NOT_CONFIGURED"; provider: string; missingEnv: string[]; error: string; modelNote: string }
-  | { state: "BLOCKED"; reason: "paid_disabled" | "spend_cap" | "monthly_cap" | "provider_balance" | "provider_auth"; error: string; jobId?: string; estimatedCostUsd?: number; capUsd?: number; spentUsd?: number; modelNote: string }
+  | {
+      state: "NOT_CONFIGURED";
+      provider: string;
+      missingEnv: string[];
+      error: string;
+      modelNote: string;
+    }
+  | {
+      state: "BLOCKED";
+      reason:
+        | "paid_disabled"
+        | "spend_cap"
+        | "monthly_cap"
+        | "provider_balance"
+        | "provider_auth";
+      error: string;
+      jobId?: string;
+      estimatedCostUsd?: number;
+      capUsd?: number;
+      spentUsd?: number;
+      modelNote: string;
+    }
   | { state: "FAILED"; error: string; jobId?: string; modelNote: string }
-  | { state: "QUEUED"; jobId: string | null; requestId: string; provider: string; model: string; seconds: number; estimatedCostUsd: number; modelNote: string };
+  | {
+      state: "QUEUED";
+      jobId: string | null;
+      requestId: string;
+      provider: string;
+      model: string;
+      seconds: number;
+      estimatedCostUsd: number;
+      modelNote: string;
+    };
 
 export async function generateVideoForAgent(input: {
   organizationId: string;
@@ -86,14 +126,15 @@ export async function generateVideoForAgent(input: {
     return {
       state: "BLOCKED",
       reason: "paid_disabled",
-      error: "The video provider bills per second and paid generation is switched off, so nothing was submitted.",
+      error:
+        "The video provider bills per second and paid generation is switched off, so nothing was submitted.",
       modelNote: NOT_A_VIDEO_NOTE,
     };
   }
 
   const estimatedCostUsd = estimateVideoCost(seconds);
   const capUsd = spendCapUsd();
-  if (estimatedCostUsd > capUsd) {
+  if (capUsd === 0 || estimatedCostUsd > capUsd) {
     return {
       state: "BLOCKED",
       reason: "spend_cap",
@@ -105,12 +146,27 @@ export async function generateVideoForAgent(input: {
   }
 
   if (mode === "image" && !input.imageUrl) {
-    return { state: "FAILED", error: "image-to-video needs an imageUrl.", modelNote: NOT_A_VIDEO_NOTE };
+    return {
+      state: "FAILED",
+      error: "image-to-video needs an imageUrl.",
+      modelNote: NOT_A_VIDEO_NOTE,
+    };
   }
 
   // Reserve before calling the provider: the month-to-date budget is checked
   // and the job row exists first, so no billed request can go untracked.
   const monthlyCapUsd = videoMonthlyCapUsd();
+  if (monthlyCapUsd === 0) {
+    return {
+      state: "BLOCKED",
+      reason: "monthly_cap",
+      error:
+        "The monthly video spending limit is zero or invalid, so nothing was submitted.",
+      estimatedCostUsd,
+      capUsd: monthlyCapUsd,
+      modelNote: NOT_A_VIDEO_NOTE,
+    };
+  }
   const reservation = await reserveVideoJob({
     organizationId: input.organizationId,
     prompt: input.prompt,
@@ -145,12 +201,28 @@ export async function generateVideoForAgent(input: {
     // refusal is classified as before: out of credit / bad key -> BLOCKED,
     // anything else -> FAILED.
     const failure = classifyProviderFailure(error);
-    const providerCode = typeof error === "object" && error !== null && "code" in error ? error.code : null;
-    const providerStatus = typeof error === "object" && error !== null && "status" in error ? error.status : null;
-    const diagnosticCode = providerCode === "timeout" ? "timeout"
-      : failure.state === "BLOCKED" && failure.reason === "provider_balance" || providerStatus === 402 ? "provider_balance"
-      : failure.state === "BLOCKED" && failure.reason === "provider_auth" || providerCode === "unauthorized" || providerStatus === 401 || providerStatus === 403 ? "provider_auth"
-      : "provider_rejected";
+    const providerCode =
+      typeof error === "object" && error !== null && "code" in error
+        ? error.code
+        : null;
+    const providerStatus =
+      typeof error === "object" && error !== null && "status" in error
+        ? error.status
+        : null;
+    const diagnosticCode =
+      providerCode === "timeout"
+        ? "timeout"
+        : (failure.state === "BLOCKED" &&
+              failure.reason === "provider_balance") ||
+            providerStatus === 402
+          ? "provider_balance"
+          : (failure.state === "BLOCKED" &&
+                failure.reason === "provider_auth") ||
+              providerCode === "unauthorized" ||
+              providerStatus === 401 ||
+              providerStatus === 403
+            ? "provider_auth"
+            : "provider_rejected";
     await settleVideoJob({
       id: jobId,
       organizationId: input.organizationId,
@@ -200,20 +272,33 @@ export async function readMediaJobForAgent(input: {
 }): Promise<MediaJobReadResult> {
   const job = await getVideoJobState(input.jobId, input.organizationId);
   if (!job) {
-    return { state: "NOT_FOUND", error: "No media job with that id belongs to this workspace." };
+    return {
+      state: "NOT_FOUND",
+      error: "No media job with that id belongs to this workspace.",
+    };
   }
 
   const storedError = typeof job.error === "string" ? job.error : null;
   let state = mapJobState(String(job.status), storedError);
-  let assetUrl = typeof job.assetUrl === "string" ? job.assetUrl : null;
+  const assetUrl = typeof job.assetUrl === "string" ? job.assetUrl : null;
   let queuePosition: number | null = null;
   const model = typeof job.model === "string" ? job.model : null;
-  const costUsd = job.costUsd === null || job.costUsd === undefined ? null : Number(job.costUsd);
+  const costUsd =
+    job.costUsd === null || job.costUsd === undefined
+      ? null
+      : Number(job.costUsd);
 
-  const receipt = parseReceipt(typeof job.providerRef === "string" ? job.providerRef : null);
+  const receipt = parseReceipt(
+    typeof job.providerRef === "string" ? job.providerRef : null
+  );
   const refresh = input.refresh !== false;
 
-  if (refresh && receipt && job.provider === "fal" && (state === "QUEUED" || state === "PROCESSING")) {
+  if (
+    refresh &&
+    receipt &&
+    job.provider === "fal" &&
+    (state === "QUEUED" || state === "PROCESSING")
+  ) {
     try {
       const poll = await pollVideoJob(receipt);
       if (poll.state === "COMPLETED") {
@@ -227,13 +312,16 @@ export async function readMediaJobForAgent(input: {
           state: "COMPLETED",
           jobId: input.jobId,
           assetUrl: poll.videoUrl,
-          error: poll.videoUrl ? null : "The provider finished without returning a video url.",
+          error: poll.videoUrl
+            ? null
+            : "The provider finished without returning a video url.",
           model,
           costUsd,
         };
       }
       if (poll.state === "FAILED" || poll.state === "CANCELLED") {
-        const diagnostic = poll.state === "FAILED" ? jobDiagnostic("provider_rejected") : null;
+        const diagnostic =
+          poll.state === "FAILED" ? jobDiagnostic("provider_rejected") : null;
         await settleVideoJob({
           id: input.jobId,
           organizationId: input.organizationId,
@@ -266,7 +354,16 @@ export async function readMediaJobForAgent(input: {
     }
   }
 
-  return { state, jobId: input.jobId, assetUrl, error: storedError, diagnostic: readJobDiagnostic(storedError), model, costUsd, queuePosition };
+  return {
+    state,
+    jobId: input.jobId,
+    assetUrl,
+    error: storedError,
+    diagnostic: readJobDiagnostic(storedError),
+    model,
+    costUsd,
+    queuePosition,
+  };
 }
 
 export async function cancelMediaJobForAgent(input: {
@@ -288,7 +385,11 @@ export async function cancelMediaJobForAgent(input: {
     String(job.status),
     typeof job.error === "string" ? job.error : null
   );
-  if (current === "COMPLETED" || current === "FAILED" || current === "CANCELLED") {
+  if (
+    current === "COMPLETED" ||
+    current === "FAILED" ||
+    current === "CANCELLED"
+  ) {
     return {
       state: current,
       jobId: input.jobId,
@@ -297,7 +398,9 @@ export async function cancelMediaJobForAgent(input: {
     };
   }
 
-  const receipt = parseReceipt(typeof job.providerRef === "string" ? job.providerRef : null);
+  const receipt = parseReceipt(
+    typeof job.providerRef === "string" ? job.providerRef : null
+  );
   let providerCancelled = false;
   if (receipt) {
     try {
@@ -325,45 +428,87 @@ export async function cancelMediaJobForAgent(input: {
   };
 }
 
-export function createGenerateVideo({ organizationId }: { organizationId: string }) {
+export function createGenerateVideo({
+  organizationId,
+}: {
+  organizationId: string;
+}) {
   return tool({
     description:
       "Generate a real AI video from a text prompt, or animate an existing image, through the fal.ai video provider. Returns a job id and an honest state: QUEUED, PROCESSING, COMPLETED, FAILED, BLOCKED or NOT_CONFIGURED. Never describe a video as ready until getVideoGenerationStatus returns COMPLETED with an assetUrl.",
     inputSchema: z.object({
-      prompt: z.string().min(3).max(1200).describe("What the video should show, in English."),
-      seconds: z.number().int().min(2).max(10).optional().describe("Clip length in seconds. Default 5."),
-      mode: z.enum(["text", "image"]).optional().describe("text for a new clip, image to animate a picture."),
-      imageUrl: z.string().url().optional().describe("Source image for image mode."),
+      prompt: z
+        .string()
+        .min(3)
+        .max(1200)
+        .describe("What the video should show, in English."),
+      seconds: z
+        .number()
+        .int()
+        .min(2)
+        .max(10)
+        .optional()
+        .describe("Clip length in seconds. Default 5."),
+      mode: z
+        .enum(["text", "image"])
+        .optional()
+        .describe("text for a new clip, image to animate a picture."),
+      imageUrl: z
+        .string()
+        .url()
+        .optional()
+        .describe("Source image for image mode."),
     }),
     execute: async ({ prompt, seconds, mode, imageUrl }) =>
-      generateVideoForAgent({ organizationId, prompt, seconds, mode, imageUrl }),
+      generateVideoForAgent({
+        organizationId,
+        prompt,
+        seconds,
+        mode,
+        imageUrl,
+      }),
   });
 }
 
-export function createGetVideoGenerationStatus({ organizationId }: { organizationId: string }) {
+export function createGetVideoGenerationStatus({
+  organizationId,
+}: {
+  organizationId: string;
+}) {
   return tool({
     description:
       "Read the real state of a video or image media job by its job id. Polls the provider when the job is still running and stores the finished url. Use this instead of guessing progress.",
     inputSchema: z.object({ jobId: z.string().uuid() }),
-    execute: async ({ jobId }) => readMediaJobForAgent({ organizationId, jobId }),
+    execute: async ({ jobId }) =>
+      readMediaJobForAgent({ organizationId, jobId }),
   });
 }
 
-export function createGetImageGenerationStatus({ organizationId }: { organizationId: string }) {
+export function createGetImageGenerationStatus({
+  organizationId,
+}: {
+  organizationId: string;
+}) {
   return tool({
     description:
       "Read the real state of an image job by its job id, from the same media job store the video tools use.",
     inputSchema: z.object({ jobId: z.string().uuid() }),
-    execute: async ({ jobId }) => readMediaJobForAgent({ organizationId, jobId }),
+    execute: async ({ jobId }) =>
+      readMediaJobForAgent({ organizationId, jobId }),
   });
 }
 
-export function createCancelVideoGeneration({ organizationId }: { organizationId: string }) {
+export function createCancelVideoGeneration({
+  organizationId,
+}: {
+  organizationId: string;
+}) {
   return tool({
     description:
       "Cancel a queued or running video job. Tries the provider cancellation first and reports whether the provider confirmed it.",
     inputSchema: z.object({ jobId: z.string().uuid() }),
-    execute: async ({ jobId }) => cancelMediaJobForAgent({ organizationId, jobId }),
+    execute: async ({ jobId }) =>
+      cancelMediaJobForAgent({ organizationId, jobId }),
   });
 }
 
@@ -373,10 +518,18 @@ export function createCancelVideoGeneration({ organizationId }: { organizationId
  * telling the user their prompt was wrong, and keeps it from pretending a video exists.
  */
 export function classifyProviderFailure(error: unknown):
-  | { state: "BLOCKED"; reason: "provider_balance" | "provider_auth"; error: string }
+  | {
+      state: "BLOCKED";
+      reason: "provider_balance" | "provider_auth";
+      error: string;
+    }
   | { state: "FAILED"; error: string } {
   const message = error instanceof Error ? error.message : String(error);
-  if (/exhausted balance|insufficient (funds|balance)|payment required|\b402\b/i.test(message)) {
+  if (
+    /exhausted balance|insufficient (funds|balance)|payment required|\b402\b/i.test(
+      message
+    )
+  ) {
     return {
       state: "BLOCKED",
       reason: "provider_balance",

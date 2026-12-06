@@ -166,7 +166,18 @@ async function gh(
   if (response.status === 204) {
     return { ok: true, data: null, status: 204, hasNextPage: false };
   }
-  return { ok: true, data: await response.json(), status: response.status, hasNextPage: /rel="next"/.test(response.headers.get("link") ?? "") };
+  try {
+    const data = await response.json();
+    return { ok: true, data, status: response.status, hasNextPage: /rel="next"/.test(response.headers.get("link") ?? "") };
+  } catch {
+    return {
+      ok: false,
+      status: response.status,
+      code: "network_error",
+      state: "PROVIDER_UNAVAILABLE",
+      error: "GitHub returned unreadable response data. The operation could not be confirmed.",
+    };
+  }
 }
 
 /** The shape every GitHub tool returns on failure: status, code, state and a reconnect link. */

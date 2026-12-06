@@ -6,11 +6,14 @@ import { createDocumentHandler } from "@/lib/artifacts/server";
 
 export const sheetDocumentHandler = createDocumentHandler<"sheet">({
   kind: "sheet",
-  onCreateDocument: async ({ title, dataStream }) => {
+  onCreateDocument: async ({ title, dataStream, abortSignal }) => {
     let draftContent = "";
 
     const { fullStream } = streamObject({
       model: getArtifactModel(),
+      abortSignal,
+      maxRetries: 0,
+      maxOutputTokens: 4096,
       system: sheetPrompt,
       prompt: title,
       schema: z.object({
@@ -19,6 +22,8 @@ export const sheetDocumentHandler = createDocumentHandler<"sheet">({
     });
 
     for await (const delta of fullStream) {
+      if (delta.type === "error") throw delta.error;
+      abortSignal?.throwIfAborted();
       const { type } = delta;
 
       if (type === "object") {
@@ -45,11 +50,19 @@ export const sheetDocumentHandler = createDocumentHandler<"sheet">({
 
     return draftContent;
   },
-  onUpdateDocument: async ({ document, description, dataStream }) => {
+  onUpdateDocument: async ({
+    document,
+    description,
+    dataStream,
+    abortSignal,
+  }) => {
     let draftContent = "";
 
     const { fullStream } = streamObject({
       model: getArtifactModel(),
+      abortSignal,
+      maxRetries: 0,
+      maxOutputTokens: 4096,
       system: updateDocumentPrompt(document.content, "sheet"),
       prompt: description,
       schema: z.object({
@@ -58,6 +71,8 @@ export const sheetDocumentHandler = createDocumentHandler<"sheet">({
     });
 
     for await (const delta of fullStream) {
+      if (delta.type === "error") throw delta.error;
+      abortSignal?.throwIfAborted();
       const { type } = delta;
 
       if (type === "object") {

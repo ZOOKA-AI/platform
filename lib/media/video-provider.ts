@@ -1,3 +1,4 @@
+import { studioQuoteUsd } from "@/lib/studio/spend-precision";
 import {
   falCancel,
   falResult,
@@ -48,13 +49,13 @@ export function videoPricePerSecond(
   return Number.isFinite(raw) && raw > 0 ? raw : VIDEO_PRICE_USD_PER_SECOND;
 }
 
-/** Rounded to the 4 decimals the MediaJob cost columns store. */
+/** Reserve at the precision of MediaJob without understating a positive quote. */
 export function estimateVideoCost(
   seconds: number,
   env: Record<string, string | undefined> = process.env
 ): number {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  return Math.round(safe * videoPricePerSecond(env) * 10000) / 10000;
+  return studioQuoteUsd(videoPricePerSecond(env), safe);
 }
 
 export type VideoReadiness = {

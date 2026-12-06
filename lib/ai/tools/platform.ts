@@ -8,7 +8,7 @@ import { listSchedules } from "@/lib/agents/schedule";
 import { CONNECTOR_STATE_LABELS } from "@/lib/agent/connector-status";
 import { type AgentPrincipal, decide } from "@/lib/agent/permissions";
 import { PLATFORM_SECTIONS, sectionsVisibleTo } from "@/lib/agent/platform-sections";
-import { platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
+import { isFounderAgentPrincipal, platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
 import { getAdminOverview, getWorkspaceBilling } from "@/lib/db/queries";
 import { listWorkspaceSkills } from "@/lib/db/skills";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
@@ -87,11 +87,19 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       execute: async () => {
         try {
           const entitlements = await getWorkspaceEntitlements(organizationId);
+          const founderVerified = isFounderAgentPrincipal(
+            principal,
+            process.env.ZOOKA_FOUNDER_USER_ID,
+            process.env.ZOOKA_FOUNDER_WORKSPACE_ID,
+          );
           return {
             ok: true,
             workspaceRole: principal.workspaceRole,
             platformRole: principal.platformRole ?? "none",
             plan: entitlements.plan,
+            ...(founderVerified
+              ? { ownerAgent: { mode: "OWNER_AUTONOMOUS_AGENT", agentAccessAuthorized: principal.agentEntitled } }
+              : {}),
             canUseAgentMode: entitlements.canUseAgentMode,
             canConnectIntegrations: entitlements.canConnectIntegrations,
           };

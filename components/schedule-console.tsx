@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { Lang } from "@/lib/i18n";
 
 type Schedule = {
   id: string;
@@ -28,12 +29,12 @@ const TIMEZONES = [
   "UTC",
 ];
 
-const PRESETS: Array<{ label: string; cron: string }> = [
-  { label: "Every hour", cron: "0 * * * *" },
-  { label: "Every day at 09:00", cron: "0 9 * * *" },
-  { label: "Weekdays at 08:00", cron: "0 8 * * mon-fri" },
-  { label: "Every Monday at 09:00", cron: "0 9 * * mon" },
-  { label: "First of the month at 10:00", cron: "0 10 1 * *" },
+const PRESETS: Array<{ label: string; ar: string; cron: string }> = [
+  { label: "Every hour", ar: "كل ساعة", cron: "0 * * * *" },
+  { label: "Every day at 09:00", ar: "يوميًا الساعة 09:00", cron: "0 9 * * *" },
+  { label: "Weekdays at 08:00", ar: "أيام العمل الساعة 08:00", cron: "0 8 * * mon-fri" },
+  { label: "Every Monday at 09:00", ar: "كل اثنين الساعة 09:00", cron: "0 9 * * mon" },
+  { label: "First of the month at 10:00", ar: "أول الشهر الساعة 10:00", cron: "0 10 1 * *" },
 ];
 
 const format = (iso: string | null, timezone: string) =>
@@ -48,7 +49,8 @@ const format = (iso: string | null, timezone: string) =>
  * The preview calls the same engine the scheduler uses, so it cannot promise a cadence the
  * server would refuse. Nothing here renders a state the server did not report.
  */
-export function ScheduleConsole({ canManage }: { canManage: boolean }) {
+export function ScheduleConsole({ canManage, lang }: { canManage: boolean; lang: Lang }) {
+  const t = (ar: string, en: string) => lang === "ar" ? ar : en;
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -158,17 +160,17 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
     <div className="flex flex-col gap-6">
       {canManage ? (
         <section className="rounded-lg border p-4">
-          <h2 className="mb-3 text-sm font-semibold">New schedule</h2>
+          <h2 className="mb-3 text-sm font-semibold">{t("جدولة جديدة", "New schedule")}</h2>
           <div className="flex flex-col gap-2">
             <input
               className="rounded border px-3 py-2 text-sm"
-              placeholder="Title, e.g. Weekly repository report"
+              placeholder={t("العنوان، مثل تقرير المستودع الأسبوعي", "Title, e.g. Weekly repository report")}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
             />
             <textarea
               className="rounded border px-3 py-2 text-sm"
-              placeholder="What should run each time"
+              placeholder={t("المهمة المطلوب تشغيلها في كل موعد", "What should run each time")}
               rows={3}
               value={instruction}
               onChange={(event) => setInstruction(event.target.value)}
@@ -181,7 +183,7 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
                   onClick={() => setCron(preset.cron)}
                   className={`rounded border px-2 py-1 text-xs ${cron === preset.cron ? "bg-black text-white" : ""}`}
                 >
-                  {preset.label}
+                  {t(preset.ar, preset.label)}
                 </button>
               ))}
             </div>
@@ -189,14 +191,15 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
               <input
                 className="w-40 rounded border px-3 py-2 font-mono text-sm"
                 value={cron}
+                dir="ltr"
                 onChange={(event) => setCron(event.target.value)}
-                aria-label="Cron expression"
+                aria-label={t("تعبير Cron", "Cron expression")}
               />
               <select
                 className="rounded border px-3 py-2 text-sm"
                 value={timezone}
                 onChange={(event) => setTimezone(event.target.value)}
-                aria-label="Timezone"
+                aria-label={t("المنطقة الزمنية", "Timezone")}
               >
                 {TIMEZONES.map((zone) => (
                   <option key={zone} value={zone}>
@@ -207,10 +210,10 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
             </div>
             <p className="text-xs">
               {preview === null
-                ? "Checking…"
+                ? t("جارٍ التحقق…", "Checking…")
                 : preview.ok
-                  ? `Next runs: ${(preview.local ?? []).join(" · ")} (${timezone})`
-                  : `This will not run: ${preview.error}`}
+                  ? `${t("المواعيد التالية", "Next runs")}: ${(preview.local ?? []).join(" · ")} (${timezone})`
+                  : `${t("لا يمكن تشغيل الجدول", "This will not run")}: ${preview.error}`}
             </p>
             <button
               type="button"
@@ -218,7 +221,7 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
               disabled={busy || !preview?.ok || title.length < 3 || instruction.length < 10}
               className="self-start rounded bg-black px-4 py-2 text-sm text-white disabled:opacity-40"
             >
-              Create schedule
+              {t("إنشاء جدول", "Create schedule")}
             </button>
           </div>
         </section>
@@ -227,9 +230,9 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">Schedules ({schedules.length})</h2>
-        {loading ? <p className="text-sm">Loading…</p> : null}
-        {!loading && schedules.length === 0 ? <p className="text-sm">No schedules yet.</p> : null}
+        <h2 className="mb-2 text-sm font-semibold">{t("الجداول", "Schedules")} ({schedules.length})</h2>
+        {loading ? <p className="text-sm">{t("جارٍ التحميل…", "Loading…")}</p> : null}
+        {!loading && schedules.length === 0 ? <p className="text-sm">{t("لا توجد مهام مجدولة بعد.", "No schedules yet.")}</p> : null}
         <ul className="flex flex-col gap-2">
           {schedules.map((schedule) => (
             <li key={schedule.id} className="rounded border p-3 text-sm">
@@ -237,31 +240,31 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
                 <div>
                   <p className="font-medium">
                     {schedule.title}{" "}
-                    <span className="text-xs opacity-60">{schedule.enabled ? "active" : "paused"}</span>
+                    <span className="text-xs opacity-60">{schedule.enabled ? t("نشط", "active") : t("متوقف مؤقتًا", "paused")}</span>
                   </p>
                   <p className="font-mono text-xs">
                     {schedule.cronExpression} · {schedule.timezone}
                   </p>
                   <p className="text-xs">
-                    Next: {format(schedule.nextRunAt, schedule.timezone)}
-                    {schedule.lastRunAt ? ` · Last: ${format(schedule.lastRunAt, schedule.timezone)}` : ""}
+                    {t("التالي", "Next")}: {format(schedule.nextRunAt, schedule.timezone)}
+                    {schedule.lastRunAt ? ` · ${t("الأخير", "Last")}: ${format(schedule.lastRunAt, schedule.timezone)}` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => open(schedule)} className="rounded border px-2 py-1 text-xs">
-                    {openId === schedule.id ? "Hide history" : "History"}
+                    {openId === schedule.id ? t("إخفاء السجل", "Hide history") : t("السجل", "History")}
                   </button>
                   {canManage ? (
                     <>
                       <button type="button" onClick={() => toggle(schedule)} className="rounded border px-2 py-1 text-xs">
-                        {schedule.enabled ? "Pause" : "Resume"}
+                        {schedule.enabled ? t("إيقاف مؤقت", "Pause") : t("استئناف", "Resume")}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirming(schedule.id)}
                         className="rounded border px-2 py-1 text-xs text-red-600"
                       >
-                        Delete
+                        {t("حذف", "Delete")}
                       </button>
                     </>
                   ) : null}
@@ -270,13 +273,13 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
 
               {confirming === schedule.id ? (
                 <div className="mt-2 rounded bg-red-50 p-2 text-xs">
-                  <p>Delete “{schedule.title}”? Its past tasks stay in execution history.</p>
+                  <p>{t(`حذف «${schedule.title}»؟ ستبقى مهامه السابقة في سجل التنفيذ.`, `Delete “${schedule.title}”? Its past tasks stay in execution history.`)}</p>
                   <div className="mt-2 flex gap-2">
                     <button type="button" onClick={() => remove(schedule.id)} className="rounded bg-red-600 px-2 py-1 text-white">
-                      Yes, delete
+                      {t("نعم، احذف", "Yes, delete")}
                     </button>
                     <button type="button" onClick={() => setConfirming(null)} className="rounded border px-2 py-1">
-                      Cancel
+                      {t("إلغاء", "Cancel")}
                     </button>
                   </div>
                 </div>
@@ -284,16 +287,16 @@ export function ScheduleConsole({ canManage }: { canManage: boolean }) {
 
               {openId === schedule.id ? (
                 <div className="mt-2 border-t pt-2">
-                  <p className="mb-1 text-xs font-semibold">Execution history</p>
+                  <p className="mb-1 text-xs font-semibold">{t("سجل التنفيذ", "Execution history")}</p>
                   {(history[schedule.id] ?? []).length === 0 ? (
-                    <p className="text-xs">No runs yet. The scheduler creates one task per due slot.</p>
+                    <p className="text-xs">{t("لا توجد عمليات تنفيذ بعد. ينشئ الجدول مهمة عند كل موعد.", "No runs yet. The scheduler creates one task per due slot.")}</p>
                   ) : (
                     <ul className="flex flex-col gap-1">
                       {(history[schedule.id] ?? []).map((row) => (
                         <li key={row.id} className="flex flex-wrap justify-between gap-2 text-xs">
                           <span>{row.title}</span>
                           <span>
-                            {row.status} · due {format(row.scheduledFor, schedule.timezone)}
+                            {row.status} · {t("الموعد", "due")} {format(row.scheduledFor, schedule.timezone)}
                           </span>
                         </li>
                       ))}

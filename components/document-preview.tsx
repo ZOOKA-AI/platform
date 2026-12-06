@@ -35,9 +35,13 @@ export function DocumentPreview({
 }: DocumentPreviewProps) {
   const { artifact, setArtifact } = useArtifact();
 
-  const { data: documents, isLoading: isDocumentsFetching } = useSWR<
+  const { data: documents, isLoading: isDocumentsFetching, error: readError, mutate: reread } = useSWR<
     Document[]
-  >(result ? `/api/document?id=${result.id}` : null, fetcher);
+  >(result?.id ? `/api/document?id=${result.id}` : null, async (url: string) => {
+    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error("document_read_failed");
+    return response.json();
+  }, { errorRetryCount: 1 });
 
   const previewDocument = useMemo(() => documents?.[0], [documents]);
   const hitboxRef = useRef<HTMLDivElement>(null);
@@ -57,6 +61,13 @@ export function DocumentPreview({
       }));
     }
   }, [artifact.documentId, setArtifact]);
+
+  if (result?.error || readError || (artifact.error && artifact.documentId === (result?.id ?? artifact.documentId))) {
+    return <div role="alert">NOT_VERIFIED — تعذر تأكيد المستند.
+      <button type="button" onClick={() => reread()}>إعادة قراءة / Read saved copy</button>
+    </div>;
+  }
+
 
   if (artifact.isVisible) {
     if (result) {
@@ -80,6 +91,7 @@ export function DocumentPreview({
     }
   }
 
+
   if (isDocumentsFetching) {
     return <LoadingSkeleton artifactKind={result.kind ?? args.kind} />;
   }
@@ -98,8 +110,9 @@ export function DocumentPreview({
         }
       : null;
 
-  if (!document) {
-    return <LoadingSkeleton artifactKind={artifact.kind} />;
+  if (!document || (artifact.status !== "streaming" && !document.content?.trim())) {
+    return artifact.status === "streaming" ? <LoadingSkeleton artifactKind={artifact.kind} />
+      : <div role="status">NOT_VERIFIED — لا يوجد محتوى محفوظ / No saved content</div>;
   }
 
   return (
