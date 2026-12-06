@@ -29,6 +29,8 @@ export type ConnectorOperation = {
   collectionPath?: string;
   /** Some providers answer XML (Namecheap); the executor then returns raw text. */
   responseKind?: "json" | "text";
+  /** Normalize a provider envelope or reject a logical failure in a 2xx response. */
+  mapResponse?: (payload: Record<string, unknown>) => Record<string, unknown>;
   docsUrl?: string;
 };
 
@@ -51,7 +53,12 @@ export type ConnectorSpec = {
    */
   parse: (raw: string) => Record<string, string>;
   auth: ConnectorAuth;
-  verify: { method: "GET" | "POST"; url: (f: Record<string, string>) => string };
+  verify: {
+    method: "GET" | "POST";
+    url: (f: Record<string, string>) => string;
+    body?: (f: Record<string, string>) => string;
+    contentType?: string;
+  };
   describe: (payload: Record<string, unknown>) => {
     accountId: string | null;
     accountName: string | null;

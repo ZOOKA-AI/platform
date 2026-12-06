@@ -10,6 +10,7 @@ import {
   markConnectionError,
   recordIntegrationUsage,
 } from "@/lib/integrations/catalog";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
  * The only place connectors touch the network.
@@ -105,10 +106,12 @@ function summarize(payload: Record<string, unknown>, operation: ConnectorOperati
 }
 
 async function fetchOperation(
+  providerId: string,
   url: string,
   init: RequestInit
 ): Promise<{ status: number; ok: boolean; body: string; contentType: string }> {
-  const response = await fetch(url, {
+  const request = providerId === "shopify" ? guardedFetch : fetch;
+  const response = await request(url, {
     ...init,
     cache: "no-store",
     signal: AbortSignal.timeout(20_000),
@@ -182,25 +185,32 @@ export async function runConnectorOperation(input: {
     };
   }
 
-  const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
-  const url = operation.url(fields);
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "User-Agent": "zooka-ai",
-    ...buildHeaders(spec, fields),
-  };
-  const body = operation.body ? operation.body(fields) : undefined;
-  if (body && operation.contentType) {
-    headers["Content-Type"] = operation.contentType;
-  }
-
   try {
-    const result = await fetchOperation(url, {
+    const { accessToken: _token, ...stored } = tokens;
+    const fields = credentialFields(raw, spec.parse, stored);
+    const url = operation.url(fields);
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "User-Agent": "zooka-ai",
+      ...buildHeaders(spec, fields),
+    };
+    const body = operation.body?.(fields);
+    if (body && operation.contentType) headers["Content-Type"] = operation.contentType;
+
+    const result = await fetchOperation(spec.providerId, url, {
       method: operation.method,
       headers,
       body,
     });
+    let payload: Record<string, unknown> | undefined;
+    let failure = result.ok ? null : `provider returned ${result.status}`;
+    if (!failure && operation.mapResponse) {
+      try {
+        payload = operation.mapResponse(safeJson(result.body));
+      } catch (error) {
+        failure = error instanceof Error ? error.message : "provider returned an invalid response";
+      }
+    }
 
     await recordIntegrationUsage(input.workspaceId, metric, 1);
     await appendAudit({
@@ -208,24 +218,23 @@ export async function runConnectorOperation(input: {
       providerId: spec.providerId,
       action: `read:${operation.id}`,
       userId: input.userId ?? null,
-      detail: { status: result.status, ok: result.ok },
+      detail: { status: result.status, ok: failure === null },
     });
 
-    if (!result.ok) {
-      const message = `provider returned ${result.status}`;
+    if (failure !== null) {
       if (result.status === 401 || result.status === 403) {
-        await markConnectionError(input.workspaceId, spec.providerId, message);
+        await markConnectionError(input.workspaceId, spec.providerId, failure);
       }
       return {
         ok: false,
         providerId: spec.providerId,
         operationId: operation.id,
-        error: message,
+        error: failure,
         code: "provider_error",
       };
     }
 
-    const payload =
+    payload ??=
       operation.responseKind === "text"
         ? { text: result.body }
         : (JSON.parse(result.body) as Record<string, unknown>);
@@ -288,16 +297,18 @@ export async function verifyConnectorConnection(input: {
       code: "not_connected",
     };
   }
-  const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
   try {
-    const result = await fetchOperation(spec.verify.url(fields), {
+    const { accessToken: _token, ...stored } = tokens;
+    const fields = credentialFields(raw, spec.parse, stored);
+    const result = await fetchOperation(spec.providerId, spec.verify.url(fields), {
       method: spec.verify.method,
       headers: {
         Accept: "application/json",
         "User-Agent": "zooka-ai",
         ...buildHeaders(spec, fields),
+        ...(spec.verify.contentType ? { "Content-Type": spec.verify.contentType } : {}),
       },
+      body: spec.verify.body?.(fields),
     });
     if (!result.ok) {
       await markConnectionError(

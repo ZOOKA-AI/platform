@@ -40,6 +40,7 @@ export type TokenProviderDefinition = {
   /** Defaults to GET; POST providers also supply validateBody. */
   validateMethod?: "GET" | "POST";
   validateBody?: (token: string) => string;
+  validateContentType?: string;
   auth: (token: string) => Record<string, string>;
   describe: (payload: Record<string, unknown>) => {
     accountId: string | null;
