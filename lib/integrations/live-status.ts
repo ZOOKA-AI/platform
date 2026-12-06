@@ -5,7 +5,8 @@ import {
   listWorkspaceIntegrations,
 } from "@/lib/integrations/catalog";
 import { getGoogleConnectionHealth } from "@/lib/integrations/google-drive/server";
-import { isOAuthProviderId } from "@/lib/integrations/oauth/config";
+import { isN8nConnected } from "@/lib/integrations/n8n/store";
+import { isOAuthProviderId, OAUTH_PROVIDERS } from "@/lib/integrations/oauth/config";
 import { getOAuthConnection } from "@/lib/integrations/oauth/store";
 
 const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
@@ -37,6 +38,10 @@ export async function getLiveIntegrationStatus(
   const connected = new Set<string>();
   const needsReconnect = new Set<string>();
 
+  if (await isN8nConnected(organizationId).catch(() => false)) {
+    connected.add("n8n");
+  }
+
   if (options.googleConfigured !== false) {
     try {
       const google = await getGoogleConnectionHealth(organizationId);
@@ -58,6 +63,9 @@ export async function getLiveIntegrationStatus(
   await Promise.all(
     stored.map(async (item) => {
       if (GOOGLE_PROVIDERS.includes(item.providerId)) {
+        return;
+      }
+      if (item.providerId === "n8n" && connected.has("n8n")) {
         return;
       }
       if (isOAuthProviderId(item.providerId)) {
@@ -92,9 +100,8 @@ export async function getLiveIntegrationStatus(
     })
   );
 
-  // An OAuth connection can exist without a catalog row (connected through
-  // the GitHub/Vercel card): include it so the badges match that card.
-  for (const provider of ["github", "vercel", "x"] as const) {
+  // The OAuth callback can store a grant without creating a catalog row.
+  for (const { id: provider } of Object.values(OAUTH_PROVIDERS)) {
     if (connected.has(provider) || needsReconnect.has(provider)) {
       continue;
     }

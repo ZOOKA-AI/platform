@@ -33,6 +33,35 @@ beforeEach(() => {
 });
 
 describe("integration probe", () => {
+  it("tests the X OAuth grant before the pasted-key connector when both can be used", async () => {
+    getConnectorSpec.mockReturnValue({ providerId: "x" });
+    getOAuthAccessToken.mockResolvedValue("local-test-oauth-grant");
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ data: { id: "test-account", name: "OAuth account" } })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
+
+      expect(result).toMatchObject({ ok: true, account: "OAuth account", detail: { credentialSource: "oauth" } });
+      expect(getOAuthAccessToken).toHaveBeenCalledWith("ws", "x");
+      expect(verifyConnectorConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps existing X pasted keys on the metered connector", async () => {
+    getConnectorSpec.mockReturnValue({ providerId: "x" });
+    getOAuthAccessToken.mockResolvedValue(null);
+    verifyConnectorConnection.mockResolvedValue({ ok: true, summary: { accountName: "Key account" }, status: 200 });
+
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
+
+    expect(result).toMatchObject({ ok: true, account: "Key account" });
+    expect(verifyConnectorConnection).toHaveBeenCalledWith({ workspaceId: "ws", providerId: "x", userId: null });
+  });
+
   it("tests the credential the card shows when the OAuth store holds none", async () => {
     // LinkedIn keeps a pasted token in the workspace store; the OAuth store is empty.
     // The card said "connected" while this check said "not connected", about the same

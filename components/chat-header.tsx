@@ -1,5 +1,7 @@
 "use client";
 
+import { LayoutGrid } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo } from "react";
 import { useWindowSize } from "usehooks-ts";
@@ -24,25 +26,46 @@ function PureChatHeader({
 }) {
   const router = useRouter();
   const { open } = useSidebar();
-  const { isGuest } = useBilling();
+  const { isGuest, lang } = useBilling();
+  const toolsLabel = lang === "ar" ? "أدوات مساحة العمل" : "Workspace tools";
+  const newChatLabel = lang === "ar" ? "محادثة جديدة" : "New chat";
 
   const { width: windowWidth } = useWindowSize();
 
   return (
-    <header className="sticky top-0 flex items-center gap-2 bg-background px-2 py-1.5 md:px-2">
+    <header className="sticky top-0 flex min-w-0 flex-wrap items-center gap-1 bg-background px-2 py-1.5 sm:gap-2">
       <SidebarToggle />
+      {!isGuest && (
+        <Button
+          asChild
+          className="size-11 shrink-0 md:hidden"
+          size="icon"
+          variant="ghost"
+        >
+          <Link
+            aria-label={toolsLabel}
+            href="/workspace/home"
+            title={toolsLabel}
+          >
+            <LayoutGrid aria-hidden="true" className="size-5" />
+          </Link>
+        </Button>
+      )}
 
       {(!open || windowWidth < 768) && (
         <Button
-          className="order-2 ml-auto h-8 px-2 md:order-1 md:ml-0 md:h-fit md:px-2"
+          className="order-2 min-h-11 min-w-11 shrink-0 px-2 md:order-1 md:min-h-8 md:min-w-8"
           onClick={() => {
             router.push("/");
             router.refresh();
           }}
+          title={newChatLabel}
           variant="outline"
         >
           <PlusIcon />
-          <span className="md:sr-only">New Chat</span>
+          <span className="sr-only sm:not-sr-only md:sr-only">
+            {newChatLabel}
+          </span>
         </Button>
       )}
 
@@ -54,7 +77,7 @@ function PureChatHeader({
         />
       )}
 
-      <div className="order-3 ml-auto flex items-center gap-2">
+      <div className="order-3 ms-auto flex min-w-0 items-center gap-1 sm:gap-2">
         {!isReadonly && !isGuest && <ConnectorStatusPanel chatId={chatId} />}
         <ManageAccountButton />
         <UpgradeButton />

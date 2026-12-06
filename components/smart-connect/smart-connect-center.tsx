@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { TokenConnectionControl } from "@/components/token-connection-control";
+import { ChevronDown, Link2, Search } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
+import { ConnectorLogo } from "@/components/connector-logo";
 import { toast } from "@/components/toast";
+import { TokenConnectionControl } from "@/components/token-connection-control";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { savePendingTask } from "@/lib/agent/pending-task";
@@ -48,6 +51,39 @@ type Probe = {
   checkedAt?: string | null;
   error?: string | null;
 };
+type ConnectionFilter = "all" | "available" | "connected" | "attention";
+
+const FILTERS = [
+  { id: "all", ar: "الكل", en: "All" },
+  { id: "available", ar: "غير المرتبطة", en: "Not connected" },
+  { id: "connected", ar: "المرتبطة", en: "Connected" },
+  { id: "attention", ar: "تحتاج مراجعة", en: "Needs attention" },
+] as const;
+const FILTER_ORDER = { attention: 0, connected: 1, available: 2 };
+
+function connectionFilter(state: PanelState): Exclude<ConnectionFilter, "all"> {
+  switch (state) {
+    case "NOT_CONFIGURED":
+      return "available";
+    case "AUTH_EXPIRED":
+    case "PERMISSION_DENIED":
+    case "UNSUPPORTED":
+      return "attention";
+    default:
+      return "connected";
+  }
+}
+
+function setupMethod(plan: Plan, ar: boolean) {
+  if (plan.action === "shop") return ar ? "تفويض من متجرك" : "Approve in your store";
+  if (plan.action === "token") return ar ? "مفتاح من حسابك" : "Key from your account";
+  if (plan.action === "advanced") return ar ? "دليل إعداد خاص بالخدمة" : "Provider setup guide";
+  return ar ? METHOD[plan.method].ar : METHOD[plan.method].en;
+}
+
+function connectorSettingsHref(providerId: string) {
+  return `/settings/integrations?advanced=${encodeURIComponent(providerId)}#connector-settings`;
+}
 
 const NAMES: Record<string, string> = {
   github: "GitHub",
@@ -76,10 +112,6 @@ const CATEGORIES: Record<string, { ar: string; en: string }> = {
   commerce: { ar: "المتاجر", en: "Commerce" },
 };
 
-function initials(name: string) {
-  return name.replace(/[^A-Za-z0-9 ]/g, "").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "•";
-}
-
 const METHOD: Record<Plan["method"], { ar: string; en: string }> = {
   oauth: { ar: "تفويض رسمي", en: "OAuth" },
   api_key: { ar: "مفتاح API", en: "API key" },
@@ -88,13 +120,13 @@ const METHOD: Record<Plan["method"], { ar: string; en: string }> = {
 };
 
 const TONE: Record<PanelState, string> = {
-  VERIFIED: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-  EXECUTABLE: "border-sky-500/40 bg-sky-500/10 text-sky-300",
-  CONNECTED: "border-sky-500/40 bg-sky-500/10 text-sky-300",
-  AUTH_EXPIRED: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  PERMISSION_DENIED: "border-amber-500/40 bg-amber-500/10 text-amber-300",
-  UNSUPPORTED: "border-zinc-500/40 bg-zinc-500/10 text-zinc-300",
-  NOT_CONFIGURED: "border-zinc-500/40 bg-zinc-500/10 text-zinc-400",
+  VERIFIED: "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
+  EXECUTABLE: "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300",
+  CONNECTED: "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300",
+  AUTH_EXPIRED: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300",
+  PERMISSION_DENIED: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300",
+  UNSUPPORTED: "border-border bg-muted text-muted-foreground",
+  NOT_CONFIGURED: "border-border bg-muted text-muted-foreground",
 };
 
 /**
@@ -104,8 +136,16 @@ const TONE: Record<PanelState, string> = {
  * Before a consent screen the user sees the scopes it asks for, and a read-only option when the
  * provider has one. From a chat, the request in progress is kept and resumed on return.
  */
-export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string | null; lang?: "ar" | "en" }) {
-  const { lang: billingLang } = useBilling();
+export function SmartConnectCenter({
+  canConnectIntegrations,
+  chatId,
+  lang: pageLang,
+}: {
+  canConnectIntegrations?: boolean;
+  chatId?: string | null;
+  lang?: "ar" | "en";
+}) {
+  const { hasAgentPlan, isGuest, lang: billingLang } = useBilling();
   // The page passes the language it rendered in, so the directory never mixes Arabic and English.
   const lang = pageLang ?? billingLang;
   const ar = lang === "ar";
@@ -113,13 +153,18 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
   const [loadError, setLoadError] = useState(false);
   const [probes, setProbes] = useState<Record<string, Probe | { forbidden: true }>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [connectionChanges, setConnectionChanges] = useState<Record<string, boolean>>({});
   const [consent, setConsent] = useState<Plan | null>(null);
   const [tokenFor, setTokenFor] = useState<Plan | null>(null);
+  const tokenDialogOpener = useRef<HTMLButtonElement | null>(null);
   const [shopFor, setShopFor] = useState<Plan | null>(null);
   const [shop, setShop] = useState("");
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<string>("all");
+  const [filter, setFilter] = useState<ConnectionFilter>("all");
+  const [category, setCategory] = useState("all");
+
+  const canManage = Boolean(data?.canTest) && !isGuest;
+  const allowedByPlan = canConnectIntegrations ?? hasAgentPlan;
 
   const returnTo = chatId ? `/chat/${chatId}` : null;
 
@@ -129,7 +174,10 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
     fetch(`/api/integrations/smart-connect${query}`, { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
       .then((body: Payload) => {
-        if (!cancelled) setData(body);
+        if (!cancelled) {
+          setData(body);
+          setConnectionChanges({});
+        }
       })
       .catch(() => {
         if (!cancelled) setLoadError(true);
@@ -148,7 +196,10 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
         return;
       }
       const body = (await response.json().catch(() => null)) as Probe | null;
-      if (body?.state) setProbes((current) => ({ ...current, [provider]: body }));
+      if (!body?.state) throw new Error("probe response unavailable");
+      setProbes((current) => ({ ...current, [provider]: body }));
+    } catch {
+      setProbes((current) => ({ ...current, [provider]: { state: "PROVIDER_UNAVAILABLE" } }));
     } finally {
       setBusy((current) => ({ ...current, [provider]: false }));
     }
@@ -178,17 +229,22 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
   );
 
   const connect = useCallback(
-    (plan: Plan) => {
+    (plan: Plan, opener: HTMLButtonElement) => {
+      if (plan.action === "consent") {
+        go(plan, plan.connectUrl);
+        return;
+      }
       if (plan.action === "shop") {
         setShopFor(plan);
         return;
       }
       if (plan.action === "token") {
+        tokenDialogOpener.current = opener;
         setTokenFor(plan);
         return;
       }
       if (plan.action === "advanced") {
-        go(plan, `/settings/integrations?advanced=1#${plan.providerId}`);
+        go(plan, connectorSettingsHref(plan.providerId));
         return;
       }
       if (plan.method === "oauth") {
@@ -213,23 +269,32 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
   );
 
   const displayName = useCallback(
-    (plan: Plan) => (ar ? plan.nameAr : plan.name) ?? NAMES[plan.providerId] ?? plan.providerId,
+    (plan: Plan) => (ar ? plan.nameAr : plan.name) ?? plan.name ?? NAMES[plan.providerId] ?? plan.providerId,
     [ar],
   );
+
+  const connectionChanged = (provider: string, connected: boolean) => {
+    setConnectionChanges((current) => ({ ...current, [provider]: connected }));
+    setProbes(({ [provider]: _previous, ...remaining }) => remaining);
+  };
 
   const stateOf = useCallback(
     (plan: Plan): PanelState => {
       if (!data) return "NOT_CONFIGURED";
+      const changed = connectionChanges[plan.providerId];
+      if (changed === false) return "NOT_CONFIGURED";
       const result = probes[plan.providerId];
       if (result && "forbidden" in result) return "PERMISSION_DENIED";
-      const storedState = data.stored.needsReconnect.includes(plan.providerId)
+      const storedState = changed === true
+        ? "connected"
+        : data.stored.needsReconnect.includes(plan.providerId)
         ? "needs_reconnect"
         : data.stored.connected.includes(plan.providerId)
           ? "connected"
           : "none";
       return panelState({ stored: storedState, probe: result ?? null, executedAt: data.executable?.[plan.providerId] ?? null });
     },
-    [data, probes],
+    [connectionChanges, data, probes],
   );
 
   const categories = useMemo(() => {
@@ -241,24 +306,17 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
   const rows = useMemo(() => {
     const all = data?.plans ?? [];
     const needle = query.trim().toLowerCase();
-    const rank = (plan: Plan) => {
-      const state = stateOf(plan);
-      if (state === "AUTH_EXPIRED" || state === "PERMISSION_DENIED") return 0;
-      if (state === "VERIFIED" || state === "EXECUTABLE" || state === "CONNECTED") return 1;
-      return 2;
-    };
     return all
-      .filter((plan) => {
-        if (filter === "connected" && rank(plan) === 2) return false;
-        if (filter !== "all" && filter !== "connected" && plan.category !== filter) return false;
+      .map((plan) => ({ plan, state: stateOf(plan) }))
+      .filter(({ plan, state }) => {
+        if (filter !== "all" && connectionFilter(state) !== filter) return false;
+        if (category !== "all" && plan.category !== category) return false;
         if (!needle) return true;
         return [plan.providerId, plan.name, plan.nameAr, plan.description, plan.descriptionAr]
           .some((value) => value?.toLowerCase().includes(needle));
       })
-      .map((plan, index) => ({ plan, index }))
-      .sort((a, b) => rank(a.plan) - rank(b.plan) || a.index - b.index)
-      .map(({ plan }) => plan);
-  }, [data, query, filter, stateOf]);
+      .sort((a, b) => FILTER_ORDER[connectionFilter(a.state)] - FILTER_ORDER[connectionFilter(b.state)]);
+  }, [category, data, query, filter, stateOf]);
 
   if (loadError) {
     return (
@@ -270,130 +328,163 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
   if (!data) {
     return <p className="text-muted-foreground text-sm">{ar ? "جارٍ التحميل…" : "Loading…"}</p>;
   }
+  const setupRestriction = !canManage
+    ? ar ? "الربط متاح لمالك مساحة العمل أو مديرها." : "Only a workspace owner or admin can connect."
+    : !allowedByPlan
+      ? ar ? "الباقة الحالية لا تشمل ربط الخدمات." : "The current plan does not include service connections."
+      : null;
 
   return (
     <div className="flex flex-col gap-3" data-testid="smart-connect-center" dir={ar ? "rtl" : "ltr"}>
       <div className="flex flex-col gap-2">
-        <input
-          aria-label={ar ? "ابحث عن موصل" : "Search connectors"}
-          className="bg-background min-h-11 w-full rounded-lg border px-3 text-sm"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={ar ? "ابحث: Shopify، Gmail، إعلانات…" : "Search: Shopify, Gmail, ads…"}
-          type="search"
-          value={query}
-        />
-        <div className="flex gap-2 overflow-x-auto pb-1" role="tablist">
-          {["all", "connected", ...categories].map((key) => (
-            <button
-              aria-selected={filter === key}
-              className={`shrink-0 rounded-full border px-3 py-1 text-xs ${filter === key ? "bg-foreground text-background" : "text-muted-foreground"}`}
-              key={key}
-              onClick={() => setFilter(key)}
-              role="tab"
+        <div className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="relative min-w-0">
+            <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              aria-label={ar ? "ابحث عن موصل" : "Search connectors"}
+              className="min-h-11 w-full rounded-xl border bg-background pe-3 ps-10 text-base sm:text-sm"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={ar ? "ابحث باسم الخدمة" : "Search by service name"}
+              type="search"
+              value={query}
+            />
+          </div>
+          <select
+            aria-label={ar ? "نوع الخدمة" : "Service category"}
+            className="min-h-11 min-w-0 rounded-xl border bg-background px-3 text-base sm:text-sm"
+            onChange={(event) => setCategory(event.target.value)}
+            value={category}
+          >
+            <option value="all">{ar ? "كل أنواع الخدمات" : "All service categories"}</option>
+            {categories.map((key) => (
+              <option key={key} value={key}>{CATEGORIES[key]?.[lang] ?? key}</option>
+            ))}
+          </select>
+        </div>
+        <div aria-label={ar ? "حالة الاتصال" : "Connection status"} className="flex flex-wrap gap-2" role="group">
+          {FILTERS.map(({ id, ar: arabic, en: english }) => (
+            <Button
+              aria-pressed={filter === id}
+              className="min-h-11 rounded-full"
+              key={id}
+              onClick={() => setFilter(id)}
+              size="sm"
               type="button"
+              variant={filter === id ? "default" : "outline"}
             >
-              {key === "all" ? (ar ? "الكل" : "All") : key === "connected" ? (ar ? "المتصلة" : "Connected") : ar ? (CATEGORIES[key]?.ar ?? key) : (CATEGORIES[key]?.en ?? key)}
-            </button>
+              {ar ? arabic : english}
+            </Button>
           ))}
         </div>
       </div>
       {rows.length === 0 && (
-        <p className="text-muted-foreground text-sm">{ar ? "لا يوجد موصل بهذا الاسم." : "No connector matches."}</p>
+        <p className="text-sm text-muted-foreground" role="status">
+          {ar ? "لا توجد خدمات تطابق البحث أو عوامل التصفية." : "No services match the search or filters."}
+        </p>
       )}
       <ul className="grid gap-3 sm:grid-cols-2">
-        {rows.map((plan) => {
+        {rows.map(({ plan, state }) => {
           const provider = plan.providerId;
           const result = probes[provider];
-          const forbidden = Boolean(result && "forbidden" in result);
           const probe = result && !("forbidden" in result) ? result : null;
-          const storedState = data.stored.needsReconnect.includes(provider)
-            ? "needs_reconnect"
-            : data.stored.connected.includes(provider)
-              ? "connected"
-              : "none";
-          const checking = busy[provider] && !probe;
-          const state: PanelState = forbidden ? "PERMISSION_DENIED" : panelState({ stored: storedState, probe, executedAt: data.executable?.[provider] ?? null });
-          const label = PANEL_STATE_LABELS[state];
-          const broken = state === "AUTH_EXPIRED" || state === "PERMISSION_DENIED";
-          const setup = state === "NOT_CONFIGURED" || state === "UNSUPPORTED";
+          const description = (ar ? plan.descriptionAr : plan.description) ?? plan.description;
+          const linked = connectionFilter(state) === "connected";
+          const reconnect = state === "AUTH_EXPIRED" || state === "PERMISSION_DENIED";
+          const guideHref = plan.action === "advanced" && !chatId ? connectorSettingsHref(provider) : null;
+          const setupLabel = reconnect
+            ? ar ? "إعادة الربط" : "Reconnect"
+            : plan.action === "advanced"
+              ? ar ? "افتح دليل الإعداد" : "Open setup guide"
+              : plan.action === "token"
+                ? ar ? "خيارات الربط" : "Connection options"
+                : ar ? "ربط" : "Connect";
+          const testFailed = probe?.state === "PROVIDER_UNAVAILABLE" && probe.code !== "no_probe";
           return (
-            <li className="flex flex-col justify-between rounded-xl border p-3" data-provider={provider} data-state={state} key={provider}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span aria-hidden className="bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg font-semibold text-sm">
-                    {initials(plan.name ?? NAMES[provider] ?? provider)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-medium leading-tight">{displayName(plan)}</p>
-                    {(ar ? plan.descriptionAr : plan.description) && (
-                      <p className="line-clamp-2 text-muted-foreground text-xs">{ar ? plan.descriptionAr : plan.description}</p>
-                    )}
-                  </div>
+            <li className="min-w-0 rounded-2xl border bg-card p-4" data-provider={provider} data-state={state} key={provider}>
+              <div className="flex min-w-0 items-start gap-3">
+                <ConnectorLogo providerId={provider} size={40} />
+                <div className="min-w-0 space-y-1">
+                  <h3 className="break-words font-semibold leading-tight">{displayName(plan)}</h3>
+                  {description && <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>}
                 </div>
-                <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] ${TONE[state]}`}>
-                  {checking ? (ar ? "جارٍ الفحص الحي…" : "Checking live…") : ar ? label.ar : label.en}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className={`rounded-md border px-2 py-0.5 text-xs ${TONE[state]}`}>
+                  {PANEL_STATE_LABELS[state][lang]}
                 </span>
+                <span className="text-xs text-muted-foreground">{setupMethod(plan, ar)}</span>
               </div>
-
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                {(setup || broken) && (
-                  <Button className="min-h-11" onClick={() => connect(plan)} size="sm">
-                    {broken
-                      ? ar
-                        ? "إصلاح الاتصال"
-                        : "Repair connection"
-                      : plan.action === "consent" || plan.action === "shop"
-                        ? ar
-                          ? "ربط بضغطة"
-                          : "Connect"
-                        : plan.action === "token"
-                          ? ar
-                            ? "ربط بمفتاح"
-                            : "Connect with key"
-                          : ar
-                            ? "إعداد"
-                            : "Set up"}
+              <div className="mt-4 space-y-2">
+                {linked && data.canTest && (
+                  <Button className="min-h-11 w-full" disabled={busy[provider]} onClick={() => void test(provider)} size="sm" variant="outline">
+                    {busy[provider] ? (ar ? "جارٍ الاختبار…" : "Testing…") : ar ? "اختبار الاتصال" : "Test connection"}
                   </Button>
                 )}
-                {!setup && !broken && (
-                  <Button className="min-h-11" onClick={() => connect(plan)} size="sm" variant="outline">
-                    {ar ? "إعادة الربط" : "Reconnect"}
-                  </Button>
+                {!linked && (!setupRestriction || plan.action === "advanced") && (
+                  guideHref ? (
+                    <Button asChild className="min-h-11 w-full" size="sm">
+                      <Link href={guideHref} prefetch={false}>
+                        <Link2 aria-hidden="true" />
+                        {setupLabel}
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button className="min-h-11 w-full" onClick={(event) => connect(plan, event.currentTarget)} size="sm">
+                      <Link2 aria-hidden="true" />
+                      {setupLabel}
+                    </Button>
+                  )
                 )}
-                {!setup && (
-                <Button
-                  className="min-h-11"
-                  disabled={busy[provider] || !data.canTest}
-                  onClick={() => test(provider)}
-                  size="sm"
-                  variant="secondary"
-                >
-                  {busy[provider] ? (ar ? "جارٍ الفحص…" : "Testing…") : ar ? "اختبار آمن" : "Safe test"}
-                </Button>
+                {!linked && setupRestriction && plan.action !== "advanced" && (
+                  <p className="text-xs text-muted-foreground">{setupRestriction}</p>
                 )}
-                <Button
-                  aria-expanded={Boolean(open[provider])}
-                  className="min-h-11"
-                  onClick={() => setOpen((current) => ({ ...current, [provider]: !current[provider] }))}
-                  size="sm"
-                  variant="ghost"
-                >
-                  {ar ? "التشخيص" : "Diagnostics"}
-                </Button>
-                {plan.method === "webhook" && (
-                  <Button className="min-h-11" onClick={() => copy(data.templates.n8n)} size="sm" variant="ghost">
-                    {ar ? "قالب n8n" : "n8n template"}
-                  </Button>
-                )}
-                {plan.method === "mcp" && (
-                  <Button className="min-h-11" onClick={() => copy(data.templates.mcp)} size="sm" variant="ghost">
-                    {ar ? "قالب MCP" : "MCP template"}
-                  </Button>
+                {testFailed && (
+                  <p className="text-xs text-muted-foreground" role="status">
+                    {ar ? "تعذّر التحقق الآن. جرّب اختبار الاتصال مجددًا." : "Could not verify now. Try testing the connection again."}
+                  </p>
                 )}
               </div>
 
-              {open[provider] && (
-                <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs" data-testid={`diagnostics-${provider}`}>
+              <details className="group mt-2 border-t">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+                  {ar ? "تفاصيل الاتصال" : "Connection details"}
+                  <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {linked && (!setupRestriction || plan.action === "advanced") && (
+                    <Button className="min-h-11" onClick={(event) => connect(plan, event.currentTarget)} size="sm" variant="outline">
+                      {ar ? "إعادة الربط" : "Reconnect"}
+                    </Button>
+                  )}
+                  {reconnect && data.canTest && (
+                    <Button className="min-h-11" disabled={busy[provider]} onClick={() => void test(provider)} size="sm" variant="outline">
+                      {busy[provider] ? (ar ? "جارٍ الاختبار…" : "Testing…") : ar ? "اختبار الاتصال" : "Test connection"}
+                    </Button>
+                  )}
+                  {plan.action === "consent" && !setupRestriction && (
+                    <Button className="min-h-11" onClick={() => setConsent(plan)} size="sm" variant="outline">
+                      {ar ? "الصلاحيات وخيارات الربط" : "Permissions and link options"}
+                    </Button>
+                  )}
+                  {state !== "NOT_CONFIGURED" && canManage && (
+                    <Button asChild className="min-h-11" size="sm" variant="outline">
+                      <a href={connectorSettingsHref(provider)}>
+                        {ar ? "إدارة الاتصال والفصل" : "Manage or disconnect"}
+                      </a>
+                    </Button>
+                  )}
+                  {plan.method === "webhook" && (
+                    <Button className="min-h-11" onClick={() => void copy(data.templates.n8n)} size="sm" variant="outline">
+                      {ar ? "نسخ قالب n8n" : "Copy n8n template"}
+                    </Button>
+                  )}
+                  {plan.method === "mcp" && (
+                    <Button className="min-h-11" onClick={() => void copy(data.templates.mcp)} size="sm" variant="outline">
+                      {ar ? "نسخ قالب MCP" : "Copy MCP template"}
+                    </Button>
+                  )}
+                </div>
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-words text-xs" data-testid={`diagnostics-${provider}`}>
                   <dt className="text-muted-foreground">{ar ? "الطريقة" : "Method"}</dt>
                   <dd>{ar ? METHOD[plan.method].ar : METHOD[plan.method].en}</dd>
                   <dt className="text-muted-foreground">{ar ? "الحالة" : "State"}</dt>
@@ -419,19 +510,22 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
                       {ar ? "الاختبار الحي متاح لمالك مساحة العمل أو مديرها." : "Live tests are for workspace owners and admins."}
                     </dd>
                   )}
+                  {linked && setupRestriction && plan.action !== "advanced" && (
+                    <dd className="col-span-2 text-muted-foreground">{setupRestriction}</dd>
+                  )}
                   {plan.readOnlyNote && <dd className="col-span-2 text-muted-foreground">{ar ? plan.readOnlyNote.ar : plan.readOnlyNote.en}</dd>}
                 </dl>
-              )}
+              </details>
             </li>
           );
         })}
       </ul>
 
       <Dialog onOpenChange={(value) => !value && setConsent(null)} open={Boolean(consent)}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" dir={ar ? "rtl" : "ltr"}>
           {consent && (
             <>
-              <DialogHeader>
+              <DialogHeader className="text-start sm:text-start">
                 <DialogTitle>
                   {ar ? `ربط ${displayName(consent)}` : `Connect ${displayName(consent)}`}
                 </DialogTitle>
@@ -455,7 +549,7 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
                 ))}
               </ul>
               {consent.readOnlyNote && <p className="text-muted-foreground text-xs">{ar ? consent.readOnlyNote.ar : consent.readOnlyNote.en}</p>}
-              <DialogFooter className="flex-col gap-2 sm:flex-row">
+              <DialogFooter className="flex-col gap-2 sm:flex-row sm:space-x-0">
                 {consent.readOnlyConnectUrl && (
                   <Button className="min-h-11" onClick={() => go(consent, consent.readOnlyConnectUrl as string)} variant="outline">
                     {ar ? "قراءة فقط" : "Read only"}
@@ -471,20 +565,20 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
       </Dialog>
 
       <Dialog onOpenChange={(value) => !value && setShopFor(null)} open={Boolean(shopFor)}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" dir={ar ? "rtl" : "ltr"}>
           {shopFor && (
             <>
-              <DialogHeader>
+              <DialogHeader className="text-start sm:text-start">
                 <DialogTitle>{ar ? `ربط ${displayName(shopFor)}` : `Connect ${displayName(shopFor)}`}</DialogTitle>
                 <DialogDescription>
                   {ar
-                    ? "اكتب اسم متجرك، وستُفتح صفحة الموافقة الرسمية للمتجر. وافق وستعود متصلاً دون نسخ أي مفتاح."
-                    : "Type your store name; the store's own approval page opens. Approve and you come back connected, no key to copy."}
+                    ? "اكتب اسم متجرك للانتقال إلى صفحة التفويض الرسمية. بعد الموافقة ستعود إلى زوكا."
+                    : "Enter your store name to open the store’s official consent page. After approving, you’ll return to ZOOKA."}
                 </DialogDescription>
               </DialogHeader>
               <input
                 aria-label={ar ? "اسم المتجر" : "Store name"}
-                className="bg-background min-h-11 w-full rounded-lg border px-3 text-sm"
+                className="bg-background min-h-11 w-full rounded-lg border px-3 text-base"
                 dir="ltr"
                 onChange={(event) => setShop(event.target.value)}
                 placeholder="mystore.myshopify.com"
@@ -518,56 +612,71 @@ export function SmartConnectCenter({ chatId, lang: pageLang }: { chatId?: string
       </Dialog>
 
       <Dialog onOpenChange={(value) => !value && setTokenFor(null)} open={Boolean(tokenFor)}>
-        <DialogContent>
+        <DialogContent
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+          dir={ar ? "rtl" : "ltr"}
+          onCloseAutoFocus={(event) => {
+            const opener = tokenDialogOpener.current;
+            tokenDialogOpener.current = null;
+            if (opener?.isConnected && !opener.disabled) {
+              event.preventDefault();
+              opener.focus();
+            }
+          }}
+        >
           {tokenFor && (
             <>
-              <DialogHeader>
-                <DialogTitle>{ar ? `ربط ${displayName(tokenFor)}` : `Connect ${displayName(tokenFor)}`}</DialogTitle>
+              <DialogHeader className="text-start sm:text-start">
+                <DialogTitle>{ar ? `خيارات ربط ${displayName(tokenFor)}` : `${displayName(tokenFor)} connection options`}</DialogTitle>
                 <DialogDescription>
                   {ar
-                    ? "هذه الخدمة تُربط بمفتاح وصول من حسابك. نتحقق منه بقراءة حية قبل الحفظ، ويُحفظ مشفّراً ولا يظهر في المحادثة."
-                    : "This service connects with an access key from your account. It is checked with a live read before saving and stored encrypted, never shown in chat."}
+                    ? "يتوفر حاليًا الربط المتقدم بمفتاح وصول من حساب الخدمة. يتحقق زوكا منه قبل حفظه مشفرًا."
+                    : "This service currently uses an access key for advanced setup. ZOOKA verifies the key before storing it encrypted."}
                 </DialogDescription>
               </DialogHeader>
               {tokenFor.guide && (
-                <div className="flex max-h-56 flex-col gap-2 overflow-y-auto rounded-lg border p-3 text-sm">
+                <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
                   <p className="font-medium">
                     {ar ? "المطلوب: " : "You need: "}
-                    {ar ? tokenFor.guide.credential.ar : tokenFor.guide.credential.en}
+                    {tokenFor.guide.credential[lang]}
                   </p>
                   {tokenFor.guide.prerequisites.length > 0 && (
-                    <ul className="list-disc ps-5 text-muted-foreground text-xs">
+                    <ul className="text-muted-foreground list-disc ps-5 text-xs">
                       {tokenFor.guide.prerequisites.map((item) => (
-                        <li key={item.en}>{ar ? item.ar : item.en}</li>
+                        <li key={item.en}>{item[lang]}</li>
                       ))}
                     </ul>
                   )}
                   <ol className="list-decimal ps-5 text-xs">
                     {tokenFor.guide.steps.map((step) => (
                       <li className="py-0.5" key={step.en}>
-                        {ar ? step.ar : step.en}
+                        {step[lang]}
                       </li>
                     ))}
                   </ol>
                 </div>
               )}
-              <TokenConnectionControl
-                canManage={data.canTest}
-                label={displayName(tokenFor)}
-                lang={ar ? "ar" : "en"}
-                provider={tokenFor.providerId}
-                tokenHint={tokenFor.tokenHint ? (ar ? tokenFor.tokenHint.ar : tokenFor.tokenHint.en) : ar ? "مفتاح الوصول" : "Access key"}
-              />
-              <DialogFooter className="flex-col gap-2 sm:flex-row">
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {tokenFor.tokenHint?.docsUrl && (
-                  <a className="text-xs underline" href={tokenFor.tokenHint.docsUrl} rel="noreferrer" target="_blank">
-                    {ar ? "من أين أحصل على المفتاح؟" : "Where do I get the key?"}
+                  <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={tokenFor.tokenHint.docsUrl} rel="noreferrer" target="_blank">
+                    {ar ? "طريقة الحصول على المفتاح" : "How to get the key"}
                   </a>
                 )}
-                <a className="text-xs underline" href={`/settings/integrations?advanced=1#${tokenFor.providerId}`}>
-                  {ar ? "الدليل الكامل خطوة بخطوة" : "Full step-by-step guide"}
+                <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={connectorSettingsHref(tokenFor.providerId)}>
+                  {ar ? "دليل إعداد الخدمة" : "Provider setup guide"}
                 </a>
-              </DialogFooter>
+              </div>
+              <TokenConnectionControl
+                allowTokenReplacement
+                canConnect={allowedByPlan}
+                canManage={canManage}
+                label={displayName(tokenFor)}
+                lang={lang}
+                onConnectionChange={(connected) => connectionChanged(tokenFor.providerId, connected)}
+                provider={tokenFor.providerId}
+                showDisconnect={false}
+                tokenHint={tokenFor.tokenHint?.[lang] ?? (ar ? "مفتاح الوصول" : "Access key")}
+              />
             </>
           )}
         </DialogContent>

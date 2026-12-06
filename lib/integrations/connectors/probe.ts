@@ -257,7 +257,7 @@ async function probeGoogle(providerId: string, workspaceId: string): Promise<Pro
 }
 
 /** OAuth providers (GitHub, Vercel): call the provider's own identity endpoint. */
-async function probeOAuth(providerId: string, workspaceId: string): Promise<ProbeResult> {
+async function probeOAuth(providerId: string, workspaceId: string, oauthToken?: string): Promise<ProbeResult> {
   const definition = OAUTH_PROVIDERS[providerId as keyof typeof OAUTH_PROVIDERS];
   // The credential tested here is the one the card displays. The card reads the
   // workspace connection store; this check read only the OAuth store, so a provider
@@ -266,11 +266,12 @@ async function probeOAuth(providerId: string, workspaceId: string): Promise<Prob
   // store wins when it has a row, otherwise the workspace token is tested, and the
   // answer records which store answered.
   // GitHub's OAuth token expires every 8 hours: test the refreshed token, as the tools use it.
-  let token =
+  let token = oauthToken ?? (
     definition.id === "github"
       ? ((await getFreshGitHubOAuthToken(workspaceId).catch(() => null)) ??
         (await getOAuthAccessToken(workspaceId, definition.id)))
-      : await getOAuthAccessToken(workspaceId, definition.id);
+      : await getOAuthAccessToken(workspaceId, definition.id)
+  );
   let credentialSource: "oauth" | "workspace" = "oauth";
   if (!token) {
     const stored = await getIntegrationTokens(workspaceId, providerId).catch(() => null);
@@ -566,6 +567,13 @@ export async function probeIntegration(input: {
   const workspaceId = input.workspaceId;
   // "GitHub", "Google Drive", "google-ads": every spelling reaches the same stored id.
   const providerId = resolveProviderId(input.providerId);
+
+  // X has both an OAuth grant and a metered connector for pasted keys. Test
+  // the OAuth grant when present, as its account is the one the card shows.
+  if (providerId === "x") {
+    const token = await getOAuthAccessToken(workspaceId, providerId);
+    if (token) return probeOAuth(providerId, workspaceId, token);
+  }
 
   if (getConnectorSpec(providerId)) {
     const outcome = await timed(async () =>

@@ -1,10 +1,18 @@
 "use client";
 
+import { Cable } from "lucide-react";
 import { useState } from "react";
 import { useBilling } from "@/components/billing-provider";
 import { SmartConnectCenter } from "@/components/smart-connect/smart-connect-center";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 
 /**
  * The Connectors button in the chat header. It opens Smart Connect for this chat, so connecting or
@@ -13,15 +21,25 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 export function ConnectorStatusPanel({ chatId }: { chatId: string }) {
   const { lang } = useBilling();
   const ar = lang === "ar";
+  const label = ar ? "الموصلات" : "Connectors";
   const [open, setOpen] = useState(false);
   return (
     <Sheet onOpenChange={setOpen} open={open}>
       <SheetTrigger asChild>
-        <Button className="h-8 px-2" data-testid="connector-status-trigger" variant="outline">
-          {ar ? "الموصلات" : "Connectors"}
+        <Button
+          className="min-h-11 min-w-11 shrink-0 gap-1.5 px-2 md:min-h-8 md:min-w-8"
+          data-testid="connector-status-trigger"
+          title={label}
+          variant="outline"
+        >
+          <Cable aria-hidden="true" className="size-4" />
+          <span className="sr-only sm:not-sr-only">{label}</span>
         </Button>
       </SheetTrigger>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-md" side={ar ? "left" : "right"}>
+      <SheetContent
+        className="w-full overflow-y-auto sm:max-w-md"
+        side={ar ? "left" : "right"}
+      >
         <SheetHeader>
           <SheetTitle>{ar ? "مركز الاتصال الذكي" : "Smart Connect"}</SheetTitle>
           <SheetDescription>
@@ -30,7 +48,9 @@ export function ConnectorStatusPanel({ chatId }: { chatId: string }) {
               : "Status from the server. Verified means a live read succeeded just now. After connecting we return here and resume your request."}
           </SheetDescription>
         </SheetHeader>
-        <div className="px-4 pb-6">{open && <SmartConnectCenter chatId={chatId} />}</div>
+        <div className="px-4 pb-6">
+          {open && <SmartConnectCenter chatId={chatId} />}
+        </div>
       </SheetContent>
     </Sheet>
   );
