@@ -87,7 +87,21 @@ describe("integration probe", () => {
     vi.unstubAllGlobals();
   });
 
-  it("labels the platform Stripe account when the workspace has no key of its own", async () => {
+  it("never shows a workspace without its own Stripe key as verified, or reveals the platform account", async () => {
+    getIntegrationTokens.mockResolvedValue(null);
+    process.env.STRIPE_SECRET_KEY = "sk_test_platform";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "stripe" });
+    expect(result.ok).toBe(false);
+    expect(result.state).toBe("NOT_CONNECTED");
+    expect(result.account).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    delete process.env.STRIPE_SECRET_KEY;
+  });
+
+  it("labels the platform Stripe account for an operator who asks for it", async () => {
     getIntegrationTokens.mockResolvedValue(null);
     process.env.STRIPE_SECRET_KEY = "sk_test_platform";
     vi.stubGlobal(
@@ -99,7 +113,7 @@ describe("integration probe", () => {
         })
       )
     );
-    const result = await probeIntegration({ workspaceId: "ws", providerId: "stripe" });
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "stripe", allowPlatform: true });
     expect(result.ok).toBe(true);
     // The caller can tell the tenant's account from the platform's.
     expect(result.detail.credential).toBe("platform");
