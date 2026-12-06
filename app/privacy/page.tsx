@@ -35,7 +35,7 @@ async function PrivacyContent() {
           {ar ? "سياسة الخصوصية" : "Privacy Policy"}
         </h1>
         <p className="text-muted-foreground text-sm">
-          {ar ? "آخر تحديث: 30 أكتوبر 2026" : "Last updated: October 30, 2026"}
+          {ar ? "آخر تحديث: 5 ديسمبر 2026" : "Last updated: December 5, 2026"}
         </p>
       </header>
 
@@ -62,8 +62,8 @@ async function PrivacyContent() {
             <h2 className="font-semibold text-lg">المعلومات التي نجمعها</h2>
             <ul className="flex list-disc flex-col gap-2 ps-5">
               <li>
-                بيانات الحساب: بريدك الإلكتروني وكلمة المرور (تُخزَّن كتشفير
-                آمن فقط).
+                بيانات الحساب: بريدك الإلكتروني، وقيمة تجزئة كلمة المرور
+                باستخدام bcrypt.
               </li>
               <li>
                 محتوى المحادثات: الرسائل التي ترسلها والردود المولَّدة، وتُحفظ
@@ -88,41 +88,51 @@ async function PrivacyContent() {
               المحادثات.
             </p>
 
-            <h2 className="font-semibold text-lg">بيانات Google (Gmail وGoogle Drive)</h2>
+            <h2 className="font-semibold text-lg">بيانات حساب Google المرتبط</h2>
             <p>
-              عند ربط حساب Google بمساحة عملك، يطلب التطبيق ثلاث صلاحيات:
-              قراءة Gmail (gmail.readonly)، وإرسال بريد من Gmail (gmail.send)،
-              وقراءة Google Drive (drive.readonly). يستخدم الوكيل هذه الصلاحيات
-              للبحث عن رسائل البريد وقراءتها، ولإرسال رسالة بريد نيابةً عنك
-              عندما تطلب ذلك صراحةً، وللبحث عن ملفات Drive وقراءة نصها عند
-              طلبك فقط.
+              يطلب الربط للقراءة فقط صلاحيتَي قراءة Gmail ‏(gmail.readonly)
+              وGoogle Drive ‏(drive.readonly). يتيح ذلك للوكيل البحث في
+              بريدك وقراءة الرسائل، وعرض بيانات ملفات Drive وقراءة نص
+              مستندات Google والملفات النصية لتنفيذ طلبك.
+            </p>
+            <p>
+              يطلب الربط الكامل أيضًا صلاحيتَي إرسال البريد (gmail.send)
+              والوصول إلى أحداث Google Calendar ‏(calendar.events). إذا
+              منحتَ التفويض، يستطيع الوكيل عرض عناوين أحداث تقويمك الأساسي
+              وأوقاتها وحالتها وروابطها وعناوين بريد المشاركين. عند موافقتك
+              على الإجراء في المحادثة، يستطيع إرسال رسالة نصية عبر Gmail أو
+              إنشاء حدث في التقويم. ويتولى Google إرسال الدعوات إلى الضيوف
+              الذين تضيفهم للحدث.
+            </p>
+            <p>
+              ربط Google Analytics وSearch Console من لوحة النمو تفويض
+              مستقل لمالك مساحة العمل. يطلب صلاحيتَي قراءة تقارير حركة الموقع
+              (analytics.readonly) ونتائج البحث (webmasters.readonly) لعرض
+              بيانات الأداء في اللوحة.
             </p>
             <ul className="flex list-disc flex-col gap-2 ps-5">
-              <li>
-                لا وصول تدميري: لا يستطيع التطبيق حذف بريد أو تعديله، ولا
-                إنشاء ملفات في Drive أو تعديلها أو حذفها. الإرسال محدود برسالة
-                نصية واحدة يصوغها الوكيل بناءً على طلبك، وتظهر لك في المحادثة.
-              </li>
               <li>
                 تُخزَّن رموز OAuth (access وrefresh token) مشفّرة بمفتاح خاص
                 بالخادم، ومرتبطة بمساحة عملك وحدها.
               </li>
               <li>
-                يمكنك إلغاء الربط في أي وقت من صفحة التكاملات، فيُحذف الاتصال
-                المشفّر ويُطلب إبطال التفويض من Google.
+                يستطيع مسؤولو مساحة العمل فصل الربط المشترك لـGmail وDrive
+                والتقويم من صفحة التكاملات. يزيل زوكا الاتصال المحفوظ عند
+                اكتمال الفصل ويحاول إبطال التفويض لدى Google. يمكنك مراجعة
+                التفويضات وإلغاؤها من{" "}
+                <a className="underline" href="https://myaccount.google.com/connections">
+                  صفحة عمليات الربط في حساب Google
+                </a>
+                .
               </li>
               <li>
                 لا نبيع بيانات Google الخاصة بك، ولا نستخدمها للإعلانات، ولا
                 لتدريب نماذج ذكاء اصطناعي عامة.
               </li>
               <li>
-                نص الرسالة أو الملف الذي يطلبه الوكيل يُرسل إلى مزوّد النموذج
-                لتوليد الرد، ويُحفظ ضمن سجل المحادثة كما هو موضح أعلاه. لا
-                يُخزَّن محتوى بريدك أو ملفاتك بشكل منفصل على خوادمنا.
-              </li>
-              <li>
-                استخدام التطبيق لبيانات Google يلتزم بسياسة بيانات مستخدمي
-                Google، بما في ذلك متطلبات الاستخدام المحدود (Limited Use).
+                يمكن إرسال نتائج أدوات Gmail وDrive والتقويم التي يستخدمها
+                الوكيل إلى مزوّد النموذج لتوليد الرد، ويمكن أن تبقى هذه
+                النتائج في سجل المحادثة بعد فصل الاتصال.
               </li>
             </ul>
 
@@ -186,46 +196,55 @@ async function PrivacyContent() {
               or confidential information in chats.
             </p>
 
-            <h2 className="font-semibold text-lg">Google user data (Gmail and Google Drive)</h2>
+            <h2 className="font-semibold text-lg">Data from your connected Google account</h2>
             <p>
-              When you connect a Google account to your workspace, the app
-              requests three scopes: Gmail read access (gmail.readonly), Gmail
-              send access (gmail.send), and Google Drive read access
-              (drive.readonly). The Agent uses them to search and read email
-              messages, to send an email on your behalf when you explicitly ask
-              it to, and to search Drive files and read their text, only when
-              you ask.
+              The read-only connection requests Gmail read access
+              (gmail.readonly) and Google Drive read access (drive.readonly).
+              This lets the Agent search your mailbox and read messages, list
+              Drive file details, and read Google Docs and text files to carry
+              out your request.
+            </p>
+            <p>
+              The full connection also requests permission to send Gmail
+              messages (gmail.send) and access Google Calendar events
+              (calendar.events). If authorized, the Agent can list event
+              titles, times, statuses, links, and guest email addresses on
+              your primary calendar. When you approve the action in chat, the
+              Agent can send a plain-text Gmail message or create a calendar
+              event. Google sends invitations to any guests you add to the
+              event.
+            </p>
+            <p>
+              Connecting Google Analytics and Search Console in the Growth
+              dashboard uses a separate grant for the workspace owner. It
+              requests read-only access to site traffic reports
+              (analytics.readonly) and search performance (webmasters.readonly)
+              to display the results in the dashboard.
             </p>
             <ul className="flex list-disc flex-col gap-2 pl-5">
-              <li>
-                No destructive access: the app cannot delete or modify existing
-                email, cannot read Drive files it was not asked about, and
-                cannot create, edit, or delete Drive files. Sending is limited
-                to a single plain-text message the Agent composes when you ask
-                for it, and every send is shown to you in the conversation.
-              </li>
               <li>
                 OAuth tokens (access and refresh) are stored encrypted with a
                 server-held key and scoped to your workspace only.
               </li>
               <li>
-                You can disconnect at any time from the integrations page,
-                which removes the encrypted connection and asks Google to
-                revoke the grant.
+                Workspace admins can disconnect the shared Gmail, Drive, and
+                Calendar connection from the integrations page. When the
+                disconnection completes, ZOOKA removes the stored connection
+                and attempts to revoke the grant with Google. You can review
+                and revoke access from your{" "}
+                <a className="underline" href="https://myaccount.google.com/connections">
+                  Google Account connections
+                </a>
+                .
               </li>
               <li>
                 We do not sell your Google data, use it for advertising, or use
                 it to train generalized AI models.
               </li>
               <li>
-                The email or file text the Agent reads is sent to the model
-                provider to produce the answer and is retained in your chat
-                history as described above. Your mail or file content is not
-                stored separately on our servers.
-              </li>
-              <li>
-                This app&apos;s use of Google data complies with the Google API
-                Services User Data Policy, including Limited Use requirements.
+                Gmail, Drive, and Calendar tool results the Agent uses may be
+                sent to the model provider to generate a reply and may remain
+                in your chat history after disconnection.
               </li>
             </ul>
 
