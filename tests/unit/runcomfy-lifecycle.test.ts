@@ -94,14 +94,30 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-function stubNetwork(statuses: string[], result: Record<string, unknown>, options: { outputFetch?: number } = {}) {
+function stubNetwork(
+  statuses: string[],
+  result: Record<string, unknown>,
+  options: { outputFetch?: number; priceUsd?: number; balanceMicrodollars?: number } = {}
+) {
   seen.length = 0;
   let poll = 0;
   routes = [
-    { match: (url) => url.includes("/v1/models?"), response: () => json(MODEL_CATALOG) },
+    {
+      match: (url) => url.includes("/v1/models?"),
+      response: () => json({
+        ...MODEL_CATALOG,
+        models: MODEL_CATALOG.models.map((model) => ({
+          ...model,
+          base_price_usd: options.priceUsd ?? model.base_price_usd,
+        })),
+      }),
+    },
     {
       match: (url) => url.includes("/v2/balance"),
-      response: () => json({ balance_microdollars: 500_000, balance_usd: 0.5, currency: "USD" }),
+      response: () => {
+        const balance = options.balanceMicrodollars ?? 500_000;
+        return json({ balance_microdollars: balance, balance_usd: balance / 1_000_000, currency: "USD" });
+      },
     },
     {
       match: (url) => url.includes("/status"),
@@ -155,6 +171,7 @@ const context = (payload: Record<string, unknown>) => ({
 
 beforeEach(() => {
   stored.length = 0;
+  spendCalls.length = 0;
   process.env.RUNCOMFY_API_TOKEN = "rc_test_only";
   process.env.PAID_GENERATION_ENABLED = "true";
   process.env.RUNCOMFY_POLL_INTERVAL_MS = "1";
@@ -163,10 +180,45 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   delete process.env.RUNCOMFY_API_TOKEN;
   delete process.env.PAID_GENERATION_ENABLED;
   delete process.env.RUNCOMFY_POLL_INTERVAL_MS;
   delete process.env.RUNCOMFY_POLL_BUDGET_MS;
+});
+
+describe("spending admission at the worker entry", () => {
+  test.each(["unavailable", "", null, false, {}])(
+    "rejects explicit malformed committed spend %j before spending the approval",
+    async (alreadyCommittedUsd) => {
+      stubNetwork(["completed"], { status: "succeeded" });
+      const result = await studioAiGenerate.run(context({ alreadyCommittedUsd }) as never);
+      assert.match(result.summary, /invalid_spend_budget/);
+      assert.equal(spendCalls.length, 0);
+      assert.ok(!seen.some((url) => url.includes("/v1/models/")));
+    }
+  );
+
+  test("a failed wallet read refuses before consuming the approval", async () => {
+    stubNetwork(["completed"], { status: "succeeded" });
+    routes.unshift({ match: (url) => url.includes("/v2/balance"), response: () => json({}, 503) });
+    const result = await studioAiGenerate.run(context({}) as never);
+    assert.equal(spendCalls.length, 0);
+    assert.ok(!seen.some((url) => url.includes("/v1/models/")));
+    assert.match(result.summary, /balance_not_checked/);
+  });
+
+  test.each([
+    { cap: "0.000001", balance: 500_000, reason: /over_cap/ },
+    { cap: "0.5", balance: 0, reason: /insufficient_balance/ },
+  ])("a positive subprecision quote respects the cap and wallet ($cap, $balance)", async ({ cap, balance, reason }) => {
+    vi.stubEnv("RUNCOMFY_MAX_SPEND_USD", cap);
+    stubNetwork(["completed"], { status: "succeeded" }, { priceUsd: 0.000049, balanceMicrodollars: balance });
+    const result = await studioAiGenerate.run(context({}) as never);
+    assert.match(result.summary, reason);
+    assert.equal(spendCalls.length, 0);
+    assert.ok(!seen.some((url) => url.includes("/v1/models/")));
+  });
 });
 
 describe("success: submit, poll, fetch, persist", () => {

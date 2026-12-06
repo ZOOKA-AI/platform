@@ -42,6 +42,14 @@ function imageOrVideo(payload: Record<string, unknown>): "image" | "video" {
   return "image";
 }
 
+// Omitted amounts use the configured default. Invalid explicit amounts reach the spend gates as NaN.
+function readSpendAmount(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && value.trim()) return Number(value);
+  return Number.NaN;
+}
+
 export const studioAiGenerate: WorkerTool = {
   name: "studio_ai_generate",
   description:
@@ -95,13 +103,14 @@ export const studioAiGenerate: WorkerTool = {
        * the budget; the router applies the ladder, the credential check, the approval check and the cost
        * comparison, and refuses rather than substituting a different model.
        */
+      const alreadyCommittedUsd = readSpendAmount(payload.alreadyCommittedUsd);
       const route = await routeGeneration({
         capability,
         requestedModel: payload.modelId == null ? null : String(payload.modelId),
         units: { outputs, seconds },
-        budgetUsd: payload.maxUsd == null ? undefined : Number(payload.maxUsd),
+        budgetUsd: readSpendAmount(payload.maxUsd),
         approvalReference,
-        alreadyCommittedUsd: Number(payload.alreadyCommittedUsd ?? 0) || 0,
+        alreadyCommittedUsd,
         preferProvider: payload.preferProvider == null ? null : String(payload.preferProvider),
       });
 
@@ -146,9 +155,9 @@ export const studioAiGenerate: WorkerTool = {
           },
           outputs: 1,
           approvalReference,
-          alreadyCommittedUsd: Number(payload.alreadyCommittedUsd ?? 0) || 0,
-          // A provider with no balance endpoint cannot answer this, and the gate treats unread as refused.
-          balanceMicrodollars: balanceChecked ? balanceMicrodollars : Number.MAX_SAFE_INTEGER,
+          alreadyCommittedUsd,
+          // RunComfy documents a wallet. A failed read must reach the gate as unknown.
+          balanceMicrodollars: provider.id === "runcomfy-cloud" ? balanceMicrodollars : Number.MAX_SAFE_INTEGER,
         });
 
         if (!decision.allowed) {

@@ -2,6 +2,7 @@ import "server-only";
 import { localMediaReadiness } from "../local-engines";
 
 import { estimateCostUsd } from "../cloud-cost";
+import { studioQuoteUsd } from "../spend-precision";
 import { runcomfyToken } from "../runcomfy";
 import {
   cancelRequest,
@@ -271,8 +272,8 @@ export const falGatewayProvider: GatewayProvider<GatewayReadiness> = {
     if (offer.priceUsd === null) {
       return { usd: null, kind: "unknown", note: "fal publishes per-model prices on the model page; none is configured for this model" };
     }
-    const usd = offer.priceUnit === "second" ? offer.priceUsd * Math.max(1, units.seconds ?? 1) : offer.priceUsd;
-    return { usd: Number(usd.toFixed(4)), kind: "estimated", note: `configured price ${offer.priceUsd} USD per ${offer.priceUnit}` };
+    const quantity = offer.priceUnit === "second" ? Math.max(1, units.seconds ?? 1) : 1;
+    return { usd: studioQuoteUsd(offer.priceUsd, quantity), kind: "estimated", note: `configured price ${offer.priceUsd} USD per ${offer.priceUnit}` };
   },
   async submit(offer, input) {
     const body: Record<string, unknown> = { prompt: input.prompt };

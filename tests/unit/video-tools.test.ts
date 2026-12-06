@@ -86,6 +86,7 @@ describe("video pricing and models", () => {
     expect(estimateVideoCost(5, {})).toBe(0.075);
     expect(estimateVideoCost(10, {})).toBe(0.15);
     expect(estimateVideoCost(0, {})).toBe(0);
+    expect(estimateVideoCost(2, { FAL_VIDEO_PRICE_PER_SECOND: "0.0000245" })).toBe(0.0001);
   });
 
   it("lets the owner override model and price without a deploy of code", () => {

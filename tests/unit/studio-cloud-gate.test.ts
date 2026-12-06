@@ -50,6 +50,7 @@ const request = (overrides: Record<string, unknown> = {}) => ({
 describe("cost is estimated from the documented pricing model", () => {
   test("a per-output model multiplies by the number of outputs", () => {
     assert.equal(estimateCostUsd(MODEL, { outputs: 3 }), 0.18);
+    assert.equal(estimateCostUsd({ ...MODEL, basePriceUsd: 0.1 }, { outputs: 3 }), 0.3);
   });
 
   test("a per-second model needs a duration, and refuses to guess one", () => {

@@ -2,6 +2,7 @@ import "server-only";
 
 import { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 import type { RunComfyModel } from "./runcomfy";
+import { studioQuoteUsd } from "./spend-precision";
 
 export { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 
@@ -73,14 +74,16 @@ export function estimateCostUsd(
       return null;
     }
     const count = Math.max(1, Math.floor(units.outputs ?? 1));
-    return Number((base * count).toFixed(4));
+    const cost = studioQuoteUsd(base, count);
+    return Number.isFinite(cost) ? cost : null;
   }
   if (model.priceUnit === "second") {
     const seconds = units.seconds;
     if (!Number.isFinite(seconds) || (seconds ?? 0) <= 0) {
       return null;
     }
-    return Number((base * (seconds as number)).toFixed(4));
+    const cost = studioQuoteUsd(base, seconds as number);
+    return Number.isFinite(cost) ? cost : null;
   }
   return null;
 }
@@ -141,7 +144,7 @@ export function decideSpend(
   const display =
     estimate === null
       ? "التكلفة غير معروفة لهذا النموذج، فلا يمكن عرض تقدير."
-      : `التقدير ${estimate.toFixed(2)} دولار (${request.model.pricingNote ?? `${request.model.basePriceUsd} دولار لكل ${request.model.priceUnit === "second" ? "ثانية" : "مخرج"}`}). الحد المسموح ${cap.toFixed(2)} دولار.`;
+      : `التقدير ${estimate} دولار (${request.model.pricingNote ?? `${request.model.basePriceUsd} دولار لكل ${request.model.priceUnit === "second" ? "ثانية" : "مخرج"}`}). الحد المسموح ${cap} دولار.`;
 
   return {
     allowed: refused.length === 0,
@@ -172,7 +175,7 @@ export function approvalSummary(input: {
   const cost =
     input.estimateUsd === null
       ? "تكلفة غير معروفة"
-      : `${input.estimateUsd.toFixed(2)} دولار تقديرًا`;
+      : `${input.estimateUsd} دولار تقديرًا`;
   return {
     title: `${capability} — ${input.modelId}`,
     reason: `طلب ${capability} عبر RunComfy للنموذج ${input.modelId} بتكلفة ${cost}. الموافقة على هذه المهمة فقط.`,
