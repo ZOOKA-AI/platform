@@ -255,7 +255,7 @@ function PureArtifact({
 
   const { width: windowWidth, height: windowHeight } = useWindowSize();
   // On small screens the user-opened editor is a bottom panel; chat remains reachable.
-  const isMobile = windowWidth ? windowWidth < 1024 : false;
+  const isMobile = !windowWidth || windowWidth < 1024;
 
   const artifactDefinition = artifactDefinitions.find(
     (definition) => definition.kind === artifact.kind
@@ -277,15 +277,41 @@ function PureArtifact({
   return (
     <AnimatePresence>
       {!artifact.isVisible && artifact.documentId !== "init" && (
-        <button type="button" className="fixed end-3 top-16 z-40 max-w-[75vw] truncate rounded border bg-background p-2 text-sm"
-          onClick={() => setArtifact((current) => ({ ...current, isVisible: true }))}>
-          {artifact.title} — {artifact.status === "streaming" ? "جارٍ الإنشاء / Generating" : artifact.error ? "NOT_VERIFIED" : "فتح / Open"}
-        </button>
+        <section
+          aria-label="حالة المستند / Document progress"
+          className="mx-auto mb-2 w-full max-w-4xl shrink-0 rounded-lg border bg-background px-3 py-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span role="status" className="min-w-0 break-words text-sm">
+              {artifact.title} — {artifact.status === "streaming"
+                ? "جارٍ الكتابة / Writing"
+                : artifact.error || documentReadError
+                  ? "تعذّر تأكيد الحفظ / Save not confirmed"
+                  : document?.id === artifact.documentId && document.content?.trim()
+                    ? "تم الحفظ / Saved"
+                    : "جارٍ التحقق من الحفظ / Checking save"}
+            </span>
+            <button
+              type="button"
+              className="rounded border px-2 py-1 text-sm"
+              onClick={() => setArtifact((current) => ({ ...current, isVisible: true }))}
+            >
+              فتح المستند / Open document
+            </button>
+          </div>
+          {artifact.status === "streaming" && artifact.kind === "text" && artifact.content.trim() && (
+            <pre dir="auto" className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words text-sm">
+              {artifact.content.slice(-1200)}
+            </pre>
+          )}
+        </section>
       )}
       {artifact.isVisible && (
         <motion.div
           animate={{ opacity: 1 }}
-          className="pointer-events-none fixed top-0 left-0 z-50 flex h-dvh w-dvw flex-row bg-transparent"
+          className={isMobile
+            ? "mx-auto mb-2 flex w-full max-w-4xl shrink-0"
+            : "pointer-events-none fixed inset-0 z-50 flex h-dvh w-dvw bg-transparent"}
           data-testid="artifact"
           exit={{ opacity: 0, transition: { delay: 0.4 } }}
           initial={{ opacity: 1 }}
@@ -378,21 +404,7 @@ function PureArtifact({
           <motion.div
             animate={
               isMobile
-                ? {
-                    opacity: 1,
-                    x: 0,
-                    y: Math.round((windowHeight ?? 800) * 0.45),
-                    height: Math.round((windowHeight ?? 800) * 0.55),
-                    width: windowWidth ? windowWidth : "calc(100dvw)",
-                    borderRadius: 0,
-                    transition: {
-                      delay: 0,
-                      type: "spring",
-                      stiffness: 300,
-                      damping: 30,
-                      duration: 0.8,
-                    },
-                  }
+                ? { opacity: 1 }
                 : {
                     opacity: 1,
                     x: 400,
@@ -411,7 +423,9 @@ function PureArtifact({
                     },
                   }
             }
-            className="pointer-events-auto fixed top-0 left-0 flex h-dvh flex-col overflow-y-scroll border-zinc-200 bg-background md:border-l dark:border-zinc-700 dark:bg-muted"
+            className={isMobile
+              ? "flex h-[32dvh] w-full flex-col overflow-y-auto rounded-lg border bg-background"
+              : "pointer-events-auto fixed top-0 left-0 flex h-dvh flex-col overflow-y-auto border-zinc-200 bg-background md:border-l dark:border-zinc-700 dark:bg-muted"}
             exit={{
               opacity: 0,
               scale: 0.5,
@@ -424,14 +438,7 @@ function PureArtifact({
             }}
             initial={
               isMobile
-                ? {
-                    opacity: 1,
-                    x: artifact.boundingBox.left,
-                    y: artifact.boundingBox.top,
-                    height: artifact.boundingBox.height,
-                    width: artifact.boundingBox.width,
-                    borderRadius: 50,
-                  }
+                ? { opacity: 1 }
                 : {
                     opacity: 1,
                     x: artifact.boundingBox.left,

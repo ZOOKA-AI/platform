@@ -34,7 +34,8 @@ for (const width of [390, 1280]) {
       await page.getByTestId("generate").click();
       await expect(page.getByTestId("artifact-state")).toContainText("مرحبا");
       await expect(page.getByTestId("artifact")).toHaveCount(0);
-      await page.getByRole("button", { name: /تقرير اختبار —/ }).click();
+      await expect(page.getByRole("region", { name: "حالة المستند / Document progress" })).toContainText("محتوى المستند محفوظ للاختبار.");
+      await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
       const close = page.getByTestId("artifact-close-button");
       await expect(close).toBeInViewport();
       if (width === 390) {
@@ -47,7 +48,7 @@ for (const width of [390, 1280]) {
         '"status":"streaming"'
       );
       await page.getByTestId("finish").click();
-      await page.getByRole("button", { name: /تقرير اختبار —/ }).click();
+      await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
       const download = page.waitForEvent("download");
       await page
         .getByRole("button", { name: "تنزيل / Download", exact: true })
@@ -55,7 +56,7 @@ for (const width of [390, 1280]) {
       expect((await download).suggestedFilename()).toBe("zooka-document.md");
       await close.click();
       await expect(page.getByTestId("artifact")).toHaveCount(0);
-      await page.getByRole("button", { name: /تقرير اختبار —/ }).click();
+      await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
       await expect(page.getByTestId("artifact-state")).toContainText("مرحبا");
       await expect(close).toBeInViewport();
     });

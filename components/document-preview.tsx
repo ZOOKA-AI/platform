@@ -110,7 +110,7 @@ export function DocumentPreview({
         }
       : null;
 
-  if (!document) {
+  if (!document || (artifact.status !== "streaming" && !document.content?.trim())) {
     return artifact.status === "streaming" ? <LoadingSkeleton artifactKind={artifact.kind} />
       : <div role="status">NOT_VERIFIED — لا يوجد محتوى محفوظ / No saved content</div>;
   }
