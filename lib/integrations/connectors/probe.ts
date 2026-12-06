@@ -303,8 +303,15 @@ async function probeToken(providerId: string, workspaceId: string): Promise<Prob
   if (!raw) {
     return failure(providerId, "not_connected", "no stored token for this workspace", 0);
   }
-  const url =
-    typeof definition.validateUrl === "function" ? definition.validateUrl(raw) : definition.validateUrl;
+  let url: string;
+  try {
+    url = typeof definition.validateUrl === "function" ? definition.validateUrl(raw) : definition.validateUrl;
+  } catch (error) {
+    // A stored credential missing a required part (shop, account id, token...) used to throw out of
+    // the probe, so the agent saw a crash instead of a state. It cannot authenticate: reconnect.
+    const reason = error instanceof Error ? error.message : "stored credential is incomplete";
+    return failure(providerId, "unauthorized", `stored credential is incomplete (${reason}); reconnect this provider`, 0);
+  }
 
   const call = (token: string) =>
     timed(async (signal) => {

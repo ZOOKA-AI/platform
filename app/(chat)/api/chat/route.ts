@@ -58,6 +58,7 @@ import { createCommanderTools } from "@/lib/ai/tools/commander";
 import { createLaunchTools } from "@/lib/ai/tools/launch";
 import { createBrowserTools } from "@/lib/ai/tools/browser";
 import { getWeather } from "@/lib/ai/tools/get-weather";
+import { runCode } from "@/lib/ai/tools/run-code";
 import { createGoogleDriveTools } from "@/lib/ai/tools/google-drive";
 import { createCalendarTools } from "@/lib/ai/tools/google-calendar";
 import { createGmailTools } from "@/lib/ai/tools/google-gmail";
@@ -116,11 +117,11 @@ import { CHAT_TEXT_TOO_LONG } from "@/lib/chat-input-limit";
 /** Hard ceiling for one assistant turn (Vercel Pro allows 300s). */
 // Must stay below `maxDuration` on the line above, or the platform kills the
 // function before this timer can fire and the client gets a bare disconnect with
-// no explanation. At 240s inside a 60s route the graceful "this ran long, say
-// continue" message could never be sent.
-const RESPONSE_TIMEOUT_MS = 55_000;
+// no explanation. The project runs on Fluid compute (billed on active CPU, not on
+// time spent waiting for the model), so long multi-step turns get the Pro ceiling.
+const RESPONSE_TIMEOUT_MS = 285_000;
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function getStreamContext() {
   try {
@@ -678,6 +679,8 @@ async function POSTImpl(request: Request) {
             ),
           }),
           getWeather,
+          // Sandboxed JavaScript (QuickJS/WASM): no network, files or secrets, 5 s and 32 MB caps.
+          ...(supportsTools && userType !== "guest" ? { runCode } : {}),
           createDocument: createDocument({ session, dataStream }),
           updateDocument: updateDocument({ session, dataStream }),
           requestSuggestions: requestSuggestions({ session, dataStream }),
@@ -752,9 +755,9 @@ async function POSTImpl(request: Request) {
               : "Web search is not configured for this deployment. Do not claim to have searched the web; tell the user that an administrator must configure TAVILY_API_KEY."
           } ${
             agentAccessAuthorized
-              ? "You are in Agent mode. Follow a clear workflow: briefly state your understanding and intended next step, use available tools when useful, then summarize what actually succeeded and what remains. Report tool errors honestly, distinguish verified results from assumptions, and cite sources returned by tools. Google Drive is read-only and Gmail supports search, read and send, all only when a tool returns data; never claim a mail was sent unless sendGmailMessage returns an id; GitHub supports reading repositories and issues, and writing only after the user approves each action (issues, comments, commits to a non-default branch, and pull requests); never merge and never claim a GitHub write happened unless the tool returns a url; Notion and Shopify are unavailable. Never claim to have accessed data unless a tool confirms it. ZOOKA platform sections: call readPlatformSections to see which sections you can read or act on; read projects, agents, skills, scheduled tasks, usage, approvals and integration health with the list/read tools; createWorkspaceProject creates a project after the user approves the call in the chat; call it directly when asked, the chat shows Approve and Deny buttons, so do not ask for confirmation in text first. To check a connector (GitHub, n8n, Vercel, Supabase, Gmail, Google Drive, Google Ads...) call testConnectorConnection; only state VERIFIED means it works, and when it returns reauthorizeUrl tell the user to use the reconnect button. Do not say tool execution or browser control is unavailable when the tools listed for this reply include them; if a tool you need is missing, name it and say NOT AVAILABLE for this request."
+              ? "You are in Agent mode. Follow a clear workflow: briefly state your understanding and intended next step, use available tools when useful, then summarize what actually succeeded and what remains. Report tool errors honestly, distinguish verified results from assumptions, and cite sources returned by tools. Google Drive is read-only and Gmail supports search, read and send, all only when a tool returns data; never claim a mail was sent unless sendGmailMessage returns an id; GitHub supports reading repositories and issues, and writing only after the user approves each action (issues, comments, commits to a non-default branch, and pull requests); never merge and never claim a GitHub write happened unless the tool returns a url; Notion and Shopify are unavailable. Never claim to have accessed data unless a tool confirms it. ZOOKA platform sections: call readPlatformSections to see which sections you can read or act on; read projects, agents, skills, scheduled tasks, usage, approvals and integration health with the list/read tools; createWorkspaceProject creates a project after the user approves the call in the chat; call it directly when asked, the chat shows Approve and Deny buttons, so do not ask for confirmation in text first. To check a connector (GitHub, n8n, Vercel, Supabase, Gmail, Google Drive, Google Ads...) call testConnectorConnection; only state VERIFIED means it works, and when it returns reauthorizeUrl tell the user to use the reconnect button. runCode runs JavaScript on the server in a sandbox (no network, files or packages); report its real output. Do not say tool execution or browser control is unavailable when the tools listed for this reply include them; if a tool you need is missing, name it and say NOT AVAILABLE for this request."
               : platformToolsEnabled
-                ? "ZOOKA workspace tools are available in this chat: call readPlatformSections, listWorkspaceProjects, listWorkspaceAgents, listScheduledTasks, readWorkspaceUsage and the other list/read tools to answer about this workspace from real data, and createWorkspaceProject to create a project. When the user asks for a project, call createWorkspaceProject directly: the chat shows the user Approve and Deny buttons for that call, so do not ask for confirmation in text first. Never say you cannot access the user's projects or platform data while these tools are listed. Connectors and external actions need Agent mode."
+                ? "ZOOKA workspace tools are available in this chat: call readPlatformSections, listWorkspaceProjects, listWorkspaceAgents, listScheduledTasks, readWorkspaceUsage and the other list/read tools to answer about this workspace from real data, and createWorkspaceProject to create a project. When the user asks for a project, call createWorkspaceProject directly: the chat shows the user Approve and Deny buttons for that call, so do not ask for confirmation in text first. Never say you cannot access the user's projects or platform data while these tools are listed. runCode runs JavaScript on the server in a sandbox: use it to compute or verify code and report its real output. Connectors and external actions need Agent mode."
                 : ""
           }`,
           messages: modelMessages,

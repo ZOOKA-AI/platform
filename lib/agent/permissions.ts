@@ -37,6 +37,8 @@ const ROLE_RANK: Record<WorkspaceRole, number> = { member: 0, admin: 1, owner: 2
 /** Explicit classes for tools whose names do not follow the verb convention. */
 const EXPLICIT: Record<string, AgentAction> = {
   searchWeb: "READ",
+  // Pure computation inside an isolated WASM interpreter: no network, files or workspace data.
+  runCode: "READ",
   readUrl: "READ",
   getWeather: "READ",
   loadSkill: "READ",
