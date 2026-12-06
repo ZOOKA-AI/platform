@@ -203,7 +203,6 @@ jobs:
 
       - name: Unit and integration suites
         id: security_tests
-        continue-on-error: true
         timeout-minutes: 15
         env:
           ZOOKA_TEST_PG_ADMIN: postgresql://ci:ci@127.0.0.1:5432/ci
@@ -218,6 +217,7 @@ jobs:
       # the shared `db` handle must resolve to the request's tenant transaction on the restricted
       # role. These suites skip unless both URLs and the flag are set, so they get their own step.
       - name: Tenant runtime path - shared handle isolates tenants on the runtime role
+        if: ${{ !cancelled() && (steps.security_tests.outcome == 'success' || steps.security_tests.outcome == 'failure') }}
         timeout-minutes: 5
         env:
           DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
@@ -292,8 +292,8 @@ jobs:
           const missing = [];
           for (const name of critical) {
             const file = results.get(name);
-            const executed = file ? (file.assertionResults || []).filter((a) => a.status !== "pending").length : 0;
-            if (executed === 0) missing.push(name + " (executed " + executed + ")");
+            const passed = file?.assertionResults?.filter((a) => a.status === "passed").length ?? 0;
+            if (passed === 0) missing.push(name + " (no passing tests)");
           }
           if (missing.length) {
             console.error("Critical suites did not run: " + missing.join(", "));
@@ -305,9 +305,3 @@ jobs:
           }
           console.log("Gate: all critical suites executed, no failures.");
           '
-
-      - name: Preserve test failure after evidence guard
-        if: ${{ always() && steps.security_tests.outcome == 'failure' }}
-        run: |
-          echo "Unit/integration tests failed. Evidence guard was still evaluated."
-          exit 1
