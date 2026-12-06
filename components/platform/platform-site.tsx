@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@/lib/brand";
 import {
   ArrowUpLeft,
   ArrowUpRight,
@@ -32,7 +33,7 @@ export function PlatformHeader({ lang }: { lang: Lang }) {
   return (
     <header className={styles.header}>
       <Link
-        aria-label="ZOOKA-AI — الرئيسية"
+        aria-label={`${PRODUCT_NAME} — الرئيسية`}
         className={styles.logo}
         href="/explore"
       >
@@ -370,8 +371,8 @@ export function PlatformSite({
                   </h2>
                   <p>
                     {text(
-                      "المحادثة داخل حسابك، وليست أداة توليد وهمية في صفحة التعريف. سجّل الدخول لاختبار حسابك وبياناتك.",
-                      "Chat lives in your account, not a pretend generator on this page. Sign in to test your own account and data.",
+                      "المحادثة داخل حسابك، وليست أداة توليد وهمية في صفحة التعريف. ظهرت أخطاء حفظ رسائل سابقاً؛ راجع الجاهزية، وسجّل الدخول لاختبار حسابك.",
+                      "Chat lives in your account, not a pretend generator on this page. Message-save failures were previously observed; review readiness and sign in to test your account.",
                     )}
                   </p>
                 </div>

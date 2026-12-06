@@ -1,5 +1,5 @@
-export const SITE_URL = "https://zooka-ai.com";
-export const SITE_NAME = "ZOOKA-AI";
-export const SITE_TITLE = "ZOOKA-AI — منصة ذكاء اصطناعي متكاملة";
-export const SITE_DESCRIPTION =
-  "منصة ذكاء اصطناعي متكاملة: وكلاء أذكياء، أتمتة، استوديوهات إبداعية، وتكاملات — في مساحة عمل واحدة. تقنية بإيمان، تقدّم بأخلاق.";
+import { PRODUCT_NAME, PRODUCT_NAME_AR, SITE_URL, TAGLINE_AR } from "./brand";
+export { SITE_URL };
+export const SITE_NAME = PRODUCT_NAME;
+export const SITE_TITLE = PRODUCT_NAME_AR;
+export const SITE_DESCRIPTION = TAGLINE_AR;

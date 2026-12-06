@@ -38,6 +38,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { CONNECTABLE_INTEGRATION_COUNT } from "@/lib/brand";
 import {
   INTEGRATION_PROVIDERS,
   PROVIDER_CATEGORIES,
@@ -45,16 +46,19 @@ import {
 import {
   additionalRequestedProviders,
   extraAutomationProviders,
+  getStudioTemplateCards,
   implementedConnectionIds,
   type LocalProject,
   PROJECT_STORAGE_KEY,
   parseLocalProjects,
   type StudioSection,
   starterTemplates,
+  studioNavGroups,
   studioSections,
 } from "@/lib/studio";
 import { studioExtensionSlots } from "@/lib/studio-extensions";
 import { AgentBrief } from "./agent-brief";
+import { CatalogHub } from "./catalog";
 import { CommandMenu } from "./command-menu";
 import { Playground } from "./playground";
 import { ProjectTransfer } from "./project-transfer";
@@ -65,62 +69,24 @@ import styles from "./studio.module.css";
 import { TaskBoard } from "./task-board";
 import { VoiceNotebook } from "./voice-notebook";
 
-const sectionIcons = [
-  LayoutDashboard,
-  FolderOpen,
-  ClipboardList,
-  Bot,
-  Mic,
-  LayoutTemplate,
-  Gamepad2,
-  Code2,
-  Cable,
-  Globe2,
-  UserRound,
-  Puzzle,
-];
+const sectionIconById: Record<StudioSection, typeof LayoutDashboard> = {
+  home: LayoutDashboard,
+  catalog: Blocks,
+  projects: FolderOpen,
+  tasks: ClipboardList,
+  agent: Bot,
+  code: Code2,
+  templates: LayoutTemplate,
+  play: Gamepad2,
+  media: Mic,
+  integrations: Cable,
+  browser: Globe2,
+  profile: UserRound,
+  extensions: Puzzle,
+};
 const sectionHref = (id: StudioSection) =>
   id === "home" ? "/studio" : `/studio/${id}`;
 const templateIds = new Set<string>(starterTemplates.map((t) => t.id));
-
-/** Template card text for English visitors. The templates themselves are Arabic sample sites. */
-const templateCardEn: Record<
-  string,
-  { title: string; category: string; description: string }
-> = {
-  business: {
-    title: "Service company site",
-    category: "Business",
-    description:
-      "Responsive Arabic page: services, about and a call to get in touch.",
-  },
-  portfolio: {
-    title: "Creative portfolio",
-    category: "Personal",
-    description: "A simple showcase of projects, skills and personal identity.",
-  },
-  launch: {
-    title: "Digital product launch",
-    category: "Products",
-    description: "A landing page introducing a product and its features.",
-  },
-  quiz: {
-    title: "Simple interactive quiz",
-    category: "Learning and fun",
-    description:
-      "Questions with reveal-able answers, no JavaScript or tracking.",
-  },
-  event: {
-    title: "Creative event invitation",
-    category: "Community",
-    description: "An invitation page for an event.",
-  },
-  menu: {
-    title: "Digital café menu",
-    category: "Local business",
-    description: "A café menu as a simple web page.",
-  },
-};
 
 export function Studio({
   section,
@@ -141,6 +107,7 @@ export function Studio({
   }, [actionsOpen]);
   const [projects, setProjects] = useState<LocalProject[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [heroPrompt, setHeroPrompt] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [notice, setNotice] = useState("");
@@ -377,6 +344,17 @@ export function Studio({
       );
     }
   };
+  const startFromPrompt = () => {
+    const text = heroPrompt.trim();
+    if (!text) return;
+    try {
+      sessionStorage.setItem("zooka-studio-prompt", text);
+    } catch {
+      // storage unavailable: the brief page still opens with an empty goal
+    }
+    setHeroPrompt("");
+    navigate("agent");
+  };
   const openTemplate = (id: string) => {
     if (!templateIds.has(id)) return;
     if (
@@ -437,22 +415,38 @@ export function Studio({
           {t("مساحتك الإبداعية", "Your creative space")}
         </p>
         <nav>
-          {studioSections.map((s, i) => {
-            const Icon = sectionIcons[i];
-            return (
-              <button
-                aria-current={section === s.id ? "page" : undefined}
-                className={`${styles.navItem} ${section === s.id ? styles.navActive : ""}`}
-                key={s.id}
-                onClick={() => navigate(s.id)}
-                type="button"
-              >
-                <Icon size={19} />
-                <span>{lang === "en" ? s.labelEn : s.label}</span>
-                {s.id === "integrations" && <small>40</small>}
-              </button>
-            );
-          })}
+          {studioNavGroups.map((group) => (
+            <div
+              aria-labelledby={`studio-nav-${group.id}`}
+              className={styles.navGroup}
+              key={group.id}
+              role="group"
+            >
+              <p className={styles.navGroupLabel} id={`studio-nav-${group.id}`}>
+                {t(group.label, group.labelEn)}
+              </p>
+              {group.sections.map((id) => {
+                const item = studioSections.find((s) => s.id === id);
+                if (!item) return null;
+                const Icon = sectionIconById[id];
+                return (
+                  <button
+                    aria-current={section === id ? "page" : undefined}
+                    className={`${styles.navItem} ${section === id ? styles.navActive : ""}`}
+                    key={id}
+                    onClick={() => navigate(id)}
+                    type="button"
+                  >
+                    <Icon size={19} />
+                    <span>{t(item.label, item.labelEn)}</span>
+                    {id === "integrations" && (
+                      <small>{CONNECTABLE_INTEGRATION_COUNT}</small>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className={styles.sideHint}>
           <ShieldCheck size={20} />
@@ -588,6 +582,46 @@ export function Studio({
                     </p>
                   </div>
                 </div>
+                <form
+                  className={styles.heroComposer}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    startFromPrompt();
+                  }}
+                >
+                  <textarea
+                    aria-label={t("اكتب طلبك", "Write your request")}
+                    className={styles.heroInput}
+                    onChange={(event) => setHeroPrompt(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        startFromPrompt();
+                      }
+                    }}
+                    placeholder={t(
+                      "اكتب فكرتك… مثال: صفحة هبوط لخدمة تنظيف في دبي",
+                      "Describe your idea… For example, a landing page for a cleaning service in Dubai"
+                    )}
+                    rows={2}
+                    value={heroPrompt}
+                  />
+                  <button
+                    aria-label={t(
+                      "إرسال الطلب إلى مخطط الوكيل",
+                      "Send request to the agent planner"
+                    )}
+                    className={styles.heroSend}
+                    disabled={!heroPrompt.trim()}
+                    type="submit"
+                  >
+                    {t("إرسال", "Send")} <ArrowUpLeft size={18} />
+                  </button>
+                </form>
                 <div className={styles.commandButtons}>
                   <button
                     className={styles.primary}
@@ -693,6 +727,27 @@ export function Studio({
               </div>
             </>
           )}
+          {section === "catalog" && (
+            <>
+              <PageHeading
+                eyebrow={t(
+                  "كل نقطة بداية في مكان واحد",
+                  "Every starting point in one place"
+                )}
+                title={t("الكتالوج", "Catalog")}
+                description={t(
+                  "قوالب جاهزة، تكاملات، وأدوات مبنية. ابحث، صنّف، وابدأ من نقطة حقيقية بدل التنقل بين الصفحات.",
+                  "Search and filter templates, integrations and built-in tools to find a starting point."
+                )}
+              />
+              <CatalogHub
+                lang={lang}
+                onNavigate={navigate}
+                onUseTemplate={openTemplate}
+              />
+            </>
+          )}
+
           {section === "projects" && (
             <>
               <PageHeading
@@ -1128,10 +1183,10 @@ export function Studio({
                             >
                               {implemented
                                 ? t(
-                                    "ربط حقيقي متاح",
-                                    "Real connection available"
+                                    "مسار ربط متاح",
+                                    "Connection setup available"
                                   )
-                                : t("قريبًا", "Coming soon")}
+                                : t("غير مفعّل", "Not enabled")}
                             </span>
                           )}
                         </div>
@@ -1622,7 +1677,7 @@ function TemplateGrid({
   const t = (ar: string, en: string) => (lang === "en" ? en : ar);
   return (
     <div className={styles.templateGrid}>
-      {starterTemplates.map((template, index) => (
+      {getStudioTemplateCards(lang).map((template, index) => (
         <div className={styles.templateCard} key={template.id}>
           <button
             className={styles.templateCardMain}
@@ -1665,22 +1720,9 @@ function TemplateGrid({
               </span>
             </div>
             <div className={styles.templateInfo}>
-              <span>
-                {(lang === "en"
-                  ? templateCardEn[template.id]?.category
-                  : undefined) ?? template.category}{" "}
-                / HTML + CSS
-              </span>
-              <h3>
-                {(lang === "en"
-                  ? templateCardEn[template.id]?.title
-                  : undefined) ?? template.title}
-              </h3>
-              <p>
-                {(lang === "en"
-                  ? templateCardEn[template.id]?.description
-                  : undefined) ?? template.description}
-              </p>
+              <span>{template.category} / HTML + CSS</span>
+              <h3>{template.title}</h3>
+              <p>{template.description}</p>
               <strong>
                 {t("استخدم القالب", "Use template")} <ArrowUpLeft size={16} />
               </strong>

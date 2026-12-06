@@ -2,6 +2,7 @@ import "server-only";
 
 import { sql } from "drizzle-orm";
 
+import { SITE_URL } from "@/lib/brand";
 import { adminDb } from "@/lib/db/queries";
 
 /**
@@ -234,7 +235,7 @@ export async function getRewardsSummary(userId: string): Promise<RewardsSummary>
   }
 }
 
-export function referralLink(code: string, origin = "https://zooka-ai.com"): string {
+export function referralLink(code: string, origin: string = SITE_URL): string {
   return `${origin}/r/${code}`;
 }
 

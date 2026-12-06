@@ -1,3 +1,5 @@
+import { SITE_URL } from "@/lib/brand";
+
 /** A same-origin path to return to after sign-in, or null. Rejects //host and /\\host forms. */
 export function safeCallbackPath(
   value: string | null | undefined
@@ -8,8 +10,8 @@ export function safeCallbackPath(
     return null;
   // URL parsing strips tabs and newlines, so "/\t/evil.com" would become "//evil.com".
   if (/[\u0000-\u001f\u007f]/.test(value)) return null;
-  const resolved = new URL(value, "https://zooka-ai.com");
-  if (resolved.origin !== "https://zooka-ai.com") return null;
+  const resolved = new URL(value, SITE_URL);
+  if (resolved.origin !== SITE_URL) return null;
   if (
     value === "/login" ||
     value.startsWith("/login?") ||

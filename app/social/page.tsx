@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { SocialHub } from "@/components/social-hub";
+import { SITE_URL } from "@/lib/brand";
 import { getLang } from "@/lib/i18n";
 import { OFFICIAL_SAME_AS } from "@/lib/social-accounts";
 
@@ -23,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 /** Machine-readable list of the accounts we actually own, from lib/social-accounts. */
-const SAME_AS = ["https://zooka-ai.com", ...OFFICIAL_SAME_AS];
+const SAME_AS = [SITE_URL, ...OFFICIAL_SAME_AS];
 
 const COPY = {
   ar: {
@@ -59,7 +60,7 @@ async function SocialContent() {
     "@context": "https://schema.org",
     "@type": "Organization",
     name: "ZOOKA-AI",
-    url: "https://zooka-ai.com",
+    url: SITE_URL,
     email: "info@zooka-ai.com",
     description:
       "ZOOKA-AI | Beyond Artificial Intelligence. AI agents, smart automation, software development, image and video studios, and integrations.",
@@ -104,7 +105,7 @@ async function SocialContent() {
       <footer className="border-t pt-6 text-center text-muted-foreground text-xs">
         <p>
           {c.footer}{" "}
-          <a className="underline" href="https://zooka-ai.com">
+          <a className="underline" href={SITE_URL}>
             zooka-ai.com
           </a>
         </p>
