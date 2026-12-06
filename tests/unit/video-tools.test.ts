@@ -39,10 +39,10 @@ vi.mock("@/lib/db/queries", () => db);
 import {
   CANCELLED_ERROR,
   cancelMediaJobForAgent,
+  classifyProviderFailure,
   generateVideoForAgent,
   mapJobState,
   readMediaJobForAgent,
-  classifyProviderFailure,
 } from "@/lib/ai/tools/generate-video";
 import {
   estimateVideoCost,
@@ -86,18 +86,29 @@ describe("video pricing and models", () => {
     expect(estimateVideoCost(5, {})).toBe(0.075);
     expect(estimateVideoCost(10, {})).toBe(0.15);
     expect(estimateVideoCost(0, {})).toBe(0);
+    expect(estimateVideoCost(2, { FAL_VIDEO_PRICE_PER_SECOND: "0.0000245" })).toBe(0.0001);
   });
 
   it("lets the owner override model and price without a deploy of code", () => {
-    expect(videoModelFor("text", {})).toBe("minimax/h3-max-turbo/text-to-video");
-    expect(videoModelFor("image", {})).toBe("minimax/h3-max-turbo/image-to-video");
+    expect(videoModelFor("text", {})).toBe(
+      "minimax/h3-max-turbo/text-to-video"
+    );
+    expect(videoModelFor("image", {})).toBe(
+      "minimax/h3-max-turbo/image-to-video"
+    );
     expect(videoModelFor("text", { FAL_VIDEO_MODEL: "x/y" })).toBe("x/y");
-    expect(estimateVideoCost(5, { FAL_VIDEO_PRICE_PER_SECOND: "0.1" })).toBe(0.5);
+    expect(estimateVideoCost(5, { FAL_VIDEO_PRICE_PER_SECOND: "0.1" })).toBe(
+      0.5
+    );
   });
 
   it("reads a video url from the shapes fal returns", () => {
-    expect(extractVideoUrl({ video: { url: "https://x/v.mp4" } })).toBe("https://x/v.mp4");
-    expect(extractVideoUrl({ videos: [{ url: "https://y/v.mp4" }] })).toBe("https://y/v.mp4");
+    expect(extractVideoUrl({ video: { url: "https://x/v.mp4" } })).toBe(
+      "https://x/v.mp4"
+    );
+    expect(extractVideoUrl({ videos: [{ url: "https://y/v.mp4" }] })).toBe(
+      "https://y/v.mp4"
+    );
     expect(extractVideoUrl({ nothing: true })).toBeNull();
   });
 
@@ -125,7 +136,10 @@ describe("provider readiness", () => {
 describe("generateVideoForAgent gates", () => {
   it("queues nothing when no provider is configured", async () => {
     vi.stubEnv("FAL_KEY", "");
-    const result = await generateVideoForAgent({ organizationId: "org-a", prompt: "a villa" });
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "a villa",
+    });
     expect(result.state).toBe("NOT_CONFIGURED");
     expect(fal.submitFal).not.toHaveBeenCalled();
     expect(db.reserveVideoJob).not.toHaveBeenCalled();
@@ -134,7 +148,10 @@ describe("generateVideoForAgent gates", () => {
   it("queues nothing when paid generation is off", async () => {
     vi.stubEnv("FAL_KEY", "k");
     state.paid = false;
-    const result = await generateVideoForAgent({ organizationId: "org-a", prompt: "a villa" });
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "a villa",
+    });
     expect(result.state).toBe("BLOCKED");
     expect(fal.submitFal).not.toHaveBeenCalled();
     expect(db.reserveVideoJob).not.toHaveBeenCalled();
@@ -143,16 +160,73 @@ describe("generateVideoForAgent gates", () => {
   it("queues nothing when the estimate is above the workspace cap", async () => {
     vi.stubEnv("FAL_KEY", "k");
     state.cap = 0.01;
-    const result = await generateVideoForAgent({ organizationId: "org-a", prompt: "a villa", seconds: 10 });
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "a villa",
+      seconds: 10,
+    });
     expect(result.state).toBe("BLOCKED");
-    expect(result).toMatchObject({ reason: "spend_cap", estimatedCostUsd: 0.15 });
+    expect(result).toMatchObject({
+      reason: "spend_cap",
+      estimatedCostUsd: 0.15,
+    });
     expect(fal.submitFal).not.toHaveBeenCalled();
   });
+
+  it.each(["0", "-1", "bad", "NaN", "Infinity", "", "   "])(
+    "refuses monthly limit %j before reservation or provider submission",
+    async (value) => {
+      vi.stubEnv("FAL_KEY", "k");
+      const actual = await vi.importActual<
+        typeof import("@/lib/studio/paid-switch")
+      >("@/lib/studio/paid-switch");
+      state.monthly = actual.videoMonthlyCapUsd({
+        VIDEO_WORKSPACE_MONTHLY_CAP_USD: value,
+      });
+      const result = await generateVideoForAgent({
+        organizationId: "org-a",
+        prompt: "a villa",
+      });
+      expect(result).toMatchObject({
+        state: "BLOCKED",
+        reason: "monthly_cap",
+        capUsd: 0,
+      });
+      expect(db.reserveVideoJob).not.toHaveBeenCalled();
+      expect(fal.submitFal).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["0", "-1", "bad", "NaN", "Infinity", "", "   "])(
+    "refuses per-job limit %j before reservation or provider submission",
+    async (value) => {
+      vi.stubEnv("FAL_KEY", "k");
+      const actual = await vi.importActual<
+        typeof import("@/lib/studio/paid-switch")
+      >("@/lib/studio/paid-switch");
+      state.cap = actual.spendCapUsd({ RUNCOMFY_MAX_SPEND_USD: value });
+      const result = await generateVideoForAgent({
+        organizationId: "org-a",
+        prompt: "a villa",
+      });
+      expect(result).toMatchObject({
+        state: "BLOCKED",
+        reason: "spend_cap",
+        capUsd: 0,
+      });
+      expect(db.reserveVideoJob).not.toHaveBeenCalled();
+      expect(fal.submitFal).not.toHaveBeenCalled();
+    }
+  );
 
   it("submits, stores the receipt and reports QUEUED not COMPLETED", async () => {
     vi.stubEnv("FAL_KEY", "k");
     fal.submitFal.mockResolvedValue(receipt);
-    const result = await generateVideoForAgent({ organizationId: "org-a", prompt: "a villa", seconds: 5 });
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "a villa",
+      seconds: 5,
+    });
     expect(fal.submitFal).toHaveBeenCalledTimes(1);
     expect(db.reserveVideoJob).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -164,7 +238,11 @@ describe("generateVideoForAgent gates", () => {
       })
     );
     expect(db.attachVideoJobReceipt).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "job-1", organizationId: "org-a", providerRef: JSON.stringify(receipt) })
+      expect.objectContaining({
+        id: "job-1",
+        organizationId: "org-a",
+        providerRef: JSON.stringify(receipt),
+      })
     );
     expect(result.state).toBe("QUEUED");
     expect(result).toMatchObject({ jobId: "job-1", requestId: "req-1" });
@@ -173,12 +251,20 @@ describe("generateVideoForAgent gates", () => {
   it("reports a provider rejection as FAILED and closes the reserved job at zero cost", async () => {
     vi.stubEnv("FAL_KEY", "k");
     fal.submitFal.mockRejectedValue(new Error("401 unauthorized: invalid key"));
-    const result = await generateVideoForAgent({ organizationId: "org-a", prompt: "a villa" });
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "a villa",
+    });
     // #326 classifies an invalid key as BLOCKED; the reserved job is still closed at zero cost.
     expect(result.state).toBe("BLOCKED");
     expect(db.attachVideoJobReceipt).not.toHaveBeenCalled();
     expect(db.settleVideoJob).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "job-1", organizationId: "org-a", status: "failed", costUsd: 0 })
+      expect.objectContaining({
+        id: "job-1",
+        organizationId: "org-a",
+        status: "failed",
+        costUsd: 0,
+      })
     );
   });
 
@@ -189,7 +275,10 @@ describe("generateVideoForAgent gates", () => {
   ])("stores a safe %s diagnostic", async (code, message) => {
     vi.stubEnv("FAL_KEY", "k");
     fal.submitFal.mockRejectedValue(new Error(message));
-    const result = await generateVideoForAgent({ organizationId: "org-a", prompt: "private prompt" });
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "private prompt",
+    });
     expect(result).toMatchObject({ jobId: "job-1" });
     const saved = db.settleVideoJob.mock.calls[0][0];
     expect(JSON.parse(saved.error)).toMatchObject({ code });
@@ -203,16 +292,29 @@ describe("generateVideoForAgent gates", () => {
     ["provider_balance", { code: "invalid_request", status: 402 }],
   ])("uses the structured provider error for %s", async (code, fields) => {
     vi.stubEnv("FAL_KEY", "k");
-    fal.submitFal.mockRejectedValue(Object.assign(new Error("provider failure"), fields));
+    fal.submitFal.mockRejectedValue(
+      Object.assign(new Error("provider failure"), fields)
+    );
     await generateVideoForAgent({ organizationId: "org-a", prompt: "private" });
-    expect(JSON.parse(db.settleVideoJob.mock.calls[0][0].error).code).toBe(code);
+    expect(JSON.parse(db.settleVideoJob.mock.calls[0][0].error).code).toBe(
+      code
+    );
   });
 
   it("blocks when the workspace monthly budget would be exceeded, before any provider call", async () => {
     vi.stubEnv("FAL_KEY", "k");
     db.reserveVideoJob.mockResolvedValue({ id: null, spentUsd: 0.45 });
-    const result = await generateVideoForAgent({ organizationId: "org-a", prompt: "a villa", seconds: 5 });
-    expect(result).toMatchObject({ state: "BLOCKED", reason: "monthly_cap", spentUsd: 0.45, capUsd: 0.5 });
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "a villa",
+      seconds: 5,
+    });
+    expect(result).toMatchObject({
+      state: "BLOCKED",
+      reason: "monthly_cap",
+      spentUsd: 0.45,
+      capUsd: 0.5,
+    });
     expect(fal.submitFal).not.toHaveBeenCalled();
   });
 
@@ -235,19 +337,34 @@ describe("generateVideoForAgent gates", () => {
 describe("status and cancellation", () => {
   it("returns an allowlisted diagnostic for the owning workspace", async () => {
     db.getVideoJobState.mockResolvedValue({
-      id: "job-1", status: "failed", assetUrl: null,
+      id: "job-1",
+      status: "failed",
+      assetUrl: null,
       error: '{"code":"ffmpeg_failed","detail":"ignored"}',
-      provider: null, providerRef: null, model: null, costUsd: null,
+      provider: null,
+      providerRef: null,
+      model: null,
+      costUsd: null,
     });
-    const result = await readMediaJobForAgent({ organizationId: "org-a", jobId: "job-1" });
+    const result = await readMediaJobForAgent({
+      organizationId: "org-a",
+      jobId: "job-1",
+    });
     expect(result).toMatchObject({
-      state: "FAILED", diagnostic: { code: "ffmpeg_failed", detail: "The media encoder failed." },
+      state: "FAILED",
+      diagnostic: {
+        code: "ffmpeg_failed",
+        detail: "The media encoder failed.",
+      },
     });
     expect(db.getVideoJobState).toHaveBeenCalledWith("job-1", "org-a");
   });
   it("refuses a job that belongs to another workspace", async () => {
     db.getVideoJobState.mockResolvedValue(null);
-    const result = await readMediaJobForAgent({ organizationId: "org-b", jobId: "job-9" });
+    const result = await readMediaJobForAgent({
+      organizationId: "org-b",
+      jobId: "job-9",
+    });
     expect(result.state).toBe("NOT_FOUND");
     expect(db.getVideoJobState).toHaveBeenCalledWith("job-9", "org-b");
   });
@@ -263,12 +380,27 @@ describe("status and cancellation", () => {
       model: "minimax/h3-max-turbo/text-to-video",
       costUsd: null,
     });
-    fal.falStatus.mockResolvedValue({ requestId: "req-1", status: "COMPLETED", queuePosition: null });
-    fal.falResult.mockResolvedValue({ video: { url: "https://cdn.fal/v.mp4" } });
-    const result = await readMediaJobForAgent({ organizationId: "org-a", jobId: "job-1" });
-    expect(result).toMatchObject({ state: "COMPLETED", assetUrl: "https://cdn.fal/v.mp4" });
+    fal.falStatus.mockResolvedValue({
+      requestId: "req-1",
+      status: "COMPLETED",
+      queuePosition: null,
+    });
+    fal.falResult.mockResolvedValue({
+      video: { url: "https://cdn.fal/v.mp4" },
+    });
+    const result = await readMediaJobForAgent({
+      organizationId: "org-a",
+      jobId: "job-1",
+    });
+    expect(result).toMatchObject({
+      state: "COMPLETED",
+      assetUrl: "https://cdn.fal/v.mp4",
+    });
     expect(db.settleVideoJob).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "succeeded", assetUrl: "https://cdn.fal/v.mp4" })
+      expect.objectContaining({
+        status: "succeeded",
+        assetUrl: "https://cdn.fal/v.mp4",
+      })
     );
   });
 
@@ -284,7 +416,10 @@ describe("status and cancellation", () => {
       costUsd: null,
     });
     fal.falStatus.mockRejectedValue(new Error("network down"));
-    const result = await readMediaJobForAgent({ organizationId: "org-a", jobId: "job-1" });
+    const result = await readMediaJobForAgent({
+      organizationId: "org-a",
+      jobId: "job-1",
+    });
     expect(result.state).toBe("QUEUED");
     expect(db.settleVideoJob).not.toHaveBeenCalled();
   });
@@ -301,12 +436,19 @@ describe("status and cancellation", () => {
       costUsd: null,
     });
     fal.falCancel.mockResolvedValue({ cancelled: true });
-    const result = await cancelMediaJobForAgent({ organizationId: "org-a", jobId: "job-1" });
+    const result = await cancelMediaJobForAgent({
+      organizationId: "org-a",
+      jobId: "job-1",
+    });
     expect(fal.falCancel).toHaveBeenCalledTimes(1);
     expect(db.settleVideoJob).toHaveBeenCalledWith(
       expect.objectContaining({ status: "failed", error: CANCELLED_ERROR })
     );
-    expect(result).toMatchObject({ state: "CANCELLED", cancelled: true, providerCancelled: true });
+    expect(result).toMatchObject({
+      state: "CANCELLED",
+      cancelled: true,
+      providerCancelled: true,
+    });
   });
 
   it("does not touch the provider for a job that already finished", async () => {
@@ -320,7 +462,10 @@ describe("status and cancellation", () => {
       model: null,
       costUsd: null,
     });
-    const result = await cancelMediaJobForAgent({ organizationId: "org-a", jobId: "job-1" });
+    const result = await cancelMediaJobForAgent({
+      organizationId: "org-a",
+      jobId: "job-1",
+    });
     expect(fal.falCancel).not.toHaveBeenCalled();
     expect(result).toMatchObject({ state: "COMPLETED", cancelled: false });
   });
@@ -329,10 +474,14 @@ describe("status and cancellation", () => {
 describe("classifyProviderFailure", () => {
   it("treats an exhausted provider balance as BLOCKED, not a bad prompt", () => {
     const out = classifyProviderFailure(
-      new Error('403 {"detail":"User is locked. Reason: Exhausted balance. Top up your balance"}')
+      new Error(
+        '403 {"detail":"User is locked. Reason: Exhausted balance. Top up your balance"}'
+      )
     );
     expect(out.state).toBe("BLOCKED");
-    if (out.state !== "BLOCKED") throw new Error("expected BLOCKED");
+    if (out.state !== "BLOCKED") {
+      throw new Error("expected BLOCKED");
+    }
     expect(out.reason).toBe("provider_balance");
     expect(out.error).toMatch(/no credit/i);
     expect(out.error).toMatch(/nothing was charged/i);
@@ -341,7 +490,9 @@ describe("classifyProviderFailure", () => {
   it("treats a rejected credential as BLOCKED", () => {
     const out = classifyProviderFailure(new Error("401 invalid key"));
     expect(out.state).toBe("BLOCKED");
-    if (out.state !== "BLOCKED") throw new Error("expected BLOCKED");
+    if (out.state !== "BLOCKED") {
+      throw new Error("expected BLOCKED");
+    }
     expect(out.reason).toBe("provider_auth");
   });
 
@@ -353,11 +504,22 @@ describe("classifyProviderFailure", () => {
 });
 
 describe("monthly video budget setting", () => {
-  it("defaults to the conservative cap and ignores invalid values", async () => {
-    const actual = await vi.importActual<typeof import("@/lib/studio/paid-switch")>("@/lib/studio/paid-switch");
+  it("defaults only when unset and closes explicit invalid or zero limits", async () => {
+    const actual = await vi.importActual<
+      typeof import("@/lib/studio/paid-switch")
+    >("@/lib/studio/paid-switch");
     expect(actual.videoMonthlyCapUsd({})).toBe(actual.DEFAULT_SPEND_CAP_USD);
-    expect(actual.videoMonthlyCapUsd({ VIDEO_WORKSPACE_MONTHLY_CAP_USD: "5" })).toBe(5);
-    expect(actual.videoMonthlyCapUsd({ VIDEO_WORKSPACE_MONTHLY_CAP_USD: "-1" })).toBe(actual.DEFAULT_SPEND_CAP_USD);
-    expect(actual.videoMonthlyCapUsd({ VIDEO_WORKSPACE_MONTHLY_CAP_USD: "abc" })).toBe(actual.DEFAULT_SPEND_CAP_USD);
+    expect(
+      actual.videoMonthlyCapUsd({ VIDEO_WORKSPACE_MONTHLY_CAP_USD: "5" })
+    ).toBe(5);
+    expect(
+      actual.videoMonthlyCapUsd({ VIDEO_WORKSPACE_MONTHLY_CAP_USD: "-1" })
+    ).toBe(0);
+    expect(
+      actual.videoMonthlyCapUsd({ VIDEO_WORKSPACE_MONTHLY_CAP_USD: "abc" })
+    ).toBe(0);
+    expect(
+      actual.videoMonthlyCapUsd({ VIDEO_WORKSPACE_MONTHLY_CAP_USD: "0" })
+    ).toBe(0);
   });
 });
