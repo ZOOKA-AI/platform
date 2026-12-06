@@ -57,3 +57,28 @@ test("blocked playbooks never claim self-serve", () => {
   assert.equal(getPlaybook("tiktok")?.connection, "blocked");
   assert.equal(getPlaybook("nope"), null);
 });
+
+test.each([
+  ["linkedin", /Company Page.*Token Generator/, /صفحة شركتك.*بوابة المطورين/],
+  [
+    "snapchat",
+    /Business Details.*Snap Business Manager/,
+    /تفاصيل النشاط التجاري/,
+  ],
+  [
+    "snapchat_ads",
+    /Business Details.*Snap Business Manager/,
+    /تفاصيل النشاط التجاري/,
+  ],
+  [
+    "shopify",
+    /legacy app.*Dev Dashboard.*does not renew/,
+    /تطبيق قديم.*Dev Dashboard.*لا يجدّده/,
+  ],
+] as const)("uses the supported app setup in both %s guides", (id, en, ar) => {
+  const playbook = getPlaybook(id);
+  assert.ok(playbook);
+  const guide = [...playbook.prerequisites, ...playbook.steps];
+  assert.match(guide.map((step) => step.en).join(" "), en);
+  assert.match(guide.map((step) => step.ar).join(" "), ar);
+});
