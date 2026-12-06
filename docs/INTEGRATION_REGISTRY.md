@@ -32,7 +32,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `slack` | Slack | communication | available | connector | 0 |
 | `telegram_bot` | Telegram Bot | communication | available | token | 3 |
 | `twilio` | Twilio | communication | available | connector | 0 |
-| `whatsapp` | WhatsApp Business | communication | coming_soon | connector | 0 |
+| `whatsapp` | WhatsApp Business | communication | available | connector | 0 |
 | `cloudflare` | Cloudflare | dev | available | connector | 0 |
 | `github` | GitHub | dev | available | OAuth, platform-managed | 7 |
 | `namecheap` | Namecheap | dev | coming_soon | connector | 0 |

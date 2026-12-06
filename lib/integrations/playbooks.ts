@@ -383,10 +383,11 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
   },
   {
     providerId: "whatsapp",
-    selfServe: false,
-    connection: "blocked",
-    credentialEn: "WhatsApp Business: phone number id, system-user token, app secret",
-    credentialAr: "واتساب للأعمال: معرّف الرقم، توكن مستخدم نظام، سر التطبيق",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "whatsapp",
+    credentialEn: "PHONE_NUMBER_ID|TOKEN or PHONE_NUMBER_ID|TOKEN|WABA_ID for templates",
+    credentialAr: "معرّف الرقم والتوكن بصيغة PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID للقوالب",
     prerequisites: [
       {
         en: "A Meta Business account verified for the business.",
@@ -407,16 +408,16 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "اربط حساب واتساب أعمال والرقم، ثم وثّق الرقم.",
       },
       {
-        en: "Create a system-user token with whatsapp_business_messaging and copy the phone number id and app secret.",
-        ar: "أنشئ توكن مستخدم نظام بصلاحية whatsapp_business_messaging وانسخ معرّف الرقم وسر التطبيق.",
+        en: "Grant whatsapp_business_management to a system user assigned to the account. Paste the phone number ID and token in the secure connection form. Add the business account ID to read templates.",
+        ar: "امنح مستخدم النظام المعيّن للحساب صلاحية whatsapp_business_management. أدخل معرّف الرقم والتوكن في نموذج الربط الآمن، وأضف معرّف حساب الأعمال لقراءة القوالب.",
       },
     ],
-    verifyEn: "A signed webhook POST plus one test text message.",
-    verifyAr: "طلب موقّع على الويب هوك مع رسالة نصية تجريبية واحدة.",
+    verifyEn: "The Graph API returns the assigned phone number ID.",
+    verifyAr: "تعيد واجهة Graph معرّف الرقم المسند.",
     limitsEn:
-      "Needs WHATSAPP_APP_SECRET and an assigned business account; without both the webhook answers 500 and no reply is sent.",
+      "Workspace tools read the assigned phone number and templates. Messaging requires a separately configured webhook.",
     limitsAr:
-      "يحتاج WHATSAPP_APP_SECRET وحساب أعمال مسندًا؛ بدونهما يرد الويب هوك 500 ولا يُرسل أي رد.",
+      "تقرأ أدوات المساحة الرقم والقوالب. المراسلة تحتاج إعداد الويب هوك بشكل مستقل.",
     docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
   },
   {

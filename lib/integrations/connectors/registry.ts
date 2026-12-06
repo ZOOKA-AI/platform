@@ -303,14 +303,15 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     label: "WhatsApp Business",
     labelAr: "واتساب للأعمال",
     credentialType: "oauth",
-    credentialHintEn: "Phone number id and system-user token, pasted as PHONE_NUMBER_ID|TOKEN",
-    credentialHintAr: "معرّف الرقم وتوكن مستخدم النظام بصيغة PHONE_NUMBER_ID|TOKEN",
+    credentialHintEn: "PHONE_NUMBER_ID|TOKEN, optionally followed by |WABA_ID for message templates",
+    credentialHintAr: "أدخل PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID لقراءة القوالب",
     parse: (raw) => {
-      const [phoneNumberId, token] = splitCredential(raw);
-      return requireFields(
-        { phoneNumberId: phoneNumberId ?? "", token: token ?? "" },
-        ["phoneNumberId", "token"]
-      );
+      const [phoneNumberId, token, wabaId, ...extra] = raw.split("|").map((part) => part.trim());
+      if (!/^\d+$/.test(phoneNumberId ?? "") || !token || extra.length ||
+          (wabaId !== undefined && !/^\d+$/.test(wabaId))) {
+        throw new Error("Expected PHONE_NUMBER_ID|TOKEN with an optional numeric WABA_ID.");
+      }
+      return { phoneNumberId, token, wabaId: wabaId ?? "" };
     },
     auth: { kind: "bearer" },
     verify: {
@@ -347,12 +348,13 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
       },
       {
         id: "list_templates",
+        requiredCredentialField: "wabaId",
         titleEn: "List message templates",
         titleAr: "سرد قوالب الرسائل",
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://graph.facebook.com/v21.0/${f.phoneNumberId}/message_templates?limit=20`,
+          `https://graph.facebook.com/v21.0/${f.wabaId}/message_templates?limit=20`,
         collectionPath: "data",
         docsUrl:
           "https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates",
@@ -361,7 +363,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     blockers: [
       "The tenant needs an approved WhatsApp Business Account with a verified number assigned to the app that issued the token.",
     ],
-    scopes: ["whatsapp_business_messaging"],
+    scopes: ["whatsapp_business_management"],
     docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
     writeStatus:
       "Sending messages is excluded from this release; it needs an approved WABA and explicit approval per send.",

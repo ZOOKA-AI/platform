@@ -19,8 +19,7 @@ import { INTEGRATION_PLAYBOOKS } from "@/lib/integrations/playbooks";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
 import { isOAuthProviderConfigured } from "@/lib/integrations/oauth/config";
 import {
-  getIntegrationProviders,
-  isWhatsAppConfigured,
+  INTEGRATION_PROVIDERS,
   type IntegrationProvider,
   PROVIDER_CATEGORIES,
 } from "@/lib/integrations/providers";
@@ -56,9 +55,7 @@ async function IntegrationsPage({
   const isArabic = lang === "ar";
   const { googleDrive, github, vercel, x, meta, linkedin, shopify, slack, notion, advanced } =
     params;
-  const providers: IntegrationProvider[] = getIntegrationProviders(
-    isWhatsAppConfigured(process.env)
-  );
+  const providers: IntegrationProvider[] = INTEGRATION_PROVIDERS;
   const setupProviderId = advanced === "ryze" ? "google_ads" : advanced;
   const focusedProvider = providers.find((provider) => provider.id === setupProviderId);
   const focusedId = focusedProvider?.id;
@@ -481,13 +478,9 @@ async function IntegrationsPage({
                               ? "يحتاج إعادة ربط"
                               : "Reconnect needed"
                             : available && configured
-                              ? provider.id === "whatsapp"
-                                ? isArabic
-                                  ? "مهيأ على الخادم"
-                                  : "Server configured"
-                                : isArabic
-                                  ? "ربط ذاتي"
-                                  : "Self-serve"
+                              ? isArabic
+                                ? "ربط ذاتي"
+                                : "Self-serve"
                             : provider.id === "x"
                               ? isArabic
                                 ? "غير مُعدّ"

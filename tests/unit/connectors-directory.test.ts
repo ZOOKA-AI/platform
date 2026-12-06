@@ -64,6 +64,7 @@ describe("connectors directory", () => {
     expect(byId.gmail).toBe("consent");
     expect(byId.github).toBe("token");
     expect(byId.shopify).toBe("token");
+    expect(byId.whatsapp).toBe("token");
     expect(byId.n8n).toBe("advanced");
   });
 
