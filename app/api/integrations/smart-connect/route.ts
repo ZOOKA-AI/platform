@@ -83,6 +83,9 @@ async function GETImpl(request: Request) {
       stored: { connected: [...status.connected], needsReconnect: [...status.needsReconnect] },
       // provider → last successful agent tool run (7 days). Dates only; no tool input or output.
       executable,
+      upcoming: directory.catalog
+        .filter((entry) => entry.status === "coming_soon")
+        .map(({ id, name, nameAr, category }) => ({ providerId: id, name, nameAr, category })),
       plans: directory.ids.map((providerId) => {
         const entry = directory.catalog.find((item) => item.id === providerId);
         return {

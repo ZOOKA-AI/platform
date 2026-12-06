@@ -1,3 +1,4 @@
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { resolveWorkspaceCredential } from "@/lib/agents/worker-credentials";
 import { tool } from "ai";
 import { z } from "zod";
@@ -253,7 +254,7 @@ export function createConnectorTools(
           writeOperationsVerified: false,
           verificationTool: isProbeable(resolved) ? "testConnectorConnection" : null,
         };
-        const connectUrl = `https://zooka-ai.com/settings/integrations#${resolved}`;
+        const connectUrl = connectorSettingsHref(resolved);
 
         if (spec) {
           return {

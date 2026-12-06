@@ -16,8 +16,8 @@ import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server"
 import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import { INTEGRATION_PLAYBOOKS } from "@/lib/integrations/playbooks";
+import { CONNECTOR_TOKEN_PROVIDERS } from "@/lib/integrations/connectors/token-specs";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
-import { isOAuthProviderConfigured } from "@/lib/integrations/oauth/config";
 import {
   INTEGRATION_PROVIDERS,
   type IntegrationProvider,
@@ -124,7 +124,6 @@ async function IntegrationsPage({
     };
   })();
   const feedback = getGoogleDriveCallbackFeedback(googleDrive, lang);
-  const xConfigured = isOAuthProviderConfigured("x");
   const connectedIds = liveStatus?.connected ?? new Set<string>();
   const needsReconnectIds = liveStatus?.needsReconnect ?? new Set<string>();
   const googleDriveConnected = connectedIds.has("google_drive");
@@ -440,11 +439,8 @@ async function IntegrationsPage({
             </h3>
             <div className="grid gap-3 sm:grid-cols-2">
               {items.map((provider) => {
-                const configured = provider.id !== "x" || xConfigured;
-                const connected =
-                  connectedIds.has(provider.id) && configured;
-                const needsReconnect =
-                  needsReconnectIds.has(provider.id) && configured;
+                const connected = connectedIds.has(provider.id);
+                const needsReconnect = needsReconnectIds.has(provider.id);
                 const available = provider.status === "available";
                 return (
                   <article
@@ -477,14 +473,10 @@ async function IntegrationsPage({
                             ? isArabic
                               ? "يحتاج إعادة ربط"
                               : "Reconnect needed"
-                            : available && configured
+                            : available
                               ? isArabic
                                 ? "ربط ذاتي"
                                 : "Self-serve"
-                            : provider.id === "x"
-                              ? isArabic
-                                ? "غير مُعدّ"
-                                : "Not configured"
                               : provider.status === "beta"
                                 ? isArabic
                                   ? "عبر الوكيل"
@@ -634,9 +626,7 @@ async function IntegrationsPage({
                         tokenHint="X user access token"
                       />
                     ) : null}
-                    {["slack", "notion", "twilio", "shopify", "tiktok", "whatsapp", "cloudflare"].includes(
-                      provider.id
-                    )
+                    {provider.id !== "x" && Object.hasOwn(CONNECTOR_TOKEN_PROVIDERS, provider.id)
                       ? (() => {
                           const spec = CONNECTOR_SPECS.find(
                             (entry) => entry.providerId === provider.id

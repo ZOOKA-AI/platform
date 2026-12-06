@@ -1,5 +1,6 @@
 "use client";
 
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { ChevronDown, Link2, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -40,6 +41,7 @@ type Payload = {
   stored: { connected: string[]; needsReconnect: string[] };
   executable?: Record<string, string>;
   plans: Plan[];
+  upcoming?: Pick<Plan, "providerId" | "name" | "nameAr" | "category">[];
   templates: { n8n: unknown; mcp: unknown };
 };
 type Probe = {
@@ -81,9 +83,6 @@ function setupMethod(plan: Plan, ar: boolean) {
   return ar ? METHOD[plan.method].ar : METHOD[plan.method].en;
 }
 
-function connectorSettingsHref(providerId: string) {
-  return `/settings/integrations?advanced=${encodeURIComponent(providerId)}#connector-settings`;
-}
 
 const NAMES: Record<string, string> = {
   github: "GitHub",
@@ -300,6 +299,7 @@ export function SmartConnectCenter({
   const categories = useMemo(() => {
     const seen = new Set<string>();
     for (const plan of data?.plans ?? []) if (plan.category) seen.add(plan.category);
+    for (const plan of data?.upcoming ?? []) if (plan.category) seen.add(plan.category);
     return [...seen];
   }, [data]);
 
@@ -317,6 +317,11 @@ export function SmartConnectCenter({
       })
       .sort((a, b) => FILTER_ORDER[connectionFilter(a.state)] - FILTER_ORDER[connectionFilter(b.state)]);
   }, [category, data, query, filter, stateOf]);
+
+  const upcoming = (data?.upcoming ?? []).filter((plan) =>
+    filter === "all" && (category === "all" || category === plan.category) &&
+    [plan.providerId, plan.nameAr, plan.name].some((name) => name?.toLowerCase().includes(query.trim().toLowerCase()))
+  );
 
   if (loadError) {
     return (
@@ -377,7 +382,7 @@ export function SmartConnectCenter({
           ))}
         </div>
       </div>
-      {rows.length === 0 && (
+      {rows.length === 0 && upcoming.length === 0 && (
         <p className="text-sm text-muted-foreground" role="status">
           {ar ? "لا توجد خدمات تطابق البحث أو عوامل التصفية." : "No services match the search or filters."}
         </p>
@@ -520,6 +525,19 @@ export function SmartConnectCenter({
           );
         })}
       </ul>
+      {upcoming.length > 0 && (
+        <section aria-label={ar ? "قريبًا" : "Coming soon"}>
+          <h3 className="mb-2 text-sm font-semibold">{ar ? "قريبًا" : "Coming soon"}</h3>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {upcoming.map((plan) => (
+              <li className="flex items-center gap-3 rounded-xl border p-3" key={plan.providerId}>
+                <ConnectorLogo providerId={plan.providerId} size={28} />
+                {(ar ? plan.nameAr : plan.name) ?? plan.providerId}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Dialog onOpenChange={(value) => !value && setConsent(null)} open={Boolean(consent)}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" dir={ar ? "rtl" : "ltr"}>

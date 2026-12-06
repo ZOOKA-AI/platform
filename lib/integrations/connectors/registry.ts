@@ -256,7 +256,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     verify: {
       method: "GET",
       url: () =>
-        "https://open.tiktokapis.com/v2/user/info/?fields=open_id,union_id,display_name,username,avatar_url,follower_count",
+        "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url",
     },
     describe: (payload) => {
       const error = nested(payload, "error");
@@ -278,6 +278,15 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
       };
     },
     operations: [
+      {
+        id: "basic_profile",
+        titleEn: "Read the basic profile",
+        titleAr: "قراءة الملف الأساسي",
+        kind: "read",
+        method: "GET",
+        url: () => "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url",
+        collectionPath: "data",
+      },
       {
         id: "profile",
         titleEn: "Read profile",

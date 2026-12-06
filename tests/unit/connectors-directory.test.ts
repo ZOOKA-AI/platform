@@ -59,6 +59,21 @@ describe("connectors directory", () => {
     expect(list.find((plan) => plan.providerId === "shopify")?.nameAr).toBe("شوبيفاي");
   });
 
+  test("shows the entire directory to a member in another workspace with only that workspace's status", async () => {
+    getWorkspaceContext.mockResolvedValue({ organizationId: "org-b", role: "member", user: { id: "member-b", type: "regular" } });
+    const response = await GET(new Request("https://preview.example.test/api/integrations/smart-connect"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.canTest).toBe(false);
+    expect(body.upcoming).toEqual(expect.arrayContaining([expect.objectContaining({ providerId: "google_business" })]));
+    const ids = [...body.plans, ...body.upcoming].map((plan: Plan) => plan.providerId);
+    const { INTEGRATION_PROVIDERS } = await import("@/lib/integrations/providers");
+    expect(ids).toEqual(expect.arrayContaining(INTEGRATION_PROVIDERS.map((entry) => entry.id)));
+    expect(ids.length).toBe(new Set(ids).size);
+    expect(getLiveIntegrationStatus).toHaveBeenCalledWith("org-b", expect.anything());
+    expect(executableProviders).toHaveBeenCalledWith("org-b");
+  });
+
   test("the button never promises a consent screen that is not configured", async () => {
     const byId = Object.fromEntries((await plans()).map((plan) => [plan.providerId, plan.action]));
     expect(byId.gmail).toBe("consent");
