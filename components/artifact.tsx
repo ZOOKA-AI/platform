@@ -140,6 +140,7 @@ function PureArtifact({
 
   const { mutate } = useSWRConfig();
   const [isContentDirty, setIsContentDirty] = useState(false);
+  const [failedSaveDocumentId, setFailedSaveDocumentId] = useState<string | null>(null);
 
   const handleContentChange = useCallback(
     (updatedContent: string) => {
@@ -150,19 +151,15 @@ function PureArtifact({
       mutate<Document[]>(
         `/api/document?id=${artifact.documentId}`,
         async (currentDocuments) => {
-          if (!currentDocuments) {
-            return [];
-          }
+          const currentDocument = currentDocuments?.at(-1);
 
-          const currentDocument = currentDocuments.at(-1);
-
-          if (!currentDocument || !currentDocument.content) {
-            setIsContentDirty(false);
-            return currentDocuments;
+          if (!currentDocuments || !currentDocument) {
+            throw new Error("document_save_not_verified");
           }
 
           if (currentDocument.content !== updatedContent) {
-            await fetch(`/api/document?id=${artifact.documentId}`, {
+            const response = await fetch(`/api/document?id=${artifact.documentId}`, {
+              signal: AbortSignal.timeout(15_000),
               method: "POST",
               body: JSON.stringify({
                 title: artifact.title,
@@ -171,20 +168,21 @@ function PureArtifact({
               }),
             });
 
+            if (!response.ok) throw new Error("document_save_failed");
+            const rows: Document[] = await response.json();
+            const saved = Array.isArray(rows) ? rows[0] : undefined;
+            if (saved?.id !== artifact.documentId || saved.content !== updatedContent || !saved.createdAt) {
+              throw new Error("document_save_not_verified");
+            }
+
+            setFailedSaveDocumentId(null);
             setIsContentDirty(false);
-
-            const newDocument = {
-              ...currentDocument,
-              content: updatedContent,
-              createdAt: new Date(),
-            };
-
-            return [...currentDocuments, newDocument];
+            return [...currentDocuments, saved];
           }
           return currentDocuments;
         },
         { revalidate: false }
-      );
+      ).catch(() => setFailedSaveDocumentId(artifact.documentId));
     },
     [artifact, mutate]
   );
@@ -466,7 +464,11 @@ function PureArtifact({
                 <div className="flex flex-col">
                   <div className="font-medium">{artifact.title}</div>
 
-                  {isContentDirty ? (
+                  {failedSaveDocumentId === artifact.documentId ? (
+                    <div role="alert" className="text-muted-foreground text-sm">
+                      تعذّر تأكيد الحفظ / Save not confirmed
+                    </div>
+                  ) : isContentDirty ? (
                     <div className="text-muted-foreground text-sm">
                       Saving changes...
                     </div>
