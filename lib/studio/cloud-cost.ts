@@ -2,7 +2,7 @@ import "server-only";
 
 import { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 import type { RunComfyModel } from "./runcomfy";
-import { studioQuoteUsd } from "./spend-precision";
+import { exceedsStudioSpend, studioQuoteUsd, studioSpendUnits } from "./spend-precision";
 
 export { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 
@@ -25,14 +25,15 @@ export { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 
 export type Env = Record<string, string | undefined>;
 
+type StudioPrice = Pick<RunComfyModel, "basePriceUsd"> & {
+  priceUnit: RunComfyModel["priceUnit"] | "job";
+};
+
 export interface SpendRequest {
   organizationId: string;
   userId: string;
   capability: "image_generate" | "video_generate";
-  model: Pick<
-    RunComfyModel,
-    "modelId" | "basePriceUsd" | "priceUnit" | "pricingNote"
-  >;
+  model: StudioPrice & Pick<RunComfyModel, "modelId" | "pricingNote">;
   /** How many outputs are being asked for, when the model bills per output. */
   outputs?: number;
   /** How many seconds of video, when the model bills per second. */
@@ -62,12 +63,15 @@ export interface SpendDecision {
  * A model whose unit or base rate is unknown yields null, and null is a refusal, not a zero.
  */
 export function estimateCostUsd(
-  model: Pick<RunComfyModel, "basePriceUsd" | "priceUnit">,
+  model: StudioPrice,
   units: { outputs?: number; seconds?: number } = {}
 ): number | null {
   const base = model.basePriceUsd;
   if (base === null || !Number.isFinite(base) || base < 0) {
     return null;
+  }
+  if (model.priceUnit === "job") {
+    return studioQuoteUsd(base, 1);
   }
   if (model.priceUnit === "output") {
     if (!Number.isFinite(units.outputs ?? 1)) {
@@ -121,7 +125,7 @@ export function decideSpend(
   if (!Number.isFinite(committed) || committed < 0) {
     refused.push({ check: "run_limit", reason: "invalid_committed_spend" });
   }
-  if (estimate !== null && committed + estimate > cap) {
+  if (estimate !== null && exceedsStudioSpend(committed, estimate, cap)) {
     refused.push({ check: "run_limit", reason: `run_limit_exceeded:${cap}` });
   }
   if (
@@ -136,7 +140,7 @@ export function decideSpend(
     refused.push({ check: "balance", reason: "invalid_balance" });
   } else if (
     estimate !== null &&
-    request.balanceMicrodollars < Math.ceil(estimate * 1_000_000)
+    request.balanceMicrodollars < studioSpendUnits(estimate, "up") * 100
   ) {
     refused.push({ check: "balance", reason: "insufficient_balance" });
   }

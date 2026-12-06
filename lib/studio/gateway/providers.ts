@@ -44,6 +44,8 @@ export type ModelOffer = {
   priceUnit: "output" | "second" | "job" | null;
   /** Where the price and the model id came from, so a report can say what was verified. */
   source: "live_catalog" | "configured" | "local";
+  inputs?: string[];
+  supportedBatchSize?: number[];
 };
 
 export type GatewayCost = {
@@ -134,6 +136,32 @@ const RUNCOMFY_CATEGORY: Record<string, string> = {
   video_generate: "text-to-video",
 };
 
+// The catalog names the accepted model inputs. A quoted quantity must have
+// one unambiguous destination in the body the provider will actually receive.
+function runComfyBillableInputs(
+  offer: ModelOffer,
+  units: { outputs?: number | null; seconds?: number | null }
+): Record<string, number> | null {
+  const count = units.outputs ?? 1;
+  if (!Number.isSafeInteger(count) || count < 1) return null;
+  if (offer.supportedBatchSize?.length && !offer.supportedBatchSize.includes(count)) return null;
+  const fields: Record<string, number> = {};
+  const outputKeys = ["num_images", "num_outputs", "batch_size", "num_videos"]
+    .filter((key) => offer.inputs?.includes(key));
+  if (outputKeys.length > 1 || (count > 1 && outputKeys.length === 0)) return null;
+  if (outputKeys.length === 1) fields[outputKeys[0]] = count;
+
+  if (offer.priceUnit === "second") {
+    const seconds = units.seconds;
+    if (count !== 1 || seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null;
+    const durationKeys = ["duration", "duration_seconds", "num_seconds", "seconds"]
+      .filter((key) => offer.inputs?.includes(key));
+    if (durationKeys.length !== 1) return null;
+    fields[durationKeys[0]] = seconds;
+  }
+  return fields;
+}
+
 export const runcomfyGatewayProvider: GatewayProvider<GatewayReadiness> = {
   id: "runcomfy-cloud",
   tier: "cloud",
@@ -157,11 +185,16 @@ export const runcomfyGatewayProvider: GatewayProvider<GatewayReadiness> = {
         ? (["video_generate", "image_generate"] as GatewayCapability[])
         : (["image_generate"] as GatewayCapability[]),
       priceUsd: model.basePriceUsd,
+      inputs: model.inputs ?? model.requiredInputs,
+      supportedBatchSize: model.supportedBatchSize,
       priceUnit: model.priceUnit === "second" ? "second" : model.priceUnit === "output" ? "output" : null,
       source: "live_catalog" as const,
     }));
   },
   estimate(offer, units) {
+    if (!runComfyBillableInputs(offer, units)) {
+      return { usd: null, kind: "unknown", note: "the catalog does not bind the requested quantity to a supported input" };
+    }
     const usd = estimateCostUsd(
       { basePriceUsd: offer.priceUsd, priceUnit: offer.priceUnit === "second" ? "second" : offer.priceUnit === "output" ? "output" : null },
       units
@@ -171,11 +204,12 @@ export const runcomfyGatewayProvider: GatewayProvider<GatewayReadiness> = {
       : { usd, kind: "estimated", note: `base rate ${offer.priceUsd} USD per ${offer.priceUnit}` };
   },
   async submit(offer, input) {
-    const body: Record<string, unknown> = { prompt: input.prompt };
+    const billableInputs = runComfyBillableInputs(offer, input);
+    if (!billableInputs) throw new Error("unsupported_billing_units");
+    const body: Record<string, unknown> = { prompt: input.prompt, ...billableInputs };
     if (input.aspect) body.aspect_ratio = input.aspect;
     if (input.imageUrl) body.image_url = input.imageUrl;
     if (input.seed != null) body.seed = input.seed;
-    if (input.seconds != null && offer.priceUnit === "second") body.duration = input.seconds;
     const receipt = await submitRequest(offer.id, body);
     return { providerId: this.id, modelId: offer.id, jobId: receipt.requestId, handle: receipt };
   },
@@ -269,6 +303,9 @@ export const falGatewayProvider: GatewayProvider<GatewayReadiness> = {
     return falConfiguredModels(capability);
   },
   estimate(offer, units) {
+    if ((units.outputs ?? 1) !== 1) {
+      return { usd: null, kind: "unknown", note: "this adapter can submit only one output per priced job" };
+    }
     if (offer.priceUsd === null) {
       return { usd: null, kind: "unknown", note: "fal publishes per-model prices on the model page; none is configured for this model" };
     }

@@ -19,3 +19,13 @@ export function studioQuoteUsd(unitPrice: number, quantity: number): number {
   }
   return studioSpendUsd(unitPrice * quantity, "up");
 }
+
+/** One media ledger unit is 0.0001 USD, or exactly 100 microdollars. */
+export function studioSpendUnits(value: number, direction: "up" | "down"): number {
+  return Math.round(studioSpendUsd(value, direction) * 10_000);
+}
+
+export function exceedsStudioSpend(committed: number, next: number, limit: number): boolean {
+  const totalUnits = studioSpendUnits(committed, "up") + studioSpendUnits(next, "up");
+  return !Number.isSafeInteger(totalUnits) || totalUnits > studioSpendUnits(limit, "down");
+}

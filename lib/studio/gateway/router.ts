@@ -1,6 +1,7 @@
 import "server-only";
 
 import { paidGenerationEnabled, spendCapUsd } from "../paid-switch";
+import { exceedsStudioSpend } from "../spend-precision";
 import {
   type GatewayCapability,
   type GatewayCost,
@@ -42,6 +43,7 @@ export interface RouteRequest {
 }
 
 export interface RouteCandidate {
+  offer: ModelOffer;
   providerId: string;
   modelId: string;
   tier: GatewayProvider["tier"];
@@ -189,7 +191,7 @@ export async function routeGeneration(
           });
           return false;
         }
-        if (provider.paid && committed + entry.cost.usd > cap) {
+        if (provider.paid && exceedsStudioSpend(committed, entry.cost.usd, cap)) {
           refused.push({
             providerId: provider.id,
             modelId: entry.offer.id,
@@ -205,7 +207,7 @@ export async function routeGeneration(
           });
           return false;
         }
-        if (committed + entry.cost.usd > budget) {
+        if (exceedsStudioSpend(committed, entry.cost.usd, budget)) {
           refused.push({
             providerId: provider.id,
             modelId: entry.offer.id,
@@ -216,6 +218,7 @@ export async function routeGeneration(
         return true;
       })
       .map((entry) => ({
+        offer: entry.offer,
         providerId: provider.id,
         modelId: entry.offer.id,
         tier: provider.tier,

@@ -87,7 +87,10 @@ export const studioAiGenerate: WorkerTool = {
 
     let consumed: { id: string } | null = null;
     try {
-      const outputs = Math.max(1, Math.min(Number(payload.outputs ?? 1) || 1, 4));
+      const outputs = payload.outputs === undefined ? 1 : Number(payload.outputs);
+      if (!Number.isInteger(outputs) || outputs < 1 || outputs > 4) {
+        return { ok: false, error: "invalid_output_count", summary: "Request one to four whole outputs." };
+      }
       const seconds = payload.seconds == null ? Number(process.env.RUNCOMFY_DEFAULT_VIDEO_SECONDS ?? 5) : Number(payload.seconds);
       /*
        * An approval is a row in this workspace, not a string in an environment variable.
@@ -123,6 +126,7 @@ export const studioAiGenerate: WorkerTool = {
         };
       }
 
+      const { offer } = route.chosen;
       const provider = providerById(route.chosen.providerId);
       if (!provider) {
         return { ok: false, summary: `The selected provider ${route.chosen.providerId} is not registered.`, error: "provider_missing" };
@@ -149,11 +153,12 @@ export const studioAiGenerate: WorkerTool = {
           capability,
           model: {
             modelId: route.chosen.modelId,
-            basePriceUsd: route.chosen.cost.usd,
-            priceUnit: route.chosen.cost.kind === "estimated" ? (provider.id === "fal-cloud" ? "output" : "output") : "output",
+            basePriceUsd: offer.priceUsd,
+            priceUnit: offer.priceUnit,
             pricingNote: route.chosen.cost.note,
           },
-          outputs: 1,
+          outputs,
+          seconds,
           approvalReference,
           alreadyCommittedUsd,
           // RunComfy documents a wallet. A failed read must reach the gate as unknown.
@@ -167,6 +172,10 @@ export const studioAiGenerate: WorkerTool = {
             error: "spend_not_authorized",
             evidence: { modelId: route.chosen.modelId, providerId: provider.id, estimateUsd: route.chosen.cost.usd, refused: decision.refused },
           };
+        }
+
+        if (decision.estimatedUsd === null || decision.estimatedUsd !== route.chosen.cost.usd) {
+          return { ok: false, error: "quote_mismatch", summary: "The selected offer and the spend gate disagree on the quote." };
         }
 
         /*
@@ -187,7 +196,7 @@ export const studioAiGenerate: WorkerTool = {
             organizationId,
             id: approvalId,
             jobId: correlation,
-            costUsd: route.chosen.cost.usd ?? 0,
+            costUsd: decision.estimatedUsd,
           });
         } catch (error) {
           const reason = error instanceof Error ? error.message : "approval_refused";
@@ -202,14 +211,7 @@ export const studioAiGenerate: WorkerTool = {
 
       inFlight.set(dedupeKey, "submitting");
       const job = await provider.submit(
-        {
-          id: route.chosen.modelId,
-          label: route.chosen.modelId,
-          capabilities: [capability],
-          priceUsd: route.chosen.cost.usd,
-          priceUnit: "output",
-          source: "live_catalog",
-        },
+        offer,
         {
           prompt,
           aspect: payload.aspect == null ? null : String(payload.aspect),
