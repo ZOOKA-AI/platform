@@ -563,6 +563,12 @@ export async function probeIntegration(input: {
   workspaceId: string;
   providerId: string;
   userId?: string | null;
+  /**
+   * Operator-only: measure the platform's own Stripe account when the workspace has no key. Off by
+   * default, because a tenant must never see "Verified" (or the platform account's name and id)
+   * for a connection it never made.
+   */
+  allowPlatform?: boolean;
 }): Promise<ProbeResult> {
   const workspaceId = input.workspaceId;
   // "GitHub", "Google Drive", "google-ads": every spelling reaches the same stored id.
@@ -619,15 +625,15 @@ export async function probeIntegration(input: {
     return probeOAuth(providerId, workspaceId);
   }
   if (providerId === "stripe") {
-    // A workspace that connected its own Stripe key is measured with that key.
-    // Otherwise fall through to the platform account the billing code charges
-    // with, labelled as such so a green tick never implies "your account".
+    // A workspace is measured only with its own Stripe key. Without one it is NOT_CONNECTED:
+    // the platform account is probed only for an operator who asks for it explicitly.
     const own = await getIntegrationTokens(workspaceId, "stripe").catch(() => null);
     const ownToken = typeof own?.accessToken === "string" ? own.accessToken : "";
     if (ownToken) {
       return probeToken(providerId, workspaceId);
     }
-    return probeStripePlatform(providerId);
+    if (input.allowPlatform) return probeStripePlatform(providerId);
+    return failure(providerId, "not_connected", "no Stripe key stored for this workspace", 0);
   }
   if (isTokenProviderId(providerId)) {
     return probeToken(providerId, workspaceId);
