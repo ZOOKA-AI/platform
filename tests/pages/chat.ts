@@ -66,6 +66,6 @@ export class ChatPage {
 
   async searchModels(query: string) {
     await this.openModelSelector();
-    await this.page.getByPlaceholder("Search models...").fill(query);
+    await this.page.getByPlaceholder(/Search models|ابحث عن نموذج/).fill(query);
   }
 }

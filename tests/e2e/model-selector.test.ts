@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const MODEL_BUTTON_REGEX = /Gemini|Claude|GPT|Grok/i;
+const MODEL_SEARCH_PLACEHOLDER = /Search models|ابحث عن نموذج/;
 
 test.describe("Model Selector", () => {
   test.beforeEach(async ({ page }) => {
@@ -24,7 +25,7 @@ test.describe("Model Selector", () => {
     await modelButton.click();
 
     // Search input should be visible in the popover
-    await expect(page.getByPlaceholder("Search models...")).toBeVisible();
+    await expect(page.getByPlaceholder(MODEL_SEARCH_PLACEHOLDER)).toBeVisible();
   });
 
   test("can search for models", async ({ page }) => {
@@ -34,7 +35,7 @@ test.describe("Model Selector", () => {
       .first();
     await modelButton.click();
 
-    const searchInput = page.getByPlaceholder("Search models...");
+    const searchInput = page.getByPlaceholder(MODEL_SEARCH_PLACEHOLDER);
     await searchInput.fill("Claude");
 
     // Should show at least one Claude model
@@ -48,12 +49,12 @@ test.describe("Model Selector", () => {
       .first();
     await modelButton.click();
 
-    await expect(page.getByPlaceholder("Search models...")).toBeVisible();
+    await expect(page.getByPlaceholder(MODEL_SEARCH_PLACEHOLDER)).toBeVisible();
 
     // Click outside to close
     await page.keyboard.press("Escape");
 
-    await expect(page.getByPlaceholder("Search models...")).not.toBeVisible();
+    await expect(page.getByPlaceholder(MODEL_SEARCH_PLACEHOLDER)).not.toBeVisible();
   });
 
   test("shows model provider groups", async ({ page }) => {
@@ -79,7 +80,7 @@ test.describe("Model Selector", () => {
     await page.getByText("Claude Haiku").first().click();
 
     // Popover should close
-    await expect(page.getByPlaceholder("Search models...")).not.toBeVisible();
+    await expect(page.getByPlaceholder(MODEL_SEARCH_PLACEHOLDER)).not.toBeVisible();
 
     // Model button should now show the selected model
     await expect(

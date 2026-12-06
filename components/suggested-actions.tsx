@@ -2,13 +2,15 @@
 
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { motion } from "framer-motion";
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
+import type { Lang } from "@/lib/i18n";
 import type { ChatMessage } from "@/lib/types";
 import { Suggestion } from "./elements/suggestion";
 import type { VisibilityType } from "./visibility-selector";
 
 type SuggestedActionsProps = {
   chatId: string;
+  lang: Lang;
   sendMessage: UseChatHelpers<ChatMessage>["sendMessage"];
   selectedVisibilityType: VisibilityType;
 };
@@ -27,24 +29,16 @@ const SUGGESTIONS_EN = [
   "Analyze this month's sales file and give me the top 5 insights",
 ];
 
-function PureSuggestedActions({ chatId, sendMessage }: SuggestedActionsProps) {
-  const [lang, setLang] = useState<"ar" | "en">("ar");
-
-  useEffect(() => {
-    const savedLang = document.cookie
-      .split("; ")
-      .find((cookie) => cookie.startsWith("zooka_lang="))
-      ?.split("=")[1];
-    setLang(savedLang === "en" ? "en" : "ar");
-  }, []);
-
+function PureSuggestedActions({ chatId, lang, sendMessage }: SuggestedActionsProps) {
   const suggestedActions =
     lang === "en" ? SUGGESTIONS_EN : SUGGESTIONS_AR;
 
   return (
     <div
-      className="flex w-full gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      aria-label={lang === "ar" ? "مهام سريعة" : "Quick tasks"}
+      className="flex w-full min-w-0 gap-2 overflow-x-auto pb-1"
       data-testid="suggested-actions"
+      role="group"
     >
       {suggestedActions.map((suggestedAction, index) => (
         <motion.div
@@ -56,7 +50,7 @@ function PureSuggestedActions({ chatId, sendMessage }: SuggestedActionsProps) {
           transition={{ delay: 0.04 * index }}
         >
           <Suggestion
-            className="zk-neon-hover h-8 max-w-[18rem] truncate rounded-full bg-background/70 px-3 text-xs backdrop-blur"
+            className="zk-neon-hover h-auto min-h-11 max-w-[min(72vw,18rem)] whitespace-normal rounded-xl border bg-card/80 px-3 py-2 text-start text-xs leading-relaxed backdrop-blur"
             onClick={(suggestion) => {
               window.history.pushState({}, "", `/chat/${chatId}`);
               sendMessage({
@@ -78,6 +72,9 @@ function PureSuggestedActions({ chatId, sendMessage }: SuggestedActionsProps) {
 export const SuggestedActions = memo(
   PureSuggestedActions,
   (prevProps, nextProps) => {
+    if (prevProps.lang !== nextProps.lang) {
+      return false;
+    }
     if (prevProps.chatId !== nextProps.chatId) {
       return false;
     }

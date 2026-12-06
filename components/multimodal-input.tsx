@@ -4,7 +4,7 @@ import type { UseChatHelpers } from "@ai-sdk/react";
 import Link from "next/link";
 import type { UIMessage } from "ai";
 import equal from "fast-deep-equal";
-import { AudioLines, Bot, CheckIcon, Volume2 } from "lucide-react";
+import { AudioLines, Bot, CheckIcon, ChevronDown, CircleHelp, Volume2 } from "lucide-react";
 import {
   type ChangeEvent,
   type Dispatch,
@@ -423,18 +423,112 @@ function PureMultimodalInput({
     return () => textarea.removeEventListener("paste", handlePaste);
   }, [handlePaste]);
 
+  const isArabic = lang === "ar";
+  const presetActions = agentMode && availability.ready && messages.length === 0
+    ? agentPresets.flatMap((preset) => {
+        const modelId = resolvePresetModelId(preset, availability.unavailable);
+        return modelId ? [{ preset, modelId }] : [];
+      })
+    : [];
+
   return (
-    <div className={cn("relative flex w-full flex-col gap-4", className)}>
+    <div className={cn("relative flex w-full min-w-0 flex-col gap-2", className)}>
       {messages.length === 0 &&
         !agentMode &&
         attachments.length === 0 &&
         uploadQueue.length === 0 && (
           <SuggestedActions
             chatId={chatId}
+            lang={lang}
             selectedVisibilityType={selectedVisibilityType}
             sendMessage={sendMessage}
           />
         )}
+
+      {presetActions.length > 0 && (
+        <section className="min-w-0" data-testid="agent-presets" aria-label={isArabic ? "مهام الوكيل الجاهزة" : "Agent task templates"}>
+          <h2 className="mb-1 px-1 text-xs font-medium text-muted-foreground">
+            {isArabic ? "مهام الوكيل الجاهزة" : "Agent task templates"}
+          </h2>
+          <ul className="flex min-w-0 gap-2 overflow-x-auto pb-1">
+            {presetActions.map(({ preset, modelId }) => (
+              <li className="shrink-0" key={preset.id}>
+                <Button
+                  className="min-h-11 rounded-xl bg-card/80 px-3 text-xs"
+                  data-testid={`agent-preset-${preset.id}`}
+                  onClick={() => {
+                    onModelChange?.(modelId);
+                    setInput(preset.prompt[lang]);
+                    textareaRef.current?.focus();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {preset.label[lang]}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="relative flex min-w-0 items-center gap-1" data-testid="composer-mode-controls">
+        <div
+          aria-label={isArabic ? "النموذج ووضع الوكيل" : "Model and Agent mode"}
+          className="flex min-w-0 items-center gap-1 rounded-full border border-border/70 bg-card/85 p-0.5 shadow-xs"
+          role="group"
+        >
+          <ModelSelectorCompact
+            availability={availability}
+            canUseAgentMode={canUseAgentMode}
+            isArabic={isArabic}
+            onModelChange={onModelChange}
+            selectedModelId={selectedModelId}
+          />
+          <Button
+            aria-label={isArabic ? "الوكيل" : "Agent"}
+            aria-pressed={agentMode}
+            className={cn(
+              "min-h-11 shrink-0 gap-1.5 rounded-full px-3 text-xs font-semibold",
+              !agentMode && "text-muted-foreground hover:text-foreground"
+            )}
+            data-testid="agent-mode-toggle"
+            disabled={!agentModeAllowed}
+            onClick={() => onAgentModeChange(!agentMode)}
+            title={agentModeTooltip}
+            type="button"
+            variant={agentMode ? "default" : "ghost"}
+          >
+            <Bot aria-hidden="true" className="size-4" />
+            {isArabic ? "الوكيل" : "Agent"}
+          </Button>
+        </div>
+        <details>
+          <summary
+            aria-label={isArabic ? "معلومات وضع الوكيل" : "About Agent mode"}
+            className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+          >
+            <CircleHelp aria-hidden="true" className="size-4" />
+          </summary>
+          <div className="absolute inset-x-0 bottom-full z-10 mb-2 max-w-sm space-y-2 rounded-xl border bg-popover p-3 text-xs leading-relaxed text-popover-foreground shadow-lg">
+            {agentModeAllowed ? (
+              <p data-testid={agentMode ? "agent-mode-usage" : "agent-mode-hint"}>
+                {agentMode ? agentModeTooltip : isArabic
+                  ? "فعّل الوكيل لاستخدام الأدوات المتاحة لمساحة عملك."
+                  : "Turn on Agent to use your workspace tools."}
+              </p>
+            ) : (
+              <p>{agentModeUnavailableMessage}</p>
+            )}
+            {!(canUseAgentMode || hasAgentPlan) && (
+              <Link className="inline-flex min-h-11 items-center underline underline-offset-2" href="/pricing">
+                {isArabic ? "عرض باقات الوكيل" : "View Agent plans"}
+              </Link>
+            )}
+          </div>
+        </details>
+      </div>
 
       <input
         accept="image/png,image/jpeg"
@@ -447,60 +541,20 @@ function PureMultimodalInput({
       />
 
       <PromptInput
-        className="zk-composer rounded-2xl border border-border/70 bg-background/90 px-3 pt-2 pb-2 backdrop-blur-md transition-[border-color,box-shadow] duration-300 ease-out"
+        className="zk-composer rounded-2xl border border-border/70 bg-card/95 p-1.5 backdrop-blur-md transition-[border-color,box-shadow] duration-300 ease-out sm:px-2"
+        data-testid="chat-composer"
         onSubmit={(event) => {
           event.preventDefault();
           if (!input.trim() && attachments.length === 0) {
             return;
           }
           if (status === "submitted" || status === "streaming") {
-            toast.error("Please wait for the model to finish its response!");
+            toast.error(isArabic ? "انتظر حتى يكتمل الرد." : "Wait for the current response to finish.");
           } else {
             submitForm();
           }
         }}
       >
-        {agentMode && availability.ready && messages.length === 0 && (
-          <div className="grid gap-2" data-testid="agent-presets">
-            <p className="px-2 text-sm font-medium">
-              {lang === "ar"
-                ? "ابدأ بمهمة جاهزة، وعدّلها قبل الإرسال:"
-                : "Start with a task template and edit it before sending:"}
-            </p>
-            <fieldset
-              aria-label={
-                lang === "ar" ? "مهام الوكيل الجاهزة" : "Agent task templates"
-              }
-              className="grid min-w-0 grid-cols-2 gap-2 px-2 sm:flex sm:flex-wrap"
-            >
-              {agentPresets.map((preset) => {
-                // A preset is only offered when this deployment can actually call one of its
-                // models; a refused id used to leave the button failing or silently rerouting.
-                const presetModelId = resolvePresetModelId(preset, availability.unavailable);
-                if (!presetModelId) {
-                  return null;
-                }
-                return (
-                  <Button
-                    className="h-auto min-h-9 min-w-0 whitespace-normal text-center"
-                    data-testid={`agent-preset-${preset.id}`}
-                    key={preset.id}
-                    onClick={() => {
-                      onModelChange?.(presetModelId);
-                      setInput(preset.prompt[lang]);
-                      textareaRef.current?.focus();
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    {preset.label[lang]}
-                  </Button>
-                );
-              })}
-            </fieldset>
-          </div>
-        )}
         {(attachments.length > 0 || uploadQueue.length > 0) && (
           <div
             className="flex flex-row items-end gap-2 overflow-x-scroll"
@@ -557,7 +611,8 @@ function PureMultimodalInput({
         )}
         <div className="flex flex-row items-start gap-1 sm:gap-2">
           <PromptInputTextarea
-            className="min-w-0 grow resize-none border-0! border-none! bg-transparent p-2 text-base font-medium leading-relaxed text-foreground outline-none ring-0 [-ms-overflow-style:none] [scrollbar-width:none] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-scrollbar]:hidden"
+            aria-label={isArabic ? "اكتب رسالة" : "Write a message"}
+            className="min-h-11 min-w-0 grow resize-none border-0! border-none! bg-transparent p-2 text-base font-medium leading-relaxed text-foreground outline-none ring-0 [-ms-overflow-style:none] [scrollbar-width:none] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-scrollbar]:hidden"
             data-testid="multimodal-input"
             maxHeight={200}
             minHeight={40}
@@ -598,41 +653,8 @@ function PureMultimodalInput({
             </div>
           ) : null}
         </div>
-        <PromptInputToolbar className="min-w-0 items-end gap-2 border-top-0! border-t-0! p-0 shadow-none dark:border-0 dark:border-transparent!">
-          <PromptInputTools className="min-w-0 flex-1 flex-wrap gap-0 sm:gap-0.5">
-            <Button
-              aria-label={lang === "ar" ? "الوكيل" : "Agent"}
-              aria-pressed={agentMode}
-              className={cn(
-                "h-8 gap-1 rounded-full px-2 font-semibold text-xs transition-all duration-200",
-                agentMode
-                  ? "shadow-md shadow-primary/30"
-                  : "border border-primary/40 text-primary hover:bg-primary/10"
-              )}
-              data-testid="agent-mode-toggle"
-              disabled={!agentModeAllowed}
-              onClick={() => onAgentModeChange(!agentMode)}
-              title={agentModeTooltip}
-              type="button"
-              variant={agentMode ? "default" : "ghost"}
-            >
-              <Bot className="size-4" />
-              {agentMode
-                ? lang === "ar"
-                  ? "الوكيل: مفعّل"
-                  : "Agent: on"
-                : lang === "ar"
-                  ? "الوكيل"
-                  : "Agent"}
-            </Button>
-            {!(canUseAgentMode || hasAgentPlan) && (
-              <Link
-                className="px-1 text-muted-foreground text-xs underline underline-offset-2 hover:text-foreground"
-                href="/pricing"
-              >
-                {lang === "ar" ? "رقّي للوكيل" : "Unlock agent"}
-              </Link>
-            )}
+        <PromptInputToolbar className="min-w-0 items-end gap-1 p-0">
+          <PromptInputTools className="min-w-0 flex-1 flex-wrap gap-0 [&_button]:min-h-11 [&_button]:min-w-11">
             {/* Classic voice row: tap the mic to dictate (tap again to stop
                 and the text lands in the box), tap the speaker to hear the
                 last reply, and the wave toggles hands-free voice chat. The
@@ -689,16 +711,11 @@ function PureMultimodalInput({
             </Button>
             <AttachmentsButton
               fileInputRef={fileInputRef}
+              isArabic={isArabic}
               selectedModelId={selectedModelId}
               status={status}
             />
             <LiveSessionConsole lang={lang} slug={chatId} />
-            <ModelSelectorCompact
-              availability={availability}
-              canUseAgentMode={canUseAgentMode}
-              onModelChange={onModelChange}
-              selectedModelId={selectedModelId}
-            />
           </PromptInputTools>
 
           <div
@@ -710,7 +727,7 @@ function PureMultimodalInput({
             ) : (
               <PromptInputSubmit
                 aria-label={lang === "ar" ? "إرسال الرسالة" : "Send message"}
-                className="size-9 shrink-0 rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/30 transition-all duration-200 hover:scale-105 hover:bg-primary/90 active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                className="size-11 shrink-0 rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/30 transition-colors hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
                 data-testid="send-button"
                 disabled={!input.trim() || uploadQueue.length > 0}
                 status={status}
@@ -720,60 +737,18 @@ function PureMultimodalInput({
             )}
           </div>
         </PromptInputToolbar>
-        {agentModeAllowed ? (
-          agentMode ? (
-            <p
-              className="px-2 pt-2 text-xs text-muted-foreground"
-              data-aux-copy="true"
-              data-testid="agent-mode-usage"
-            >
-              {lang === "ar"
-                ? `تشغيلات الوكيل المتبقية: ${agentRunsRemaining.toLocaleString(lang)}`
-                : `Agent runs left: ${agentRunsRemaining.toLocaleString(lang)}`}
-            </p>
-          ) : (
-            <p
-              className="px-2 pt-2 text-xs text-muted-foreground"
-              data-aux-copy="true"
-              data-testid="agent-mode-hint"
-            >
-              {lang === "ar"
-                ? "المحادثة العادية لا تستخدم أدواتك. فعّل «الوكيل» ليقرأ Gmail وDrive والتقويم ويبحث في الويب."
-                : "Plain chat does not use your tools. Turn on “Agent” to read Gmail, Drive and Calendar and search the web."}
-            </p>
-          )
-        ) : (
-          <p className="px-2 pt-2 text-xs text-muted-foreground">
-            {agentModeUnavailableMessage}
-          </p>
-        )}
-        {agentMode ? (
-          <p
-            className="px-2 pt-1 text-xs text-muted-foreground"
-            data-aux-copy="true"
-            data-testid="agent-workflow-guidance"
-          >
-            {lang === "ar"
-              ? "سيفهم الوكيل المطلوب، ويستخدم الأدوات المتاحة عند الحاجة، ثم يوضح ما اكتمل وما تعذّر."
-              : "The Agent will understand the request, use available tools when needed, and explain what succeeded or could not be completed."}
-          </p>
-        ) : null}
-        {agentMode && (status === "submitted" || status === "streaming") ? (
-          <output
-            aria-live="polite"
-            className="px-2 pt-1 text-sm text-muted-foreground"
-            data-testid="agent-work-progress"
-          >
-            {status === "submitted"
-              ? lang === "ar"
-                ? "وصلت المهمة، ويبدأ الوكيل العمل عليها…"
-                : "Task received. The Agent is getting started…"
-              : lang === "ar"
-                ? "الوكيل يعمل على المهمة. سيظهر الرد والنتيجة هنا."
-                : "The Agent is working on the task. Its response and result will appear here."}
-          </output>
-        ) : null}
       </PromptInput>
+      {agentMode && (status === "submitted" || status === "streaming") && (
+        <output
+          aria-live="polite"
+          className="px-2 text-xs text-muted-foreground"
+          data-testid="agent-work-progress"
+        >
+          {status === "submitted"
+            ? isArabic ? "يبدأ الوكيل العمل على المهمة…" : "The Agent is starting the task…"
+            : isArabic ? "الوكيل يعمل على المهمة…" : "The Agent is working on the task…"}
+        </output>
+      )}
     </div>
   );
 }
@@ -812,10 +787,12 @@ export const MultimodalInput = memo(
 
 function PureAttachmentsButton({
   fileInputRef,
+  isArabic,
   status,
   selectedModelId,
 }: {
   fileInputRef: React.MutableRefObject<HTMLInputElement | null>;
+  isArabic: boolean;
   status: UseChatHelpers<ChatMessage>["status"];
   selectedModelId: string;
 }) {
@@ -825,7 +802,7 @@ function PureAttachmentsButton({
   return (
     <Button
       className="size-8 rounded-full p-0 transition-colors hover:bg-accent"
-      aria-label="Attach image"
+      aria-label={isArabic ? "أرفق صورة" : "Attach image"}
       data-testid="attachments-button"
       title="PNG · JPEG"
       disabled={status !== "ready" || isReasoningModel}
@@ -833,6 +810,7 @@ function PureAttachmentsButton({
         event.preventDefault();
         fileInputRef.current?.click();
       }}
+      type="button"
       variant="ghost"
     >
       <PaperclipIcon size={14} style={{ width: 14, height: 14 }} />
@@ -852,34 +830,44 @@ const AttachmentsButton = memo(PureAttachmentsButton);
 function modelBlockedReason(
   modelId: string,
   unavailable: ReadonlySet<string>,
-  canUseAgentMode: boolean
+  canUseAgentMode: boolean,
+  isArabic: boolean
 ): string | null {
-  if (unavailable.has(modelId)) return "البوابة لا تسمح بهذا النموذج";
-  return !canUseAgentMode && paidModelIds.has(modelId)
-    ? "يحتاج خطة مدفوعة"
-    : null;
+  if (unavailable.has(modelId)) {
+    return isArabic
+      ? "البوابة لا تسمح بهذا النموذج"
+      : "Currently unavailable";
+  }
+  if (!canUseAgentMode && paidModelIds.has(modelId)) {
+    return isArabic ? "يحتاج خطة مدفوعة" : "Requires a paid plan";
+  }
+  return null;
 }
 
 function PureModelSelectorCompact({
   availability,
   canUseAgentMode,
+  isArabic,
   selectedModelId,
   onModelChange,
 }: {
   availability: ReturnType<typeof useModelAvailability>;
   canUseAgentMode: boolean;
+  isArabic: boolean;
   selectedModelId: string;
   onModelChange?: (modelId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const { unavailable, fallbackId } = availability;
+  const searchLabel = isArabic ? "ابحث عن نموذج…" : "Search models...";
+  const language = isArabic ? "ar" : "en";
 
   const blockedCount = chatModels.filter((model) =>
-    modelBlockedReason(model.id, unavailable, canUseAgentMode)
+    modelBlockedReason(model.id, unavailable, canUseAgentMode, isArabic)
   ).length;
   const routingOption = ROUTING_OPTIONS.find((option) => option.id === selectedModelId);
   const selectedModel = routingOption
-    ? { id: routingOption.id, name: routingOption.name, provider: "routing", description: routingOption.description }
+    ? { id: routingOption.id, name: routingOption.name[language] }
     : (chatModels.find((m) => m.id === selectedModelId) ??
       chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL) ??
       chatModels[0]);
@@ -899,29 +887,36 @@ function PureModelSelectorCompact({
     openai: "OpenAI",
     google: "Google",
     xai: "xAI",
-    reasoning: "Reasoning",
+    reasoning: isArabic ? "الاستدلال" : "Reasoning",
   };
 
   return (
     <ModelSelector onOpenChange={setOpen} open={open}>
       <ModelSelectorTrigger asChild>
         <Button
-          className="h-8 w-auto max-w-[120px] justify-between px-2 sm:max-w-[160px] md:w-[200px]"
+          aria-label={`${isArabic ? "اختر النموذج" : "Choose model"}: ${shownModel.name}`}
+          className="min-h-11 min-w-0 max-w-[min(54vw,16rem)] justify-between gap-2 rounded-full px-3 text-xs"
+          data-testid="composer-model-selector"
+          type="button"
           variant="ghost"
         >
           {provider && <ModelSelectorLogo provider={provider} />}
           <ModelSelectorName
+            className="min-w-0 truncate"
             data-testid={substitute ? "model-substituted" : undefined}
-            title={substitute ? `${selectedModel.name} غير متاح حاليًا؛ يُجيب ${substitute.name}` : undefined}
+            title={substitute ? (isArabic
+              ? `${selectedModel.name} غير متاح حاليًا، سيجيب ${substitute.name}`
+              : `${selectedModel.name} is unavailable. ${substitute.name} will respond.`) : undefined}
           >
             {shownModel.name}
           </ModelSelectorName>
+          <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         </Button>
       </ModelSelectorTrigger>
-      <ModelSelectorContent>
-        <ModelSelectorInput placeholder="Search models..." />
+      <ModelSelectorContent dir={isArabic ? "rtl" : "ltr"} title={isArabic ? "اختيار النموذج" : "Choose model"}>
+        <ModelSelectorInput aria-label={searchLabel} placeholder={searchLabel} />
         <ModelSelectorList>
-          <ModelSelectorGroup heading="التوجيه التلقائي">
+          <ModelSelectorGroup heading={isArabic ? "التوجيه التلقائي" : "Automatic routing"}>
             {ROUTING_OPTIONS.map((option) => (
               <ModelSelectorItem
                 data-testid={`routing-${option.id.slice(6)}`}
@@ -931,19 +926,21 @@ function PureModelSelectorCompact({
                   setCookie("chat-model", option.id);
                   setOpen(false);
                 }}
-                value={`${option.id} ${option.name}`}
+                value={`${option.id} ${option.name[language]}`}
               >
-                <ModelSelectorName title={option.description}>{option.name}</ModelSelectorName>
-                {option.id === selectedModel.id && <CheckIcon className="ml-auto size-4" />}
+                <ModelSelectorName title={option.description[language]}>{option.name[language]}</ModelSelectorName>
+                {option.id === selectedModel.id && <CheckIcon className="ms-auto size-4" />}
               </ModelSelectorItem>
             ))}
           </ModelSelectorGroup>
-          <ModelSelectorGroup heading="النماذج">
+          <ModelSelectorGroup heading={isArabic ? "النماذج" : "Models"}>
             <p
               className="text-muted-foreground px-2 pb-1 text-xs"
               data-testid="model-availability-summary"
             >
-              {`${chatModels.length - blockedCount} متاح · ${blockedCount} محجوب، والسبب مكتوب على كل نموذج`}
+              {isArabic
+                ? `${chatModels.length - blockedCount} متاح · ${blockedCount} غير متاح`
+                : `${chatModels.length - blockedCount} available · ${blockedCount} unavailable`}
             </p>
           </ModelSelectorGroup>
           {Object.entries(modelsByProvider).map(
@@ -954,7 +951,7 @@ function PureModelSelectorCompact({
               >
                 {providerModels.map((model) => {
                   const logoProvider = model.id.split("/")[0];
-                  const blocked = modelBlockedReason(model.id, unavailable, canUseAgentMode);
+                  const blocked = modelBlockedReason(model.id, unavailable, canUseAgentMode, isArabic);
                   if (blocked) {
                     return (
                       <ModelSelectorItem
@@ -966,7 +963,7 @@ function PureModelSelectorCompact({
                       >
                         <ModelSelectorLogo provider={logoProvider} />
                         <ModelSelectorName>{model.name}</ModelSelectorName>
-                        <span className="text-muted-foreground ml-auto text-[11px]">
+                        <span className="ms-auto text-[11px] text-muted-foreground">
                           {blocked}
                         </span>
                       </ModelSelectorItem>
@@ -985,7 +982,7 @@ function PureModelSelectorCompact({
                       <ModelSelectorLogo provider={logoProvider} />
                       <ModelSelectorName>{model.name}</ModelSelectorName>
                       {model.id === selectedModel.id && (
-                        <CheckIcon className="ml-auto size-4" />
+                        <CheckIcon className="ms-auto size-4" />
                       )}
                     </ModelSelectorItem>
                   );
@@ -1003,11 +1000,15 @@ const ModelSelectorCompact = memo(PureModelSelectorCompact);
 
 /** Routing modes: the server picks the model; the run report shows which one and why. */
 const ROUTING_OPTIONS = [
-  { id: "route:auto", name: "تلقائي (AUTO)", description: "يختار الخادم النموذج حسب نوع المهمة وصعوبتها وتكلفتها" },
-  { id: "route:fast", name: "سريع (FAST)", description: "أولوية السرعة" },
-  { id: "route:balanced", name: "متوازن (BALANCED)", description: "توازن الجودة والتكلفة" },
-  { id: "route:powerful", name: "قوي (POWERFUL)", description: "أولوية جودة النتيجة ضمن خطتك" },
-  { id: "route:economy", name: "اقتصادي (ECONOMY)", description: "أقل تكلفة مناسبة للمهمة" },
+  {
+    id: "route:auto",
+    name: { ar: "تلقائي", en: "Automatic" },
+    description: { ar: "اختيار النموذج حسب نوع المهمة وصعوبتها وتكلفتها", en: "Choose based on the task, complexity, and cost" },
+  },
+  { id: "route:fast", name: { ar: "سريع", en: "Fast" }, description: { ar: "أولوية السرعة", en: "Prioritize speed" } },
+  { id: "route:balanced", name: { ar: "متوازن", en: "Balanced" }, description: { ar: "توازن الجودة والتكلفة", en: "Balance quality and cost" } },
+  { id: "route:powerful", name: { ar: "قوي", en: "Powerful" }, description: { ar: "أولوية جودة النتيجة ضمن خطتك", en: "Prioritize quality within your plan" } },
+  { id: "route:economy", name: { ar: "اقتصادي", en: "Economy" }, description: { ar: "أقل تكلفة مناسبة للمهمة", en: "Choose a lower-cost option for the task" } },
 ] as const;
 
 function PureStopButton({
@@ -1019,7 +1020,7 @@ function PureStopButton({
 }) {
   return (
     <Button
-      className="size-7 rounded-full bg-foreground p-1 text-background transition-colors duration-200 hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
+      className="size-11 rounded-full bg-foreground p-1 text-background transition-colors duration-200 hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
       data-testid="stop-button"
       onClick={(event) => {
         event.preventDefault();
