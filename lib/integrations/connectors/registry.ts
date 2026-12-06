@@ -286,6 +286,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         method: "GET",
         url: () => "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url",
         collectionPath: "data",
+        docsUrl: "https://developers.tiktok.com/doc/tiktok-api-v2-get-user-info",
       },
       {
         id: "profile",
