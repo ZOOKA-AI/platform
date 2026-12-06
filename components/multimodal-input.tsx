@@ -31,6 +31,7 @@ import {
 } from "@/components/ai-elements/model-selector";
 import { useBilling } from "@/components/billing-provider";
 import { LiveSessionConsole } from "@/components/live-session-console";
+import { RealtimeVoiceControl } from "@/components/realtime-voice-control";
 import { VoiceInputButton } from "@/components/voice-input-button";
 import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import { agentPresets, resolvePresetModelId } from "@/lib/ai/agent-presets";
@@ -693,6 +694,7 @@ function PureMultimodalInput({
               status={status}
             />
             <LiveSessionConsole lang={lang} slug={chatId} />
+            <RealtimeVoiceControl lang={lang} />
             <ModelSelectorCompact
               availability={availability}
               canUseAgentMode={canUseAgentMode}

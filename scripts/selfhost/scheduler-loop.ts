@@ -55,4 +55,27 @@ async function main() {
   log("scheduler_stopped");
 }
 
-void main();
+async function runRealtimeDeadlines() {
+  const apiKey = process.env.OPENAI_REALTIME_API_KEY;
+  if (!apiKey || !process.env.DATABASE_URL_INTERNAL_BUDGET) return;
+
+  const { internalBudgetConnection } = await import("../../lib/db/internal-budget-client");
+  const { closeDueRealtimeCall, drainDueRealtimeCalls } = await import("../../lib/live/realtime-deadline-worker");
+  const intervalMs = 1000;
+  while (!stopping) {
+    const started = Date.now();
+    try {
+      const sql = await internalBudgetConnection();
+      const closed = await drainDueRealtimeCalls(() =>
+        stopping ? Promise.resolve(false) : closeDueRealtimeCall(sql, apiKey)
+      );
+      if (closed) log("realtime_deadlines_closed", { closed });
+    } catch {
+      // Keep the call due until a future tick can confirm closure.
+      log("realtime_deadline_pass_failed");
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.max(250, intervalMs - (Date.now() - started))));
+  }
+}
+
+void Promise.all([main(), runRealtimeDeadlines()]);
