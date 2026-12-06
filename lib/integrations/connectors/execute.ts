@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isUuid } from "@/lib/db/tenant";
 import { buildHeaders } from "@/lib/integrations/connectors/auth";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import type { ConnectorOperation } from "@/lib/integrations/connectors/types";
@@ -7,9 +8,11 @@ import {
   appendAudit,
   getIntegrationTokens,
   getIntegrationUsage,
+  type IntegrationTokens,
   markConnectionError,
   recordIntegrationUsage,
 } from "@/lib/integrations/catalog";
+import { NotionRefreshError, readWithNotionRefresh, withNotionConnectionTransaction } from "@/lib/integrations/notion/token-refresh";
 
 /**
  * The only place connectors touch the network.
@@ -122,6 +125,45 @@ async function fetchOperation(
   };
 }
 
+type ConnectorScope = { workspaceId: string; userId?: string | null };
+
+async function loadConnectorTokens(input: ConnectorScope, providerId: string) {
+  try {
+    const read = () => getIntegrationTokens(input.workspaceId, providerId);
+    if (providerId !== "notion") return { tokens: await read() };
+    // Scheduled tasks have no authenticated user. Keep their existing tenant-
+    // scoped reads without holding a write lock on the credential row.
+    const tokens = isUuid(input.userId)
+      ? await withNotionConnectionTransaction(input, read)
+      : await getIntegrationTokens(input.workspaceId, providerId, { recordUse: false });
+    return { tokens };
+  } catch {
+    return { error: "Could not load the workspace connection" };
+  }
+}
+
+async function recordConnectorError(input: ConnectorScope, providerId: string, message: string) {
+  const write = () => markConnectionError(input.workspaceId, providerId, message);
+  if (providerId !== "notion") await write();
+  else if (isUuid(input.userId)) await withNotionConnectionTransaction(input, write);
+}
+
+function fetchConnectorRead(
+  input: ConnectorScope,
+  providerId: string,
+  tokens: IntegrationTokens,
+  url: string,
+  init: RequestInit,
+) {
+  if (providerId !== "notion") return fetchOperation(url, init);
+  return readWithNotionRefresh(input, tokens, (accessToken) => {
+    if (!accessToken) return fetchOperation(url, init);
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${accessToken}`);
+    return fetchOperation(url, { ...init, headers });
+  });
+}
+
 export async function runConnectorOperation(input: {
   workspaceId: string;
   providerId: string;
@@ -158,7 +200,11 @@ export async function runConnectorOperation(input: {
     };
   }
 
-  const tokens = await getIntegrationTokens(input.workspaceId, spec.providerId);
+  const connection = await loadConnectorTokens(input, spec.providerId);
+  if (connection.error) {
+    return { ok: false, providerId: spec.providerId, operationId: operation.id, error: connection.error, code: "network_error" };
+  }
+  const { tokens } = connection;
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -196,7 +242,7 @@ export async function runConnectorOperation(input: {
   }
 
   try {
-    const result = await fetchOperation(url, {
+    const result = await fetchConnectorRead(input, spec.providerId, tokens, url, {
       method: operation.method,
       headers,
       body,
@@ -213,8 +259,8 @@ export async function runConnectorOperation(input: {
 
     if (!result.ok) {
       const message = `provider returned ${result.status}`;
-      if (result.status === 401 || result.status === 403) {
-        await markConnectionError(input.workspaceId, spec.providerId, message);
+      if (result.status === 401 || (result.status === 403 && spec.providerId !== "notion")) {
+        await recordConnectorError(input, spec.providerId, message);
       }
       return {
         ok: false,
@@ -244,6 +290,9 @@ export async function runConnectorOperation(input: {
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "network error";
+    if (error instanceof NotionRefreshError && error.attemptedRead) {
+      await recordIntegrationUsage(input.workspaceId, metric, 1);
+    }
     await appendAudit({
       workspaceId: input.workspaceId,
       providerId: spec.providerId,
@@ -256,7 +305,7 @@ export async function runConnectorOperation(input: {
       providerId: spec.providerId,
       operationId: operation.id,
       error: message,
-      code: "network_error",
+      code: error instanceof NotionRefreshError && error.kind === "reconnect" ? "not_connected" : "network_error",
     };
   }
 }
@@ -277,7 +326,11 @@ export async function verifyConnectorConnection(input: {
       code: "unknown_provider",
     };
   }
-  const tokens = await getIntegrationTokens(input.workspaceId, spec.providerId);
+  const connection = await loadConnectorTokens(input, spec.providerId);
+  if (connection.error) {
+    return { ok: false, providerId: spec.providerId, operationId: null, error: connection.error, code: "network_error" };
+  }
+  const { tokens } = connection;
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -291,7 +344,7 @@ export async function verifyConnectorConnection(input: {
   const { accessToken: _token, ...stored } = tokens;
   const fields = credentialFields(raw, spec.parse, stored);
   try {
-    const result = await fetchOperation(spec.verify.url(fields), {
+    const result = await fetchConnectorRead(input, spec.providerId, tokens, spec.verify.url(fields), {
       method: spec.verify.method,
       headers: {
         Accept: "application/json",
@@ -300,11 +353,9 @@ export async function verifyConnectorConnection(input: {
       },
     });
     if (!result.ok) {
-      await markConnectionError(
-        input.workspaceId,
-        spec.providerId,
-        `provider returned ${result.status}`
-      );
+      if (spec.providerId !== "notion" || result.status === 401) {
+        await recordConnectorError(input, spec.providerId, `provider returned ${result.status}`);
+      }
       return {
         ok: false,
         providerId: spec.providerId,
@@ -341,7 +392,7 @@ export async function verifyConnectorConnection(input: {
       providerId: spec.providerId,
       operationId: null,
       error: error instanceof Error ? error.message : "network error",
-      code: "network_error",
+      code: error instanceof NotionRefreshError && error.kind === "reconnect" ? "not_connected" : "network_error",
     };
   }
 }

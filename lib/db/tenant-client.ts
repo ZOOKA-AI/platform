@@ -40,6 +40,7 @@ import { runWithCommanderDb } from "./tenant-context";
 const FORBIDDEN_HOSTS = ["krzfrsaquvmwctsajhlm", "bylfizytgayoefuyliix"];
 
 let cached: ReturnType<typeof postgres> | null = null;
+let independent: ReturnType<typeof postgres> | null = null;
 
 export function tenantRuntimeUrl(): string {
   const url = process.env.DATABASE_URL_TENANT;
@@ -62,19 +63,15 @@ export function tenantRuntimeUrl(): string {
   return url;
 }
 
-function client() {
-  if (!cached) {
-    cached = attachPostgresPool(
-      () =>
-    postgres(tenantRuntimeUrl(), {
-        max: 5,
-        prepare: false,
-        ...poolLifecycleOptions(),
-      }),
-    "tenant"
-    );
-  }
-  return cached;
+function client(useIndependentPool = false) {
+  const connect = (label: string, max: number) => attachPostgresPool(
+    () => postgres(tenantRuntimeUrl(), { max, prepare: false, ...poolLifecycleOptions() }),
+    label,
+  );
+  // An outer request can hold a tenant connection while credential rotation
+  // must commit separately. Reserve a small pool using the same scoped role.
+  if (useIndependentPool) return independent ??= connect("tenant-independent", 2);
+  return cached ??= connect("tenant", 5);
 }
 
 /**
@@ -109,10 +106,9 @@ export function tenantDb() {
 
 /** Drops the cached pool. For tests and for shutdown. */
 export async function closeTenantClient() {
-  if (cached) {
-    await cached.end({ timeout: 5 });
-    cached = null;
-  }
+  await Promise.all([cached?.end({ timeout: 5 }), independent?.end({ timeout: 5 })]);
+  cached = null;
+  independent = null;
 }
 
 /**
@@ -123,7 +119,8 @@ export async function closeTenantClient() {
  */
 export async function runInTenantTransaction<T>(
   context: TenantContext | null,
-  work: () => Promise<T>
+  work: () => Promise<T>,
+  options?: { independent?: boolean },
 ): Promise<T> {
   if (!context) {
     throw new TenantScopeError("missing_context", "no authenticated organisation");
@@ -132,7 +129,7 @@ export async function runInTenantTransaction<T>(
     throw new TenantScopeError("invalid_context", "organisation is not a valid identifier");
   }
 
-  const base = drizzleDateSafe(client());
+  const base = drizzleDateSafe(client(options?.independent));
 
   // drizzle's own transaction, so the handle published below is a real query
   // builder over one pinned connection rather than a foreign object.

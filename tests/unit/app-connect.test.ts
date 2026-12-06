@@ -50,6 +50,8 @@ beforeEach(() => {
   vi.stubEnv("SHOPIFY_CLIENT_SECRET", SECRET);
   vi.stubEnv("SLACK_CLIENT_ID", "slack-client");
   vi.stubEnv("SLACK_CLIENT_SECRET", "test-only-slack-secret");
+  vi.stubEnv("NOTION_CLIENT_ID", "");
+  vi.stubEnv("NOTION_CLIENT_SECRET", "");
   requireWorkspaceRole.mockResolvedValue({
     organizationId: "org-a",
     user: { id: "user-a", type: "regular" },
@@ -205,4 +207,23 @@ describe("unconfigured providers", () => {
     );
     expect(response.headers.get("location")).toContain("notion=unavailable");
   });
+});
+
+test("keeps a Notion OAuth refresh grant alongside its verified access token", async () => {
+  vi.stubEnv("NOTION_CLIENT_ID", "notion-fixture");
+  vi.stubEnv("NOTION_CLIENT_SECRET", "notion-fixture-secret");
+  const start = await startAppConnect(new Request(`${ORIGIN}/api/integrations/notion/connect`), "notion");
+  const state = new URL(start.headers.get("location") ?? "").searchParams.get("state");
+  const cookie = (start.headers.get("set-cookie") ?? "").split(";")[0];
+  guardedFetch
+    .mockResolvedValueOnce(json({ access_token: "notion-access-fixture", refresh_token: "notion-refresh-fixture" }))
+    .mockResolvedValueOnce(json({ id: "bot-id", name: "Notion fixture", type: "bot" }));
+  const callback = await finishAppConnect(new Request(`${ORIGIN}/api/integrations/notion/callback?code=fixture&state=${state}`, {
+    headers: { cookie },
+  }), "notion");
+  expect(callback.headers.get("location")).toContain("notion=success");
+  expect(saveIntegrationConnection).toHaveBeenCalledWith(expect.objectContaining({
+    workspaceId: "org-a", providerId: "notion", expiresAt: null,
+    tokens: expect.objectContaining({ accessToken: "notion-access-fixture", refreshToken: "notion-refresh-fixture", connectedVia: "oauth", expiresAt: null }),
+  }));
 });

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import { hasIntegrationAccessToken } from "@/lib/integrations/catalog";
 import { getFacebookPage } from "@/lib/integrations/facebook/graph";
 import { listEmailDomains } from "@/lib/integrations/improvmx/api";
 import { getInstagramProfile } from "@/lib/integrations/instagram/graph";
@@ -53,15 +53,6 @@ function summarize(data: unknown) {
   }
 }
 
-async function hasStoredCredential(workspaceId: string, providerId: string) {
-  try {
-    const tokens = await getIntegrationTokens(workspaceId, providerId);
-    return Boolean(tokens && Object.keys(tokens).length > 0);
-  } catch {
-    return false;
-  }
-}
-
 export async function checkIntegrationReadiness(
   workspaceId: string,
   providerId: string
@@ -72,7 +63,7 @@ export async function checkIntegrationReadiness(
   const selfServe = playbook?.selfServe ?? false;
   const verifier = VERIFIERS[providerId];
   if (!verifier) {
-    const connected = await hasStoredCredential(workspaceId, providerId);
+    const connected = await hasIntegrationAccessToken(workspaceId, providerId).catch(() => false);
     return {
       providerId,
       connected,
@@ -93,7 +84,7 @@ export async function checkIntegrationReadiness(
       selfServe,
     };
   }
-  const connected = await hasStoredCredential(workspaceId, providerId);
+  const connected = await hasIntegrationAccessToken(workspaceId, providerId).catch(() => false);
   return {
     providerId,
     connected,
