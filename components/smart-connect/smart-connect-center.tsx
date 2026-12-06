@@ -530,7 +530,7 @@ export function SmartConnectCenter({
           <h3 className="mb-2 text-sm font-semibold">{ar ? "قريبًا" : "Coming soon"}</h3>
           <ul className="grid gap-2 sm:grid-cols-2">
             {upcoming.map((plan) => (
-              <li className="flex items-center gap-3 rounded-xl border p-3" key={plan.providerId}>
+              <li className="flex items-center gap-3 rounded-xl border p-3" data-provider={plan.providerId} key={plan.providerId}>
                 <ConnectorLogo providerId={plan.providerId} size={28} />
                 {(ar ? plan.nameAr : plan.name) ?? plan.providerId}
               </li>
