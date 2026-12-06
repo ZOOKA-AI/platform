@@ -24,7 +24,7 @@ import {
  * used to answer "unknown_provider" for them, which read as "this integration does not exist".
  */
 export const DEDICATED_TOOLS: Record<string, string[]> = {
-  github: ["listGitHubRepos", "readGitHubFile", "listGitHubIssues"],
+  github: ["listGitHubRepos", "readGitHubFile", "listGitHubIssues", "inspectGitHubBranch", "inspectGitHubPullRequest", "listGitHubPullRequestFiles", "listGitHubCheckRuns", "listGitHubCommitStatuses"],
   // getGmailAccount returns the address without reading mail; searchGmail reads message headers.
   gmail: ["getGmailAccount", "searchGmail", "readGmailMessage"],
   google_drive: ["listGoogleDriveFiles", "searchGoogleDrive", "readGoogleDriveFile"],

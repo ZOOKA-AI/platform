@@ -6,6 +6,7 @@ import { type Proof, proofFor } from "@/lib/proof/evidence";
 
 import {
   classifyToolOutput,
+  executionEvidence,
   type ExecutionLogEntry,
   outcomeForError,
 } from "@/lib/ai/execution-status";
@@ -183,6 +184,7 @@ export function createExecutionLedger(
               durationMs: Date.now() - started,
               ...describeOutput(output),
               ...outcome,
+              evidence: executionEvidence(name, output),
               proof: streamed ? ({ status: "NOT_REQUIRED" } as Proof) : proofFor(base.action, outcome.status, output),
             };
             if (entry.proof.status === "PROVEN" && options.verifyProof) {
@@ -200,7 +202,11 @@ export function createExecutionLedger(
                 // Bookkeeping must never fail the tool call.
               }
             }
-            return withExecutionId(output, base.executionId);
+            return withExecutionId(
+              output && typeof output === "object" && !Array.isArray(output) && !(Symbol.asyncIterator in output)
+                ? { ...output, executionEvidence: entry.evidence } : output,
+              base.executionId,
+            );
           } catch (error) {
             const message =
               error instanceof Error && error.message ? error.message.slice(0, 500) : "The tool threw an error.";
