@@ -6,12 +6,14 @@
 //
 //   node scripts/release/migration-plan.mjs                 -> plan: list migrations whose tables are missing
 //   node scripts/release/migration-plan.mjs --apply a.sql,b.sql -> run exactly those files, in order,
-//                                                             each in its own transaction, then re-plan
+//                                                             each in its own transaction, except 0075
+//                                                             (one autocommit statement at a time)
 //
 // The connection string comes from DATABASE_URL and is never printed.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { applyFkIndexes, FK_INDEX_FILE, parseFkIndexes, preflightFkIndexes, requireCompatible } from "./fk-index-preflight.mjs";
 
 const DIR = "lib/db/migrations";
 const url = process.env.DATABASE_URL;
@@ -76,11 +78,25 @@ async function plan(label) {
 }
 
 try {
-  await plan("Plan (read-only)");
+  if (process.argv.includes("--preflight-fk-indexes")) {
+    if (applyArg !== -1) throw new Error("Read-only FK preflight cannot be combined with --apply");
+    const targets = parseFkIndexes(readFileSync(resolveFile(FK_INDEX_FILE), "utf8"));
+    const rows = await preflightFkIndexes(sql, targets);
+    console.table(rows.map(({ table, columns, name, status, index }) => ({ table, columns: columns.join(","), name, status, index })));
+    requireCompatible(rows);
+  } else {
+    await plan("Plan (read-only)");
+  }
   if (toApply.length) {
     for (const name of toApply) {
       const file = resolveFile(name);
-      const statements = readFileSync(file, "utf8")
+      const contents = readFileSync(file, "utf8");
+      if (file === resolveFile(FK_INDEX_FILE)) {
+        const { covered, attempted } = await applyFkIndexes(sql, parseFkIndexes(contents));
+        console.log(`Verified ${name}: ${covered} already covered; ${attempted} build statement(s) issued.`);
+        continue;
+      }
+      const statements = contents
         .split("--> statement-breakpoint")
         .map((s) => s.trim())
         .filter(Boolean);
