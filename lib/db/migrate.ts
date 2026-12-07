@@ -2,19 +2,21 @@ import { config } from "dotenv";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { primaryDatabaseUrl } from "./connection-policy";
 
 config({
   path: ".env.local",
 });
 
 const runMigrate = async () => {
-  if (!(process.env.DATABASE_URL ?? process.env.POSTGRES_URL)) {
+  const url = primaryDatabaseUrl();
+  if (!url) {
     console.log("⏭️  POSTGRES_URL not defined, skipping migrations");
     process.exit(0);
   }
 
   const connection = postgres(
-    (process.env.DATABASE_URL ?? process.env.POSTGRES_URL) as string,
+    url,
     { max: 1, prepare: false },
   );
   const db = drizzle(connection);

@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
+import { primaryDatabaseUrl } from "./connection-policy";
 
 /**
  * مشاريع العملاء (PaaS): كل صف يمثل موقعاً معزولاً تحت مظلة Zooka.
@@ -15,7 +16,7 @@ function sql() {
   if (client) {
     return client;
   }
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = primaryDatabaseUrl();
   if (!url) {
     throw new Error("POSTGRES_URL is not configured");
   }

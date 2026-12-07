@@ -18,6 +18,7 @@ import { NextResponse } from "next/server";
 import postgres from "postgres";
 import { redactRow } from "@/lib/admin/backup";
 import { verifySharedSecret } from "@/lib/webhooks/security";
+import { assertDatabaseBinding, primaryDatabaseUrl } from "@/lib/db/connection-policy";
 
 /**
  * The legacy tables, exported first and in this order so an existing restore
@@ -116,8 +117,15 @@ export async function GET(request: Request) {
   // without a tenant context, and an empty "successful" backup is worse than an
   // error. Prefer the service connection, and refuse when enforcement is on and
   // no service connection is configured, instead of silently exporting zero rows.
-  const connectionString =
-    process.env.DATABASE_URL_SERVICE ?? process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  let connectionString: string | undefined;
+  try {
+    connectionString = process.env.DATABASE_URL_SERVICE
+      ? assertDatabaseBinding(process.env.DATABASE_URL_SERVICE, "service")
+      : primaryDatabaseUrl();
+  } catch {
+    logRefusal(requestId, 500, "db_binding_invalid");
+    return NextResponse.json({ error: "db_binding_invalid", requestId }, { status: 500, headers });
+  }
   if (!connectionString) {
     logRefusal(requestId, 500, "db_not_configured");
     return NextResponse.json({ error: "db_not_configured", requestId }, { status: 500, headers });

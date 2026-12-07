@@ -1,0 +1,100 @@
+# EU Preview database alignment — 7 December 2026
+
+The existing EU Supabase project now has the current platform application schema and four dedicated application roles. The release operator applied the reviewed schema and role files to `bylfizytgayoefuyliix` on PostgreSQL 17.6. The existing EU records were preserved. The Singapore project was not changed by these scripts.
+
+Role passwords and Vercel connection bindings are deliberately outside these artifacts. At the time of this record, the four roles are passwordless; network authentication through the actual project pooler has not yet been proven. Activation requires the accompanying connection guard, preauthentication routing, and account deletion preflight fixes.
+
+## Reviewed artifacts
+
+| File | Purpose | SHA-256 |
+| --- | --- | --- |
+| `eu-preview-alignment.sql` | Add the missing platform schema and retain tenant policy boundaries | `370f3f495b885798cee7b4b998d8bfcb46783bff425c7c927a2614d7748e0cf2` |
+| `eu-preview-roles.sql` | Provision the four passwordless EU roles and their explicit grants/policies | `fcfc6d7276d4c6ebc487a0cad509d3b685dfacf47f016482fbb037789bc9d59a` |
+| `platform-role.sql` | Standalone scheduler-only portion, also included in the role script | `feba84fb0e14504b4b6191525e20b54314d448f9d3eea232b27765112d4ab202` |
+| `live-tenant-acceptance-rollback.sql` | Real PostgreSQL tenant isolation test that rolls back all fixtures and temporary membership changes | `702074621a2cba1caa24544af42c75f7f4fd2849d85a21b3fe0bb8833ecc73c5` |
+
+`live-role-verification.sql` reports catalog properties, grants and aggregate row counts. `role-manifest.json` maps the extra primary grants to their actual callers and lists service mutations. `alignment-plan.json` lists the created objects. None of these files contain a password, password verifier, connection credential or customer row value.
+
+The schema baseline was candidate `ebf7fab39fcff91f388eba34502e8093a21fd939`. The release also needs the subsequent narrowly scoped database routing fixes; the schema files alone do not repair preauthentication code paths.
+
+## Schema changes and preservation
+
+The initial EU database had 67 public tables. Singapore had 95 application tables. Their exact intersection was 29 tables: 66 application tables were absent from EU, and 38 EU tables belonged to the existing legacy application. The final EU schema therefore has 133 public tables.
+
+The alignment adds 66 tables, 20 columns, 181 constraints and 99 nonconstraint indexes. It preserves all existing tables and columns. It does not copy Singapore customer data, delete data, replace existing migration history, replay historical destructive migrations, or change global default privileges. The legacy EU functions, tables and policies remain in place.
+
+All shared application tables were empty except `integration_provider`, which already contained 26 reference rows. The 38 legacy tables contained 67 rows. The release operator compared server-computed content checksums before and after the live alignment: all 93 existing rows across those 39 populated/preserved table surfaces matched. No customer values were exported for the rehearsal.
+
+All 133 public tables have row level security enabled after alignment. Explicit per-object revocations prevent Supabase's existing default ACLs from granting anonymous/authenticated access to the new application tables, functions or sequences. The provider reference table keeps its existing public read behavior.
+
+The script preserves the EU `BlogPost` shape because it matches the repository's slug-based primary key and active SQL callers. It does not copy Singapore's historical `BlogPost.id` primary key drift. Existing `jsonb`/timestamp-with-time-zone variants are compatible with the corresponding migrations and callers. `BrowserSession.expiresAt` keeps the existing migration's 30-minute default; active creation supplies an explicit expiry. Agent permission defaults match the current schema, migration and runtime constants; they were not inferred from a historical PR description.
+
+The runtime's direct `DELETE` grant on `AgentExecution` is revoked to match migration `0058_runtime_grants_repair`. This is a direct privilege statement, not a claim of immutable audit retention: the repository's existing `AgentTask` foreign-key cascade remains unchanged.
+
+## Role boundaries
+
+Every application role is `LOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE` and `NOINHERIT`. None owns a public object, can create objects in `public`, or inherits another role. The SQL files do not set a password.
+
+| Role | Intended connection | Allowed scope |
+| --- | --- | --- |
+| `zooka_runtime` | `DATABASE_URL_TENANT` | Current tenant policies and grants; no bootstrap credential tables or direct execution deletion |
+| `zooka_primary` | `DATABASE_URL` / `POSTGRES_URL` | The same tenant policies on ordinary application tables, plus explicit operations for the seven current standalone callers below |
+| `zooka_service` | `DATABASE_URL_SERVICE` | Explicit `SELECT` on the 95 application relations for administrative reporting/backup and specific mutations on 28 bootstrap/server tables |
+| `zooka_platform` | `DATABASE_URL_PLATFORM` | Only the queue/lease columns used by the scheduler and the necessary `SchedulerRun` columns |
+
+The primary role's exceptions are:
+
+| Table | Operations without tenant settings | Current caller |
+| --- | --- | --- |
+| `BlogPost` | SELECT, INSERT, UPDATE | `lib/blog/store.ts` |
+| `Project` | SELECT, INSERT, UPDATE | `lib/db/projects.ts` |
+| `token_wallets` | SELECT, INSERT, UPDATE | `lib/db/token-wallets.ts` |
+| `token_grants` | SELECT, INSERT | `lib/db/token-wallets.ts` |
+| `CreditLedger` | SELECT, INSERT | `lib/saas/credits.ts` |
+| `AgentSchedule` | SELECT, UPDATE | `materialiseDueSchedules` before tenant selection |
+| `AgentTask` | SELECT, INSERT | `materialiseDueSchedules` before tenant selection |
+
+These are separate policies for a server-only credential. They do not broaden `zooka_runtime`, `anon` or `authenticated`. Primary/runtime cannot insert `User` or read password reset credentials. Service writes to integration usage counters and audit rows are explicit; the corresponding helpers must use the service handle.
+
+The platform role can read only the columns selected by `lib/agents/scheduler.ts` from `AgentTask` and `AgentExecution`. It can insert `SchedulerRun.status`, read the returned `id`, and update outcome columns. It cannot read account data, workspace secrets, execution results or agent identities, and cannot change the queue rows. Its connection must use direct/session mode on port 5432 because the overlap advisory lock is session-scoped.
+
+## Verification completed
+
+The local rehearsal reconstructs the exact original EU table schema, policies, functions and relevant grants, then inserts synthetic rows matching the original table counts. It models the observed Supabase default ACLs and loads the real pgvector extension. It applies alignment and role provisioning twice and checks preservation and least privilege.
+
+The recorded rehearsal has 41 passing checks. It exercises account/workspace bootstrap, single-use verification and reset tokens, guest/phone bookkeeping, connector quota upserts and audit sequence rights, shared webhook limiter DML, primary blog/project/wallet/credit/schedule operations, and every direct scheduler SQL operation. Negative checks cover bootstrap access through primary/runtime, service object creation, direct audit deletion, direct legacy reads, anonymous application access, forged tenant reads, foreign tenant insertion and absent tenant context.
+
+The local engine is PGlite 0.6.1 / PostgreSQL 19.0. It proves SQL behavior and repeatability, but does not establish PostgreSQL 17 network authentication or pooler behavior. The release operator separately applied the alignment and roles successfully to the real EU PostgreSQL 17.6 database and ran the live tenant acceptance file there.
+
+Hosted role creation gave the management role `ADMIN TRUE`, `SET FALSE`, `INHERIT FALSE` on the runtime role. The acceptance test therefore grants management `SET` only inside its test transaction, runs the tenant assertions, and explicitly rolls back. Both local and live checks confirmed that the original membership/options were restored and no synthetic accounts or chats remained.
+
+The live catalog verification reports four safe roles, 133 tables with RLS, 67 legacy rows plus 26 provider rows, zero application accounts/workspaces/chats, no direct execution DELETE, no direct legacy grants, no sensitive platform access, and no anonymous/authenticated privileges on the new application sequences.
+
+### Remaining database advisories
+
+The post-change Supabase security, performance and health checks all completed. `advisory-summary.json` records zero critical findings and ten warning groups; this is not a clean advisory report for the whole project. The warnings include anonymous/authenticated exposure of the 39 preserved legacy/reference surfaces, three preexisting SECURITY DEFINER functions executable by each API role, 12 functions with mutable search paths, four extensions in `public`, and one leaked-password-protection warning. Performance warnings cover 106 RLS init-plan cases, 148 multiple-permissive-policy cases and one duplicate index. These are reported counts from the advisor, not counts of distinct customer records. No broad legacy-policy or performance rewrite was included in this alignment.
+
+## Reproduce the synthetic rehearsal
+
+From the repository root, with Node.js 24 and npm available:
+
+```sh
+npm ci --prefix docs/release/eu-preview-20261207/rehearsal-deps --ignore-scripts --no-audit --no-fund
+node docs/release/eu-preview-20261207/rehearse.mjs
+```
+
+`rehearsal-deps/package.json` and its lockfile pin PGlite 0.6.1 and pgvector 0.1.1. Do not commit `node_modules`. The harness reads `eu-synthetic-baseline.sql`, `rehearsal-fixture.json`, the reviewed SQL files and the plan. It has no live connection URL, uses no credential, and contacts no database service. All synthetic data remains in the disposable in-process database.
+
+`rehearsal-result.json` includes the engine version, both SQL hashes and every assertion result. Rerunning the harness regenerates that local report.
+
+## Activation requirements and remaining limits
+
+The SQL is provisioned, but application activation requires the reviewed code changes and verified Vercel bindings. Preauthentication user creation, password reset and workspace discovery must use the service handle. Connector usage/audit helpers must use that handle, and the webhook limiter must accept the already provisioned secure table without running owner-only DDL. Account deletion must refuse before external blob deletion when its database role cannot complete the required operations. No broader DELETE grant is part of this release.
+
+The existing `/api/admin/backup` handler enumerates every public table. The EU service credential intentionally lacks direct rights on the 38 preserved legacy tables, so both full and redacted versions of that endpoint fail on EU. Management/workflow backup is required for the complete EU project. The release does not grant the Preview app access to unrelated legacy rows to satisfy that endpoint.
+
+No full database dump or restore was performed during this work. The preservation evidence is the live before/after content-checksum comparison, the rollback acceptance checks, and the synthetic rehearsal.
+
+Existing legacy PUBLIC-executable SECURITY DEFINER statistics functions remain unchanged. The direct-table denial results do not claim those preexisting functions disappeared.
+
+No application credential has been provisioned by these artifacts. The actual Supavisor hostname must come from the project connection settings; the region alone does not establish its numbered hostname. Direct project metadata confirms `db.bylfizytgayoefuyliix.supabase.co`, but that is not a substitute for the actual shared pooler host. Final connection tests must prove that each URL reaches the intended EU database with its intended role, and that the platform connection retains the same session for advisory lock acquisition and release.
