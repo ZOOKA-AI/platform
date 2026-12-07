@@ -38,6 +38,9 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
       const close = page.getByTestId("artifact-close-button");
       await expect(close).toBeInViewport();
+      await expect(page.getByTestId("artifact").locator(".ProseMirror")).toContainText(
+        "محتوى المستند محفوظ للاختبار."
+      );
       if (width === 390) {
         await page.getByTestId("chat-action").click();
         await expect(page.getByTestId("chat-state")).toHaveText("chat works");
@@ -49,6 +52,9 @@ for (const width of [390, 1280]) {
       );
       await page.getByTestId("finish").click();
       await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
+      await expect(page.getByTestId("artifact").locator(".ProseMirror")).toContainText(
+        "محتوى المستند محفوظ للاختبار."
+      );
       const download = page.waitForEvent("download");
       await page
         .getByRole("button", { name: "تنزيل / Download", exact: true })
