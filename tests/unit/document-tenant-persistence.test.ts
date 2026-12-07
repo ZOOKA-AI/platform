@@ -428,7 +428,7 @@ describe("initial update-document lookup", () => {
 
   it("refuses a missing user or workspace before opening the lookup", async () => {
     for (const session of [undefined, { user: { id: "user-a" } }, { user: { organizationId: "org-a" } }]) {
-      const args = { ...createArgs(), session } as CreateDocumentCallbackProps;
+      const args = { ...createArgs(), session } as unknown as CreateDocumentCallbackProps;
       await expect(executeUpdate(args)).rejects.toThrow("document_session_required");
     }
     expect(mocks.freshScope).not.toHaveBeenCalled();
