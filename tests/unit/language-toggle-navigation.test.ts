@@ -2,6 +2,12 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LanguageToggle } from "@/components/language-toggle";
 
+// Native ESM exports cannot be redefined by spyOn. Replace only these hooks
+// through a hoisted module factory and retain the rest of React for JSX.
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, useState: vi.fn(), useEffect: vi.fn() };
+});
 vi.mock("next/link", () => ({ default: "a" }));
 
 type Lang = "ar" | "en";
@@ -31,20 +37,20 @@ beforeEach(() => {
   location = { pathname: "/register", search: "", assign: vi.fn() };
   vi.stubGlobal("window", { location });
   vi.stubGlobal("document", { cookie: "" });
-  vi.spyOn(React, "useState").mockImplementation(
+  vi.mocked(React.useState).mockImplementation(
     ((initial: unknown) => {
       const index = cursor++;
       if (!(index in states)) states[index] = initial;
       return [states[index], (value: unknown) => { states[index] = value; }];
     }) as typeof React.useState
   );
-  vi.spyOn(React, "useEffect").mockImplementation((effect) => {
+  vi.mocked(React.useEffect).mockImplementation((effect) => {
     if (!mounted) effects.push(effect);
   });
 });
 
 afterEach(() => {
-  vi.restoreAllMocks();
+  vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
 
