@@ -114,7 +114,7 @@ function updateArgs(): UpdateDocumentCallbackProps {
 
 async function beginStreamingRequest<T>(work: () => Promise<T>) {
   let completion: Promise<T> | undefined;
-  const route = withRequestTenantHandler(async () => {
+  const route = withRequestTenantHandler(async (_request: Request, _context: unknown) => {
     // Like createUIMessageStream.execute: generation starts in the request
     // context, but the Response is returned before generation completes.
     completion = work();
@@ -336,7 +336,7 @@ describe("document transaction cancellation", () => {
       await expect(pending).rejects.toThrow("cancelled during acquisition");
       expect(mocks.save).not.toHaveBeenCalled();
     } finally {
-      acquisition.resolve();
+      acquisition.resolve(undefined);
       await Promise.allSettled([pending, ...mocks.scopes]);
     }
     expect(mocks.save).not.toHaveBeenCalled();
@@ -348,7 +348,7 @@ describe("document transaction cancellation", () => {
     const enteredCommit = deferred<void>();
     const controller = new AbortController();
     mocks.commit = commit.promise;
-    mocks.commitStarted.mockImplementation(() => enteredCommit.resolve());
+    mocks.commitStarted.mockImplementation(() => enteredCommit.resolve(undefined));
     const pending = handler().onCreateDocument({
       ...createArgs(), abortSignal: controller.signal,
     });
@@ -367,7 +367,7 @@ describe("document transaction cancellation", () => {
       expect(mocks.save).toHaveBeenCalledTimes(1);
       expect(mocks.read).toHaveBeenCalledTimes(1);
     } finally {
-      commit.resolve();
+      commit.resolve(undefined);
       await Promise.allSettled([pending, ...mocks.scopes]);
     }
     expect(mocks.transactions.every((transaction) => !transaction.open)).toBe(true);
@@ -442,7 +442,7 @@ describe("initial update-document lookup", () => {
     const commit = deferred<void>();
     const enteredCommit = deferred<void>();
     mocks.commit = commit.promise;
-    mocks.commitStarted.mockImplementation(() => enteredCommit.resolve());
+    mocks.commitStarted.mockImplementation(() => enteredCommit.resolve(undefined));
     const args = { ...createArgs(), abortSignal: controller.signal };
     const pending = executeUpdate(args);
     const settled = pending.then(() => false, () => false);
@@ -463,7 +463,7 @@ describe("initial update-document lookup", () => {
       expect(mocks.updateGenerate).not.toHaveBeenCalled();
       expect(args.dataStream.write).not.toHaveBeenCalled();
     } finally {
-      commit.resolve();
+      commit.resolve(undefined);
       await Promise.allSettled([pending, ...mocks.scopes]);
     }
     expect(mocks.updateGenerate).not.toHaveBeenCalled();
