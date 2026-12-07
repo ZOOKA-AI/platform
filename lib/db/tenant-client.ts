@@ -18,6 +18,7 @@ import {
 } from "./tenant";
 import { runWithCommanderDb } from "./tenant-context";
 import { assertDatabaseBinding, primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * The flagged connection for tenant-scoped work.
@@ -62,12 +63,14 @@ export function tenantRuntimeUrl(): string {
 
 function client() {
   if (!cached) {
+    const url = tenantRuntimeUrl();
     cached = attachPostgresPool(
       () =>
-    postgres(tenantRuntimeUrl(), {
+    postgres(url, {
         max: 5,
         prepare: false,
         ...poolLifecycleOptions(),
+        ...postgresTlsOptions(url),
       }),
     "tenant"
     );

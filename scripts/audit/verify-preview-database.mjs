@@ -6,6 +6,7 @@
  */
 import { randomInt } from "node:crypto";
 import postgres from "postgres";
+import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 
 const PROJECT = "bylfizytgayoefuyliix";
 const POOLER = "aws-1-eu-west-1.pooler.supabase.com";
@@ -49,6 +50,7 @@ function validatedUrl(channel) {
       url.hostname === POOLER && url.port === channel.port &&
       url.username === `${channel.role}.${PROJECT}` && Boolean(url.password) &&
       url.pathname === "/postgres" && !url.hash &&
+      url.searchParams.getAll("sslmode").length === 1 &&
       url.searchParams.get("sslmode") === "verify-full" &&
       [...url.searchParams.keys()].every((key) => ["sslmode", "application_name"].includes(key)) &&
       raw.split("@").length === 2,
@@ -59,6 +61,7 @@ function validatedUrl(channel) {
 
 function clientFor(url, label) {
   return postgres(url, {
+    ...postgresTlsOptions(url),
     max: 1,
     prepare: false,
     connect_timeout: 15,

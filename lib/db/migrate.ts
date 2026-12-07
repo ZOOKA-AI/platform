@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 config({
   path: ".env.local",
@@ -17,7 +18,7 @@ const runMigrate = async () => {
 
   const connection = postgres(
     url,
-    { max: 1, prepare: false },
+    { max: 1, prepare: false, ...postgresTlsOptions(url) },
   );
   const db = drizzle(connection);
 

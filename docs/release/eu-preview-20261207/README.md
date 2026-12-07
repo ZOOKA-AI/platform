@@ -2,7 +2,7 @@
 
 The existing EU Supabase project now has the current platform application schema and four dedicated application roles. The release operator applied the reviewed schema and role files to `bylfizytgayoefuyliix` on PostgreSQL 17.6. The existing EU records were preserved. The Singapore project was not changed by these scripts.
 
-Role passwords and Vercel connection bindings are deliberately outside these artifacts. At the time of this record, the four roles are passwordless; network authentication through the actual project pooler has not yet been proven. Activation requires the accompanying connection guard, preauthentication routing, and account deletion preflight fixes.
+Role passwords and Vercel connection bindings are deliberately outside these artifacts. The schema and role scripts initially created passwordless roles. After the owner's separate explicit approval, the release operator activated the four restricted roles and saved five sensitive, release-branch-only Vercel Preview connection variables. Actual network acceptance is recorded separately below; credential activation alone does not prove connectivity.
 
 ## Reviewed artifacts
 
@@ -97,7 +97,13 @@ No full database dump or restore was performed during this work. The preservatio
 
 Existing legacy PUBLIC-executable SECURITY DEFINER statistics functions remain unchanged. The direct-table denial results do not claim those preexisting functions disappeared.
 
-No application credential has been provisioned by these artifacts. The actual Supavisor hostname must come from the project connection settings; the region alone does not establish its numbered hostname. Direct project metadata confirms `db.bylfizytgayoefuyliix.supabase.co`, but that is not a substitute for the actual shared pooler host. Final connection tests must prove that each URL reaches the intended EU database with its intended role, and that the platform connection retains the same session for advisory lock acquisition and release.
+No application credential is contained in these artifacts. The actual Supavisor hostname must come from the project connection settings; the region alone does not establish its numbered hostname. Direct project metadata confirms `db.bylfizytgayoefuyliix.supabase.co`, but that is not a substitute for the actual shared pooler host. Final connection tests must prove that each URL reaches the intended EU database with its intended role, and that the platform connection retains the same session for advisory lock acquisition and release.
+
+### Approved credential activation
+
+After the owner explicitly approved persistent credentials for the four EU roles and protected Preview storage, provider migration `release_530_eu_application_role_credentials` succeeded. A subsequent catalog read confirmed that all four passwords are set and their restricted attributes remain intact. Passwords and SCRAM verifiers are absent from Git, this document and deployment logs. This activation must not be repeated as part of schema rehearsal.
+
+The five sensitive Vercel variables apply only to `preview/release-2026-12-07`: `DATABASE_URL` and `POSTGRES_URL` are identical and use `zooka_primary`; tenant and service use their separate credentials; platform uses `zooka_platform`. Primary, alias, tenant and service use transaction port 6543, while platform uses session port 5432. Every URL requests `sslmode=verify-full`. These branch overrides take precedence over the unchanged generic Preview defaults. No production credential, database flag or build setting was changed.
 
 ### Network acceptance at activation
 
@@ -106,3 +112,16 @@ The operator subsequently verified the EU project's Connect dialog in the authen
 `node scripts/audit/verify-preview-database.mjs` is a dedicated network acceptance command for a Preview build. It requires the exact EU destinations and role names, full TLS certificate verification, matching primary aliases, tenant enforcement enabled, and paid generation disabled before it opens a connection. It authenticates the four application roles, reads their catalog properties and the schema count, and proves advisory-lock exclusion and release between two session-mode connections. It does not read or modify application rows. It always closes its clients and emits only nonsecret results or bounded error codes.
 
 Run this command through a deployment-specific build command before `pnpm run build`; do not change the Production build command. A committed probe is not a passing network result: record the actual deployment ID, SHA and emitted acceptance result separately when it has run successfully.
+
+The first real network attempt, deployment `dpl_4Zp5aphrnV1LYGLsaj3Bo1jFYyVj` on `1dcafbe590fe026d9fa5390922c5a9a211e38648`, passed its configuration checks and then stopped in `network_roles` with `SELF_SIGNED_CERT_IN_CHAIN`. No application rows were read or written. Supabase's shared pooler uses its own certificate authority, which the default Node trust store does not include. This result requires the official CA, not disabled certificate verification.
+
+### Supabase TLS trust anchor
+
+The public CA was retrieved from the [official Supabase download](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt). Its location is independently recorded in the [dashboard configuration](https://github.com/supabase/supabase/blob/aa0559b29413877b00cae85bf2475782a5bf8044/apps/studio/hooks/custom-content/custom-content.json) and the [official connection guide](https://github.com/supabase/supabase/blob/aa0559b29413877b00cae85bf2475782a5bf8044/apps/docs/content/guides/integrations/build-a-supabase-oauth-integration/database-token-access-for-trusted-partners.mdx). The guide states that this CA covers projects and the shared pooler.
+
+- Subject/issuer: `Supabase Root 2021 CA`, `Supabase Inc`.
+- Validity: 28 April 2021 through 26 April 2031.
+- Downloaded PEM SHA-256: `700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7`.
+- X.509 DER SHA-256 fingerprint: `807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA`.
+
+The connection helper bundles this public CA for recognized Supabase destinations that explicitly request `verify-full`. It sets `rejectUnauthorized: true` and preserves the driver's normal server-name and hostname verification. Other connection settings retain their existing behavior. The same helper is used by the standalone network probe and application constructors, so passing the probe exercises the application's trust configuration. The CA is public certificate material, not an application credential.

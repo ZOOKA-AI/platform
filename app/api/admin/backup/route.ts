@@ -19,6 +19,7 @@ import postgres from "postgres";
 import { redactRow } from "@/lib/admin/backup";
 import { verifySharedSecret } from "@/lib/webhooks/security";
 import { assertDatabaseBinding, primaryDatabaseUrl } from "@/lib/db/connection-policy";
+import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
 
 /**
  * The legacy tables, exported first and in this order so an existing restore
@@ -138,7 +139,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const client = postgres(connectionString, { max: 1, prepare: false });
+  const client = postgres(connectionString, { max: 1, prepare: false, ...postgresTlsOptions(connectionString) });
   try {
     const tables: Record<string, unknown[]> = {};
     for (const table of await listBackupTables(client)) {

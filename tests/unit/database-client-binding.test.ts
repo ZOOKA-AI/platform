@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SUPABASE_ROOT_CA } from "@/lib/db/tls-options.mjs";
 
 const connect = vi.hoisted(() => vi.fn());
 vi.mock("postgres", () => ({ default: connect }));
@@ -64,4 +65,52 @@ it("refuses a cross-environment backup before opening a database or exporting ro
   expect(await response.json()).toMatchObject({ error: "db_binding_invalid" });
   expect(response.headers.get("cache-control")).toContain("no-store");
   expect(connect).not.toHaveBeenCalled();
+});
+
+it("passes verified Supabase TLS to every independent application client", async () => {
+  const primary = `${previewUrl}?sslmode=verify-full`;
+  vi.stubEnv("VERCEL", undefined);
+  vi.stubEnv("DATABASE_URL", primary);
+  vi.stubEnv("DATABASE_URL_SERVICE", primary.replace("zooka_app", "zooka_service"));
+  vi.stubEnv("DATABASE_URL_TENANT", primary.replace("zooka_app", "zooka_runtime"));
+  vi.stubEnv("DATABASE_URL_PLATFORM", primary.replace("zooka_app", "zooka_platform"));
+  vi.stubEnv("TENANT_RLS_ENABLED", "on");
+  vi.stubEnv("BACKUP_TOKEN", "synthetic-backup-token");
+  // Observe real call-site options without opening a socket or using a real DB.
+  connect.mockImplementation(() => Object.assign(vi.fn(async () => []), {
+    unsafe: vi.fn(async () => []),
+    begin: vi.fn(),
+    end: vi.fn(async () => {}),
+    options: { parsers: {}, serializers: {} },
+  }));
+
+  await import("@/lib/db/queries");
+  const { serviceDb } = await import("@/lib/db/service-client");
+  serviceDb();
+  const { tenantDb, closeTenantClient } = await import("@/lib/db/tenant-client");
+  tenantDb();
+  const { withPlatformClient } = await import("@/lib/db/platform-client");
+  await withPlatformClient(async () => {});
+  const { listProjects } = await import("@/lib/db/projects");
+  await listProjects("synthetic-workspace");
+  const { readWallet } = await import("@/lib/db/token-wallets");
+  await readWallet("synthetic-workspace");
+  const { creditBalance, useCreditsDatabase } = await import("@/lib/saas/credits");
+  expect(await creditBalance("synthetic-workspace")).toBe(0);
+  useCreditsDatabase(primary);
+  const { getPublishedPost } = await import("@/lib/blog/store");
+  expect(await getPublishedPost("synthetic-post")).toBeNull();
+  const { GET } = await import("@/app/api/admin/backup/route");
+  const response = await GET(new Request("https://preview.example.test/api/admin/backup", {
+    headers: { "x-backup-token": "synthetic-backup-token" },
+  }));
+  expect(response.status).toBe(200);
+  await closeTenantClient();
+
+  expect(connect).toHaveBeenCalledTimes(10);
+  for (const [url, options] of connect.mock.calls) {
+    expect(url).toContain("sslmode=verify-full");
+    expect(options.ssl.rejectUnauthorized).toBe(true);
+    expect(options.ssl.ca).toContain(SUPABASE_ROOT_CA);
+  }
 });

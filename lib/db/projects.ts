@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
 import { primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * مشاريع العملاء (PaaS): كل صف يمثل موقعاً معزولاً تحت مظلة Zooka.
@@ -20,7 +21,7 @@ function sql() {
   if (!url) {
     throw new Error("POSTGRES_URL is not configured");
   }
-  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions() });
+  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions(), ...postgresTlsOptions(url) });
   return client;
 }
 

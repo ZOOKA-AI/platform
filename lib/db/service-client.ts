@@ -7,6 +7,7 @@ import postgres from "postgres";
 
 import { tenantScopeEnabled } from "./tenant";
 import { assertDatabaseBinding } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * The bootstrap connection.
@@ -53,6 +54,7 @@ export function serviceDb(): ReturnType<typeof drizzle> {
         max: 2,
         connect_timeout: 10,
         ...poolLifecycleOptions(),
+        ...postgresTlsOptions(url),
       }),
     "service"
     );

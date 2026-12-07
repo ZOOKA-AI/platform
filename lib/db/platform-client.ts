@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { assertDatabaseBinding, DatabaseBindingError, primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * A cross-tenant connection, for the one job that genuinely has no tenant: the
@@ -65,7 +66,7 @@ export async function withPlatformClient<T>(
 ): Promise<T> {
   const url = platformDatabaseUrl();
   if (!url) throw new PlatformUnavailable("platform_connection_required");
-  const client = postgres(url, { max: 1, idle_timeout: 5 });
+  const client = postgres(url, { max: 1, idle_timeout: 5, ...postgresTlsOptions(url) });
   try {
     return await fn(client);
   } finally {

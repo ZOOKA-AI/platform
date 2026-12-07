@@ -74,6 +74,7 @@ import { claimPasswordResetToken } from "@/lib/auth/verification";
 import { mediaJobUpdateQuery, type MediaJobUpdate } from "./media-job-state";
 import { pgError } from "./errors";
 import { primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 // Optionally, if not using email/pass login, you can
 // use the Drizzle adapter for Auth.js / NextAuth
@@ -94,6 +95,7 @@ const client = attachPostgresPool(
     max: 5,
     connect_timeout: 10,
     ...poolLifecycleOptions(),
+    ...postgresTlsOptions(connectionString),
   }),
     "main"
 );
