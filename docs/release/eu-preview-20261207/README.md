@@ -98,3 +98,11 @@ No full database dump or restore was performed during this work. The preservatio
 Existing legacy PUBLIC-executable SECURITY DEFINER statistics functions remain unchanged. The direct-table denial results do not claim those preexisting functions disappeared.
 
 No application credential has been provisioned by these artifacts. The actual Supavisor hostname must come from the project connection settings; the region alone does not establish its numbered hostname. Direct project metadata confirms `db.bylfizytgayoefuyliix.supabase.co`, but that is not a substitute for the actual shared pooler host. Final connection tests must prove that each URL reaches the intended EU database with its intended role, and that the platform connection retains the same session for advisory lock acquisition and release.
+
+### Network acceptance at activation
+
+The operator subsequently verified the EU project's Connect dialog in the authenticated Supabase dashboard: its shared pooler is `aws-1-eu-west-1.pooler.supabase.com`, with session mode on port 5432. This is an observed project setting, not an inference from its region.
+
+`node scripts/audit/verify-preview-database.mjs` is a dedicated network acceptance command for a Preview build. It requires the exact EU destinations and role names, full TLS certificate verification, matching primary aliases, tenant enforcement enabled, and paid generation disabled before it opens a connection. It authenticates the four application roles, reads their catalog properties and the schema count, and proves advisory-lock exclusion and release between two session-mode connections. It does not read or modify application rows. It always closes its clients and emits only nonsecret results or bounded error codes.
+
+Run this command through a deployment-specific build command before `pnpm run build`; do not change the Production build command. A committed probe is not a passing network result: record the actual deployment ID, SHA and emitted acceptance result separately when it has run successfully.
