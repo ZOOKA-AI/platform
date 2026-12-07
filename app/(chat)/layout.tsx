@@ -16,12 +16,21 @@ import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 import { displayWorkspaceName } from "@/lib/workspace-name";
 
-async function LayoutImpl({ children }: { children: React.ReactNode }) {
+function LayoutImpl({ children }: { children: React.ReactNode }) {
   return (
     <>
       <DataStreamProvider>
-        <Suspense fallback={<div className="flex h-dvh" />}>
-          <SidebarWrapper>{children}</SidebarWrapper>
+        <Suspense
+          fallback={
+            <div
+              className="flex h-dvh items-center justify-center text-muted-foreground"
+              role="status"
+            >
+              <span dir="auto">جارٍ التحميل… / Loading…</span>
+            </div>
+          }
+        >
+          <TenantSidebarWrapper>{children}</TenantSidebarWrapper>
         </Suspense>
       </DataStreamProvider>
     </>
@@ -109,5 +118,7 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Tenant-scoped render: data read during this page runs inside the caller's tenant.
-export default withTenantPage(LayoutImpl);
+// Scope the async reader itself: React renders its element after the shell returns.
+const TenantSidebarWrapper = withTenantPage(SidebarWrapper);
+
+export default LayoutImpl;

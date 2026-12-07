@@ -44,7 +44,7 @@ function Fixture() {
               { type: "data-clear", data: null },
               {
                 type: "data-textDelta",
-                data: "# مرحبا\n\nمحتوى المستند محفوظ للاختبار.",
+                data: "# مرحبا\n\n**محتوى المستند محفوظ للاختبار.**\n\n`QA-INLINE-CODE`\n\n```text\nQA-FENCED-CODE\n```",
               },
             ])
           }

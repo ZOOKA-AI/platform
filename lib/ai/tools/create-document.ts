@@ -90,6 +90,7 @@ export const createDocument = ({
             title,
             dataStream,
             session,
+            requestText,
             abortSignal: signal,
           });
 

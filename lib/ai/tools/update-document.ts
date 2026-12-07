@@ -1,5 +1,6 @@
 import { operationalRequestWithoutDocument } from "@/lib/artifacts/request-intent";
 import {
+  awaitDocumentOperation,
   documentAttemptCache,
   documentSignal,
 } from "@/lib/artifacts/document-lifecycle";
@@ -8,6 +9,11 @@ import type { Session } from "next-auth";
 import { z } from "zod";
 import { documentHandlersByArtifactKind } from "@/lib/artifacts/server";
 import { getDocumentById } from "@/lib/db/queries";
+import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
+import {
+  createDocumentFailureReporter,
+  withDocumentFailureStage,
+} from "@/lib/artifacts/document-diagnostics";
 import type { ChatMessage } from "@/lib/types";
 
 type UpdateDocumentProps = {
@@ -47,10 +53,47 @@ export const updateDocument = ({
             ? AbortSignal.any([requestSignal, abortSignal])
             : (requestSignal ?? abortSignal)
         );
-        const document = await getDocumentById({
-          id,
-          organizationId: session.user.organizationId,
-        });
+        if (!session?.user?.id || !session.user.organizationId) {
+          throw new Error("document_session_required");
+        }
+        const reportFailure = createDocumentFailureReporter("update", "unknown", signal);
+        // This lookup also runs after the streaming request's transaction closes.
+        // Complete its short scope before starting document generation.
+        let document: Awaited<ReturnType<typeof getDocumentById>>;
+        try {
+          document = await withDocumentFailureStage(
+            "lookup",
+            () => {
+              signal.throwIfAborted();
+              return awaitDocumentOperation(
+                runAfterResponseInTenant(
+                  {
+                    organizationId: session.user.organizationId,
+                    userId: session.user.id,
+                  },
+                  async () => {
+                    signal.throwIfAborted();
+                    return getDocumentById({
+                      id,
+                      organizationId: session.user.organizationId,
+                    });
+                  }
+                ),
+                signal
+              );
+            },
+            reportFailure
+          );
+        } catch {
+          // Lookup failures precede the artifact stream. Keep connection/provider
+          // details out of the execution ledger's thrown-error path as well.
+          return {
+            error: signal.aborted
+              ? "document_cancelled_or_timed_out"
+              : "document_generation_or_save_failed",
+            state: "NOT_VERIFIED" as const,
+          };
+        }
 
         if (!document) {
           return {

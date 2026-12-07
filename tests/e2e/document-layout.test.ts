@@ -17,7 +17,7 @@ for (const width of [390, 1280]) {
               id: "33333333-3333-4333-8333-333333333333",
               title: "تقرير اختبار",
               kind: "text",
-              content: "# مرحبا\n\nمحتوى المستند محفوظ للاختبار.",
+              content: "# مرحبا\n\n**محتوى المستند محفوظ للاختبار.**\n\n`QA-INLINE-CODE`\n\n```text\nQA-FENCED-CODE\n```",
               createdAt: "2026-12-05T00:00:00Z",
             },
           ],
@@ -38,6 +38,18 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
       const close = page.getByTestId("artifact-close-button");
       await expect(close).toBeInViewport();
+      await expect(page.getByTestId("artifact").locator(".ProseMirror")).toContainText(
+        "محتوى المستند محفوظ للاختبار."
+      );
+      await expect(page.getByTestId("artifact").locator(".ProseMirror strong")).toHaveText(
+        "محتوى المستند محفوظ للاختبار."
+      );
+      await expect(page.getByTestId("artifact").locator(".ProseMirror p > code")).toHaveText(
+        "QA-INLINE-CODE"
+      );
+      await expect(page.getByTestId("artifact").locator(".ProseMirror pre > code")).toHaveText(
+        "QA-FENCED-CODE"
+      );
       if (width === 390) {
         await page.getByTestId("chat-action").click();
         await expect(page.getByTestId("chat-state")).toHaveText("chat works");
@@ -49,6 +61,18 @@ for (const width of [390, 1280]) {
       );
       await page.getByTestId("finish").click();
       await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
+      await expect(page.getByTestId("artifact").locator(".ProseMirror")).toContainText(
+        "محتوى المستند محفوظ للاختبار."
+      );
+      await expect(page.getByTestId("artifact").locator(".ProseMirror strong")).toHaveText(
+        "محتوى المستند محفوظ للاختبار."
+      );
+      await expect(page.getByTestId("artifact").locator(".ProseMirror p > code")).toHaveText(
+        "QA-INLINE-CODE"
+      );
+      await expect(page.getByTestId("artifact").locator(".ProseMirror pre > code")).toHaveText(
+        "QA-FENCED-CODE"
+      );
       const download = page.waitForEvent("download");
       await page
         .getByRole("button", { name: "تنزيل / Download", exact: true })
