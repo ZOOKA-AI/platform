@@ -43,6 +43,24 @@ describe("synchronous document editor content", () => {
     expect(container.innerHTML).toMatch(/<strong\b[^>]*>Verified text<\/strong>/);
   });
 
+  it("renders fenced code synchronously for the editor parser", () => {
+    buildDocumentFromContent(
+      "```text\nQA-FENCED-CODE\nsecond line\n```"
+    );
+
+    expect(container.innerHTML).toMatch(
+      /<pre\b[^>]*>\s*<code\b[^>]*>QA-FENCED-CODE\nsecond line\n<\/code>\s*<\/pre>/
+    );
+  });
+
+  it("retains inline code as a semantic code element", () => {
+    buildDocumentFromContent("Use `QA-INLINE-CODE` here.");
+
+    expect(container.innerHTML).toMatch(/<code\b[^>]*>QA-INLINE-CODE<\/code>/);
+    expect(container.innerHTML).toContain("Use ");
+    expect(container.innerHTML).toContain(" here.");
+  });
+
   it("converts the latest saved content on subsequent reads", () => {
     buildDocumentFromContent("QA-DOC-original");
     expect(container.innerHTML).toContain("QA-DOC-original");

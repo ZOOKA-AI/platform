@@ -13,8 +13,14 @@ import { createSuggestionWidget, type UISuggestion } from "./suggestions";
 export const buildDocumentFromContent = (content: string) => {
   const parser = DOMParser.fromSchema(documentSchema);
   // The editor parses this HTML once; streaming mode populates text in effects.
+  // Semantic tags preserve ProseMirror strong marks and code blocks.
   const stringFromMarkdown = renderToString(
-    <Response mode="static">{content}</Response>
+    <Response
+      components={{ strong: "strong", code: "code", pre: "pre" }}
+      mode="static"
+    >
+      {content}
+    </Response>
   );
   const tempContainer = document.createElement("div");
   tempContainer.innerHTML = stringFromMarkdown;
