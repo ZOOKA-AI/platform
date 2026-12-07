@@ -1,3 +1,8 @@
+import type {
+  DocumentFailureReporter,
+  DocumentFailureStage,
+} from "./document-diagnostics";
+
 export const DOCUMENT_TIMEOUT_MS = 60_000;
 export const DOCUMENT_CONTENT_LIMIT = 200_000;
 
@@ -18,16 +23,25 @@ export async function persistVerifiedDocument<
   signal: AbortSignal;
   save: () => Promise<unknown>;
   read: () => Promise<T | undefined>;
+  onFailure?: DocumentFailureReporter;
 }): Promise<T> {
-  input.signal.throwIfAborted();
-  assertDocumentContent(input.content);
-  await awaitDocumentOperation(input.save(), input.signal);
-  input.signal.throwIfAborted();
-  const stored = await awaitDocumentOperation(input.read(), input.signal);
-  if (!stored || stored.content !== input.content) {
-    throw new Error("document_readback_unverified");
+  let stage: DocumentFailureStage = "content_validation";
+  try {
+    input.signal.throwIfAborted();
+    assertDocumentContent(input.content);
+    stage = "save";
+    await awaitDocumentOperation(input.save(), input.signal);
+    stage = "readback";
+    input.signal.throwIfAborted();
+    const stored = await awaitDocumentOperation(input.read(), input.signal);
+    if (!stored || stored.content !== input.content) {
+      throw new Error("document_readback_unverified");
+    }
+    return stored;
+  } catch (error) {
+    input.onFailure?.(stage, error);
+    throw error;
   }
-  return stored;
 }
 
 export function documentSignal(parent?: AbortSignal): AbortSignal {

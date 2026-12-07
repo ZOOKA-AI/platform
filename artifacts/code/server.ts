@@ -6,7 +6,7 @@ import { createDocumentHandler } from "@/lib/artifacts/server";
 
 export const codeDocumentHandler = createDocumentHandler<"code">({
   kind: "code",
-  onCreateDocument: async ({ title, dataStream, abortSignal }) => {
+  onCreateDocument: async ({ title, requestText, dataStream, abortSignal }) => {
     let draftContent = "";
 
     const { fullStream } = streamObject({
@@ -15,7 +15,9 @@ export const codeDocumentHandler = createDocumentHandler<"code">({
       maxRetries: 0,
       maxOutputTokens: 4096,
       system: codePrompt,
-      prompt: title,
+      prompt: requestText?.trim()
+        ? `Document title: ${title}\n\nUser request:\n${requestText}`
+        : title,
       schema: z.object({
         code: z.string(),
       }),

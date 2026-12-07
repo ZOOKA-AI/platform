@@ -6,7 +6,7 @@ import { createDocumentHandler } from "@/lib/artifacts/server";
 
 export const sheetDocumentHandler = createDocumentHandler<"sheet">({
   kind: "sheet",
-  onCreateDocument: async ({ title, dataStream, abortSignal }) => {
+  onCreateDocument: async ({ title, requestText, dataStream, abortSignal }) => {
     let draftContent = "";
 
     const { fullStream } = streamObject({
@@ -15,7 +15,9 @@ export const sheetDocumentHandler = createDocumentHandler<"sheet">({
       maxRetries: 0,
       maxOutputTokens: 4096,
       system: sheetPrompt,
-      prompt: title,
+      prompt: requestText?.trim()
+        ? `Document title: ${title}\n\nUser request:\n${requestText}`
+        : title,
       schema: z.object({
         csv: z.string().describe("CSV data"),
       }),

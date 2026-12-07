@@ -4,6 +4,12 @@ const db = vi.hoisted(() => ({
   getDocumentById: vi.fn(),
 }));
 vi.mock("@/lib/db/queries", () => db);
+vi.mock("@/lib/db/tenant-client", () => ({
+  runAfterResponseInTenant: (
+    _context: unknown,
+    work: () => Promise<unknown>
+  ) => work(),
+}));
 vi.mock("@/artifacts/code/server", () => ({ codeDocumentHandler: {} }));
 vi.mock("@/artifacts/sheet/server", () => ({ sheetDocumentHandler: {} }));
 vi.mock("@/artifacts/text/server", () => ({ textDocumentHandler: {} }));
