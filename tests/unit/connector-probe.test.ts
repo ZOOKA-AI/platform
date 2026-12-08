@@ -1,3 +1,4 @@
+import { connectorActorPhase } from "../support/connector-actor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getConnectorSpec = vi.fn();
@@ -20,11 +21,18 @@ vi.mock("@/lib/integrations/connectors/execute", () => ({ verifyConnectorConnect
 vi.mock("@/lib/integrations/google-drive/server", () => ({ getGoogleConnectionHealth, getGoogleDriveAccessToken }));
 vi.mock("@/lib/integrations/github/token-refresh", () => ({ getFreshGitHubOAuthToken: async () => null }));
 vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
-vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations }));
+vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await getIntegrationTokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
+}));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials }));
 vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials }));
 
-const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
+const { probeIntegration: probeAsActor } = await import("@/lib/integrations/connectors/probe");
+const probeIntegration = (input: Parameters<typeof probeAsActor>[0]) =>
+  probeAsActor({ ...input, runDb: input.runDb ?? connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user") });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,7 +52,7 @@ describe("integration probe", () => {
       const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
 
       expect(result).toMatchObject({ ok: true, account: "OAuth account", detail: { credentialSource: "oauth" } });
-      expect(getOAuthAccessToken).toHaveBeenCalledWith("ws", "x");
+      expect(getOAuthAccessToken).toHaveBeenCalledWith("ws", "x", "synthetic-user");
       expect(verifyConnectorConnection).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

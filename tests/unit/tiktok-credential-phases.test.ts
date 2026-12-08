@@ -7,6 +7,9 @@ import { encryptGoogleDriveTokens } from "@/lib/integrations/google-drive/crypto
 const m = vi.hoisted(() => ({
   select: vi.fn(),
   insert: vi.fn(),
+  update: vi.fn(),
+  updateWhere: vi.fn(),
+  saved: true,
   values: vi.fn(),
   where: vi.fn(),
   refresh: vi.fn(),
@@ -24,7 +27,7 @@ const m = vi.hoisted(() => ({
   events: [] as string[],
 }));
 vi.mock("@/lib/db/queries", () => ({
-  db: { select: m.select, insert: m.insert },
+  db: { select: m.select, insert: m.insert, update: m.update },
 }));
 vi.mock("@/lib/integrations/tiktok/api", () => ({
   refreshAccessToken: m.refresh,
@@ -71,6 +74,7 @@ beforeEach(() => {
   m.failCommit = false;
   m.waitForCommit = undefined;
   m.events = [];
+  m.saved = true;
   m.row = {
     openId: "synthetic-open-id",
     encryptedTokens: encryptGoogleDriveTokens(
@@ -91,13 +95,15 @@ beforeEach(() => {
     },
   }));
   m.select.mockReturnValue({ from: () => ({ where: m.where }) });
-  m.values.mockImplementation(() => ({
-    onConflictDoUpdate: async () => {
+  m.updateWhere.mockImplementation(() => ({
+    returning: async () => {
       verifyPhase(true);
       m.events.push("persist");
+      return m.saved ? [{ userId }] : [];
     },
   }));
-  m.insert.mockReturnValue({ values: m.values });
+  m.values.mockReturnValue({ where: m.updateWhere });
+  m.update.mockReturnValue({ set: m.values });
   m.refresh.mockImplementation(async () => {
     verifyPhase(false);
     if (m.commits !== 1) {
@@ -143,15 +149,14 @@ describe("TikTok access uses short caller-owned DB phases", () => {
       "read",
       "commit-1",
       "refresh",
-      "account",
       "persist",
       "commit-2",
     ]);
     const query = new PgDialect().sqlToQuery(m.where.mock.calls[0][0]);
     expect(query.params).toEqual([organizationId, userId]);
-    expect(m.values).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationId, userId })
-    );
+    expect(new PgDialect().sqlToQuery(m.updateWhere.mock.calls[0][0]).params).toEqual([
+      organizationId, userId, "synthetic-open-id", m.row?.encryptedTokens,
+    ]);
   });
 
   it("does not return the renewed token until persistence actually commits", async () => {
@@ -180,6 +185,13 @@ describe("TikTok access uses short caller-owned DB phases", () => {
     expect(m.commits).toBe(1);
   });
 
+  it("does not return or recreate a token when refresh loses the credential CAS", async () => {
+    m.saved = false;
+    await expect(getTiktokAccess(organizationId, userId, phase)).resolves.toBeNull();
+    expect(m.updateWhere).toHaveBeenCalledOnce();
+    expect(m.insert).not.toHaveBeenCalled();
+  });
+
   it("does not refresh an already usable token", async () => {
     assert.ok(m.row);
     m.row.accessExpiresAt = new Date(Date.now() + 600_000);
@@ -188,7 +200,7 @@ describe("TikTok access uses short caller-owned DB phases", () => {
     });
     expect(m.commits).toBe(1);
     expect(m.refresh).not.toHaveBeenCalled();
-    expect(m.insert).not.toHaveBeenCalled();
+    expect(m.update).not.toHaveBeenCalled();
   });
 
   it("a missing connection never falls back to another creator", async () => {

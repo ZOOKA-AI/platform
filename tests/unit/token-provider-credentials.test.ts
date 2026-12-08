@@ -46,7 +46,7 @@ describe("token provider credentials", () => {
 describe("settings page resilience", () => {
   it("never throws from the detail builder, whatever the stored rows look like", async () => {
     const { getConnectorDetails } = await import("@/lib/integrations/connectors/detail");
-    const map = await getConnectorDetails("not-a-real-workspace");
+    const map = await getConnectorDetails("not-a-real-workspace", "synthetic-user");
     expect(map).toBeInstanceOf(Map);
   });
 });

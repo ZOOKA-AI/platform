@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     getIntegrationTokens: vi.fn(), getIntegrationUsage: vi.fn(),
     recordIntegrationUsage: vi.fn(), appendAudit: vi.fn(), markConnectionError: vi.fn(),
     listWorkspaceIntegrations: vi.fn(), saveIntegrationConnection: vi.fn(), hasIntegrationAccessToken: vi.fn(),
+    getIntegrationTokenBundle: vi.fn(), updateIntegrationTokensIfUnchanged: vi.fn(),
   },
   oauth: {
     getStoredOAuthTokenBundle: vi.fn(), updateOAuthTokensIfUnchanged: vi.fn(),
@@ -27,6 +28,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: mocks.phase }));
 vi.mock("@/lib/db/queries", () => mocks.google);
 vi.mock("@/lib/integrations/catalog", () => mocks.catalog);
+vi.mock("@/lib/integrations/tiktok/store", () => ({ getTiktokConnectionView: async () => ({ connected: false }) }));
+vi.mock("@/lib/integrations/personal-store", () => ({
+  getPersonalIntegrationConnection: async (actor: { organizationId: string; userId: string }) => {
+    const row = await mocks.google.getGoogleDriveConnection(actor.organizationId);
+    return row ? { ...row, source: "oauth" } : null;
+  },
+  replacePersonalIntegrationTokens: ({ actor, ...input }: { actor: { organizationId: string; userId: string } }) =>
+    mocks.google.updateGoogleDriveConnectionIfUnchanged({ ...input, organizationId: actor.organizationId, userId: actor.userId }),
+  revokePersonalIntegrationConnection: (actor: { organizationId: string; userId: string }, _provider: string, connectionId: string, previousEncryptedTokens: string) =>
+    mocks.google.deleteGoogleDriveConnectionIfUnchanged({ organizationId: actor.organizationId, userId: actor.userId, connectionId, previousEncryptedTokens }),
+}));
 vi.mock("@/lib/integrations/oauth/store", () => mocks.oauth);
 vi.mock("@/lib/agents/worker-credentials", () => ({ resolveWorkspaceCredential: mocks.resolveCredential }));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials: mocks.n8nCredential, isN8nConnected: mocks.n8nConnected }));
@@ -137,6 +149,17 @@ beforeEach(() => {
     assertDb(org);
     return stored.get(key(org, provider)) ?? null;
   });
+  mocks.catalog.getIntegrationTokenBundle.mockImplementation(async (org: string, provider: string, userId: string) => {
+    expect(userId).toBe(actors.get(org));
+    const tokens = await mocks.catalog.getIntegrationTokens(org, provider, userId);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext", scopes: [] } : null;
+  });
+  mocks.catalog.updateIntegrationTokensIfUnchanged.mockImplementation(async (input) => {
+    assertDb(input.workspaceId);
+    expect(input.userId).toBe(actors.get(input.workspaceId));
+    stored.set(key(input.workspaceId, input.providerId), input.tokens);
+    return true;
+  });
   mocks.catalog.hasIntegrationAccessToken.mockImplementation(async (org: string, provider: string) => { assertDb(org); return Boolean(stored.get(key(org, provider))?.accessToken); });
   mocks.catalog.getIntegrationUsage.mockImplementation(async (org: string) => { assertDb(org); return 0; });
   mocks.catalog.recordIntegrationUsage.mockImplementation(async (org: string) => { assertDb(org); });
@@ -202,7 +225,7 @@ for (const tenantMode of ["on", "off"]) {
       fakeHttp(() => response({ error: "denied" }, 401));
       const result = await endedRequest(() => execute(createConnectorTools(ORG_A, USER_A).testConnectorConnection, { providerId: "slack" }));
       expect(result).toMatchObject({ ok: false, httpStatus: 401 });
-      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, "slack", "provider returned 401");
+      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, "slack", "provider returned 401", USER_A);
       expect(mocks.catalog.appendAudit).not.toHaveBeenCalled();
     });
 
@@ -276,7 +299,7 @@ for (const tenantMode of ["on", "off"]) {
       fakeHttp(() => response({ error: "invalid_grant" }, 400));
       const token = await endedRequest(() => getGoogleDriveAccessToken(ORG_A, integrationDbPhases({ organizationId: ORG_A, userId: USER_A })));
       expect(token).toBeNull();
-      expect(mocks.google.deleteGoogleDriveConnectionIfUnchanged).toHaveBeenCalledWith({ organizationId: ORG_A, connectionId: "connection-a" });
+      expect(mocks.google.deleteGoogleDriveConnectionIfUnchanged).toHaveBeenCalledWith(expect.objectContaining({ organizationId: ORG_A, userId: USER_A, connectionId: "connection-a", previousEncryptedTokens: expect.any(String) }));
       expect(seen).toHaveLength(2);
     });
 
@@ -361,7 +384,7 @@ for (const tenantMode of ["on", "off"]) {
       fakeHttp(() => response({ error: { message: "synthetic denial" } }, 401));
       const result = await endedRequest(() => execute(selected[family]));
       expect(result).toHaveProperty("error");
-      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, provider, expect.any(String));
+      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, provider, expect.any(String), USER_A);
       expect(seen).toHaveLength(2);
     });
 

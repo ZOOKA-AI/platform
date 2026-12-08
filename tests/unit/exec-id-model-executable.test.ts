@@ -102,7 +102,7 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     const route = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
     expect(route).toMatch(/onSuccess: \(entry\) =>\s+recordToolSuccess\(\{\s+workspaceId: workspaceContext\.organizationId/);
     const api = readFileSync(join(process.cwd(), "app/api/integrations/smart-connect/route.ts"), "utf8");
-    expect(api).toContain("executableProviders(context.organizationId)");
+    expect(api).toContain("executableProviders(context.organizationId, context.user.id)");
   });
 
   it("reads only the workspace's successful audit timestamps and isolates a failed tenant lookup", async () => {
@@ -111,14 +111,14 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     const workspaceId = "a86806cd-4565-41b1-b4f6-ce07fd124b6d";
     auditRead.mockResolvedValueOnce([{ provider: "github", at: "2026-12-04T00:00:00Z" }]);
 
-    await expect(executableProviders(workspaceId)).resolves.toEqual({ github: "2026-12-04T00:00:00.000Z" });
+    await expect(executableProviders(workspaceId, "synthetic-user")).resolves.toEqual({ github: "2026-12-04T00:00:00.000Z" });
     const query = new PgDialect().sqlToQuery(auditRead.mock.calls.at(-1)?.[0]);
     expect(query.sql).toContain("where workspace_id = $1");
-    expect(query.params.slice(0, 2)).toEqual([workspaceId, TOOL_SUCCESS_ACTION]);
+    expect(query.params.slice(0, 3)).toEqual([workspaceId, "synthetic-user", TOOL_SUCCESS_ACTION]);
 
     const scopedRead = vi.fn().mockRejectedValueOnce(new Error("audit table unavailable"));
     transaction.mockImplementationOnce((work) => work({ execute: scopedRead }));
-    await expect(runWithCommanderDb({}, () => executableProviders(workspaceId))).resolves.toEqual({});
+    await expect(runWithCommanderDb({}, () => executableProviders(workspaceId, "synthetic-user"))).resolves.toEqual({});
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(scopedRead).toHaveBeenCalledTimes(1);
     expect(auditRead).toHaveBeenCalledTimes(1);
@@ -183,19 +183,20 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     try {
       await db.exec(`
         create table integration_audit (
-          workspace_id text, provider text, action text, detail jsonb, created_at timestamptz
+          workspace_id text, user_id text, provider text, action text, detail jsonb, created_at timestamptz
         );
       `);
       await db.query(
         `
         insert into integration_audit values
-          ('a','github','tool.success','{"tool":"listGitHubRepos"}',$1),
-          ('a','github','tool.success','{"tool":"describeConnector"}',now()),
-          ('a','vercel','tool.success','{"tool":"testConnectorConnection"}',now()),
-          ('a','vercel','tool.success','{"tool":"getIntegrationPlaybook"}',now()),
-          ('a','vercel','tool.executed','{"tool":"listVercelProjects"}',now()),
-          ('a','n8n','tool.success','{}',now()),
-          ('b','vercel','tool.success','{"tool":"listVercelProjects"}',now())
+          ('a','synthetic-user','github','tool.success','{"tool":"listGitHubRepos"}',$1),
+          ('a','synthetic-user','github','tool.success','{"tool":"describeConnector"}',now()),
+          ('a','synthetic-user','vercel','tool.success','{"tool":"testConnectorConnection"}',now()),
+          ('a','synthetic-user','vercel','tool.success','{"tool":"getIntegrationPlaybook"}',now()),
+          ('a','synthetic-user','vercel','tool.executed','{"tool":"listVercelProjects"}',now()),
+          ('a','synthetic-user','n8n','tool.success','{}',now()),
+          ('b','synthetic-user','vercel','tool.success','{"tool":"listVercelProjects"}',now()),
+          ('a','different-user','slack','tool.success','{"tool":"runConnectorRead"}',now())
         `,
         [operationTime]
       );
@@ -204,7 +205,7 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
         return (await db.query(query.sql, query.params)).rows;
       });
 
-      const evidence = await executableProviders("a");
+      const evidence = await executableProviders("a", "synthetic-user");
       const probe = { stored: "connected", probe: { state: "VERIFIED" } } as const;
       expect(evidence).toEqual({ github: operationTime });
       expect(panelState({ ...probe, executedAt: evidence.vercel })).toBe(

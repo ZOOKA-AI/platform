@@ -32,7 +32,7 @@ test("Google badges reflect each granted scope rather than inheriting Drive acce
   ]);
   assert.deepEqual(
     googleProvidersForScopes(`${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE}`),
-    ["google_drive"]
+    ["google_drive", "gmail"]
   );
   assert.deepEqual(
     googleProvidersForScopes(

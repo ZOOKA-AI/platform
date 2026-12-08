@@ -1,3 +1,4 @@
+import { connectorActorPhase } from "../support/connector-actor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const HOUR = 3600_000;
 const bundle = (expiresInMs: number, accessToken = "old-access", refreshToken: string | undefined = "old-refresh") => ({
   tokens: { accessToken, refreshToken },
   encryptedTokens: `enc-${accessToken}`,
+  connectionId: "synthetic-connection",
   tokenExpiresAt: new Date(Date.now() + expiresInMs),
 });
 
@@ -54,7 +56,7 @@ describe("getFreshGitHubOAuthToken", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const { getFreshGitHubOAuthToken } = await import("@/lib/integrations/github/token-refresh");
-    expect(await getFreshGitHubOAuthToken("org")).toBe("current");
+    expect(await getFreshGitHubOAuthToken("org", connectorActorPhase("org"))).toBe("current");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -63,7 +65,7 @@ describe("getFreshGitHubOAuthToken", () => {
     store.updateOAuthTokensIfUnchanged.mockResolvedValue(true);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 28800 }), { status: 200 })));
     const { getFreshGitHubOAuthToken } = await import("@/lib/integrations/github/token-refresh");
-    expect(await getFreshGitHubOAuthToken("org-1")).toBe("new-access");
+    expect(await getFreshGitHubOAuthToken("org-1", connectorActorPhase("org-1"))).toBe("new-access");
     expect(store.updateOAuthTokensIfUnchanged).toHaveBeenCalledWith(
       expect.objectContaining({ organizationId: "org-1", provider: "github", previousEncryptedTokens: "enc-old-access" })
     );
@@ -76,26 +78,26 @@ describe("getFreshGitHubOAuthToken", () => {
     store.updateOAuthTokensIfUnchanged.mockResolvedValue(false);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ access_token: "mine", expires_in: 28800 }), { status: 200 })));
     const { getFreshGitHubOAuthToken } = await import("@/lib/integrations/github/token-refresh");
-    expect(await getFreshGitHubOAuthToken("org")).toBe("saved-by-other");
+    expect(await getFreshGitHubOAuthToken("org", connectorActorPhase("org"))).toBe("saved-by-other");
   });
 
   it("a refused refresh falls back to a token another request saved, else null", async () => {
     store.getStoredOAuthTokenBundle.mockResolvedValueOnce(bundle(-60 * 60_000)).mockResolvedValueOnce(bundle(-60 * 60_000));
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "bad_refresh_token" }), { status: 200 })));
     const { getFreshGitHubOAuthToken } = await import("@/lib/integrations/github/token-refresh");
-    expect(await getFreshGitHubOAuthToken("org")).toBeNull();
+    expect(await getFreshGitHubOAuthToken("org", connectorActorPhase("org"))).toBeNull();
     expect(store.updateOAuthTokensIfUnchanged).not.toHaveBeenCalled();
   });
 
   it("cannot refresh without the app credentials, and never without a stored row", async () => {
     const { getFreshGitHubOAuthToken } = await import("@/lib/integrations/github/token-refresh");
     store.getStoredOAuthTokenBundle.mockResolvedValue(null);
-    expect(await getFreshGitHubOAuthToken("org")).toBeNull();
+    expect(await getFreshGitHubOAuthToken("org", connectorActorPhase("org"))).toBeNull();
     vi.stubEnv("GITHUB_CLIENT_SECRET", "");
     store.getStoredOAuthTokenBundle.mockResolvedValue(bundle(-60_000 * 10));
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    expect(await getFreshGitHubOAuthToken("org")).toBeNull();
+    expect(await getFreshGitHubOAuthToken("org", connectorActorPhase("org"))).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
