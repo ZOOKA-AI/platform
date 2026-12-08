@@ -116,6 +116,20 @@ Cancelled or revoked worker runs perform no final page read. Their cleanup can
 close only the exact browser created by that invocation, even when its database
 phase has correctly become unavailable.
 
+## Migration order and rollback
+
+The existing project/browser migrations 0041–0043 and OrganizationMember must
+already exist. Apply 0083 before 0084 because browser ownership also validates
+the linked task's full actor. The complete personal connector application stack
+requires 0082, 0083 and 0084; this is not an independently deployable browser fix.
+
+The 0084 down file deliberately raises `forward_only` before changing anything,
+including on an empty database. It never removes owner policies, disables FORCE
+RLS or restores public table grants. An application rollback must keep these
+database protections and use an actor-aware build. Otherwise personal browser
+entrypoints must stay disabled until a forward fix is available. Legacy shared
+credential fallbacks must not be restored as a rollback mechanism.
+
 ## Local validation
 
 `tests/unit/personal-task-storage.test.ts` runs against PGlite by default and the
@@ -127,7 +141,9 @@ membership removal, assignment, exact proof validation, claim races, transfer
 versus void, cancellation versus admission, and named-secret current-writer
 provenance, personal browser reads/writes, revoked browser membership and
 owner/admin refusal before browser I/O. Native-only concurrent-connection
-checks require the native run.
+checks require the native run. Rollback refusal is exercised both with and
+without personal session rows, verifying that policies and revoked grants stay
+unchanged.
 
 `tests/unit/personal-worker-actor.test.ts` uses synthetic providers to verify full
 actor propagation, colliding audit labels, absent legacy actors, normal member

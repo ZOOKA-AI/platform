@@ -152,6 +152,19 @@ describe("0084 personal browser sessions", () => {
     }
   });
 
+  it.each([false, true])("refuses rollback without weakening isolation when populated=%s", async (populated) => {
+    const session = populated ? await sessionFor() : null;
+    const policiesBefore = await query(`select tablename, policyname, permissive, qual, with_check from pg_policies where policyname in ('BrowserSession_personal_owner','BrowserEvent_personal_owner','BrowserEvidence_personal_owner') order by tablename`);
+    await expect(exec(migration("pending/0084_personal_browser_sessions.down.sql"))).rejects.toThrow("forward_only");
+    expect(await query(`select tablename, policyname, permissive, qual, with_check from pg_policies where policyname in ('BrowserSession_personal_owner','BrowserEvent_personal_owner','BrowserEvidence_personal_owner') order by tablename`)).toEqual(policiesBefore);
+    expect((await query(`select relrowsecurity, relforcerowsecurity from pg_class where relname in ('BrowserSession','BrowserEvent','BrowserEvidence')`)).every((row) => row.relrowsecurity && row.relforcerowsecurity)).toBe(true);
+    expect((await query(`select has_table_privilege('authenticated','"BrowserSession"','SELECT') as exposed`))[0].exposed).toBe(false);
+    if (session) {
+      expect(await asActor(actorB, () => browser.getSession(ORG, session.id, B))).toBeNull();
+      expect(await asActor(actorA, () => browser.getSession(ORG, session.id, A))).not.toBeNull();
+    }
+  });
+
   it.each(["zooka_runtime", "zooka_app"])("blocks same-workspace %s reads and writes to another actor's browser evidence", async (role) => {
     const session = await sessionFor();
     await asActor(actorA, () => browser.appendEvent({ organizationId: ORG, ownerId: A, sessionId: session.id, kind: "read", detail: { private: "actor-a" } }));
