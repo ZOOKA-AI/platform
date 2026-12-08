@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   record: vi.fn(),
   metering: vi.fn(),
   enterTenant: vi.fn(),
+  phase: vi.fn(),
   sequence: [] as string[],
   ledger: [] as { id: string; organizationId: string; userId: string; event: UsageEvent }[],
   priorUsage: { chat_message: 0, agent_run: 0 },
@@ -40,6 +41,7 @@ vi.mock("@/lib/db/request-tenant", () => ({
       return handler(request);
     },
 }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: mocks.phase }));
 vi.mock("@/lib/db/queries", () => ({
   getWorkspaceBilling: mocks.billing,
   reserveWorkspaceUsage: mocks.reserve,
@@ -85,6 +87,15 @@ const used = (event: UsageEvent) => mocks.priorUsage[event] +
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.phase.mockImplementation(async (_context, work) => {
+    const ledger = mocks.ledger.map((row) => ({ ...row }));
+    const telemetry = { ...mocks.telemetry };
+    try { return await work(); } catch (error) {
+      mocks.ledger.splice(0, mocks.ledger.length, ...ledger);
+      Object.assign(mocks.telemetry, telemetry);
+      throw error;
+    }
+  });
   vi.stubEnv("BASE44_AGENT_ALLOW_ALL", "false");
   vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.sequence.length = 0;
@@ -147,7 +158,8 @@ describe("Base44 shared plan quotas", () => {
       metering: { turns: 1, credits: 0.25 },
       quota: { messagesUsed: 1, messagesLimit: workspacePlans.pro.monthlyMessages },
     });
-    expect(mocks.enterTenant).toHaveBeenCalledOnce();
+    expect(mocks.enterTenant).not.toHaveBeenCalled();
+    expect(mocks.phase).toHaveBeenCalledWith({ organizationId: "org-1", userId: "user-1" }, expect.any(Function));
     expect(mocks.sequence).toEqual(["reserve:chat_message", "reserve:agent_run", "session", "send"]);
     expect(mocks.reserve).toHaveBeenNthCalledWith(1, {
       organizationId: "org-1", userId: "user-1", event: "chat_message", limit: workspacePlans.pro.monthlyMessages,
@@ -258,7 +270,7 @@ describe("Base44 shared plan quotas", () => {
 });
 
 describe("Base44 reservation release", () => {
-  it("releases a partial reservation when the second reservation throws", async () => {
+  it("rolls back the pair when the second reservation throws", async () => {
     const reserve = mocks.reserve.getMockImplementation()!;
     mocks.reserve.mockImplementation(async (input: ReservationInput) => {
       if (input.event === "agent_run") throw new Error("reservation unavailable");
@@ -266,7 +278,7 @@ describe("Base44 reservation release", () => {
     });
 
     expect((await POST(post())).status).toBe(502);
-    expect(mocks.settle).toHaveBeenCalledExactlyOnceWith({ organizationId: "org-1", reservationId: "reservation-1", outcome: "void" });
+    expect(mocks.settle).not.toHaveBeenCalled();
     expect(mocks.session).not.toHaveBeenCalled();
     expect(mocks.send).not.toHaveBeenCalled();
     expect(mocks.ledger).toEqual([]);

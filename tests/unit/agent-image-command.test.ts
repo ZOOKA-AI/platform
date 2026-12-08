@@ -7,7 +7,7 @@ const m = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/policy/owner-registry", () => ({ paidGenerationDecision: m.policy }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: m.workspace }));
-vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderScope: m.scope }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: m.scope }));
 vi.mock("@/lib/auth/platform-role", () => ({ requirePlatformRole: vi.fn() }));
 vi.mock("@/lib/blog/store", () => ({ publishPost: vi.fn() }));
 vi.mock("@/lib/db/queries", () => ({
@@ -102,7 +102,7 @@ test("authenticated route derives tenant and actor from its context", async () =
     method: "POST", body: JSON.stringify({ command: text, organizationId: "other-tenant", userId: "other-user" }),
   }));
   expect(response.status).toBe(200);
-  expect(m.scope).toHaveBeenCalledWith("workspace-a", expect.any(Function), "owner-a");
+  expect(m.scope).toHaveBeenCalledWith({ organizationId: "workspace-a", userId: "owner-a" }, expect.any(Function));
   expect(m.reserve).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "workspace-a" }));
 });
 

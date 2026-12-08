@@ -1,5 +1,4 @@
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { commandCatalogue, runCommand } from "@/lib/agent/commands";
 import { ChatbotError } from "@/lib/errors";
@@ -59,11 +58,10 @@ export async function POST(request: Request) {
   }
 
   const { organizationId, user, role } = context;
-  const { queuedTask, ...result } = await withCommanderScope(
-    organizationId,
-    () => runCommand({ organizationId, userId: user.id, role, text: command }),
-    user.id
-  );
+  // The command orchestrator commits its database phases before external work.
+  const { queuedTask, ...result } = await runCommand({
+    organizationId, userId: user.id, role, text: command,
+  });
 
   if (result.ok && queuedTask) {
     // Wait for the tenant transaction that inserted the task to commit before

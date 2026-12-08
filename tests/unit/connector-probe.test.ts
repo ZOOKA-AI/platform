@@ -59,7 +59,7 @@ describe("integration probe", () => {
     const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
 
     expect(result).toMatchObject({ ok: true, account: "Key account" });
-    expect(verifyConnectorConnection).toHaveBeenCalledWith({ workspaceId: "ws", providerId: "x", userId: null, signal: expect.any(AbortSignal) });
+    expect(verifyConnectorConnection).toHaveBeenCalledWith({ workspaceId: "ws", providerId: "x", userId: null, signal: expect.any(AbortSignal), runDb: expect.any(Function) });
   });
 
   it("tests the credential the card shows when the OAuth store holds none", async () => {
@@ -224,6 +224,7 @@ describe("integration probe", () => {
       providerId: "slack",
       userId: null,
       signal: expect.any(AbortSignal),
+      runDb: expect.any(Function),
     });
   });
 

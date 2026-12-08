@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
   workspace: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderScope: m.scope }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: m.scope }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: m.workspace }));
 vi.mock("@/lib/auth/platform-role", () => ({
   requirePlatformRole: m.requireRole,
@@ -53,6 +53,7 @@ const owner = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  m.scope.mockImplementation(async (_context, work) => work());
   m.stopped.mockResolvedValue(false);
   m.project.mockResolvedValue("project-evo");
   m.createTask.mockResolvedValue({ id: "task-1" });
@@ -160,5 +161,5 @@ test("native dispatch starts only after the authenticated command transaction co
   });
   expect(result).not.toHaveProperty("queuedTask");
   expect(m.scheduler).toHaveBeenCalledExactlyOnceWith(owner.organizationId, "task-1");
-  expect(m.scope).toHaveBeenCalledExactlyOnceWith(owner.organizationId, expect.any(Function), owner.userId);
+  expect(m.scope).toHaveBeenCalledExactlyOnceWith({ organizationId: owner.organizationId, userId: owner.userId }, expect.any(Function));
 });

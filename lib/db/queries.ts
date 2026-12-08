@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Attribution } from "@/lib/growth/attribution";
 import { accountDatabaseError } from "./diagnostics";
-import { commanderActiveDb } from "./tenant-context";
+import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
 import { serviceConnectionAvailable, serviceDb } from "./service-client";
 import { tenantScopeEnabled } from "./tenant";
 
@@ -136,6 +136,9 @@ export function adminDb() {
  */
 export const db = new Proxy(sharedDb as unknown as object, {
   get(target, property) {
+    if (commanderContextEnded()) {
+      throw new Error("tenant_transaction_closed");
+    }
     const active = commanderActiveDb() as Record<string | symbol, unknown> | null;
     const resolved = (active ?? target) as Record<string | symbol, unknown>;
     const value = Reflect.get(resolved, property, resolved);
