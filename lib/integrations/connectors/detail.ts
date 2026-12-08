@@ -38,13 +38,14 @@ function toIso(value: Date | null | undefined) {
 }
 
 export async function getConnectorDetails(
-  workspaceId: string
+  workspaceId: string,
+  userId: string | null
 ): Promise<Map<string, ConnectorDetail>> {
   const details = new Map<string, ConnectorDetail>();
 
   let rows: Awaited<ReturnType<typeof listWorkspaceIntegrations>> = [];
   try {
-    rows = await listWorkspaceIntegrations(workspaceId);
+    rows = await listWorkspaceIntegrations(workspaceId, userId);
   } catch {
     // A failed read must not take the page down; the cards simply show no account.
     rows = [];

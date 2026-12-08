@@ -1,11 +1,11 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
-  saveIntegrationConnection,
+  updateIntegrationTokensIfUnchanged,
 } from "@/lib/integrations/catalog";
 
 const ADS_API = "https://adsapi.snapchat.com/v1";
@@ -14,7 +14,7 @@ const TOKEN_URL = "https://accounts.snapchat.com/login/oauth2/access_token";
 export const SNAPCHAT_NOT_CONNECTED =
   "Snapchat is not connected for this workspace. Connect it from Settings → Integrations (paste the Marketing API token, optionally as access_token|refresh_token).";
 
-type Credentials = { accessToken: string; refreshToken: string | null };
+type Credentials = { accessToken: string; refreshToken: string | null; userId: string; connectionId: string; encryptedTokens: string };
 
 /**
  * Snap Marketing API access tokens live one hour. The connect form accepts
@@ -30,10 +30,12 @@ function splitPastedToken(value: string) {
 }
 
 export async function getSnapchatCredentials(
-  workspaceId: string
+  workspaceId: string,
+  userId: string | null
 ): Promise<Credentials | null> {
-  const tokens = await getIntegrationTokens(workspaceId, "snapchat");
-  if (!tokens) {
+  const bundle = await getIntegrationTokenBundle(workspaceId, "snapchat", userId);
+  const tokens = bundle?.tokens;
+  if (!tokens || !bundle || !userId) {
     return null;
   }
   const stored = typeof tokens.accessToken === "string" ? tokens.accessToken : "";
@@ -48,6 +50,7 @@ export async function getSnapchatCredentials(
   return {
     accessToken: split.accessToken,
     refreshToken: fromField ?? split.refreshToken,
+    userId, connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens,
   };
 }
 
@@ -57,9 +60,12 @@ export function snapTokenParts(value: string) {
 
 async function refreshAccessToken(
   workspaceId: string,
-  refreshToken: string,
+  credentials: Credentials,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<string | null> {
+  const actor = integrationActor(runDb, workspaceId);
+  const refreshToken = credentials.refreshToken;
+  if (!actor || actor.userId !== credentials.userId || !refreshToken) return null;
   const clientId = process.env.SNAPCHAT_CLIENT_ID ?? process.env.SNAP_CLIENT_ID;
   const clientSecret =
     process.env.SNAPCHAT_CLIENT_SECRET ?? process.env.SNAP_CLIENT_SECRET;
@@ -92,8 +98,11 @@ async function refreshAccessToken(
       return null;
     }
     const nextRefresh = payload.refresh_token ?? refreshToken;
-    await runDb(() => saveIntegrationConnection({
+    const saved = await runDb(() => updateIntegrationTokensIfUnchanged({
       workspaceId,
+      userId: actor.userId,
+      connectionId: credentials.connectionId,
+      previousEncryptedTokens: credentials.encryptedTokens,
       providerId: "snapchat",
       tokens: {
         accessToken: payload.access_token,
@@ -103,7 +112,9 @@ async function refreshAccessToken(
       scopes: ["snapchat-marketing-api"],
       expiresAt: null,
     }));
-    return payload.access_token;
+    if (saved) return payload.access_token;
+    const current = await runDb(() => getSnapchatCredentials(workspaceId, actor.userId));
+    return current?.accessToken ?? null;
   } catch {
     return null;
   }
@@ -121,11 +132,11 @@ export async function renewSnapchatAccessToken(
   workspaceId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<string | null> {
-  const credentials = await runDb(() => getSnapchatCredentials(workspaceId));
+  const credentials = await runDb(() => getSnapchatCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials?.refreshToken) {
     return null;
   }
-  return refreshAccessToken(workspaceId, credentials.refreshToken, runDb);
+  return refreshAccessToken(workspaceId, credentials, runDb);
 }
 
 type SnapResult =
@@ -133,7 +144,7 @@ type SnapResult =
   | { ok: false; error: string };
 
 async function snapGet(workspaceId: string, path: string, runDb: IntegrationDbPhase): Promise<SnapResult> {
-  const credentials = await runDb(() => getSnapchatCredentials(workspaceId));
+  const credentials = await runDb(() => getSnapchatCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false, error: SNAPCHAT_NOT_CONNECTED };
   }
@@ -152,7 +163,7 @@ async function snapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
   try {
     let response = await call(credentials.accessToken);
     if (response.status === 401 && credentials.refreshToken) {
-      const renewed = await refreshAccessToken(workspaceId, credentials.refreshToken, runDb);
+      const renewed = await refreshAccessToken(workspaceId, credentials, runDb);
       if (renewed) {
         response = await call(renewed);
       }
@@ -164,7 +175,7 @@ async function snapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
         (typeof payload.debug_message === "string" && payload.debug_message) ||
         (typeof payload.display_message === "string" && payload.display_message) ||
         `Snapchat API returned ${response.status}`;
-      await runDb(() => markConnectionError(workspaceId, "snapchat", message));
+      await runDb(() => markConnectionError(workspaceId, "snapchat", message, integrationActor(runDb, workspaceId)?.userId ?? null));
       return { ok: false, error: message };
     }
     return { ok: true, data: payload };

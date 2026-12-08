@@ -1,11 +1,11 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
-  saveIntegrationConnection,
+  updateIntegrationTokensIfUnchanged,
 } from "@/lib/integrations/catalog";
 
 const TOKEN_URL = "https://connector.get-ryze.ai/token";
@@ -24,10 +24,13 @@ type RyzeSession = { accessToken: string; refreshToken: string };
  * the rotated refresh token when Ryze issues a new one.
  */
 async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Promise<Result<RyzeSession>> {
-  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "ryze"));
+  const actor = integrationActor(runDb, workspaceId);
+  if (!actor) return { ok: false, error: RYZE_NOT_CONNECTED };
+  const bundle = await runDb(() => getIntegrationTokenBundle(workspaceId, "ryze", actor.userId));
+  const tokens = bundle?.tokens;
   const refresh =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!refresh) {
+  if (!refresh || !bundle) {
     return { ok: false, error: RYZE_NOT_CONNECTED };
   }
   const clientId = process.env.RYZE_CLIENT_ID ?? "";
@@ -51,7 +54,7 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
     });
     if (response.status === 400 || response.status === 401) {
       const message = "Ryze rejected the refresh token";
-      await runDb(() => markConnectionError(workspaceId, "ryze", message));
+      await runDb(() => markConnectionError(workspaceId, "ryze", message, actor.userId));
       return { ok: false, error: message };
     }
     if (!response.ok) {
@@ -66,17 +69,13 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
       return { ok: false, error: "Ryze returned no access token" };
     }
     const refreshToken = payload.refresh_token ?? refresh;
-    if (refreshToken !== refresh) {
-      await runDb(() => saveIntegrationConnection({
-        workspaceId,
-        providerId: "ryze",
-        tokens: { accessToken: refreshToken, tokenType: "bearer" },
-        scopes: ["ryze-mcp"],
-        displayName: "Ryze Ads",
-        connectedBy: null,
-        expiresAt: null,
-      }));
-    }
+    const saved = await runDb(() => updateIntegrationTokensIfUnchanged({
+      workspaceId, userId: actor.userId, providerId: "ryze",
+      connectionId: bundle.connectionId, previousEncryptedTokens: bundle.encryptedTokens,
+      tokens: { ...tokens, accessToken: refreshToken, tokenType: "bearer" },
+      scopes: ["ryze-mcp"], expiresAt: null,
+    }));
+    if (!saved) return { ok: false, error: "The Ryze connection changed during refresh. Retry with your current connection." };
     return { ok: true, data: { accessToken, refreshToken } };
   } catch (error) {
     return {

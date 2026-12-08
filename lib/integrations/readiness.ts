@@ -1,8 +1,12 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import { probeIntegration } from "@/lib/integrations/connectors/probe";
+import { getGoogleAuthorizedProviders } from "@/lib/integrations/google-drive/server";
+import { isN8nConnected } from "@/lib/integrations/n8n/store";
+import { getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
 import { getFacebookPage } from "@/lib/integrations/facebook/graph";
 import { listEmailDomains } from "@/lib/integrations/improvmx/api";
 import { getInstagramProfile } from "@/lib/integrations/instagram/graph";
@@ -41,6 +45,12 @@ const VERIFIERS: Record<string, (workspaceId: string, runDb: IntegrationDbPhase)
     telegram_bot: (id, runDb) => getTelegramBot(id, runDb),
     improvmx: (id, runDb) => listEmailDomains(id, runDb),
     google_ads: (id, runDb) => listGoogleAdsCustomers(id, runDb),
+    tiktok: async (id, runDb) => {
+      const result = await probeIntegration({ workspaceId: id, providerId: "tiktok", runDb });
+      return result.ok
+        ? { ok: true, data: { account: result.account, ...result.detail } }
+        : { ok: false, error: result.error ?? "تعذّر التحقق من اتصال TikTok." };
+    },
   };
 
 function summarize(data: unknown) {
@@ -56,8 +66,19 @@ function summarize(data: unknown) {
 }
 
 async function hasStoredCredential(workspaceId: string, providerId: string, runDb: IntegrationDbPhase) {
+  const actor = integrationActor(runDb, workspaceId);
+  if (!actor) return false;
   try {
-    const tokens = await runDb(() => getIntegrationTokens(workspaceId, providerId));
+    if (["google_drive", "gmail", "google_calendar"].includes(providerId)) {
+      return (await getGoogleAuthorizedProviders(workspaceId, runDb)).includes(providerId);
+    }
+    if (providerId === "n8n") {
+      return runDb(() => isN8nConnected(workspaceId, actor.userId));
+    }
+    if (providerId === "tiktok" && (await runDb(() => getTiktokConnectionView(workspaceId, actor.userId))).connected) {
+      return true;
+    }
+    const tokens = await runDb(() => getIntegrationTokens(workspaceId, providerId, actor.userId));
     return Boolean(tokens && Object.keys(tokens).length > 0);
   } catch {
     return false;

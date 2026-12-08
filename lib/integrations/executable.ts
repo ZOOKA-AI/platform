@@ -36,8 +36,8 @@ const WRITTEN_LIMIT = 5_000;
 const THROTTLE_MS = 10 * 60_000;
 const lastWrite = new Map<string, number>();
 
-export function shouldRecordToolSuccess(workspaceId: string, providerId: string, now: number = Date.now()): boolean {
-  const key = `${workspaceId}:${providerId}`;
+export function shouldRecordToolSuccess(workspaceId: string, providerId: string, now: number = Date.now(), userId?: string | null): boolean {
+  const key = `${workspaceId}:${userId ?? "system"}:${providerId}`;
   const previous = lastWrite.get(key);
   if (previous !== undefined && now - previous < THROTTLE_MS) return false;
   lastWrite.set(key, now);
@@ -55,7 +55,7 @@ export function recordToolSuccess(input: {
     !input.providerId ||
     !input.tool ||
     CONNECTOR_CHECK_TOOLS.includes(input.tool) ||
-    !shouldRecordToolSuccess(input.workspaceId, input.providerId)
+    !shouldRecordToolSuccess(input.workspaceId, input.providerId, Date.now(), input.userId)
   ) {
     return;
   }
@@ -69,12 +69,14 @@ export function recordToolSuccess(input: {
 }
 
 /** Last successful tool run per provider for one workspace, within the last 7 days. */
-export async function executableProviders(workspaceId: string): Promise<Record<string, string>> {
+export async function executableProviders(workspaceId: string, userId: string | null): Promise<Record<string, string>> {
+  if (!userId) return {};
   try {
     const query = sql`
       select provider, max(created_at) as at
       from integration_audit
       where workspace_id = ${workspaceId}
+        and user_id = ${userId}
         and action = ${TOOL_SUCCESS_ACTION}
         and jsonb_typeof(detail -> 'tool') = 'string'
         and detail ->> 'tool' <> ''

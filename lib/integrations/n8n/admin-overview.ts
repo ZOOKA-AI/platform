@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { OutboundBlocked, guardedFetch } from "@/lib/studio/outbound-guard";
 import { isInScope, workflowScope } from "./scope";
@@ -170,7 +170,7 @@ export async function buildN8nAdminOverview(
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<N8nAdminOverview> {
   const probedAt = now.toISOString();
-  const credentials: N8nCredentials | null = await runDb(() => getN8nCredentials(organizationId));
+  const credentials: N8nCredentials | null = await runDb(() => getN8nCredentials(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
   const base = {
     baseUrl: credentials?.baseUrl ?? null,
     workflowCount: 0,

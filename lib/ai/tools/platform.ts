@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { listActions } from "@/lib/actions/catalog";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { bindIntegrationActor } from "@/lib/integrations/db-phase";
 import { listAgents, listApprovals } from "@/lib/agents/command-center";
 import { listSchedules } from "@/lib/agents/schedule";
 import { CONNECTOR_STATE_LABELS } from "@/lib/agent/connector-status";
@@ -53,7 +54,8 @@ function failure(error: unknown) {
 export function createPlatformTools(principal: AgentPrincipal & { organizationId: string }) {
   const { organizationId, userId } = principal;
   const isPlatformAdmin = platformRoleSatisfies(principal.platformRole, "admin");
-  const scoped = <T,>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, work);
+  const scoped = bindIntegrationActor({ organizationId, userId },
+    <T,>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, work));
 
   const tools = {
     readPlatformSections: tool({
@@ -192,7 +194,7 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const rows = await scoped(() => listSchedules(organizationId, LIST_LIMIT));
+          const rows = await scoped(() => listSchedules(organizationId, LIST_LIMIT, userId));
           return {
             ok: true,
             count: rows.length,
@@ -303,7 +305,7 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const rows = await scoped(() => listApprovals(organizationId, { status: "pending", limit: LIST_LIMIT }));
+          const rows = await scoped(() => listApprovals(organizationId, { status: "pending", limit: LIST_LIMIT, viewerUserId: userId }));
           return {
             ok: true,
             count: rows.length,

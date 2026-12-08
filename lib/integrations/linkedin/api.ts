@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
   getIntegrationTokens,
@@ -15,9 +15,10 @@ export const LINKEDIN_NOT_CONNECTED =
 type Credentials = { token: string };
 
 export async function getLinkedInCredentials(
-  workspaceId: string
+  workspaceId: string,
+  userId: string | null
 ): Promise<Credentials | null> {
-  const tokens = await getIntegrationTokens(workspaceId, "linkedin");
+  const tokens = await getIntegrationTokens(workspaceId, "linkedin", userId);
   const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!token) {
     return null;
@@ -75,13 +76,13 @@ async function linkedInRequest(
 }
 
 export async function getLinkedInProfile(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
-  const credentials = await runDb(() => getLinkedInCredentials(workspaceId));
+  const credentials = await runDb(() => getLinkedInCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: LINKEDIN_NOT_CONNECTED };
   }
   const result = await linkedInRequest(credentials, "/v2/userinfo");
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "linkedin", result.error));
+    await runDb(() => markConnectionError(workspaceId, "linkedin", result.error, integrationActor(runDb, workspaceId)?.userId ?? null));
     return { ok: false as const, error: result.error };
   }
   const { sub, name, given_name, family_name, email, email_verified, picture } =
@@ -108,7 +109,7 @@ export async function publishLinkedInPost(
   input: { text: string },
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await runDb(() => getLinkedInCredentials(workspaceId));
+  const credentials = await runDb(() => getLinkedInCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: LINKEDIN_NOT_CONNECTED };
   }
@@ -125,7 +126,7 @@ export async function publishLinkedInPost(
 
   const profile = await linkedInRequest(credentials, "/v2/userinfo");
   if (!profile.ok) {
-    await runDb(() => markConnectionError(workspaceId, "linkedin", profile.error));
+    await runDb(() => markConnectionError(workspaceId, "linkedin", profile.error, integrationActor(runDb, workspaceId)?.userId ?? null));
     return { ok: false as const, error: profile.error };
   }
   const memberId =
@@ -153,7 +154,7 @@ export async function publishLinkedInPost(
     },
   });
   if (!created.ok) {
-    await runDb(() => markConnectionError(workspaceId, "linkedin", created.error));
+    await runDb(() => markConnectionError(workspaceId, "linkedin", created.error, integrationActor(runDb, workspaceId)?.userId ?? null));
     return { ok: false as const, error: created.error };
   }
   const postId = created.headers.get("x-restli-id");

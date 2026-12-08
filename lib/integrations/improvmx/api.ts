@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
   getIntegrationTokens,
@@ -21,7 +21,7 @@ type ImapDomain = {
 };
 
 async function imapGet(workspaceId: string, path: string, runDb: IntegrationDbPhase) {
-  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "improvmx"));
+  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "improvmx", integrationActor(runDb, workspaceId)?.userId ?? null));
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
   if (!token) {
@@ -39,7 +39,7 @@ async function imapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
     });
     if (response.status === 401 || response.status === 403) {
       const message = "ImprovMX rejected the API key";
-      await runDb(() => markConnectionError(workspaceId, "improvmx", message));
+      await runDb(() => markConnectionError(workspaceId, "improvmx", message, integrationActor(runDb, workspaceId)?.userId ?? null));
       return { ok: false as const, error: message };
     }
     if (!response.ok) {

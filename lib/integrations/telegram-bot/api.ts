@@ -3,7 +3,7 @@ import "server-only";
 import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
   getIntegrationTokens,
@@ -17,8 +17,8 @@ export const TELEGRAM_BOT_NOT_CONNECTED =
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-async function botToken(workspaceId: string) {
-  const tokens = await getIntegrationTokens(workspaceId, "telegram_bot");
+async function botToken(workspaceId: string, userId: string | null) {
+  const tokens = await getIntegrationTokens(workspaceId, "telegram_bot", userId);
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
   if (!token) return null;
@@ -36,7 +36,7 @@ async function call<T>(
   body?: Record<string, unknown>,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<Result<T>> {
-  const token = await runDb(() => botToken(workspaceId));
+  const token = await runDb(() => botToken(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!token) {
     return { ok: false, error: TELEGRAM_BOT_NOT_CONNECTED };
   }
@@ -64,7 +64,7 @@ async function call<T>(
     if (!response.ok || payload.ok === false) {
       const message = payload.description ?? `Telegram returned ${response.status}`;
       if (response.status === 401 || response.status === 403) {
-        await runDb(() => markConnectionError(workspaceId, "telegram_bot", message));
+        await runDb(() => markConnectionError(workspaceId, "telegram_bot", message, integrationActor(runDb, workspaceId)?.userId ?? null));
       }
       return { ok: false, error: message };
     }

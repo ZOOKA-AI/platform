@@ -29,7 +29,7 @@ export function createWorkspaceConnectorTools(
   return restrictConnectorTools(
     {
       ...createConnectorTools(organizationId, userId, options),
-      ...createIntegrationSetupTools(organizationId, userId),
+      ...createIntegrationSetupTools(organizationId, userId, options),
       ...createGmailTools(organizationId, userId),
       ...createGoogleDriveTools(organizationId, userId),
       ...createCalendarTools(organizationId, userId),

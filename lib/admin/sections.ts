@@ -4,6 +4,7 @@ import { and, count, desc, eq, ne, sql } from "drizzle-orm";
 
 import { adminDb, getAdminUsers, getWorkspaceBilling } from "@/lib/db/queries";
 import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 import {
   agentApproval,
@@ -261,10 +262,10 @@ export async function getWorkspaces(organizationId: string): Promise<AdminSectio
   return { metrics, tables };
 }
 
-export async function getIntegrations(organizationId: string): Promise<AdminSection> {
+export async function getIntegrations(organizationId: string, userId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope): Promise<AdminSection> {
   let details: Awaited<ReturnType<typeof getConnectorDetails>>;
   try {
-    details = await getConnectorDetails(organizationId);
+    details = await runDb(() => getConnectorDetails(organizationId, userId));
   } catch {
     details = new Map();
   }

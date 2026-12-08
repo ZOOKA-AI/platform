@@ -1,4 +1,4 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
@@ -65,7 +65,7 @@ export function createN8nTools(organizationId: string, userId?: string | null) {
         webhookPath: string;
         payload?: Record<string, unknown>;
       }) => {
-        const credentials = await runDb(() => getN8nCredentials(organizationId));
+        const credentials = await runDb(() => getN8nCredentials(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
         if (!credentials) {
           return {
             ok: false,

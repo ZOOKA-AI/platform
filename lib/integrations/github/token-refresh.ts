@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
   getStoredOAuthTokenBundle,
@@ -83,7 +83,9 @@ export async function getFreshGitHubOAuthToken(
   organizationId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<string | null> {
-  const stored = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github")).catch(() => null);
+  const actor = integrationActor(runDb, organizationId);
+  if (!actor) return null;
+  const stored = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github", integrationActor(runDb, organizationId)?.userId ?? null)).catch(() => null);
   if (!stored?.tokens.accessToken) return null;
   if (isCurrent(stored.tokenExpiresAt)) return stored.tokens.accessToken;
 
@@ -94,11 +96,13 @@ export async function getFreshGitHubOAuthToken(
   const refreshed = await refreshGitHubTokenBundle(stored.tokens, { clientId, clientSecret });
   if (!refreshed) {
     // A parallel request may have used the single-use refresh token first and saved the result.
-    const again = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github")).catch(() => null);
+    const again = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github", integrationActor(runDb, organizationId)?.userId ?? null)).catch(() => null);
     return again?.tokens.accessToken && isCurrent(again.tokenExpiresAt) ? again.tokens.accessToken : null;
   }
   const saved = await runDb(() => updateOAuthTokensIfUnchanged({
     organizationId,
+    userId: actor.userId,
+    connectionId: stored.connectionId,
     provider: "github",
     previousEncryptedTokens: stored.encryptedTokens,
     tokens: refreshed.tokens,
@@ -106,6 +110,6 @@ export async function getFreshGitHubOAuthToken(
     tokenExpiresAt: refreshed.expiresAt ?? new Date(Date.now() + 365 * 24 * 3600 * 1000),
   })).catch(() => false);
   if (saved) return refreshed.tokens.accessToken;
-  const current = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github")).catch(() => null);
+  const current = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github", integrationActor(runDb, organizationId)?.userId ?? null)).catch(() => null);
   return current?.tokens.accessToken && isCurrent(current.tokenExpiresAt) ? current.tokens.accessToken : null;
 }

@@ -1,6 +1,13 @@
 import "server-only";
 
 import { belongsToOtherProject } from "@/lib/integrations/project-isolation";
+import { connectorActor, requireConnectorActor } from "@/lib/integrations/actor";
+import {
+  getPersonalIntegrationConnection, listPersonalIntegrationConnections,
+  savePersonalIntegrationConnection, replacePersonalIntegrationTokens,
+  touchPersonalIntegrationConnection, markPersonalIntegrationError,
+  revokePersonalIntegrationConnection,
+} from "@/lib/integrations/personal-store";
 
 import { sql } from "drizzle-orm";
 import {
@@ -13,7 +20,7 @@ import { normalizeScopes } from "@/lib/integrations/scopes";
 /**
  * Shared integration layer for every provider (Gmail, Drive, Meta, TikTok,
  * n8n, banks, ...). Provider metadata lives in `integration_provider`, the
- * per-workspace secrets in `integration_connection` (AES-256-GCM, same
+ * personal secrets in `personal_integration_connection` (AES-256-GCM, same
  * envelope as the Google Drive connection: v1.<nonce>.<tag>.<ciphertext>),
  * and every action is appended to `integration_audit`.
  */
@@ -101,156 +108,137 @@ export async function listProviderCatalog(): Promise<IntegrationProvider[]> {
   }));
 }
 
+/** Personal connections for one authenticated member, never workspace legacy rows. */
 export async function listWorkspaceIntegrations(
-  workspaceId: string
+  workspaceId: string,
+  userId: string | null
 ): Promise<WorkspaceIntegration[]> {
-  const rows = (await db.execute(sql`
-    select provider, display_name, account_email, scopes, status, expires_at,
-           last_used_at, last_error
-    from integration_connection
-    where workspace_id = ${workspaceId} and revoked_at is null
-    order by provider asc
-  `)) as unknown as Record<string, unknown>[];
-  return (
-    rows
-      .map((row) => ({
-        providerId: row.provider as string,
-        displayName: (row.display_name as string) ?? null,
-        accountEmail: (row.account_email as string) ?? null,
-        scopes: normalizeScopes(row.scopes),
-        status: row.status as WorkspaceIntegration["status"],
-        expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
-        lastUsedAt: row.last_used_at ? new Date(row.last_used_at as string) : null,
-        lastError: (row.last_error as string) ?? null,
-      }))
-      // Assets of the other business are read-boundary excluded, never deleted.
-      .filter((row) => !belongsToOtherProject(row))
-  );
+  const rows = await listPersonalIntegrationConnections(connectorActor(workspaceId, userId));
+  return rows.map((row) => ({
+    providerId: row.providerId,
+    displayName: row.displayName,
+    accountEmail: row.accountEmail,
+    scopes: row.scopes,
+    status: row.status,
+    expiresAt: row.expiresAt,
+    lastUsedAt: row.lastUsedAt,
+    lastError: row.lastError,
+  })).filter((row) => !belongsToOtherProject(row));
 }
 
 export async function saveIntegrationConnection(input: {
   workspaceId: string;
+  userId: string;
   providerId: string;
   tokens: IntegrationTokens;
   scopes?: string[] | string | null;
+  accountId?: string | null;
   accountEmail?: string | null;
   displayName?: string | null;
+  /** Audit compatibility only; ownership is always the authenticated userId. */
   connectedBy?: string | null;
   expiresAt?: Date | null;
 }) {
-  const encrypted = encryptTokens(input.tokens);
-  const expiresAt =
-    input.expiresAt ??
-    (input.tokens.expiresAt ? new Date(input.tokens.expiresAt as string) : null);
-  await db.execute(sql`
-    insert into integration_connection
-      (workspace_id, provider, provider_id, display_name, account_email, scopes,
-       encrypted_tokens, expires_at, status, connected_by, revoked_at)
-    values
-      (${input.workspaceId}, ${input.providerId}, ${input.providerId},
-       ${input.displayName ?? null}, ${input.accountEmail ?? null},
-       ${JSON.stringify(normalizeScopes(input.scopes))}::jsonb, ${encrypted},
-       ${expiresAt}, 'connected', ${input.connectedBy ?? null}, null)
-    on conflict (workspace_id, provider) do update set
-      encrypted_tokens = excluded.encrypted_tokens,
-      scopes = excluded.scopes,
-      account_email = coalesce(excluded.account_email, integration_connection.account_email),
-      display_name = coalesce(excluded.display_name, integration_connection.display_name),
-      expires_at = excluded.expires_at,
-      status = 'connected',
-      revoked_at = null,
-      last_error = null,
-      updated_at = now()
-  `);
+  const actor = requireConnectorActor(input.workspaceId, input.userId);
+  await savePersonalIntegrationConnection({
+    actor,
+    providerId: input.providerId,
+    source: "token",
+    encryptedTokens: encryptTokens(input.tokens),
+    scopes: input.scopes,
+    accountId: input.accountId,
+    accountEmail: input.accountEmail,
+    displayName: input.displayName,
+    expiresAt: input.expiresAt ?? (input.tokens.expiresAt ? new Date(input.tokens.expiresAt) : null),
+  });
   await appendAudit({
     workspaceId: input.workspaceId,
     providerId: input.providerId,
     action: "connected",
-    userId: input.connectedBy ?? null,
+    userId: actor.userId,
   });
 }
 
-/**
- * Read-only check used by status badges: is there a decryptable access token on
- * the workspace connection? Unlike getIntegrationTokens it does not touch
- * last_used_at, so rendering a settings page is never recorded as usage.
- */
 export async function hasIntegrationAccessToken(
   workspaceId: string,
-  providerId: string
+  providerId: string,
+  userId: string | null
 ): Promise<boolean> {
-  const rows = (await db.execute(sql`
-    select encrypted_tokens, status
-    from integration_connection
-    where workspace_id = ${workspaceId}
-      and provider = ${providerId}
-      and revoked_at is null
-    limit 1
-  `)) as unknown as Record<string, unknown>[];
-  const row = rows[0];
-  if (!row || row.status === "revoked" || typeof row.encrypted_tokens !== "string") {
-    return false;
-  }
+  const row = await getPersonalIntegrationConnection(connectorActor(workspaceId, userId), providerId);
+  if (!row) return false;
   try {
-    const tokens = decryptTokens(row.encrypted_tokens);
-    return typeof tokens?.accessToken === "string" && tokens.accessToken.length > 0;
+    const tokens = decryptTokens(row.encryptedTokens);
+    return typeof tokens.accessToken === "string" && tokens.accessToken.length > 0;
   } catch {
     return false;
   }
 }
 
+/** A refresh uses this exact grant, not whichever account happens to be connected later. */
+export async function getIntegrationTokenBundle(
+  workspaceId: string,
+  providerId: string,
+  userId: string | null
+) {
+  const actor = connectorActor(workspaceId, userId);
+  const row = await getPersonalIntegrationConnection(actor, providerId);
+  if (!row || !actor) return null;
+  const tokens = decryptTokens(row.encryptedTokens);
+  await touchPersonalIntegrationConnection(actor, providerId);
+  return { ...row, tokens };
+}
+
 export async function getIntegrationTokens(
   workspaceId: string,
-  providerId: string
+  providerId: string,
+  userId: string | null
 ): Promise<IntegrationTokens | null> {
-  const rows = (await db.execute(sql`
-    select encrypted_tokens, status
-    from integration_connection
-    where workspace_id = ${workspaceId}
-      and provider = ${providerId}
-      and revoked_at is null
-    limit 1
-  `)) as unknown as Record<string, unknown>[];
-  const row = (rows as Record<string, unknown>[])[0];
-  if (!row || row.status === "revoked") {
-    return null;
-  }
-  await db.execute(sql`
-    update integration_connection set last_used_at = now()
-    where workspace_id = ${workspaceId} and provider = ${providerId}
-  `);
-  return decryptTokens(row.encrypted_tokens as string);
+  return (await getIntegrationTokenBundle(workspaceId, providerId, userId))?.tokens ?? null;
+}
+
+export async function updateIntegrationTokensIfUnchanged(input: {
+  workspaceId: string;
+  userId: string;
+  providerId: string;
+  connectionId: string;
+  previousEncryptedTokens: string;
+  tokens: IntegrationTokens;
+  expiresAt: Date | null;
+  scopes?: string[] | string | null;
+}): Promise<boolean> {
+  return replacePersonalIntegrationTokens({
+    actor: requireConnectorActor(input.workspaceId, input.userId),
+    providerId: input.providerId,
+    connectionId: input.connectionId,
+    previousEncryptedTokens: input.previousEncryptedTokens,
+    encryptedTokens: encryptTokens(input.tokens),
+    expiresAt: input.expiresAt,
+    scopes: input.scopes,
+  });
 }
 
 export async function markConnectionError(
   workspaceId: string,
   providerId: string,
-  message: string
+  message: string,
+  userId: string | null
 ) {
-  await db.execute(sql`
-    update integration_connection
-    set status = 'error', last_error = ${message.slice(0, 500)}, updated_at = now()
-    where workspace_id = ${workspaceId} and provider = ${providerId}
-  `);
+  const actor = connectorActor(workspaceId, userId);
+  if (!actor) return;
+  await markPersonalIntegrationError(actor, providerId, message);
 }
 
 export async function disconnectIntegration(
   workspaceId: string,
   providerId: string,
-  userId?: string | null
-) {
-  await db.execute(sql`
-    update integration_connection
-    set status = 'revoked', revoked_at = now(), encrypted_tokens = '',
-        updated_at = now()
-    where workspace_id = ${workspaceId} and provider = ${providerId}
-  `);
-  await appendAudit({
-    workspaceId,
-    providerId,
-    action: "disconnected",
-    userId: userId ?? null,
-  });
+  userId: string
+): Promise<boolean> {
+  const actor = requireConnectorActor(workspaceId, userId);
+  const disconnected = await revokePersonalIntegrationConnection(actor, providerId);
+  if (disconnected) {
+    await appendAudit({ workspaceId, providerId, action: "disconnected", userId: actor.userId });
+  }
+  return disconnected;
 }
 
 export async function recordIntegrationUsage(

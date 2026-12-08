@@ -2,7 +2,7 @@ import "server-only";
 
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { buildHeaders } from "@/lib/integrations/connectors/auth";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
@@ -150,6 +150,7 @@ export async function runConnectorOperation(input: {
   operationId: string;
   userId?: string | null;
   runDb?: IntegrationDbPhase;
+  signal?: AbortSignal;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -182,7 +183,12 @@ export async function runConnectorOperation(input: {
   }
 
   const runDb = input.runDb ?? inCurrentIntegrationScope;
-  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId));
+  const actor = integrationActor(runDb, input.workspaceId);
+  if (!actor || (input.userId && input.userId !== actor.userId)) {
+    return { ok: false, providerId: spec.providerId, operationId: operation.id,
+      code: "not_connected", error: "No personal connection for the authenticated user." };
+  }
+  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId, integrationActor(runDb, input.workspaceId)?.userId ?? null));
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -241,6 +247,7 @@ export async function runConnectorOperation(input: {
   try {
     const result = await fetchOperation(url, {
       method: operation.method,
+      signal: input.signal,
       headers,
       body,
     });
@@ -251,7 +258,7 @@ export async function runConnectorOperation(input: {
         workspaceId: input.workspaceId,
         providerId: spec.providerId,
         action: `read:${operation.id}`,
-        userId: input.userId ?? null,
+        userId: actor.userId,
         detail: { status: result.status, ok: result.ok },
       });
     });
@@ -259,7 +266,7 @@ export async function runConnectorOperation(input: {
     if (!result.ok) {
       const message = `provider returned ${result.status}`;
       if (result.status === 401 || result.status === 403) {
-        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, message));
+        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, message, integrationActor(runDb, input.workspaceId)?.userId ?? null));
       }
       return {
         ok: false,
@@ -293,7 +300,7 @@ export async function runConnectorOperation(input: {
       workspaceId: input.workspaceId,
       providerId: spec.providerId,
       action: `read_failed:${operation.id}`,
-      userId: input.userId ?? null,
+      userId: actor.userId,
       detail: { error: message },
     }));
     return {
@@ -325,7 +332,12 @@ export async function verifyConnectorConnection(input: {
     };
   }
   const runDb = input.runDb ?? inCurrentIntegrationScope;
-  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId));
+  const actor = integrationActor(runDb, input.workspaceId);
+  if (!actor || (input.userId && input.userId !== actor.userId)) {
+    return { ok: false, providerId: spec.providerId, operationId: null,
+      code: "not_connected", error: "No personal connection for the authenticated user." };
+  }
+  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId, integrationActor(runDb, input.workspaceId)?.userId ?? null));
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -359,7 +371,8 @@ export async function verifyConnectorConnection(input: {
       await runDb(() => markConnectionError(
         input.workspaceId,
         spec.providerId,
-        `provider returned ${result.status}`
+        `provider returned ${result.status}`,
+        actor.userId
       ));
       return {
         ok: false,
@@ -376,7 +389,7 @@ export async function verifyConnectorConnection(input: {
       workspaceId: input.workspaceId,
       providerId: spec.providerId,
       action: "verified",
-      userId: input.userId ?? null,
+      userId: actor.userId,
       detail: { status: result.status },
     }));
     return {

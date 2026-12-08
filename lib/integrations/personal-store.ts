@@ -221,7 +221,8 @@ export async function markPersonalIntegrationError(
 export async function revokePersonalIntegrationConnection(
   actor: ConnectorActor,
   providerId: string,
-  connectionId?: string
+  connectionId?: string,
+  previousEncryptedTokens?: string
 ): Promise<boolean> {
   if (!validActor(actor)) {
     throw new Error("connector_actor_required");
@@ -232,6 +233,7 @@ export async function revokePersonalIntegrationConnection(
     where organization_id = ${actor.organizationId} and user_id = ${actor.userId}
       and provider_id = ${providerId}
       and (${connectionId ?? null}::uuid is null or connection_id = ${connectionId ?? null}::uuid)
+      and (${previousEncryptedTokens ?? null}::text is null or encrypted_tokens = ${previousEncryptedTokens ?? null})
   `);
   return (await getPersonalIntegrationConnection(actor, providerId)) === null;
 }

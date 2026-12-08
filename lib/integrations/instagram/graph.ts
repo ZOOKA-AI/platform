@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
   getIntegrationTokens,
@@ -15,9 +15,10 @@ export const INSTAGRAM_NOT_CONNECTED =
 type Credentials = { token: string; igUserId: string; handle: string | null };
 
 export async function getInstagramCredentials(
-  workspaceId: string
+  workspaceId: string,
+  userId: string | null
 ): Promise<Credentials | null> {
-  const tokens = await getIntegrationTokens(workspaceId, "instagram");
+  const tokens = await getIntegrationTokens(workspaceId, "instagram", userId);
   const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   const igUserId =
     typeof tokens?.igUserId === "string" && tokens.igUserId !== ""
@@ -89,7 +90,7 @@ async function graphRequest(
 }
 
 export async function getInstagramProfile(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
-  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
@@ -104,7 +105,7 @@ export async function getInstagramProfile(workspaceId: string, runDb: Integratio
     }
   );
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", result.error));
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null));
     return result;
   }
   return { ok: true as const, data: result.data };
@@ -115,7 +116,7 @@ export async function listInstagramMedia(
   limit = 10,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
@@ -131,7 +132,7 @@ export async function listInstagramMedia(
     }
   );
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", result.error));
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null));
     return result;
   }
   const items = Array.isArray(result.data.data)
@@ -162,7 +163,7 @@ export async function publishInstagramMedia(
   },
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
@@ -192,7 +193,7 @@ export async function publishInstagramMedia(
     { method: "POST", body: containerBody }
   );
   if (!created.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", created.error));
+    await runDb(() => markConnectionError(workspaceId, "instagram", created.error, integrationActor(runDb, workspaceId)?.userId ?? null));
     return created;
   }
   const creationId =
@@ -218,7 +219,7 @@ export async function publishInstagramMedia(
           typeof status.data.status === "string"
             ? status.data.status
             : "Instagram could not process the media.";
-        await runDb(() => markConnectionError(workspaceId, "instagram", detail));
+        await runDb(() => markConnectionError(workspaceId, "instagram", detail, integrationActor(runDb, workspaceId)?.userId ?? null));
         return { ok: false as const, error: detail };
       }
     }
@@ -233,7 +234,7 @@ export async function publishInstagramMedia(
     { method: "POST", body: { creation_id: creationId } }
   );
   if (!published.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", published.error));
+    await runDb(() => markConnectionError(workspaceId, "instagram", published.error, integrationActor(runDb, workspaceId)?.userId ?? null));
     return published;
   }
   const mediaId = typeof published.data.id === "string" ? published.data.id : null;

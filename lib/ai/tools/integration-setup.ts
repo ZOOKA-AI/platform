@@ -1,8 +1,7 @@
 import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
-import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { tool } from "ai";
 import { z } from "zod";
-import { resolveProviderId } from "@/lib/agent/connector-status";
+import { reauthorizationUrl, resolveProviderId } from "@/lib/agent/connector-status";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import {
@@ -17,12 +16,13 @@ import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
  * account and credential from zero, where to paste it, and a live proof that a
  * connection actually answers.
  */
-export function createIntegrationSetupTools(organizationId: string, userId?: string | null) {
+export function createIntegrationSetupTools(organizationId: string, userId?: string | null, options: { chatId?: string } = {}) {
   const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+  const returnTo = options.chatId ? `/chat/${options.chatId}` : null;
   return {
     listIntegrationCatalog: tool({
       description:
-        "List every integration, its catalog status, the current workspace connection badge and whether it can be set up self-serve. This catalog does not verify provider reads, writes or execution; use testConnectorConnection for live read evidence.",
+        "List every integration, its catalog status, the signed-in user's own connection badge and whether they can set it up. Other members' accounts never count as connected. This catalog does not verify provider reads, writes or execution; use testConnectorConnection for live read evidence.",
       inputSchema: z.object({}),
       execute: async () => {
         // Cheap status read only: the eight live verifier calls belong to
@@ -70,7 +70,7 @@ export function createIntegrationSetupTools(organizationId: string, userId?: str
         }
         return {
           ...playbook,
-          connectUrl: connectorSettingsHref(playbook.providerId),
+          connectUrl: reauthorizationUrl(playbook.providerId, returnTo),
         };
       },
     }),
@@ -101,14 +101,17 @@ export function createIntegrationSetupTools(organizationId: string, userId?: str
         if (!playbook) {
           return { error: `No playbook for "${providerId}".` };
         }
+        const status = await getLiveIntegrationStatus(organizationId, { runDb });
         return {
           providerId: playbook.providerId,
-          url: connectorSettingsHref(playbook.providerId),
+          url: reauthorizationUrl(playbook.providerId, returnTo),
+          connected: status.connected.has(playbook.providerId),
+          needsReconnect: status.needsReconnect.has(playbook.providerId),
           credential: playbook.credentialAr,
           credentialEn: playbook.credentialEn,
           selfServe: playbook.selfServe,
           note: playbook.selfServe
-            ? "المستخدم يلصق الاعتماد في الكارت، ثم نشغّل فحصًا حيًّا للتأكيد."
+            ? "اربط حسابك أنت من صفحة الإعدادات أو موافقة المزوّد، ثم نتحقق من الاتصال ونعود للمحادثة. لا ترسل كلمة المرور أو المفتاح هنا."
             : "هذا المزوّد يحتاج خطوة على مستوى المنصة قبل أن يستطيع مستخدم ربطه.",
         };
       },
