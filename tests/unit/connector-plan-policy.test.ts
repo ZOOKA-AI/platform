@@ -32,6 +32,10 @@ vi.mock("@/lib/integrations/google-drive/server", () => ({
 }));
 vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens: m.tokens,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await m.tokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
   getIntegrationUsage: m.usage,
   recordIntegrationUsage: m.recordUsage,
   appendAudit: m.audit,

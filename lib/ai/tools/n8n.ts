@@ -87,7 +87,7 @@ export function createN8nTools(organizationId: string, userId?: string | null) {
             body: JSON.stringify(payload ?? {}),
             cache: "no-store",
             signal: AbortSignal.timeout(20_000),
-          });
+          }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
           const text = (await response.text()).slice(0, 1200);
           return { ok: response.ok, status: response.status, body: text, url };
         } catch {

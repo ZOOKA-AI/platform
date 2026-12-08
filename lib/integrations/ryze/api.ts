@@ -54,7 +54,7 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
     });
     if (response.status === 400 || response.status === 401) {
       const message = "Ryze rejected the refresh token";
-      await runDb(() => markConnectionError(workspaceId, "ryze", message, actor.userId));
+      await runDb(() => markConnectionError(workspaceId, "ryze", message, actor.userId, bundle));
       return { ok: false, error: message };
     }
     if (!response.ok) {

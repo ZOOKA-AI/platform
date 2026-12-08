@@ -53,6 +53,7 @@ const elsewhere = { ...alice, organizationId: orgB };
 const providerId = "synthetic-provider";
 const nativeUrl = process.env.ZOOKA_TEST_PERSONAL_PG_URL;
 let embedded: PGlite | undefined;
+let initialBrowserGrants: Record<string, unknown>[] = [];
 let native: ReturnType<typeof postgres> | undefined;
 let run: (
   statement: string,
@@ -88,7 +89,10 @@ beforeAll(async () => {
     DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='zooka_app') THEN CREATE ROLE zooka_app NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='zooka_runtime') THEN CREATE ROLE zooka_runtime NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
     END $$;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
     CREATE TABLE "Organization" (id uuid PRIMARY KEY);
     CREATE TABLE "User" (id uuid PRIMARY KEY);
     CREATE TABLE "OrganizationMember" ("organizationId" uuid, "userId" uuid,
@@ -103,6 +107,9 @@ beforeAll(async () => {
     INSERT INTO integration_connection VALUES ('${orgA}', '${providerId}', 'legacy-synthetic-ciphertext', '${alice.userId}');
   `);
   await exec(migration);
+  initialBrowserGrants = await run(
+    "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated') ORDER BY rolname"
+  );
   await exec(migration);
   const dialect = new PgDialect();
   m.query.mockImplementation((query) => {
@@ -145,6 +152,23 @@ describe("personal connector ownership in actual PostgreSQL", () => {
         connected_by: alice.userId,
       },
     ]);
+  });
+
+  it("removes inherited browser-role defaults and direct grants on reapplication", async () => {
+    const denied = [
+      { rolname: "anon", allowed: false },
+      { rolname: "authenticated", allowed: false },
+    ];
+    expect(initialBrowserGrants).toEqual(denied);
+    await exec(
+      "GRANT ALL ON personal_integration_connection TO anon, authenticated"
+    );
+    await exec(migration);
+    expect(
+      await run(
+        "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated') ORDER BY rolname"
+      )
+    ).toEqual(denied);
   });
 
   it("isolates two users of one workspace and another workspace even with RLS bypassed", async () => {
@@ -190,11 +214,16 @@ describe("personal connector ownership in actual PostgreSQL", () => {
   it("updates usage/error/revocation only for the actor and verifies revocation", async () => {
     await save(alice);
     await save(bob, "synthetic-ciphertext-b");
-    await touchPersonalIntegrationConnection(bob, providerId);
+    const version = await getPersonalIntegrationConnection(bob, providerId);
+    if (!version) {
+      throw new Error("Missing synthetic credential snapshot");
+    }
+    await touchPersonalIntegrationConnection(bob, providerId, version);
     await markPersonalIntegrationError(
       bob,
       providerId,
-      "synthetic provider refusal"
+      "synthetic provider refusal",
+      version
     );
     expect(
       await getPersonalIntegrationConnection(alice, providerId)
@@ -213,6 +242,30 @@ describe("personal connector ownership in actual PostgreSQL", () => {
     expect(
       await getPersonalIntegrationConnection(alice, providerId)
     ).not.toBeNull();
+  });
+
+  it("ignores delayed status and usage updates after reconnecting the same provider", async () => {
+    await save();
+    const old = await getPersonalIntegrationConnection(alice, providerId);
+    if (!old) {
+      throw new Error("Missing synthetic credential snapshot");
+    }
+    await save(alice, "synthetic-new-consent");
+    await touchPersonalIntegrationConnection(alice, providerId, old);
+    await markPersonalIntegrationError(
+      alice,
+      providerId,
+      "old provider rejection",
+      old
+    );
+    expect(
+      await getPersonalIntegrationConnection(alice, providerId)
+    ).toMatchObject({
+      status: "connected",
+      lastError: null,
+      lastUsedAt: null,
+      encryptedTokens: "synthetic-new-consent",
+    });
   });
 
   it("binds refresh to actor, original ciphertext and connection identity", async () => {

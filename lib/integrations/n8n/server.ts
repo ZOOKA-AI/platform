@@ -21,7 +21,7 @@ export async function validateN8nCredentials(
       headers: { "X-N8N-API-KEY": apiKey, accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(12_000),
-    });
+    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
     if (response.status === 401 || response.status === 403) {
       return { ok: false, error: "unauthorized" };
     }

@@ -7,7 +7,10 @@ import {
   savePersonalIntegrationConnection, replacePersonalIntegrationTokens,
   touchPersonalIntegrationConnection, markPersonalIntegrationError,
   revokePersonalIntegrationConnection,
+  type PersonalCredentialVersion,
 } from "@/lib/integrations/personal-store";
+
+export type { PersonalCredentialVersion } from "@/lib/integrations/personal-store";
 
 import { sql } from "drizzle-orm";
 import {
@@ -184,7 +187,7 @@ export async function getIntegrationTokenBundle(
   const row = await getPersonalIntegrationConnection(actor, providerId);
   if (!row || !actor) return null;
   const tokens = decryptTokens(row.encryptedTokens);
-  await touchPersonalIntegrationConnection(actor, providerId);
+  await touchPersonalIntegrationConnection(actor, providerId, row);
   return { ...row, tokens };
 }
 
@@ -221,11 +224,12 @@ export async function markConnectionError(
   workspaceId: string,
   providerId: string,
   message: string,
-  userId: string | null
+  userId: string | null,
+  version: PersonalCredentialVersion
 ) {
   const actor = connectorActor(workspaceId, userId);
   if (!actor) return;
-  await markPersonalIntegrationError(actor, providerId, message);
+  await markPersonalIntegrationError(actor, providerId, message, version);
 }
 
 export async function disconnectIntegration(

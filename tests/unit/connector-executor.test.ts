@@ -17,7 +17,12 @@ const { catalog } = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/integrations/catalog", () => catalog);
+vi.mock("@/lib/integrations/catalog", () => ({ ...catalog,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await catalog.getIntegrationTokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
+}));
 
 import {
   CONNECTOR_READ_CAP_PER_MONTH,

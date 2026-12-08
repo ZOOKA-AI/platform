@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   tokens: vi.fn(),
+  n8n: vi.fn(),
   usage: vi.fn(),
   save: vi.fn(),
   audit: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("@/lib/auth/workspace", () => ({
     user: { id: "user-a", type: "regular" },
   }),
 }));
+vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials: m.n8n }));
 vi.mock("@/lib/saas/entitlements", () => ({
   getWorkspaceEntitlements: async () => ({
     isPaid: false,
@@ -78,6 +80,9 @@ import {
   getTelegramChat,
   sendTelegramMessage,
 } from "@/lib/integrations/telegram-bot/api";
+import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
+import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
+import { createN8nTools } from "@/lib/ai/tools/n8n";
 import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
 
 const botToken = "123456:synthetic_bot_credential";
@@ -348,4 +353,19 @@ describe("public connector credentials cannot choose an API action or network ho
       expect(m.transport).not.toHaveBeenCalled();
     }
   );
+  it.each(["validate", "read", "write"])("keeps personal n8n %s outside private networks even when the image engine opts in", async (operation) => {
+    vi.stubEnv("COMFYUI_ALLOW_PRIVATE_NETWORK", "true");
+    m.resolve.mockResolvedValue(["127.0.0.1"]);
+    m.n8n.mockResolvedValue({ baseUrl: "https://synthetic-n8n.example.invalid", apiKey: "synthetic-n8n-key" });
+    if (operation === "validate") {
+      expect(await validateN8nCredentials("https://synthetic-n8n.example.invalid", "synthetic-n8n-key")).toMatchObject({ ok: false });
+    } else if (operation === "read") {
+      expect(await buildN8nAdminOverview("workspace-a", undefined, connectorActorPhase("workspace-a"))).toMatchObject({ probeError: "blocked_destination" });
+    } else {
+      const result = await createN8nTools("workspace-a", "synthetic-user").runN8nWorkflow.execute?.({ webhookPath: "/webhook/synthetic" }, { toolCallId: "synthetic-call", messages: [] });
+      expect(result).toMatchObject({ ok: false, error: "unreachable" });
+    }
+    expect(m.transport).not.toHaveBeenCalled();
+  });
+
 });

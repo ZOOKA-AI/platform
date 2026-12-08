@@ -250,7 +250,12 @@ export async function deleteTiktokConnection(
           eq(tiktokConnection.userId, userId)
         )
       );
-    return true;
+    const [remaining] = await db.select({ userId: tiktokConnection.userId })
+      .from(tiktokConnection).where(and(
+        eq(tiktokConnection.organizationId, organizationId),
+        eq(tiktokConnection.userId, userId),
+      )).limit(1);
+    return !remaining;
   } catch {
     return false;
   }

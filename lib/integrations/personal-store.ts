@@ -33,6 +33,12 @@ export interface PersonalIntegrationConnection
   encryptedTokens: string;
 }
 
+/** The exact consent/token version used for a provider request. */
+export type PersonalCredentialVersion = Pick<
+  PersonalIntegrationConnection,
+  "connectionId" | "encryptedTokens"
+>;
+
 const metadataColumns = sql`provider_id, connection_id, source, account_id,
   account_email, display_name, avatar_url, scopes, expires_at, status,
   last_used_at, last_error, created_at`;
@@ -189,7 +195,8 @@ export async function replacePersonalIntegrationTokens(input: {
 
 export async function touchPersonalIntegrationConnection(
   actor: ConnectorActor,
-  providerId: string
+  providerId: string,
+  version: PersonalCredentialVersion
 ) {
   if (!validActor(actor)) {
     throw new Error("connector_actor_required");
@@ -198,13 +205,15 @@ export async function touchPersonalIntegrationConnection(
     update personal_integration_connection set last_used_at = now()
     where organization_id = ${actor.organizationId} and user_id = ${actor.userId}
       and provider_id = ${providerId} and revoked_at is null and status <> 'revoked'
+      and connection_id = ${version.connectionId}::uuid and encrypted_tokens = ${version.encryptedTokens}
   `);
 }
 
 export async function markPersonalIntegrationError(
   actor: ConnectorActor,
   providerId: string,
-  message: string
+  message: string,
+  version: PersonalCredentialVersion
 ) {
   if (!validActor(actor)) {
     throw new Error("connector_actor_required");
@@ -214,6 +223,7 @@ export async function markPersonalIntegrationError(
     set status = 'error', last_error = ${message.slice(0, 500)}, updated_at = now()
     where organization_id = ${actor.organizationId} and user_id = ${actor.userId}
       and provider_id = ${providerId} and revoked_at is null and status <> 'revoked'
+      and connection_id = ${version.connectionId}::uuid and encrypted_tokens = ${version.encryptedTokens}
   `);
 }
 

@@ -19,6 +19,15 @@ afterEach(() => {
 });
 
 describe("chat connector descriptions", () => {
+  it("preserves the originating chat in a connector setup link", async () => {
+    const tools = createConnectorTools("workspace-a", "user-a", { chatId: "synthetic-chat" });
+    const result = await tools.describeConnector.execute!({ providerId: "n8n" }, options);
+    expect(result).toMatchObject({
+      connectUrl: "/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fsynthetic-chat#connector-settings",
+      authenticationVerified: false,
+    });
+  });
+
   it.each([
     { providerId: "github", alias: "جيت هاب", label: "GitHub", readTool: "listGitHubRepos" },
     { providerId: "n8n", alias: "أتمتة n8n", label: "n8n Automation", readTool: "listN8nWorkflows" },

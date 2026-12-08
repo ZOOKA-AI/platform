@@ -225,7 +225,7 @@ for (const tenantMode of ["on", "off"]) {
       fakeHttp(() => response({ error: "denied" }, 401));
       const result = await endedRequest(() => execute(createConnectorTools(ORG_A, USER_A).testConnectorConnection, { providerId: "slack" }));
       expect(result).toMatchObject({ ok: false, httpStatus: 401 });
-      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, "slack", "provider returned 401", USER_A);
+      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, "slack", "provider returned 401", USER_A, expect.objectContaining({ connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" }));
       expect(mocks.catalog.appendAudit).not.toHaveBeenCalled();
     });
 
@@ -384,7 +384,7 @@ for (const tenantMode of ["on", "off"]) {
       fakeHttp(() => response({ error: { message: "synthetic denial" } }, 401));
       const result = await endedRequest(() => execute(selected[family]));
       expect(result).toHaveProperty("error");
-      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, provider, expect.any(String), USER_A);
+      expect(mocks.catalog.markConnectionError).toHaveBeenCalledWith(ORG_A, provider, expect.any(String), USER_A, expect.objectContaining({ connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" }));
       expect(seen).toHaveLength(2);
     });
 

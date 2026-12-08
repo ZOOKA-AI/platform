@@ -266,7 +266,7 @@ export function createConnectorTools(
           writeOperationsVerified: false,
           verificationTool: isProbeable(resolved) ? "testConnectorConnection" : null,
         };
-        const connectUrl = connectorSettingsHref(resolved);
+        const connectUrl = connectorSettingsHref(resolved, returnTo);
 
         if (spec) {
           return {

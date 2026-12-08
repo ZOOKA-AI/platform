@@ -3,7 +3,8 @@ import "server-only";
 import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
+  type PersonalCredentialVersion,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 
@@ -12,23 +13,25 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 export const INSTAGRAM_NOT_CONNECTED =
   "Instagram is not connected for this workspace. Connect it from Settings → Integrations (paste the page access token) first.";
 
-type Credentials = { token: string; igUserId: string; handle: string | null };
+type Credentials = PersonalCredentialVersion & { token: string; igUserId: string; handle: string | null };
 
 export async function getInstagramCredentials(
   workspaceId: string,
   userId: string | null
 ): Promise<Credentials | null> {
-  const tokens = await getIntegrationTokens(workspaceId, "instagram", userId);
+  const bundle = await getIntegrationTokenBundle(workspaceId, "instagram", userId);
+  const tokens = bundle?.tokens;
   const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   const igUserId =
     typeof tokens?.igUserId === "string" && tokens.igUserId !== ""
       ? tokens.igUserId
       : null;
-  if (!token || !igUserId) {
+  if (!bundle || !token || !igUserId) {
     return null;
   }
   return {
     token,
+    connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens,
     igUserId,
     handle: typeof tokens?.handle === "string" ? tokens.handle : null,
   };
@@ -105,7 +108,7 @@ export async function getInstagramProfile(workspaceId: string, runDb: Integratio
     }
   );
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null));
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return result;
   }
   return { ok: true as const, data: result.data };
@@ -132,7 +135,7 @@ export async function listInstagramMedia(
     }
   );
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null));
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return result;
   }
   const items = Array.isArray(result.data.data)
@@ -193,7 +196,7 @@ export async function publishInstagramMedia(
     { method: "POST", body: containerBody }
   );
   if (!created.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", created.error, integrationActor(runDb, workspaceId)?.userId ?? null));
+    await runDb(() => markConnectionError(workspaceId, "instagram", created.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return created;
   }
   const creationId =
@@ -219,7 +222,7 @@ export async function publishInstagramMedia(
           typeof status.data.status === "string"
             ? status.data.status
             : "Instagram could not process the media.";
-        await runDb(() => markConnectionError(workspaceId, "instagram", detail, integrationActor(runDb, workspaceId)?.userId ?? null));
+        await runDb(() => markConnectionError(workspaceId, "instagram", detail, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
         return { ok: false as const, error: detail };
       }
     }
@@ -234,7 +237,7 @@ export async function publishInstagramMedia(
     { method: "POST", body: { creation_id: creationId } }
   );
   if (!published.ok) {
-    await runDb(() => markConnectionError(workspaceId, "instagram", published.error, integrationActor(runDb, workspaceId)?.userId ?? null));
+    await runDb(() => markConnectionError(workspaceId, "instagram", published.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return published;
   }
   const mediaId = typeof published.data.id === "string" ? published.data.id : null;

@@ -4,6 +4,7 @@ import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } 
 
 import {
   getIntegrationTokenBundle,
+  type PersonalCredentialVersion,
   markConnectionError,
   updateIntegrationTokensIfUnchanged,
 } from "@/lib/integrations/catalog";
@@ -148,6 +149,7 @@ async function snapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
   if (!credentials) {
     return { ok: false, error: SNAPCHAT_NOT_CONNECTED };
   }
+  let errorVersion: PersonalCredentialVersion = credentials;
   const call = async (token: string) => {
     const response = await fetch(`${ADS_API}${path}`, {
       headers: {
@@ -165,6 +167,9 @@ async function snapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
     if (response.status === 401 && credentials.refreshToken) {
       const renewed = await refreshAccessToken(workspaceId, credentials, runDb);
       if (renewed) {
+        const current = await runDb(() => getSnapchatCredentials(workspaceId, credentials.userId));
+        if (!current || current.accessToken !== renewed) return { ok: false, error: SNAPCHAT_NOT_CONNECTED };
+        errorVersion = current;
         response = await call(renewed);
       }
     }
@@ -175,7 +180,7 @@ async function snapGet(workspaceId: string, path: string, runDb: IntegrationDbPh
         (typeof payload.debug_message === "string" && payload.debug_message) ||
         (typeof payload.display_message === "string" && payload.display_message) ||
         `Snapchat API returned ${response.status}`;
-      await runDb(() => markConnectionError(workspaceId, "snapchat", message, integrationActor(runDb, workspaceId)?.userId ?? null));
+      await runDb(() => markConnectionError(workspaceId, "snapchat", message, integrationActor(runDb, workspaceId)?.userId ?? null, errorVersion));
       return { ok: false, error: message };
     }
     return { ok: true, data: payload };

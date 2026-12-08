@@ -3,7 +3,8 @@ import "server-only";
 import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
+  type PersonalCredentialVersion,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 
@@ -12,22 +13,23 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 export const FACEBOOK_NOT_CONNECTED =
   "Facebook is not connected for this workspace. Connect it from Settings → Integrations (paste the page access token) first.";
 
-type Credentials = { token: string; pageId: string };
+type Credentials = PersonalCredentialVersion & { token: string; pageId: string };
 
 export async function getFacebookCredentials(
   workspaceId: string,
   userId: string | null
 ): Promise<Credentials | null> {
-  const tokens = await getIntegrationTokens(workspaceId, "meta", userId);
+  const bundle = await getIntegrationTokenBundle(workspaceId, "meta", userId);
+  const tokens = bundle?.tokens;
   const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   const pageId =
     typeof tokens?.pageId === "string" && tokens.pageId !== ""
       ? tokens.pageId
       : null;
-  if (!token || !pageId) {
+  if (!bundle || !token || !pageId) {
     return null;
   }
-  return { token, pageId };
+  return { token, pageId, connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens };
 }
 
 type GraphResult =
@@ -95,7 +97,7 @@ export async function getFacebookPage(workspaceId: string, runDb: IntegrationDbP
     },
   });
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "meta", result.error, integrationActor(runDb, workspaceId)?.userId ?? null));
+    await runDb(() => markConnectionError(workspaceId, "meta", result.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return result;
   }
   return { ok: true as const, data: result.data };
@@ -120,7 +122,7 @@ export async function listFacebookPosts(workspaceId: string, limit = 10, runDb: 
     }
   );
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "meta", result.error, integrationActor(runDb, workspaceId)?.userId ?? null));
+    await runDb(() => markConnectionError(workspaceId, "meta", result.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return result;
   }
   const items = Array.isArray(result.data.data)
@@ -160,7 +162,7 @@ export async function publishFacebookPost(
     { method: "POST", body }
   );
   if (!created.ok) {
-    await runDb(() => markConnectionError(workspaceId, "meta", created.error, integrationActor(runDb, workspaceId)?.userId ?? null));
+    await runDb(() => markConnectionError(workspaceId, "meta", created.error, integrationActor(runDb, workspaceId)?.userId ?? null, credentials));
     return created;
   }
   const postId = typeof created.data.id === "string" ? created.data.id : null;

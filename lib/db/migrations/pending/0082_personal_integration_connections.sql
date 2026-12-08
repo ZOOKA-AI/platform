@@ -45,4 +45,14 @@ CREATE POLICY personal_integration_connection_owner
   );
 
 REVOKE ALL ON public.personal_integration_connection FROM PUBLIC;
+-- Supabase may apply direct default grants to browser roles when a table is
+-- created. Revoke them explicitly, including on an idempotent re-application.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON public.personal_integration_connection FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON public.personal_integration_connection FROM authenticated;
+  END IF;
+END $$;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.personal_integration_connection TO zooka_app, zooka_runtime;

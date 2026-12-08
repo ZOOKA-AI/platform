@@ -6,7 +6,7 @@ import { guardedFetch } from "@/lib/studio/outbound-guard";
 import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 
@@ -18,12 +18,13 @@ export const TELEGRAM_BOT_NOT_CONNECTED =
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 async function botToken(workspaceId: string, userId: string | null) {
-  const tokens = await getIntegrationTokens(workspaceId, "telegram_bot", userId);
+  const bundle = await getIntegrationTokenBundle(workspaceId, "telegram_bot", userId);
+  const tokens = bundle?.tokens;
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!token) return null;
+  if (!bundle || !token) return null;
   try {
-    return parseTelegramBotToken(token);
+    return { token: parseTelegramBotToken(token), connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens };
   } catch {
     return null;
   }
@@ -36,12 +37,12 @@ async function call<T>(
   body?: Record<string, unknown>,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<Result<T>> {
-  const token = await runDb(() => botToken(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
-  if (!token) {
+  const credential = await runDb(() => botToken(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
+  if (!credential) {
     return { ok: false, error: TELEGRAM_BOT_NOT_CONNECTED };
   }
   try {
-    const url = new URL(`${BASE}/bot${token}/${method}`);
+    const url = new URL(`${BASE}/bot${credential.token}/${method}`);
     if (!body) {
       for (const [key, value] of Object.entries(params)) {
         url.searchParams.set(key, value);
@@ -64,7 +65,7 @@ async function call<T>(
     if (!response.ok || payload.ok === false) {
       const message = payload.description ?? `Telegram returned ${response.status}`;
       if (response.status === 401 || response.status === 403) {
-        await runDb(() => markConnectionError(workspaceId, "telegram_bot", message, integrationActor(runDb, workspaceId)?.userId ?? null));
+        await runDb(() => markConnectionError(workspaceId, "telegram_bot", message, integrationActor(runDb, workspaceId)?.userId ?? null, credential));
       }
       return { ok: false, error: message };
     }

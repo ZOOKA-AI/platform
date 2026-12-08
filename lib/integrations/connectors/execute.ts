@@ -9,7 +9,7 @@ import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import type { ConnectorOperation } from "@/lib/integrations/connectors/types";
 import {
   appendAudit,
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   getIntegrationUsage,
   markConnectionError,
   recordIntegrationUsage,
@@ -188,9 +188,10 @@ export async function runConnectorOperation(input: {
     return { ok: false, providerId: spec.providerId, operationId: operation.id,
       code: "not_connected", error: "No personal connection for the authenticated user." };
   }
-  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId, integrationActor(runDb, input.workspaceId)?.userId ?? null));
+  const bundle = await runDb(() => getIntegrationTokenBundle(input.workspaceId, spec.providerId, actor.userId));
+  const tokens = bundle?.tokens;
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
-  if (!tokens || !raw) {
+  if (!bundle || !tokens || !raw) {
     return {
       ok: false,
       providerId: spec.providerId,
@@ -266,7 +267,7 @@ export async function runConnectorOperation(input: {
     if (!result.ok) {
       const message = `provider returned ${result.status}`;
       if (result.status === 401 || result.status === 403) {
-        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, message, integrationActor(runDb, input.workspaceId)?.userId ?? null));
+        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, message, actor.userId, bundle));
       }
       return {
         ok: false,
@@ -337,9 +338,10 @@ export async function verifyConnectorConnection(input: {
     return { ok: false, providerId: spec.providerId, operationId: null,
       code: "not_connected", error: "No personal connection for the authenticated user." };
   }
-  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId, integrationActor(runDb, input.workspaceId)?.userId ?? null));
+  const bundle = await runDb(() => getIntegrationTokenBundle(input.workspaceId, spec.providerId, actor.userId));
+  const tokens = bundle?.tokens;
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
-  if (!tokens || !raw) {
+  if (!bundle || !tokens || !raw) {
     return {
       ok: false,
       providerId: spec.providerId,
@@ -372,7 +374,8 @@ export async function verifyConnectorConnection(input: {
         input.workspaceId,
         spec.providerId,
         `provider returned ${result.status}`,
-        actor.userId
+        actor.userId,
+        bundle
       ));
       return {
         ok: false,

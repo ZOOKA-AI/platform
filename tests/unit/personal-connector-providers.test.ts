@@ -269,6 +269,51 @@ describe("personal providers with actual SQL and encrypted storage", () => {
     expect(m.transport).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["shopify", "instagram"])(
+    "ignores a late %s refusal after the owner reconnects",
+    async (providerId) => {
+      const oldToken =
+        providerId === "shopify"
+          ? "synthetic-old|synthetic-shop.myshopify.com"
+          : "synthetic-old";
+      const newToken =
+        providerId === "shopify"
+          ? "synthetic-new|synthetic-shop.myshopify.com"
+          : "synthetic-new";
+      await save(providerId, alice, oldToken, {
+        igUserId: "synthetic-profile",
+      });
+      m.transport.mockImplementation(async () => {
+        await save(providerId, alice, newToken, {
+          igUserId: "synthetic-profile",
+        });
+        return response({ error: { message: "Old credential refused" } }, 401);
+      });
+      if (providerId === "shopify") {
+        expect(
+          await runConnectorOperation({
+            workspaceId: org,
+            providerId,
+            operationId: "list_products",
+            runDb: integrationDbPhases(alice),
+          })
+        ).toMatchObject({ ok: false });
+      } else {
+        expect(
+          await call(
+            createInstagramTools(org, alice.userId).readInstagramProfile
+          )
+        ).toHaveProperty("error");
+      }
+      expect(
+        await getPersonalIntegrationConnection(alice, providerId)
+      ).toMatchObject({ status: "connected", lastError: null });
+      expect(
+        await getIntegrationTokens(org, providerId, alice.userId)
+      ).toMatchObject({ accessToken: newToken });
+    }
+  );
+
   it("does not adopt legacy tokens, overwrite another user's account or disconnect their row", async () => {
     expect(await getIntegrationTokens(org, "shopify", alice.userId)).toBeNull();
     await save("shopify");
@@ -534,5 +579,38 @@ describe("personal providers with actual SQL and encrypted storage", () => {
     expect(
       (await database.query('SELECT * FROM "TikTokConnection"')).rows
     ).toEqual([]);
+  });
+  it("does not claim TikTok disconnected when deletion leaves the exact owner's row", async () => {
+    const tokens = {
+      accessToken: "synthetic-access",
+      refreshToken: "synthetic-refresh",
+      openId: "synthetic-open",
+      scope: "video.upload",
+      accessExpiresAt: new Date(Date.now() + 600_000),
+      refreshExpiresAt: new Date(Date.now() + 600_000),
+    };
+    await saveTiktokConnection({
+      ...alice,
+      tokens,
+      account: {
+        openId: tokens.openId,
+        unionId: null,
+        displayName: "Alice",
+        avatarUrl: null,
+      },
+    });
+    await database.exec(
+      'CREATE RULE keep_tiktok AS ON DELETE TO "TikTokConnection" DO INSTEAD NOTHING'
+    );
+    try {
+      expect(await deleteTiktokConnection(org, alice.userId)).toBe(false);
+      expect(
+        await getTiktokAccess(org, alice.userId, integrationDbPhases(alice))
+      ).not.toBeNull();
+    } finally {
+      await database.exec('DROP RULE keep_tiktok ON "TikTokConnection"');
+    }
+    expect(await deleteTiktokConnection(org, alice.userId)).toBe(true);
+    expect(await deleteTiktokConnection(org, alice.userId)).toBe(true);
   });
 });
