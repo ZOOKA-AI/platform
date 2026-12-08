@@ -25,6 +25,7 @@ interface WorkerEvent {
 }
 
 function worker() {
+  let cacheFailure: "open" | "match" | "delete" | null = null;
   const stores = new Map<string, Map<string, Response>>();
   const listeners = new Map<string, (event: WorkerEvent) => void>();
   const network = vi.fn(
@@ -38,15 +39,27 @@ function worker() {
     }
   );
   const open = async (name: string) => {
+    if (cacheFailure === "open") {
+      throw new Error("CacheStorage is unavailable");
+    }
     const items = stores.get(name) ?? new Map<string, Response>();
     stores.set(name, items);
     return {
-      match: async (request: RequestInfo | URL) =>
-        items.get(key(request))?.clone(),
+      match: async (request: RequestInfo | URL) => {
+        if (cacheFailure === "match") {
+          throw new Error("Cache reads are unavailable");
+        }
+        return items.get(key(request))?.clone();
+      },
       put: async (request: RequestInfo | URL, response: Response) => {
         items.set(key(request), response.clone());
       },
-      delete: async (request: RequestInfo | URL) => items.delete(key(request)),
+      delete: async (request: RequestInfo | URL) => {
+        if (cacheFailure === "delete") {
+          throw new Error("Cache deletes are unavailable");
+        }
+        return items.delete(key(request));
+      },
       addAll: async (requests: Request[]) => {
         for (const request of requests) {
           items.set(key(request), (await network(request)).clone());
@@ -93,6 +106,9 @@ function worker() {
     open,
     claim,
     skipWaiting,
+    failCacheAt(method: "open" | "match" | "delete") {
+      cacheFailure = method;
+    },
     async lifecycle(type: "install" | "activate") {
       const work: Promise<unknown>[] = [];
       listeners.get(type)?.({ waitUntil: (promise) => work.push(promise) });
@@ -122,6 +138,38 @@ function worker() {
 const offlineError = () => Promise.reject(new TypeError("Network is offline"));
 
 describe("service worker personal-content privacy", () => {
+  it.each(["open", "match", "delete"] as const)(
+    "keeps online assets and navigation available when cache %s fails",
+    async (method) => {
+      const sw = worker();
+      await (await sw.open("zooka-v2-static")).put(
+        "/images/test.png",
+        new Response("Unsafe cached page", {
+          headers: { "Content-Type": "text/html" },
+        })
+      );
+      sw.failCacheAt(method);
+      sw.network.mockImplementation(
+        async () =>
+          new Response("Fresh network content", {
+            headers: { "Content-Type": "image/png" },
+          })
+      );
+      expect(await (await sw.request("/images/test.png")).text()).toBe(
+        "Fresh network content"
+      );
+      expect(sw.network).toHaveBeenLastCalledWith(expect.any(Request), {
+        credentials: "omit",
+      });
+      expect(await (await sw.request("/workspace/home", true)).text()).toBe(
+        "Fresh network content"
+      );
+      expect(sw.network).toHaveBeenLastCalledWith(expect.any(Request), {
+        cache: "no-store",
+      });
+    }
+  );
+
   it("can replace the unsafe worker even when public precache requests fail", async () => {
     const sw = worker();
     await (await sw.open("zooka-v1-pages")).put(
