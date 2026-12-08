@@ -67,8 +67,8 @@ export function GoogleDriveConnectionControl({
         </span>
         <span className="text-muted-foreground max-w-56 text-end text-xs">
           {isArabic
-            ? "يتطلب إعداد بيانات OAuth ومفتاح التشفير على الخادم."
-            : "Server OAuth credentials and a token-encryption key are required."}
+            ? "ربط Google Drive غير متاح حاليًا. حاول لاحقًا."
+            : "Connecting Google Drive is currently unavailable. Try again later."}
         </span>
       </div>
     );
@@ -81,15 +81,15 @@ export function GoogleDriveConnectionControl({
           className="rounded-full border px-3 py-1 text-xs"
           data-testid="google-drive-status"
         >
-          {isArabic ? "متصل بمساحة العمل" : "Connected to workspace"}
+          {isArabic ? "حسابك متصل" : "Your account is connected"}
         </span>
         {canManage && (
           <ConfirmDestructiveAction
             confirmLabel={isArabic ? "فصل" : "Disconnect"}
             description={
               isArabic
-                ? "سيُزال اتصال Google Drive من مساحة العمل."
-                : "The Google Drive connection will be removed from this workspace."
+                ? "سيُفصل حساب Google Drive الخاص بك."
+                : "Your own Google Drive account will be disconnected."
             }
             disabled={isDisconnecting}
             lang={lang}
@@ -136,8 +136,8 @@ export function GoogleDriveConnectionControl({
     return (
       <span className="text-muted-foreground max-w-56 text-end text-xs">
         {isArabic
-          ? "اطلب من مسؤول مساحة العمل إعداد الاتصال."
-          : "Ask a workspace admin to connect Google Drive."}
+          ? "سجّل الدخول لربط حساب Google Drive الخاص بك."
+          : "Sign in to connect your own Google Drive account."}
       </span>
     );
   }

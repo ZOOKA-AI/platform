@@ -175,8 +175,8 @@ export function OAuthConnectionControl({
             confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
             description={
               isArabic
-                ? `سيُزال اتصال ${label} من مساحة العمل.`
-                : `The ${label} connection will be removed from this workspace.`
+                ? `سيُفصل حساب ${label} الخاص بك.`
+                : `Your own ${label} account will be disconnected.`
             }
             disabled={busy}
             lang={lang}
@@ -204,8 +204,8 @@ export function OAuthConnectionControl({
             confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
             description={
               isArabic
-                ? `سيُزال اتصال ${label} من مساحة العمل.`
-                : `The ${label} connection will be removed from this workspace.`
+                ? `سيُفصل حساب ${label} الخاص بك.`
+                : `Your own ${label} account will be disconnected.`
             }
             disabled={busy}
             lang={lang}
@@ -236,8 +236,8 @@ export function OAuthConnectionControl({
     return (
       <p className="text-muted-foreground text-xs">
         {isArabic
-          ? "مالك المساحة أو المسؤول فقط يمكنه الربط."
-          : "Only a workspace owner or admin can connect."}
+          ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها."
+          : "Sign in to connect and manage your own accounts."}
       </p>
     );
   }

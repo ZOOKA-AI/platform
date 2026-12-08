@@ -13,6 +13,7 @@ import {
 } from "@/lib/integrations/google-drive/server";
 import { parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 function finish(result: string, stage?: string) {
   const config = getGoogleDriveOAuthConfig();
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
   const done = (result: string, stage?: string) =>
     applyReturnTo(finish(result, stage), request, "google_drive", result === "connected");
   const requestUrl = new URL(request.url);
-  const context = await requireWorkspaceRole("admin");
+  const context = await requireWorkspaceRole("member");
   const config = getGoogleDriveOAuthConfig();
   const state = requestUrl.searchParams.get("state");
   const code = requestUrl.searchParams.get("code");
@@ -90,6 +91,7 @@ export async function GET(request: Request) {
   ) {
     return done("error", "state_binding");
   }
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
 
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -106,29 +108,24 @@ export async function GET(request: Request) {
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      const body = await response.text();
       console.error("Google token exchange rejected", {
         status: response.status,
-        body: body.slice(0, 300),
       });
       return done("error", `token_${response.status}`);
     }
     const value = await response.json();
     const tokens = parseGoogleDriveTokens(value);
     try {
-      await saveGoogleDriveTokens(stateBinding.organizationId, tokens);
+      await runDb(() => saveGoogleDriveTokens(context.organizationId, tokens, context.user.id));
     } catch (error) {
       if (await reportReadOnlyWrite(error, "google_drive")) return done("retry");
-      console.error("Google Drive token storage failed", {
-        reason: error instanceof Error ? error.message : "unknown",
-      });
+      console.error("Google Drive token storage failed");
       return done("error", "save");
     }
     return done("connected");
   } catch (error) {
     console.error("Google Drive OAuth callback failed", {
       reason: error instanceof Error ? error.name : "unknown",
-      message: error instanceof Error ? error.message : undefined,
     });
     return done("error", "exception");
   }

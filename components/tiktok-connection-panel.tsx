@@ -19,9 +19,11 @@ export interface TiktokUploadRow {
 export interface TiktokPanelProps {
   configured: boolean;
   canManage: boolean;
+  canUploadVideos: boolean;
   hasPaidPlan: boolean;
   lang: "ar" | "en";
   redirectUri: string;
+  returnTo?: string | null;
   connection: {
     connected: boolean;
     displayName: string | null;
@@ -67,7 +69,7 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
 
   const connected = props.connection.connected;
   const isArabic = props.lang === "ar";
-  const canUpload = props.canManage && props.hasPaidPlan;
+  const canUpload = props.canManage && props.canUploadVideos && props.hasPaidPlan;
   const paidUploadMessage = isArabic
     ? "رفع الفيديو إلى تيك توك يتطلب خطة مدفوعة. يظل ربط الحساب وقراءة حالته متاحين مجانًا."
     : "Uploading video to TikTok requires a paid plan. Connecting your account and reading its status remain free.";
@@ -148,12 +150,15 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
     const response = await fetch("/api/integrations/tiktok/disconnect", {
       method: "POST",
     }).catch(() => null);
+    const result = await response?.json().catch(() => null) as { disconnected?: boolean; revokedAtProvider?: boolean } | null | undefined;
     setBusy(false);
-    if (!response?.ok) {
-      setProblem("تعذّر فصل الحساب. أعد المحاولة.");
+    if (!response?.ok || result?.disconnected !== true) {
+      setProblem(isArabic ? "تعذّر فصل الحساب. أعد المحاولة." : "Could not disconnect your account. Try again.");
       return;
     }
-    setMessage("فُصل الحساب وأُلغي التوكن عند تيك توك.");
+    setMessage(result.revokedAtProvider
+      ? isArabic ? "فُصل حسابك وأُلغي التفويض لدى تيك توك." : "Your account was disconnected and TikTok revoked its authorization."
+      : isArabic ? "فُصل حسابك من زوكا. تعذّر تأكيد إلغاء التفويض لدى تيك توك؛ يمكنك إزالته من إعدادات حسابك هناك." : "Your account was disconnected from Zooka. TikTok revocation could not be confirmed; you can remove authorization in your TikTok account settings.");
     router.refresh();
   }
 
@@ -225,8 +230,8 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
                 confirmLabel={isArabic ? "فصل الحساب" : "Disconnect account"}
                 description={
                   isArabic
-                    ? "سيُزال اتصال تيك توك من مساحة العمل."
-                    : "The TikTok connection will be removed from this workspace."
+                    ? "سيُفصل حساب تيك توك الخاص بك."
+                    : "Your own TikTok account will be disconnected."
                 }
                 disabled={busy}
                 lang={props.lang}
@@ -242,7 +247,7 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
             ) : !connected && props.configured && props.canManage ? (
               <a
                 className="rounded-md bg-[#2E86AB] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                href="/api/integrations/tiktok/authorize"
+                href={`/api/integrations/tiktok/authorize${props.returnTo ? `?returnTo=${encodeURIComponent(props.returnTo)}` : ""}`}
               >
                 {isArabic ? "ربط حساب تيك توك" : "Connect TikTok account"}
               </a>
@@ -277,7 +282,7 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
               {isArabic ? "ترقية لرفع الفيديو" : "Upgrade to upload video"}
             </Link>
           </div>
-        ) : !props.canManage ? (
+        ) : !props.canUploadVideos ? (
           <p className="mt-3 text-sm">
             {isArabic ? "الرفع متاح لمالك مساحة العمل أو مديرها." : "Only a workspace owner or admin can upload."}
           </p>

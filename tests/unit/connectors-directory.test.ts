@@ -10,12 +10,15 @@ const { getWorkspaceContext, getLiveIntegrationStatus, executableProviders, isGo
     isGoogleDriveConfigured: vi.fn(),
   }));
 
-vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext }));
+vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole: getWorkspaceContext }));
 vi.mock("@/lib/integrations/live-status", () => ({ getLiveIntegrationStatus }));
 vi.mock("@/lib/integrations/executable", () => ({ executableProviders }));
 vi.mock("@/lib/integrations/google-drive/server", () => ({ isGoogleDriveConfigured }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
+}));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
 }));
 
 import { GET } from "@/app/api/integrations/smart-connect/route";
@@ -39,7 +42,7 @@ beforeEach(() => {
     vi.stubEnv(`${key}_CLIENT_ID`, "");
     vi.stubEnv(`${key}_CLIENT_SECRET`, "");
   }
-  getWorkspaceContext.mockResolvedValue({ organizationId: "org-a", role: "owner", user: { id: "u" } });
+  getWorkspaceContext.mockResolvedValue({ organizationId: "org-a", role: "owner", user: { id: "u", type: "regular" } });
   getLiveIntegrationStatus.mockResolvedValue({ connected: new Set(), needsReconnect: new Set() });
   executableProviders.mockResolvedValue({});
   isGoogleDriveConfigured.mockReturnValue(true);
@@ -59,19 +62,22 @@ describe("connectors directory", () => {
     expect(list.find((plan) => plan.providerId === "shopify")?.nameAr).toBe("شوبيفاي");
   });
 
-  test("shows the entire directory to a member in another workspace with only that workspace's status", async () => {
+  test("shows the entire directory to a member with only their personal status", async () => {
     getWorkspaceContext.mockResolvedValue({ organizationId: "org-b", role: "member", user: { id: "member-b", type: "regular" } });
     const response = await GET(new Request("https://preview.example.test/api/integrations/smart-connect"));
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.canTest).toBe(false);
+    expect(body.canTest).toBe(true);
+    expect(body.scope).toBe("user");
     expect(body.upcoming).toEqual(expect.arrayContaining([expect.objectContaining({ providerId: "google_business" })]));
     const ids = [...body.plans, ...body.upcoming].map((plan: Plan) => plan.providerId);
     const { INTEGRATION_PROVIDERS } = await import("@/lib/integrations/providers");
     expect(ids).toEqual(expect.arrayContaining(INTEGRATION_PROVIDERS.map((entry) => entry.id)));
     expect(ids.length).toBe(new Set(ids).size);
-    expect(getLiveIntegrationStatus).toHaveBeenCalledWith("org-b", expect.anything());
-    expect(executableProviders).toHaveBeenCalledWith("org-b");
+    expect(getLiveIntegrationStatus).toHaveBeenCalledWith("org-b", expect.objectContaining({
+      runDb: expect.objectContaining({ actor: { organizationId: "org-b", userId: "member-b" } }),
+    }));
+    expect(executableProviders).toHaveBeenCalledWith("org-b", "member-b");
   });
 
   test("the button never promises a consent screen that is not configured", async () => {

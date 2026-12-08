@@ -6,20 +6,22 @@ import {
   oauthStateCookieName,
 } from "@/lib/integrations/oauth/state";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 
 const CALLBACK_URI = "https://zooka-ai.com/api/integrations/x/callback";
 const SCOPES = ["tweet.read", "tweet.write", "users.read", "offline.access"];
 
-async function GETImpl(request: Request) {
-  const context = await requireWorkspaceRole("admin");
+export async function GET(request: Request) {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json(
-      { error: "Workspace admin access required." },
+      { error: "Sign in to connect your own account." },
       { status: 403 }
     );
   }
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.redirect(
       new URL("/settings/integrations?x=upgrade", request.url)
@@ -62,9 +64,5 @@ async function GETImpl(request: Request) {
     sameSite: "lax",
     secure: true,
   });
-  return response;
+  return rememberReturnTo(response, request);
 }
-
-// Tenant-scoped exports: every query runs inside the caller's tenant
-// transaction, so row level security is evaluated for this workspace.
-export const GET = withRequestTenantHandler(GETImpl);

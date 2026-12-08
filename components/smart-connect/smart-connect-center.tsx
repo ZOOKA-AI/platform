@@ -348,7 +348,7 @@ export function SmartConnectCenter({
     return <p className="text-muted-foreground text-sm">{ar ? "جارٍ التحميل…" : "Loading…"}</p>;
   }
   const setupRestriction = !canManage
-    ? ar ? "الربط متاح لمالك مساحة العمل أو مديرها." : "Only a workspace owner or admin can connect."
+    ? ar ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها." : "Sign in to connect and manage your own accounts."
     : !canConnect
       ? ar ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة." : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."
       : null;
@@ -535,7 +535,7 @@ export function SmartConnectCenter({
                   )}
                   {!data.canTest && (
                     <dd className="col-span-2 text-muted-foreground">
-                      {ar ? "الاختبار الحي متاح لمالك مساحة العمل أو مديرها." : "Live tests are for workspace owners and admins."}
+                      {ar ? "سجّل الدخول لاختبار اتصال حسابك." : "Sign in to test your own connection."}
                     </dd>
                   )}
                   {linked && setupRestriction && plan.action !== "advanced" && (
@@ -671,8 +671,8 @@ export function SmartConnectCenter({
                 <DialogTitle>{ar ? `خيارات ربط ${displayName(tokenFor)}` : `${displayName(tokenFor)} connection options`}</DialogTitle>
                 <DialogDescription>
                   {ar
-                    ? "يتوفر حاليًا الربط المتقدم بمفتاح وصول من حساب الخدمة. يتحقق زوكا منه قبل حفظه مشفرًا."
-                    : "This service currently uses an access key for advanced setup. ZOOKA verifies the key before storing it encrypted."}
+                    ? "استخدم مفتاح وصول من حسابك أنت في الخدمة. يتحقق زوكا منه قبل حفظه مشفرًا. لا ترسل المفتاح في المحادثة."
+                    : "Use an access key from your own service account. Zooka verifies it before storing it encrypted. Do not send the key in chat."}
                 </DialogDescription>
               </DialogHeader>
               {tokenFor.guide && (
@@ -718,6 +718,14 @@ export function SmartConnectCenter({
                 showDisconnect={false}
                 tokenHint={tokenFor.tokenHint?.[lang] ?? (ar ? "مفتاح الوصول" : "Access key")}
               />
+              {chatId && connectionChanges[tokenFor.providerId] === true && (
+                <Button
+                  onClick={() => go(tokenFor, `/chat/${chatId}?connected=${encodeURIComponent(tokenFor.providerId)}`)}
+                  type="button"
+                >
+                  {ar ? "متابعة طلبك في المحادثة" : "Continue your request in chat"}
+                </Button>
+              )}
             </>
           )}
         </DialogContent>

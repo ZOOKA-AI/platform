@@ -38,6 +38,7 @@ import {
 } from "@/lib/db/token-wallets";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 import { displayWorkspaceName } from "@/lib/workspace-name";
@@ -158,7 +159,9 @@ async function DashboardDetails({ context, lang }: {
       "chats"
     ),
     section(async () => summarizeSchedules(await listSchedules(org, 50)), "schedules"),
-    section(async () => summarizeIntegrations(await getLiveIntegrationStatus(org)), "integrations"),
+    section(async () => summarizeIntegrations(await getLiveIntegrationStatus(org, {
+      runDb: integrationDbPhases({ organizationId: org, userId: context.user.id }),
+    })), "integrations"),
     section(() => getWorkspaceEntitlements(org), "plan"),
     section(() => readWallet(org), "wallet"),
   ]);

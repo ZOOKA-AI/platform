@@ -130,10 +130,23 @@ describe("Free connector connection policy in the UI", () => {
     expect(mocks.assign).not.toHaveBeenCalled();
   });
 
-  it("keeps a workspace member without connection-management permission blocked", () => {
+  it("offers to continue the existing chat only after a personal token connection succeeds", () => {
+    render({ chatId: "pending-task" });
+    setupButton("Connection options")?.onClick?.({ currentTarget: {} } as React.MouseEvent<HTMLButtonElement>);
+    render({ chatId: "pending-task" });
+    expect(setupButton("Continue your request in chat")).toBeUndefined();
+    const callback = mocks.tokenControl.mock.calls.at(-1)?.[0].onConnectionChange as (connected: boolean) => void;
+    callback(true);
+    render({ chatId: "pending-task" });
+    expect(mocks.assign).not.toHaveBeenCalled();
+    setupButton("Continue your request in chat")?.onClick?.({} as React.MouseEvent<HTMLButtonElement>);
+    expect(mocks.assign).toHaveBeenCalledExactlyOnceWith("/chat/pending-task?connected=whatsapp");
+  });
+
+  it("honors a server refusal to manage personal connections", () => {
     data.canTest = false;
     const html = render();
-    expect(html).toContain("Only a workspace owner or admin can connect.");
+    expect(html).toContain("Sign in to connect and manage your own accounts.");
     expect(setupButton("Connect")).toBeUndefined();
     expect(setupButton("Connection options")).toBeUndefined();
     expect(mocks.assign).not.toHaveBeenCalled();

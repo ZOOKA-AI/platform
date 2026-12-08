@@ -18,7 +18,7 @@ vi.mock("react", async (importOriginal) => ({
   useState: vi.fn(),
   useRef: () => ({ current: null }),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }), redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }), redirect: (path: string) => { throw new Error(`NEXT_REDIRECT:${path}`); } }));
 vi.mock("next/link", () => ({ default: (props: React.ComponentProps<"a">) => React.createElement("a", props) }));
 vi.mock("@/components/confirm-destructive-action", () => ({
   ConfirmDestructiveAction: ({ children }: { children: React.ReactNode }) => children,
@@ -26,7 +26,7 @@ vi.mock("@/components/confirm-destructive-action", () => ({
 vi.mock("@/components/ui/button", () => ({
   Button: ({ size: _size, variant: _variant, ...props }: React.ComponentProps<"button"> & { size?: string; variant?: string }) => React.createElement("button", props),
 }));
-vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: mocks.workspace }));
+vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole: mocks.workspace }));
 vi.mock("@/lib/i18n", () => ({ getLang: () => mocks.lang }));
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: mocks.tenantPhase }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: mocks.entitlements }));
@@ -59,6 +59,7 @@ function props(overrides: Partial<TiktokPanelProps> = {}): TiktokPanelProps {
   return {
     configured: true,
     canManage: true,
+    canUploadVideos: true,
     hasPaidPlan: false,
     lang: "en",
     redirectUri: "https://example.invalid/api/integrations/tiktok/callback",
@@ -131,11 +132,11 @@ describe("TikTok manual upload plan boundary", () => {
     expect(mocks.xhr).not.toHaveBeenCalled();
   });
 
-  it("keeps a paid non-admin from uploading or managing the connection", () => {
-    const input = props({ hasPaidPlan: true, canManage: false });
+  it("lets a paid member manage their personal connection while keeping manual upload restricted", () => {
+    const input = props({ hasPaidPlan: true, canUploadVideos: false });
     const tree = render(input);
     expect(uploadButton(tree)?.disabled).toBe(true);
-    expect(renderToStaticMarkup(tree)).not.toContain("Disconnect account");
+    expect(renderToStaticMarkup(tree)).toContain("Disconnect");
     uploadButton(tree)?.onClick?.({} as React.MouseEvent<HTMLButtonElement>);
     expect(mocks.xhr).not.toHaveBeenCalled();
   });
@@ -161,11 +162,11 @@ describe("TikTok manual upload plan boundary", () => {
   it("passes the server plan separately from Agent availability using authenticated DB phases", async () => {
     const tree = await TiktokIntegrationPage({ searchParams: Promise.resolve({}) });
     const panel = findProps<TiktokPanelProps>(tree, (element) => element.type === TiktokConnectionPanel);
-    expect(panel).toMatchObject({ canManage: true, hasPaidPlan: false });
+    expect(panel).toMatchObject({ canManage: true, canUploadVideos: true, hasPaidPlan: false });
     expect(mocks.tenantPhase).toHaveBeenCalledWith({ organizationId: "qa-workspace", userId: "qa-user" }, expect.any(Function));
     mocks.entitlements.mockResolvedValue({ isPaid: true, canUseAgentMode: false });
     const paidTree = await TiktokIntegrationPage({ searchParams: Promise.resolve({}) });
-    expect(findProps<TiktokPanelProps>(paidTree, (element) => element.type === TiktokConnectionPanel)).toMatchObject({ canManage: true, hasPaidPlan: true });
+    expect(findProps<TiktokPanelProps>(paidTree, (element) => element.type === TiktokConnectionPanel)).toMatchObject({ canManage: true, canUploadVideos: true, hasPaidPlan: true });
   });
 
   it.each([
@@ -229,7 +230,43 @@ describe("TikTok manual upload plan boundary", () => {
 
   it("does not grant connection management to a guest workspace owner", async () => {
     mocks.workspace.mockResolvedValue({ organizationId: "qa-workspace", user: { id: "qa-guest", type: "guest" }, role: "owner" });
-    const tree = await TiktokIntegrationPage({ searchParams: Promise.resolve({}) });
-    expect(findProps<TiktokPanelProps>(tree, (element) => element.type === TiktokConnectionPanel)?.canManage).toBe(false);
+    await expect(TiktokIntegrationPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT:/login");
+    expect(mocks.connectionView).not.toHaveBeenCalled();
+    expect(mocks.entitlements).not.toHaveBeenCalled();
+  });
+
+  it("lets a Free member connect their own account without enabling admin uploads", async () => {
+    mocks.workspace.mockResolvedValue({ organizationId: "qa-workspace", user: { id: "qa-member", type: "regular" }, role: "member" });
+    const tree = await TiktokIntegrationPage({ searchParams: Promise.resolve({ returnTo: "/chat/pending-task" }) });
+    expect(findProps<TiktokPanelProps>(tree, (element) => element.type === TiktokConnectionPanel)).toMatchObject({
+      canManage: true, canUploadVideos: false, hasPaidPlan: false, returnTo: "/chat/pending-task",
+    });
+  });
+
+  it("uses the actual account and connection state instead of success text in a URL", async () => {
+    const tree = await TiktokIntegrationPage({ searchParams: Promise.resolve({ connected: "1", account: "Someone else's account", returnTo: "https://other.example/chat/x" }) });
+    expect(findProps<TiktokPanelProps>(tree, (element) => element.type === TiktokConnectionPanel)).toMatchObject({
+      flash: { connected: false, account: null }, returnTo: null,
+    });
+  });
+
+  it.each([false, true])("does not claim provider revocation beyond its actual result (%s)", async (revokedAtProvider) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ disconnected: true, revokedAtProvider })));
+    const tree = render();
+    const control = findProps<{ onConfirm: () => Promise<void> }>(tree, (element) => typeof (element.props as Record<string, unknown>).onConfirm === "function");
+    expect(control).toBeDefined();
+    await control?.onConfirm();
+    await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+    const html = renderToStaticMarkup(render());
+    expect(html).toContain(revokedAtProvider ? "TikTok revoked its authorization." : "TikTok revocation could not be confirmed");
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a failed own-account disconnect visible and does not refresh as if it succeeded", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ disconnected: false, revokedAtProvider: false })));
+    const control = findProps<{ onConfirm: () => Promise<void> }>(render(), (element) => typeof (element.props as Record<string, unknown>).onConfirm === "function");
+    await control?.onConfirm();
+    await vi.waitFor(() => expect(renderToStaticMarkup(render())).toContain("Could not disconnect your account."));
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 });

@@ -17,7 +17,10 @@ const m = vi.hoisted(() => ({
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => m.context,
   requireWorkspaceRole: async () =>
-    m.context && ["owner", "admin"].includes(m.context.role) ? m.context : null,
+    m.context && ["owner", "admin", "member"].includes(m.context.role) ? m.context : null,
+}));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
 }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
@@ -131,7 +134,7 @@ describe("authenticated Free connection contract", () => {
     });
   });
 
-  it.each(["owner", "admin"])(
+  it.each(["owner", "admin", "member"])(
     "allows a Free %s to start configured OAuth and Google read access",
     async (role) => {
       assert.ok(m.context);
@@ -167,10 +170,11 @@ describe("authenticated Free connection contract", () => {
     expect(m.save).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: "workspace-a",
+        userId: "user-a",
         connectedBy: "user-a",
       })
     );
-    expect(m.read).toHaveBeenCalledWith("workspace-a", "slack");
+    expect(m.read).toHaveBeenCalledWith("workspace-a", "slack", "user-a");
     expect(m.fetch).toHaveBeenCalledWith(
       "https://slack.com/api/auth.test",
       expect.objectContaining({ method: "POST" })
@@ -185,16 +189,16 @@ describe("authenticated Free connection contract", () => {
       })
     );
     expect(response.status).toBe(200);
-    expect(m.n8nSave).toHaveBeenCalledWith("workspace-a", expect.any(Object));
+    expect(m.n8nSave).toHaveBeenCalledWith("workspace-a", expect.any(Object), "user-a");
     expect(m.fetch).not.toHaveBeenCalled();
   });
 
   it.each([
     null,
     { ...workspace, user: { id: "user-a", type: "guest" } },
-    { ...workspace, role: "member" },
+    { ...workspace, role: "viewer" },
   ])(
-    "refuses anonymous, guest and non-admin connection changes before storage/provider calls",
+    "refuses anonymous, guest and invalid-role connection changes before storage/provider calls",
     async (context) => {
       m.context = context;
       expect(
@@ -204,7 +208,7 @@ describe("authenticated Free connection contract", () => {
             param("slack")
           )
         ).status
-      ).toBe(context?.user.type === "regular" ? 403 : 401);
+      ).toBe(401);
       expect(
         (
           await n8n(
@@ -214,7 +218,7 @@ describe("authenticated Free connection contract", () => {
             })
           )
         ).status
-      ).toBe(context?.user.type === "regular" ? 403 : 401);
+      ).toBe(401);
       expect(
         (await connect(request("github/connect"), param("github"))).status
       ).toBe(403);

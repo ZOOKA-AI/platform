@@ -10,7 +10,7 @@ import { N8nConnectionControl } from "@/components/n8n-connection-control";
 import { OAuthConnectionControl } from "@/components/oauth-connection-control";
 import { TokenConnectionControl } from "@/components/token-connection-control";
 import { SmartConnectCenter } from "@/components/smart-connect/smart-connect-center";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { getGoogleDriveCallbackFeedback } from "@/lib/integrations/google-drive/callback-feedback";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
@@ -25,13 +25,13 @@ import {
   PROVIDER_CATEGORIES,
 } from "@/lib/integrations/providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withTenantPage } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export const metadata: Metadata = {
   title: "Integrations",
 };
 
-async function IntegrationsPage({
+export default async function IntegrationsPage({
   searchParams,
 }: {
   searchParams: Promise<{
@@ -47,8 +47,8 @@ async function IntegrationsPage({
     advanced?: string;
   }>;
 }) {
-  const context = await getWorkspaceContext();
-  if (!context) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     redirect("/login");
   }
 
@@ -63,13 +63,14 @@ async function IntegrationsPage({
   const advancedOpen = advanced === "1" || Boolean(focusedProvider);
   const shows = (...ids: string[]) => !focusedId || ids.includes(focusedId);
   const googleDriveConfigured = isGoogleDriveConfigured();
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
   const [entitlements, connectorDetails, liveStatus] = await Promise.all([
-    getWorkspaceEntitlements(context.organizationId),
+    getWorkspaceEntitlements(context.organizationId, runDb),
     advancedOpen
-      ? getConnectorDetails(context.organizationId).catch(() => new Map<string, never>())
+      ? runDb(() => getConnectorDetails(context.organizationId, context.user.id)).catch(() => new Map<string, never>())
       : new Map<string, never>(),
     advancedOpen
-      ? getLiveIntegrationStatus(context.organizationId, { googleConfigured: googleDriveConfigured }).catch(() => null)
+      ? getLiveIntegrationStatus(context.organizationId, { googleConfigured: googleDriveConfigured, runDb }).catch(() => null)
       : null,
   ]);
   const oauthFeedback = (() => {
@@ -142,9 +143,7 @@ async function IntegrationsPage({
     {}
   );
 
-  const canManage =
-    context.user.type === "regular" &&
-    ["owner", "admin"].includes(context.role);
+  const canManage = true;
 
   return (
     <main
@@ -173,8 +172,8 @@ async function IntegrationsPage({
           {focusedProvider
             ? (isArabic ? focusedProvider.descriptionAr : focusedProvider.description)
             : isArabic
-              ? "اختر خدمة للربط أو اختبر اتصالًا قائمًا. ستجد طريقة الربط المناسبة لكل خدمة في بطاقتها."
-              : "Choose a service to connect or test an existing connection. Each card shows how to get started."}
+              ? "اربط حساباتك أنت أو اختبر اتصالًا قائمًا. الاتصالات المعروضة تخص حسابك، ولا يشاركها معك مستخدمو مساحة العمل."
+              : "Connect your own accounts or test an existing connection. These connections belong to you and are not shared with other workspace members."}
         </p>
       </header>
 
@@ -241,8 +240,8 @@ async function IntegrationsPage({
             </p>
             <p className="text-muted-foreground text-xs">
               {isArabic
-                ? "تُحفظ الرموز مشفّرة ومقيّدة بمساحة العمل. يُرسل نص الملف المقروء إلى النموذج ويُحفظ ضمن المحادثة."
-                : "Tokens are encrypted and scoped to this workspace. Read file text is sent to the model and saved with the chat."}
+                ? "تُحفظ بيانات الربط مشفّرة وتخص حسابك داخل مساحة العمل. يُرسل نص الملف المقروء إلى النموذج ويُحفظ ضمن المحادثة."
+                : "Connection credentials are encrypted and belong to your account in this workspace. Read file text is sent to the model and saved with the chat."}
             </p>
             {googleNeedsReconnect ? (
               <p
@@ -815,7 +814,3 @@ async function IntegrationsPage({
     </main>
   );
 }
-
-// The page reads this workspace's connections, so it renders inside the
-// caller's tenant transaction.
-export default withTenantPage(IntegrationsPage);

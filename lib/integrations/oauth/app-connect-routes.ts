@@ -22,6 +22,7 @@ import {
 import { TOKEN_PROVIDERS } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 function settings(origin: string, provider: string, outcome: string) {
   return NextResponse.redirect(
@@ -40,14 +41,15 @@ function clearState(response: NextResponse, provider: string) {
   return response;
 }
 
-/** Step 1: the Connect button. Sends the admin to the provider's consent screen. */
+/** Step 1: the Connect button. Sends the user to consent for their own account. */
 export async function startAppConnect(request: Request, provider: AppConnectProviderId) {
   const origin = new URL(request.url).origin;
-  const context = await requireWorkspaceRole("admin");
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
-    return NextResponse.json({ error: "Workspace admin access required." }, { status: 403 });
+    return NextResponse.json({ error: "Sign in to connect your own account." }, { status: 403 });
   }
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.canConnectIntegrations) {
     return settings(origin, provider, "upgrade");
   }
@@ -95,9 +97,9 @@ function readCookie(request: Request, name: string): string | undefined {
 }
 
 /**
- * Step 2: the provider sends the admin back. Every check runs before anything
+ * Step 2: the provider sends the user back. Every check runs before anything
  * is stored: signed state bound to this workspace, user and store; Shopify's
- * own HMAC; the same signed-in admin; a real token; and a live call proving the
+ * own HMAC; the same signed-in user; a real token; and a live call proving the
  * token reads the account. Only then is it saved, encrypted, in the same shape
  * as a pasted token.
  */
@@ -132,15 +134,16 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
   );
   if (!verified) return fail("error");
 
-  // The admin who started the flow must be the one finishing it, in the same workspace.
-  const context = await requireWorkspaceRole("admin");
+  // The user who started the flow must be the one finishing it, in the same workspace.
+  const context = await requireWorkspaceRole("member");
   if (
-    !context ||
+    !context || context.user.type !== "regular" ||
     context.organizationId !== verified.organizationId ||
     context.user.id !== verified.userId
   ) {
     return fail("error");
   }
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
 
   let credential: string | null = null;
   try {
@@ -187,15 +190,16 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
   }
 
   try {
-    await saveIntegrationConnection({
-      workspaceId: verified.organizationId,
+    await runDb(() => saveIntegrationConnection({
+      workspaceId: context.organizationId,
+      userId: context.user.id,
       providerId: provider,
       tokens: { accessToken: credential, tokenType: "bearer", connectedVia: "oauth", ...account.extra },
       scopes: definition.scopes,
       displayName: account.accountName,
-      connectedBy: verified.userId,
+      connectedBy: context.user.id,
       expiresAt: null,
-    });
+    }));
   } catch {
     return fail("storage_failed");
   }

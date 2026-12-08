@@ -170,8 +170,8 @@ export function N8nConnectionControl({
                 confirmLabel={isArabic ? "فصل" : "Disconnect"}
                 description={
                   isArabic
-                    ? "سيُزال اتصال سيرفر n8n من مساحة العمل."
-                    : "The n8n server connection will be removed from this workspace."
+                    ? "سيُزال اتصال n8n الذي أضفته إلى حسابك."
+                    : "The n8n connection you added to your account will be removed."
                 }
                 disabled={busy}
                 lang={lang}
@@ -281,8 +281,8 @@ export function N8nConnectionControl({
               ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة."
               : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."
             : isArabic
-              ? "يمكن لمالك مساحة العمل أو أحد مديريها ربط السيرفر."
-              : "A workspace owner or admin can connect this server."}
+              ? "سجّل الدخول لربط حساب n8n الخاص بك."
+              : "Sign in to connect your own n8n account."}
         </p>
       )}
       {message ? (
