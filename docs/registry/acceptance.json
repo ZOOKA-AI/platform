@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated": "2026-12-05",
+  "updated": "2026-12-08",
   "registry_issue": "https://github.com/ZOOKA-AI/platform/issues/344",
   "statuses": [
     "OPEN",
@@ -232,6 +232,36 @@
       "title": "ZOOKA_ONE_CLICK_CONNECT",
       "date": "2026-12-05",
       "source": "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7427334049"
+    },
+    {
+      "id": "ORD-035",
+      "title": "PERSONAL_CONNECTORS_FREE_READ_PAID_AGENT: each user authorizes own accounts; Free connects and Chat reads; paid Agent discovers, requests approval and executes",
+      "date": "2026-12-08",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08"
+    },
+    {
+      "id": "ORD-036",
+      "title": "SINGLE_PRIMARY_IMPLEMENTATION: consolidate genuine duplicate pages, settings, integrations, tasks and files while preserving data and capabilities",
+      "date": "2026-12-08",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08"
+    },
+    {
+      "id": "ORD-037",
+      "title": "USER_NOTIFICATIONS: in-app, email, Gmail, SMS, Android and Apple notifications with user preferences and verified delivery",
+      "date": "2026-12-08",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08"
+    },
+    {
+      "id": "ORD-038",
+      "title": "WINDOWS_BROWSER_COMPANION: user-authorized Windows client and browser task execution with an installable, reviewed release",
+      "date": "2026-12-08",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08"
+    },
+    {
+      "id": "ORD-039",
+      "title": "STABLE_PRODUCTION_PREVIEW_DELIVERY: stable public version, isolated Vercel Preview development, gated promotion and rollback",
+      "date": "2026-12-08",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08"
     }
   ],
   "requirements": [
@@ -2839,6 +2869,78 @@
         "ORD-002",
         "ORD-014"
       ]
+    },
+    {
+      "id": "ADD-PERSONAL-CONNECTORS",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08",
+      "requirement": "كل مستخدم يفوض حساباته وأدواته الخاصة؛ لا يستخدم الشات أو الوكيل حساب مالك المنصة أو مستخدم آخر عند غياب اتصاله.",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "IN_PROGRESS",
+      "acceptance": "اختبر مستخدمين في المساحة نفسها ومساحتين منفصلتين؛ الربط والحالة والقراءة والتجديد والإلغاء ونتائج المهام مقيدة بالمستخدم والمساحة. تبقى البيانات المشتركة القديمة دون تبنٍّ تلقائي، ويحتاج الاتصال غير المنسوب إعادة تفويض.",
+      "evidence": [],
+      "orders": [
+        "ORD-035"
+      ]
+    },
+    {
+      "id": "ADD-FREE-READ-PAID-AGENT",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08",
+      "requirement": "الربط الشخصي متاح للمجاني، والشات يقرأ بيانات الموصلات في كل الخطط؛ تنفيذ الوكيل يحتاج الاستحقاق المدفوع والصلاحيات والموافقة داخل الشات.",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "IN_PROGRESS",
+      "acceptance": "اثبت قراءة مجانية ومنع الأوامر الخارجية في الشات والمجاني؛ الوكيل المدفوع يكتشف اتصال المستخدم المفقود ويعرض التفويض الرسمي ثم يستكمل المهمة بعد الموافقة. أثبت الحجز الذري وعدم الخصم المكرر ومنع تزوير الأداة أو مدخلاتها أو الموافقة.",
+      "evidence": [],
+      "orders": [
+        "ORD-035"
+      ]
+    },
+    {
+      "id": "ADD-SINGLE-ENTRY-UX",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08",
+      "requirement": "تنفيذ أساسي واحد لكل وظيفة مكررة، ومركز واضح للتكاملات وإعداداتها مع الحفاظ على البيانات والوظائف والروابط القديمة.",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "IN_PROGRESS",
+      "acceptance": "احصر التكرار الحقيقي، قارن اكتمال الوظائف، وحد المدخل والتنفيذ، واختبر الروابط القديمة والاختصارات المثبتة والأدوار والتنقل بالعربية والإنجليزية وعلى الهاتف.",
+      "evidence": [],
+      "orders": [
+        "ORD-036"
+      ]
+    },
+    {
+      "id": "ADD-USER-NOTIFICATIONS",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08",
+      "requirement": "نظام إشعارات للمستخدم داخل التطبيق وعبر البريد وGmail وSMS وأندرويد وأبل.",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "OPEN",
+      "acceptance": "اختبر أحداثًا فعلية من الطلب والموافقة والمهام والرصيد وفق تفضيلات المستخدم؛ عزل المستلمين واللغة والمنطقة الزمنية، عدم التكرار، الاستلام والنقر والإلغاء وإعادة المحاولة. لا يُعد وجود قالب أو مزود إثبات وصول إلى صندوق أو جهاز.",
+      "evidence": [],
+      "orders": [
+        "ORD-037"
+      ]
+    },
+    {
+      "id": "ADD-WINDOWS-BROWSER-COMPANION",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08",
+      "requirement": "نسخة Windows مرتبطة بحساب المستخدم للتحكم المفوض والمرئي في متصفحه وتنفيذ مهامه تحت إدارة الوكيل.",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "OPEN",
+      "acceptance": "ابنِ حزمة قابلة للتثبيت والإزالة والتحديث؛ اثبت هوية الجهاز والمستخدم وحدود تفويض المتصفح والموافقات والإيقاف وسجل التنفيذ. اختبر على Windows فعليًا، وراجع التراخيص والتوقيع قبل وصف النسخة بالجاهزة للتوزيع.",
+      "evidence": [],
+      "orders": [
+        "ORD-038"
+      ]
+    },
+    {
+      "id": "ADD-STABLE-PREVIEW-DELIVERY",
+      "source": "Owner instructions in the active ChatGPT conversation, 2026-12-08",
+      "requirement": "يحمل النطاق الرسمي إصدارًا مراجعًا، وتبقى الإضافات في معاينة Vercel معزولة حتى نجاح القبول والترقية المقصودة.",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "IN_PROGRESS",
+      "acceptance": "طابق الالتزام بين الفحوص والنشر الجاهز؛ اختبر الوظائف وأخطاء التشغيل ثم رقِّ النسخة للنطاقات المعتمدة، مع إمكانية الرجوع للإصدار السابق ومنع الترقية التلقائية للتغييرات غير المقبولة.",
+      "evidence": [],
+      "orders": [
+        "ORD-039"
+      ]
     }
   ],
   "historicalCrosswalk": [
@@ -3476,12 +3578,14 @@
   "asOf": "2026-12-05",
   "production": {
     "url": "https://zooka-ai.com",
-    "sha": "50168fb22bde46cb17848a2df121fd6cda92e48a",
-    "deployment": "dpl_6HLWKnZwEN7seL4XGuc11kqUamvB",
+    "sha": "71805f5d37e39fdb15debd52edd2b109a80c13ec",
+    "deployment": "dpl_923ZGMnHMo8bi5Z4gU59RzzFYQ2E",
     "evidence": [
-      "https://github.com/ZOOKA-AI/platform/pull/513",
-      "https://vercel.com/zooka-ai1/chatbot/6HLWKnZwEN7seL4XGuc11kqUamvB",
-      "https://zooka-ai.com/admin/sovereign"
+      "https://github.com/ZOOKA-AI/platform/pull/536",
+      "https://github.com/ZOOKA-AI/platform/actions/runs/48009161734",
+      "https://github.com/ZOOKA-AI/platform/actions/runs/48009161304",
+      "https://vercel.com/zooka-ai1/chatbot/923ZGMnHMo8bi5Z4gU59RzzFYQ2E",
+      "https://zooka-ai.com/blog/automation-failure-reasons"
     ]
   },
   "checkpoints": [
@@ -3755,6 +3859,26 @@
       ],
       "sha": "50168fb22bde46cb17848a2df121fd6cda92e48a",
       "change": 513
+    },
+    {
+      "id": "CHK-STABLE-PREVIEW-RELEASE",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "TESTED",
+      "detail": "دُمج #536 بعد مراجعة مستقلة ونجاح Gate وCodeQL ومعاينة Vercel. تطابقت شجرة الدمج مع الشجرة المختبرة، ثم نجحت فحوص main ونُشر الالتزام 71805f5 على النطاقات الثلاثة. ظهر عنوان مقال أسباب فشل مشاريع الأتمتة في الاستجابة العامة، ولم تظهر أخطاء في نطاق سجلات النشر المفحوص. الترقية التلقائية للنطاقات معطلة.",
+      "next": "أكمل قبول الإصدارات التالية على المعاينة المعزولة، خصوصًا عزل الموصلات لكل مستخدم واختبار الواجهة المستضافة؛ لا يثبت هذا الفحص قبول المزودين المدفوعين أو جميع الأجهزة.",
+      "evidence": [
+        "https://github.com/ZOOKA-AI/platform/pull/536",
+        "https://github.com/ZOOKA-AI/platform/actions/runs/48009161734",
+        "https://github.com/ZOOKA-AI/platform/actions/runs/48009161304",
+        "https://vercel.com/zooka-ai1/chatbot/923ZGMnHMo8bi5Z4gU59RzzFYQ2E",
+        "https://zooka-ai.com/blog/automation-failure-reasons"
+      ],
+      "requirementIds": [
+        "ADD-STABLE-PREVIEW-DELIVERY",
+        "ADD-RELEASE-QUALIFY"
+      ],
+      "sha": "71805f5d37e39fdb15debd52edd2b109a80c13ec",
+      "change": 536
     }
   ]
 }
