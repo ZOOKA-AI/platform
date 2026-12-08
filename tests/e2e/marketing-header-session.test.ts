@@ -1,5 +1,19 @@
 import { expect, test } from "@playwright/test";
 
+// Session responses are controlled fixtures; this proves header behavior, not login.
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.addInitScript(() => {
+    try {
+      window.localStorage.setItem("zooka-cookie-consent", "rejected");
+    } catch {
+      // Storage unavailable: the consent banner stays visible.
+    }
+  });
+  await context.addCookies([
+    { name: "zooka_lang", value: "ar", url: baseURL ?? "http://localhost:3000" },
+  ]);
+});
+
 for (const mobile of [false, true]) {
   for (const signedIn of [false, true]) {
     test(`social header resolves ${signedIn ? "signed-in" : "signed-out"} session on ${mobile ? "mobile" : "desktop"}`, async ({
@@ -29,6 +43,7 @@ for (const mobile of [false, true]) {
       const area = header.locator("div.grid").first();
       await expect(area).toBeVisible();
       await expect(header.getByRole("link", { name: "تسجيل الدخول" })).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready);
       const before = await area.boundingBox();
       releaseSession();
 

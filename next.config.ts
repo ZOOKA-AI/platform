@@ -15,7 +15,9 @@ const nextConfig: NextConfig = {
   // The browser runtime loads a Chromium driver at request time through a computed import, which
   // the bundler cannot trace. Keeping it external makes the package part of the deployed function;
   // without this the import resolves to nothing inside the lambda.
-  serverExternalPackages: ["playwright-core"],
+  // ExcelJS's Node reader loads unzipper's optional S3 adapter only when used.
+  // Native loading preserves that boundary instead of bundling the unused AWS client.
+  serverExternalPackages: ["playwright-core", "exceljs"],
   // Media under public/ is served by the CDN and never read by server code. Some routes use
   // dynamic filesystem paths, which makes tracing pull the whole project (public included) into
   // every function; excluding the videos keeps the brand clips out of the function bundles.

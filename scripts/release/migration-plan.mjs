@@ -12,6 +12,7 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 
 const DIR = "lib/db/migrations";
 const url = process.env.DATABASE_URL;
@@ -51,7 +52,7 @@ function resolveFile(name) {
   return path.join(DIR, clean);
 }
 
-const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, ...postgresTlsOptions(url) });
 
 async function plan(label) {
   const rows = [];

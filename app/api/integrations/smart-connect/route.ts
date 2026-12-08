@@ -9,7 +9,7 @@ import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
 import { isOAuthProviderConfigured, isOAuthProviderId } from "@/lib/integrations/oauth/config";
 import { APP_CONNECT, isAppConnectConfigured, isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
-import { getIntegrationProviders, isWhatsAppConfigured } from "@/lib/integrations/providers";
+import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
 import { isTokenProviderId, TOKEN_PROVIDERS } from "@/lib/integrations/token-providers";
 import { INTEGRATION_PLAYBOOKS } from "@/lib/integrations/playbooks";
 
@@ -29,7 +29,7 @@ function keyGuide(providerId: string) {
  * every catalog provider that is usable today. "Coming soon" entries are not listed as connectable.
  */
 function directoryProviders() {
-  const catalog = getIntegrationProviders(isWhatsAppConfigured(process.env));
+  const catalog = INTEGRATION_PROVIDERS;
   const ids: string[] = [...PANEL_PROVIDERS, "ryze"];
   for (const entry of catalog) {
     if (entry.status !== "coming_soon" && !ids.includes(entry.id)) ids.push(entry.id);
@@ -83,6 +83,9 @@ async function GETImpl(request: Request) {
       stored: { connected: [...status.connected], needsReconnect: [...status.needsReconnect] },
       // provider → last successful agent tool run (7 days). Dates only; no tool input or output.
       executable,
+      upcoming: directory.catalog
+        .filter((entry) => entry.status === "coming_soon")
+        .map(({ id, name, nameAr, category }) => ({ providerId: id, name, nameAr, category })),
       plans: directory.ids.map((providerId) => {
         const entry = directory.catalog.find((item) => item.id === providerId);
         return {

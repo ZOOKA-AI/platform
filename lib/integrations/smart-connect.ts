@@ -93,13 +93,17 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
 
   if (GOOGLE_PRODUCTS.has(providerId)) {
     const connectUrl = reauthorizationUrl(providerId, returnTo);
+    const calendar = providerId === "google_calendar";
     return {
       providerId,
       method: "oauth",
       connectUrl,
-      readOnlyConnectUrl: withQuery(connectUrl, { access: "read" }),
+      readOnlyConnectUrl: calendar ? null : withQuery(connectUrl, { access: "read" }),
       scopes: lines([GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE, GOOGLE_CALENDAR_SCOPE]),
-      readOnlyNote: null,
+      readOnlyNote: calendar ? {
+        ar: "ربط التقويم يتطلب الموافقة على صلاحية التقويم. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
+        en: "Connecting Calendar requires permission for calendar events. The Drive and Gmail read-only option does not connect Calendar.",
+      } : null,
       needsPastedSecret: false,
     };
   }

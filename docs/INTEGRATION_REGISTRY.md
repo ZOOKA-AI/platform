@@ -8,7 +8,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 - Ad-network connector specs: **10**
 - Pasted-token connect paths: **10**
 - OAuth clients configured: **5**
-- Chat tools registered: **90** in **34** files
+- Chat tools registered: **96** in **34** files
 
 ## Providers
 
@@ -32,9 +32,9 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `slack` | Slack | communication | available | connector | 0 |
 | `telegram_bot` | Telegram Bot | communication | available | token | 3 |
 | `twilio` | Twilio | communication | available | connector | 0 |
-| `whatsapp` | WhatsApp Business | communication | coming_soon | connector | 0 |
+| `whatsapp` | WhatsApp Business | communication | available | connector | 0 |
 | `cloudflare` | Cloudflare | dev | available | connector | 0 |
-| `github` | GitHub | dev | available | OAuth, platform-managed | 7 |
+| `github` | GitHub | dev | available | OAuth, platform-managed | 13 |
 | `namecheap` | Namecheap | dev | coming_soon | connector | 0 |
 | `supabase` | Supabase | dev | available | token | 0 |
 | `vercel` | Vercel | dev | available | OAuth | 0 |
@@ -82,7 +82,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `generate-image` | 1 |
 | `generate-video` | 4 |
 | `get-weather` | 1 |
-| `github` | 7 |
+| `github` | 13 |
 | `google-ads` | 3 |
 | `google-calendar` | 2 |
 | `google-drive` | 3 |

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ExternalLink, Settings2 } from "lucide-react";
+import { ArrowLeft, Cable, ChevronDown, ExternalLink, Settings2 } from "lucide-react";
 import { redirect } from "next/navigation";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
@@ -16,11 +16,10 @@ import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server"
 import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import { INTEGRATION_PLAYBOOKS } from "@/lib/integrations/playbooks";
+import { CONNECTOR_TOKEN_PROVIDERS } from "@/lib/integrations/connectors/token-specs";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
-import { isOAuthProviderConfigured } from "@/lib/integrations/oauth/config";
 import {
-  getIntegrationProviders,
-  isWhatsAppConfigured,
+  INTEGRATION_PROVIDERS,
   type IntegrationProvider,
   PROVIDER_CATEGORIES,
 } from "@/lib/integrations/providers";
@@ -39,6 +38,8 @@ async function IntegrationsPage({
     github?: string;
     vercel?: string;
     x?: string;
+    meta?: string;
+    linkedin?: string;
     shopify?: string;
     slack?: string;
     notion?: string;
@@ -50,24 +51,33 @@ async function IntegrationsPage({
     redirect("/login");
   }
 
-  const lang = await getLang();
+  const [lang, params] = await Promise.all([getLang(), searchParams]);
   const isArabic = lang === "ar";
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
-  // Stored account and declared reads per connector, read once for the whole page.
-  const connectorDetails = await getConnectorDetails(context.organizationId).catch(
-    () => new Map<string, never>()
-  );
-  const { googleDrive, github, vercel, x, shopify, slack, notion, advanced } =
-    await searchParams;
-  // The full settings and step-by-step guides stay available, folded under the directory.
-  const advancedOpen = Boolean(
-    advanced || googleDrive || github || vercel || x || shopify || slack || notion
-  );
+  const { googleDrive, github, vercel, x, meta, linkedin, shopify, slack, notion, advanced } =
+    params;
+  const providers: IntegrationProvider[] = INTEGRATION_PROVIDERS;
+  const setupProviderId = advanced === "ryze" ? "google_ads" : advanced;
+  const focusedProvider = providers.find((provider) => provider.id === setupProviderId);
+  const focusedId = focusedProvider?.id;
+  const advancedOpen = advanced === "1" || Boolean(focusedProvider);
+  const shows = (...ids: string[]) => !focusedId || ids.includes(focusedId);
+  const googleDriveConfigured = isGoogleDriveConfigured();
+  const [entitlements, connectorDetails, liveStatus] = await Promise.all([
+    getWorkspaceEntitlements(context.organizationId),
+    advancedOpen
+      ? getConnectorDetails(context.organizationId).catch(() => new Map<string, never>())
+      : new Map<string, never>(),
+    advancedOpen
+      ? getLiveIntegrationStatus(context.organizationId, { googleConfigured: googleDriveConfigured }).catch(() => null)
+      : null,
+  ]);
   const oauthFeedback = (() => {
     const entries: [string, string | undefined][] = [
       ["GitHub", github],
       ["Vercel", vercel],
       ["X", x],
+      ["Meta", meta],
+      ["LinkedIn", linkedin],
       ["Shopify", shopify],
       ["Slack", slack],
       ["Notion", notion],
@@ -79,8 +89,8 @@ async function IntegrationsPage({
     const [label, outcome] = active;
     const messages: Record<string, { ar: string; en: string }> = {
       success: {
-        ar: `تم ربط ${label} بهذه المساحة. الرموز محفوظة مشفّرة.`,
-        en: `${label} is connected to this workspace. Tokens are stored encrypted.`,
+        ar: `اكتملت خطوة التفويض لـ ${label}. راجع نتيجة اختبار الاتصال في بطاقة الخدمة.`,
+        en: `The ${label} authorization step completed. Check the service card for the connection test result.`,
       },
       upgrade: {
         ar: `ربط ${label} متاح في الباقات المدفوعة.`,
@@ -114,29 +124,13 @@ async function IntegrationsPage({
     };
   })();
   const feedback = getGoogleDriveCallbackFeedback(googleDrive, lang);
-  const googleDriveConfigured = isGoogleDriveConfigured();
-  const xConfigured = isOAuthProviderConfigured("x");
-  // One source of truth shared with /api/integrations/status: a badge reads
-  // "connected" only when the stored credential works right now.
-  // Neither of the two status reads may take the page down. A settings screen
-  // that 500s because one provider probe misbehaved is worse than a card that
-  // honestly shows no measured status.
-  const liveStatus = await getLiveIntegrationStatus(context.organizationId, {
-    googleConfigured: googleDriveConfigured,
-  }).catch(() => ({
-    connected: new Set<string>(),
-    needsReconnect: new Set<string>(),
-  }));
-  const connectedIds = liveStatus.connected;
-  const needsReconnectIds = liveStatus.needsReconnect;
+  const connectedIds = liveStatus?.connected ?? new Set<string>();
+  const needsReconnectIds = liveStatus?.needsReconnect ?? new Set<string>();
   const googleDriveConnected = connectedIds.has("google_drive");
   const googleNeedsReconnect = ["google_drive", "gmail", "google_calendar"].some(
     (id) => needsReconnectIds.has(id)
   );
-  const providers: IntegrationProvider[] = getIntegrationProviders(
-    isWhatsAppConfigured(process.env)
-  );
-  const grouped = providers.reduce<Record<string, IntegrationProvider[]>>(
+  const grouped = (focusedProvider ? [focusedProvider] : providers).reduce<Record<string, IntegrationProvider[]>>(
     (accumulator, provider) => {
       accumulator[provider.category] = [
         ...(accumulator[provider.category] ?? []),
@@ -153,19 +147,33 @@ async function IntegrationsPage({
 
   return (
     <main
-      className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6"
+      className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-3 pt-3 pb-6 sm:gap-6 sm:px-6 sm:pt-6"
       dir={dirOf(lang)}
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
-      <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">
-          {isArabic ? "الموصلات" : "Connectors"}
+      <header className="flex flex-col items-start gap-2 rounded-2xl border border-primary/20 bg-card/80 p-4 sm:p-6">
+        {focusedProvider ? (
+          <Link className="inline-flex min-h-11 items-center gap-2 rounded-lg text-primary text-sm hover:underline" href="/settings/integrations">
+            <ArrowLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
+            {isArabic ? "كل الموصلات" : "All connectors"}
+          </Link>
+        ) : (
+          <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary" aria-hidden="true">
+            <Cable className="size-5" />
+          </span>
+        )}
+        <h1 className="font-semibold text-2xl md:text-3xl">
+          {focusedProvider
+            ? (isArabic ? focusedProvider.nameAr : focusedProvider.name)
+            : (isArabic ? "الموصلات" : "Connectors")}
         </h1>
         <p className="text-muted-foreground text-sm">
-          {isArabic
-            ? "اربط أدواتك بضغطة: اختر الخدمة، وافق على صفحتها الرسمية، وارجع متصلاً. الحالة تُقاس بفحص حي، ولا يظهر «متصل» قبل أن يعمل الاتصال فعلاً."
-            : "Connect your tools in one click: pick the service, approve on its own page, and come back connected. Status comes from a live check; nothing shows as connected until it works."}
+          {focusedProvider
+            ? (isArabic ? focusedProvider.descriptionAr : focusedProvider.description)
+            : isArabic
+              ? "اختر خدمة للربط أو اختبر اتصالًا قائمًا. ستجد طريقة الربط المناسبة لكل خدمة في بطاقتها."
+              : "Choose a service to connect or test an existing connection. Each card shows how to get started."}
         </p>
       </header>
 
@@ -195,29 +203,32 @@ async function IntegrationsPage({
         </p>
       )}
 
-      <section
-        aria-label={isArabic ? "مركز الاتصال الذكي" : "Smart Connect"}
-        className="flex flex-col gap-3 rounded-xl border p-3 sm:p-4"
-        data-testid="smart-connect-section"
-      >
-        <div className="flex flex-col gap-1">
-          <h2 className="sr-only">{isArabic ? "مركز الاتصال الذكي" : "Smart Connect"}</h2>
-        </div>
-        <SmartConnectCenter lang={lang} />
-      </section>
+      {!focusedProvider && (
+        <section
+          aria-label={isArabic ? "دليل الموصلات" : "Connector directory"}
+          data-testid="smart-connect-section"
+        >
+          <SmartConnectCenter canConnectIntegrations={entitlements.canConnectIntegrations} lang={lang} />
+        </section>
+      )}
 
-      <details className="group rounded-xl border" open={advancedOpen}>
-        <summary className="cursor-pointer select-none px-4 py-3 font-medium text-sm">
-          {isArabic
-            ? "إعدادات متقدمة وأدلة الربط خطوة بخطوة"
-            : "Advanced settings and step-by-step guides"}
+      {advancedOpen ? (
+      <details className="group scroll-mt-3 rounded-xl border bg-card/60" id="connector-settings" open>
+        <summary className="flex min-h-12 cursor-pointer list-none select-none items-center gap-2 px-4 py-3 font-medium text-sm [&::-webkit-details-marker]:hidden">
+          <Settings2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          {focusedProvider
+            ? (isArabic ? "إعدادات الربط" : "Connection settings")
+            : isArabic
+              ? "إعدادات متقدمة وأدلة الربط"
+              : "Advanced settings and setup guides"}
+          <ChevronDown aria-hidden="true" className="ms-auto size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
         </summary>
         <div className="flex flex-col gap-6 p-3 sm:p-4">
       <section
         aria-label={isArabic ? "حالة التكاملات" : "Integration status"}
         className="grid gap-4"
       >
-        <article className="flex items-center justify-between gap-4 rounded-lg border p-5">
+        {shows("google_drive", "gmail", "google_calendar") && <article className="flex flex-col justify-between gap-4 rounded-lg border p-4 sm:flex-row sm:items-center">
           <div className="flex flex-col gap-1">
             <h2 className="font-medium">Google Drive &amp; Gmail</h2>
             <p className="text-muted-foreground text-sm">
@@ -268,8 +279,8 @@ async function IntegrationsPage({
               </Link>
             </div>
           )}
-        </article>
-        <article className="flex flex-col gap-3 rounded-lg border p-4">
+        </article>}
+        {shows("n8n") && <article className="flex flex-col gap-3 rounded-lg border p-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-medium">
               {isArabic ? "سيرفر n8n الخاص بك" : "Your own n8n server"}
@@ -280,17 +291,9 @@ async function IntegrationsPage({
                 : "Connect your own n8n instance with its URL and API key. The agent triggers workflows on your own infrastructure; no shared server is involved."}
             </p>
           </div>
-          {entitlements.canConnectIntegrations ? (
-            <N8nConnectionControl lang={lang} />
-          ) : (
-            <p className="text-muted-foreground text-xs">
-              {isArabic
-                ? "متاح في الباقات المدفوعة."
-                : "Available on paid plans."}
-            </p>
-          )}
-        </article>
-        <section className="flex flex-col gap-3 rounded-lg border p-4">
+          <N8nConnectionControl canConnect={entitlements.canConnectIntegrations} canManage={canManage} lang={lang} />
+        </article>}
+        {!focusedId && <section className="flex flex-col gap-3 rounded-lg border p-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-medium">
               {isArabic
@@ -366,8 +369,8 @@ async function IntegrationsPage({
               );
             })}
           </div>
-        </section>
-        <article className="flex flex-col gap-3 rounded-lg border p-4">
+        </section>}
+        {shows("github", "vercel") && <article className="flex flex-col gap-3 rounded-lg border p-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-medium">
               {isArabic ? "GitHub و Vercel" : "GitHub & Vercel"}
@@ -379,27 +382,27 @@ async function IntegrationsPage({
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <OAuthConnectionControl
+            {shows("github") && <OAuthConnectionControl
               canManage={canManage}
               label="GitHub"
               lang={lang}
               provider="github"
               tokenHint="ghp_… / github_pat_…"
-            />
-            <OAuthConnectionControl
+            />}
+            {shows("vercel") && <OAuthConnectionControl
               canManage={canManage}
               label="Vercel"
               lang={lang}
               provider="vercel"
               tokenHint="Vercel access token"
-            />
+            />}
           </div>
-        </article>
+        </article>}
         {/* Meta and LinkedIn are real OAuth servers, so they get the same one-click path as GitHub
             and Vercel instead of asking the owner to copy a token out of a developer console.
             Instagram is not a separate grant: it is reachable through the pages the Meta consent
             returns, so one button covers both cards below. */}
-        <article className="flex flex-col gap-3 rounded-lg border p-4">
+        {shows("meta", "instagram", "linkedin") && <article className="flex flex-col gap-3 rounded-lg border p-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-medium">
               {isArabic ? "ميتا وإنستغرام ولينكدإن" : "Meta, Instagram & LinkedIn"}
@@ -411,22 +414,22 @@ async function IntegrationsPage({
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <OAuthConnectionControl
+            {shows("meta", "instagram") && <OAuthConnectionControl
               canManage={canManage}
               label={isArabic ? "ميتا وإنستغرام" : "Meta & Instagram"}
               lang={lang}
               provider="meta"
               tokenHint="EAAG…"
-            />
-            <OAuthConnectionControl
+            />}
+            {shows("linkedin") && <OAuthConnectionControl
               canManage={canManage}
               label="LinkedIn"
               lang={lang}
               provider="linkedin"
               tokenHint="AQV…"
-            />
+            />}
           </div>
-        </article>
+        </article>}
         {Object.entries(grouped).map(([category, items]) => (
           <div className="flex flex-col gap-3" key={category}>
             <h3 className="text-muted-foreground text-sm font-medium">
@@ -436,11 +439,8 @@ async function IntegrationsPage({
             </h3>
             <div className="grid gap-3 sm:grid-cols-2">
               {items.map((provider) => {
-                const configured = provider.id !== "x" || xConfigured;
-                const connected =
-                  connectedIds.has(provider.id) && configured;
-                const needsReconnect =
-                  needsReconnectIds.has(provider.id) && configured;
+                const connected = connectedIds.has(provider.id);
+                const needsReconnect = needsReconnectIds.has(provider.id);
                 const available = provider.status === "available";
                 return (
                   <article
@@ -473,18 +473,10 @@ async function IntegrationsPage({
                             ? isArabic
                               ? "يحتاج إعادة ربط"
                               : "Reconnect needed"
-                            : available && configured
-                              ? provider.id === "whatsapp"
-                                ? isArabic
-                                  ? "مهيأ على الخادم"
-                                  : "Server configured"
-                                : isArabic
-                                  ? "ربط ذاتي"
-                                  : "Self-serve"
-                            : provider.id === "x"
+                            : available
                               ? isArabic
-                                ? "غير مُعدّ"
-                                : "Not configured"
+                                ? "ربط ذاتي"
+                                : "Self-serve"
                               : provider.status === "beta"
                                 ? isArabic
                                   ? "عبر الوكيل"
@@ -510,7 +502,7 @@ async function IntegrationsPage({
                         <details
                           className="group mt-1 rounded-md border bg-muted/20 [&_summary::-webkit-details-marker]:hidden"
                           data-settings={provider.id}
-                          open={attention}
+                          open={attention || focusedId === provider.id}
                         >
                           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-xs font-medium">
                             <span className="flex items-center gap-1.5">
@@ -634,9 +626,7 @@ async function IntegrationsPage({
                         tokenHint="X user access token"
                       />
                     ) : null}
-                    {["slack", "notion", "twilio", "shopify", "tiktok", "whatsapp", "cloudflare"].includes(
-                      provider.id
-                    )
+                    {provider.id !== "x" && Object.hasOwn(CONNECTOR_TOKEN_PROVIDERS, provider.id)
                       ? (() => {
                           const spec = CONNECTOR_SPECS.find(
                             (entry) => entry.providerId === provider.id
@@ -646,6 +636,7 @@ async function IntegrationsPage({
                           }
                           return (
                             <TokenConnectionControl
+                              canConnect={entitlements.canConnectIntegrations}
                               canManage={canManage}
                               label={spec.label}
                               lang={lang}
@@ -661,6 +652,7 @@ async function IntegrationsPage({
                       : null}
                     {provider.id === "instagram" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="Instagram"
                         lang={lang}
@@ -674,6 +666,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "meta" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label={isArabic ? "صفحة فيسبوك" : "Facebook page"}
                         lang={lang}
@@ -687,6 +680,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "telegram_bot" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="Telegram Bot"
                         lang={lang}
@@ -700,6 +694,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "stripe" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="Stripe"
                         lang={lang}
@@ -713,6 +708,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "supabase" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="Supabase"
                         lang={lang}
@@ -726,6 +722,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "improvmx" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="ImprovMX"
                         lang={lang}
@@ -737,6 +734,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "google_ads" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="Google Ads"
                         lang={lang}
@@ -750,6 +748,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "telegram_ads" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="Telegram Ads"
                         lang={lang}
@@ -763,6 +762,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "snapchat" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="Snapchat"
                         lang={lang}
@@ -776,6 +776,7 @@ async function IntegrationsPage({
                     ) : null}
                     {provider.id === "linkedin" ? (
                       <TokenConnectionControl
+                        canConnect={entitlements.canConnectIntegrations}
                         canManage={canManage}
                         label="LinkedIn"
                         lang={lang}
@@ -809,12 +810,18 @@ async function IntegrationsPage({
       </section>
         </div>
       </details>
+      ) : (
+        <Link
+          className="hover:bg-muted flex min-h-12 items-center gap-2 rounded-xl border bg-card/60 px-4 py-3 font-medium text-sm"
+          href="/settings/integrations?advanced=1#connector-settings"
+          prefetch={false}
+        >
+          <Settings2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          {isArabic ? "إعدادات متقدمة وأدلة الربط" : "Advanced settings and setup guides"}
+          <ArrowLeft aria-hidden="true" className="ms-auto size-4 shrink-0 rotate-180 text-muted-foreground rtl:rotate-0" />
+        </Link>
+      )}
 
-      <p className="bg-muted text-muted-foreground rounded-md p-4 text-sm">
-        {isArabic
-          ? "لا يظهر Google Drive وGmail كمتصلين إلا بعد موافقة OAuth وتخزين الرموز مشفّرة لمساحة العمل. البحث والقراءة والإرسال متاحة للوكيل."
-          : "Google Drive and Gmail are shown as connected only after OAuth succeeds and tokens are encrypted for this workspace. The Agent can search, read and send from Gmail."}
-      </p>
     </main>
   );
 }

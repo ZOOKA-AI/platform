@@ -33,7 +33,7 @@ describe("chat connector descriptions", () => {
       ok: true,
       providerId,
       label,
-      connectUrl: `https://zooka-ai.com/settings/integrations#${providerId}`,
+      connectUrl: `/settings/integrations?advanced=${providerId}#connector-settings`,
       authenticationVerified: false,
       readOperationsVerified: false,
       writeOperationsVerified: false,

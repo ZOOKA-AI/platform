@@ -38,10 +38,10 @@ async function WorkspaceBillingPageImpl({
   const grantedByProgram =
     entitlements.grant === "owner_testing" ||
     entitlements.grant === "launch_program";
-  const isPaid =
+  const hasExistingSubscription =
     billing.subscription &&
-    ["active", "trialing"].includes(billing.subscription.status) &&
-    subscribedPlan !== "free";
+    ["active", "trialing", "past_due"].includes(billing.subscription.status) &&
+    billing.subscription.plan !== "free";
   const hasBillingAccount =
     billing.subscription &&
     ["active", "trialing", "past_due"].includes(billing.subscription.status) &&
@@ -152,7 +152,7 @@ async function WorkspaceBillingPageImpl({
             </span>
           </li>
         </ul>
-        {canUpgrade && !isPaid && !hasBillingAccount && (
+        {canUpgrade && !hasExistingSubscription && !hasBillingAccount && (
           <Link
             className="w-fit rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground"
             href="/pricing"
@@ -160,16 +160,25 @@ async function WorkspaceBillingPageImpl({
             {isArabic ? "ترقية الباقة" : "Upgrade"}
           </Link>
         )}
-        {canUpgrade && isPaid && subscribedPlan !== "business" && (
-          <Link
-            className="w-fit rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground"
-            href="/pricing"
-          >
-            {isArabic ? "استكشف الباقات الأعلى" : "Explore higher plans"}
-          </Link>
+        {canUpgrade && hasExistingSubscription && hasBillingAccount && subscribedPlan !== "business" && (
+          <p className="text-sm text-muted-foreground">
+            {isArabic
+              ? "راجع تغييرات الباقة المتاحة من إدارة الاشتراك."
+              : "Review available plan changes in subscription management."}
+          </p>
         )}
         {canUpgrade && hasBillingAccount && (
           <ManageSubscriptionButton lang={lang} />
+        )}
+        {canUpgrade && hasExistingSubscription && !hasBillingAccount && (
+          <p className="text-sm text-muted-foreground">
+            {isArabic
+              ? "إدارة هذا الاشتراك غير متاحة عبر الإنترنت بعد. "
+              : "Online management is not available for this subscription yet. "}
+            <Link className="underline" href="/support">
+              {isArabic ? "تواصل مع الدعم" : "Contact support"}
+            </Link>
+          </p>
         )}
       </section>
     </main>

@@ -28,10 +28,13 @@ export async function validateN8nCredentials(
     if (!response.ok) {
       return { ok: false, error: "bad_response" };
     }
-    const payload = (await response.json()) as { data?: unknown[] };
+    const payload = await response.json().catch(() => null);
+    if (!Array.isArray(payload?.data)) {
+      return { ok: false, error: "bad_response" };
+    }
     return {
       ok: true,
-      workflowCount: Array.isArray(payload.data) ? payload.data.length : 0,
+      workflowCount: payload.data.length,
     };
   } catch {
     return { ok: false, error: "unreachable" };

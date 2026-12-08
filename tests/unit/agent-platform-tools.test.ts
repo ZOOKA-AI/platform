@@ -11,7 +11,7 @@ vi.mock("@/lib/projects/store", () => ({
     return { ok: true, project: { id: "p2", name: input.name, status: "active", createdAt: new Date(0) } };
   }),
 }));
-vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderScope: (_o: string, work: () => unknown) => work() }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: (_context: unknown, work: () => unknown) => work() }));
 vi.mock("@/lib/agents/command-center", () => ({ listAgents: vi.fn(async () => []), listApprovals: vi.fn(async () => []) }));
 vi.mock("@/lib/agents/schedule", () => ({ listSchedules: vi.fn(async () => []) }));
 vi.mock("@/lib/db/queries", () => ({ getAdminOverview: vi.fn(async () => ({})), getWorkspaceBilling: vi.fn(async () => ({})) }));
