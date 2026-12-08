@@ -120,9 +120,8 @@ describe("the request in progress survives the consent screen", () => {
     const chat = read("components/chat.tsx");
     const block = chat.slice(chat.indexOf("const resumedRef = useRef(false);"), chat.indexOf('const urlQuery = searchParams.get("query");'));
     expect(block).toMatch(/searchParams\.get\("connected"\)/);
-    expect(block).toMatch(/\/probe`, \{ method: "POST"/);
-    expect(block).toMatch(/if \(result\?\.state === "VERIFIED"\) \{[\s\S]*sendMessage\(\{ role: "user", parts: \[\{ type: "text", text: task\.text \}\] \}\)/);
-    expect(block).toMatch(/if \(task\) restorePendingTask\(task\);/);
+    expect(block).toContain("checkReturningConnection(id, connected");
+    expect(block).toMatch(/if \(verified\) \{[\s\S]*sendMessage\(\{ role: "user", parts: \[\{ type: "text", text: task\.text \}\] \}\)/);
     expect(chat).toMatch(/rememberLastUserMessage\(id, sentText\)/);
   });
 

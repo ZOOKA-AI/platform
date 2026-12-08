@@ -8,7 +8,15 @@ const PENDING = "zooka:pending-task:";
 export const PENDING_TASK_MAX_AGE_MS = 30 * 60 * 1000;
 const MAX_TEXT = 4000;
 
-export type PendingTask = { chatId: string; provider: string; text: string; at: number };
+export type PendingTask = {
+  chatId: string;
+  /** The shared OAuth callback ID. */
+  provider: string;
+  /** The product whose live read must pass before resumption. */
+  requestedProvider: string;
+  text: string;
+  at: number;
+};
 
 /**
  * The provider name the consent flow reports on return. Gmail, Drive and Calendar share one Google
@@ -44,7 +52,9 @@ export function savePendingTask(chatId: string, provider: string, now = Date.now
   try {
     const text = s.getItem(LAST + chatId);
     if (!text) return null;
-    const task: PendingTask = { chatId, provider: connectFlowProvider(provider), text, at: now };
+    const task: PendingTask = {
+      chatId, provider: connectFlowProvider(provider), requestedProvider: provider, text, at: now,
+    };
     s.setItem(PENDING + chatId, JSON.stringify(task));
     return task;
   } catch {
@@ -59,10 +69,14 @@ export function takePendingTask(chatId: string, provider: string, now = Date.now
   try {
     const raw = s.getItem(PENDING + chatId);
     if (!raw) return null;
-    const task = JSON.parse(raw) as PendingTask;
+    const task = JSON.parse(raw) as Omit<PendingTask, "requestedProvider"> & { requestedProvider?: string };
     if (task.chatId !== chatId || task.provider !== connectFlowProvider(provider)) return null;
     s.removeItem(PENDING + chatId);
-    return now - task.at <= PENDING_TASK_MAX_AGE_MS ? task : null;
+    if (now - task.at > PENDING_TASK_MAX_AGE_MS) return null;
+    // Older Google tasks kept only the shared callback ID, so their product cannot be verified.
+    const requestedProvider = task.requestedProvider ?? (task.provider === "google_drive" ? null : task.provider);
+    if (!requestedProvider || connectFlowProvider(requestedProvider) !== task.provider) return null;
+    return { ...task, requestedProvider };
   } catch {
     return null;
   }
@@ -77,4 +91,31 @@ export function restorePendingTask(task: PendingTask): void {
   } catch {
     // ignore
   }
+}
+
+/** Verify the actual requested product before the chat resends a task after OAuth. */
+export async function checkReturningConnection(chatId: string, callbackProvider: string) {
+  const task = takePendingTask(chatId, callbackProvider);
+  const provider = task?.requestedProvider ?? callbackProvider;
+  let state: string | null = null;
+  let httpStatus: number | null = null;
+  try {
+    const response = await fetch(`/api/integrations/${encodeURIComponent(provider)}/probe`, {
+      method: "POST", cache: "no-store",
+    });
+    const result = await response.json() as {
+      providerId?: string; state?: string; ok?: boolean; httpStatus?: number | null;
+    } | null;
+    if (result?.providerId === provider) {
+      state = result.state ?? null;
+      httpStatus = result.httpStatus ?? null;
+      if (response.ok && result.ok && state === "VERIFIED") {
+        return { verified: true, provider, task, state, httpStatus };
+      }
+    }
+  } catch {
+    // A failed or unreadable probe keeps the task available for a later repair.
+  }
+  if (task) restorePendingTask(task);
+  return { verified: false, provider, task: null, state, httpStatus };
 }
