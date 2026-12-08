@@ -1,5 +1,7 @@
 import "server-only";
 
+import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
+
 import {
   CONNECTOR_TOKEN_PROVIDERS,
   type ConnectorTokenProviderId,
@@ -214,7 +216,7 @@ const BESPOKE_TOKEN_PROVIDERS: Record<
       label: "Telegram Bot",
       tokenHint: "Bot token from @BotFather",
       validateUrl: (token) =>
-        `https://api.telegram.org/bot${token.trim()}/getMe`,
+        `https://api.telegram.org/bot${parseTelegramBotToken(token)}/getMe`,
       auth: () => ({}),
       describe: (payload) => {
         const bot =
@@ -225,6 +227,9 @@ const BESPOKE_TOKEN_PROVIDERS: Record<
             : null;
         const username = asString(bot.username);
         const firstName = asString(bot.first_name);
+        if (payload.ok !== true || !id || bot.is_bot !== true) {
+          throw new Error("Telegram returned no bot identity for this token.");
+        }
         return {
           accountId: id,
           accountName: username ? `@${username}` : firstName,

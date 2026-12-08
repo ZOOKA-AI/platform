@@ -1,5 +1,7 @@
 import "server-only";
 
+import { guardedFetch } from "@/lib/studio/outbound-guard";
+
 import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { buildHeaders } from "@/lib/integrations/connectors/auth";
@@ -126,13 +128,13 @@ async function fetchOperation(
   url: string,
   init: RequestInit
 ): Promise<{ status: number; ok: boolean; body: string; contentType: string }> {
-  const response = await fetch(url, {
+  const response = await guardedFetch(url, {
     ...init,
     cache: "no-store",
     signal: init.signal
       ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
       : AbortSignal.timeout(20_000),
-  });
+  }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
   const contentType = response.headers.get("content-type") ?? "";
   return {
     status: response.status,
@@ -220,7 +222,12 @@ export async function runConnectorOperation(input: {
       code: "not_configured",
     };
   }
-  const url = operation.url(fields);
+  let url: string;
+  try {
+    url = operation.url(fields);
+  } catch {
+    return invalidCredentialResult(spec, operation.id);
+  }
   const headers: Record<string, string> = {
     Accept: "application/json",
     "User-Agent": "zooka-ai",
@@ -331,13 +338,15 @@ export async function verifyConnectorConnection(input: {
   }
   const { accessToken: _token, ...stored } = tokens;
   let fields: Record<string, string>;
+  let url: string;
   try {
     fields = credentialFields(raw, spec.parse, stored);
+    url = spec.verify.url(fields);
   } catch {
     return invalidCredentialResult(spec, null);
   }
   try {
-    const result = await fetchOperation(spec.verify.url(fields), {
+    const result = await fetchOperation(url, {
       method: spec.verify.method,
       signal: input.signal,
       headers: {
