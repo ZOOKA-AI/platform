@@ -37,6 +37,7 @@ import {
 export type ProbeCode =
   | "ok"
   | "not_connected"
+  | "invalid_credentials"
   | "unauthorized"
   | "provider_error"
   | "network_error"
@@ -604,6 +605,8 @@ export async function probeIntegration(input: {
       const code: ProbeCode =
         result.code === "not_connected"
           ? "not_connected"
+          : result.code === "invalid_credentials"
+            ? "invalid_credentials"
           : result.code === "network_error"
             ? "network_error"
             : "provider_error";

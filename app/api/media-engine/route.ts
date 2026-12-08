@@ -11,8 +11,11 @@ import {
 } from "@/lib/db/queries";
 import {
   generateStoredImage,
+  ImageGenerationDisabledError,
   ImageStageError,
+  PAID_IMAGE_DISABLED_MESSAGE,
 } from "@/lib/media/gateway-image";
+import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
 
 export const maxDuration = 180;
 
@@ -67,6 +70,14 @@ async function createJob(request: Request) {
         { status: 422 }
       );
     }
+    // Refuse before reserving a daily attempt. The shared image helper repeats
+    // this check so another caller cannot bypass the owner spending decision.
+    if (!paidGenerationEnabled()) {
+      return NextResponse.json(
+        { code: "paid_disabled", error: PAID_IMAGE_DISABLED_MESSAGE },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     if (!process.env.BLOB_READ_WRITE_TOKEN) {
       return NextResponse.json(
         { error: "Image storage is not configured" },
@@ -104,6 +115,13 @@ async function createJob(request: Request) {
         { headers: { "Cache-Control": "no-store" } }
       );
     } catch (error) {
+      if (error instanceof ImageGenerationDisabledError) {
+        await finishMediaJob({ id: job.id, status: "failed", error: "paid_disabled" }).catch(() => null);
+        return NextResponse.json(
+          { jobId: job.id, code: "paid_disabled", error: PAID_IMAGE_DISABLED_MESSAGE },
+          { status: 409, headers: { "Cache-Control": "no-store" } }
+        );
+      }
       const reference = randomUUID();
       const stage =
         error instanceof ImageStageError ? error.stage : "persistence";

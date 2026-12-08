@@ -185,3 +185,45 @@ test("a probe cancellation reaches the actual provider request and cannot be aud
   assert.equal(providerSignal?.aborted, true);
   assert.equal(catalog.appendAudit.mock.calls.length, 0);
 });
+
+test("malformed WhatsApp credentials are refused before verification or a read can reach the provider", async () => {
+  const raw = "private-test-token-status-401-without-a-phone-id";
+  catalog.getIntegrationTokens.mockResolvedValue({ accessToken: raw });
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+
+  const results = [
+    await verifyConnectorConnection({ workspaceId: "ws-a", providerId: "whatsapp" }),
+    await runConnectorOperation({ workspaceId: "ws-a", providerId: "whatsapp", operationId: "phone_number" }),
+  ];
+
+  for (const result of results) {
+    assert.equal(result.ok, false);
+    assert.equal(result.ok === false && result.code, "invalid_credentials");
+    assert.match(result.ok === false ? result.error : "", /PHONE_NUMBER_ID\|TOKEN/);
+    assert.ok(!JSON.stringify(result).includes(raw));
+  }
+  assert.equal(fetchMock.mock.calls.length, 0);
+  assert.equal(catalog.recordIntegrationUsage.mock.calls.length, 0);
+  assert.equal(catalog.appendAudit.mock.calls.length, 0);
+  assert.equal(catalog.markConnectionError.mock.calls.length, 0);
+});
+
+test.each(["123456|test-only-token", "123456|test-only-token|987654"])(
+  "valid WhatsApp credential formats still reach the fixed read-only verification endpoint (%s)",
+  async (raw) => {
+    catalog.getIntegrationTokens.mockResolvedValue({ accessToken: raw });
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse({ id: "123456", verified_name: "QA phone" })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await verifyConnectorConnection({ workspaceId: "ws-a", providerId: "whatsapp" });
+    assert.equal(result.ok, true);
+    assert.equal(fetchMock.mock.calls.length, 1);
+    assert.match(fetchMock.mock.calls[0][0], /^https:\/\/graph\.facebook\.com\/v21\.0\/123456\?/);
+    assert.equal(fetchMock.mock.calls[0][1]?.method, "GET");
+    assert.equal(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Authorization"), "Bearer test-only-token");
+    assert.ok(!JSON.stringify(result).includes("test-only-token"));
+  }
+);

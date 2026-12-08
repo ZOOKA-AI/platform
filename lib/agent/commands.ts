@@ -12,12 +12,20 @@ import { EVOLUTION_TOOL, dubaiDate, evolutionTaskTitle } from "@/lib/evolution/d
 import { ensureEvolutionProject } from "@/lib/evolution/project";
 import {
   appendAgentMessage,
+  finishMediaJob,
   getAgentHistory,
   getWorkspaceBilling,
+  reserveGatewayImage,
 } from "@/lib/db/queries";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
-import { generateStoredImage } from "@/lib/media/gateway-image";
+import {
+  generateStoredImage,
+  ImageGenerationDisabledError,
+  ImageStageError,
+  PAID_IMAGE_DISABLED_MESSAGE,
+} from "@/lib/media/gateway-image";
+import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
 
 /**
  * Command layer for the workspace agent.
@@ -272,6 +280,9 @@ export type CommandResult = {
     | "missing_parameters"
     | "invalid_parameters"
     | "forbidden_role"
+    | "paid_disabled"
+    | "daily_image_limit"
+    | "image_storage_not_configured"
     | "handler_failed"
     | "emergency_stop";
 };
@@ -522,18 +533,79 @@ async function execute(
 
   if (spec.id === "image.generate") {
     const image = params as z.infer<typeof imageParams>;
-    const url = await generateStoredImage({
-      organizationId: input.organizationId,
-      jobId: randomUUID(),
-      prompt: image.prompt,
-      cartoon: image.cartoon ?? false,
-    });
-    return {
-      command: spec.id,
-      ok: true,
-      message: "الصورة اتولّدت واتحفظت في تخزين مساحة العمل.",
-      data: { url },
-    };
+    if (!paidGenerationEnabled()) {
+      return { command: spec.id, ok: false, error: "paid_disabled", message: PAID_IMAGE_DISABLED_MESSAGE };
+    }
+    if (!process.env.BLOB_READ_WRITE_TOKEN) {
+      return {
+        command: spec.id, ok: false, error: "image_storage_not_configured",
+        message: "تخزين الصور غير مُعدّ على هذه البيئة. لم يُرسل طلب إلى مزوّد الصور.",
+      };
+    }
+
+    let jobId: string | undefined;
+    let stage: "admission" | "generation" | "persistence" = "admission";
+    try {
+      // The native console shares the same atomic daily attempt allowance as
+      // the image API; it cannot spend through an untracked random job ID.
+      const job = await reserveGatewayImage({
+        organizationId: input.organizationId,
+        actionType: image.cartoon ? "CARTOON" : "IMAGE",
+        prompt: image.prompt,
+      });
+      if (!job) {
+        return {
+          command: spec.id, ok: false, error: "daily_image_limit",
+          message: "وصلت مساحة العمل إلى حد محاولات الصور اليومي (3). يتجدد الحد منتصف الليل بتوقيت UTC.",
+        };
+      }
+      jobId = job.id;
+      stage = "generation";
+      const url = await generateStoredImage({
+        organizationId: input.organizationId,
+        jobId: job.id,
+        prompt: image.prompt,
+        cartoon: image.cartoon ?? false,
+      });
+      stage = "persistence";
+      const saved = await finishMediaJob({ id: job.id, status: "succeeded", assetUrl: url });
+      if (!saved) throw new Error("Unable to commit image result");
+      return {
+        command: spec.id,
+        ok: true,
+        message: "الصورة اتولّدت واتحفظت في تخزين مساحة العمل.",
+        data: { jobId: job.id, url },
+      };
+    } catch (error) {
+      const reference = randomUUID();
+      const disabled = error instanceof ImageGenerationDisabledError;
+      const failedStage = error instanceof ImageStageError ? error.stage : stage;
+      if (!disabled) {
+        console.error("[agent-image] operation failed", {
+          reference,
+          stage: failedStage,
+          category: error instanceof ImageStageError ? error.category : "unknown",
+          upstreamStatus: error instanceof ImageStageError ? error.upstreamStatus : null,
+        });
+      }
+      if (jobId) {
+        await finishMediaJob({
+          id: jobId, status: "failed",
+          error: disabled ? "paid_disabled" : `Image ${failedStage} failed. Reference: ${reference}`,
+        }).catch(() => {
+          console.error("[agent-image] failure status could not be persisted", { reference });
+        });
+      }
+      return {
+        command: spec.id,
+        ok: false,
+        error: disabled ? "paid_disabled" : "handler_failed",
+        message: disabled
+          ? PAID_IMAGE_DISABLED_MESSAGE
+          : `تعذّر إكمال الصورة. مرجع الدعم: ${reference}`,
+        data: jobId ? { jobId } : undefined,
+      };
+    }
   }
 
   return {

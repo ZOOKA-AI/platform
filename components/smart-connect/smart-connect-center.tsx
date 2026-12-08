@@ -69,6 +69,7 @@ function connectionFilter(state: PanelState): Exclude<ConnectionFilter, "all"> {
     case "NOT_CONFIGURED":
       return "available";
     case "AUTH_EXPIRED":
+    case "INVALID_CREDENTIAL":
     case "PERMISSION_DENIED":
     case "UNSUPPORTED":
       return "attention";
@@ -124,6 +125,7 @@ const TONE: Record<PanelState, string> = {
   EXECUTABLE: "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300",
   CONNECTED: "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300",
   AUTH_EXPIRED: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300",
+  INVALID_CREDENTIAL: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300",
   PERMISSION_DENIED: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300",
   UNSUPPORTED: "border-border bg-muted text-muted-foreground",
   NOT_CONFIGURED: "border-border bg-muted text-muted-foreground",
@@ -405,7 +407,7 @@ export function SmartConnectCenter({
           const probe = result && !("forbidden" in result) ? result : null;
           const description = (ar ? plan.descriptionAr : plan.description) ?? plan.description;
           const linked = connectionFilter(state) === "connected";
-          const reconnect = state === "AUTH_EXPIRED" || state === "PERMISSION_DENIED";
+          const reconnect = state === "AUTH_EXPIRED" || state === "INVALID_CREDENTIAL" || state === "PERMISSION_DENIED";
           const guideHref = plan.action === "advanced" && !chatId ? connectorSettingsHref(provider) : null;
           const setupLabel = reconnect
             ? ar ? "إعادة الربط" : "Reconnect"
@@ -457,6 +459,14 @@ export function SmartConnectCenter({
                 {testFailed && (
                   <p className="text-xs text-muted-foreground" role="status">
                     {ar ? "تعذّر التحقق الآن. جرّب اختبار الاتصال مجددًا." : "Could not verify now. Try testing the connection again."}
+                  </p>
+                )}
+                {state === "INVALID_CREDENTIAL" && (
+                  <p className="text-xs text-muted-foreground" role="status">
+                    {ar
+                      ? "صيغة بيانات الاتصال المحفوظة غير صحيحة. اختر إعادة الربط لتصحيحها."
+                      : "The saved connection details have an invalid format. Choose Reconnect to correct them."}
+                    {plan.tokenHint && <> {ar ? plan.tokenHint.ar : plan.tokenHint.en}</>}
                   </p>
                 )}
               </div>

@@ -246,6 +246,25 @@ describe("integration probe", () => {
     }
   });
 
+  it("reports an invalid stored credential format as a correction required, not a network failure", async () => {
+    getConnectorSpec.mockReturnValue({ providerId: "whatsapp" });
+    verifyConnectorConnection.mockResolvedValue({
+      ok: false,
+      providerId: "whatsapp",
+      operationId: null,
+      code: "invalid_credentials",
+      error: "Reconnect using PHONE_NUMBER_ID|TOKEN, optionally followed by |WABA_ID.",
+    });
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "whatsapp" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "invalid_credentials",
+      state: "INVALID_CREDENTIAL",
+      httpStatus: null,
+      account: null,
+    });
+  });
+
   // Google is VERIFIED only after Google answers a live read for that product.
   it("google: a live read that answers is VERIFIED, with the account Google reports", async () => {
     getGoogleDriveAccessToken.mockResolvedValue("live-token");
