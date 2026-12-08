@@ -1,4 +1,3 @@
-import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -7,25 +6,20 @@ const {
   deleteOAuthConnection,
   disconnectIntegration,
   getOAuthConnection,
-  getWorkspaceContext,
   listWorkspaceIntegrations,
-  selectRemaining,
-  transaction,
+  requireWorkspaceRole,
+  runInTenantPhase,
 } = vi.hoisted(() => ({
   deleteOAuthConnection: vi.fn(),
   disconnectIntegration: vi.fn(),
   getOAuthConnection: vi.fn(),
-  getWorkspaceContext: vi.fn(),
   listWorkspaceIntegrations: vi.fn(),
-  selectRemaining: vi.fn(),
-  transaction: vi.fn(),
+  requireWorkspaceRole: vi.fn(),
+  runInTenantPhase: vi.fn(),
 }));
 
-vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext }));
-vi.mock("@/lib/db/queries", () => ({ db: { transaction } }));
-vi.mock("@/lib/db/request-tenant", () => ({
-  withRequestTenantHandler: (handler: unknown) => handler,
-}));
+vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase }));
 vi.mock("@/lib/integrations/catalog", () => ({
   disconnectIntegration,
   listWorkspaceIntegrations,
@@ -42,7 +36,7 @@ import { DELETE, GET } from "@/app/api/integrations/[provider]/route";
 
 const workspace = {
   organizationId: "11afc742-37d1-4467-8cb0-4544bbcc0246",
-  role: "owner",
+  role: "member",
   user: { id: "user-a", type: "regular" },
 };
 
@@ -57,14 +51,12 @@ function call(handler: typeof GET | typeof DELETE, provider: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  getWorkspaceContext.mockResolvedValue(workspace);
+  requireWorkspaceRole.mockResolvedValue(workspace);
   getOAuthConnection.mockResolvedValue(null);
   listWorkspaceIntegrations.mockResolvedValue([]);
-  selectRemaining.mockReturnValue({ limit: () => Promise.resolve([]) });
-  const transactionHandle = {
-    select: () => ({ from: () => ({ where: selectRemaining }) }),
-  };
-  transaction.mockImplementation((work) => work(transactionHandle));
+  deleteOAuthConnection.mockResolvedValue(true);
+  disconnectIntegration.mockResolvedValue(true);
+  runInTenantPhase.mockImplementation((_actor, work) => work());
   for (const prefix of ["FACEBOOK_LOGIN", "LINKEDIN", "X", "SHOPIFY"]) {
     vi.stubEnv(`${prefix}_CLIENT_ID`, "test-only-id");
     vi.stubEnv(`${prefix}_CLIENT_SECRET`, "test-only-secret");
@@ -73,9 +65,9 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe("integration provider status and disconnection", () => {
+describe("personal integration provider status and disconnection", () => {
   test.each(["meta", "linkedin", "x"])(
-    "shows the OAuth account for %s when present",
+    "shows the caller's OAuth account for %s when present",
     async (provider) => {
       getOAuthConnection.mockResolvedValue({
         accountName: "Consent account",
@@ -90,13 +82,19 @@ describe("integration provider status and disconnection", () => {
       });
       expect(getOAuthConnection).toHaveBeenCalledWith(
         workspace.organizationId,
-        provider
+        provider,
+        workspace.user.id
       );
       expect(listWorkspaceIntegrations).not.toHaveBeenCalled();
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(runInTenantPhase).toHaveBeenCalledWith(
+        { organizationId: workspace.organizationId, userId: workspace.user.id },
+        expect.any(Function)
+      );
     }
   );
 
-  test("keeps a working pasted key visible without promising unconfigured OAuth", async () => {
+  test("keeps a working personal key visible without promising unconfigured OAuth", async () => {
     vi.stubEnv("LINKEDIN_CLIENT_ID", "");
     listWorkspaceIntegrations.mockResolvedValue([
       {
@@ -112,7 +110,8 @@ describe("integration provider status and disconnection", () => {
       accountName: "Key account",
     });
     expect(listWorkspaceIntegrations).toHaveBeenCalledWith(
-      workspace.organizationId
+      workspace.organizationId,
+      workspace.user.id
     );
   });
 
@@ -127,42 +126,39 @@ describe("integration provider status and disconnection", () => {
   });
 
   test.each(["meta", "linkedin", "x"])(
-    "clears both %s grants in the same workspace",
+    "lets a regular member revoke only their own %s grants",
     async (provider) => {
       const response = await call(DELETE, provider);
       expect(await response.json()).toEqual({ provider, connected: false });
       expect(deleteOAuthConnection).toHaveBeenCalledWith(
         workspace.organizationId,
-        provider
+        provider,
+        workspace.user.id
       );
       expect(disconnectIntegration).toHaveBeenCalledWith(
         workspace.organizationId,
         provider,
         workspace.user.id
       );
-      expect(transaction).toHaveBeenCalledTimes(1);
-      const { sql, params } = new PgDialect().sqlToQuery(
-        selectRemaining.mock.calls[0][0]
+      expect(requireWorkspaceRole).toHaveBeenCalledWith("member");
+      expect(runInTenantPhase).toHaveBeenCalledTimes(1);
+      expect(runInTenantPhase).toHaveBeenCalledWith(
+        { organizationId: workspace.organizationId, userId: workspace.user.id },
+        expect.any(Function)
       );
-      expect(sql).toContain('"organizationId" = $1');
-      expect(sql).toContain('"provider" = $2');
-      expect(params).toEqual([workspace.organizationId, provider]);
     }
   );
 
   test("does not report success when the OAuth grant remains", async () => {
-    selectRemaining.mockReturnValue({
-      limit: () => Promise.resolve([{ provider: "meta" }]),
-    });
+    deleteOAuthConnection.mockResolvedValue(false);
     const response = await call(DELETE, "meta");
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "disconnect_failed" });
+    expect(disconnectIntegration).not.toHaveBeenCalled();
   });
 
-  test("does not report success when the token grant remains after an update", async () => {
-    listWorkspaceIntegrations.mockResolvedValue([
-      { providerId: "meta", status: "expired" },
-    ]);
+  test("does not report success when the personal token grant remains", async () => {
+    disconnectIntegration.mockResolvedValue(false);
     const response = await call(DELETE, "meta");
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "disconnect_failed" });
@@ -174,15 +170,74 @@ describe("integration provider status and disconnection", () => {
     );
     const response = await call(DELETE, "meta");
     expect(response.status).toBe(503);
-    expect(selectRemaining).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({ error: "disconnect_failed" });
   });
 
-  test("requires an administrator before changing either store", async () => {
-    getWorkspaceContext.mockResolvedValue({ ...workspace, role: "member" });
+  test("does not report success or expose storage errors when OAuth revocation fails", async () => {
+    deleteOAuthConnection.mockRejectedValue(
+      new Error("synthetic-private-storage-value")
+    );
     const response = await call(DELETE, "meta");
-    expect(response.status).toBe(403);
-    expect(deleteOAuthConnection).not.toHaveBeenCalled();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "disconnect_failed" });
     expect(disconnectIntegration).not.toHaveBeenCalled();
-    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["no authenticated membership", null],
+    [
+      "a guest identity",
+      { ...workspace, user: { ...workspace.user, type: "guest" } },
+    ],
+  ])(
+    "rejects %s before reading or changing credentials",
+    async (_label, context) => {
+      requireWorkspaceRole.mockResolvedValue(context);
+      for (const handler of [GET, DELETE]) {
+        const response = await call(handler, "meta");
+        expect(response.status).toBe(401);
+      }
+      expect(getOAuthConnection).not.toHaveBeenCalled();
+      expect(listWorkspaceIntegrations).not.toHaveBeenCalled();
+      expect(deleteOAuthConnection).not.toHaveBeenCalled();
+      expect(disconnectIntegration).not.toHaveBeenCalled();
+      expect(runInTenantPhase).not.toHaveBeenCalled();
+    }
+  );
+
+  test("rebinds status and revocation to the signed-in member after an account switch", async () => {
+    const secondMember = {
+      ...workspace,
+      user: { id: "user-b", type: "regular" },
+    };
+    requireWorkspaceRole.mockResolvedValue(secondMember);
+    await call(GET, "meta");
+    await call(DELETE, "meta");
+    expect(getOAuthConnection).toHaveBeenCalledWith(
+      workspace.organizationId,
+      "meta",
+      "user-b"
+    );
+    expect(listWorkspaceIntegrations).toHaveBeenCalledWith(
+      workspace.organizationId,
+      "user-b"
+    );
+    expect(deleteOAuthConnection).toHaveBeenCalledWith(
+      workspace.organizationId,
+      "meta",
+      "user-b"
+    );
+    expect(disconnectIntegration).toHaveBeenCalledWith(
+      workspace.organizationId,
+      "meta",
+      "user-b"
+    );
+    for (const callNumber of [1, 2]) {
+      expect(runInTenantPhase).toHaveBeenNthCalledWith(
+        callNumber,
+        { organizationId: workspace.organizationId, userId: "user-b" },
+        expect.any(Function)
+      );
+    }
   });
 });
