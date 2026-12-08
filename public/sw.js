@@ -10,7 +10,7 @@
  * so a stale cache can never shadow a development build.
  */
 
-const VERSION = "zooka-v2";
+const VERSION = "zooka-v3";
 const STATIC_CACHE = `${VERSION}-static`;
 const OFFLINE_URL = "/offline.html";
 
@@ -65,6 +65,22 @@ function isCacheableStatic(url) {
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/images/") ||
     url.pathname.startsWith("/fonts/")
+  );
+}
+
+function needsOriginalCredentials(response) {
+  const type = (response.headers.get("content-type") || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return (
+    response.status === 401 ||
+    response.status === 403 ||
+    (response.status >= 300 && response.status < 400) ||
+    response.redirected ||
+    response.type === "opaqueredirect" ||
+    type === "text/html" ||
+    type === "application/xhtml+xml"
   );
 }
 
@@ -178,6 +194,12 @@ self.addEventListener("fetch", (event) => {
           cache = null;
         }
         const fresh = await fetch(request, { credentials: "omit" });
+        if (needsOriginalCredentials(fresh)) {
+          // Deployment protection can require the browser's session even for
+          // scripts. Keep that response out of the shared cache, regardless of
+          // its MIME type or cache headers, and preserve the original request.
+          return fetch(request, { cache: "no-store" });
+        }
         if (cache && isPublicResponse(fresh)) {
           await cache.put(request, fresh.clone()).catch(() => {
             // A storage limit must not prevent an online asset from loading.
