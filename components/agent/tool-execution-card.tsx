@@ -1,6 +1,9 @@
 "use client";
 
+import { useBilling } from "@/components/billing-provider";
+import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess } from "@/components/google-workspace-consent-notice";
 import type { UseChatHelpers } from "@ai-sdk/react";
+import { providerForTool } from "@/lib/agent/connector-status";
 import { savePendingTask } from "@/lib/agent/pending-task";
 import {
   classifyToolPart,
@@ -9,6 +12,7 @@ import {
   STATUS_LABELS,
 } from "@/lib/ai/execution-status";
 import { safeCallbackPath } from "@/lib/auth/safe-callback";
+import { connectorSettingsHref, safeReturnPath } from "@/lib/integrations/settings-link";
 import type { ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -89,20 +93,11 @@ function RunCodeApprovalDetails({ input }: { input: unknown }) {
 
 /**
  * Before leaving for a consent screen from a tool card, keep the chat's current request so it is
- * resumed on return (see lib/agent/pending-task.ts). The chat comes from the link's returnTo.
+ * resumed on return (see lib/agent/pending-task.ts). The product is not the shared callback ID.
  */
-function keepRequestForReturn(url: string, output: unknown) {
-  try {
-    const returnTo =
-      new URL(url, window.location.origin).searchParams.get("returnTo") ??
-      window.location.pathname;
-    const chatId = /^\/chat\/([A-Za-z0-9-]{1,64})$/.exec(returnTo)?.[1];
-    const provider = (output as { providerId?: unknown } | null)?.providerId;
-    if (chatId && typeof provider === "string")
-      savePendingTask(chatId, provider);
-  } catch {
-    // resuming is a convenience; the link still works
-  }
+function keepRequestForReturn(returnTo: string | null, provider: string | null) {
+  const chatId = returnTo?.startsWith("/chat/") ? returnTo.slice(6) : null;
+  if (chatId && provider) savePendingTask(chatId, provider);
 }
 
 /**
@@ -146,17 +141,40 @@ function reauthorizeUrlOf(output: unknown): string | null {
   return typeof value === "string" ? safeCallbackPath(value) : null;
 }
 
+const GOOGLE_PRODUCTS = new Set(["gmail", "google_drive", "google_calendar"]);
+
+function reconnectFor(part: GenericToolPart, chatId: string) {
+  const raw = reauthorizeUrlOf(part.output);
+  if (!raw) return null;
+  const name = part.type.slice("tool-".length);
+  const provider = providerForTool(name) ?? providerForTool("", part.input) ?? providerForTool("", part.output);
+  const returnTo = safeReturnPath(`/chat/${chatId}`) ??
+    safeReturnPath(new URL(raw, "https://local.invalid").searchParams.get("returnTo"));
+  const google = GOOGLE_PRODUCTS.has(provider ?? "") || googleWorkspaceAccess(raw) !== null;
+  if (!google) return { href: raw, provider, returnTo, google: false };
+
+  // A read failure must not start the shared full Google grant. Settings offers the same personal
+  // disclosure and explicit read/full choices as Smart Connect, preserving the actual product.
+  const requestedProvider = GOOGLE_PRODUCTS.has(provider ?? "") ? provider : null;
+  const href = requestedProvider
+    ? connectorSettingsHref(requestedProvider, returnTo)
+    : `/settings/integrations${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}#connector-settings`;
+  return { href, provider: requestedProvider, returnTo, google: true };
+}
+
 /**
  * Card for every tool without a dedicated renderer. Before this, such tools rendered nothing,
  * so a GitHub read that failed with 401 left only the model's prose (which said PASS).
  * The status comes from the output and the server execution ledger, never from the model.
  */
 export function ToolExecutionCard({
+  chatId,
   part,
   ledger,
   addToolApprovalResponse,
   isReadonly,
 }: {
+  chatId: string;
   part: GenericToolPart;
   ledger?: ExecutionLogEntry[];
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
@@ -165,7 +183,9 @@ export function ToolExecutionCard({
   const name = part.type.slice("tool-".length);
   const { status, error } = classifyToolPart(part, ledger);
   const entry = ledger?.find((line) => line.toolCallId === part.toolCallId);
-  const reconnect = reauthorizeUrlOf(part.output);
+  const { lang } = useBilling();
+  const reconnect = reconnectFor(part, chatId);
+  const googleWrite = name === "sendGmailMessage" || name === "createCalendarEvent";
   const download = status === "SUCCESS" ? downloadOf(part.output) : null;
   const approvalId = part.approval?.id;
 
@@ -245,14 +265,33 @@ export function ToolExecutionCard({
           تنزيل {download.filename}
         </a>
       )}
+      {reconnect?.google && (status === "FAILED" || status === "BLOCKED") && (
+        <>
+          <GoogleWorkspaceConsentNotice
+            ar={lang === "ar"}
+            access={reconnect.provider === "google_calendar" ? "full" : "choice"}
+          />
+          {googleWrite && (
+            <p className="text-muted-foreground mt-2 text-xs">
+              {lang === "ar"
+                ? "يتطلب هذا الإجراء صلاحيات Google الكاملة الموضّحة في الإعدادات. اخترها صراحةً إذا أردت متابعة هذا الإجراء."
+                : "This action needs the full Google permissions shown in settings. Choose them explicitly if you want to continue this action."}
+            </p>
+          )}
+        </>
+      )}
       {reconnect && (status === "FAILED" || status === "BLOCKED") && (
         <a
           className="hover:bg-muted mt-3 inline-block rounded-md border px-3 py-1.5 text-sm"
           data-testid="tool-reconnect"
-          href={reconnect}
-          onClick={() => keepRequestForReturn(reconnect, part.output)}
+          href={reconnect.href}
+          onClick={(event) => {
+            if (!event.defaultPrevented) keepRequestForReturn(reconnect.returnTo, reconnect.provider);
+          }}
         >
-          ربط / إعادة التفويض
+          {reconnect.google
+            ? lang === "ar" ? "مراجعة صلاحيات Google" : "Review Google permissions"
+            : lang === "ar" ? "ربط / إعادة التفويض" : "Connect / reauthorize"}
         </a>
       )}
     </div>

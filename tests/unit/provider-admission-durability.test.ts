@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { taskUsageFixtureSql } from "../helpers/task-usage-schema";
 
 // Real HTTP handlers, tenant transactions, admission SQL and terminal writes.
 // Only authenticated identity, entitlement lookup and external services are fixtures.
@@ -108,6 +109,7 @@ describe.skipIf(!ready)("provider admission is committed before external work", 
     runtimeUrl.pathname = `/${database}`;
     observer = postgres(adminUrl.toString(), { max: 1, onnotice: () => undefined });
     await observer.unsafe(`
+      ${taskUsageFixtureSql}
       CREATE TABLE "Organization" (id uuid PRIMARY KEY);
       CREATE TABLE "User" (id uuid PRIMARY KEY);
       CREATE TABLE "OrganizationMember" ("organizationId" uuid, "userId" uuid, PRIMARY KEY ("organizationId", "userId"));
@@ -139,16 +141,23 @@ describe.skipIf(!ready)("provider admission is committed before external work", 
       REVOKE ALL ON FUNCTION fixture_authorized_org() FROM PUBLIC;
       GRANT USAGE ON SCHEMA public TO "${role}";
       GRANT EXECUTE ON FUNCTION fixture_authorized_org() TO "${role}";
-      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "Base44AgentSession" TO "${role}";
+      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "Base44AgentSession", "AgentTask", "AgentExecution" TO "${role}";
       CREATE FUNCTION reject_fixture_settlement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
         IF NEW.prompt LIKE '%rollback-settlement%' THEN RAISE EXCEPTION 'synthetic settlement rollback'; END IF;
         RETURN NEW;
       END $$;
       CREATE TRIGGER fixture_settlement BEFORE UPDATE ON "MediaJob" FOR EACH ROW EXECUTE FUNCTION reject_fixture_settlement();
     `);
-    for (const table of ["MediaJob", "UsageEvent", "AgentMessage", "Base44AgentSession"]) {
-      const condition = `"organizationId" = fixture_authorized_org()` +
-        (table === "MediaJob" ? "" : ` AND "userId" = nullif(current_setting('request.jwt.claim.sub', true), '')::uuid`);
+    for (const table of ["MediaJob", "UsageEvent", "AgentMessage", "Base44AgentSession", "AgentTask", "AgentExecution"]) {
+      const personal = table === "AgentTask" || table === "AgentExecution";
+      const owner = personal ? '"organizationId"::uuid' : '"organizationId"';
+      const userCondition = personal
+        ? table === "AgentTask"
+          ? ` AND "actorUserId" = nullif(current_setting('request.jwt.claim.sub', true), '')::uuid`
+          : ` AND EXISTS (SELECT 1 FROM "AgentTask" t WHERE t.id = "AgentExecution"."taskId"
+              AND t."organizationId" = "AgentExecution"."organizationId")`
+        : table === "MediaJob" ? "" : ` AND "userId" = nullif(current_setting('request.jwt.claim.sub', true), '')::uuid`;
+      const condition = `${owner} = fixture_authorized_org()${userCondition}`;
       await observer.unsafe(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY; ALTER TABLE "${table}" FORCE ROW LEVEL SECURITY;
         CREATE POLICY fixture_tenant ON "${table}" FOR ALL TO "${role}" USING (${condition}) WITH CHECK (${condition});`);
     }

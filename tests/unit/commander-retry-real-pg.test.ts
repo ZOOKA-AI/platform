@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 /**
@@ -15,11 +15,24 @@ vi.mock("server-only", () => ({}));
 // commander-scope imports the caller resolver, which pulls next-auth (unresolved
 // under vitest). These tests call the domain functions directly.
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  get db() {
-    throw new Error("shared connection used: the request escaped its tenant scope");
-  },
-}));
+vi.mock("@/lib/db/queries", async (original) => {
+  const actual = await original<typeof import("@/lib/db/queries")>();
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
+  const scoped = () => {
+    const active = commanderActiveDb();
+    if (!active) throw new Error("shared connection used: the request escaped its tenant scope");
+    return active;
+  };
+  return {
+    get db() { return scoped(); },
+    reserveWorkspaceUsage: (...args: Parameters<typeof actual.reserveWorkspaceUsage>) => {
+      scoped(); return actual.reserveWorkspaceUsage(...args);
+    },
+    settleWorkspaceUsageReservation: (...args: Parameters<typeof actual.settleWorkspaceUsageReservation>) => {
+      scoped(); return actual.settleWorkspaceUsageReservation(...args);
+    },
+  };
+});
 
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import {
@@ -51,49 +64,10 @@ const agent = (organizationId = ORG_A) =>
     role: "worker",
   }) as never;
 
-async function applyMigrations() {
-  const files = [
-    "0027_agent_command_center.sql",
-    "pending/0028_agent_tenant_scope.sql",
-    "pending/0030_agent_rls_policies.sql",
-    "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-    // Ends with the catalogue assertions that the runtime role holds exactly the grants the
-    // deployment expects, so a suite that touches 0031 leaves the shared database in the state
-    // every other suite reads from, and says so out loud if it cannot.
-    "pending/0058_runtime_grants_repair.sql",
-  ];
-  for (const name of files) {
-    const body = readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
-    for (const part of body.split("--> statement-breakpoint")) {
-      const statement = part.trim();
-      if (!statement) continue;
-      // 0031 opens with `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM zooka_runtime`,
-      // a blanket statement written for a database that has never been repaired. Re-applying
-      // it here strips every runtime grant that 0051 and 0058 put back, and with four workers
-      // the strip is visible to any suite reading through the runtime role at that moment:
-      // that is the "permission denied for table AgentExecution" seen in CI while the same
-      // suite passes on a quiet database. The role and its policies already exist; skip the
-      // blanket revoke and let the repair below restore the intended grant state.
-      if (/REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public/i.test(statement)) continue;
-      try {
-        await admin.unsafe(statement);
-      } catch (error) {
-        if (!/already exists|does not exist/i.test((error as Error).message)) throw error;
-      }
-    }
-  }
-}
-
 /** Runs a task to a given terminal state using the real functions. */
 async function taskIn(state: "failed" | "completed" | "in_progress") {
   const task = await withCommanderScope(ORG_A, () =>
-    createTask({ organizationId: ORG_A, title: "retry me", instruction: "x", createdBy: "owner-a" })
+    createTask({ organizationId: ORG_A, title: "retry me", instruction: "x", createdBy: "owner-a", payload: { tool: "workspace_readiness_inspect" } })
   );
   await withCommanderScope(ORG_A, () => claimTask(agent(), task.id));
   if (state === "in_progress") return task;
@@ -115,7 +89,7 @@ describe.skipIf(!ready)("retry on real PostgreSQL, inside the tenant transaction
     // Vitest runs files in parallel and these suites share one database, so they
     // take turns instead of truncating each other's fixtures mid-run.
     await admin.unsafe("select pg_advisory_lock(727272)");
-    await applyMigrations();
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentDecision"`;
     await admin`delete from "AgentTask"`;
@@ -185,6 +159,7 @@ describe.skipIf(!ready)("retry on real PostgreSQL, inside the tenant transaction
         instruction: "x",
         createdBy: "owner-a",
         approvalRequired: true,
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     const approval = await withCommanderScope(ORG_A, () =>
@@ -219,6 +194,7 @@ describe.skipIf(!ready)("retry on real PostgreSQL, inside the tenant transaction
         instruction: "x",
         createdBy: "owner-a",
         approvalRequired: true,
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     const approval = await withCommanderScope(ORG_A, () =>

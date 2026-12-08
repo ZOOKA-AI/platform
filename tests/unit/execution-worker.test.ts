@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
+import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 
 /**
  * The worker on a real PostgreSQL server, running as `zooka_runtime`.
@@ -15,15 +15,31 @@ import { afterAll, beforeAll, describe, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  get db() {
-    throw new Error("shared connection used: the request escaped its tenant scope");
-  },
+vi.mock("@/lib/db/queries", async (original) => {
+  const actual = await original<typeof import("@/lib/db/queries")>();
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
+  const scoped = () => {
+    const active = commanderActiveDb();
+    if (!active) throw new Error("shared connection used: the request escaped its tenant scope");
+    return active;
+  };
+  return {
+    get db() { return scoped(); },
+    reserveWorkspaceUsage: (...args: Parameters<typeof actual.reserveWorkspaceUsage>) => {
+      scoped(); return actual.reserveWorkspaceUsage(...args);
+    },
+    settleWorkspaceUsageReservation: (...args: Parameters<typeof actual.settleWorkspaceUsageReservation>) => {
+      scoped(); return actual.settleWorkspaceUsageReservation(...args);
+    },
+  };
+});
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: async () => ({ isPaid: true, plan: "pro" }),
 }));
 
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
+import { nativeTaskUser, seedNativeTaskActors, seedNativePersonalToken } from "../helpers/native-task-actors";
 import { cancelTask, createTask, finishExecution, getTask, requestApproval } from "@/lib/agents/command-center";
-import { encryptTokens } from "@/lib/integrations/catalog";
 import { WORKER_TOOLS, executionReport, runTask } from "@/lib/agents/worker";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 
@@ -33,6 +49,10 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
+function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
+  return realCommanderScope(organizationId, work, nativeTaskUser(organizationId));
+}
+
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const AGENT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
@@ -103,6 +123,8 @@ async function newTask(organizationId = ORG_A, extra: Record<string, unknown> = 
       title: "Inspect the repository",
       instruction: "Read the repository metadata and the first lines of package.json",
       createdBy: "owner",
+      actorUserId: nativeTaskUser(organizationId),
+      payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot" },
       ...extra,
     })
   );
@@ -112,58 +134,35 @@ describe.skipIf(!ready)("execution worker", () => {
   beforeAll(async () => {
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
     process.env.WORKER_GITHUB_ALLOWED_REPOS = "zooka-ai/platform,zooka-ai/chatbot";
     // Local test key only: no production value is read, echoed or stored.
     process.env.TOKEN_ENCRYPTION_KEY =
       process.env.TOKEN_ENCRYPTION_KEY ?? Buffer.alloc(32, 7).toString("base64");
-    // Offline tests get a fake credential; a live run keeps the real one.
-    // Offline runs are single-tenant by declaration: there is no workspace
-    // connection in this database, so the platform credential is the only route.
-    process.env.WORKER_ALLOW_SHARED_CREDENTIAL = process.env.WORKER_GITHUB_TOKEN ? "0" : "1";
-    if (!process.env.WORKER_GITHUB_TOKEN) {
-      process.env.GITHUB_ACCESS_TOKEN = process.env.GITHUB_ACCESS_TOKEN ?? "ghp_" + "a".repeat(36);
-    }
-    admin = postgres(ADMIN as string, { max: 2 });
+    // Provider transport is always stubbed; the credential is a real personal row.
+    delete process.env.WORKER_ALLOW_SHARED_CREDENTIAL;
+    admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
 
-    const files = [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-      // Must come after 0031: that migration revokes every table grant, so any
-      // grant added earlier would be erased by a re-run.
-      "pending/0035_worker_lease_and_scheduler.sql",
-      // The evolution cycle files its specification as a project document (after 0031, for its grant).
-      "pending/0042_project_documents.sql",
-    ];
-    for (const name of files) {
-      const body = readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) continue;
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (!/already exists|does not exist|skipping/i.test((error as Error).message)) throw error;
-        }
-      }
-    }
+
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentDecision"`;
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentTask"`;
     await admin`delete from "AgentIdentity"`;
+    await seedNativeTaskActors(admin, [ORG_A, ORG_B]);
+    await admin`delete from personal_integration_connection where organization_id in (${ORG_A}, ${ORG_B})`;
+    await seedNativePersonalToken(admin, ORG_A);
+
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId")
                 values (${AGENT_A},'a-agent','A','worker','ha',${ORG_A}),
                        (${AGENT_B},'b-agent','B','worker','hb',${ORG_B})`;
   }, 120_000);
+
+  beforeEach(async () => {
+    await seedNativePersonalToken(admin, ORG_A);
+  });
 
   afterAll(async () => {
     await admin.unsafe("select pg_advisory_unlock(727272)").catch(() => {});
@@ -172,9 +171,7 @@ describe.skipIf(!ready)("execution worker", () => {
 
   test("an unauthorised tool is refused before the task is even claimed", async () => {
     const task = await newTask();
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, { taskId: task.id, tool: "sql_execute" })
-    );
+    const outcome = await runTask(agentA, { taskId: task.id, tool: "sql_execute" });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "tool_not_authorized");
     const [row] = await admin`select status from "AgentTask" where id = ${task.id}`;
@@ -183,9 +180,7 @@ describe.skipIf(!ready)("execution worker", () => {
 
   test("another organisation cannot run this task", async () => {
     const task = await newTask(ORG_A);
-    const outcome = await withCommanderScope(ORG_B, () =>
-      runTask(agentB, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" } })
-    );
+    const outcome = await runTask(agentB, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" } });
     assert.equal(outcome.error, "task_not_found");
     const [row] = await admin`select status from "AgentTask" where id = ${task.id}`;
     assert.equal(row.status, "pending");
@@ -199,23 +194,19 @@ describe.skipIf(!ready)("execution worker", () => {
         { organizationId: ORG_A, taskId: task.id, reason: "reads a private repository" }
       )
     );
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() })
-    );
+    const outcome = await runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() });
     assert.equal(outcome.error, "approval_required");
     assert.equal(outcome.executionId, null, "no attempt was recorded for a task that never ran");
   });
 
   test("a successful run completes the task with the tool's own answer as evidence", async () => {
-    const task = await newTask();
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, {
+    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "zooka-ai/platform", paths: ["package.json"] } });
+    const outcome = await runTask(agentA, {
         taskId: task.id,
         tool: "github_repo_inspect",
         payload: { repo: "zooka-ai/platform", paths: ["package.json"] },
         fetchImpl: fetchStub({ repository: "zooka-ai/platform" }),
-      })
-    );
+      });
 
     assert.equal(outcome.ok, true);
     assert.equal(outcome.status, "completed");
@@ -233,14 +224,12 @@ describe.skipIf(!ready)("execution worker", () => {
 
   test("a failing tool fails the task and records the error, never a completion", async () => {
     const task = await newTask();
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, {
+    const outcome = await runTask(agentA, {
         taskId: task.id,
         tool: "github_repo_inspect",
         payload: { repo: "zooka-ai/chatbot" },
         fetchImpl: fetchStub({ repoStatus: 500 }),
-      })
-    );
+      });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.status, "failed");
 
@@ -254,15 +243,13 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("a repository outside the authorised scope is refused", async () => {
-    const task = await newTask();
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, {
+    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "someone-else/private-thing" } });
+    const outcome = await runTask(agentA, {
         taskId: task.id,
         tool: "github_repo_inspect",
         payload: { repo: "someone-else/private-thing" },
         fetchImpl: fetchStub(),
-      })
-    );
+      });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "repo_not_authorized");
   });
@@ -272,14 +259,12 @@ describe.skipIf(!ready)("execution worker", () => {
     await admin`insert into "AgentExecution" ("taskId","organizationId","agentId",tool,attempt,status)
                 values (${task.id}, ${ORG_A}, ${AGENT_A}, 'github_repo_inspect', 1, 'running')`;
 
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, {
+    const outcome = await runTask(agentA, {
         taskId: task.id,
         tool: "github_repo_inspect",
         payload: { repo: "zooka-ai/chatbot" },
         fetchImpl: fetchStub(),
-      })
-    );
+      });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "duplicate_execution");
 
@@ -292,25 +277,20 @@ describe.skipIf(!ready)("execution worker", () => {
     const tool = WORKER_TOOLS.github_repo_inspect;
     const original = tool.run;
 
-    // The cancellation happens on the worker's own transaction, which is what a
-    // mid-flight cancel looks like to the runner: the row is already gone from
-    // under it by the time the tool answers. Cancelling from a second connection
-    // would simply block on the claim's row lock, which is a different (and also
-    // correct) behaviour: the task is not interruptible until the tool returns.
+    // Provider work runs outside a transaction; an independent authenticated
+    // cancellation can commit while the provider is still working.
     tool.run = async () => {
-      await cancelTask({ organizationId: ORG_A, taskId: task.id, reason: "owner cancelled", by: "owner" });
+      await withCommanderScope(ORG_A, () => cancelTask({ organizationId: ORG_A, taskId: task.id, reason: "owner cancelled", by: "owner" }));
       return { ok: true, summary: "read succeeded", evidence: { repo: "zooka-ai/chatbot" } };
     };
 
     try {
-      const outcome = await withCommanderScope(ORG_A, () =>
-        runTask(agentA, {
+      const outcome = await runTask(agentA, {
           taskId: task.id,
           tool: "github_repo_inspect",
           payload: { repo: "zooka-ai/chatbot" },
           fetchImpl: fetchStub(),
-        })
-      );
+        });
 
       assert.equal(outcome.ok, false);
       assert.equal(outcome.error, "cancelled_during_execution");
@@ -331,9 +311,7 @@ describe.skipIf(!ready)("execution worker", () => {
       await admin`insert into "AgentExecution" ("taskId","organizationId","agentId",tool,attempt,status,"finishedAt")
                   values (${task.id}, ${ORG_A}, ${AGENT_A}, 'github_repo_inspect', ${attempt}, 'failed', now())`;
     }
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() })
-    );
+    const outcome = await runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() });
     assert.equal(outcome.error, "retry_limit_reached");
 
     const [row] = await admin`select status, evidence from "AgentTask" where id = ${task.id}`;
@@ -351,14 +329,12 @@ describe.skipIf(!ready)("execution worker", () => {
       })) as unknown as typeof fetch;
     try {
       const task = await newTask();
-      const outcome = await withCommanderScope(ORG_A, () =>
-        runTask(agentA, {
+      const outcome = await runTask(agentA, {
           taskId: task.id,
           tool: "github_repo_inspect",
           payload: { repo: "zooka-ai/chatbot" },
           fetchImpl: hangingFetch,
-        })
-      );
+        });
       assert.equal(outcome.status, "timed_out");
       const [row] = await admin`select status from "AgentTask" where id = ${task.id}`;
       assert.equal(row.status, "failed");
@@ -370,16 +346,14 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("credentials never reach the stored evidence", async () => {
-    const task = await newTask();
+    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot", paths: ["config.ts"] } });
     const leaky = "const token = 'ghp_" + "b".repeat(36) + "';\nAuthorization: Bearer abcdefghijklmnopqrstuvwxyz123456\n";
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, {
+    const outcome = await runTask(agentA, {
         taskId: task.id,
         tool: "github_repo_inspect",
         payload: { repo: "zooka-ai/chatbot", paths: ["config.ts"] },
         fetchImpl: fetchStub({ fileBody: leaky }),
-      })
-    );
+      });
     assert.equal(outcome.ok, true);
 
     const [row] = await admin`select evidence from "AgentTask" where id = ${task.id}`;
@@ -393,9 +367,7 @@ describe.skipIf(!ready)("execution worker", () => {
 
   test("no execution record can be deleted by the runtime role", async () => {
     const task = await newTask();
-    await withCommanderScope(ORG_A, () =>
-      runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() })
-    );
+    await runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() });
     const runtime = postgres(RUNTIME as string, { max: 1 });
     try {
       await assert.rejects(
@@ -407,11 +379,9 @@ describe.skipIf(!ready)("execution worker", () => {
     }
   });
 
-  test("a workspace executes with its own credential, not the platform's", async () => {
-    const workspaceToken = "ghp_" + "w".repeat(36);
-    await admin`delete from integration_connection where workspace_id = ${ORG_A}`;
-    await admin`insert into integration_connection (workspace_id, provider, encrypted_tokens)
-                values (${ORG_A}, 'github', ${encryptTokens({ accessToken: workspaceToken })})`;
+  test("a task executes with its personal credential, not the platform's", async () => {
+    const workspaceToken = "synthetic-personal-override";
+    await seedNativePersonalToken(admin, ORG_A, workspaceToken);
 
     let sent: string | null = null;
     const spyFetch = (async (url: string, init?: { headers?: Record<string, string> }) => {
@@ -425,9 +395,7 @@ describe.skipIf(!ready)("execution worker", () => {
     }) as unknown as typeof fetch;
 
     const task = await newTask();
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: spyFetch })
-    );
+    const outcome = await runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: spyFetch });
     assert.equal(outcome.ok, true);
     assert.equal(sent, `Bearer ${workspaceToken}`, "the workspace token was used");
 
@@ -435,22 +403,19 @@ describe.skipIf(!ready)("execution worker", () => {
     const [taskRow] = await admin`select evidence from "AgentTask" where id = ${task.id}`;
     assert.equal(execution.tool, "github_repo_inspect");
     assert.doesNotMatch(taskRow.evidence, new RegExp(workspaceToken.slice(0, 12)));
-    await admin`delete from integration_connection where workspace_id = ${ORG_A}`;
+    await admin`delete from personal_integration_connection where organization_id = ${ORG_A} and user_id = ${nativeTaskUser(ORG_A)}`;
   });
 
   test("a workspace with no connection does not inherit another workspace's token", async () => {
-    process.env.WORKER_ALLOW_SHARED_CREDENTIAL = "0";
+    process.env.WORKER_ALLOW_SHARED_CREDENTIAL = "1";
     const previous = process.env.WORKER_GITHUB_TOKEN;
     process.env.WORKER_GITHUB_TOKEN = "ghp_" + "p".repeat(36);
     try {
       const task = await newTask(ORG_B);
-      const outcome = await withCommanderScope(ORG_B, () =>
-        runTask(agentB, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() })
-      );
+      const outcome = await runTask(agentB, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() });
       assert.equal(outcome.ok, false);
-      // No workspace connection and shared credentials disabled: the honest answer
-      // is that this deployment will not execute with somebody else's token.
-      assert.equal(outcome.error, "platform_credential_not_enabled");
+      // A legacy opt-in cannot grant the current person a platform-owned account.
+      assert.equal(outcome.error, "not_connected");
     } finally {
       if (previous) process.env.WORKER_GITHUB_TOKEN = previous; else delete process.env.WORKER_GITHUB_TOKEN;
       process.env.WORKER_ALLOW_SHARED_CREDENTIAL = "1";
@@ -459,36 +424,30 @@ describe.skipIf(!ready)("execution worker", () => {
 
   test("a malformed stored credential is refused, not silently repaired", async () => {
     const malformed = "$'gho_" + "q".repeat(36) + "'";
-    await admin`delete from integration_connection where workspace_id = ${ORG_A}`;
-    await admin`insert into integration_connection (workspace_id, provider, encrypted_tokens)
-                values (${ORG_A}, 'github', ${encryptTokens({ accessToken: malformed })})`;
+    await seedNativePersonalToken(admin, ORG_A, malformed);
 
     const task = await newTask();
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() })
-    );
+    const outcome = await runTask(agentA, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "credential_malformed");
 
     // The stored value is still exactly what the owner stored: no silent rewrite.
-    const [row] = await admin`select encrypted_tokens from integration_connection where workspace_id = ${ORG_A}`;
+    const [row] = await admin`select encrypted_tokens from personal_integration_connection where organization_id = ${ORG_A} and user_id = ${nativeTaskUser(ORG_A)}`;
     const stored = (JSON.parse(JSON.stringify(row)).encrypted_tokens ?? row.encrypted_tokens) as string;
     assert.ok(stored.length > 0);
-    await admin`delete from integration_connection where workspace_id = ${ORG_A}`;
+    await admin`delete from personal_integration_connection where organization_id = ${ORG_A} and user_id = ${nativeTaskUser(ORG_A)}`;
   });
 
   test("a repository outside the credential's installation is refused", async () => {
     // Installation tokens are scoped to an installation; membership is enforced.
-    process.env.WORKER_GITHUB_TOKEN = "ghs_" + "i".repeat(36);
+    await seedNativePersonalToken(admin, ORG_A, ["ghs", "synthetic-installation"].join("_"));
     const task = await newTask();
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, {
+    const outcome = await runTask(agentA, {
         taskId: task.id,
         tool: "github_repo_inspect",
         payload: { repo: "zooka-ai/chatbot" },
         fetchImpl: fetchStub({ membership: [{ full_name: "somebody-else/other-repo" }] }),
-      })
-    );
+      });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "repo_not_in_installation");
     delete process.env.WORKER_GITHUB_TOKEN;
@@ -521,7 +480,7 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("per-step scope: the claim and the lease are committed and visible while the tool is still working (#464)", async () => {
-    const task = await newTask();
+    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot", paths: ["package.json"] } });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -583,16 +542,14 @@ describe.skipIf(!ready)("execution worker", () => {
     assert.equal(wr.status, "failed", "a writing task is not repeated automatically");
 
     // The crashed attempt is not charged to the tool's budget: the retry runs and completes.
-    const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agentA, { taskId: readOnly.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() })
-    );
+    const outcome = await runTask(agentA, { taskId: readOnly.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub() });
     assert.equal(outcome.ok, true, `retry failed: ${outcome.error}`);
     const rows = await admin`select attempt, status from "AgentExecution" where "taskId" = ${readOnly.id} order by attempt`;
     assert.deepEqual(rows.map((r) => `${r.attempt}:${r.status}`), ["1:timed_out", "2:succeeded"]);
   });
 
   test("a stale worker that resumes after recovery cannot fail the requeued task (#464 review)", async () => {
-    const task = await newTask();
+    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot", paths: ["package.json"] } });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -872,15 +829,18 @@ describe.skipIf(!ready)("execution worker", () => {
   test.skipIf(process.env.WORKER_LIVE !== "1")(
     "LIVE: reads the real authorised repository through the real tool",
     async () => {
-      const task = await newTask();
-      const outcome = await withCommanderScope(ORG_A, () =>
-        runTask(agentA, {
+      const token = process.env.WORKER_GITHUB_TOKEN;
+      assert.ok(token, "WORKER_LIVE requires an explicitly supplied personal test credential");
+      await seedNativePersonalToken(admin, ORG_A, token);
+      const task = await newTask(ORG_A, {
+        payload: { tool: "github_repo_inspect", repo: "zooka-ai/platform", paths: ["package.json"] },
+      });
+      const outcome = await runTask(agentA, {
           taskId: task.id,
           tool: "github_repo_inspect",
           payload: { repo: "zooka-ai/platform", paths: ["package.json"] },
           // real fetch, real api.github.com, read-only
-        })
-      );
+        });
       const report = await withCommanderScope(ORG_A, () => executionReport(ORG_A, task.id));
       console.log("LIVE_EVIDENCE", JSON.stringify({ outcome, report }, null, 2));
 

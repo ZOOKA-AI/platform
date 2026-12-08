@@ -6,6 +6,7 @@ import { ChevronDown, Link2, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
+import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess } from "@/components/google-workspace-consent-notice";
 import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { toast } from "@/components/toast";
@@ -158,6 +159,7 @@ export function SmartConnectCenter({
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [connectionChanges, setConnectionChanges] = useState<Record<string, boolean>>({});
   const [consent, setConsent] = useState<Plan | null>(null);
+  const googleAccess = consent && googleWorkspaceAccess(consent.connectUrl);
   const [tokenFor, setTokenFor] = useState<Plan | null>(null);
   const tokenDialogOpener = useRef<HTMLButtonElement | null>(null);
   const [shopFor, setShopFor] = useState<Plan | null>(null);
@@ -243,6 +245,10 @@ export function SmartConnectCenter({
 
   const connect = useCallback(
     (plan: Plan, opener: HTMLButtonElement) => {
+      if (plan.action === "consent" && googleWorkspaceAccess(plan.connectUrl)) {
+        setConsent(plan);
+        return;
+      }
       if (plan.action === "consent") {
         go(plan, plan.connectUrl);
         return;
@@ -576,6 +582,9 @@ export function SmartConnectCenter({
                     : "You will go to the provider's official consent screen. These are the permissions it asks for; they are never widened without a new request from you:"}
                 </DialogDescription>
               </DialogHeader>
+              {googleAccess && (
+                <GoogleWorkspaceConsentNotice ar={ar} access={consent.readOnlyConnectUrl ? "choice" : googleAccess} />
+              )}
               <ul className="flex flex-col gap-1 text-sm">
                 {consent.scopes.length === 0 && (
                   <li className="text-muted-foreground">{ar ? "تُحدَّد على شاشة المزود." : "Set on the provider's screen."}</li>
@@ -592,12 +601,18 @@ export function SmartConnectCenter({
               {consent.readOnlyNote && <p className="text-muted-foreground text-xs">{ar ? consent.readOnlyNote.ar : consent.readOnlyNote.en}</p>}
               <DialogFooter className="flex-col gap-2 sm:flex-row sm:space-x-0">
                 {consent.readOnlyConnectUrl && (
-                  <Button className="min-h-11" onClick={() => go(consent, consent.readOnlyConnectUrl as string)} variant="outline">
+                  <Button className="min-h-11" onClick={() => go(consent, consent.readOnlyConnectUrl as string)} variant="default">
                     {ar ? "قراءة فقط" : "Read only"}
                   </Button>
                 )}
-                <Button className="min-h-11" onClick={() => go(consent, consent.connectUrl)}>
-                  {ar ? "متابعة إلى شاشة التفويض" : "Continue to consent screen"}
+                <Button
+                  className="min-h-11"
+                  onClick={() => go(consent, consent.connectUrl)}
+                  variant={consent.readOnlyConnectUrl ? "outline" : "default"}
+                >
+                  {googleAccess
+                    ? ar ? "متابعة بالصلاحيات الكاملة" : "Continue with full access"
+                    : ar ? "متابعة إلى شاشة التفويض" : "Continue to consent screen"}
                 </Button>
               </DialogFooter>
             </>

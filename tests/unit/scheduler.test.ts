@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, test, describe, vi } from "vitest";
 
 /**
@@ -14,15 +14,32 @@ import { afterAll, beforeAll, test, describe, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  get db() {
-    throw new Error("shared connection used: the request escaped its tenant scope");
-  },
+vi.mock("@/lib/db/queries", async (original) => {
+  const actual = await original<typeof import("@/lib/db/queries")>();
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
+  const scoped = () => {
+    const active = commanderActiveDb();
+    if (!active) throw new Error("shared connection used: the request escaped its tenant scope");
+    return active;
+  };
+  return {
+    get db() { return scoped(); },
+    reserveWorkspaceUsage: (...args: Parameters<typeof actual.reserveWorkspaceUsage>) => {
+      scoped(); return actual.reserveWorkspaceUsage(...args);
+    },
+    settleWorkspaceUsageReservation: (...args: Parameters<typeof actual.settleWorkspaceUsageReservation>) => {
+      scoped(); return actual.settleWorkspaceUsageReservation(...args);
+    },
+  };
+});
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: async () => ({ isPaid: true, plan: "pro" }),
 }));
 
 import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
 import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
+import { nativeTaskUser, seedNativeTaskActors, seedNativePersonalToken } from "../helpers/native-task-actors";
 import { createTask } from "@/lib/agents/command-center";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
@@ -31,6 +48,10 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
+function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
+  return realCommanderScope(organizationId, work, nativeTaskUser(organizationId));
+}
+
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const AGENT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const LOCK_KEY = 8135713;
@@ -76,11 +97,15 @@ const okFetch = (async (url: string) => {
   return new Response("{}", { status: 404 });
 }) as unknown as typeof fetch;
 
-async function queue(organizationId: string, count: number) {
+async function queue(
+  organizationId: string,
+  count: number,
+  payload: Record<string, unknown> = { tool: "github_repo_inspect", repo: "zooka-ai/chatbot" },
+) {
   const ids: string[] = [];
   for (let i = 0; i < count; i += 1) {
     const task = await withCommanderScope(organizationId, () =>
-      createTask({ organizationId, title: `t${i}`, instruction: "inspect", createdBy: "owner" })
+      createTask({ organizationId, actorUserId: nativeTaskUser(organizationId), title: `t${i}`, instruction: "inspect", createdBy: "owner", payload })
     );
     ids.push(task.id);
   }
@@ -91,41 +116,18 @@ describe.skipIf(!ready)("scheduler", () => {
   beforeAll(async () => {
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
     // Local development server only; the guard in platform-client refuses
     // production hosts outright.
     process.env.DATABASE_URL_PLATFORM = ADMIN as string;
-    process.env.WORKER_ALLOW_SHARED_CREDENTIAL = "1";
-    process.env.GITHUB_ACCESS_TOKEN = "ghp_" + "a".repeat(36);
+    delete process.env.WORKER_ALLOW_SHARED_CREDENTIAL;
     process.env.WORKER_GITHUB_ALLOWED_REPOS = "zooka-ai/chatbot";
     process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
-    admin = postgres(ADMIN as string, { max: 2 });
+    admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
 
-    for (const name of [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-      "pending/0035_worker_lease_and_scheduler.sql",
-    ]) {
-      const body = readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) continue;
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (!/already exists|does not exist|skipping/i.test((error as Error).message)) throw error;
-        }
-      }
-    }
+    await assertNativeFixtureIntegrity(admin);
 
     await admin`delete from "SchedulerRun"`;
     await admin`delete from "AgentExecution"`;
@@ -133,6 +135,11 @@ describe.skipIf(!ready)("scheduler", () => {
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentTask"`;
     await admin`delete from "AgentIdentity"`;
+    await seedNativeTaskActors(admin, [ORG_A, ORG_B]);
+    await admin`delete from personal_integration_connection where organization_id in (${ORG_A}, ${ORG_B})`;
+    await seedNativePersonalToken(admin, ORG_A);
+    await seedNativePersonalToken(admin, ORG_B);
+
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId")
                 values (${AGENT_A},'a-agent','A','worker','ha',${ORG_A}),
                        (${AGENT_B},'b-agent','B','worker','hb',${ORG_B})`;
@@ -240,10 +247,12 @@ describe.skipIf(!ready)("scheduler", () => {
   test("an unauthorised tool is refused for every task and the pass still finishes", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
-    await queue(ORG_A, 1);
-    const result = await runScheduler({ batchSize: 2, globalLimit: 2, perOrganizationLimit: 2, tool: "sql_execute", fetchImpl: okFetch });
+    await queue(ORG_A, 1, { tool: "sql_execute" });
+    const fetchImpl = vi.fn(okFetch);
+    const result = await runScheduler({ batchSize: 2, globalLimit: 2, perOrganizationLimit: 2, tool: "sql_execute", fetchImpl });
     assert.equal(result.attempted, 1);
     assert.equal(result.outcomes[0].error, "tool_not_authorized");
+    assert.equal(fetchImpl.mock.calls.length, 0, "an unsupported stored tool never reaches a provider");
     const [row] = await admin`select status from "SchedulerRun" where id = ${String(result.schedulerRunId)}`;
     assert.equal(row.status, "finished");
   });

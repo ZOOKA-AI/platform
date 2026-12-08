@@ -19,6 +19,9 @@ describe("Smart Connect picks the way to connect from what the platform implemen
     const writes = plan.scopes.filter((line) => line.write).map((line) => line.scope);
     expect(writes).toEqual(["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/calendar.events"]);
     expect(plan.scopes.filter((line) => !line.write)).toHaveLength(2);
+    const calendar = plan.scopes.find((line) => line.scope.endsWith("calendar.events"));
+    expect(calendar?.en).toBe("View, create, edit, and delete events across your Google calendars");
+    expect(calendar?.ar).toBe("عرض الأحداث وإنشاؤها وتعديلها وحذفها في تقاويم Google");
   });
 
   it("GitHub: OAuth with its real scopes, and says plainly there is no read-only grant", () => {
@@ -110,26 +113,30 @@ describe("the request in progress survives the consent screen", () => {
 
   it("expires after 30 minutes, and can be put back after a failed check", () => {
     fakeWindow();
+    const now = Date.now();
     pending.rememberLastUserMessage("chat-3", "list repos");
-    const task = pending.savePendingTask("chat-3", "github", 0);
-    expect(pending.takePendingTask("chat-3", "github", pending.PENDING_TASK_MAX_AGE_MS + 1)).toBeNull();
+    const expired = pending.savePendingTask("chat-3", "github", now - pending.PENDING_TASK_MAX_AGE_MS - 1);
+    expect(pending.takePendingTask("chat-3", "github", now)).toBeNull();
+    pending.restorePendingTask(expired as NonNullable<typeof expired>);
+    expect(pending.takePendingTask("chat-3", "github", now)).toBeNull();
+    const task = pending.savePendingTask("chat-3", "github", now);
+    expect(pending.takePendingTask("chat-3", "github", now + 1)).toEqual(task);
     pending.restorePendingTask(task as NonNullable<typeof task>);
-    expect(pending.takePendingTask("chat-3", "github", 10)?.text).toBe("list repos");
+    expect(pending.takePendingTask("chat-3", "github", now + 2)?.text).toBe("list repos");
   });
 
   it("the chat resumes only after a live check returns VERIFIED, and keeps the request otherwise", () => {
     const chat = read("components/chat.tsx");
     const block = chat.slice(chat.indexOf("const resumedRef = useRef(false);"), chat.indexOf('const urlQuery = searchParams.get("query");'));
     expect(block).toMatch(/searchParams\.get\("connected"\)/);
-    expect(block).toMatch(/\/probe`, \{ method: "POST"/);
-    expect(block).toMatch(/if \(result\?\.state === "VERIFIED"\) \{[\s\S]*sendMessage\(\{ role: "user", parts: \[\{ type: "text", text: task\.text \}\] \}\)/);
-    expect(block).toMatch(/if \(task\) restorePendingTask\(task\);/);
-    expect(chat).toMatch(/rememberLastUserMessage\(id, sentText\)/);
+    expect(block).toContain("checkReturningConnection(id, connected");
+    expect(block).toMatch(/if \(verified\) \{[\s\S]*sendMessage\(\{ role: "user", parts: \[\{ type: "text", text: task\.text \}\] \}\)/);
+    expect(chat).toContain("rememberLastUserMessage(id, sentText, sent?.messageId ?? sent?.id)");
   });
 
-  it("Smart Connect and tool-card reconnect links both keep the request before leaving", () => {
+  it("Smart Connect keeps the request before leaving", () => {
     expect(read("components/smart-connect/smart-connect-center.tsx")).toMatch(/if \(chatId\) savePendingTask\(chatId, plan\.providerId\);\s*window\.location\.assign\(url\);/);
-    expect(read("components/agent/tool-execution-card.tsx")).toMatch(/onClick=\{\(\) => keepRequestForReturn\(reconnect, part\.output\)\}/);
+    // The tool card's actual rendered link and click are covered in google-tool-reconnect-ui.test.ts.
   });
 });
 
@@ -150,9 +157,23 @@ describe("Smart Connect never shows a stored credential as working", () => {
     expect(center).toMatch(/consent\.readOnlyConnectUrl &&/);
   });
 
-  it("starts configured consent with the full capability URL and keeps read-only optional", () => {
+  it("explains the actual Calendar grant and offers read-only when it covers the task", () => {
+    const settings = read("app/(chat)/settings/integrations/page.tsx");
+    expect(settings).toContain("One or more Google services need to reconnect.");
+    expect(settings).toContain("choose read-only access when it covers your task");
+    expect(settings).toContain("واختر القراءة فقط عندما تكفي لمهمتك");
+    const permissions = connectPlanFor("google_calendar").scopes;
+    expect(permissions.find((item) => item.scope.endsWith("/calendar.events"))?.en).toBe("View, create, edit, and delete events across your Google calendars");
+    expect(permissions.every((item) => !/you approve|بموافقتك/i.test(item.en + item.ar))).toBe(true);
+  });
+
+  it("opens the Google disclosure before its scoped choices and keeps other configured handoffs direct", () => {
     const center = read("components/smart-connect/smart-connect-center.tsx");
     expect(center).toMatch(/if \(plan\.action === "consent"\) \{\s*go\(plan, plan\.connectUrl\);/);
+    const googleDisclosure = center.indexOf('if (plan.action === "consent" && googleWorkspaceAccess(plan.connectUrl))');
+    const directHandoff = center.indexOf('if (plan.action === "consent")');
+    expect(googleDisclosure).toBeGreaterThanOrEqual(0);
+    expect(center.slice(googleDisclosure, directHandoff)).toMatch(/setConsent\(plan\);\s*return;/);
     const gmail = connectPlanFor("gmail");
     expect(gmail.connectUrl).not.toContain("access=read");
     expect(gmail.readOnlyConnectUrl).toContain("access=read");

@@ -6,7 +6,8 @@ import { ConnectorLogo } from "@/components/connector-logo";
 import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
-import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
+import { GoogleConnectionLink, GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
+import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
 import { N8nConnectionControl } from "@/components/n8n-connection-control";
 import { OAuthConnectionControl } from "@/components/oauth-connection-control";
 import { TokenConnectionControl } from "@/components/token-connection-control";
@@ -256,8 +257,8 @@ export default async function IntegrationsPage({
                 role="status"
               >
                 {isArabic
-                  ? "صلاحيات Google المحفوظة لم تعد تعمل، لذلك لا تستطيع المحادثة أو الوكيل قراءة Gmail أو Drive أو التقويم. اضغط «تحديث صلاحيات Gmail والتقويم» وراجع الصلاحيات المطلوبة."
-                  : "The saved Google permission no longer works, so Chat and Agent cannot read Gmail, Drive or Calendar. Use “Update Gmail and Calendar permissions” and review the requested permissions."}
+                  ? "تحتاج خدمة واحدة أو أكثر من خدمات Google إلى إعادة الربط. راجع الصلاحيات المطلوبة واختر القراءة فقط عندما تكفي لمهمتك."
+                  : "One or more Google services need to reconnect. Review the requested permissions and choose read-only access when it covers your task."}
               </p>
             ) : null}
           </div>
@@ -266,6 +267,8 @@ export default async function IntegrationsPage({
               canManage={canManage}
               configured={googleDriveConfigured}
               connected={googleDriveConnected}
+              returnTo={returnTo}
+              requestedProvider={setupProviderId === "gmail" || setupProviderId === "google_calendar" ? setupProviderId : "google_drive"}
               lang={lang}
             />
           ) : (
@@ -603,14 +606,18 @@ export default async function IntegrationsPage({
                     !connected &&
                     canManage &&
                     googleDriveConfigured ? (
-                      <Link
-                        className="text-xs underline"
-                        href="/api/integrations/google-drive/connect"
-                      >
-                        {isArabic
-                          ? "ربط التقويم عبر موافقة Google المشتركة"
-                          : "Connect Calendar via shared Google consent"}
-                      </Link>
+                      <>
+                        <GoogleWorkspaceConsentNotice ar={isArabic} access="full" />
+                        <GoogleConnectionLink
+                          className="inline-flex min-h-11 items-center text-xs underline"
+                          providerId="google_calendar"
+                          returnTo={returnTo}
+                        >
+                          {isArabic
+                            ? "ربط تقويم حسابك عبر Google"
+                            : "Connect your calendar through Google"}
+                        </GoogleConnectionLink>
+                      </>
                     ) : null}
                     {provider.id === "x" ? (
                       <OAuthConnectionControl

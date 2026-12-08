@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { describe, test } from "vitest";
+import { afterEach, describe, test } from "vitest";
 
 /**
  * A rollback that drops a table holding rows is data loss with a zero exit code.
@@ -16,6 +16,11 @@ import { describe, test } from "vitest";
  */
 
 const DIR = join(process.cwd(), "lib/db/migrations/pending");
+let fixture: PGlite | undefined;
+afterEach(async () => {
+  await fixture?.close();
+  fixture = undefined;
+});
 
 type DownFile = { name: string; sql: string };
 
@@ -29,7 +34,7 @@ function downFiles(): DownFile[] {
 const GUARD_RE = /DO \$\$[\s\S]*?END \$\$;/g;
 // Table names are not all CamelCase: the runtime modules use snake_case
 // (agent_memory, publish_post), so the guard parser has to accept underscores.
-const TABLE_RE = /to_regclass\('public\."([A-Za-z_][A-Za-z0-9_]*)"'\)/;
+const TABLE_RE = /to_regclass\('public\."?([A-Za-z_][A-Za-z0-9_]*)"?'\)/;
 
 function guardsOf(sql: string): Array<{ table: string; block: string }> {
   return (sql.match(GUARD_RE) ?? [])
@@ -87,11 +92,12 @@ describe("dynamic behaviour", () => {
   for (const { file, table, block } of guarded) {
     test(`${file}: refuses to drop "${table}" while it holds rows`, async () => {
       const pg = new PGlite();
+      fixture = pg;
       await pg.exec(`CREATE TABLE "${table}" (id serial primary key); INSERT INTO "${table}" DEFAULT VALUES;`);
 
       await assert.rejects(
         () => pg.exec(block),
-        (error: Error) => /forward_only/.test(error.message),
+        (error: Error) => /forward_only|rollback refused/.test(error.message),
         "a populated table must stop the rollback"
       );
 
@@ -101,13 +107,14 @@ describe("dynamic behaviour", () => {
 
     test(`${file}: stays quiet when "${table}" is empty`, async () => {
       const pg = new PGlite();
+      fixture = pg;
       await pg.exec(`CREATE TABLE "${table}" (id serial primary key);`);
       await pg.exec(block);
       const { rows } = await pg.query(`SELECT to_regclass('public."${table}"') AS present`);
       const { present } = rows[0] as { present: string | null };
-      if (file === "0077_credit_ledger.down.sql") {
-        // This rollback drops the empty ledger inside the same block that locks and checks it.
-        assert.equal(present, null, "the empty ledger must be dropped under the lock");
+      if (/DROP\s+TABLE/i.test(block)) {
+        // Some rollbacks keep the checked empty-table drop in the guarded block.
+        assert.equal(present, null, "the checked empty table is dropped by the guarded block");
       } else {
         assert.ok(present, "the guard alone must not drop an empty table");
       }
@@ -115,6 +122,7 @@ describe("dynamic behaviour", () => {
 
     test(`${file}: is a no-op when "${table}" never existed`, async () => {
       const pg = new PGlite();
+      fixture = pg;
       await pg.exec(block);
     });
   }

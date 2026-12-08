@@ -60,8 +60,6 @@ const EXEMPT: Record<string, string> = {
   "app/admin/referrals/actions.ts":
     "super-admin partner writes (requirePlatformRole super_admin), audited, not tenant data",
   "app/api/admin/migrate/route.ts": "token-gated schema migration, no tenant scope",
-  "app/api/admin/control/route.ts":
-    "platform-admin gated (requirePlatformRole), audited platform switches and approvals, intentionally cross-tenant",
   "app/api/admin/overview/route.ts": "platform-admin gated (requirePlatformRole) overview of the admin's workspace",
   "app/api/admin/users/route.ts": "platform-admin gated (requirePlatformRole) user list of the admin's workspace",
   "app/api/leads/ingest/route.ts": "authenticated by x-leads-key header, no user session",

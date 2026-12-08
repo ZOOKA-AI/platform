@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStripeStateCache } from "@/lib/saas/subscription-state";
+import { taskUsageFixtureSql } from "../helpers/task-usage-schema";
 
 // Actual route/tool implementations, SQL, RLS and commits. All providers/storage
 // and the authenticated session are synthetic; no external request is allowed.
@@ -131,6 +132,7 @@ describe.skipIf(!ready)("streamed providers use committed authenticated DB phase
     adminDatabaseUrl = adminUrl.toString();
     observer = postgres(adminDatabaseUrl, { max: 2, onnotice: () => undefined });
     await observer.unsafe(`
+      ${taskUsageFixtureSql}
       CREATE TABLE "Organization" (id uuid PRIMARY KEY);
       CREATE TABLE "User" (id uuid PRIMARY KEY);
       CREATE TABLE "OrganizationMember" ("organizationId" uuid, "userId" uuid, PRIMARY KEY ("organizationId", "userId"));
@@ -175,16 +177,19 @@ describe.skipIf(!ready)("streamed providers use committed authenticated DB phase
       REVOKE ALL ON FUNCTION fixture_authorized_org() FROM PUBLIC;
       GRANT USAGE ON SCHEMA public TO zooka_runtime, zooka_app;
       GRANT EXECUTE ON FUNCTION fixture_authorized_org() TO zooka_runtime;
-      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "StudioAsset", "Subscription", "Base44AgentSession" TO zooka_runtime;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "StudioAsset", "Subscription", "Base44AgentSession", "AgentTask", "AgentExecution" TO zooka_runtime;
       CREATE FUNCTION reject_fixture_settlement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
         IF NEW.prompt LIKE '%rollback-settlement%' THEN RAISE EXCEPTION 'synthetic settlement rollback'; END IF;
         RETURN NEW;
       END $$;
       CREATE TRIGGER fixture_settlement BEFORE UPDATE ON "MediaJob" FOR EACH ROW EXECUTE FUNCTION reject_fixture_settlement();
     `);
-    for (const table of ["MediaJob", "UsageEvent", "AgentMessage", "StudioAsset", "Subscription", "Base44AgentSession"]) {
-      const owner = table === "StudioAsset" ? '"organizationId"::uuid' : '"organizationId"';
-      const condition = `${owner} = fixture_authorized_org()` + (["UsageEvent", "AgentMessage", "Base44AgentSession"].includes(table) ? ` AND "userId" = nullif(current_setting('request.jwt.claim.sub', true), '')::uuid` : "");
+    for (const table of ["MediaJob", "UsageEvent", "AgentMessage", "StudioAsset", "Subscription", "Base44AgentSession", "AgentTask", "AgentExecution"]) {
+      const owner = ["StudioAsset", "AgentTask", "AgentExecution"].includes(table) ? '"organizationId"::uuid' : '"organizationId"';
+      let condition = `${owner} = fixture_authorized_org()` + (["UsageEvent", "AgentMessage", "Base44AgentSession"].includes(table) ? ` AND "userId" = nullif(current_setting('request.jwt.claim.sub', true), '')::uuid` : "");
+      if (table === "AgentTask") condition += ` AND "actorUserId" = nullif(current_setting('request.jwt.claim.sub', true), '')::uuid`;
+      if (table === "AgentExecution") condition += ` AND EXISTS (SELECT 1 FROM "AgentTask" t
+        WHERE t.id = "AgentExecution"."taskId" AND t."organizationId" = "AgentExecution"."organizationId")`;
       await observer.unsafe(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY; ALTER TABLE "${table}" FORCE ROW LEVEL SECURITY;
         CREATE POLICY fixture_tenant ON "${table}" FOR ALL TO zooka_runtime USING (${condition}) WITH CHECK (${condition});`);
     }

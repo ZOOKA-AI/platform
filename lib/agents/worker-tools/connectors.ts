@@ -13,6 +13,7 @@ import { personalWorkerActor } from "../worker-actor";
 //
 // None of them returns a credential, and none claims a verification it did not
 // perform: an unconnected provider is reported as unconnected, not as empty.
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import { buildIntegrationMatrix, matrixTotals } from "@/lib/integrations/connectors/matrix";
 import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
@@ -25,8 +26,8 @@ import type { WorkerTool } from "@/lib/agents/worker-types";
 /** Providers that authorize through their own route rather than the generic one. */
 const BESPOKE_AUTHORIZE: Record<string, string> = {
   tiktok: "/api/integrations/tiktok/authorize",
-  "google-drive": "/api/integrations/google-drive/connect",
-  "google-growth": "/api/integrations/google-growth/connect",
+  "google-drive": connectorSettingsHref("google_drive"),
+  "google-growth": "/workspace/admin/growth",
   x: "/api/integrations/x/connect",
 };
 

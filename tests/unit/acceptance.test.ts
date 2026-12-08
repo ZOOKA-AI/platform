@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 
 /**
@@ -40,6 +40,7 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
+const OWNER_A = "90000000-0000-4000-8000-000000000001";
 
 let admin: ReturnType<typeof postgres>;
 
@@ -61,35 +62,16 @@ describe.skipIf(!ready)("chat bridge and scheduler endpoint", () => {
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
     process.env.TOKEN_ENCRYPTION_KEY = process.env.TOKEN_ENCRYPTION_KEY ?? Buffer.alloc(32, 7).toString("base64");
-    admin = postgres(ADMIN as string, { max: 2 });
+    admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(737373)");
-    for (const name of [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-      "pending/0035_worker_lease_and_scheduler.sql",
-    ]) {
-      const body = readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) continue;
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (!/already exists|does not exist|skipping/i.test((error as Error).message)) throw error;
-        }
-      }
-    }
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "SchedulerRun"`;
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
+    await admin`insert into "Organization" (id, name) values (${ORG_A}, 'Acceptance A'), (${ORG_B}, 'Acceptance B') on conflict do nothing`;
+    await admin`insert into "User" (id, email) values (${OWNER_A}, 'acceptance-owner@example.invalid') on conflict do nothing`;
+    await admin`insert into "OrganizationMember" ("organizationId", "userId", role)
+      values (${ORG_A}, ${OWNER_A}, 'owner') on conflict do nothing`;
   }, 120_000);
 
   afterAll(async () => {
@@ -116,7 +98,7 @@ describe.skipIf(!ready)("chat bridge and scheduler endpoint", () => {
   });
 
   test("an owner queues work through the chat tool and it is pending, not done", async () => {
-    const tools = createCommanderTools({ organizationId: ORG_A, userId: "u-owner", canManage: true });
+    const tools = createCommanderTools({ organizationId: ORG_A, userId: OWNER_A, canManage: true });
     const result = (await tools.createExecutionTask.execute!(
       {
         title: "Inspect the authorised repository",
@@ -165,7 +147,7 @@ describe.skipIf(!ready)("chat bridge and scheduler endpoint", () => {
 
   test("one workspace cannot read another's queue", async () => {
     await withCommanderScope(ORG_B, () =>
-      createTask({ organizationId: ORG_B, title: "b work", instruction: "instruction for b", createdBy: "owner" })
+      createTask({ organizationId: ORG_B, title: "b work", instruction: "instruction for b", createdBy: "owner", payload: { tool: "workspace_readiness_inspect" } })
     );
     const seenFromA = await withCommanderScope(ORG_A, () => listTasks({ organizationId: ORG_A }));
     const orgs = new Set(seenFromA.map((task) => task.organizationId));

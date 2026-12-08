@@ -1,27 +1,71 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
 import { Button } from "@/components/ui/button";
+import { reauthorizationUrl } from "@/lib/agent/connector-status";
+import { savePendingTask } from "@/lib/agent/pending-task";
+import { safeReturnPath } from "@/lib/integrations/settings-link";
+
+type GoogleProduct = "google_drive" | "gmail" | "google_calendar";
+
+/** Keep the original Chat and product through the existing Google consent route. */
+export function GoogleConnectionLink({
+  returnTo,
+  providerId = "google_drive",
+  access = "read",
+  onClick,
+  ...anchor
+}: Omit<ComponentProps<"a">, "href"> & {
+  returnTo?: string | null;
+  providerId?: GoogleProduct;
+  access?: "read" | "full";
+}) {
+  const back = safeReturnPath(returnTo);
+  const chatId = back?.startsWith("/chat/") ? back.slice(6) : null;
+  const base = reauthorizationUrl(providerId, back);
+  const href =
+    access === "read" && providerId !== "google_calendar"
+      ? `${base}${base.includes("?") ? "&" : "?"}access=read`
+      : base;
+
+  return (
+    <a
+      {...anchor}
+      href={href}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented && chatId) {
+          savePendingTask(chatId, providerId);
+        }
+      }}
+    />
+  );
+}
 
 export function GoogleDriveConnectionControl({
   configured,
   connected,
   canManage,
   lang,
+  returnTo,
+  requestedProvider = "google_drive",
 }: {
   configured: boolean;
   connected: boolean;
   canManage: boolean;
   lang: "ar" | "en";
+  returnTo?: string | null;
+  requestedProvider?: GoogleProduct;
 }) {
   const router = useRouter();
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [error, setError] = useState("");
   const [revocationNotice, setRevocationNotice] = useState(false);
   const isArabic = lang === "ar";
+  const hasReadOnlyChoice = requestedProvider !== "google_calendar";
 
   const disconnect = async () => {
     setIsDisconnecting(true);
@@ -76,7 +120,7 @@ export function GoogleDriveConnectionControl({
 
   if (connected) {
     return (
-      <div className="flex shrink-0 flex-col items-end gap-2">
+      <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:max-w-sm">
         <span
           className="rounded-full border px-3 py-1 text-xs"
           data-testid="google-drive-status"
@@ -113,14 +157,34 @@ export function GoogleDriveConnectionControl({
           </ConfirmDestructiveAction>
         )}
         {canManage && (
-          <Link
-            className="text-xs underline"
-            href="/api/integrations/google-drive/connect"
-          >
-            {isArabic
-              ? "تحديث صلاحيات Gmail والتقويم"
-              : "Update Gmail and Calendar permissions"}
-          </Link>
+          <>
+            <GoogleWorkspaceConsentNotice
+              ar={isArabic}
+              access={hasReadOnlyChoice ? "choice" : "full"}
+            />
+            {hasReadOnlyChoice && (
+              <GoogleConnectionLink
+                className="inline-flex min-h-11 items-center text-xs underline"
+                returnTo={returnTo}
+                providerId={requestedProvider}
+                access="read"
+              >
+                {isArabic
+                  ? "تحديث الربط للقراءة فقط"
+                  : "Reconnect with read-only access"}
+              </GoogleConnectionLink>
+            )}
+            <GoogleConnectionLink
+              className="inline-flex min-h-11 items-center text-xs underline"
+              returnTo={returnTo}
+              providerId={requestedProvider}
+              access="full"
+            >
+              {isArabic
+                ? "تحديث صلاحيات الربط الكامل"
+                : "Reconnect with full access"}
+            </GoogleConnectionLink>
+          </>
         )}
         <span className="text-muted-foreground max-w-64 text-end text-xs">
           {isArabic
@@ -143,20 +207,44 @@ export function GoogleDriveConnectionControl({
   }
 
   return (
-    <div className="flex shrink-0 flex-col items-end gap-2">
-      <Button asChild size="sm" variant="outline">
-        <Link
-          data-testid="google-drive-connect"
-          href="/api/integrations/google-drive/connect"
+    <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:max-w-sm">
+      <GoogleWorkspaceConsentNotice
+        ar={isArabic}
+        access={hasReadOnlyChoice ? "choice" : "full"}
+      />
+      {hasReadOnlyChoice && (
+        <Button
+          asChild
+          className="h-auto min-h-11 max-w-full whitespace-normal text-center"
+          size="sm"
         >
-          {isArabic ? "ربط Google Drive" : "Connect Google Drive"}
-        </Link>
+          <GoogleConnectionLink
+            data-testid="google-drive-connect"
+            returnTo={returnTo}
+            providerId={requestedProvider}
+            access="read"
+          >
+            {isArabic ? "ربط للقراءة فقط" : "Connect with read-only access"}
+          </GoogleConnectionLink>
+        </Button>
+      )}
+      <Button
+        asChild
+        className="h-auto min-h-11 max-w-full whitespace-normal text-center"
+        size="sm"
+        variant={hasReadOnlyChoice ? "outline" : "default"}
+      >
+        <GoogleConnectionLink
+          data-testid={hasReadOnlyChoice ? "google-drive-connect-full" : "google-drive-connect"}
+          returnTo={returnTo}
+          providerId={requestedProvider}
+          access="full"
+        >
+          {isArabic
+            ? "ربط بالصلاحيات الكاملة الموضّحة"
+            : "Connect with the full permissions shown"}
+        </GoogleConnectionLink>
       </Button>
-      <p className="text-muted-foreground max-w-64 text-end text-[11px]">
-        {isArabic
-          ? "نفس الموافقة تشمل جيميل (قراءة وإرسال) وتقويم Google (إنشاء المواعيد)."
-          : "The same consent covers Gmail (read and send) and Google Calendar (create events)."}
-      </p>
       {revocationNotice && (
         <p className="text-muted-foreground max-w-64 text-end text-xs">
           {isArabic

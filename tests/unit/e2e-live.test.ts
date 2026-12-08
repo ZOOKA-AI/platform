@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, test, describe, vi } from "vitest";
 
 /**
@@ -14,18 +14,37 @@ import { afterAll, beforeAll, test, describe, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", () => ({
-  get db() {
-    throw new Error("shared connection used: the request escaped its tenant scope");
-  },
+vi.mock("@/lib/db/queries", async (original) => {
+  const actual = await original<typeof import("@/lib/db/queries")>();
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
+  const scoped = () => {
+    const active = commanderActiveDb();
+    if (!active) throw new Error("shared connection used: the request escaped its tenant scope");
+    return active;
+  };
+  return {
+    get db() { return scoped(); },
+    reserveWorkspaceUsage: (...args: Parameters<typeof actual.reserveWorkspaceUsage>) => {
+      scoped(); return actual.reserveWorkspaceUsage(...args);
+    },
+    settleWorkspaceUsageReservation: (...args: Parameters<typeof actual.settleWorkspaceUsageReservation>) => {
+      scoped(); return actual.settleWorkspaceUsageReservation(...args);
+    },
+  };
+});
+// The provider acceptance chain uses an isolated paid test actor. The actual
+// admission and quota SQL still runs; subscription behavior has separate tests.
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: async () => ({ isPaid: true, plan: "pro" }),
 }));
 
 import { createTask, getTask, listTasks } from "@/lib/agents/command-center";
 import { createCommanderTools } from "@/lib/ai/tools/commander";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
 import { executionReport } from "@/lib/agents/worker";
 import { runScheduler } from "@/lib/agents/scheduler";
 import { encryptTokens } from "@/lib/integrations/catalog";
+import { nativeTaskUser, seedNativeTaskActors, seedNativePersonalToken } from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -33,6 +52,10 @@ const ready = Boolean(ADMIN && RUNTIME && process.env.E2E_LIVE === "1");
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const USER_A = nativeTaskUser(ORG_A);
+function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
+  return realCommanderScope(organizationId, work, USER_A);
+}
 
 let admin: ReturnType<typeof postgres>;
 
@@ -40,49 +63,34 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
   beforeAll(async () => {
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
     process.env.DATABASE_URL_PLATFORM = ADMIN as string;
     process.env.WORKER_GITHUB_ALLOWED_REPOS = "zooka-ai/chatbot";
-    process.env.WORKER_ALLOW_SHARED_CREDENTIAL = "0";
+    delete process.env.WORKER_ALLOW_SHARED_CREDENTIAL;
     process.env.SCHEDULER_TOOL = "github_repo_inspect";
     process.env.TOKEN_ENCRYPTION_KEY = process.env.TOKEN_ENCRYPTION_KEY ?? Buffer.alloc(32, 7).toString("base64");
 
-    admin = postgres(ADMIN as string, { max: 2 });
+    admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
-    for (const name of [
-      "0027_agent_command_center.sql",
-      "pending/0028_agent_tenant_scope.sql",
-      "pending/0030_agent_rls_policies.sql",
-      "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-      "pending/0035_worker_lease_and_scheduler.sql",
-    ]) {
-      const body = readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
-      for (const part of body.split("--> statement-breakpoint")) {
-        const statement = part.trim();
-        if (!statement) continue;
-        try {
-          await admin.unsafe(statement);
-        } catch (error) {
-          if (!/already exists|does not exist|skipping/i.test((error as Error).message)) throw error;
-        }
-      }
-    }
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "SchedulerRun"`;
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
     await admin`delete from "AgentIdentity"`;
-    await admin`delete from integration_connection`;
+    await seedNativeTaskActors(admin, [ORG_A]);
+    await admin`delete from personal_integration_connection
+      where organization_id = ${ORG_A} and user_id = ${USER_A}`;
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId")
                 values (${AGENT_A},'a-agent','A','worker','ha',${ORG_A})`;
-    // The workspace's own credentials, exactly as the settings screen stores them.
-    await admin`insert into integration_connection (workspace_id, provider, encrypted_tokens)
-                values (${ORG_A}, 'github', ${encryptTokens({ accessToken: process.env.LIVE_GITHUB_TOKEN as string })}),
-                       (${ORG_A}, 'vercel', ${encryptTokens({ accessToken: process.env.LIVE_VERCEL_TOKEN as string })})`;
+    // Only explicitly supplied credentials for this isolated actor are used.
+    const github = process.env.LIVE_GITHUB_TOKEN;
+    const vercel = process.env.LIVE_VERCEL_TOKEN;
+    assert.ok(github && vercel, "E2E_LIVE requires both personal test credentials");
+    await seedNativePersonalToken(admin, ORG_A, github);
+    await admin`insert into personal_integration_connection
+      (organization_id, user_id, provider_id, source, encrypted_tokens, status)
+      values (${ORG_A}, ${USER_A}, 'vercel', 'token',
+        ${encryptTokens({ accessToken: vercel })}, 'connected')`;
   }, 120_000);
 
   afterAll(async () => {
@@ -97,6 +105,8 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
         title: "Inspect the authorised repository",
         instruction: "Read zooka-ai/chatbot metadata and package.json",
         createdBy: "owner",
+        actorUserId: USER_A,
+        payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot", paths: ["package.json"] },
       })
     );
     console.log("E2E_TASK", task.id, task.status);
@@ -120,13 +130,14 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
     assert.equal(run.succeededCount, 1);
   }, 90_000);
 
-  test("a chat command becomes real work and a verified result", async () => {
+  test("an Agent-mode chat command becomes real work and a verified result", async () => {
     // What the model can actually call in a conversation: create, then read.
-    const tools = createCommanderTools({ organizationId: ORG_A, userId: "owner-user-1", canManage: true });
+    const tools = createCommanderTools({ organizationId: ORG_A, userId: USER_A, canManage: true, agentAccessAuthorized: true });
     const queued = (await tools.createExecutionTask.execute!(
       {
         title: "Report the authorised repository state",
         instruction: "Read zooka-ai/chatbot metadata and report branch, size and last push",
+        payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot" },
       },
       { toolCallId: "chat-1", messages: [] } as never
     )) as { ok: boolean; taskId: string; status: string };
@@ -153,9 +164,9 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
     assert.match(String(row?.evidence), /branch main/);
   }, 90_000);
 
-  test("the same chain reads the workspace's Vercel deployments", async () => {
+  test("the same chain reads the actor's Vercel deployments", async () => {
     const task = await withCommanderScope(ORG_A, () =>
-      createTask({ organizationId: ORG_A, title: "Inspect deployments", instruction: "List recent deployments", createdBy: "owner" })
+      createTask({ organizationId: ORG_A, actorUserId: USER_A, title: "Inspect deployments", instruction: "List recent deployments", createdBy: "owner", payload: { tool: "vercel_deployment_inspect" } })
     );
     const result = await runScheduler({ batchSize: 1, globalLimit: 2, perOrganizationLimit: 1, tool: "vercel_deployment_inspect" });
     const stored = await withCommanderScope(ORG_A, () => getTask({ organizationId: ORG_A, taskId: task.id }));

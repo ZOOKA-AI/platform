@@ -44,8 +44,8 @@ const MCP_PROVIDERS = new Set(["ryze"]);
 const GOOGLE_SCOPE_TEXT: Array<[string, { ar: string; en: string; write: boolean }]> = [
   [GOOGLE_DRIVE_SCOPE, { ar: "قراءة ملفات Google Drive", en: "Read Google Drive files", write: false }],
   [GOOGLE_GMAIL_SCOPE, { ar: "قراءة رسائل Gmail", en: "Read Gmail messages", write: false }],
-  [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال بريد من Gmail (بموافقتك لكل رسالة)", en: "Send Gmail (you approve each message)", write: true }],
-  [GOOGLE_CALENDAR_SCOPE, { ar: "إنشاء أحداث التقويم (بموافقتك)", en: "Create calendar events (you approve each)", write: true }],
+  [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال رسائل من Gmail", en: "Send Gmail messages", write: true }],
+  [GOOGLE_CALENDAR_SCOPE, { ar: "عرض الأحداث وإنشاؤها وتعديلها وحذفها في تقاويم Google", en: "View, create, edit, and delete events across your Google calendars", write: true }],
 ];
 
 const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
@@ -102,8 +102,8 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
       readOnlyConnectUrl: calendar ? null : withQuery(connectUrl, { access: "read" }),
       scopes: lines([GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE, GOOGLE_CALENDAR_SCOPE]),
       readOnlyNote: calendar ? {
-        ar: "ربط التقويم يتطلب الموافقة على صلاحية التقويم. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
-        en: "Connecting Calendar requires permission for calendar events. The Drive and Gmail read-only option does not connect Calendar.",
+        ar: "يستخدم ربط التقويم الحالي في زوكا حزمة صلاحيات Google الكاملة الموضّحة هنا. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
+        en: "ZOOKA’s current Calendar connection uses the full shared Google grant described here. The Drive and Gmail read-only option does not connect Calendar.",
       } : null,
       needsPastedSecret: false,
     };
