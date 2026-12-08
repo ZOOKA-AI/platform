@@ -163,16 +163,22 @@ self.addEventListener("fetch", (event) => {
   ) {
     event.respondWith(
       (async () => {
-        const cache = await caches.open(STATIC_CACHE);
-        const cached = await cache.match(request);
-        if (isPublicResponse(cached)) {
-          return cached;
-        }
-        if (cached) {
-          await cache.delete(request);
+        let cache;
+        try {
+          cache = await caches.open(STATIC_CACHE);
+          const cached = await cache.match(request);
+          if (isPublicResponse(cached)) {
+            return cached;
+          }
+          if (cached) {
+            await cache.delete(request);
+          }
+        } catch {
+          // Disabled or failed CacheStorage must not block an online asset.
+          cache = null;
         }
         const fresh = await fetch(request, { credentials: "omit" });
-        if (isPublicResponse(fresh)) {
+        if (cache && isPublicResponse(fresh)) {
           await cache.put(request, fresh.clone()).catch(() => {
             // A storage limit must not prevent an online asset from loading.
           });
