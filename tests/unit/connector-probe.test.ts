@@ -59,7 +59,7 @@ describe("integration probe", () => {
     const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
 
     expect(result).toMatchObject({ ok: true, account: "Key account" });
-    expect(verifyConnectorConnection).toHaveBeenCalledWith({ workspaceId: "ws", providerId: "x", userId: null });
+    expect(verifyConnectorConnection).toHaveBeenCalledWith({ workspaceId: "ws", providerId: "x", userId: null, signal: expect.any(AbortSignal) });
   });
 
   it("tests the credential the card shows when the OAuth store holds none", async () => {
@@ -223,7 +223,27 @@ describe("integration probe", () => {
       workspaceId: "ws",
       providerId: "slack",
       userId: null,
+      signal: expect.any(AbortSignal),
     });
+  });
+
+  it("finishes a stalled declarative check at its own deadline, even when the dependency ignores cancellation", async () => {
+    vi.useFakeTimers();
+    getConnectorSpec.mockReturnValue({ providerId: "slack" });
+    let finish: ((value: unknown) => void) | undefined;
+    verifyConnectorConnection.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    let outcome: Awaited<ReturnType<typeof probeIntegration>> | undefined;
+    const pending = probeIntegration({ workspaceId: "ws", providerId: "slack" }).then((value) => { outcome = value; });
+    try {
+      await vi.advanceTimersByTimeAsync(8_001);
+      expect(outcome).toMatchObject({ ok: false, code: "timeout", state: "PROVIDER_UNAVAILABLE" });
+      finish?.({ ok: true, status: 200, summary: { accountName: "Late answer" } });
+      await pending;
+      expect(outcome?.ok).toBe(false);
+    } finally {
+      finish?.({ ok: false, code: "network_error", error: "cancelled" });
+      vi.useRealTimers();
+    }
   });
 
   // Google is VERIFIED only after Google answers a live read for that product.

@@ -15,9 +15,9 @@ import { cn } from "@/lib/utils";
 /**
  * Persistent primary-center navigation below the docked sidebar's lg breakpoint.
  *
- * Hidden on chat screens: the composer owns the bottom of the screen there, and
- * a second fixed bar would cover it when the keyboard opens. "More" opens the
- * full sidebar, so nothing reachable on desktop is lost on mobile.
+ * Hidden on chat screens, where the composer owns the bottom of the screen, and
+ * admin screens, whose layout supplies its own fixed navigation. "More" opens
+ * the full sidebar, so nothing reachable on desktop is lost on mobile.
  */
 export function MobileBottomNav({
   isPlatformAdmin,
@@ -34,7 +34,8 @@ export function MobileBottomNav({
   if (
     !isWorkspaceNavigationPath(pathname) ||
     pathname === "/" ||
-    pathname.startsWith("/chat/")
+    pathname.startsWith("/chat/") ||
+    (isPlatformAdmin && (pathname === "/admin" || pathname.startsWith("/admin/")))
   ) {
     return null;
   }

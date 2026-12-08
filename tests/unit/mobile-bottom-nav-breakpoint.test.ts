@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { parse } from "postcss";
-import { Children, createElement, isValidElement, type ReactNode } from "react";
+import { Children, createElement, Fragment, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,7 @@ vi.mock("@/components/ui/sidebar", () => ({
 }));
 
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
+import { AdminBottomNav } from "@/components/admin/admin-bottom-nav";
 
 let css: Awaited<ReturnType<typeof compile>>;
 
@@ -97,6 +98,56 @@ describe("workspace navigation below the docked-sidebar breakpoint", () => {
     expect(buttons).toHaveLength(1);
     buttons[0].onClick?.();
     expect(state.setOpenMobile).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it.each(["/admin", "/admin/", "/admin/users", "/admin/users/example"])(
+    "leaves the dedicated admin bar as the only fixed navigation on %s",
+    (pathname) => {
+      state.pathname = pathname;
+      for (const lang of ["ar", "en"] as const) {
+        state.lang = lang;
+        const html = renderToStaticMarkup(
+          createElement(
+            Fragment,
+            null,
+            createElement(AdminBottomNav, { lang }),
+            createElement(MobileBottomNav, { isPlatformAdmin: true, role: "owner" })
+          )
+        );
+        expect(html.match(/<nav\b/g)).toHaveLength(1);
+        for (const href of ["/admin", "/admin/users", "/admin/agents", "/admin/integrations", "/admin/security"]) {
+          expect(html).toContain(`href="${href}"`);
+        }
+        expect(html).not.toContain('data-testid="mobile-tools-link"');
+        expect(html).not.toContain('data-testid="mobile-center-');
+        expect(html).not.toContain('<div aria-hidden="true"');
+      }
+    }
+  );
+
+  it.each(["/admin", "/admin/users"])("keeps an exit path for a member denied access to %s", (pathname) => {
+    state.pathname = pathname;
+    const html = markup();
+    expect(html.match(/<nav\b/g)).toHaveLength(1);
+    expect(html).toContain('href="/workspace/home"');
+    expect(html).toContain('data-testid="mobile-tools-link"');
+    expect(html).not.toContain('href="/admin/users"');
+  });
+
+  it.each([
+    "/workspace",
+    "/workspace/home",
+    "/workspace/admin/growth",
+    "/workspace/base44",
+    "/settings/account",
+    "/dashboard/studio",
+  ])("preserves the shared mobile navigation on %s", (pathname) => {
+    state.pathname = pathname;
+    const html = markup();
+    expect(html.match(/<nav\b/g)).toHaveLength(1);
+    expect(html).toContain('data-testid="mobile-tools-link"');
+    expect(html).toContain('data-testid="mobile-center-integrations"');
+    expect(html).toContain('<div aria-hidden="true"');
   });
 
   it.each(["/", "/chat/test-chat", "/pricing", "/about"])(

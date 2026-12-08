@@ -72,10 +72,16 @@ type Timed<T> =
 
 async function timed<T>(work: (signal: AbortSignal) => Promise<T>): Promise<Timed<T>> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error("timeout")), PROBE_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort(new Error("timeout"));
+      reject(controller.signal.reason);
+    }, PROBE_TIMEOUT_MS);
+  });
   const startedAt = Date.now();
   try {
-    const value = await work(controller.signal);
+    const value = await Promise.race([work(controller.signal), deadline]);
     return { value, latencyMs: Date.now() - startedAt, timedOut: false };
   } catch (error) {
     return {
@@ -582,8 +588,8 @@ export async function probeIntegration(input: {
   }
 
   if (getConnectorSpec(providerId)) {
-    const outcome = await timed(async () =>
-      verifyConnectorConnection({ workspaceId, providerId, userId: input.userId ?? null })
+    const outcome = await timed(async (signal) =>
+      verifyConnectorConnection({ workspaceId, providerId, userId: input.userId ?? null, signal })
     );
     if ("error" in outcome) {
       return failure(

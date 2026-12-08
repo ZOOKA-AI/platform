@@ -1,6 +1,7 @@
 "use client";
 
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
+import { requestConnectorJson, runConnectionChecks } from "@/lib/integrations/client-request";
 import { ChevronDown, Link2, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -161,6 +162,13 @@ export function SmartConnectCenter({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ConnectionFilter>("all");
   const [category, setCategory] = useState("all");
+  const lifetime = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => { controller.abort(); };
+  }, []);
 
   const canManage = Boolean(data?.canTest) && !isGuest;
   const allowedByPlan = canConnectIntegrations ?? hasAgentPlan;
@@ -168,39 +176,47 @@ export function SmartConnectCenter({
   const returnTo = chatId ? `/chat/${chatId}` : null;
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     const query = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
-    fetch(`/api/integrations/smart-connect${query}`, { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+    setLoadError(false);
+    requestConnectorJson<Payload>(`/api/integrations/smart-connect${query}`, { cache: "no-store" }, controller.signal)
+      .then((response) => (response.ok && response.body ? response.body : Promise.reject(new Error(String(response.status)))))
       .then((body: Payload) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setData(body);
           setConnectionChanges({});
         }
       })
       .catch(() => {
-        if (!cancelled) setLoadError(true);
+        if (!controller.signal.aborted) setLoadError(true);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => { controller.abort(); };
   }, [returnTo]);
 
-  const test = useCallback(async (provider: string) => {
+  const test = useCallback(async (provider: string, parentSignal?: AbortSignal) => {
+    const signal = parentSignal ?? lifetime.current?.signal;
+    if (!signal || signal.aborted) return;
     setBusy((current) => ({ ...current, [provider]: true }));
     try {
-      const response = await fetch(`/api/integrations/${provider}/probe`, { method: "POST", cache: "no-store" });
+      const response = await requestConnectorJson<Probe>(
+        `/api/integrations/${provider}/probe`,
+        { method: "POST", cache: "no-store" },
+        signal
+      );
+      if (signal.aborted) return;
       if (response.status === 401 || response.status === 403) {
         setProbes((current) => ({ ...current, [provider]: { forbidden: true } }));
         return;
       }
-      const body = (await response.json().catch(() => null)) as Probe | null;
+      const body = response.body;
       if (!body?.state) throw new Error("probe response unavailable");
       setProbes((current) => ({ ...current, [provider]: body }));
     } catch {
-      setProbes((current) => ({ ...current, [provider]: { state: "PROVIDER_UNAVAILABLE" } }));
+      if (!signal.aborted) {
+        setProbes((current) => ({ ...current, [provider]: { state: "PROVIDER_UNAVAILABLE" } }));
+      }
     } finally {
-      setBusy((current) => ({ ...current, [provider]: false }));
+      if (!signal.aborted) setBusy((current) => ({ ...current, [provider]: false }));
     }
   }, []);
 
@@ -209,14 +225,9 @@ export function SmartConnectCenter({
     if (!data?.canTest) return;
     const stored = new Set([...data.stored.connected, ...data.stored.needsReconnect]);
     const queue = data.plans.map((plan) => plan.providerId).filter((id) => stored.has(id));
-    let index = 0;
-    const worker = async () => {
-      while (index < queue.length) {
-        const provider = queue[index++];
-        await test(provider);
-      }
-    };
-    void Promise.all([worker(), worker(), worker()]);
+    const controller = new AbortController();
+    void runConnectionChecks(queue, test, controller.signal);
+    return () => { controller.abort(); };
   }, [data, test]);
 
   const go = useCallback(

@@ -67,6 +67,8 @@ test("the monthly read cap stops the call and says why", async () => {
   });
 
   assert.equal(result.ok === false && result.code, "usage_limit");
+  assert.match(result.ok === false ? result.error : "", /monthly reset/);
+  assert.doesNotMatch(result.ok === false ? result.error : "", /raise.*plan|upgrade/i);
   assert.equal(fetchSpy.mock.calls.length, 0);
 });
 
@@ -163,4 +165,23 @@ test("verifying a connection uses the stored credential and refuses when absent"
     providerId: "cloudflare",
   });
   assert.equal(verified.ok, true);
+});
+
+test("a probe cancellation reaches the actual provider request and cannot be audited as verified", async () => {
+  catalog.getIntegrationTokens.mockResolvedValue({ accessToken: "test-only-token" });
+  const parent = new AbortController();
+  let providerSignal: AbortSignal | null | undefined;
+  const fetchMock = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    providerSignal = init?.signal;
+    if (providerSignal?.aborted) reject(providerSignal.reason);
+    else providerSignal?.addEventListener("abort", () => reject(providerSignal?.reason), { once: true });
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const pending = verifyConnectorConnection({ workspaceId: "ws-a", providerId: "cloudflare", signal: parent.signal });
+  await vi.waitFor(() => assert.equal(fetchMock.mock.calls.length, 1));
+  parent.abort(new DOMException("Probe timed out", "TimeoutError"));
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(providerSignal?.aborted, true);
+  assert.equal(catalog.appendAudit.mock.calls.length, 0);
 });
