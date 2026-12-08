@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getIntegrationTokens, listWorkspaceIntegrations } from "@/lib/integrations/catalog";
+import { getIntegrationTokens, listWorkspaceIntegrations, saveIntegrationConnection } from "@/lib/integrations/catalog";
 import { renewProviderToken } from "@/lib/integrations/connectors/token-refresh";
 import { verifyConnectorConnection } from "@/lib/integrations/connectors/execute";
 import { isProbeable } from "@/lib/integrations/connectors/probeable";
@@ -29,7 +29,7 @@ import {
  * bounded in time, read-only, and returns what the provider said.
  *
  * Rules it keeps:
- * - No writes. Every path is a read or an identity call.
+ * - No provider data writes. Identity checks may refresh and securely retain credentials.
  * - No credential leaves the process: only the account label and a status return.
  * - No invented success: an unreachable provider returns a code, and a provider
  *   with no read path returns `no_probe` instead of a green tick.
@@ -388,7 +388,17 @@ async function probeToken(providerId: string, workspaceId: string): Promise<Prob
     timed(async (signal) => {
       const response = await fetch(url, {
         method: definition.validateMethod ?? "GET",
-        headers: { accept: "application/json", "user-agent": "zooka-ai", ...definition.auth(token) },
+        headers: {
+          accept: "application/json",
+          "user-agent": "zooka-ai",
+          ...definition.auth(token),
+          ...(definition.validateMethod === "POST"
+            ? { "content-type": "application/x-www-form-urlencoded" }
+            : {}),
+        },
+        ...(definition.validateMethod === "POST" && definition.validateBody
+          ? { body: definition.validateBody(token) }
+          : {}),
         cache: "no-store",
         signal,
       });
@@ -396,6 +406,7 @@ async function probeToken(providerId: string, workspaceId: string): Promise<Prob
     });
 
   let outcome = await call(raw);
+  let validatedToken = raw;
   let renewed = false;
   if (!("error" in outcome) && (outcome.value.status === 401 || outcome.value.status === 403)) {
     // A credential pasted as `access|refresh` outlives its short access half, so
@@ -405,6 +416,7 @@ async function probeToken(providerId: string, workspaceId: string): Promise<Prob
       const retry = await call(fresh);
       if (!("error" in retry) && retry.value.status >= 200 && retry.value.status < 300) {
         outcome = retry;
+        validatedToken = fresh;
         renewed = true;
       }
     }
@@ -413,13 +425,21 @@ async function probeToken(providerId: string, workspaceId: string): Promise<Prob
     return failure(
       providerId,
       outcome.timedOut ? "timeout" : "network_error",
-      outcome.error,
+      providerId === "ryze"
+        ? (outcome.timedOut ? "Ryze connection check timed out" : "Ryze token request failed")
+        : outcome.error,
       outcome.latencyMs
     );
   }
   const { status, payload } = outcome.value;
   if (status === 401 || status === 403) {
     return failure(providerId, "unauthorized", `provider returned ${status}`, outcome.latencyMs);
+  }
+  if (providerId === "ryze" && status === 400
+      && (payload.error === "invalid_grant" || payload.error === "invalid_token")) {
+    // A generic 400 can be a malformed request or client configuration. Only an
+    // explicit OAuth grant rejection supports asking the user to reconnect.
+    return failure(providerId, "unauthorized", "provider rejected the refresh grant", outcome.latencyMs, status);
   }
   if (status < 200 || status >= 300) {
     return failure(providerId, "provider_error", `provider returned ${status}`, outcome.latencyMs);
@@ -428,7 +448,30 @@ async function probeToken(providerId: string, workspaceId: string): Promise<Prob
   try {
     account = definition.describe(payload).accountName;
   } catch {
+    if (providerId === "ryze") {
+      return failure(providerId, "provider_error", "provider returned an invalid token response", outcome.latencyMs, status);
+    }
     account = null;
+  }
+  if (definition.tokenToPersist) {
+    try {
+      const token = definition.tokenToPersist(payload, validatedToken);
+      if (token !== validatedToken) {
+        // This helper encrypts before storage and scopes the write to the
+        // workspace whose credential was checked. No token enters the result.
+        await saveIntegrationConnection({
+          workspaceId,
+          providerId,
+          tokens: { accessToken: token, tokenType: "bearer" },
+          scopes: definition.scopes,
+          displayName: account,
+          connectedBy: null,
+          expiresAt: null,
+        });
+      }
+    } catch {
+      return failure(providerId, "provider_error", "could not retain the refreshed credential", outcome.latencyMs, status);
+    }
   }
   return verified({
     providerId,
