@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getIntegrationTokens,
   markConnectionError,
@@ -55,7 +57,8 @@ export function snapTokenParts(value: string) {
 
 async function refreshAccessToken(
   workspaceId: string,
-  refreshToken: string
+  refreshToken: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<string | null> {
   const clientId = process.env.SNAPCHAT_CLIENT_ID ?? process.env.SNAP_CLIENT_ID;
   const clientSecret =
@@ -89,7 +92,7 @@ async function refreshAccessToken(
       return null;
     }
     const nextRefresh = payload.refresh_token ?? refreshToken;
-    await saveIntegrationConnection({
+    await runDb(() => saveIntegrationConnection({
       workspaceId,
       providerId: "snapchat",
       tokens: {
@@ -99,7 +102,7 @@ async function refreshAccessToken(
       },
       scopes: ["snapchat-marketing-api"],
       expiresAt: null,
-    });
+    }));
     return payload.access_token;
   } catch {
     return null;
@@ -115,21 +118,22 @@ async function refreshAccessToken(
  * second half worth asking for.
  */
 export async function renewSnapchatAccessToken(
-  workspaceId: string
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<string | null> {
-  const credentials = await getSnapchatCredentials(workspaceId);
+  const credentials = await runDb(() => getSnapchatCredentials(workspaceId));
   if (!credentials?.refreshToken) {
     return null;
   }
-  return refreshAccessToken(workspaceId, credentials.refreshToken);
+  return refreshAccessToken(workspaceId, credentials.refreshToken, runDb);
 }
 
 type SnapResult =
   | { ok: true; data: Record<string, unknown> }
   | { ok: false; error: string };
 
-async function snapGet(workspaceId: string, path: string): Promise<SnapResult> {
-  const credentials = await getSnapchatCredentials(workspaceId);
+async function snapGet(workspaceId: string, path: string, runDb: IntegrationDbPhase): Promise<SnapResult> {
+  const credentials = await runDb(() => getSnapchatCredentials(workspaceId));
   if (!credentials) {
     return { ok: false, error: SNAPCHAT_NOT_CONNECTED };
   }
@@ -148,7 +152,7 @@ async function snapGet(workspaceId: string, path: string): Promise<SnapResult> {
   try {
     let response = await call(credentials.accessToken);
     if (response.status === 401 && credentials.refreshToken) {
-      const renewed = await refreshAccessToken(workspaceId, credentials.refreshToken);
+      const renewed = await refreshAccessToken(workspaceId, credentials.refreshToken, runDb);
       if (renewed) {
         response = await call(renewed);
       }
@@ -160,7 +164,7 @@ async function snapGet(workspaceId: string, path: string): Promise<SnapResult> {
         (typeof payload.debug_message === "string" && payload.debug_message) ||
         (typeof payload.display_message === "string" && payload.display_message) ||
         `Snapchat API returned ${response.status}`;
-      await markConnectionError(workspaceId, "snapchat", message);
+      await runDb(() => markConnectionError(workspaceId, "snapchat", message));
       return { ok: false, error: message };
     }
     return { ok: true, data: payload };
@@ -175,8 +179,8 @@ function asString(value: unknown) {
   return typeof value === "string" ? value : null;
 }
 
-export async function getSnapchatOverview(workspaceId: string) {
-  const orgs = await snapGet(workspaceId, "/me/organizations");
+export async function getSnapchatOverview(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+  const orgs = await snapGet(workspaceId, "/me/organizations", runDb);
   if (!orgs.ok) {
     return orgs;
   }
@@ -192,7 +196,7 @@ export async function getSnapchatOverview(workspaceId: string) {
   }
   const organizationId = asString(organization.id);
   const accounts = organizationId
-    ? await snapGet(workspaceId, `/organizations/${organizationId}/adaccounts`)
+    ? await snapGet(workspaceId, `/organizations/${organizationId}/adaccounts`, runDb)
     : null;
   const adAccounts = (
     (accounts && accounts.ok ? (accounts.data.adaccounts as unknown[]) : []) ?? []
@@ -220,9 +224,10 @@ export async function getSnapchatOverview(workspaceId: string) {
 
 export async function listSnapchatCampaigns(
   workspaceId: string,
-  options: { adAccountId?: string; limit?: number } = {}
+  options: { adAccountId?: string; limit?: number } = {},
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const overview = await getSnapchatOverview(workspaceId);
+  const overview = await getSnapchatOverview(workspaceId, runDb);
   if (!overview.ok) {
     return overview;
   }
@@ -246,7 +251,8 @@ export async function listSnapchatCampaigns(
   for (const account of targets) {
     const result = await snapGet(
       workspaceId,
-      `/adaccounts/${account.id}/campaigns`
+      `/adaccounts/${account.id}/campaigns`,
+      runDb
     );
     if (!result.ok) {
       return result;
@@ -286,9 +292,10 @@ export async function listSnapchatCampaigns(
  */
 export async function getSnapchatCampaignStats(
   workspaceId: string,
-  options: { days?: number; adAccountId?: string; limit?: number } = {}
+  options: { days?: number; adAccountId?: string; limit?: number } = {},
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const overview = await getSnapchatOverview(workspaceId);
+  const overview = await getSnapchatOverview(workspaceId, runDb);
   if (!overview.ok) {
     return overview;
   }
@@ -330,7 +337,8 @@ export async function getSnapchatCampaignStats(
     currency = currency ?? account.currency;
     const campaigns = await snapGet(
       workspaceId,
-      `/adaccounts/${account.id}/campaigns`
+      `/adaccounts/${account.id}/campaigns`,
+      runDb
     );
     if (!campaigns.ok) {
       return campaigns;
@@ -353,7 +361,8 @@ export async function getSnapchatCampaignStats(
       }).toString();
       const stats = await snapGet(
         workspaceId,
-        `/campaigns/${campaignId}/stats?${query}`
+        `/campaigns/${campaignId}/stats?${query}`,
+        runDb
       );
       if (!stats.ok) {
         return stats;

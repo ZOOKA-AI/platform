@@ -459,6 +459,31 @@ export function Chat({
           votes={votes}
         />
 
+        <Artifact
+          addToolApprovalResponse={addToolApprovalResponse}
+          agentMode={agentMode}
+          attachments={attachments}
+          chatId={id}
+          input={input}
+          isReadonly={isReadonly}
+          messages={messages}
+          onAgentModeChange={changeAgentMode}
+          onRetry={() => {
+            setResponseStopped(false);
+            regenerate().catch(() => undefined);
+          }}
+          regenerate={regenerate}
+          selectedModelId={currentModelId}
+          selectedVisibilityType={visibilityType}
+          sendMessage={sendMessage}
+          setAttachments={setAttachments}
+          setInput={setInput}
+          setMessages={setMessages}
+          status={status}
+          stop={stop}
+          votes={votes}
+        />
+
         <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] md:px-4 md:pb-4">
           {!isReadonly && (
             <MultimodalInput
@@ -490,31 +515,6 @@ export function Chat({
           )}
         </div>
       </div>
-
-      <Artifact
-        addToolApprovalResponse={addToolApprovalResponse}
-        agentMode={agentMode}
-        attachments={attachments}
-        chatId={id}
-        input={input}
-        isReadonly={isReadonly}
-        messages={messages}
-        onAgentModeChange={changeAgentMode}
-        onRetry={() => {
-          setResponseStopped(false);
-          regenerate().catch(() => undefined);
-        }}
-        regenerate={regenerate}
-        selectedModelId={currentModelId}
-        selectedVisibilityType={visibilityType}
-        sendMessage={sendMessage}
-        setAttachments={setAttachments}
-        setInput={setInput}
-        setMessages={setMessages}
-        status={status}
-        stop={stop}
-        votes={votes}
-      />
 
       <AgentActivity lang={lang} messages={messages} status={status} />
 

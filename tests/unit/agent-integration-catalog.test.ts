@@ -63,7 +63,8 @@ describe("agent connector catalogue", () => {
     await tools.verifyIntegration.execute?.(input, execution);
     expect(checkIntegrationReadiness).toHaveBeenCalledWith(
       "workspace-a",
-      "github"
+      "github",
+      expect.any(Function)
     );
   });
 });

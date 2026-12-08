@@ -17,14 +17,42 @@ import { AsyncLocalStorage } from "node:async_hooks";
  */
 export type CommanderDb = unknown;
 
-const storage = new AsyncLocalStorage<CommanderDb>();
+/** A transaction owner closes this only after COMMIT or ROLLBACK settles. */
+export type CommanderDbLifetime = { active: boolean };
+
+type CommanderDbContext = {
+  db: CommanderDb;
+  lifetime: CommanderDbLifetime;
+};
+
+const storage = new AsyncLocalStorage<CommanderDbContext>();
 
 /** The transaction published for the current request, or null. */
 export function commanderActiveDb(): CommanderDb {
-  return storage.getStore() ?? null;
+  const context = storage.getStore();
+  return context?.lifetime.active ? context.db : null;
 }
 
-/** Runs work with `db` published as the active handle for this async context. */
-export function runWithCommanderDb<T>(db: CommanderDb, work: () => Promise<T>): Promise<T> {
-  return storage.run(db, work);
+/** An inherited async context must never reuse a completed transaction. */
+export function commanderContextEnded(): boolean {
+  const context = storage.getStore();
+  return Boolean(context && !context.lifetime.active);
+}
+
+/**
+ * Publishes the handle for this async context. Transaction owners pass their own
+ * lifetime because resolving the callback precedes the driver's actual COMMIT.
+ * Standalone callers close the context when their work has finished.
+ */
+export async function runWithCommanderDb<T>(
+  db: CommanderDb,
+  work: () => Promise<T>,
+  lifetime?: CommanderDbLifetime,
+): Promise<T> {
+  const ownedLifetime = lifetime ?? { active: true };
+  try {
+    return await storage.run({ db, lifetime: ownedLifetime }, work);
+  } finally {
+    if (!lifetime) ownedLifetime.active = false;
+  }
 }

@@ -24,7 +24,7 @@ const DB_MODULES = [
   "@/lib/db/wallet-charge",
   // Entitlements read Subscription and UsageEvent through the workspace
   // resolver, so a route that only imports this module still touches the
-  // database and must run inside the caller's tenant transaction.
+  // database and must scope that work to the caller's tenant.
   "@/lib/saas/entitlements",
 ];
 
@@ -35,6 +35,9 @@ const SCOPE_MARKERS = [
   "withCommanderTenant",
   "withCommanderScope",
   "withRequestTenant(",
+  // Provider routes commit authenticated DB phases around external I/O instead
+  // of keeping a request transaction open across the provider call.
+  "runInTenantPhase(",
 ];
 
 /**

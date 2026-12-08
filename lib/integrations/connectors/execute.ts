@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import { buildHeaders } from "@/lib/integrations/connectors/auth";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import type { ConnectorOperation } from "@/lib/integrations/connectors/types";
@@ -40,6 +42,7 @@ export type ConnectorRunResult =
         | "unknown_provider"
         | "unknown_operation"
         | "not_connected"
+        | "invalid_credentials"
         | "write_blocked"
         | "usage_limit"
         | "provider_error"
@@ -60,6 +63,21 @@ function credentialFields(
     }
   }
   return fields;
+}
+
+function invalidCredentialResult(
+  spec: { providerId: string; credentialHintEn: string },
+  operationId: string | null
+): ConnectorRunResult {
+  // A parser may include its input in an exception. Return only the registry's
+  // fixed format hint, never the exception or the stored credential.
+  return {
+    ok: false,
+    providerId: spec.providerId,
+    operationId,
+    code: "invalid_credentials",
+    error: `Stored connection details have an invalid format. Reconnect using: ${spec.credentialHintEn}`,
+  };
 }
 
 function compactRows(rows: unknown[], limit = 5) {
@@ -111,7 +129,9 @@ async function fetchOperation(
   const response = await fetch(url, {
     ...init,
     cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
+    signal: init.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
+      : AbortSignal.timeout(20_000),
   });
   const contentType = response.headers.get("content-type") ?? "";
   return {
@@ -127,6 +147,7 @@ export async function runConnectorOperation(input: {
   providerId: string;
   operationId: string;
   userId?: string | null;
+  runDb?: IntegrationDbPhase;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -158,7 +179,8 @@ export async function runConnectorOperation(input: {
     };
   }
 
-  const tokens = await getIntegrationTokens(input.workspaceId, spec.providerId);
+  const runDb = input.runDb ?? inCurrentIntegrationScope;
+  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId));
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -171,19 +193,24 @@ export async function runConnectorOperation(input: {
   }
 
   const metric = `connector_read_${spec.providerId}`;
-  const used = await getIntegrationUsage(input.workspaceId, metric);
+  const used = await runDb(() => getIntegrationUsage(input.workspaceId, metric));
   if (used >= CONNECTOR_READ_CAP_PER_MONTH) {
     return {
       ok: false,
       providerId: spec.providerId,
       operationId: operation.id,
-      error: `monthly read cap reached (${used}/${CONNECTOR_READ_CAP_PER_MONTH}); raises plan to continue`,
+      error: `monthly read cap reached (${used}/${CONNECTOR_READ_CAP_PER_MONTH}); wait for the monthly reset or contact support`,
       code: "usage_limit",
     };
   }
 
   const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
+  let fields: Record<string, string>;
+  try {
+    fields = credentialFields(raw, spec.parse, stored);
+  } catch {
+    return invalidCredentialResult(spec, operation.id);
+  }
   if (operation.requiredCredentialField && !fields[operation.requiredCredentialField]) {
     return {
       ok: false,
@@ -211,19 +238,21 @@ export async function runConnectorOperation(input: {
       body,
     });
 
-    await recordIntegrationUsage(input.workspaceId, metric, 1);
-    await appendAudit({
-      workspaceId: input.workspaceId,
-      providerId: spec.providerId,
-      action: `read:${operation.id}`,
-      userId: input.userId ?? null,
-      detail: { status: result.status, ok: result.ok },
+    await runDb(async () => {
+      await recordIntegrationUsage(input.workspaceId, metric, 1);
+      await appendAudit({
+        workspaceId: input.workspaceId,
+        providerId: spec.providerId,
+        action: `read:${operation.id}`,
+        userId: input.userId ?? null,
+        detail: { status: result.status, ok: result.ok },
+      });
     });
 
     if (!result.ok) {
       const message = `provider returned ${result.status}`;
       if (result.status === 401 || result.status === 403) {
-        await markConnectionError(input.workspaceId, spec.providerId, message);
+        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, message));
       }
       return {
         ok: false,
@@ -253,13 +282,13 @@ export async function runConnectorOperation(input: {
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "network error";
-    await appendAudit({
+    await runDb(() => appendAudit({
       workspaceId: input.workspaceId,
       providerId: spec.providerId,
       action: `read_failed:${operation.id}`,
       userId: input.userId ?? null,
       detail: { error: message },
-    });
+    }));
     return {
       ok: false,
       providerId: spec.providerId,
@@ -275,6 +304,8 @@ export async function verifyConnectorConnection(input: {
   workspaceId: string;
   providerId: string;
   userId?: string | null;
+  runDb?: IntegrationDbPhase;
+  signal?: AbortSignal;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -286,7 +317,8 @@ export async function verifyConnectorConnection(input: {
       code: "unknown_provider",
     };
   }
-  const tokens = await getIntegrationTokens(input.workspaceId, spec.providerId);
+  const runDb = input.runDb ?? inCurrentIntegrationScope;
+  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId));
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -298,10 +330,16 @@ export async function verifyConnectorConnection(input: {
     };
   }
   const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
+  let fields: Record<string, string>;
+  try {
+    fields = credentialFields(raw, spec.parse, stored);
+  } catch {
+    return invalidCredentialResult(spec, null);
+  }
   try {
     const result = await fetchOperation(spec.verify.url(fields), {
       method: spec.verify.method,
+      signal: input.signal,
       headers: {
         Accept: "application/json",
         "User-Agent": "zooka-ai",
@@ -309,11 +347,11 @@ export async function verifyConnectorConnection(input: {
       },
     });
     if (!result.ok) {
-      await markConnectionError(
+      await runDb(() => markConnectionError(
         input.workspaceId,
         spec.providerId,
         `provider returned ${result.status}`
-      );
+      ));
       return {
         ok: false,
         providerId: spec.providerId,
@@ -325,13 +363,13 @@ export async function verifyConnectorConnection(input: {
     const described = spec.describe(
       safeJson(result.body)
     );
-    await appendAudit({
+    await runDb(() => appendAudit({
       workspaceId: input.workspaceId,
       providerId: spec.providerId,
       action: "verified",
       userId: input.userId ?? null,
       detail: { status: result.status },
-    });
+    }));
     return {
       ok: true,
       providerId: spec.providerId,

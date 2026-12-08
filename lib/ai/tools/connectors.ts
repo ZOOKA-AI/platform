@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { resolveWorkspaceCredential } from "@/lib/agents/worker-credentials";
 import { tool } from "ai";
@@ -70,9 +71,10 @@ const vercelProjectListSchema = z.object({
 export async function listVercelProjectsFor(
   organizationId: string,
   limit: number,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const resolved = await resolveWorkspaceCredential(organizationId, "vercel");
+  const resolved = await runDb(() => resolveWorkspaceCredential(organizationId, "vercel"));
   if (!resolved.ok) {
     return { ok: false, providerId: "vercel", code: "not_connected", error: resolved.detail };
   }
@@ -123,6 +125,7 @@ export function createConnectorTools(
   options: { chatId?: string } = {}
 ) {
   const returnTo = options.chatId ? `/chat/${options.chatId}` : null;
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     listConnectorMatrix: tool({
       description:
@@ -152,7 +155,7 @@ export function createConnectorTools(
 
     testConnectorConnection: tool({
       description:
-        "Prove one provider connection for this workspace with a live read-only call (identity or list endpoint) using the stored encrypted credential. Works for every connected provider: github, n8n, vercel, supabase, google_drive, gmail, google_calendar, google_ads, stripe, meta, instagram, linkedin, x and every key-based connector. Returns state (VERIFIED, NOT_CONNECTED, AUTH_EXPIRED, PERMISSION_DENIED, PROVIDER_UNAVAILABLE, TOOL_EXECUTION_FAILED), the provider's HTTP status, latency, and a reauthorizeUrl when the user must reconnect. Only VERIFIED is a pass.",
+        "Prove one provider connection for this workspace with a live read-only call (identity or list endpoint) using the stored encrypted credential. Works for every connected provider: github, n8n, vercel, supabase, google_drive, gmail, google_calendar, google_ads, stripe, meta, instagram, linkedin, x and every key-based connector. Returns state (VERIFIED, NOT_CONNECTED, INVALID_CREDENTIAL, AUTH_EXPIRED, PERMISSION_DENIED, PROVIDER_UNAVAILABLE, TOOL_EXECUTION_FAILED), the provider's HTTP status, latency, and a reauthorizeUrl when the user must reconnect. INVALID_CREDENTIAL requires corrected connection details, not a network retry. Only VERIFIED is a pass.",
       inputSchema: z.object({
         providerId: z
           .string()
@@ -173,6 +176,7 @@ export function createConnectorTools(
           workspaceId: organizationId,
           providerId: resolved,
           userId: userId ?? null,
+          runDb,
         });
         return {
           ok: result.ok,
@@ -197,7 +201,7 @@ export function createConnectorTools(
       description:
         "List this workspace's Vercel projects (name, framework, latest production deployment state and URL). Read-only, uses the workspace's own Vercel connection; never deploys, promotes or changes anything.",
       inputSchema: z.object({ limit: z.number().int().min(1).max(20).optional() }),
-      execute: async ({ limit }) => listVercelProjectsFor(organizationId, limit ?? 10),
+      execute: async ({ limit }) => listVercelProjectsFor(organizationId, limit ?? 10, fetch, runDb),
     }),
 
     runConnectorRead: tool({
@@ -237,6 +241,7 @@ export function createConnectorTools(
           providerId: spec.providerId,
           operationId: operationId.trim(),
           userId: userId ?? null,
+          runDb,
         });
       },
     }),

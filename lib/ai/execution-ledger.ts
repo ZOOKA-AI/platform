@@ -1,4 +1,4 @@
-import type { ToolSet } from "ai";
+import type { ToolExecutionOptions, ToolSet } from "ai";
 
 import { providerForTool } from "@/lib/agent/connector-status";
 import { actionForTool } from "@/lib/agent/permissions";
@@ -83,6 +83,8 @@ export function withExecutionId(output: unknown, id: string): unknown {
 export function createExecutionLedger(
   options: {
     context?: Record<string, string>;
+    /** Enforce the server-created SDK step context before each chat tool callback. */
+    enforceStepToolScope?: boolean;
     log?: Logger;
     /** Called after a call that succeeded, with its entry (never the payload). Must not throw. */
     onSuccess?: (entry: ExecutionLogEntry) => void;
@@ -131,10 +133,22 @@ export function createExecutionLedger(
         wrapped[name] = definition;
         continue;
       }
+      const allowed = (context: unknown) =>
+        !options.enforceStepToolScope || (context instanceof Set && context.has(name));
+      const approval = definition.needsApproval;
       wrapped[name] = {
         ...definition,
+        ...(options.enforceStepToolScope && approval
+          ? {
+              // An off-list call must return a refusal, never a prompt that could resume later.
+              needsApproval: (input: unknown, opts: ToolExecutionOptions) =>
+                allowed(opts.experimental_context) &&
+                (typeof approval === "function" ? approval(input, opts) : approval),
+            }
+          : {}),
         execute: async (input: unknown, callOptions: { toolCallId?: string } & Record<string, unknown>) => {
           const started = Date.now();
+          const permitted = allowed(callOptions?.experimental_context);
           const base = {
             executionId: executionId(started),
             toolCallId: String(callOptions?.toolCallId ?? `${name}-${started}`),
@@ -144,8 +158,24 @@ export function createExecutionLedger(
             provider: providerForTool(name, input),
             action: actionForTool(name),
             // Reaching execute for a gated tool means the SDK received the user's approval.
-            approved: (definition as { needsApproval?: unknown }).needsApproval === true,
+            approved: permitted && approval === true,
           };
+          if (!permitted) {
+            const output = {
+              ok: false,
+              state: "PERMISSION_DENIED",
+              code: "step_tool_not_allowed",
+              error: "This tool is unavailable on the current step.",
+            };
+            record({
+              ...base,
+              ...describeOutput(output),
+              ...classifyToolOutput(output),
+              attempts: 0,
+              durationMs: Date.now() - started,
+            });
+            return withExecutionId(output, base.executionId);
+          }
           // Reads only, one extra attempt, transient failures only. A write is never repeated: a
           // second send, post or commit is not a retry, it is a duplicate.
           const retryable = base.action === "READ";

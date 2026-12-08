@@ -57,7 +57,7 @@ it("reads PR details and exact head without claiming check or file inspection", 
     inspectedLogs: false,
   });
   expect(fetcher.mock.calls[0]).toBeDefined();
-  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-a");
+  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-a", expect.any(Function));
 });
 
 it("bounds file diff excerpts and distinguishes missing/binary patches", async () => {
@@ -84,7 +84,7 @@ it("bounds file diff excerpts and distinguishes missing/binary patches", async (
     ],
   });
   expect(JSON.stringify(result).length).toBeLessThan(2500);
-  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-b");
+  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-b", expect.any(Function));
 });
 
 it("keeps CI states verbatim; neutral/skipped/pending are not promoted to success", async () => {
@@ -381,6 +381,28 @@ it("reports unknown outcome on a dropped final-update connection without retry",
     code: "network_error",
   });
   expect(result).not.toHaveProperty("committed", true);
+  expect(fetcher).toHaveBeenCalledTimes(6);
+});
+
+it("preserves the reconciliation SHA when the final response body is incomplete", async () => {
+  const original = commitResponses();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) =>
+    init?.method === "PATCH"
+      ? new Response("{", { status: 200 })
+      : original(url, init)
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const result = await createGitHubTools(
+    "workspace-a"
+  ).commitGitHubFiles.execute?.(commitInput, options);
+  expect(result).toMatchObject({
+    ok: false,
+    status: 200,
+    code: "network_error",
+    branchUpdate: "NOT_CONFIRMED",
+    candidateCommitSha: "d".repeat(40),
+    recovery: expect.stringContaining("Inspect the branch head"),
+  });
   expect(fetcher).toHaveBeenCalledTimes(6);
 });
 

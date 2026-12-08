@@ -13,11 +13,11 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * Persistent primary-center navigation for phones.
+ * Persistent primary-center navigation below the docked sidebar's lg breakpoint.
  *
- * Hidden on chat screens: the composer owns the bottom of the screen there, and
- * a second fixed bar would cover it when the keyboard opens. "More" opens the
- * full sidebar, so nothing reachable on desktop is lost on mobile.
+ * Hidden on chat screens, where the composer owns the bottom of the screen, and
+ * admin screens, whose layout supplies its own fixed navigation. "More" opens
+ * the full sidebar, so nothing reachable on desktop is lost on mobile.
  */
 export function MobileBottomNav({
   isPlatformAdmin,
@@ -34,7 +34,8 @@ export function MobileBottomNav({
   if (
     !isWorkspaceNavigationPath(pathname) ||
     pathname === "/" ||
-    pathname.startsWith("/chat/")
+    pathname.startsWith("/chat/") ||
+    (isPlatformAdmin && (pathname === "/admin" || pathname.startsWith("/admin/")))
   ) {
     return null;
   }
@@ -47,11 +48,11 @@ export function MobileBottomNav({
       {/* Keeps the last content row clear of the fixed bar. */}
       <div
         aria-hidden="true"
-        className="h-[calc(3.5rem+env(safe-area-inset-bottom))] md:hidden"
+        className="h-[calc(3.5rem+env(safe-area-inset-bottom))] lg:hidden"
       />
       <nav
         aria-label={ar ? "التنقل الرئيسي" : "Main navigation"}
-        className="bg-background/90 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="bg-background/90 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
         dir={ar ? "rtl" : "ltr"}
       >
         <ul className="mx-auto grid max-w-md grid-cols-6">

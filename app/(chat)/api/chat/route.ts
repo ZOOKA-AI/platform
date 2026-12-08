@@ -132,7 +132,7 @@ import { chatLimitResponse } from "@/lib/ai/chat-limit-errors";
 import { workspacePlans } from "@/lib/saas/plans";
 import { checkQuota } from "@/lib/saas/quota";
 import { classifyTurn } from "@/lib/saas/turn-usage";
-import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
+import { runAfterResponseInTenant, runInTenantPhase } from "@/lib/db/tenant-client";
 import type { ChatMessage } from "@/lib/types";
 import { convertToUIMessages, generateUUID } from "@/lib/utils";
 import { rebuildApprovalHistory } from "@/lib/ai/approval-history";
@@ -172,7 +172,7 @@ function getStreamContext() {
   }
 }
 
-async function POSTImpl(request: Request) {
+async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) {
   let requestBody: PostRequestBody;
 
   // A ceiling on the whole payload, before it is parsed or sent to a model.
@@ -467,7 +467,7 @@ async function POSTImpl(request: Request) {
     });
 
     let messagesFromDb: DBMessage[] = [];
-    let titlePromise: Promise<string | null> | null = null;
+    let titleMessage: Parameters<typeof generateChatTitle>[0] | null = null;
 
     if (chat) {
       if (chat.visibility === "private" && chat.userId !== session.user.id) {
@@ -544,12 +544,7 @@ async function POSTImpl(request: Request) {
         title: "New chat",
         visibility: selectedVisibilityType,
       });
-      titlePromise = generateChatTitle(message).catch(
-        () => {
-          console.error("Failed to generate chat title");
-          return null;
-        },
-      );
+      titleMessage = message;
     }
 
     // Full-history requests (approval answers, or a new turn in a chat that has
@@ -572,49 +567,49 @@ async function POSTImpl(request: Request) {
 
     const { longitude, latitude, city, country } = geolocation(request);
     const gmailTools = agentAccessAuthorized
-      ? createGmailTools(workspaceContext.organizationId)
+      ? createGmailTools(workspaceContext.organizationId, session.user.id)
       : {};
     const googleDriveTools = agentAccessAuthorized
-      ? createGoogleDriveTools(workspaceContext.organizationId)
+      ? createGoogleDriveTools(workspaceContext.organizationId, session.user.id)
       : {};
     const n8nTools = agentAccessAuthorized
-      ? createN8nTools(workspaceContext.organizationId)
+      ? createN8nTools(workspaceContext.organizationId, session.user.id)
       : {};
     const githubTools = agentAccessAuthorized
-      ? createGitHubTools(workspaceContext.organizationId, { chatId: id })
+      ? createGitHubTools(workspaceContext.organizationId, { chatId: id, userId: session.user.id })
       : {};
     const xTools = agentAccessAuthorized
-      ? createXTools(workspaceContext.organizationId)
+      ? createXTools(workspaceContext.organizationId, session.user.id)
       : {};
     const calendarTools = agentAccessAuthorized
-      ? createCalendarTools(workspaceContext.organizationId)
+      ? createCalendarTools(workspaceContext.organizationId, session.user.id)
       : {};
     const instagramTools = agentAccessAuthorized
-      ? createInstagramTools(workspaceContext.organizationId)
+      ? createInstagramTools(workspaceContext.organizationId, session.user.id)
       : {};
     const facebookTools = agentAccessAuthorized
-      ? createFacebookTools(workspaceContext.organizationId)
+      ? createFacebookTools(workspaceContext.organizationId, session.user.id)
       : {};
     const linkedInTools = agentAccessAuthorized
-      ? createLinkedInTools(workspaceContext.organizationId)
+      ? createLinkedInTools(workspaceContext.organizationId, session.user.id)
       : {};
     const snapchatTools = agentAccessAuthorized
-      ? createSnapchatTools(workspaceContext.organizationId)
+      ? createSnapchatTools(workspaceContext.organizationId, session.user.id)
       : {};
     const telegramAdsTools = agentAccessAuthorized
-      ? createTelegramAdsTools(workspaceContext.organizationId)
+      ? createTelegramAdsTools(workspaceContext.organizationId, session.user.id)
       : {};
     const telegramBotTools = agentAccessAuthorized
-      ? createTelegramBotTools(workspaceContext.organizationId)
+      ? createTelegramBotTools(workspaceContext.organizationId, session.user.id)
       : {};
     const emailRoutingTools = agentAccessAuthorized
-      ? createEmailRoutingTools(workspaceContext.organizationId)
+      ? createEmailRoutingTools(workspaceContext.organizationId, session.user.id)
       : {};
     const googleAdsTools = agentAccessAuthorized
-      ? createGoogleAdsTools(workspaceContext.organizationId)
+      ? createGoogleAdsTools(workspaceContext.organizationId, session.user.id)
       : {};
     const integrationSetupTools = agentAccessAuthorized
-      ? createIntegrationSetupTools(workspaceContext.organizationId)
+      ? createIntegrationSetupTools(workspaceContext.organizationId, session.user.id)
       : {};
     // Platform section reads. The platform role comes from the PlatformRole table only: agent
     // mode never grants one, and a workspace owner is not a platform admin.
@@ -810,12 +805,22 @@ async function POSTImpl(request: Request) {
     const stream = createUIMessageStream({
       originalMessages: isToolApprovalFlow ? uiMessages : undefined,
       execute: async ({ writer: dataStream }) => {
+        // The SDK starts execute eagerly. Wait for the request transaction's
+        // actual COMMIT before starting either the reply model or title model.
+        if (!(await admissionCommitted)) return;
+        const titlePromise = titleMessage
+          ? generateChatTitle(titleMessage).catch(() => {
+              console.error("Failed to generate chat title");
+              return null;
+            })
+          : null;
         if (redactedMessages.length) {
           dataStream.write({ type: "data-redacted-messages", data: redactedMessages, transient: true });
         }
         // Every exposed tool is wrapped once: each call is logged and recorded, and the record
         // is what the chat shows - not the model's account of what it did.
         const ledger = createExecutionLedger({
+          enforceStepToolScope: true,
           context: { chatId: id, userId: session.user.id, workspaceId: workspaceContext.organizationId },
           // ZOOKA Proof: a returned file is checked in the store, inside this workspace only.
           verifyProof: (proof) =>
@@ -823,7 +828,7 @@ async function POSTImpl(request: Request) {
               organizationId: workspaceContext.organizationId,
               head: vercelBlobHead(),
               commit: (owner, repo, sha) =>
-                githubCommitExists(workspaceContext.organizationId, owner, repo, sha),
+                githubCommitExists(workspaceContext.organizationId, owner, repo, sha, session.user.id),
             }),
           // A successful real tool run is what makes a connector EXECUTABLE in Smart Connect.
           onSuccess: (entry) =>
@@ -869,6 +874,7 @@ async function POSTImpl(request: Request) {
           // model cannot claim a business was launched when a plan was merely written.
           ...createLaunchTools({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
             canManage: ["owner", "admin"].includes(
               String(workspaceContext.role),
             ),
@@ -891,8 +897,8 @@ async function POSTImpl(request: Request) {
             organizationId: workspaceContext.organizationId,
             userId: session.user.id,
           }),
-          createDocument: createDocument({ session, dataStream }),
-          updateDocument: updateDocument({ session, dataStream }),
+          createDocument: createDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
+          updateDocument: updateDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
           requestSuggestions: requestSuggestions({ session, dataStream }),
           searchWeb: createWebSearch({
             userId: session.user.id,
@@ -904,18 +910,23 @@ async function POSTImpl(request: Request) {
           }),
           generateImage: createGenerateImage({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           generateVideo: createGenerateVideo({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           getVideoGenerationStatus: createGetVideoGenerationStatus({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           getImageGenerationStatus: createGetImageGenerationStatus({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           cancelVideoGeneration: createCancelVideoGeneration({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           saveMemory: createSaveMemory({
             userId: session.user.id,
@@ -961,6 +972,7 @@ async function POSTImpl(request: Request) {
             ? focusToolNames(routingText, Object.keys(tools))
             : null;
 
+        const activeToolNames = isReasoningModel ? [] : (focusedToolNames ?? Object.keys(tools));
         const tracing = createChatTracing();
         after(tracing.flush);
         const result = tracing.streamText({
@@ -1004,24 +1016,19 @@ async function POSTImpl(request: Request) {
           // A hand-maintained allowlist silently dropped whole tool families
           // (n8n, X, Instagram) even though they were passed in `tools`, so the
           // agent answered from general knowledge and never called them.
-          experimental_activeTools: isReasoningModel
-            ? []
-            : ((focusedToolNames ?? Object.keys(tools)) as (keyof typeof tools)[]),
-          // Continue open plans after successful reads; forced continuations expose reads
-          // and plan updates only. Approval waits, failures and writes end forced execution.
+          experimental_activeTools: activeToolNames,
+          // Before prepareStep, the SDK resumes only approvals from server-rebuilt history.
+          experimental_context: new Set(
+            isToolApprovalFlow ? activeToolNames.filter((name) => tools[name]?.needsApproval) : []
+          ),
           prepareStep: ({ steps }) => {
-            const recovery = recoverUnknownTool(steps);
-            if (recovery) return recovery;
-            if (!agentAccessAuthorized || isReasoningModel) return {};
-            // General conversation must not trigger an arbitrary read; once a plan or
-            // tool has run, the same bounded continuation policy applies.
-            if (!focusedToolNames && steps.length === 0) return {};
-
-            const forced = progressGuard(steps, focusedToolNames ?? Object.keys(tools));
-            if (!forced) return {};
-            return forced.activeTools
-              ? { activeTools: forced.activeTools as (keyof typeof tools)[], toolChoice: forced.toolChoice }
-              : { toolChoice: forced.toolChoice };
+            const continuePlan = agentAccessAuthorized && !isReasoningModel &&
+              (focusedToolNames !== null || steps.length > 0);
+            const policy = recoverUnknownTool(steps) ??
+              (continuePlan ? progressGuard(steps, activeToolNames) : null);
+            const activeTools = policy?.activeTools ?? activeToolNames;
+            // The SDK retains the full registry for dispatch. Bind the same list to execution.
+            return { ...policy, activeTools, experimental_context: new Set(activeTools) };
           },
           // Agent runs: text in a step that ends in a tool call is the model's working notes and is
           // dropped on the server; tool cards and the final answer still stream.
@@ -1043,15 +1050,21 @@ async function POSTImpl(request: Request) {
         });
 
         const titleTask = titlePromise
-          ? titlePromise.then((title) => {
+          ? titlePromise.then(async (title) => {
               if (title) {
+                await runInTenantPhase(
+                  { organizationId: workspaceContext.organizationId, userId: session.user.id },
+                  () => updateChatTitleById({
+                    chatId: id,
+                    title,
+                    organizationId: workspaceContext.organizationId,
+                  }),
+                );
                 dataStream.write({ type: "data-chat-title", data: title });
-                updateChatTitleById({
-                  chatId: id,
-                  title,
-                  organizationId: workspaceContext.organizationId,
-                });
               }
+            }).catch(() => {
+              // A title write must not lose a completed assistant reply.
+              console.error("Failed to save chat title");
             })
           : null;
 
@@ -1164,8 +1177,9 @@ async function POSTImpl(request: Request) {
        * opened for the workspace resolved at the top of this handler, puts the
        * writes back inside their tenant.
        */
-      onFinish: async ({ messages: finishedMessages }) =>
-        runAfterResponseInTenant(
+      onFinish: async ({ messages: finishedMessages }) => {
+        if (!(await admissionCommitted)) return;
+        return runAfterResponseInTenant(
           {
             organizationId: workspaceContext.organizationId,
             userId: session.user.id ?? null,
@@ -1257,7 +1271,8 @@ async function POSTImpl(request: Request) {
         ).catch(async (error: unknown) => {
           if (!(await reportReadOnlyWrite(error, "chat"))) throw error;
           replySaveFailed = true;
-        }),
+        });
+      },
       onError: handleModelError,
     });
 
@@ -1270,6 +1285,7 @@ async function POSTImpl(request: Request) {
         },
       })),
       async consumeSseStream({ stream: sseStream }) {
+        if (!(await admissionCommitted)) return;
         if (!process.env.REDIS_URL) {
           return;
         }
@@ -1277,11 +1293,14 @@ async function POSTImpl(request: Request) {
           const streamContext = getStreamContext();
           if (streamContext) {
             const streamId = generateId();
-            await createStreamId({
-              streamId,
-              chatId: id,
-              organizationId: workspaceContext.organizationId,
-            });
+            await runInTenantPhase(
+              { organizationId: workspaceContext.organizationId, userId: session.user.id },
+              () => createStreamId({
+                streamId,
+                chatId: id,
+                organizationId: workspaceContext.organizationId,
+              }),
+            );
             await streamContext.createNewResumableStream(
               streamId,
               () => sseStream,
@@ -1359,9 +1378,16 @@ async function DELETEImpl(request: Request) {
 // Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.
 const postWithTenant = withRequestTenantHandler(POSTImpl);
 export async function POST(request: Request) {
+  let releaseAdmission!: (committed: boolean) => void;
+  // Resolve a boolean instead of rejecting: validation or COMMIT can fail
+  // before any stream callback exists, so there may be no promise consumer.
+  const admissionCommitted = new Promise<boolean>((resolve) => { releaseAdmission = resolve; });
   try {
-    return await postWithTenant(request);
+    const response = await postWithTenant(request, admissionCommitted);
+    releaseAdmission(response.ok);
+    return response;
   } catch (error) {
+    releaseAdmission(false);
     if (!(await reportReadOnlyWrite(error, "chat"))) throw error;
     return Response.json(
       { code: "offline:chat", message: WRITE_RETRY_MESSAGE[await getLang()], cause: WRITE_RETRY_CODE },
