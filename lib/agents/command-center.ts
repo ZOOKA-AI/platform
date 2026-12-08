@@ -1323,19 +1323,23 @@ export async function failPendingTask(input: {
   organizationId: string;
   taskId: string;
   reason: string;
+  viewerUserId?: string | null;
+  status?: "failed" | "blocked";
 }) {
   return withTaskUsageLock(input.organizationId, async () => {
   const [row] = await db
     .update(agentTask)
-    .set({ status: "failed", evidence: input.reason.slice(0, 8000) })
+    .set({ status: input.status ?? "failed", evidence: input.reason.slice(0, 8000) })
     .where(
       and(
         eq(agentTask.id, input.taskId),
         eq(agentTask.organizationId, input.organizationId),
+        taskViewerPredicate(input.viewerUserId),
         eq(agentTask.status, "pending")
       )
     ).returning();
   if (row) await releaseUnusedTaskAgentUsage(row);
+  return row ?? null;
   });
 }
 

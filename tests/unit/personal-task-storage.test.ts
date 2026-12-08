@@ -148,6 +148,15 @@ describe("0083 actor persistence and evidence isolation", () => {
     expect((await admin(() => center.listTaskPage({ organizationId: ORG, viewerUserId: A }))).tasks.map((row) => row.id)).toEqual([a.id]);
   });
 
+  it("parks only the selected actor's pending task even through a privileged database handle", async () => {
+    const a = await taskFor(A);
+    expect(await admin(() => center.failPendingTask({ organizationId: ORG, taskId: a.id, viewerUserId: B, status: "blocked", reason: "wrong actor" }))).toBeNull();
+    expect(await admin(() => center.failPendingTask({ organizationId: ORG, taskId: a.id, viewerUserId: null, status: "blocked", reason: "agent key" }))).toBeNull();
+    const parked = await asActor(actorA, () => center.failPendingTask({ organizationId: ORG, taskId: a.id, viewerUserId: A, status: "blocked", reason: "no_eligible_agent_identity" }));
+    expect(parked?.status).toBe("blocked");
+    expect(await asActor(actorA, () => center.failPendingTask({ organizationId: ORG, taskId: a.id, viewerUserId: A, status: "blocked", reason: "repeat" }))).toBeNull();
+  });
+
   it.each(["zooka_runtime", "zooka_app"])("blocks direct same-workspace %s reads of A's task and linked records by B", async (role) => {
     const a = await taskFor(A);
     await exec(`insert into "AgentExecution" ("taskId","organizationId",tool,"resultSummary") values ('${a.id}','${ORG}','github_repo_inspect','private-summary'); insert into "AgentApproval" ("taskId","organizationId",reason) values ('${a.id}','${ORG}','private-approval'); insert into "AgentDecision" ("taskId","organizationId",title,body) values ('${a.id}','${ORG}','private-title','private-evidence');`);
