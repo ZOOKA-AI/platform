@@ -796,6 +796,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           ...createCommanderTools({
             organizationId: workspaceContext.organizationId,
             userId: session.user.id,
+            agentAccessAuthorized,
             agentUsageReservationId: agentAccessAuthorized && agentReservation?.allowed ? agentReservation.reservationId : null,
             canManage: ["owner", "admin"].includes(
               String(workspaceContext.role),

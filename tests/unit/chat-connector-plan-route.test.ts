@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   model: vi.fn(),
   google: vi.fn(),
   fetch: vi.fn(),
+  createTask: vi.fn(),
 }));
 vi.mock("@vercel/functions", () => ({
   geolocation: () => ({}),
@@ -103,6 +104,16 @@ vi.mock("@/lib/auth/platform-role", () => ({
   getPlatformRole: async () => null,
 }));
 vi.mock("@/lib/ai/tools/platform", () => ({ createPlatformTools: () => ({}) }));
+vi.mock("@/lib/agents/command-center", async (original) => ({
+  ...(await original<object>()),
+  createTask: m.createTask,
+}));
+vi.mock("@/lib/agents/commander-scope", () => ({
+  withCommanderScope: async (
+    _organizationId: string,
+    work: () => Promise<unknown>
+  ) => work(),
+}));
 vi.mock("@/lib/integrations/google-drive/server", () => ({
   getGoogleDriveAccessToken: m.google,
   isGoogleDriveConfigured: () => true,
@@ -175,6 +186,11 @@ beforeEach(() => {
     used: 0,
   }));
   m.google.mockResolvedValue("synthetic-google-credential");
+  m.createTask.mockResolvedValue({
+    id: "synthetic-created-task",
+    status: "pending",
+    approvalRequired: false,
+  });
   m.model.mockReturnValue({
     toUIMessageStream: () =>
       new ReadableStream({
@@ -198,6 +214,39 @@ async function modelFor(body: object) {
 }
 
 describe("Chat endpoint connector entitlement and admission", () => {
+  it.each([free, paid])(
+    "$plan plain Chat cannot queue personal connector work by forging mode fields",
+    async (entitlements) => {
+      m.entitlement.mockResolvedValue(entitlements);
+      const { response, tools } = await modelFor({
+        message,
+        agentMode: false,
+        agentAccessAuthorized: true,
+        agentUsageReservationId: "forged-reservation",
+      });
+      expect(response.status).toBe(200);
+      const result = await tools?.createExecutionTask.execute?.(
+        {
+          title: "Read connected account",
+          instruction: "Read the current account with its personal connector.",
+          payload: {
+            tool: "connector_read",
+            providerId: "slack",
+            operationId: "list_channels",
+          },
+        },
+        {
+          ...toolOptions,
+          experimental_context: new Set(["createExecutionTask"]),
+        }
+      );
+      expect(result).toMatchObject({ ok: false, code: "agent_mode_required" });
+      expect(m.createTask).not.toHaveBeenCalled();
+      expect(m.reserve).toHaveBeenCalledTimes(1);
+      expect(m.fetch).not.toHaveBeenCalled();
+    }
+  );
+
   it.each([free, paid])(
     "$plan plain Chat actually registers reads only and charges no Agent reservation",
     async (entitlements) => {
@@ -271,6 +320,33 @@ describe("Chat endpoint connector entitlement and admission", () => {
         userId,
         event: "agent_run",
         limit: 500,
+      })
+    );
+    expect(
+      await tools?.createExecutionTask.execute?.(
+        {
+          title: "Read connected account",
+          instruction: "Read the current account with its personal connector.",
+          payload: {
+            tool: "connector_read",
+            providerId: "slack",
+            operationId: "list_channels",
+          },
+        },
+        {
+          ...toolOptions,
+          experimental_context: new Set(["createExecutionTask"]),
+        }
+      )
+    ).toMatchObject({
+      ok: true,
+      status: "pending",
+    });
+    expect(m.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId,
+        actorUserId: userId,
+        agentUsageReservationId: "synthetic-agent_run",
       })
     );
     expect(m.fetch).not.toHaveBeenCalled();
