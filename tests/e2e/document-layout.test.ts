@@ -77,7 +77,7 @@ for (const width of [390, 1280]) {
       await page
         .getByRole("button", { name: "تنزيل / Download", exact: true })
         .click();
-      expect((await download).suggestedFilename()).toBe("zooka-document.md");
+      expect((await download).suggestedFilename()).toBe("تقرير-اختبار.md");
       await close.click();
       await expect(page.getByTestId("artifact")).toHaveCount(0);
       await page.getByRole("button", { name: "فتح المستند / Open document" }).click();
