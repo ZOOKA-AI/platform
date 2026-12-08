@@ -67,8 +67,8 @@ export function planFeatures(lang: "ar" | "en") {
       ar ? "النماذج الأساسية" : "Basic models",
       ar ? "مساحة عمل واحدة" : "One workspace",
       ar
-        ? "ربط الخدمات المتاحة وقراءة بياناتها في المحادثة"
-        : "Connect available services and read their data in Chat",
+        ? "ربط حساباتك في الخدمات المتاحة وقراءة بياناتها في المحادثة"
+        : "Connect your own accounts in available services and read their data in Chat",
       ar ? "المحادثة للقراءة فقط؛ التنفيذ بوضع الوكيل المدفوع" : "Chat is read-only; actions need paid Agent mode",
     ],
     pro: [
@@ -100,6 +100,6 @@ export function planFeatures(lang: "ar" | "en") {
 export function freeUpsell(lang: "ar" | "en") {
   const ar = lang === "ar";
   return ar
-    ? `حسابك المجاني يحفظ المحادثة: ${numberFormat(PLANS.free.monthlyMessages, lang)} رسالة شهريًا بنماذج أساسية، مع ربط الخدمات المتاحة وقراءة بياناتها في المحادثة. المحادثة للقراءة فقط في كل الخطط؛ تنفيذ الإجراءات يحتاج وضع الوكيل بخطة مدفوعة.`
-    : `A free account saves this chat: ${numberFormat(PLANS.free.monthlyMessages, lang)} messages a month on basic models, with available service connections and data reading in Chat. Chat stays read-only on every plan; actions require Agent mode on a paid plan.`;
+    ? `حسابك المجاني يحفظ المحادثة: ${numberFormat(PLANS.free.monthlyMessages, lang)} رسالة شهريًا بنماذج أساسية، مع ربط حساباتك في الخدمات المتاحة وقراءة بياناتها في المحادثة. المحادثة للقراءة فقط في كل الخطط؛ تنفيذ الإجراءات يحتاج وضع الوكيل بخطة مدفوعة.`
+    : `A free account saves this chat: ${numberFormat(PLANS.free.monthlyMessages, lang)} messages a month on basic models, with connections to your own accounts in available services and data reading in Chat. Chat stays read-only on every plan; actions require Agent mode on a paid plan.`;
 }

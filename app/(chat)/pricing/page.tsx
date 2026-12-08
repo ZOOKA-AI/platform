@@ -26,7 +26,7 @@ const strings = {
         features: [
           "1,000 رسالة شهرياً",
           "نماذج قياسية",
-          "ربط الخدمات المتاحة وقراءة بياناتها في المحادثة",
+          "ربط حساباتك في الخدمات المتاحة وقراءة بياناتها في المحادثة",
           "بدون حساب: 10 رسائل يومياً في التجربة",
         ],
       },
@@ -76,7 +76,7 @@ const strings = {
         features: [
           "1,000 messages per month",
           "Standard models",
-          "Connect available services and read their data in Chat",
+          "Connect your own accounts in available services and read their data in Chat",
           "No account needed: 10 messages a day in the preview",
         ],
       },
