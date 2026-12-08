@@ -138,13 +138,24 @@ function worker() {
 const offlineError = () => Promise.reject(new TypeError("Network is offline"));
 
 describe("service worker personal-content privacy", () => {
-  it.each(["unauthorized", "forbidden", "redirect", "html", "opaque-redirect"])(
+  it.each([
+    "unauthorized",
+    "forbidden",
+    "redirect",
+    "html",
+    "opaque-redirect",
+    "opaque",
+    "rejected",
+  ])(
     "loads protected static assets with the original request after an unauthenticated %s response",
     async (challenge) => {
       const sw = worker();
       const path = "/_next/static/chunks/protected.js";
       sw.network.mockImplementation(async (_request, init) => {
         if (init?.credentials === "omit") {
+          if (challenge === "rejected") {
+            throw new TypeError("Deployment redirect rejected by CORS");
+          }
           const response = new Response("Deployment sign-in", {
             status:
               challenge === "unauthorized"
@@ -166,6 +177,10 @@ describe("service worker personal-content privacy", () => {
             Object.defineProperty(response, "type", {
               value: "opaqueredirect",
             });
+          }
+          if (challenge === "opaque") {
+            Object.defineProperty(response, "type", { value: "opaque" });
+            Object.defineProperty(response, "status", { value: 0 });
           }
           return response;
         }
@@ -209,8 +224,10 @@ describe("service worker personal-content privacy", () => {
     );
     expect(await (await sw.request(path)).text()).toBe("Account A");
     account = "Account B";
+    sw.network.mockClear();
     sw.network.mockImplementation(offlineError);
     await expect(sw.request(path)).rejects.toThrow("Network is offline");
+    expect(sw.network).toHaveBeenCalledTimes(2);
     for (const items of sw.stores.values()) {
       expect(items.has(key(path))).toBe(false);
     }
