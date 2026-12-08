@@ -32,7 +32,7 @@ export default async function SystemMapPage() {
   const admin = await adminPageContext();
   if (!admin) return <AdminDenied />;
   const lang = admin.lang;
-  const overview = await getCommandOverview(admin.organizationId);
+  const overview = await getCommandOverview(admin.organizationId, admin.userId);
 
   const stateOf = (metricKey: string): { state: MetricState; value: number | null } => {
     const metric = overview.metrics.find((item) => item.key === metricKey);

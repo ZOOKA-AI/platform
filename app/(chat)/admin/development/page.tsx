@@ -7,7 +7,7 @@ export const metadata = { title: "التطوير — ZOOKA-AI" };
 export default async function DevelopmentPage() {
   const admin = await adminPageContext();
   if (!admin) return <AdminDenied />;
-  const data = await getDevelopment(admin.organizationId);
+  const data = await getDevelopment(admin.organizationId, admin.userId);
   const lang = admin.lang;
 
   return (

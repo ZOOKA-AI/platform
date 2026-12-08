@@ -19,9 +19,10 @@ import {
   organization,
 } from "@/lib/db/schema";
 import { probe, probeRows } from "@/lib/admin/probe";
+import { adminTaskRecordVisibility, adminTaskVisibility } from "@/lib/admin/personal-visibility";
 import type { AdminSection } from "@/lib/admin/types";
 
-export async function getDevelopment(organizationId: string): Promise<AdminSection> {
+export async function getDevelopment(organizationId: string, viewerUserId: string | null = null): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
@@ -37,7 +38,7 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
         );
       return row?.value ?? 0;
     }),
-    probe("approvals_waiting", "بانتظار موافقتك", "Awaiting your approval", "AgentApproval", async () => {
+    probe("approvals_waiting", "موافقات معلّقة بالمنصة", "Pending platform approvals", "AgentApproval", async () => {
       const [row] = await db
         .select({ value: count() })
         .from(agentApproval)
@@ -72,7 +73,7 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
             createdAt: agentTask.createdAt,
           })
           .from(agentTask)
-          .where(eq(agentTask.organizationId, organizationId))
+          .where(adminTaskVisibility(organizationId, viewerUserId))
           .orderBy(desc(agentTask.createdAt))
           .limit(20);
         return rows.map((row) => ({
@@ -102,6 +103,10 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
             createdAt: agentApproval.createdAt,
           })
           .from(agentApproval)
+          .where(and(
+            eq(agentApproval.organizationId, organizationId),
+            adminTaskRecordVisibility(agentApproval.taskId, organizationId, viewerUserId)
+          ))
           .orderBy(desc(agentApproval.createdAt))
           .limit(20);
         return rows.map((row) => ({
