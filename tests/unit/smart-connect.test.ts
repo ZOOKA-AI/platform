@@ -39,7 +39,8 @@ describe("Smart Connect picks the way to connect from what the platform implemen
 
   it("n8n is a webhook connection, Ryze is MCP, key providers are API keys", () => {
     expect(connectPlanFor("n8n").method).toBe("webhook");
-    expect(connectPlanFor("n8n").connectUrl).toBe("/settings/integrations#n8n");
+    expect(connectPlanFor("n8n").connectUrl).toBe("/settings/integrations?advanced=n8n#connector-settings");
+    expect(connectPlanFor("n8n", "/chat/abc-123").connectUrl).toBe("/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fabc-123#connector-settings");
     expect(connectPlanFor("ryze").method).toBe("mcp");
     expect(connectPlanFor("cloudflare").method).toBe("api_key");
     expect(connectPlanFor("cloudflare").needsPastedSecret).toBe(true);

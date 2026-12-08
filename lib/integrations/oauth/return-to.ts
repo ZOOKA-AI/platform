@@ -30,9 +30,8 @@ function cookieOptions(maxAge: number) {
 /** Called by a connect route on its redirect to the provider. */
 export function rememberReturnTo(response: NextResponse, request: Request): NextResponse {
   const path = safeReturnPath(new URL(request.url).searchParams.get("returnTo"));
-  if (path) {
-    response.cookies.set(RETURN_TO_COOKIE, path, cookieOptions(600));
-  }
+  // A new settings-page flow must not inherit a previous chat's return cookie.
+  response.cookies.set(RETURN_TO_COOKIE, path ?? "", cookieOptions(path ? 600 : 0));
   return response;
 }
 
@@ -40,7 +39,11 @@ function readCookie(request: Request): string | null {
   const header = request.headers.get("cookie") ?? "";
   for (const part of header.split(/;\s*/)) {
     if (part.startsWith(`${RETURN_TO_COOKIE}=`)) {
-      return safeReturnPath(decodeURIComponent(part.slice(RETURN_TO_COOKIE.length + 1)));
+      try {
+        return safeReturnPath(decodeURIComponent(part.slice(RETURN_TO_COOKIE.length + 1)));
+      } catch {
+        return null;
+      }
     }
   }
   return null;

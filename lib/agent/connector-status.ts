@@ -1,3 +1,6 @@
+import { connectorSettingsHref, safeReturnPath } from "@/lib/integrations/settings-link";
+export { safeReturnPath } from "@/lib/integrations/settings-link";
+
 /**
  * One connector vocabulary for the agent, the logs and the chat.
  *
@@ -151,13 +154,6 @@ export function needsReauthorization(state: ConnectorState): boolean {
 const OAUTH_CONNECT = new Set(["github", "vercel", "x", "meta", "linkedin"]);
 const GOOGLE_CONNECT = new Set(["google_drive", "gmail", "google_calendar"]);
 
-/** A same-origin chat path, or null. Anything else (absolute URL, //host, ..) is refused. */
-export function safeReturnPath(value: string | null | undefined): string | null {
-  if (!value) return null;
-  if (!/^\/chat\/[A-Za-z0-9-]{1,64}$/.test(value) && value !== "/") return null;
-  return value;
-}
-
 /**
  * Where the user goes to (re)authorize. OAuth providers start the provider's own consent screen
  * and come back to the chat; key-based providers open their settings card.
@@ -172,7 +168,11 @@ export function reauthorizationUrl(providerId: string, returnTo?: string | null)
     const query = back ? `?returnTo=${encodeURIComponent(back)}` : "";
     return `/api/integrations/google-drive/connect${query}`;
   }
-  return `/settings/integrations#${providerId}`;
+  if (providerId === "tiktok") {
+    const query = back ? `?returnTo=${encodeURIComponent(back)}` : "";
+    return `/workspace/integrations/tiktok${query}`;
+  }
+  return connectorSettingsHref(providerId, back);
 }
 
 /** Which provider a chat tool talks to. Used for the execution log, never for authorization. */

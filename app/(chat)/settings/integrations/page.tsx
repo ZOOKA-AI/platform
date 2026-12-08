@@ -4,6 +4,7 @@ import { ArrowLeft, Cable, ChevronDown, ExternalLink, Settings2 } from "lucide-r
 import { redirect } from "next/navigation";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { ConnectorAccessNotice } from "@/components/connector-access-notice";
+import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
 import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { N8nConnectionControl } from "@/components/n8n-connection-control";
@@ -26,6 +27,7 @@ import {
 } from "@/lib/integrations/providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { safeReturnPath } from "@/lib/integrations/settings-link";
 
 export const metadata: Metadata = {
   title: "Integrations",
@@ -45,6 +47,7 @@ export default async function IntegrationsPage({
     slack?: string;
     notion?: string;
     advanced?: string;
+    returnTo?: string;
   }>;
 }) {
   const context = await requireWorkspaceRole("member");
@@ -54,6 +57,8 @@ export default async function IntegrationsPage({
 
   const [lang, params] = await Promise.all([getLang(), searchParams]);
   const isArabic = lang === "ar";
+  const returnTo = safeReturnPath(params.returnTo);
+  const chatId = returnTo?.startsWith("/chat/") ? returnTo.slice(6) : null;
   const { googleDrive, github, vercel, x, meta, linkedin, shopify, slack, notion, advanced } =
     params;
   const providers: IntegrationProvider[] = INTEGRATION_PROVIDERS;
@@ -179,6 +184,8 @@ export default async function IntegrationsPage({
 
       {focusedProvider && <ConnectorAccessNotice lang={lang} showUpgrade={!entitlements.isPaid && context.user.type === "regular"} />}
 
+      {focusedId && returnTo && <ConnectorReturnToChat returnTo={returnTo} providerId={advanced === "ryze" ? "ryze" : focusedId} lang={lang} />}
+
       {feedback && (
         <p
           aria-live="polite"
@@ -210,7 +217,7 @@ export default async function IntegrationsPage({
           aria-label={isArabic ? "دليل الموصلات" : "Connector directory"}
           data-testid="smart-connect-section"
         >
-          <SmartConnectCenter canConnectIntegrations={entitlements.canConnectIntegrations} lang={lang} />
+          <SmartConnectCenter canConnectIntegrations={entitlements.canConnectIntegrations} chatId={chatId} lang={lang} />
         </section>
       )}
 

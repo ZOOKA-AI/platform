@@ -12,6 +12,7 @@ import {
   isAppConnectProviderId,
 } from "@/lib/integrations/oauth/app-connect";
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 
 /**
  * Smart Connect: one Connect button per provider, the way to connect chosen from what the platform
@@ -89,7 +90,7 @@ function withQuery(url: string, extra: Record<string, string>): string {
 
 /** How this provider connects, what it asks for, and where the button goes. */
 export function connectPlanFor(providerId: string, returnTo?: string | null): ConnectPlan {
-  const settings = `/settings/integrations#${providerId}`;
+  const settings = connectorSettingsHref(providerId, returnTo);
 
   if (GOOGLE_PRODUCTS.has(providerId)) {
     const connectUrl = reauthorizationUrl(providerId, returnTo);

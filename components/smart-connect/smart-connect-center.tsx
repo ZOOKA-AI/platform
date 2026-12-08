@@ -257,7 +257,7 @@ export function SmartConnectCenter({
         return;
       }
       if (plan.action === "advanced") {
-        go(plan, connectorSettingsHref(plan.providerId));
+        go(plan, connectorSettingsHref(plan.providerId, returnTo));
         return;
       }
       if (plan.method === "oauth") {
@@ -266,7 +266,7 @@ export function SmartConnectCenter({
       }
       go(plan, plan.connectUrl);
     },
-    [go],
+    [go, returnTo],
   );
 
   const copy = useCallback(
@@ -496,7 +496,7 @@ export function SmartConnectCenter({
                   )}
                   {state !== "NOT_CONFIGURED" && canManage && (
                     <Button asChild className="min-h-11" size="sm" variant="outline">
-                      <a href={connectorSettingsHref(provider)}>
+                      <a href={connectorSettingsHref(provider, returnTo)} onClick={() => { if (chatId) savePendingTask(chatId, provider); }}>
                         {ar ? "إدارة الاتصال والفصل" : "Manage or disconnect"}
                       </a>
                     </Button>

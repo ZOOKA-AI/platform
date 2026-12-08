@@ -130,6 +130,15 @@ describe("Free connector connection policy in the UI", () => {
     expect(mocks.assign).not.toHaveBeenCalled();
   });
 
+  it("keeps the originating chat when an advanced connector opens its setup page", () => {
+    data.plans = [{ ...data.plans[1], providerId: "n8n", name: "n8n", nameAr: "n8n", method: "webhook", action: "advanced" }];
+    render({ chatId: "pending-task" });
+    const setup = setupButton("Open setup guide");
+    expect(setup).toBeDefined();
+    setup?.onClick?.({ currentTarget: {} } as React.MouseEvent<HTMLButtonElement>);
+    expect(mocks.assign).toHaveBeenCalledExactlyOnceWith("/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fpending-task#connector-settings");
+  });
+
   it("offers to continue the existing chat only after a personal token connection succeeds", () => {
     render({ chatId: "pending-task" });
     setupButton("Connection options")?.onClick?.({ currentTarget: {} } as React.MouseEvent<HTMLButtonElement>);

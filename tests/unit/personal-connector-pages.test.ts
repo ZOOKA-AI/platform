@@ -63,6 +63,7 @@ vi.mock("@/lib/admin/sections", () => ({
 import AdminIntegrationsPage from "@/app/(chat)/admin/integrations/page";
 import Page from "@/app/(chat)/settings/integrations/page";
 import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
+import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
 import { SmartConnectCenter } from "@/components/smart-connect/smart-connect-center";
 import { AdminDenied } from "@/lib/admin/page-guard";
 
@@ -156,6 +157,24 @@ it("uses the authorized platform admin's personal connector actor", async () => 
     expect.any(Function)
   );
   assert.equal(m.phase(), undefined);
+});
+
+it.each(["ar", "en"] as const)("preserves a safe chat return on the focused personal setup page (%s)", async (lang) => {
+  m.lang = lang;
+  const tree = await Page({ searchParams: Promise.resolve({ advanced: "n8n", returnTo: "/chat/pending-123" }) });
+  expect(findProps(tree, ConnectorReturnToChat)).toEqual({ returnTo: "/chat/pending-123", providerId: "n8n", lang });
+});
+
+it("keeps the original Ryze provider when its setup guide focuses Google Ads", async () => {
+  const tree = await Page({ searchParams: Promise.resolve({ advanced: "ryze", returnTo: "/chat/pending-123" }) });
+  expect(findProps(tree, ConnectorReturnToChat)).toMatchObject({ providerId: "ryze" });
+});
+
+it("passes a safe existing chat to the directory and ignores an external return destination", async () => {
+  const connected = await Page({ searchParams: Promise.resolve({ returnTo: "/chat/pending-123" }) });
+  expect(findProps(connected, SmartConnectCenter)).toMatchObject({ chatId: "pending-123" });
+  const unsafe = await Page({ searchParams: Promise.resolve({ advanced: "n8n", returnTo: "https://other.example/chat/pending-123" }) });
+  expect(findProps(unsafe, ConnectorReturnToChat)).toBeUndefined();
 });
 
 it("preserves platform admin refusal before reading personal connection details", async () => {
