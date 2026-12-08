@@ -43,7 +43,8 @@ export function DocumentPreview({
     return response.json();
   }, { errorRetryCount: 1 });
 
-  const previewDocument = useMemo(() => documents?.[0], [documents]);
+  // The document API returns revisions from oldest to newest.
+  const previewDocument = useMemo(() => documents?.at(-1), [documents]);
   const hitboxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

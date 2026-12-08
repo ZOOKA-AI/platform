@@ -1,14 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { safeSameOriginPath } from "@/lib/auth/safe-callback";
-
-function currentPath(): string {
-  return (
-    safeSameOriginPath(`${window.location.pathname}${window.location.search}`) ?? "/"
-  );
-}
+import { Suspense, useEffect, useState } from "react";
+import {
+  currentLanguagePath,
+  LanguageRouteSync,
+} from "@/components/language-route-sync";
 
 function languageNavigation(lang: "ar" | "en", path: string | null) {
   // Only the bare landing pair uses alternate URLs. A root query can carry an
@@ -27,8 +24,8 @@ function languageNavigation(lang: "ar" | "en", path: string | null) {
 
 /**
  * A crawlable language link with a full navigation after choosing a language.
- * The URL is read after mount and again on interaction so persistent footer
- * instances follow the active route without URL hooks during static rendering.
+ * The URL is read after mount and on interaction. A suspended route observer
+ * keeps persistent footer links current without blocking the static anchor.
  */
 export function LanguageToggle({
   lang,
@@ -40,14 +37,14 @@ export function LanguageToggle({
   const [path, setPath] = useState<string | null>(null);
 
   useEffect(() => {
-    setPath(currentPath());
+    setPath(currentLanguagePath());
   }, []);
 
   const { target, href } = languageNavigation(lang, path);
   const label = target === "ar" ? "العربية" : "English";
 
   function syncNavigation(anchor: HTMLAnchorElement) {
-    const nextPath = currentPath();
+    const nextPath = currentLanguagePath();
     const navigation = languageNavigation(lang, nextPath);
     setPath(nextPath);
     // Update the real anchor before a native modified click or context menu can use it.
@@ -95,6 +92,9 @@ export function LanguageToggle({
       rel="alternate"
     >
       {label}
+      <Suspense fallback={null}>
+        <LanguageRouteSync onChange={setPath} />
+      </Suspense>
     </Link>
   );
 }
