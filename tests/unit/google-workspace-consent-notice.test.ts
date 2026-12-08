@@ -16,6 +16,7 @@ describe("Google Workspace pre-consent disclosure", () => {
       const handoff = html.indexOf('href="/api/integrations/google-drive/connect"');
       expect(notice).toBeGreaterThanOrEqual(0);
       expect(handoff).toBeGreaterThan(notice);
+      expect(html.indexOf('href="/api/integrations/google-drive/connect?access=read"')).toBeGreaterThan(notice);
       expect(html).toContain(lang === "ar" ? "مزوّد نموذج الذكاء الاصطناعي" : "AI model provider");
       expect(html).toContain(lang === "ar" ? "موافقة العضو في محادثته" : "approval in their own chat");
       expect(html).toContain('href="/privacy"');

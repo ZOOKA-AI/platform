@@ -248,8 +248,8 @@ async function IntegrationsPage({
                 role="status"
               >
                 {isArabic
-                  ? "صلاحيات Google المحفوظة لم تعد تعمل، لذلك لا يستطيع الوكيل قراءة Gmail أو Drive أو التقويم. اضغط «تحديث صلاحيات Gmail والتقويم» ووافق على كل الصلاحيات."
-                  : "The saved Google permission no longer works, so the Agent cannot read Gmail, Drive or Calendar. Use “Update Gmail and Calendar permissions” and approve every permission."}
+                  ? "تحتاج خدمة واحدة أو أكثر من خدمات Google إلى إعادة الربط. حدّث الاتصال وامنح الصلاحيات اللازمة لمهمتك فقط."
+                  : "One or more Google services need to reconnect. Update the connection and grant only the permissions needed for your task."}
               </p>
             ) : null}
           </div>
