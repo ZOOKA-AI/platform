@@ -1,0 +1,81 @@
+{
+  "candidate": "ebf7fab39fcff91f388eba34502e8093a21fd939",
+  "command": "node scripts/test-document-layout.mjs",
+  "pnpm": "9.12.3",
+  "playwright": "1.65.1",
+  "browser": {
+    "version": "158.0.8127.0",
+    "package": "@sparticuz/chromium@158.0.0",
+    "playwright": "1.65.1",
+    "reason": "Project Chromium159 download returned HTTP403"
+  },
+  "stats": {
+    "startTime": "2026-12-07T04:10:45.826Z",
+    "duration": 59658.663,
+    "expected": 4,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "tests": [
+    {
+      "title": "document minimize/reopen/download 390 rtl",
+      "project": "e2e",
+      "status": "expected",
+      "runs": [
+        {
+          "status": "passed",
+          "duration": 23545
+        }
+      ]
+    },
+    {
+      "title": "document minimize/reopen/download 390 ltr",
+      "project": "e2e",
+      "status": "expected",
+      "runs": [
+        {
+          "status": "passed",
+          "duration": 2876
+        }
+      ]
+    },
+    {
+      "title": "document minimize/reopen/download 1280 rtl",
+      "project": "e2e",
+      "status": "expected",
+      "runs": [
+        {
+          "status": "passed",
+          "duration": 10486
+        }
+      ]
+    },
+    {
+      "title": "document minimize/reopen/download 1280 ltr",
+      "project": "e2e",
+      "status": "expected",
+      "runs": [
+        {
+          "status": "passed",
+          "duration": 12755
+        }
+      ]
+    }
+  ],
+  "fixture_route_cleaned": true,
+  "tracked_worktree_status": "",
+  "scope": "Existing four opt-in local fixture tests; API responses intercepted by the fixture. No live accounts, providers, databases, or deployed site tested.",
+  "environment_adjustments": [
+    "Pinned pnpm shim",
+    "Explicit loopback hostname avoids restricted interface enumeration",
+    "Local dependency hardlinks for Turbopack root",
+    "Alternate Chromium158 after project-matched159 archive returned403",
+    "Report-only JSON output"
+  ],
+  "source_hashes": {
+    "scripts/test-document-layout.mjs": "cb55e6cf1ea56ecebfb0ccb50b60085e3957ea123b87eef0332331631aa90376",
+    "tests/e2e/document-layout.test.ts": "180a5ac500b5b4ef4f87ccea9403f2204acc0f0bc2ae8d3b9c6921eea3012962",
+    "tests/layout/document-fixture.tsx": "f6904fc0d579563af5d157a247d0a83689d6855e921ae27c9c136f28b61cd10a"
+  }
+}

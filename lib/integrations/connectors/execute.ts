@@ -184,6 +184,15 @@ export async function runConnectorOperation(input: {
 
   const { accessToken: _token, ...stored } = tokens;
   const fields = credentialFields(raw, spec.parse, stored);
+  if (operation.requiredCredentialField && !fields[operation.requiredCredentialField]) {
+    return {
+      ok: false,
+      providerId: spec.providerId,
+      operationId: operation.id,
+      error: spec.credentialHintEn,
+      code: "not_configured",
+    };
+  }
   const url = operation.url(fields);
   const headers: Record<string, string> = {
     Accept: "application/json",

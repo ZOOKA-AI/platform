@@ -93,6 +93,23 @@ describe("the approval record", () => {
     );
   });
 
+  test("cost rounds up and an explicit ceiling rounds down to the database precision", async () => {
+    await assert.rejects(
+      () => requestApproval(base({ quotedCostUsd: 0.000049 })),
+      (error: unknown) => error instanceof ApprovalError && error.code === "ceiling_below_quote"
+    );
+    const row = await approved({ quotedCostUsd: 0.000049, maxCostUsd: 0.00019 });
+    assert.equal(Number(row.quotedCostUsd), 0.0001);
+    assert.equal(Number(row.maxCostUsd), 0.0001);
+    assert.equal(approvalUsable(row, 0.000101).ok, false);
+    await assert.rejects(
+      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "over-budget", costUsd: 0.000101 }),
+      /approval_above_ceiling/
+    );
+    assert.equal((await getApproval(ORG_A, row.id))?.status, "approved");
+    assert.equal((await consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "within-budget", costUsd: 0.000049 })).status, "consumed");
+  });
+
   test("a ceiling below the quote is refused", async () => {
     await assert.rejects(
       () => requestApproval(base({ maxCostUsd: 0.01 })),

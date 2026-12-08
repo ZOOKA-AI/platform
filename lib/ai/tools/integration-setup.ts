@@ -1,3 +1,4 @@
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { tool } from "ai";
 import { z } from "zod";
 import { resolveProviderId } from "@/lib/agent/connector-status";
@@ -9,8 +10,6 @@ import {
 } from "@/lib/integrations/playbooks";
 import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
 import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
-
-const CONNECT_BASE = "https://zooka-ai.com/settings/integrations";
 
 /**
  * Integration onboarding for any workspace: what exists, how to create the
@@ -68,7 +67,7 @@ export function createIntegrationSetupTools(organizationId: string) {
         }
         return {
           ...playbook,
-          connectUrl: `${CONNECT_BASE}#${playbook.providerId}`,
+          connectUrl: connectorSettingsHref(playbook.providerId),
         };
       },
     }),
@@ -100,7 +99,7 @@ export function createIntegrationSetupTools(organizationId: string) {
         }
         return {
           providerId: playbook.providerId,
-          url: `${CONNECT_BASE}#${playbook.providerId}`,
+          url: connectorSettingsHref(playbook.providerId),
           credential: playbook.credentialAr,
           credentialEn: playbook.credentialEn,
           selfServe: playbook.selfServe,

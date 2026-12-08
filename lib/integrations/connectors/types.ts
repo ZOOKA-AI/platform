@@ -27,6 +27,7 @@ export type ConnectorOperation = {
   contentType?: string;
   /** Field in the JSON payload that carries the rows, for compact summaries. */
   collectionPath?: string;
+  requiredCredentialField?: string;
   /** Some providers answer XML (Namecheap); the executor then returns raw text. */
   responseKind?: "json" | "text";
   docsUrl?: string;

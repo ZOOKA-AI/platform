@@ -6,6 +6,8 @@ import { drizzleDateSafe } from "@/lib/db/date-params";
 import postgres from "postgres";
 
 import { tenantScopeEnabled } from "./tenant";
+import { assertDatabaseBinding } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * The bootstrap connection.
@@ -28,9 +30,6 @@ import { tenantScopeEnabled } from "./tenant";
  * which is the current behaviour while enforcement is off.
  */
 
-/** Production project refs that must never be reached from a preview path. */
-const FORBIDDEN_HOSTS = ["krzfrsaquvmwctsajhlm", "bylfizytgayoefuyliix"];
-
 let cached: ReturnType<typeof postgres> | null = null;
 let cachedDb: ReturnType<typeof drizzle> | null = null;
 
@@ -45,10 +44,7 @@ export function serviceDb(): ReturnType<typeof drizzle> {
     throw new Error("DATABASE_URL_SERVICE is not configured");
   }
 
-  const forbidden = FORBIDDEN_HOSTS.find((host) => url.includes(host));
-  if (forbidden) {
-    throw new Error("refusing to use a production project as the bootstrap connection");
-  }
+  assertDatabaseBinding(url, "service");
 
   if (!cached) {
     cached = attachPostgresPool(
@@ -58,6 +54,7 @@ export function serviceDb(): ReturnType<typeof drizzle> {
         max: 2,
         connect_timeout: 10,
         ...poolLifecycleOptions(),
+        ...postgresTlsOptions(url),
       }),
     "service"
     );

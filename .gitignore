@@ -48,6 +48,7 @@ acceptance-rc/
 # A stray npm lockfile is a second source of dependency truth and makes
 # npm ci / npm install fail with lock-sync errors inside the repo.
 package-lock.json
+!docs/release/eu-preview-20261207/rehearsal-deps/package-lock.json
 npm-shrinkwrap.json
 
 # TypeScript incremental build output: tracked by mistake, it changes on every build and

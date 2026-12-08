@@ -384,6 +384,28 @@ it("reports unknown outcome on a dropped final-update connection without retry",
   expect(fetcher).toHaveBeenCalledTimes(6);
 });
 
+it("preserves the reconciliation SHA when the final response body is incomplete", async () => {
+  const original = commitResponses();
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) =>
+    init?.method === "PATCH"
+      ? new Response("{", { status: 200 })
+      : original(url, init)
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const result = await createGitHubTools(
+    "workspace-a"
+  ).commitGitHubFiles.execute?.(commitInput, options);
+  expect(result).toMatchObject({
+    ok: false,
+    status: 200,
+    code: "network_error",
+    branchUpdate: "NOT_CONFIRMED",
+    candidateCommitSha: "d".repeat(40),
+    recovery: expect.stringContaining("Inspect the branch head"),
+  });
+  expect(fetcher).toHaveBeenCalledTimes(6);
+});
+
 it("reads an existing branch head without creating or changing it", async () => {
   respond({ object: { sha } });
   expect(

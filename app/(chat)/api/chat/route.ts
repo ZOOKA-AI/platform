@@ -816,6 +816,7 @@ async function POSTImpl(request: Request) {
         // Every exposed tool is wrapped once: each call is logged and recorded, and the record
         // is what the chat shows - not the model's account of what it did.
         const ledger = createExecutionLedger({
+          enforceStepToolScope: true,
           context: { chatId: id, userId: session.user.id, workspaceId: workspaceContext.organizationId },
           // ZOOKA Proof: a returned file is checked in the store, inside this workspace only.
           verifyProof: (proof) =>
@@ -891,8 +892,8 @@ async function POSTImpl(request: Request) {
             organizationId: workspaceContext.organizationId,
             userId: session.user.id,
           }),
-          createDocument: createDocument({ session, dataStream }),
-          updateDocument: updateDocument({ session, dataStream }),
+          createDocument: createDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
+          updateDocument: updateDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
           requestSuggestions: requestSuggestions({ session, dataStream }),
           searchWeb: createWebSearch({
             userId: session.user.id,
@@ -961,6 +962,7 @@ async function POSTImpl(request: Request) {
             ? focusToolNames(routingText, Object.keys(tools))
             : null;
 
+        const activeToolNames = isReasoningModel ? [] : (focusedToolNames ?? Object.keys(tools));
         const tracing = createChatTracing();
         after(tracing.flush);
         const result = tracing.streamText({
@@ -1004,24 +1006,19 @@ async function POSTImpl(request: Request) {
           // A hand-maintained allowlist silently dropped whole tool families
           // (n8n, X, Instagram) even though they were passed in `tools`, so the
           // agent answered from general knowledge and never called them.
-          experimental_activeTools: isReasoningModel
-            ? []
-            : ((focusedToolNames ?? Object.keys(tools)) as (keyof typeof tools)[]),
-          // Continue open plans after successful reads; forced continuations expose reads
-          // and plan updates only. Approval waits, failures and writes end forced execution.
+          experimental_activeTools: activeToolNames,
+          // Before prepareStep, the SDK resumes only approvals from server-rebuilt history.
+          experimental_context: new Set(
+            isToolApprovalFlow ? activeToolNames.filter((name) => tools[name]?.needsApproval) : []
+          ),
           prepareStep: ({ steps }) => {
-            const recovery = recoverUnknownTool(steps);
-            if (recovery) return recovery;
-            if (!agentAccessAuthorized || isReasoningModel) return {};
-            // General conversation must not trigger an arbitrary read; once a plan or
-            // tool has run, the same bounded continuation policy applies.
-            if (!focusedToolNames && steps.length === 0) return {};
-
-            const forced = progressGuard(steps, focusedToolNames ?? Object.keys(tools));
-            if (!forced) return {};
-            return forced.activeTools
-              ? { activeTools: forced.activeTools as (keyof typeof tools)[], toolChoice: forced.toolChoice }
-              : { toolChoice: forced.toolChoice };
+            const continuePlan = agentAccessAuthorized && !isReasoningModel &&
+              (focusedToolNames !== null || steps.length > 0);
+            const policy = recoverUnknownTool(steps) ??
+              (continuePlan ? progressGuard(steps, activeToolNames) : null);
+            const activeTools = policy?.activeTools ?? activeToolNames;
+            // The SDK retains the full registry for dispatch. Bind the same list to execution.
+            return { ...policy, activeTools, experimental_context: new Set(activeTools) };
           },
           // Agent runs: text in a step that ends in a tool call is the model's working notes and is
           // dropped on the server; tool cards and the final answer still stream.

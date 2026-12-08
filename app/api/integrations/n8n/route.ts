@@ -78,7 +78,10 @@ async function DELETEImpl() {
   if (!["owner", "admin"].includes(context.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
-  await deleteN8nCredentials(context.organizationId);
+  const disconnected = await deleteN8nCredentials(context.organizationId).catch(() => false);
+  if (!disconnected) {
+    return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
+  }
   return NextResponse.json({ connected: false });
 }
 

@@ -1,20 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import {
+  currentLanguagePath,
+  LanguageRouteSync,
+} from "@/components/language-route-sync";
+
+function languageNavigation(lang: "ar" | "en", path: string | null) {
+  // Only the bare landing pair uses alternate URLs. A root query can carry an
+  // app prompt or mode and must stay with the current page.
+  const onLanding = path === "/" || path === "/ar" || path === null;
+  const target: "ar" | "en" = lang === "ar" ? "en" : "ar";
+  const href = onLanding
+    ? target === "en"
+      ? "/"
+      : "/ar"
+    : target === "en"
+      ? `/en?next=${encodeURIComponent(path ?? "/")}`
+      : (path ?? "/");
+  return { target, href };
+}
 
 /**
- * Language switcher.
- *
- * It used to be a plain button that only wrote the zooka_lang cookie and called
- * location.reload(), so nothing on the site ever linked to /ar and the Arabic
- * landing page was never crawled. It now renders a real href: every Arabic page
- * points at /ar, and /ar points back at /.
- *
- * The pathname is read after mount on purpose. Reading it during render made
- * static prerendering of /blog/[slug] fail ("URL data in a Client Component
- * outside of Suspense"); the server HTML keeps the language default, and the
- * href corrects itself as soon as the page hydrates.
+ * A crawlable language link with a full navigation after choosing a language.
+ * The URL is read after mount and on interaction. A suspended route observer
+ * keeps persistent footer links current without blocking the static anchor.
  */
 export function LanguageToggle({
   lang,
@@ -23,36 +34,23 @@ export function LanguageToggle({
   lang: "ar" | "en";
   className?: string;
 }) {
-  const [onArabicRoute, setOnArabicRoute] = useState<boolean | null>(null);
   const [path, setPath] = useState<string | null>(null);
 
   useEffect(() => {
-    const current = window.location.pathname;
-    setOnArabicRoute(current === "/ar" || current.startsWith("/ar/"));
-    setPath(`${current}${window.location.search}`);
+    setPath(currentLanguagePath());
   }, []);
 
-  // The landing pairs "/" and "/ar" keep their crawlable cross-links. Everywhere else
-  // (the app, settings, docs) the switch offers the *other* language of the current
-  // page and stays on that page: it used to always offer Arabic and send people to the
-  // /ar landing, so an Arabic user in the app could not switch to English and an English
-  // user lost the page they were on.
-  const onLanding = onArabicRoute === true || path === "/" || path === null;
-  const target: "ar" | "en" = onLanding
-    ? onArabicRoute
-      ? "en"
-      : "ar"
-    : lang === "ar"
-      ? "en"
-      : "ar";
+  const { target, href } = languageNavigation(lang, path);
   const label = target === "ar" ? "العربية" : "English";
-  const href = onLanding
-    ? onArabicRoute === true
-      ? "/"
-      : "/ar"
-    : target === "en"
-      ? `/en?next=${encodeURIComponent(path ?? "/")}`
-      : (path ?? "/");
+
+  function syncNavigation(anchor: HTMLAnchorElement) {
+    const nextPath = currentLanguagePath();
+    const navigation = languageNavigation(lang, nextPath);
+    setPath(nextPath);
+    // Update the real anchor before a native modified click or context menu can use it.
+    anchor.setAttribute("href", navigation.href);
+    return navigation;
+  }
 
   return (
     <Link
@@ -64,18 +62,39 @@ export function LanguageToggle({
       href={href}
       hrefLang={target}
       onClick={(event) => {
-        document.cookie = `zooka_lang=${target}; path=/; max-age=31536000; samesite=lax`;
-        if (!onLanding && target === "ar") {
-          // Same page in Arabic: the language is read on the server, so reload rather than
-          // a client navigation that would keep the English render until the next refresh.
-          event.preventDefault();
-          window.location.assign(path ?? "/");
+        if (event.defaultPrevented) return;
+        const navigation = syncNavigation(event.currentTarget);
+        document.cookie = `zooka_lang=${navigation.target}; path=/; max-age=31536000; samesite=lax`;
+        if (
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey ||
+          event.button !== 0
+        ) {
+          return;
         }
+        // Both languages need a new document: a client transition can reuse the
+        // current page/layout and keep the old language after the cookie changes.
+        event.preventDefault();
+        window.location.assign(navigation.href);
+      }}
+      onContextMenu={(event) => {
+        syncNavigation(event.currentTarget);
+      }}
+      onFocus={(event) => {
+        syncNavigation(event.currentTarget);
+      }}
+      onMouseEnter={(event) => {
+        syncNavigation(event.currentTarget);
       }}
       prefetch={false}
       rel="alternate"
     >
       {label}
+      <Suspense fallback={null}>
+        <LanguageRouteSync onChange={setPath} />
+      </Suspense>
     </Link>
   );
 }

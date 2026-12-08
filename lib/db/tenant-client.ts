@@ -17,9 +17,11 @@ import {
   type TenantTx,
 } from "./tenant";
 import { runWithCommanderDb } from "./tenant-context";
+import { assertDatabaseBinding, primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
- * The flagged, preview-only connection for tenant-scoped work.
+ * The flagged connection for tenant-scoped work.
  *
  * Three guards, because the failure mode here is silent: pointing this at the
  * wrong URL does not error, it just quietly runs without the isolation it claims
@@ -27,17 +29,14 @@ import { runWithCommanderDb } from "./tenant-context";
  *
  *   1. TENANT_RLS_ENABLED must be "on". Off by default, so nothing changes.
  *   2. DATABASE_URL_TENANT must be configured separately from the primary URL.
- *   3. the URL must not be a known production project unless the owner has approved the
- *      production cutover by setting TENANT_RUNTIME_PRODUCTION_APPROVED=yes
+ *   3. the URL must match the deployment's approved Supabase project. Production
+ *      additionally requires TENANT_RUNTIME_PRODUCTION_APPROVED=yes
  *      (docs/security/TENANT_RUNTIME_CUTOVER_PLAN.md). Every transaction still refuses a
  *      superuser or BYPASSRLS role, so the approval cannot switch isolation off.
  *
- * Nothing here reads or writes DATABASE_URL / POSTGRES_URL, and no production
- * user data is involved: the intent is a dedicated development database.
+ * Preview always uses the isolated European project. The production approval
+ * flag cannot authorize a production connection from a preview or local test.
  */
-
-/** Production project refs that must never be reached from this path. */
-const FORBIDDEN_HOSTS = ["krzfrsaquvmwctsajhlm", "bylfizytgayoefuyliix"];
 
 let cached: ReturnType<typeof postgres> | null = null;
 
@@ -47,15 +46,15 @@ export function tenantRuntimeUrl(): string {
     throw new Error("DATABASE_URL_TENANT is not configured");
   }
 
-  const primary = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const primary = primaryDatabaseUrl();
   if (primary && url === primary) {
     throw new Error(
-      "refusing to run tenant-scoped work on the primary connection: DATABASE_URL_TENANT must be its own database"
+      "refusing to run tenant-scoped work on the primary connection: DATABASE_URL_TENANT must use a separate credential"
     );
   }
 
-  const forbidden = FORBIDDEN_HOSTS.find((host) => url.includes(host));
-  if (forbidden && process.env.TENANT_RUNTIME_PRODUCTION_APPROVED !== "yes") {
+  assertDatabaseBinding(url, "tenant");
+  if (process.env.VERCEL_ENV === "production" && process.env.TENANT_RUNTIME_PRODUCTION_APPROVED !== "yes") {
     throw new Error("refusing to run tenant-scoped work against a production project");
   }
 
@@ -64,12 +63,14 @@ export function tenantRuntimeUrl(): string {
 
 function client() {
   if (!cached) {
+    const url = tenantRuntimeUrl();
     cached = attachPostgresPool(
       () =>
-    postgres(tenantRuntimeUrl(), {
+    postgres(url, {
         max: 5,
         prepare: false,
         ...poolLifecycleOptions(),
+        ...postgresTlsOptions(url),
       }),
     "tenant"
     );

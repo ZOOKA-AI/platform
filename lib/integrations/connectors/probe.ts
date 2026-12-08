@@ -257,7 +257,7 @@ async function probeGoogle(providerId: string, workspaceId: string): Promise<Pro
 }
 
 /** OAuth providers (GitHub, Vercel): call the provider's own identity endpoint. */
-async function probeOAuth(providerId: string, workspaceId: string): Promise<ProbeResult> {
+async function probeOAuth(providerId: string, workspaceId: string, oauthToken?: string): Promise<ProbeResult> {
   const definition = OAUTH_PROVIDERS[providerId as keyof typeof OAUTH_PROVIDERS];
   // The credential tested here is the one the card displays. The card reads the
   // workspace connection store; this check read only the OAuth store, so a provider
@@ -266,11 +266,12 @@ async function probeOAuth(providerId: string, workspaceId: string): Promise<Prob
   // store wins when it has a row, otherwise the workspace token is tested, and the
   // answer records which store answered.
   // GitHub's OAuth token expires every 8 hours: test the refreshed token, as the tools use it.
-  let token =
+  let token = oauthToken ?? (
     definition.id === "github"
       ? ((await getFreshGitHubOAuthToken(workspaceId).catch(() => null)) ??
         (await getOAuthAccessToken(workspaceId, definition.id)))
-      : await getOAuthAccessToken(workspaceId, definition.id);
+      : await getOAuthAccessToken(workspaceId, definition.id)
+  );
   let credentialSource: "oauth" | "workspace" = "oauth";
   if (!token) {
     const stored = await getIntegrationTokens(workspaceId, providerId).catch(() => null);
@@ -562,10 +563,23 @@ export async function probeIntegration(input: {
   workspaceId: string;
   providerId: string;
   userId?: string | null;
+  /**
+   * Operator-only: measure the platform's own Stripe account when the workspace has no key. Off by
+   * default, because a tenant must never see "Verified" (or the platform account's name and id)
+   * for a connection it never made.
+   */
+  allowPlatform?: boolean;
 }): Promise<ProbeResult> {
   const workspaceId = input.workspaceId;
   // "GitHub", "Google Drive", "google-ads": every spelling reaches the same stored id.
   const providerId = resolveProviderId(input.providerId);
+
+  // X has both an OAuth grant and a metered connector for pasted keys. Test
+  // the OAuth grant when present, as its account is the one the card shows.
+  if (providerId === "x") {
+    const token = await getOAuthAccessToken(workspaceId, providerId);
+    if (token) return probeOAuth(providerId, workspaceId, token);
+  }
 
   if (getConnectorSpec(providerId)) {
     const outcome = await timed(async () =>
@@ -611,15 +625,15 @@ export async function probeIntegration(input: {
     return probeOAuth(providerId, workspaceId);
   }
   if (providerId === "stripe") {
-    // A workspace that connected its own Stripe key is measured with that key.
-    // Otherwise fall through to the platform account the billing code charges
-    // with, labelled as such so a green tick never implies "your account".
+    // A workspace is measured only with its own Stripe key. Without one it is NOT_CONNECTED:
+    // the platform account is probed only for an operator who asks for it explicitly.
     const own = await getIntegrationTokens(workspaceId, "stripe").catch(() => null);
     const ownToken = typeof own?.accessToken === "string" ? own.accessToken : "";
     if (ownToken) {
       return probeToken(providerId, workspaceId);
     }
-    return probeStripePlatform(providerId);
+    if (input.allowPlatform) return probeStripePlatform(providerId);
+    return failure(providerId, "not_connected", "no Stripe key stored for this workspace", 0);
   }
   if (isTokenProviderId(providerId)) {
     return probeToken(providerId, workspaceId);

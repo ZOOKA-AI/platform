@@ -1,0 +1,248 @@
+{
+  "new_tables": [
+    "Account",
+    "AgentApproval",
+    "AgentChannel",
+    "AgentDecision",
+    "AgentDeployment",
+    "AgentExecution",
+    "AgentExportReplay",
+    "AgentIdentity",
+    "AgentLaunchPlan",
+    "AgentProject",
+    "AgentSchedule",
+    "AgentTask",
+    "AgentTemplateLink",
+    "BrowserEvent",
+    "BrowserEvidence",
+    "BrowserSession",
+    "CreditLedger",
+    "EmailSuppression",
+    "EmailVerificationToken",
+    "GrowthAudit",
+    "GrowthSettings",
+    "InternalExecutionBudget",
+    "LaunchTestingClaim",
+    "MailAddress",
+    "MailAttachment",
+    "MailAudit",
+    "MailDraft",
+    "MailMessage",
+    "PhoneOtp",
+    "PlatformAuditLog",
+    "PlatformFlag",
+    "PlatformRole",
+    "ProjectDocument",
+    "ReferralInvite",
+    "ReferralProfile",
+    "RewardLedger",
+    "SchedulerRun",
+    "Session",
+    "StudioAsset",
+    "StudioSpendApproval",
+    "SupportConversation",
+    "SupportMessage",
+    "TikTokConnection",
+    "TikTokPublishEvent",
+    "TikTokPublishJob",
+    "TikTokUpload",
+    "VerificationToken",
+    "WebhookRateBucket",
+    "WorkspaceSecret",
+    "WorkspaceSecretSettings",
+    "WorkspaceSkill",
+    "_selfhost_migrations",
+    "agent_memory",
+    "billing_event",
+    "creative_credits",
+    "creative_usage",
+    "file",
+    "integration_audit",
+    "integration_connection",
+    "lead",
+    "mcp_api_key",
+    "price_snapshot",
+    "publish_post",
+    "token_grants",
+    "token_wallets",
+    "usage_counter"
+  ],
+  "new_columns": [
+    [
+      "Chat",
+      "deletedAt",
+      "timestamp without time zone"
+    ],
+    [
+      "Document",
+      "embedding",
+      "vector(1536)"
+    ],
+    [
+      "MediaJob",
+      "provider",
+      "character varying(32)"
+    ],
+    [
+      "MediaJob",
+      "providerRef",
+      "text"
+    ],
+    [
+      "MediaJob",
+      "model",
+      "character varying(64)"
+    ],
+    [
+      "MediaJob",
+      "estimatedCostUsd",
+      "numeric(10,4)"
+    ],
+    [
+      "MediaJob",
+      "costUsd",
+      "numeric(10,4)"
+    ],
+    [
+      "Organization",
+      "slug",
+      "character varying(64)"
+    ],
+    [
+      "Organization",
+      "ownerId",
+      "uuid"
+    ],
+    [
+      "Organization",
+      "plan",
+      "character varying(32)"
+    ],
+    [
+      "Organization",
+      "deletedAt",
+      "timestamp without time zone"
+    ],
+    [
+      "User",
+      "name",
+      "character varying(255)"
+    ],
+    [
+      "User",
+      "emailVerified",
+      "timestamp without time zone"
+    ],
+    [
+      "User",
+      "image",
+      "text"
+    ],
+    [
+      "User",
+      "emailVerifiedAt",
+      "timestamp without time zone"
+    ],
+    [
+      "User",
+      "createdAt",
+      "timestamp without time zone"
+    ],
+    [
+      "User",
+      "signupSource",
+      "character varying(64)"
+    ],
+    [
+      "User",
+      "signupMedium",
+      "character varying(64)"
+    ],
+    [
+      "User",
+      "signupCampaign",
+      "character varying(64)"
+    ],
+    [
+      "User",
+      "signupReferrer",
+      "character varying(190)"
+    ]
+  ],
+  "new_constraints": 181,
+  "new_indexes": 99,
+  "preserved_legacy_tables": [
+    "agents",
+    "ai_jobs",
+    "apps",
+    "integrations",
+    "media",
+    "memberships",
+    "messages",
+    "organizations",
+    "products",
+    "roles",
+    "storage_buckets",
+    "transactions",
+    "wallets",
+    "zooka_activity_logs",
+    "zooka_ai_content",
+    "zooka_bookings",
+    "zooka_businesses",
+    "zooka_contacts",
+    "zooka_conversations",
+    "zooka_gifts",
+    "zooka_landmarks",
+    "zooka_marketplace_products",
+    "zooka_media_files",
+    "zooka_messages",
+    "zooka_notifications",
+    "zooka_orders",
+    "zooka_payments",
+    "zooka_projects",
+    "zooka_reviews",
+    "zooka_settings",
+    "zooka_social_accounts",
+    "zooka_subscriptions",
+    "zooka_tasks",
+    "zooka_tickets",
+    "zooka_transactions",
+    "zooka_user_profiles_extended",
+    "zooka_users",
+    "zooka_wallets"
+  ],
+  "existing_shared_tables": [
+    "Affiliate",
+    "AgentMessage",
+    "Base44AgentSession",
+    "BlogPost",
+    "Chat",
+    "Document",
+    "GoogleDriveConnection",
+    "GuestUsage",
+    "Invitation",
+    "MediaJob",
+    "Message",
+    "Message_v2",
+    "N8nConnection",
+    "OAuthConnection",
+    "Organization",
+    "OrganizationMember",
+    "PasswordResetToken",
+    "Project",
+    "ReferralEvent",
+    "Stream",
+    "StudioProject",
+    "Subscription",
+    "Suggestion",
+    "UsageEvent",
+    "User",
+    "Vote",
+    "Vote_v2",
+    "WebhookEvent",
+    "integration_provider"
+  ],
+  "live_legacy_rows": 67,
+  "alignment_bytes": 397326,
+  "intentional_difference": "Preserve EU BlogPost code-compatible shape; no migration history imported, no legacy views copied, no broken unused increment_usage function copied."
+}
