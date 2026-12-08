@@ -31,9 +31,17 @@ interface WorkerEvent {
 }
 
 function worker() {
-  let cacheFailure: "open" | "match" | "delete" | null = null;
-  let cacheHang: "open" | "match" | "put" | null = null;
+  let cacheFailure:
+    | "open"
+    | "match"
+    | "delete"
+    | "keys"
+    | "delete-cache"
+    | null = null;
+  let cacheHang: "open" | "match" | "put" | "keys" | "delete-cache" | null =
+    null;
   const stores = new Map<string, Map<string, Response>>();
+  const cacheMatches = vi.fn();
   const listeners = new Map<string, (event: WorkerEvent) => void>();
   const network = vi.fn(
     async (request: RequestInfo | URL, _init?: RequestInit) => {
@@ -56,6 +64,7 @@ function worker() {
     stores.set(name, items);
     return {
       match: async (request: RequestInfo | URL) => {
+        cacheMatches(name, key(request));
         if (cacheHang === "match") {
           return neverSettles<never>();
         }
@@ -85,11 +94,29 @@ function worker() {
       },
     };
   };
+  const deleteCache = vi.fn(async (name: string) => {
+    if (cacheHang === "delete-cache") {
+      return neverSettles<never>();
+    }
+    if (cacheFailure === "delete-cache") {
+      throw new Error("Cache cleanup is unavailable");
+    }
+    return stores.delete(name);
+  });
   const caches = {
     open,
-    keys: async () => [...stores.keys()],
-    delete: async (name: string) => stores.delete(name),
+    keys: async () => {
+      if (cacheHang === "keys") {
+        return neverSettles<never>();
+      }
+      if (cacheFailure === "keys") {
+        throw new Error("Cache listing is unavailable");
+      }
+      return [...stores.keys()];
+    },
+    delete: deleteCache,
     match: async (request: RequestInfo | URL) => {
+      cacheMatches("all-caches", key(request));
       for (const items of stores.values()) {
         const response = items.get(key(request));
         if (response) {
@@ -124,14 +151,16 @@ function worker() {
 
   return {
     stores,
+    cacheMatches,
+    deleteCache,
     network,
     open,
     claim,
     skipWaiting,
-    failCacheAt(method: "open" | "match" | "delete") {
+    failCacheAt(method: "open" | "match" | "delete" | "keys" | "delete-cache") {
       cacheFailure = method;
     },
-    hangCacheAt(method: "open" | "match" | "put") {
+    hangCacheAt(method: "open" | "match" | "put" | "keys" | "delete-cache") {
       cacheHang = method;
     },
     async lifecycle(type: "install" | "activate") {
@@ -169,6 +198,128 @@ function worker() {
 
 const offlineError = () => Promise.reject(new TypeError("Network is offline"));
 afterEach(() => vi.useRealTimers());
+
+describe("bounded activation cleanup and offline shell", () => {
+  it.each([
+    { method: "keys", hangs: true },
+    { method: "delete-cache", hangs: true },
+    { method: "keys", hangs: false },
+    { method: "delete-cache", hangs: false },
+  ] as const)(
+    "claims clients even when optional $method cleanup hangs=$hangs",
+    async ({ method, hangs }) => {
+      vi.useFakeTimers();
+      const sw = worker();
+      for (const name of [
+        "zooka-v1-pages",
+        "zooka-v2-static",
+        "zooka-v3-static",
+        "other-application-cache",
+      ]) {
+        await (await sw.open(name)).put(
+          "/workspace/home",
+          new Response("Old account A page")
+        );
+      }
+      if (hangs) {
+        sw.hangCacheAt(method);
+      } else {
+        sw.failCacheAt(method);
+      }
+      const activation = sw.lifecycle("activate");
+      activation.catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(499);
+      if (hangs) {
+        expect(sw.claim).not.toHaveBeenCalled();
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sw.claim).toHaveBeenCalledOnce();
+      await activation;
+      expect(vi.getTimerCount()).toBe(0);
+      expect(sw.stores.has("zooka-v3-static")).toBe(true);
+      expect(sw.stores.has("other-application-cache")).toBe(true);
+      if (method === "delete-cache") {
+        expect(sw.deleteCache.mock.calls.map(([name]) => name).sort()).toEqual([
+          "zooka-v1-pages",
+          "zooka-v2-static",
+        ]);
+      } else {
+        expect(sw.deleteCache).not.toHaveBeenCalled();
+      }
+      sw.network.mockImplementation(offlineError);
+      const offline = await sw.request("/workspace/home", true);
+      expect(offline.status).toBe(503);
+      expect(await offline.text()).toBe("offline");
+      expect(sw.cacheMatches.mock.calls).toEqual([
+        ["zooka-v3-static", key("/offline.html")],
+      ]);
+    }
+  );
+
+  it.each(["open", "match"] as const)(
+    "returns a generic 503 when the current offline shell cache %s hangs",
+    async (method) => {
+      vi.useFakeTimers();
+      const sw = worker();
+      await (await sw.open("zooka-v1-pages")).put(
+        "/workspace/home",
+        new Response("Account A private page")
+      );
+      await (await sw.open("other-application-cache")).put(
+        "/offline.html",
+        new Response("Other cached page")
+      );
+      sw.hangCacheAt(method);
+      sw.network.mockImplementation(offlineError);
+      const pending = sw.request("/workspace/home", true);
+      let response: Response | undefined;
+      pending.then((value) => {
+        response = value;
+      });
+      await vi.advanceTimersByTimeAsync(499);
+      expect(response).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(response?.status).toBe(503);
+      expect(await (await pending).text()).toBe("offline");
+      expect(response?.headers.get("cache-control")).toBe("no-store");
+      expect(sw.network).toHaveBeenCalledOnce();
+      expect(sw.network).toHaveBeenCalledWith(expect.any(Request), {
+        cache: "no-store",
+      });
+      expect(sw.cacheMatches.mock.calls).toEqual(
+        method === "match" ? [["zooka-v3-static", key("/offline.html")]] : []
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
+
+  it("does not impose the optional cache deadline on the original navigation network request", async () => {
+    vi.useFakeTimers();
+    const sw = worker();
+    let release!: (response: Response) => void;
+    sw.network.mockImplementation(
+      async () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        })
+    );
+    const pending = sw.request("/workspace/home", true);
+    let finished = false;
+    pending.then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(finished).toBe(false);
+    expect(sw.network).toHaveBeenCalledOnce();
+    expect(sw.network).toHaveBeenCalledWith(expect.any(Request), {
+      cache: "no-store",
+    });
+    expect(sw.cacheMatches).not.toHaveBeenCalled();
+    release(new Response("Original navigation content"));
+    expect(await (await pending).text()).toBe("Original navigation content");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 describe("service worker bounded optional work", () => {
   it("clears a successful public attempt's deadline without aborting it later", async () => {

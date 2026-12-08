@@ -18,7 +18,9 @@ const CACHE_TIMEOUT_MS = 500;
 const PRECACHE_TIMEOUT_MS = 4000;
 
 // An optional public/cache operation must not hold the page or a worker update
-// open indefinitely. Abort only our attempt, never the caller's signal.
+// open indefinitely. Abort our network attempt, never the caller's signal.
+// CacheStorage itself cannot be canceled: a public write already started may
+// finish later even though this deadline stops waiting for it.
 async function withDeadline(work, milliseconds, originalSignal) {
   if (originalSignal?.aborted) {
     throw originalSignal.reason;
@@ -66,6 +68,8 @@ function fetchPublic(request, offlineShell = false) {
       if (isPublicResponse(response, offlineShell)) {
         // fetch() resolves at headers. Include the body so a stalled stream cannot
         // hold Cache.put or a JavaScript resource open after that point.
+        // This buffers the public body (including the original tee); the budget
+        // bounds time, not bytes, and large assets temporarily use more memory.
         await response.clone().arrayBuffer();
         signal.throwIfAborted();
       }
@@ -121,15 +125,24 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys();
-      await Promise.all(
-        keys
-          .filter(
-            (key) =>
-              /^zooka-v\d+-(?:pages|static)$/.test(key) && key !== STATIC_CACHE
-          )
-          .map((key) => caches.delete(key))
-      );
+      try {
+        await withDeadline(async (signal) => {
+          const keys = await caches.keys();
+          signal.throwIfAborted();
+          await Promise.all(
+            keys
+              .filter(
+                (key) =>
+                  /^zooka-v\d+-(?:pages|static)$/.test(key) &&
+                  key !== STATIC_CACHE
+              )
+              .map((key) => caches.delete(key))
+          );
+        }, CACHE_TIMEOUT_MS);
+      } catch {
+        // Take over with the safe handler even if optional cleanup cannot finish.
+        // This worker never consults old caches, including any retained pages.
+      }
       await self.clients.claim();
     })()
   );
@@ -224,8 +237,17 @@ self.addEventListener("fetch", (event) => {
           return await fetch(request, { cache: "no-store" });
         } catch {
           try {
-            const cache = await caches.open(STATIC_CACHE);
-            const offline = await cache.match(OFFLINE_URL);
+            const offline = await withDeadline(
+              async (signal) => {
+                const cache = await caches.open(STATIC_CACHE);
+                signal.throwIfAborted();
+                const cached = await cache.match(OFFLINE_URL);
+                signal.throwIfAborted();
+                return cached;
+              },
+              CACHE_TIMEOUT_MS,
+              request.signal
+            );
             if (isPublicResponse(offline, true)) {
               return offline;
             }
