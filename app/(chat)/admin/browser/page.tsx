@@ -8,7 +8,7 @@ export const metadata = { title: "المتصفح — ZOOKA-AI" };
 export default async function AdminBrowserPage() {
   const admin = await adminPageContext();
   if (!admin) return <AdminDenied />;
-  const data = await getBrowserSessions(admin.organizationId);
+  const data = await getBrowserSessions(admin.organizationId, admin.userId);
   const lang = admin.lang;
 
   return (

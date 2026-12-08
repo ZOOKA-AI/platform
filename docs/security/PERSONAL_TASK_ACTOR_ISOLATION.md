@@ -24,6 +24,9 @@ explicit dispatch payload may only replay those exact inputs. Approval requests
 bind the task, tool, permissions and payload hash. External account mutations
 require approval even when an older agent preference permits unattended updates.
 Credential phases recheck membership, task activity and the workspace stop.
+Every declared task also requires the dispatcher to request that exact tool,
+including a refusal before claim when an internal tool is substituted for a
+personal connector task.
 
 ## Credentials
 
@@ -88,16 +91,43 @@ selection loads queue identity metadata, then returns to each actor for inputs,
 materialization and lease recovery. Atomic task claim remains the execution
 winner when two dispatchers select the same metadata.
 
+The standalone worker also selects identity metadata only. It parks a permanent
+refusal through the actor's database phase and the settlement lock; approval
+waits, plan/quota refusals and claim races stay eligible for a later attempt.
+
+## Browser sessions and screenshots
+
+Browser sessions, their events and screenshot files are personal to the full
+authenticated `ownerId`. Application predicates bind organization, owner and
+current membership even with tenant RLS disabled. A linked task must have that
+same persisted actor. Workspace or platform administration does not grant
+another person's page contents or controls. The separate workspace emergency
+stop remains available without granting content access.
+
+Migration 0084 adds restrictive owner policies to BrowserSession and linked
+policies to BrowserEvent/BrowserEvidence. It changes no existing owner values,
+adds no service privileges and revokes direct PUBLIC/anon/authenticated grants.
+Legacy agent-owned sessions remain stored and are not assigned to a human.
+Listing, timeline, frames, stored screenshots, input, recovery and expiration
+use owner predicates before runtime or file access. Admin browser tables also
+filter by their authenticated viewer; screenshot responses use `no-store`.
+
+Cancelled or revoked worker runs perform no final page read. Their cleanup can
+close only the exact browser created by that invocation, even when its database
+phase has correctly become unavailable.
+
 ## Local validation
 
 `tests/unit/personal-task-storage.test.ts` runs against PGlite by default and the
 same suite runs against a disposable native PostgreSQL database when
 `ZOOKA_TEST_WORKER_ACTOR_PG_URL` names a localhost database whose name starts with
 `zooka_personal_worker_fixture_`. The fixture refuses any other target. It applies
-0083 twice and exercises real application/runtime roles, linked evidence RLS,
+0083 and 0084 twice and exercises real application/runtime roles, linked evidence RLS,
 membership removal, assignment, exact proof validation, claim races, transfer
 versus void, cancellation versus admission, and named-secret current-writer
-provenance. Native-only concurrent-connection checks require the native run.
+provenance, personal browser reads/writes, revoked browser membership and
+owner/admin refusal before browser I/O. Native-only concurrent-connection
+checks require the native run.
 
 `tests/unit/personal-worker-actor.test.ts` uses synthetic providers to verify full
 actor propagation, colliding audit labels, absent legacy actors, normal member

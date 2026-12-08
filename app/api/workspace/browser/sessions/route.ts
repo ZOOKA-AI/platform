@@ -22,8 +22,8 @@ const CreateSchema = z.object({
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
   if (!caller || caller.kind !== "owner") return unauthorized();
-  await expireDueSessions(callerOrganizationId(caller));
-  const sessions = await listSessions(callerOrganizationId(caller), 20);
+  await expireDueSessions(callerOrganizationId(caller), caller.userId);
+  const sessions = await listSessions(callerOrganizationId(caller), caller.userId, 20);
   return json({ sessions });
 }
 

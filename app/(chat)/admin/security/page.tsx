@@ -27,7 +27,7 @@ export default async function SecurityPage() {
   // remove that starvation entirely.
   const overview = await getCommandOverview(admin.organizationId);
   const development = await getDevelopment(admin.organizationId);
-  const browser = await getBrowserSessions(admin.organizationId);
+  const browser = await getBrowserSessions(admin.organizationId, admin.userId);
 
   const pick = (metrics: Metric[], key: string) => metrics.find((metric) => metric.key === key);
   const failed = pick(overview.metrics, "executions_failed");

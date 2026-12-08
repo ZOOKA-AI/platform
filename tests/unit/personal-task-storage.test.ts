@@ -6,13 +6,14 @@ import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ service: null as unknown }));
+const state = vi.hoisted(() => ({ service: null as unknown, runtime: vi.fn() }));
 vi.mock("@/lib/db/service-client", () => ({
   serviceConnectionAvailable: () => Boolean(state.service),
   serviceDb: () => state.service,
 }));
 // Any accidental unscoped query must hit an unused local port, never a saved URL.
 vi.mock("@/lib/db/connection-policy", () => ({ primaryDatabaseUrl: () => "postgres://unused@127.0.0.1:1/unused", assertDatabaseBinding: (url: string) => url }));
+vi.mock("@/lib/browser/runtime", () => ({ browserRuntime: state.runtime }));
 
 import * as center from "@/lib/agents/command-center";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
@@ -23,6 +24,7 @@ import { createWorkspaceSecret, getPersonalWorkspaceSecretValue, rotateWorkspace
 import { encryptWorkspaceSecret } from "@/lib/workspace/secrets/crypto";
 import { githubRepoProbe } from "@/lib/agents/worker-tools/github-inspect";
 import { bindIntegrationActor } from "@/lib/integrations/db-phase";
+import * as browser from "@/lib/browser/sessions";
 
 const ORG = "10000000-1111-4111-8111-111111111111";
 const OTHER_ORG = "10000000-2222-4222-8222-222222222222";
@@ -108,17 +110,24 @@ beforeAll(async () => {
   vi.stubEnv("WORKSPACE_SECRETS_ENCRYPTION_KEY", Buffer.alloc(32, 19).toString("base64"));
   await exec('create table "Organization" (id uuid primary key); create table "User" (id uuid primary key);');
   await exec('create role zooka_runtime nologin nosuperuser nobypassrls; create table "OrganizationMember" ("organizationId" uuid, "userId" uuid, role text, primary key ("organizationId", "userId")); create table "UsageEvent" (id uuid primary key default gen_random_uuid(), "organizationId" uuid not null, "userId" uuid not null, event varchar(64), quantity integer default 1, "createdAt" timestamp default now());');
-  for (const name of ["0027_agent_command_center.sql", "0029_workspace_secrets.sql", "pending/0028_agent_tenant_scope.sql", "pending/0030_agent_rls_policies.sql", "pending/0033_decision_audit_uniqueness.sql", "pending/0038_schedule_and_agent_model.sql", "pending/0040_agent_tools_and_instructions.sql", "pending/0041_workspace_projects.sql", "pending/0034_agent_execution.sql", "pending/0035_worker_lease_and_scheduler.sql", "pending/0070_agent_permissions.sql"]) {
+  for (const name of ["0027_agent_command_center.sql", "0029_workspace_secrets.sql", "pending/0028_agent_tenant_scope.sql", "pending/0030_agent_rls_policies.sql", "pending/0033_decision_audit_uniqueness.sql", "pending/0038_schedule_and_agent_model.sql", "pending/0040_agent_tools_and_instructions.sql", "pending/0041_workspace_projects.sql", "pending/0042_project_documents.sql", "pending/0043_browser_sessions.sql", "pending/0034_agent_execution.sql", "pending/0035_worker_lease_and_scheduler.sql", "pending/0070_agent_permissions.sql"]) {
     await exec(migration(name));
   }
   await exec(`insert into "AgentTask" (id, "organizationId", title, instruction, "createdBy", payload) values ('${LEGACY}','${ORG}','Legacy row','Legacy account evidence','user:aaaaaaaa','{"tool":"github_repo_inspect"}');`);
   await exec(migration("pending/0083_task_actor_identity.sql"));
   await exec(migration("pending/0083_task_actor_identity.sql"));
+  await exec('create role anon nologin; create role authenticated nologin; grant all on "BrowserSession", "BrowserEvent", "BrowserEvidence" to public, anon, authenticated;');
+  await exec(migration("pending/0084_personal_browser_sessions.sql"));
+  await exec(migration("pending/0084_personal_browser_sessions.sql"));
   // Fixture grants reproduce app/runtime access without changing migration privileges.
   await exec('grant usage on schema public to zooka_runtime, zooka_app; grant select, insert, update, delete on "OrganizationMember", "UsageEvent", "AgentTask", "AgentSchedule", "AgentApproval", "AgentDecision", "AgentIdentity", "AgentExecution" to zooka_runtime, zooka_app; create policy fixture_schedule_org on "AgentSchedule" for all using ("organizationId"=current_setting(\'app.organization_id\',true)) with check ("organizationId"=current_setting(\'app.organization_id\',true));');
+  await exec('grant select, insert, update, delete on "BrowserSession", "BrowserEvent", "BrowserEvidence" to zooka_runtime, zooka_app;');
 }, 60000);
 
 beforeEach(async () => {
+  state.runtime.mockReset();
+  state.runtime.mockImplementation(() => { throw new Error("unexpected_browser_io"); });
+  await exec('delete from "BrowserEvent"; delete from "BrowserEvidence"; delete from "BrowserSession";');
   await exec('delete from "WorkspaceSecret";');
   await exec(`insert into "Organization" values ('${ORG}') on conflict do nothing; insert into "User" values ('${A}'),('${B}') on conflict do nothing;`);
   await exec('delete from "AgentExecution"; delete from "AgentApproval"; delete from "AgentDecision"; delete from "AgentTask"; delete from "AgentSchedule"; delete from "AgentIdentity"; delete from "UsageEvent"; delete from "OrganizationMember";');
@@ -126,6 +135,75 @@ beforeEach(async () => {
 });
 
 afterAll(async () => { vi.unstubAllEnvs(); state.service = null; await native?.end(); await pg?.close(); });
+
+describe("0084 personal browser sessions", () => {
+  async function sessionFor(ownerId = A) {
+    return asActor({ organizationId: ORG, userId: ownerId }, () => browser.createSession({ organizationId: ORG, ownerId }));
+  }
+
+  it("applies twice, preserves legacy owners and revokes direct public table access", async () => {
+    await exec(`insert into "BrowserSession" ("organizationId","ownerId","currentUrl") values ('${ORG}','${AGENT}','https://synthetic.invalid/legacy');`);
+    await exec(migration("pending/0084_personal_browser_sessions.sql"));
+    expect((await query('select "ownerId" from "BrowserSession"'))[0].ownerId).toBe(AGENT);
+    expect(await asActor(actorA, () => browser.listSessions(ORG, A))).toEqual([]);
+    for (const role of ["anon", "authenticated"]) {
+      const grants = await query(`select has_table_privilege('${role}','"BrowserSession"','SELECT') as sessions, has_table_privilege('${role}','"BrowserEvent"','SELECT') as events, has_table_privilege('${role}','"BrowserEvidence"','SELECT') as evidence`);
+      expect(grants[0]).toEqual({ sessions: false, events: false, evidence: false });
+    }
+  });
+
+  it.each(["zooka_runtime", "zooka_app"])("blocks same-workspace %s reads and writes to another actor's browser evidence", async (role) => {
+    const session = await sessionFor();
+    await asActor(actorA, () => browser.appendEvent({ organizationId: ORG, ownerId: A, sessionId: session.id, kind: "read", detail: { private: "actor-a" } }));
+    await asActor(actorA, () => browser.recordEvidence({ organizationId: ORG, ownerId: A, sessionId: session.id, label: "private", path: "/synthetic/actor-a.png", url: "https://synthetic.invalid/private", title: "Actor A", bytes: 12 }));
+    for (const table of ["BrowserSession", "BrowserEvent", "BrowserEvidence"]) {
+      const own = await asActor(actorA, async () => normalize(await (await import("@/lib/db/queries")).db.execute(sql.raw(`select * from "${table}"`))), role);
+      const other = await asActor(actorB, async () => normalize(await (await import("@/lib/db/queries")).db.execute(sql.raw(`select * from "${table}"`))), role);
+      expect(own).toHaveLength(1);
+      expect(other).toHaveLength(0);
+    }
+    await expect(asActor(actorB, async () => (await import("@/lib/db/queries")).db.execute(sql`insert into "BrowserEvent" ("organizationId","sessionId",seq,kind) values (${ORG},${session.id},2,'forged')`), role)).rejects.toThrow();
+    await expect(asActor(actorB, async () => (await import("@/lib/db/queries")).db.execute(sql`insert into "BrowserEvidence" ("organizationId","sessionId",label,path) values (${ORG},${session.id},'forged','/synthetic/forged.png')`), role)).rejects.toThrow();
+    await expect(asActor(actorA, async () => (await import("@/lib/db/queries")).db.execute(sql`update "BrowserSession" set "ownerId"=${B} where id=${session.id}`), role)).rejects.toThrow();
+    await exec(`delete from "OrganizationMember" where "userId"='${A}'`);
+    expect(await asActor(actorA, () => browser.listEvidence(ORG, session.id, A), role)).toEqual([]);
+  });
+
+  it("keeps explicit owner and membership predicates effective on privileged reads and writes", async () => {
+    const a = await sessionFor(A);
+    const b = await sessionFor(B);
+    await asActor(actorA, () => browser.appendEvent({ organizationId: ORG, ownerId: A, sessionId: a.id, kind: "read" }));
+    await asActor(actorA, () => browser.recordEvidence({ organizationId: ORG, ownerId: A, sessionId: a.id, label: "a", path: "/synthetic/a.png", url: null, title: null, bytes: 1 }));
+    expect(await admin(() => browser.getSession(ORG, a.id, B))).toBeNull();
+    expect((await admin(() => browser.listSessions(ORG, B))).map((row) => row.id)).toEqual([b.id]);
+    expect(await admin(() => browser.listEvents(ORG, a.id, B))).toEqual([]);
+    expect(await admin(() => browser.listEvidence(ORG, a.id, B))).toEqual([]);
+    await expect(admin(() => browser.appendEvent({ organizationId: ORG, ownerId: B, sessionId: a.id, kind: "forged" }))).rejects.toThrow("session_not_found");
+    await expect(admin(() => browser.recordEvidence({ organizationId: ORG, ownerId: B, sessionId: a.id, label: "forged", path: "/synthetic/forged.png", url: null, title: null, bytes: 1 }))).rejects.toThrow("session_not_found");
+    await exec(`delete from "OrganizationMember" where "userId"='${A}'`);
+    expect(await admin(() => browser.getSession(ORG, a.id, A))).toBeNull();
+    expect(await admin(() => browser.listEvidence(ORG, a.id, A))).toEqual([]);
+  });
+
+  it.each(["member", "admin", "owner"])("refuses another %s before runtime input, control, recovery or expiry", async (role) => {
+    const session = await sessionFor();
+    const caller = { organizationId: ORG, userId: B, role };
+    await expect(admin(() => browser.controlSession({ caller, sessionId: session.id, action: "start" }))).rejects.toThrow("session_not_found");
+    await expect(admin(() => browser.applyInput({ caller, sessionId: session.id, command: { kind: "type", text: "synthetic" } }))).rejects.toThrow("session_not_found");
+    await expect(admin(() => browser.recoverSession({ caller, sessionId: session.id }))).rejects.toThrow("session_not_found");
+    await expect(admin(() => browser.expireSession(ORG, session.id, B))).rejects.toThrow("session_not_found");
+    expect(state.runtime).not.toHaveBeenCalled();
+  });
+
+  it("validates the exact task actor and rejects missing or revoked human provenance", async () => {
+    const otherTask = await taskFor(B);
+    await expect(admin(() => browser.createSession({ organizationId: ORG, ownerId: A, taskId: otherTask.id }))).rejects.toThrow("session_task_not_authorized");
+    await expect(admin(() => browser.createSession({ organizationId: ORG, ownerId: "agent:legacy" }))).rejects.toThrow("session_actor_required");
+    await exec(`delete from "OrganizationMember" where "userId"='${A}'`);
+    await expect(admin(() => browser.createSession({ organizationId: ORG, ownerId: A }))).rejects.toThrow("session_actor_not_authorized");
+    expect(state.runtime).not.toHaveBeenCalled();
+  });
+});
 
 describe("0083 actor persistence and evidence isolation", () => {
   it("is additive, nullable and applies twice without guessing legacy ownership", async () => {

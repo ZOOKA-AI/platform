@@ -165,15 +165,17 @@ export const browserTaskRun: WorkerTool = {
     );
     if (started instanceof Error) {
       const code = (started as { code?: string }).code ?? "start_failed";
+      await browserRuntime().close(session.id).catch(() => undefined);
       return { ok: false, error: code, summary: `refused: ${code}` };
     }
     lines.push(`session ${session.id.slice(0, 8)} opened`);
 
     try {
       for (const [index, step] of steps.entries()) {
+        context.signal.throwIfAborted();
         const position = index + 1;
         // A pause, a take-over or an expiry stops the run here rather than after the next click.
-        const current = await runDb(() => getSession(context.organizationId, session.id));
+        const current = await runDb(() => getSession(context.organizationId, session.id, actor.userId));
         const verdict = current ? agentMayAct(current) : { ok: false as const, reason: "session_missing" };
         if (verdict.ok === false) {
           failed = verdict.reason;
@@ -186,6 +188,7 @@ export const browserTaskRun: WorkerTool = {
             lines.push(`${position}. navigate → ${result.url} (${result.title.slice(0, 60)})`);
             await runDb(() => appendEvent({
               organizationId: context.organizationId,
+              ownerId: actor.userId,
               sessionId: session.id,
               kind: "navigate",
               detail: { url: result.url, title: result.title.slice(0, 120) },
@@ -201,7 +204,7 @@ export const browserTaskRun: WorkerTool = {
           const result = await browserRuntime().click(session.id, context.organizationId, step.selector ?? "");
           if ("ok" in result && result.ok) {
             lines.push(`${position}. click ${step.selector}`);
-            await runDb(() => appendEvent({ organizationId: context.organizationId, sessionId: session.id, kind: "click", detail: { selector: step.selector } }));
+            await runDb(() => appendEvent({ organizationId: context.organizationId, ownerId: actor.userId, sessionId: session.id, kind: "click", detail: { selector: step.selector } }));
           } else {
             failed = "code" in result ? result.code : "click_failed";
             lines.push(`${position}. click failed: ${failed}`);
@@ -222,6 +225,7 @@ export const browserTaskRun: WorkerTool = {
             // readable later from the session record.
             await runDb(() => appendEvent({
               organizationId: context.organizationId,
+              ownerId: actor.userId,
               sessionId: session.id,
               kind: "type",
               detail: { selector: step.selector, characters: (step.text ?? "").length },
@@ -268,6 +272,7 @@ export const browserTaskRun: WorkerTool = {
             lines.push(`${position}. read ${result.text.length} characters from ${result.url}`);
             await runDb(() => appendEvent({
               organizationId: context.organizationId,
+              ownerId: actor.userId,
               sessionId: session.id,
               kind: "read",
               detail: { url: result.url, characters: result.text.length },
@@ -283,6 +288,7 @@ export const browserTaskRun: WorkerTool = {
           if ("ok" in result && result.ok) {
             await runDb(() => appendEvent({
               organizationId: context.organizationId,
+              ownerId: actor.userId,
               sessionId: session.id,
               kind: "submit_approved",
               detail: { selector: step.selector, label: step.label ?? null },
@@ -304,6 +310,7 @@ export const browserTaskRun: WorkerTool = {
           if ("ok" in result && result.ok) {
             await runDb(() => recordEvidence({
               organizationId: context.organizationId,
+              ownerId: actor.userId,
               sessionId: session.id,
               label: step.label ?? `step-${position}`,
               url: result.url,
@@ -319,7 +326,11 @@ export const browserTaskRun: WorkerTool = {
         }
       }
 
-      const finalRead = await browserRuntime().read(session.id, context.organizationId, { maxChars: 400 });
+      const finalSession = !failed && !context.signal.aborted
+        ? await runDb(() => getSession(context.organizationId, session.id, actor.userId)) : null;
+      const finalRead = finalSession && agentMayAct(finalSession).ok
+        ? await browserRuntime().read(session.id, context.organizationId, { maxChars: 400 })
+        : { ok: false as const, code: "session_unavailable" };
       const summary = [
         failed ? `stopped: ${failed}` : "completed",
         ...lines,
@@ -333,9 +344,12 @@ export const browserTaskRun: WorkerTool = {
         ? { ok: false, error: failed, summary: redact(summary) }
         : { ok: true, summary: redact(summary), evidence };
     } finally {
-      const events = await runDb(() => listEvents(context.organizationId, session.id, 1)).catch(() => []);
+      const events = await runDb(() => listEvents(context.organizationId, session.id, actor.userId, 1)).catch(() => []);
       await controlSession({ caller, sessionId: session.id, action: "stop", runDb }).catch(
-        () => undefined
+        // A cancellation or revoked membership can correctly refuse all further
+        // DB phases. Still close the exact runtime created by this invocation;
+        // cleanup reads no page content and grants no control over other sessions.
+        () => browserRuntime().close(session.id).catch(() => undefined)
       );
       void events;
     }

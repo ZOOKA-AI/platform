@@ -90,16 +90,16 @@ import {
   type Caller,
 } from "@/lib/browser/sessions";
 
-const ORG_A = "org-alpha";
-const ORG_B = "org-beta";
-const OWNER = "owner-1";
-const STRANGER = "owner-2";
+const ORG_A = "10000000-1111-4111-8111-111111111111";
+const ORG_B = "10000000-2222-4222-8222-222222222222";
+const OWNER = "aaaaaaaa-1111-4111-8111-111111111111";
+const STRANGER = "bbbbbbbb-2222-4222-8222-222222222222";
 const PROJECT_A = "11111111-1111-4111-8111-111111111111";
 const PROJECT_B = "22222222-2222-4222-8222-222222222222";
 
 const ownerA: Caller = { userId: OWNER, organizationId: ORG_A, role: "owner" };
 const strangerA: Caller = { userId: STRANGER, organizationId: ORG_A, role: "member" };
-const ownerB: Caller = { userId: "owner-b", organizationId: ORG_B, role: "owner" };
+const ownerB: Caller = { userId: "cccccccc-3333-4333-8333-333333333333", organizationId: ORG_B, role: "owner" };
 
 let pg: PGlite;
 
@@ -121,10 +121,12 @@ beforeEach(async () => {
       if (part.trim()) await pg.exec(part);
     }
   }
+  await pg.exec('create table "OrganizationMember" ("organizationId" uuid not null, "userId" uuid not null, role text); alter table "AgentTask" add column "actorUserId" uuid;');
+  await pg.query(`insert into "OrganizationMember" values ($1,$2,'owner'),($1,$3,'member'),($4,$5,'owner')`, [ORG_A, OWNER, STRANGER, ORG_B, ownerB.userId]);
   holder.db = drizzle(pg, { schema });
   await pg.query(
-    `insert into "AgentProject"(id,"organizationId",name) values ($1,'org-alpha','A'), ($2,'org-beta','B')`,
-    [PROJECT_A, PROJECT_B]
+    `insert into "AgentProject"(id,"organizationId",name) values ($1,$3,'A'), ($2,$4,'B')`,
+    [PROJECT_A, PROJECT_B, ORG_A, ORG_B]
   );
 });
 
@@ -246,18 +248,18 @@ describe("who may control a session", () => {
     });
   });
 
-  test("ownership is the session owner, or an owner/admin of the workspace", () => {
+  test("ownership never grants a workspace owner or admin another person's session", () => {
     assert.equal(canControl({ ownerId: OWNER }, ownerA), true);
     assert.equal(canControl({ ownerId: OWNER }, strangerA), false);
-    assert.equal(canControl({ ownerId: OWNER }, { ...strangerA, role: "admin" }), true);
-    assert.equal(canControl({ ownerId: OWNER }, { ...strangerA, role: "owner" }), true);
+    assert.equal(canControl({ ownerId: OWNER }, { ...strangerA, role: "admin" }), false);
+    assert.equal(canControl({ ownerId: OWNER }, { ...strangerA, role: "owner" }), false);
   });
 
   test("a session is only visible inside its own workspace", async () => {
     const session = await createSession({ organizationId: ORG_A, ownerId: OWNER, projectId: PROJECT_A });
-    assert.ok(await getSession(ORG_A, session.id));
-    assert.equal(await getSession(ORG_B, session.id), null, "another workspace sees nothing");
-    assert.equal((await listSessions(ORG_B)).length, 0);
+    assert.ok(await getSession(ORG_A, session.id, OWNER));
+    assert.equal(await getSession(ORG_B, session.id, ownerB.userId), null, "another workspace sees nothing");
+    assert.equal((await listSessions(ORG_B, ownerB.userId)).length, 0);
   });
 
   test("another workspace cannot drive a session, and cannot tell it exists", async () => {
@@ -272,7 +274,7 @@ describe("who may control a session", () => {
     const session = await createSession({ organizationId: ORG_A, ownerId: OWNER, projectId: PROJECT_A });
     await assert.rejects(
       () => controlSession({ caller: strangerA, sessionId: session.id, action: "take_over" }),
-      (error: unknown) => error instanceof BrowserControlError && error.code === "not_session_owner"
+      (error: unknown) => error instanceof BrowserControlError && error.code === "session_not_found"
     );
   });
 
@@ -309,21 +311,21 @@ describe("who may control a session", () => {
     );
     // Trying to drive it already expired it, which is the stronger guarantee: the refusal does not
     // leave an expired session looking alive.
-    const after = await getSession(ORG_A, session.id);
+    const after = await getSession(ORG_A, session.id, OWNER);
     assert.equal(after?.status, "expired");
 
     // The sweep is what catches a session nobody tried to touch.
     const idle = await createSession({ organizationId: ORG_A, ownerId: OWNER, projectId: PROJECT_A });
     await pg.query(`update "BrowserSession" set "expiresAt" = now() - interval '5 minutes' where id = $1`, [idle.id]);
-    const swept = await expireDueSessions(ORG_A);
+    const swept = await expireDueSessions(ORG_A, OWNER);
     assert.equal(swept, 1);
-    assert.equal((await getSession(ORG_A, idle.id))?.status, "expired");
+    assert.equal((await getSession(ORG_A, idle.id, OWNER))?.status, "expired");
   });
 
   test("a person can only touch the page while holding control", async () => {
     const session = await createSession({ organizationId: ORG_A, ownerId: OWNER, projectId: PROJECT_A });
     await controlSession({ caller: ownerA, sessionId: session.id, action: "start" });
-    assert.equal((await getSession(ORG_A, session.id))?.controlHolder, "agent");
+    assert.equal((await getSession(ORG_A, session.id, OWNER))?.controlHolder, "agent");
 
     // The agent holds control: a human click is refused rather than interleaved with its steps.
     await assert.rejects(
@@ -335,7 +337,7 @@ describe("who may control a session", () => {
     await controlSession({ caller: ownerA, sessionId: session.id, action: "take_over" });
     await assert.rejects(
       () => applyInput({ caller: strangerA, sessionId: session.id, command: { kind: "click", x: 10, y: 10 } }),
-      (error: unknown) => error instanceof BrowserControlError && error.code === "not_session_owner"
+      (error: unknown) => error instanceof BrowserControlError && error.code === "session_not_found"
     );
 
     // With control, the click is dispatched and recorded as the person's own step.
@@ -343,7 +345,7 @@ describe("who may control a session", () => {
     const applied = await applyInput({ caller: ownerA, sessionId: session.id, command: { kind: "click", x: 100, y: 30 } });
     assert.equal(applied.executed, "click");
     assert.equal(fakeRuntime.clicks, 1, "the click reached the runtime exactly once");
-    const events = await listEvents(ORG_A, session.id, 20);
+    const events = await listEvents(ORG_A, session.id, OWNER, 20);
     assert.ok(events.some((event) => event.kind === "human_click" && event.actor === "human"));
   });
 
@@ -352,7 +354,7 @@ describe("who may control a session", () => {
     await controlSession({ caller: ownerA, sessionId: session.id, action: "start" });
     fakeRuntime.live = false;
     fakeRuntime.crashed = "page_crashed";
-    const broken = await findBroken(ORG_A);
+    const broken = await findBroken(ORG_A, OWNER);
     assert.equal(broken.length, 1);
     assert.equal(broken[0].reason, "page_crashed");
     // A person cannot drive a session whose browser is gone.
@@ -372,7 +374,7 @@ describe("who may control a session", () => {
 
     const recovered = await recoverSession({ caller: ownerA, sessionId: session.id });
     assert.equal(recovered.session.status, "ready");
-    const events = await listEvents(ORG_A, session.id, 30);
+    const events = await listEvents(ORG_A, session.id, OWNER, 30);
     assert.ok(events.some((event) => event.kind === "session_recovered"));
 
     // A launch that fails leaves the record failed with a reason, never "recovered".
@@ -382,8 +384,8 @@ describe("who may control a session", () => {
       () => recoverSession({ caller: ownerA, sessionId: session.id }),
       (error: unknown) => error instanceof BrowserControlError && error.code === "recovery_failed"
     );
-    assert.equal((await getSession(ORG_A, session.id))?.status, "failed");
-    assert.equal((await getSession(ORG_A, session.id))?.lastError, "launch_failed");
+    assert.equal((await getSession(ORG_A, session.id, OWNER))?.status, "failed");
+    assert.equal((await getSession(ORG_A, session.id, OWNER))?.lastError, "launch_failed");
     fakeRuntime.openFails = false;
     fakeRuntime.crashed = null;
     fakeRuntime.live = true;
@@ -451,7 +453,7 @@ test("streamed browser control commits storage phases while runtime operations r
   } finally {
     holder.requireScope = false;
   }
-  assert.deepEqual((await listEvents(ORG_A, session.id)).map((event) => event.kind), ["session_started", "session_stopped"]);
+  assert.deepEqual((await listEvents(ORG_A, session.id, OWNER)).map((event) => event.kind), ["session_started", "session_stopped"]);
 });
 
 test("a failed browser settlement commit returns no success and rolls back both status and event", async () => {
@@ -465,6 +467,6 @@ test("a failed browser settlement commit returns no success and rolls back both 
   } finally {
     holder.requireScope = false;
   }
-  assert.equal((await getSession(ORG_A, session.id))?.status, "created");
-  assert.deepEqual(await listEvents(ORG_A, session.id), []);
+  assert.equal((await getSession(ORG_A, session.id, OWNER))?.status, "created");
+  assert.deepEqual(await listEvents(ORG_A, session.id, OWNER), []);
 });

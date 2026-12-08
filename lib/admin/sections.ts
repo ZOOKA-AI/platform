@@ -1,5 +1,7 @@
 import "server-only";
 
+import { browserOwnerPredicate } from "@/lib/browser/ownership";
+
 import { and, count, desc, eq, ne, sql } from "drizzle-orm";
 
 import { adminDb, getAdminUsers, getWorkspaceBilling } from "@/lib/db/queries";
@@ -387,7 +389,7 @@ export async function getStudios(organizationId: string): Promise<AdminSection> 
   return { metrics, tables };
 }
 
-export async function getBrowserSessions(organizationId: string): Promise<AdminSection> {
+export async function getBrowserSessions(organizationId: string, ownerId: string): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
@@ -396,7 +398,7 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
         .select({ value: count() })
         .from(browserSession)
         .where(
-          and(eq(browserSession.organizationId, organizationId), eq(browserSession.status, "ready"))
+          and(browserOwnerPredicate(organizationId, ownerId), eq(browserSession.status, "ready"))
         );
       return row?.value ?? 0;
     }),
@@ -406,7 +408,7 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
         .from(browserSession)
         .where(
           and(
-            eq(browserSession.organizationId, organizationId),
+            browserOwnerPredicate(organizationId, ownerId),
             sql`${browserSession.lastError} is not null`
           )
         );
@@ -436,7 +438,7 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
             lastError: browserSession.lastError,
           })
           .from(browserSession)
-          .where(eq(browserSession.organizationId, organizationId))
+          .where(browserOwnerPredicate(organizationId, ownerId))
           .orderBy(desc(browserSession.createdAt))
           .limit(20);
         return rows.map((row) => ({

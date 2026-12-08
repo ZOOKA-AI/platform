@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { listEvidence } from "@/lib/browser/sessions";
+import { getSession, listEvidence } from "@/lib/browser/sessions";
 
 /**
  * A stored screenshot, served only to its own workspace.
@@ -18,7 +18,8 @@ async function GETHandler(request: Request, context: { params: Promise<{ id: str
   const organizationId = callerOrganizationId(caller);
   const { id, evidenceId } = await context.params;
 
-  const rows = await listEvidence(organizationId, id, 100);
+  if (!(await getSession(organizationId, id, caller.userId))) return json({ error: "not_found" }, 404);
+  const rows = await listEvidence(organizationId, id, caller.userId, 100);
   const row = rows.find((candidate) => candidate.id === evidenceId);
   if (!row) return json({ error: "not_found" }, 404);
 
@@ -26,7 +27,7 @@ async function GETHandler(request: Request, context: { params: Promise<{ id: str
     const bytes = await readFile(row.path);
     return new Response(new Uint8Array(bytes), {
       status: 200,
-      headers: { "content-type": "image/png", "cache-control": "private, max-age=60" },
+      headers: { "content-type": "image/png", "cache-control": "private, no-store" },
     });
   } catch {
     return json({ error: "evidence_missing" }, 404);
