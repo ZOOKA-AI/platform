@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tiktokConnection, tiktokUpload } from "@/lib/db/schema";
 import {
   decryptGoogleDriveTokens,
@@ -165,7 +166,8 @@ export interface TiktokAccess {
  */
 export async function getTiktokAccess(
   organizationId: string,
-  userId: string
+  userId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope,
 ): Promise<TiktokAccess | null> {
   const key = encryptionKey();
   if (!key) {
@@ -180,7 +182,7 @@ export async function getTiktokAccess(
       }
     | undefined;
   try {
-    [row] = await db
+    [row] = await runDb(() => db
       .select({
         openId: tiktokConnection.openId,
         encryptedTokens: tiktokConnection.encryptedTokens,
@@ -194,7 +196,7 @@ export async function getTiktokAccess(
           eq(tiktokConnection.userId, userId)
         )
       )
-      .limit(1);
+      .limit(1));
   } catch {
     return null;
   }
@@ -231,7 +233,7 @@ export async function getTiktokAccess(
     return null;
   }
   const account = await fetchAccount(refreshed.value.accessToken);
-  const saved = await saveTiktokConnection({
+  const saved = await runDb(() => saveTiktokConnection({
     organizationId,
     userId,
     tokens: refreshed.value,
@@ -243,7 +245,7 @@ export async function getTiktokAccess(
           displayName: null,
           avatarUrl: null,
         },
-  });
+  })).catch(() => false);
   if (!saved) {
     return null;
   }

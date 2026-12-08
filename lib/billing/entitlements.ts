@@ -19,10 +19,10 @@ export const PLANS = {
   free: {
     monthlyMessages: workspacePlans.free.monthlyMessages,
     models: "basic" as const,
-    gmail: false,
-    drive: false,
+    gmail: true,
+    drive: true,
     agentMode: false,
-    integrations: false,
+    integrations: "catalog" as const,
   },
   pro: {
     priceUsd: workspacePlans.pro.price,
