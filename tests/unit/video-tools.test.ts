@@ -1,3 +1,5 @@
+import { asSchema, simulateReadableStream, streamText } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ paid: true, cap: 0.5, monthly: 0.5 }));
@@ -40,6 +42,7 @@ import {
   CANCELLED_ERROR,
   cancelMediaJobForAgent,
   classifyProviderFailure,
+  createGenerateVideo,
   generateVideoForAgent,
   mapJobState,
   readMediaJobForAgent,
@@ -49,6 +52,7 @@ import {
   extractVideoUrl,
   parseReceipt,
   videoModelFor,
+  videoPricePerSecond,
   videoProviderReadiness,
 } from "@/lib/media/video-provider";
 
@@ -82,9 +86,10 @@ describe("job state mapping", () => {
 });
 
 describe("video pricing and models", () => {
-  it("prices the default model per output second", () => {
-    expect(estimateVideoCost(5, {})).toBe(0.075);
-    expect(estimateVideoCost(10, {})).toBe(0.15);
+  it("prices the default 768P model at the standard rate effective November 16", () => {
+    expect(estimateVideoCost(5, {})).toBe(0.2);
+    expect(estimateVideoCost(8, {})).toBe(0.32);
+    expect(estimateVideoCost(10, {})).toBe(0.4);
     expect(estimateVideoCost(0, {})).toBe(0);
     expect(estimateVideoCost(2, { FAL_VIDEO_PRICE_PER_SECOND: "0.0000245" })).toBe(0.0001);
   });
@@ -102,6 +107,13 @@ describe("video pricing and models", () => {
     );
   });
 
+  it.each(["", "0", "-1", "invalid", "NaN", "Infinity"])(
+    "uses the standard rate when price override %j is invalid",
+    (value) => {
+      expect(videoPricePerSecond({ FAL_VIDEO_PRICE_PER_SECOND: value })).toBe(0.04);
+    }
+  );
+
   it("reads a video url from the shapes fal returns", () => {
     expect(extractVideoUrl({ video: { url: "https://x/v.mp4" } })).toBe(
       "https://x/v.mp4"
@@ -116,6 +128,74 @@ describe("video pricing and models", () => {
     expect(parseReceipt(JSON.stringify(receipt))?.requestId).toBe("req-1");
     expect(parseReceipt("not json")).toBeNull();
     expect(parseReceipt(JSON.stringify({ requestId: "only" }))).toBeNull();
+  });
+});
+
+describe("generateVideo tool input", () => {
+  it.each([1219, 50_000])("preserves a supported %i-character prompt", async (length) => {
+    const prompt = "  A quiet coastal scene.\nلقطة واسعة، دون نص.  ".padEnd(length, "x");
+    const input = { prompt, seconds: 8, mode: "text" as const };
+    const schema = asSchema(createGenerateVideo({ organizationId: "org-a" }).inputSchema);
+
+    const parsed = await schema.validate!(input);
+
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.value).toEqual(input);
+  });
+
+  it("rejects a prompt beyond the documented 50,000-character bound", async () => {
+    const schema = asSchema(createGenerateVideo({ organizationId: "org-a" }).inputSchema);
+    const parsed = await schema.validate!({ prompt: "x".repeat(50_001), seconds: 8, mode: "text" });
+
+    expect(parsed.success).toBe(false);
+    expect(db.reserveVideoJob).not.toHaveBeenCalled();
+    expect(fal.submitFal).not.toHaveBeenCalled();
+  });
+
+  it("dispatches the reported 1,219-character input through the SDK without losing prompt content", async () => {
+    vi.stubEnv("FAL_KEY", "test-key");
+    fal.submitFal.mockResolvedValue(receipt);
+    const prompt = "  A cinematic coastal scene.\nلقطة واسعة.  ".padEnd(1219, "x");
+    const input = { prompt, seconds: 8, mode: "text" as const };
+    const model = new MockLanguageModelV3({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "tool-call", toolName: "generateVideo", toolCallId: "video-1", input: JSON.stringify(input) },
+            {
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: undefined },
+              usage: {
+                inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+            },
+          ],
+        }),
+      }),
+    });
+    const result = streamText({
+      model,
+      prompt: "Generate the requested video.",
+      tools: { generateVideo: createGenerateVideo({ organizationId: "org-a" }) },
+      maxRetries: 0,
+    });
+    await result.consumeStream();
+
+    expect(await result.toolResults).toMatchObject([
+      { toolName: "generateVideo", output: { state: "QUEUED", estimatedCostUsd: 0.32 } },
+    ]);
+    expect(db.reserveVideoJob).toHaveBeenCalledWith(expect.objectContaining({
+      prompt,
+      estimatedCostUsd: 0.32,
+    }));
+    expect(fal.submitFal).toHaveBeenCalledWith("minimax/h3-max-turbo/text-to-video", {
+      prompt,
+      duration: 8,
+      resolution: "768P",
+      prompt_expansion_mode: "balanced",
+    });
+    expect(fal.submitFal).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -168,8 +248,22 @@ describe("generateVideoForAgent gates", () => {
     expect(result.state).toBe("BLOCKED");
     expect(result).toMatchObject({
       reason: "spend_cap",
-      estimatedCostUsd: 0.15,
+      estimatedCostUsd: 0.4,
     });
+    expect(fal.submitFal).not.toHaveBeenCalled();
+  });
+
+  it("blocks a clip whose standard-rate quote exceeds a cap the stale price would pass", async () => {
+    vi.stubEnv("FAL_KEY", "test-key");
+    state.cap = 0.25;
+    const result = await generateVideoForAgent({
+      organizationId: "org-a",
+      prompt: "a coastal scene",
+      seconds: 8,
+    });
+
+    expect(result).toMatchObject({ state: "BLOCKED", reason: "spend_cap", estimatedCostUsd: 0.32 });
+    expect(db.reserveVideoJob).not.toHaveBeenCalled();
     expect(fal.submitFal).not.toHaveBeenCalled();
   });
 
@@ -232,7 +326,7 @@ describe("generateVideoForAgent gates", () => {
       expect.objectContaining({
         organizationId: "org-a",
         provider: "fal",
-        estimatedCostUsd: 0.075,
+        estimatedCostUsd: 0.2,
         model: "minimax/h3-max-turbo/text-to-video",
         monthlyCapUsd: 0.5,
       })

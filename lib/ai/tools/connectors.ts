@@ -152,7 +152,7 @@ export function createConnectorTools(
 
     testConnectorConnection: tool({
       description:
-        "Prove one provider connection for this workspace with a live read-only call (identity or list endpoint) using the stored encrypted credential. Works for every connected provider: github, n8n, vercel, supabase, google_drive, gmail, google_calendar, google_ads, stripe, meta, instagram, linkedin, x and every key-based connector. Returns state (VERIFIED, NOT_CONNECTED, AUTH_EXPIRED, PERMISSION_DENIED, PROVIDER_UNAVAILABLE, TOOL_EXECUTION_FAILED), the provider's HTTP status, latency, and a reauthorizeUrl when the user must reconnect. Only VERIFIED is a pass.",
+        "Prove one provider connection for this workspace with a live read-only call (identity or list endpoint) using the stored encrypted credential. Works for every connected provider: github, n8n, vercel, supabase, google_drive, gmail, google_calendar, google_ads, stripe, meta, instagram, linkedin, x and every key-based connector. Returns state (VERIFIED, NOT_CONNECTED, INVALID_CREDENTIAL, AUTH_EXPIRED, PERMISSION_DENIED, PROVIDER_UNAVAILABLE, TOOL_EXECUTION_FAILED), the provider's HTTP status, latency, and a reauthorizeUrl when the user must reconnect. INVALID_CREDENTIAL requires corrected connection details, not a network retry. Only VERIFIED is a pass.",
       inputSchema: z.object({
         providerId: z
           .string()

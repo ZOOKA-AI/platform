@@ -13,6 +13,7 @@ import {
   pollVideoJob,
   submitVideoJob,
   type VideoMode,
+  VIDEO_PROMPT_MAX_LENGTH,
   videoModelFor,
   videoProviderReadiness,
 } from "@/lib/media/video-provider";
@@ -440,8 +441,10 @@ export function createGenerateVideo({
       prompt: z
         .string()
         .min(3)
-        .max(1200)
-        .describe("What the video should show, in English."),
+        .max(VIDEO_PROMPT_MAX_LENGTH)
+        .describe(
+          `What the video should show, in English. Up to ${VIDEO_PROMPT_MAX_LENGTH} characters; preserve the requested details.`
+        ),
       seconds: z
         .number()
         .int()

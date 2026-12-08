@@ -40,6 +40,7 @@ export type ConnectorRunResult =
         | "unknown_provider"
         | "unknown_operation"
         | "not_connected"
+        | "invalid_credentials"
         | "write_blocked"
         | "usage_limit"
         | "provider_error"
@@ -60,6 +61,21 @@ function credentialFields(
     }
   }
   return fields;
+}
+
+function invalidCredentialResult(
+  spec: { providerId: string; credentialHintEn: string },
+  operationId: string | null
+): ConnectorRunResult {
+  // A parser may include its input in an exception. Return only the registry's
+  // fixed format hint, never the exception or the stored credential.
+  return {
+    ok: false,
+    providerId: spec.providerId,
+    operationId,
+    code: "invalid_credentials",
+    error: `Stored connection details have an invalid format. Reconnect using: ${spec.credentialHintEn}`,
+  };
 }
 
 function compactRows(rows: unknown[], limit = 5) {
@@ -111,7 +127,9 @@ async function fetchOperation(
   const response = await fetch(url, {
     ...init,
     cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
+    signal: init.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
+      : AbortSignal.timeout(20_000),
   });
   const contentType = response.headers.get("content-type") ?? "";
   return {
@@ -177,13 +195,18 @@ export async function runConnectorOperation(input: {
       ok: false,
       providerId: spec.providerId,
       operationId: operation.id,
-      error: `monthly read cap reached (${used}/${CONNECTOR_READ_CAP_PER_MONTH}); raises plan to continue`,
+      error: `monthly read cap reached (${used}/${CONNECTOR_READ_CAP_PER_MONTH}); wait for the monthly reset or contact support`,
       code: "usage_limit",
     };
   }
 
   const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
+  let fields: Record<string, string>;
+  try {
+    fields = credentialFields(raw, spec.parse, stored);
+  } catch {
+    return invalidCredentialResult(spec, operation.id);
+  }
   if (operation.requiredCredentialField && !fields[operation.requiredCredentialField]) {
     return {
       ok: false,
@@ -275,6 +298,7 @@ export async function verifyConnectorConnection(input: {
   workspaceId: string;
   providerId: string;
   userId?: string | null;
+  signal?: AbortSignal;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -298,10 +322,16 @@ export async function verifyConnectorConnection(input: {
     };
   }
   const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
+  let fields: Record<string, string>;
+  try {
+    fields = credentialFields(raw, spec.parse, stored);
+  } catch {
+    return invalidCredentialResult(spec, null);
+  }
   try {
     const result = await fetchOperation(spec.verify.url(fields), {
       method: spec.verify.method,
+      signal: input.signal,
       headers: {
         Accept: "application/json",
         "User-Agent": "zooka-ai",

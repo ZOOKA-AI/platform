@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getWorkspaceBilling, getWorkspaceUsageDetail } from "@/lib/db/queries";
 import { getLang } from "@/lib/i18n";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 const EVENT_LABELS: Record<string, { ar: string; en: string }> = {
   chat_message: { ar: "رسائل المحادثة", en: "Chat messages" },
@@ -23,12 +24,13 @@ async function UsageReportPageImpl() {
 
   const lang = await getLang();
   const isArabic = lang === "ar";
-  const [billing, detail] = await Promise.all([
+  const [billing, detail, entitlements] = await Promise.all([
     getWorkspaceBilling(context.organizationId),
     getWorkspaceUsageDetail(context.organizationId),
+    getWorkspaceEntitlements(context.organizationId),
   ]);
 
-  const plan = billing.subscription?.plan ?? "free";
+  const plan = entitlements.plan;
   const status = billing.subscription?.status ?? "none";
   const periodEnd = billing.subscription?.periodEnd;
   const formatter = new Intl.DateTimeFormat(isArabic ? "ar-AE" : "en-GB", {
@@ -184,8 +186,8 @@ async function UsageReportPageImpl() {
 
       <p className="mt-6 text-muted-foreground text-xs">
         {isArabic
-          ? "المصدر: جدول UsageEvent وجدول Subscription في قاعدة المشروع، محدثان لحظة فتح الصفحة. لا يحتفظ الجدول بتكلفة الدولار، لذا لا تُعرض تقديرات مالية."
-          : "Source: the project's UsageEvent and Subscription tables, read at page load. The table does not store dollar cost, so no monetary estimates are shown."}
+          ? "الباقة الحالية تعكس صلاحيات مساحة عملك الفعلية. تُقرأ أرقام الاستخدام وتفاصيل الاشتراك المسجلة عند فتح الصفحة. لا تُسجّل هنا تكلفة الدولار، لذا لا تُعرض تقديرات مالية."
+          : "Your current plan reflects the access available to this workspace. Recorded usage and subscription details are read when the page opens. Dollar costs are not recorded here, so no monetary estimates are shown."}
       </p>
     </main>
   );

@@ -1,3 +1,8 @@
+import {
+  isToolInputValidationError,
+  TOOL_INPUT_FAILURE_MESSAGE,
+} from "@/lib/ai/tool-input-error";
+
 export type ChatFailureCode =
   | "MODEL_ERROR"
   | "PROVIDER_UNAVAILABLE"
@@ -6,6 +11,7 @@ export type ChatFailureCode =
   | "AUTHENTICATION_ERROR"
   | "DATABASE_ERROR"
   | "TOOL_EXECUTION_ERROR"
+  | "TOOL_INPUT_ERROR"
   | "APPROVAL_REQUIRED"
   | "CONNECTION_INTERRUPTED"
   | "USER_CANCELLED";
@@ -21,6 +27,7 @@ const SECRET_PATTERNS: RegExp[] = [
 
 /** Remove anything that looks like a credential or an identity, then cap the length. */
 export function sanitizeFailureMessage(message: string): string {
+  if (isToolInputValidationError(message)) return TOOL_INPUT_FAILURE_MESSAGE;
   let out = message;
   for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, "[redacted]");
   return out.replace(/\s+/g, " ").trim().slice(0, 300);
@@ -41,6 +48,9 @@ function textOf(error: unknown): string {
  * provider is not reported as a generic model error, and a user pressing stop is not a fault.
  */
 export function classifyChatFailure(error: unknown): { code: ChatFailureCode; message: string } {
+  if (isToolInputValidationError(error)) {
+    return { code: "TOOL_INPUT_ERROR", message: TOOL_INPUT_FAILURE_MESSAGE };
+  }
   const raw = textOf(error);
   const text = raw.toLowerCase();
   const name = error instanceof Error ? error.name.toLowerCase() : "";
