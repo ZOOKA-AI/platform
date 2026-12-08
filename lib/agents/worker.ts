@@ -251,6 +251,17 @@ export async function runTask(
     };
   }
 
+  // A dispatcher may choose a queue entry, never reinterpret what it declares.
+  // Check both directions before the personal-tool branch: an internal tool
+  // must not complete a personal task while skipping its admission safeguards.
+  if (typeof storedPayload?.tool === "string" && storedPayload.tool !== tool.name) {
+    return {
+      ok: false, taskId: input.taskId, executionId: null, status: "rejected", tool: tool.name,
+      error: "stored_task_mismatch",
+      summary: "Run this task with the exact tool it declares.",
+    };
+  }
+
   if (actor && task.actorUserId !== actor.userId) return {
     ok: false, taskId: input.taskId, executionId: null, status: "rejected", tool: tool.name, error: "task_actor_not_authorized",
   };

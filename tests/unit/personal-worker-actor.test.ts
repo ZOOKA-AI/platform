@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   admissions: [] as Record<string, unknown>[],
   approvalInputs: [] as Record<string, unknown>[],
   stop: false,
+  internalRuns: 0,
 }));
 
 vi.mock("@/lib/agents/commander-scope", () => ({
@@ -100,7 +101,10 @@ vi.mock("@/lib/integrations/connectors/execute", () => ({
 vi.mock("@/lib/agents/worker-tools/project-document", () => ({ projectDocumentCreate: { name: "project_document_create" } }));
 vi.mock("@/lib/agents/worker-tools/studio-promo", () => ({ studioPromoVideo: { name: "studio_promo_video" } }));
 vi.mock("@/lib/agents/worker-tools/studio-ai-generate", () => ({ studioAiGenerate: { name: "studio_ai_generate" } }));
-vi.mock("@/lib/agents/worker-tools/workspace-readiness", () => ({ workspaceReadinessInspect: { name: "workspace_readiness_inspect" } }));
+vi.mock("@/lib/agents/worker-tools/workspace-readiness", () => ({ workspaceReadinessInspect: {
+  name: "workspace_readiness_inspect", readOnly: true, timeoutMs: 1000, maxAttempts: 1,
+  run: async () => { state.internalRuns += 1; return { ok: true, summary: "Synthetic internal result", evidence: {} }; },
+} }));
 vi.mock("@/lib/agents/worker-tools/load-skill", () => ({ loadSkill: { name: "load_skill" } }));
 vi.mock("@/lib/agents/worker-tools/daily-evolution", () => ({ dailyEvolutionCycle: { name: "daily_evolution_cycle" } }));
 vi.mock("@/lib/agents/worker-tools/browser-task", () => ({ browserTaskRun: {
@@ -152,10 +156,41 @@ beforeEach(() => {
   state.admissions = [];
   state.approvalInputs = [];
   state.stop = false;
+  state.internalRuns = 0;
   vi.unstubAllEnvs();
 });
 
 describe("persisted task actor controls every credential lookup", () => {
+  it("refuses an internal tool substituted for declared personal work before any claim", async () => {
+    state.paid = false;
+    expect(await runTask(agent, { taskId: TASK, tool: "workspace_readiness_inspect", payload: { label: "Substitute" }, fetchImpl })).toMatchObject({ ok: false, error: "stored_task_mismatch" });
+    expect(state.task.status).toBe("pending");
+    expect(state.claims).toBe(0);
+    expect(state.starts).toBe(0);
+    expect(state.internalRuns).toBe(0);
+    expect(state.admissions).toEqual([]);
+    expect(state.providerCalls).toEqual([]);
+  });
+
+  it("refuses a personal tool substituted for declared internal work", async () => {
+    state.task.payload = { tool: "workspace_readiness_inspect", label: "Workspace report" };
+    expect(await run()).toMatchObject({ ok: false, error: "stored_task_mismatch" });
+    expect(state.claims).toBe(0);
+    expect(state.admissions).toEqual([]);
+    expect(state.credentialReads).toEqual([]);
+    expect(state.providerCalls).toEqual([]);
+  });
+
+  it("preserves declared actorless operational work when the exact tool matches", async () => {
+    state.task.actorUserId = null;
+    state.task.payload = { tool: "workspace_readiness_inspect", label: "Workspace report" };
+    state.paid = false;
+    expect(await runTask(agent, { taskId: TASK, tool: "workspace_readiness_inspect", fetchImpl })).toMatchObject({ ok: true, status: "completed" });
+    expect(state.internalRuns).toBe(1);
+    expect(state.admissions).toEqual([]);
+    expect(state.providerCalls).toEqual([]);
+  });
+
   it("isolates two users whose audit labels collide in the same workspace", async () => {
     expect((await run()).ok).toBe(true);
     state.task.actorUserId = B;
