@@ -138,11 +138,107 @@ function worker() {
 const offlineError = () => Promise.reject(new TypeError("Network is offline"));
 
 describe("service worker personal-content privacy", () => {
+  it.each(["unauthorized", "forbidden", "redirect", "html", "opaque-redirect"])(
+    "loads protected static assets with the original request after an unauthenticated %s response",
+    async (challenge) => {
+      const sw = worker();
+      const path = "/_next/static/chunks/protected.js";
+      sw.network.mockImplementation(async (_request, init) => {
+        if (init?.credentials === "omit") {
+          const response = new Response("Deployment sign-in", {
+            status:
+              challenge === "unauthorized"
+                ? 401
+                : challenge === "forbidden"
+                  ? 403
+                  : 200,
+            headers: {
+              "Content-Type":
+                challenge === "html"
+                  ? "text/html; charset=utf-8"
+                  : "text/plain",
+            },
+          });
+          if (challenge === "redirect") {
+            Object.defineProperty(response, "redirected", { value: true });
+          }
+          if (challenge === "opaque-redirect") {
+            Object.defineProperty(response, "type", {
+              value: "opaqueredirect",
+            });
+          }
+          return response;
+        }
+        return new Response("Protected bundle ready", {
+          headers: {
+            "Content-Type": "application/javascript",
+            "Cache-Control": "public, max-age=31536000, immutable",
+          },
+        });
+      });
+      const response = await sw.request(path, false, {
+        credentials: "include",
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("Protected bundle ready");
+      expect(sw.network).toHaveBeenCalledTimes(2);
+      const original = sw.network.mock.calls[0][0] as Request;
+      expect(original.credentials).toBe("include");
+      expect(sw.network).toHaveBeenNthCalledWith(2, original, {
+        cache: "no-store",
+      });
+      for (const items of sw.stores.values()) {
+        expect(items.has(key(path))).toBe(false);
+      }
+    }
+  );
+
+  it("never reuses an authenticated static fallback after account A switches to B offline", async () => {
+    const sw = worker();
+    const path = "/_next/static/chunks/account-bundle.js";
+    let account = "Account A";
+    sw.network.mockImplementation(async (_request, init) =>
+      init?.credentials === "omit"
+        ? new Response("Sign in", { status: 401 })
+        : new Response(account, {
+            headers: {
+              "Content-Type": "application/javascript",
+              "Cache-Control": "public, max-age=600",
+            },
+          })
+    );
+    expect(await (await sw.request(path)).text()).toBe("Account A");
+    account = "Account B";
+    sw.network.mockImplementation(offlineError);
+    await expect(sw.request(path)).rejects.toThrow("Network is offline");
+    for (const items of sw.stores.values()) {
+      expect(items.has(key(path))).toBe(false);
+    }
+  });
+
+  it("never retries offline-shell precaching with authenticated credentials", async () => {
+    const sw = worker();
+    sw.network.mockResolvedValue(
+      new Response("Deployment sign-in", {
+        status: 401,
+        headers: { "Content-Type": "text/html" },
+      })
+    );
+    await sw.lifecycle("install");
+    expect(sw.network).toHaveBeenCalledTimes(3);
+    for (const [input] of sw.network.mock.calls) {
+      expect((input as Request).credentials).toBe("omit");
+    }
+    expect([...sw.stores.values()].every((items) => items.size === 0)).toBe(
+      true
+    );
+  });
+
   it.each(["open", "match", "delete"] as const)(
     "keeps online assets and navigation available when cache %s fails",
     async (method) => {
       const sw = worker();
-      await (await sw.open("zooka-v2-static")).put(
+      await (await sw.open("zooka-v3-static")).put(
         "/images/test.png",
         new Response("Unsafe cached page", {
           headers: { "Content-Type": "text/html" },
@@ -244,6 +340,8 @@ describe("service worker personal-content privacy", () => {
       "zooka-v0-pages",
       "zooka-v2-pages",
       "zooka-v2-static",
+      "zooka-v3-pages",
+      "zooka-v3-static",
       "other-application-cache",
     ]) {
       await (await sw.open(name)).put(
@@ -254,7 +352,7 @@ describe("service worker personal-content privacy", () => {
     await sw.lifecycle("activate");
     expect([...sw.stores.keys()].sort()).toEqual([
       "other-application-cache",
-      "zooka-v2-static",
+      "zooka-v3-static",
     ]);
     expect(sw.claim).toHaveBeenCalledOnce();
   });
@@ -388,7 +486,7 @@ describe("service worker personal-content privacy", () => {
 
   it("ignores an unsafe response already present in the current static cache", async () => {
     const sw = worker();
-    await (await sw.open("zooka-v2-static")).put(
+    await (await sw.open("zooka-v3-static")).put(
       "/images/test.png",
       new Response("Old private HTML", {
         headers: { "Content-Type": "text/html" },
