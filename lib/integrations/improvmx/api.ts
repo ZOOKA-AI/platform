@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getIntegrationTokens,
   markConnectionError,
@@ -18,8 +20,8 @@ type ImapDomain = {
   aliases?: ImapAlias[];
 };
 
-async function imapGet(workspaceId: string, path: string) {
-  const tokens = await getIntegrationTokens(workspaceId, "improvmx");
+async function imapGet(workspaceId: string, path: string, runDb: IntegrationDbPhase) {
+  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "improvmx"));
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
   if (!token) {
@@ -37,7 +39,7 @@ async function imapGet(workspaceId: string, path: string) {
     });
     if (response.status === 401 || response.status === 403) {
       const message = "ImprovMX rejected the API key";
-      await markConnectionError(workspaceId, "improvmx", message);
+      await runDb(() => markConnectionError(workspaceId, "improvmx", message));
       return { ok: false as const, error: message };
     }
     if (!response.ok) {
@@ -58,8 +60,8 @@ async function imapGet(workspaceId: string, path: string) {
   }
 }
 
-export async function listEmailDomains(workspaceId: string) {
-  const result = await imapGet(workspaceId, "/domains/");
+export async function listEmailDomains(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+  const result = await imapGet(workspaceId, "/domains/", runDb);
   if (!result.ok) {
     return result;
   }
@@ -83,12 +85,12 @@ export async function listEmailDomains(workspaceId: string) {
   };
 }
 
-export async function getEmailDomain(workspaceId: string, domain: string) {
+export async function getEmailDomain(workspaceId: string, domain: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
   const clean = domain.trim().toLowerCase();
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(clean)) {
     return { ok: false as const, error: "That does not look like a domain." };
   }
-  const result = await imapGet(workspaceId, `/domains/${clean}`);
+  const result = await imapGet(workspaceId, `/domains/${clean}`, runDb);
   if (!result.ok) {
     return result;
   }

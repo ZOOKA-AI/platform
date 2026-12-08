@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import { beforeEach, expect, test, vi } from "vitest";
 
 const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
-  db: { transaction: (work: (tx: { execute: typeof execute }) => unknown) => work({ execute }) },
+  db: { execute },
 }));
+
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_: unknown, work: () => unknown) => work() }));
 
 import { withAgentExportReplay } from "@/lib/db/agent-export-replay";
 
@@ -22,11 +25,10 @@ test("replays the original exported file without starting or billing another run
   const responseBody = JSON.stringify({ reply: "/api/files/exports/report.pdf", used: 1 });
   const work = vi.fn(async () => new Response(responseBody));
   execute.mockResolvedValueOnce([]).mockResolvedValueOnce([{ acquired: true }])
-    .mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([{ requestKey: request.key }]);
   expect(await (await withAgentExportReplay(request, work)).text()).toBe(responseBody);
-  const insert = execute.mock.calls[3][0];
-  const fingerprint = insert.queryChunks[7];
-  expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  const fingerprint = createHash("sha256").update(JSON.stringify([request.format, request.message])).digest("hex");
   execute.mockResolvedValueOnce([]).mockResolvedValueOnce([{ acquired: true }])
     .mockResolvedValueOnce([{ fingerprint, responseBody }]);
   expect(await (await withAgentExportReplay(request, work)).text()).toBe(responseBody);
@@ -36,6 +38,18 @@ test("replays the original exported file without starting or billing another run
 test("does not invoke the agent while the same operation holds the lock", async () => {
   const work = vi.fn();
   execute.mockResolvedValueOnce([]).mockResolvedValueOnce([{ acquired: false }]);
+  const response = await withAgentExportReplay(request, work);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: "agent_export_in_progress" });
+  expect(work).not.toHaveBeenCalled();
+});
+
+
+test("a committed pending claim is a conflict, never an empty successful replay", async () => {
+  const work = vi.fn();
+  const fingerprint = createHash("sha256").update(JSON.stringify([request.format, request.message])).digest("hex");
+  execute.mockResolvedValueOnce([]).mockResolvedValueOnce([{ acquired: true }])
+    .mockResolvedValueOnce([{ fingerprint, responseBody: "" }]);
   const response = await withAgentExportReplay(request, work);
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({ error: "agent_export_in_progress" });

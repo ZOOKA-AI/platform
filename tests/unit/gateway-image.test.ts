@@ -11,6 +11,7 @@ const { context, reserve, finish, generate, put, policyDecision } = vi.hoisted((
 }));
 vi.mock("@/lib/policy/owner-registry", () => ({ paidGenerationDecision: policyDecision }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: context }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_context: unknown, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/db/queries", () => ({
   reserveGatewayImage: reserve,
   finishMediaJob: finish,

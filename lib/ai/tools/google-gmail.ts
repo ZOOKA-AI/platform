@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
@@ -94,12 +95,13 @@ const RECONNECT_MESSAGE =
 const SEND_SCOPE_MESSAGE =
   "Gmail send permission is not granted for this workspace yet. Reconnect Google from Settings → Integrations and keep the «إرسال بريد إلكتروني نيابة عنك» permission checked.";
 
-async function gmailFetch(
+async function fetchGmail(
   organizationId: string,
   path: string,
-  init?: { method: string; body: unknown }
+  init: { method: string; body: unknown } | undefined,
+  runDb: IntegrationDbPhase
 ): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
-  const accessToken = await getGoogleDriveAccessToken(organizationId);
+  const accessToken = await getGoogleDriveAccessToken(organizationId, runDb);
   if (!accessToken) {
     return { ok: false, error: RECONNECT_MESSAGE };
   }
@@ -123,7 +125,10 @@ async function gmailFetch(
   return { ok: true, data: await response.json() };
 }
 
-export function createGmailTools(organizationId: string) {
+export function createGmailTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+  const gmailFetch = (org: string, path: string, init?: { method: string; body: unknown }) =>
+    fetchGmail(org, path, init, runDb);
   return {
     getGmailAccount: tool({
       description:

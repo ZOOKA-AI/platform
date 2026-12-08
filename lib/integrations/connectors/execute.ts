@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import { buildHeaders } from "@/lib/integrations/connectors/auth";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import type { ConnectorOperation } from "@/lib/integrations/connectors/types";
@@ -145,6 +147,7 @@ export async function runConnectorOperation(input: {
   providerId: string;
   operationId: string;
   userId?: string | null;
+  runDb?: IntegrationDbPhase;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -176,7 +179,8 @@ export async function runConnectorOperation(input: {
     };
   }
 
-  const tokens = await getIntegrationTokens(input.workspaceId, spec.providerId);
+  const runDb = input.runDb ?? inCurrentIntegrationScope;
+  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId));
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -189,7 +193,7 @@ export async function runConnectorOperation(input: {
   }
 
   const metric = `connector_read_${spec.providerId}`;
-  const used = await getIntegrationUsage(input.workspaceId, metric);
+  const used = await runDb(() => getIntegrationUsage(input.workspaceId, metric));
   if (used >= CONNECTOR_READ_CAP_PER_MONTH) {
     return {
       ok: false,
@@ -234,19 +238,21 @@ export async function runConnectorOperation(input: {
       body,
     });
 
-    await recordIntegrationUsage(input.workspaceId, metric, 1);
-    await appendAudit({
-      workspaceId: input.workspaceId,
-      providerId: spec.providerId,
-      action: `read:${operation.id}`,
-      userId: input.userId ?? null,
-      detail: { status: result.status, ok: result.ok },
+    await runDb(async () => {
+      await recordIntegrationUsage(input.workspaceId, metric, 1);
+      await appendAudit({
+        workspaceId: input.workspaceId,
+        providerId: spec.providerId,
+        action: `read:${operation.id}`,
+        userId: input.userId ?? null,
+        detail: { status: result.status, ok: result.ok },
+      });
     });
 
     if (!result.ok) {
       const message = `provider returned ${result.status}`;
       if (result.status === 401 || result.status === 403) {
-        await markConnectionError(input.workspaceId, spec.providerId, message);
+        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, message));
       }
       return {
         ok: false,
@@ -276,13 +282,13 @@ export async function runConnectorOperation(input: {
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "network error";
-    await appendAudit({
+    await runDb(() => appendAudit({
       workspaceId: input.workspaceId,
       providerId: spec.providerId,
       action: `read_failed:${operation.id}`,
       userId: input.userId ?? null,
       detail: { error: message },
-    });
+    }));
     return {
       ok: false,
       providerId: spec.providerId,
@@ -298,6 +304,7 @@ export async function verifyConnectorConnection(input: {
   workspaceId: string;
   providerId: string;
   userId?: string | null;
+  runDb?: IntegrationDbPhase;
   signal?: AbortSignal;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
@@ -310,7 +317,8 @@ export async function verifyConnectorConnection(input: {
       code: "unknown_provider",
     };
   }
-  const tokens = await getIntegrationTokens(input.workspaceId, spec.providerId);
+  const runDb = input.runDb ?? inCurrentIntegrationScope;
+  const tokens = await runDb(() => getIntegrationTokens(input.workspaceId, spec.providerId));
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!tokens || !raw) {
     return {
@@ -339,11 +347,11 @@ export async function verifyConnectorConnection(input: {
       },
     });
     if (!result.ok) {
-      await markConnectionError(
+      await runDb(() => markConnectionError(
         input.workspaceId,
         spec.providerId,
         `provider returned ${result.status}`
-      );
+      ));
       return {
         ok: false,
         providerId: spec.providerId,
@@ -355,13 +363,13 @@ export async function verifyConnectorConnection(input: {
     const described = spec.describe(
       safeJson(result.body)
     );
-    await appendAudit({
+    await runDb(() => appendAudit({
       workspaceId: input.workspaceId,
       providerId: spec.providerId,
       action: "verified",
       userId: input.userId ?? null,
       detail: { status: result.status },
-    });
+    }));
     return {
       ok: true,
       providerId: spec.providerId,

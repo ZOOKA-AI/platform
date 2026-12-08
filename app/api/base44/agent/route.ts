@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { requestIdFrom } from "@/lib/http/request-id";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
@@ -63,11 +64,14 @@ async function GETImpl() {
   });
 }
 
-async function POSTImpl(request: Request) {
+async function POSTImpl(request: Request): Promise<Response> {
   const context = await getWorkspaceContext();
   if (!context) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  const inWorkspace = <T,>(work: () => Promise<T>) => runInTenantPhase(
+    { organizationId: context.organizationId, userId: context.user.id }, work
+  );
 
   let message = "";
   try {
@@ -88,7 +92,7 @@ async function POSTImpl(request: Request) {
     return NextResponse.json({ error: "role_required" }, { status: 403 });
   }
 
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, inWorkspace);
   const agentRunsLimit = getQuotaStatus(entitlements.plan, "agent_run", 0).limit;
 
   // Entitlements already resolve active subscriptions and grants to their
@@ -110,34 +114,42 @@ async function POSTImpl(request: Request) {
   let answered = false;
 
   try {
-    // Reserve both shared counters before any provider work, including opening
-    // a conversation. These rows are the charge; Base44's separate turn/credit
-    // telemetry below must not insert the same plan units again.
-    messageReservation = await reserveWorkspaceUsage({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      event: "chat_message",
-      limit: entitlements.messagesLimit,
+    // Both counters belong to one admission. Commit them together before
+    // opening a provider conversation; a failure between them rolls both back.
+    const admission = await inWorkspace(async () => {
+      const message = await reserveWorkspaceUsage({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        event: "chat_message",
+        limit: entitlements.messagesLimit,
+      });
+      if (!message.allowed) {
+        return { allowed: false as const, response: NextResponse.json(
+          { error: "quota_exhausted", used: message.used, limit: entitlements.messagesLimit },
+          { status: 402 }
+        ) };
+      }
+      const agent = await reserveWorkspaceUsage({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        event: "agent_run",
+        limit: agentRunsLimit,
+      });
+      if (!agent.allowed) {
+        await settleWorkspaceUsageReservation({
+          organizationId: context.organizationId,
+          reservationId: message.reservationId,
+          outcome: "void",
+        });
+        return { allowed: false as const, response: NextResponse.json(
+          { error: "quota_exhausted", feature: "agent_run", used: agent.used, limit: agentRunsLimit },
+          { status: 402 }
+        ) };
+      }
+      return { allowed: true as const, reservations: [message, agent] as const };
     });
-    if (!messageReservation.allowed) {
-      return NextResponse.json(
-        { error: "quota_exhausted", used: messageReservation.used, limit: entitlements.messagesLimit },
-        { status: 402 }
-      );
-    }
-
-    agentReservation = await reserveWorkspaceUsage({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      event: "agent_run",
-      limit: agentRunsLimit,
-    });
-    if (!agentReservation.allowed) {
-      return NextResponse.json(
-        { error: "quota_exhausted", feature: "agent_run", used: agentReservation.used, limit: agentRunsLimit },
-        { status: 402 }
-      );
-    }
+    if (!admission.allowed) return admission.response;
+    [messageReservation, agentReservation] = admission.reservations;
 
     const session = await ensureBase44Session({
       userId: context.user.id,
@@ -152,16 +164,17 @@ async function POSTImpl(request: Request) {
       throw new Base44AgentError("Base44 returned no answer", 502);
     }
 
-    await recordBase44Turn({
-      userId: context.user.id,
-      organizationId: context.organizationId,
-      creditsCharged: reply.usage.creditsCharged,
+    const [metering, billing] = await inWorkspace(async () => {
+      await recordBase44Turn({
+        userId: context.user.id,
+        organizationId: context.organizationId,
+        creditsCharged: reply.usage.creditsCharged,
+      });
+      return Promise.all([
+        getBase44UsageThisMonth(context.user.id),
+        getWorkspaceBilling(context.organizationId),
+      ]);
     });
-
-    const [metering, billing] = await Promise.all([
-      getBase44UsageThisMonth(context.user.id),
-      getWorkspaceBilling(context.organizationId),
-    ]);
 
     const response = NextResponse.json({
       reply: reply.content,
@@ -202,11 +215,11 @@ async function POSTImpl(request: Request) {
     for (const reservation of [messageReservation, agentReservation]) {
       if (!reservation?.allowed) continue;
       try {
-        await settleWorkspaceUsageReservation({
+        await inWorkspace(() => settleWorkspaceUsageReservation({
           organizationId: context.organizationId,
           reservationId: reservation.reservationId,
           outcome,
-        });
+        }));
       } catch (error) {
         console.error("Failed to settle Base44 usage reservation", {
           organizationId: context.organizationId,
@@ -219,6 +232,6 @@ async function POSTImpl(request: Request) {
   }
 }
 
-// Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.
+// Reads use one scope. POST commits each DB phase before external provider I/O.
 export const GET = withRequestTenantHandler(GETImpl);
-export const POST = withRequestTenantHandler(POSTImpl);
+export const POST = POSTImpl;

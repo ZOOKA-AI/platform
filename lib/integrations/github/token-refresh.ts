@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getStoredOAuthTokenBundle,
   type OAuthTokenBundle,
@@ -77,8 +79,11 @@ export function isCurrent(expiresAt: Date | null, now: number = Date.now()): boo
  * The GitHub OAuth access token for a workspace, refreshed when it has expired.
  * Returns null when there is no OAuth row, or it is expired and cannot be refreshed.
  */
-export async function getFreshGitHubOAuthToken(organizationId: string): Promise<string | null> {
-  const stored = await getStoredOAuthTokenBundle(organizationId, "github").catch(() => null);
+export async function getFreshGitHubOAuthToken(
+  organizationId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+): Promise<string | null> {
+  const stored = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github")).catch(() => null);
   if (!stored?.tokens.accessToken) return null;
   if (isCurrent(stored.tokenExpiresAt)) return stored.tokens.accessToken;
 
@@ -89,18 +94,18 @@ export async function getFreshGitHubOAuthToken(organizationId: string): Promise<
   const refreshed = await refreshGitHubTokenBundle(stored.tokens, { clientId, clientSecret });
   if (!refreshed) {
     // A parallel request may have used the single-use refresh token first and saved the result.
-    const again = await getStoredOAuthTokenBundle(organizationId, "github").catch(() => null);
+    const again = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github")).catch(() => null);
     return again?.tokens.accessToken && isCurrent(again.tokenExpiresAt) ? again.tokens.accessToken : null;
   }
-  const saved = await updateOAuthTokensIfUnchanged({
+  const saved = await runDb(() => updateOAuthTokensIfUnchanged({
     organizationId,
     provider: "github",
     previousEncryptedTokens: stored.encryptedTokens,
     tokens: refreshed.tokens,
     // Non-expiring tokens (classic OAuth app) carry no expiry; keep the column meaningful.
     tokenExpiresAt: refreshed.expiresAt ?? new Date(Date.now() + 365 * 24 * 3600 * 1000),
-  }).catch(() => false);
+  })).catch(() => false);
   if (saved) return refreshed.tokens.accessToken;
-  const current = await getStoredOAuthTokenBundle(organizationId, "github").catch(() => null);
+  const current = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github")).catch(() => null);
   return current?.tokens.accessToken && isCurrent(current.tokenExpiresAt) ? current.tokens.accessToken : null;
 }
