@@ -69,14 +69,21 @@ export function takePendingTask(chatId: string, provider: string, now = Date.now
   try {
     const raw = s.getItem(PENDING + chatId);
     if (!raw) return null;
-    const task = JSON.parse(raw) as Omit<PendingTask, "requestedProvider"> & { requestedProvider?: string };
-    if (task.chatId !== chatId || task.provider !== connectFlowProvider(provider)) return null;
-    s.removeItem(PENDING + chatId);
-    if (now - task.at > PENDING_TASK_MAX_AGE_MS) return null;
+    const task = JSON.parse(raw) as Partial<PendingTask> | null;
+    if (!task || typeof task !== "object" || task.chatId !== chatId ||
+        task.provider !== connectFlowProvider(provider)) return null;
+    if (typeof task.at !== "number" || !Number.isFinite(task.at) ||
+        typeof task.text !== "string" || !task.text.trim()) return null;
+    const age = now - task.at;
+    if (age < 0 || age > PENDING_TASK_MAX_AGE_MS) {
+      s.removeItem(PENDING + chatId);
+      return null;
+    }
     // Older Google tasks kept only the shared callback ID, so their product cannot be verified.
     const requestedProvider = task.requestedProvider ?? (task.provider === "google_drive" ? null : task.provider);
-    if (!requestedProvider || connectFlowProvider(requestedProvider) !== task.provider) return null;
-    return { ...task, requestedProvider };
+    if (typeof requestedProvider !== "string" || connectFlowProvider(requestedProvider) !== task.provider) return null;
+    s.removeItem(PENDING + chatId);
+    return { chatId, provider: task.provider, requestedProvider, text: task.text, at: task.at };
   } catch {
     return null;
   }
@@ -87,7 +94,10 @@ export function restorePendingTask(task: PendingTask): void {
   const s = store();
   if (!s) return;
   try {
-    s.setItem(PENDING + task.chatId, JSON.stringify(task));
+    // Another connection flow may have saved a newer request while the probe was pending.
+    if (s.getItem(PENDING + task.chatId) === null) {
+      s.setItem(PENDING + task.chatId, JSON.stringify(task));
+    }
   } catch {
     // ignore
   }

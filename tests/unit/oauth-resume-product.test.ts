@@ -56,3 +56,26 @@ it.each(["gmail", "google_calendar"])("resumes only after a verified read of %s"
   }
   expect(takePendingTask(chatId, "google_drive")).toBeNull();
 });
+
+it.each([
+  { at: undefined, text: "task" }, { at: "100", text: "task" },
+  { at: 102, text: "task" }, { at: 100, text: "   " }, { at: 100, text: null },
+])("does not resend an invalid saved task", (fields) => {
+  storage.set("zooka:pending-task:" + chatId, JSON.stringify({ chatId, provider: "github", ...fields }));
+  expect(takePendingTask(chatId, "github", 101)).toBeNull();
+});
+
+it("a failed probe cannot replace a newer task saved in the same chat", () => {
+  rememberLastUserMessage(chatId, "first");
+  savePendingTask(chatId, "gmail", 100);
+  const first = takePendingTask(chatId, "google_drive", 101);
+  rememberLastUserMessage(chatId, "second");
+  savePendingTask(chatId, "github", 102);
+  restorePendingTask(first!);
+  expect(takePendingTask(chatId, "github", 103)?.text).toBe("second");
+});
+
+it.each(["null", "[]", "{"])("ignores a malformed stored task", (raw) => {
+  storage.set("zooka:pending-task:" + chatId, raw);
+  expect(takePendingTask(chatId, "google_drive", 100)).toBeNull();
+});
