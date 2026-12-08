@@ -4,6 +4,7 @@ import { ArrowLeft, Cable, ChevronDown, ExternalLink, Settings2 } from "lucide-r
 import { redirect } from "next/navigation";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
+import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
 import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { N8nConnectionControl } from "@/components/n8n-connection-control";
 import { OAuthConnectionControl } from "@/components/oauth-connection-control";
@@ -607,14 +608,18 @@ async function IntegrationsPage({
                     !connected &&
                     canManage &&
                     googleDriveConfigured ? (
-                      <Link
-                        className="text-xs underline"
-                        href="/api/integrations/google-drive/connect"
-                      >
-                        {isArabic
-                          ? "ربط التقويم عبر موافقة Google المشتركة"
-                          : "Connect Calendar via shared Google consent"}
-                      </Link>
+                      <>
+                        <GoogleWorkspaceConsentNotice ar={isArabic} access="full" />
+                        <Link
+                          className="text-xs underline"
+                          prefetch={false}
+                          href="/api/integrations/google-drive/connect"
+                        >
+                          {isArabic
+                            ? "ربط التقويم عبر موافقة Google المشتركة"
+                            : "Connect Calendar via shared Google consent"}
+                        </Link>
+                      </>
                     ) : null}
                     {provider.id === "x" ? (
                       <OAuthConnectionControl

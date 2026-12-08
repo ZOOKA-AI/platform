@@ -29,6 +29,9 @@ describe("Google OAuth privacy disclosures", () => {
       lang: "ar",
       dir: "rtl",
       limitedUse: "متطلبات الاستخدام المحدود",
+      sharedAccess: "أعضاء مساحة العمل المصرّح لهم",
+      actionApproval: "في محادثته على الإجراء",
+      mailboxCounts: "عدد الرسائل وسلاسلها",
       providerRevocation: "ويحاول إبطال التفويض",
       chatHistory: "في سجل المحادثة بعد فصل الاتصال",
     },
@@ -36,6 +39,9 @@ describe("Google OAuth privacy disclosures", () => {
       lang: "en",
       dir: "ltr",
       limitedUse: "Limited Use requirements",
+      sharedAccess: "Eligible workspace members",
+      actionApproval: "in their own chat",
+      mailboxCounts: "mailbox message and thread counts",
       providerRevocation: "attempts to revoke the grant",
       chatHistory: "in your chat history after disconnection",
     },
@@ -51,6 +57,9 @@ describe("Google OAuth privacy disclosures", () => {
       );
     }
     expect(html).toContain(copy.limitedUse);
+    expect(html).toContain(copy.sharedAccess);
+    expect(html).toContain(copy.actionApproval);
+    expect(html).toContain(copy.mailboxCounts);
     expect(html).toContain('href="https://developers.google.com/terms/api-services-user-data-policy"');
     expect(html).toContain(copy.providerRevocation);
     expect(html).toContain(copy.chatHistory);

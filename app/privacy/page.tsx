@@ -92,17 +92,17 @@ async function PrivacyContent() {
             <p>
               يطلب الربط للقراءة فقط صلاحيتَي قراءة Gmail ‏(gmail.readonly)
               وGoogle Drive ‏(drive.readonly). يتيح ذلك للوكيل البحث في
-              بريدك وقراءة الرسائل، وعرض بيانات ملفات Drive وقراءة نص
-              مستندات Google والملفات النصية لتنفيذ طلبك.
+              الحساب المرتبط وقراءة رسائله وعنوان بريده وعدد الرسائل وسلاسلها، وعرض بيانات ملفات Drive وقراءة نص
+              مستندات Google والملفات النصية. يمكن لأعضاء مساحة العمل المصرّح لهم بهذه الأدوات استخدامها عبر الاتصال المشترك.
             </p>
             <p>
               يطلب الربط الكامل أيضًا صلاحيتَي إرسال البريد (gmail.send)
               والوصول إلى أحداث Google Calendar ‏(calendar.events). إذا
               منحتَ التفويض، يستطيع الوكيل عرض عناوين أحداث تقويمك الأساسي
-              وأوقاتها وحالتها وروابطها وعناوين بريد المشاركين. عند موافقتك
-              على الإجراء في المحادثة، يستطيع إرسال رسالة نصية عبر Gmail أو
+              وأوقاتها وحالتها وروابطها وعناوين بريد المشاركين. بعد موافقة العضو
+              في محادثته على الإجراء، يستطيع الوكيل إرسال رسالة نصية عبر Gmail أو
               إنشاء حدث في التقويم. ويتولى Google إرسال الدعوات إلى الضيوف
-              الذين تضيفهم للحدث.
+              المدرجين في الحدث.
             </p>
             <p>
               ربط Google Analytics وSearch Console من لوحة النمو تفويض
@@ -208,18 +208,19 @@ async function PrivacyContent() {
             <p>
               The read-only connection requests Gmail read access
               (gmail.readonly) and Google Drive read access (drive.readonly).
-              This lets the Agent search your mailbox and read messages, list
+              Eligible workspace members can use this shared connection to read the
+              account email address, mailbox message and thread counts, search and read messages, list
               Drive file details, and read Google Docs and text files to carry
-              out your request.
+              out their requests.
             </p>
             <p>
               The full connection also requests permission to send Gmail
               messages (gmail.send) and access Google Calendar events
               (calendar.events). If authorized, the Agent can list event
               titles, times, statuses, links, and guest email addresses on
-              your primary calendar. When you approve the action in chat, the
+              the connected primary calendar. When a member approves the action in their own chat, the
               Agent can send a plain-text Gmail message or create a calendar
-              event. Google sends invitations to any guests you add to the
+              event. Google sends invitations to any guests added to the
               event.
             </p>
             <p>

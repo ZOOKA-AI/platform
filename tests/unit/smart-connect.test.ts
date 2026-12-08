@@ -149,9 +149,13 @@ describe("Smart Connect never shows a stored credential as working", () => {
     expect(center).toMatch(/consent\.readOnlyConnectUrl &&/);
   });
 
-  it("starts configured consent with the full capability URL and keeps read-only optional", () => {
+  it("opens the Google disclosure before its scoped choices and keeps other configured handoffs direct", () => {
     const center = read("components/smart-connect/smart-connect-center.tsx");
     expect(center).toMatch(/if \(plan\.action === "consent"\) \{\s*go\(plan, plan\.connectUrl\);/);
+    const googleDisclosure = center.indexOf('if (plan.action === "consent" && googleWorkspaceAccess(plan.connectUrl))');
+    const directHandoff = center.indexOf('if (plan.action === "consent")');
+    expect(googleDisclosure).toBeGreaterThanOrEqual(0);
+    expect(center.slice(googleDisclosure, directHandoff)).toMatch(/setConsent\(plan\);\s*return;/);
     const gmail = connectPlanFor("gmail");
     expect(gmail.connectUrl).not.toContain("access=read");
     expect(gmail.readOnlyConnectUrl).toContain("access=read");
