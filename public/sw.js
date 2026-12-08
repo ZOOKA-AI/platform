@@ -78,6 +78,7 @@ function needsOriginalCredentials(response) {
     response.status === 403 ||
     (response.status >= 300 && response.status < 400) ||
     response.redirected ||
+    response.type === "opaque" ||
     response.type === "opaqueredirect" ||
     type === "text/html" ||
     type === "application/xhtml+xml"
@@ -193,7 +194,15 @@ self.addEventListener("fetch", (event) => {
           // Disabled or failed CacheStorage must not block an online asset.
           cache = null;
         }
-        const fresh = await fetch(request, { credentials: "omit" });
+        let fresh;
+        try {
+          fresh = await fetch(request, { credentials: "omit" });
+        } catch {
+          // A protection redirect may fail CORS before exposing a response.
+          // The original request is still uncached, and a real offline failure
+          // continues to reject if this second network attempt also fails.
+          return fetch(request, { cache: "no-store" });
+        }
         if (needsOriginalCredentials(fresh)) {
           // Deployment protection can require the browser's session even for
           // scripts. Keep that response out of the shared cache, regardless of
