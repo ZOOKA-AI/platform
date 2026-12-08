@@ -38,6 +38,9 @@ const SCOPE_MARKERS = [
   // Provider routes commit authenticated DB phases around external I/O instead
   // of keeping a request transaction open across the provider call.
   "runInTenantPhase(",
+  // Personal connector callers bind the authenticated organization/user once;
+  // this factory opens a short runInTenantPhase for every DB-only callback.
+  "integrationDbPhases(",
 ];
 
 /**
