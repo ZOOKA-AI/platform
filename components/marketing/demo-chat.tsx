@@ -382,8 +382,8 @@ export function DemoChat({ lang }: { lang: Lang }) {
               </p>
               <p className="mt-1 text-muted-foreground text-sm">
                 {t(
-                  "اختر طلبًا جاهزًا أو اكتب طلبك. لو ذكرت «جيميل» أو «درايف» تشوف محاكاة للخطوات. الربط الحقيقي من باقة الاحترافي بعد التسجيل.",
-                  "Pick a ready request or type your own. Mentioning Gmail or Drive runs a preview of the steps; real connections start on Pro after sign-up."
+                  "اختر طلبًا جاهزًا أو اكتب طلبك. ذكر «جيميل» أو «درايف» يعرض محاكاة للخطوات. الربط الحقيقي وقراءة البيانات متاحان بحساب مجاني؛ التنفيذ بوضع الوكيل يحتاج خطة مدفوعة.",
+                  "Pick a ready request or type your own. Mentioning Gmail or Drive shows illustrative steps. Real connections and data reading are available with a free account; Agent actions require a paid plan."
                 )}
               </p>
             </div>
@@ -498,8 +498,8 @@ export function DemoChat({ lang }: { lang: Lang }) {
               </span>
               <span className="text-muted-foreground">
                 {t(
-                  "محاكاة توضيحية — الربط الحقيقي بعد التسجيل وعلى باقة الاحترافي",
-                  "Illustrative — real connections after sign-up, on the Pro plan"
+                  "محاكاة توضيحية — الربط مجاني بعد التسجيل؛ تنفيذ الوكيل بخطة مدفوعة",
+                  "Illustrative — free connections after sign-up; Agent actions on a paid plan"
                 )}
               </span>
             </div>

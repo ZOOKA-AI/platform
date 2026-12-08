@@ -40,8 +40,8 @@ export const plans = [
   {
     id: "free",
     note: {
-      ar: "كتابة وتوليد داخل المحادثة. لا ربط أدوات ولا وضع وكيل.",
-      en: "Writing and drafting in chat. No tool connections, no agent mode.",
+      ar: "كتابة وربط الخدمات المتاحة. المحادثة تقرأ بيانات الموصلات فقط.",
+      en: "Writing and available service connections. Chat only reads connector data.",
     },
     name: { ar: "مجاني", en: "Free" },
     price: { ar: "0", en: "0" },
@@ -58,8 +58,8 @@ export const plans = [
   {
     id: "pro",
     note: {
-      ar: "كل التكاملات المتاحة + وضع الوكيل حتى إنجاز المهمة.",
-      en: "All live integrations + agent mode that runs the task to the end.",
+      ar: "وضع الوكيل لتنفيذ الإجراءات المتاحة، ضمن صلاحياتك وحدود خطتك.",
+      en: "Agent mode for supported actions, within your permissions and plan limits.",
     },
     name: { ar: "احترافي", en: "Pro" },
     price: { ar: "19", en: "19" },
@@ -443,16 +443,16 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </div>
             <p className="text-muted-foreground text-sm">
               {t(
-                "10 رسائل مجانية كل يوم · كتابة فقط، بدون فتح بريدك أو ملفاتك · ",
-                "10 free messages a day · writing only, we never open your mail or files · "
+                "10 رسائل يوميًا بدون حساب · بعد التسجيل: ربط مجاني وقراءة بيانات الموصلات في المحادثة · ",
+                "10 messages a day without an account · After sign-up: free connections and connector data reading in Chat · "
               )}
               <Link
                 className="text-[#8fb2ff] underline-offset-4 hover:underline"
                 href="/pricing"
               >
                 {t(
-                  "ربط الأدوات ووضع الوكيل من الاحترافي — 19$ شهريًا",
-                  "Tool connections and Agent mode on Pro — $19 a month"
+                  "تنفيذ الإجراءات بوضع الوكيل من الاحترافي — 19$ شهريًا",
+                  "Agent actions on Pro — $19 a month"
                 )}
               </Link>
             </p>
@@ -502,11 +502,11 @@ export function LandingPage({ lang }: { lang: Lang }) {
                 ),
               },
               {
-                kicker: t("على الاحترافي", "On Pro"),
+                kicker: t("مجاني بعد التسجيل", "Free after sign-up"),
                 title: t("اربط أدواتك", "Connect your tools"),
                 body: t(
-                  "جيميل ودرايف وبقية الكتالوج عبر صفحة موافقة المزوّد. ليست في المجاني.",
-                  "Gmail, Drive and the rest of the catalog through the provider's consent screen. Not on Free."
+                  "اربط الخدمات المتاحة بإذن حسابك، واستخدم المحادثة لقراءة بياناتها فقط.",
+                  "Connect supported services with your account's permission, then use Chat to read their data."
                 ),
               },
               {
@@ -944,8 +944,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </h2>
             <p className="text-muted-foreground mx-auto mt-3 max-w-xl">
               {t(
-                "ابدأ بالمجاني للكتابة. ربط الأدوات ووضع الوكيل يتفعّلان على الاحترافي والأعمال. الباقات تُرقّى من داخل التطبيق متى شئت.",
-                "Start on the free plan for writing. Tool connections and Agent mode unlock on Pro and Business. Upgrade from inside the app whenever you like."
+                "ابدأ بالمجاني للكتابة وربط الخدمات المتاحة. المحادثة تقرأ بياناتها فقط في كل الخطط. رقّ إلى خطة مدفوعة لتنفيذ الإجراءات بوضع الوكيل.",
+                "Start free for writing and available service connections. Chat only reads their data on every plan. Upgrade to a paid plan for Agent actions."
               )}
             </p>
             <div className="mt-7 flex flex-wrap justify-center gap-3">

@@ -99,8 +99,8 @@ export function OAuthConnectionControl({
             en: "The provider rejected the token. Check its scopes.",
           },
           upgrade_required: {
-            ar: "ربط التكاملات متاح في الباقات المدفوعة.",
-            en: "Connecting integrations requires a paid plan.",
+            ar: "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل.",
+            en: "Could not start the connection. Refresh the page and check your workspace permissions.",
           },
           provider_unreachable: {
             ar: "تعذّر الوصول للمزوّد. أعد المحاولة.",

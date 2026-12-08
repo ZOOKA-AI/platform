@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, Cable, ChevronDown, ExternalLink, Settings2 } from "lucide-react";
 import { redirect } from "next/navigation";
 import { ConnectorLogo } from "@/components/connector-logo";
+import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
 import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { N8nConnectionControl } from "@/components/n8n-connection-control";
@@ -93,8 +94,8 @@ async function IntegrationsPage({
         en: `The ${label} authorization step completed. Check the service card for the connection test result.`,
       },
       upgrade: {
-        ar: `ربط ${label} متاح في الباقات المدفوعة.`,
-        en: `Connecting ${label} requires a paid plan.`,
+        ar: `تعذّر بدء ربط ${label}. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل.`,
+        en: `Could not start the ${label} connection. Refresh the page and check your workspace permissions.`,
       },
       unavailable: {
         ar: `إعدادات ${label} غير مكتملة على السيرفر.`,
@@ -177,6 +178,8 @@ async function IntegrationsPage({
         </p>
       </header>
 
+      {focusedProvider && <ConnectorAccessNotice lang={lang} showUpgrade={!entitlements.isPaid && context.user.type === "regular"} />}
+
       {feedback && (
         <p
           aria-live="polite"
@@ -233,8 +236,8 @@ async function IntegrationsPage({
             <h2 className="font-medium">Google Drive &amp; Gmail</h2>
             <p className="text-muted-foreground text-sm">
               {isArabic
-                ? "البحث عن ملفات Google Docs والنصوص وقراءتها. لا يمكن للوكيل تعديل الملفات."
-                : "Search and read Google Docs and text files. The Agent cannot modify files."}
+                ? "ابحث عن ملفات Google Docs والنصوص واقرأها من المحادثة. هذا الموصل لا يعدّل ملفات Drive."
+                : "Search and read Google Docs and text files in Chat. This connector does not modify Drive files."}
             </p>
             <p className="text-muted-foreground text-xs">
               {isArabic
@@ -247,8 +250,8 @@ async function IntegrationsPage({
                 role="status"
               >
                 {isArabic
-                  ? "صلاحيات Google المحفوظة لم تعد تعمل، لذلك لا يستطيع الوكيل قراءة Gmail أو Drive أو التقويم. اضغط «تحديث صلاحيات Gmail والتقويم» ووافق على كل الصلاحيات."
-                  : "The saved Google permission no longer works, so the Agent cannot read Gmail, Drive or Calendar. Use “Update Gmail and Calendar permissions” and approve every permission."}
+                  ? "صلاحيات Google المحفوظة لم تعد تعمل، لذلك لا تستطيع المحادثة أو الوكيل قراءة Gmail أو Drive أو التقويم. اضغط «تحديث صلاحيات Gmail والتقويم» وراجع الصلاحيات المطلوبة."
+                  : "The saved Google permission no longer works, so Chat and Agent cannot read Gmail, Drive or Calendar. Use “Update Gmail and Calendar permissions” and review the requested permissions."}
               </p>
             ) : null}
           </div>
@@ -260,24 +263,11 @@ async function IntegrationsPage({
               lang={lang}
             />
           ) : (
-            <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed p-4">
-              <p className="text-sm font-medium">
-                {isArabic
-                  ? "ربط التكاملات متاح في الباقات المدفوعة"
-                  : "Connecting integrations requires a paid plan"}
-              </p>
-              <p className="text-muted-foreground text-xs">
-                {isArabic
-                  ? "الباقة المجانية تشمل المحادثة فقط. الباقة الاحترافية تضيف ربط حسابك وتشغيل الوكيل."
-                  : "The free plan covers chat only. Pro adds account connections and agent runs."}
-              </p>
-              <Link
-                className="bg-foreground text-background rounded-md px-3 py-1.5 text-xs font-medium"
-                href="/pricing"
-              >
-                {isArabic ? "رقّي الباقة" : "Upgrade plan"}
-              </Link>
-            </div>
+            <p className="text-muted-foreground text-sm">
+              {isArabic
+                ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة."
+                : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."}
+            </p>
           )}
         </article>}
         {shows("n8n") && <article className="flex flex-col gap-3 rounded-lg border p-4">
@@ -287,8 +277,8 @@ async function IntegrationsPage({
             </h2>
             <p className="text-muted-foreground text-sm">
               {isArabic
-                ? "اربط سيرفر n8n بتاعك برابطه ومفتاح الـAPI، والوكيل يشغّل الـworkflows على البنية التحتية بتاعتك أنت. مفيش أي سيرفر مشترك."
-                : "Connect your own n8n instance with its URL and API key. The agent triggers workflows on your own infrastructure; no shared server is involved."}
+                ? "اربط سيرفر n8n الخاص بك برابطه ومفتاح API في الخطة المجانية. المحادثة تقرأ سير العمل؛ وتشغيله يحتاج وضع الوكيل بخطة مدفوعة، على البنية التحتية الخاصة بك."
+                : "Connect your own n8n instance with its URL and API key on Free. Chat reads workflows; running them requires Agent mode on a paid plan, on your own infrastructure."}
             </p>
           </div>
           <N8nConnectionControl canConnect={entitlements.canConnectIntegrations} canManage={canManage} lang={lang} />

@@ -6,6 +6,7 @@ import { ChevronDown, Link2, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
+import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { toast } from "@/components/toast";
 import { TokenConnectionControl } from "@/components/token-connection-control";
@@ -147,7 +148,7 @@ export function SmartConnectCenter({
   chatId?: string | null;
   lang?: "ar" | "en";
 }) {
-  const { hasAgentPlan, isGuest, lang: billingLang } = useBilling();
+  const { canConnectIntegrations: billingCanConnect, hasAgentPlan, isGuest, lang: billingLang } = useBilling();
   // The page passes the language it rendered in, so the directory never mixes Arabic and English.
   const lang = pageLang ?? billingLang;
   const ar = lang === "ar";
@@ -173,7 +174,7 @@ export function SmartConnectCenter({
   }, []);
 
   const canManage = Boolean(data?.canTest) && !isGuest;
-  const allowedByPlan = canConnectIntegrations ?? hasAgentPlan;
+  const canConnect = !isGuest && (canConnectIntegrations ?? billingCanConnect);
 
   const returnTo = chatId ? `/chat/${chatId}` : null;
 
@@ -348,12 +349,13 @@ export function SmartConnectCenter({
   }
   const setupRestriction = !canManage
     ? ar ? "الربط متاح لمالك مساحة العمل أو مديرها." : "Only a workspace owner or admin can connect."
-    : !allowedByPlan
-      ? ar ? "الباقة الحالية لا تشمل ربط الخدمات." : "The current plan does not include service connections."
+    : !canConnect
+      ? ar ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة." : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."
       : null;
 
   return (
     <div className="flex flex-col gap-3" data-testid="smart-connect-center" dir={ar ? "rtl" : "ltr"}>
+      <ConnectorAccessNotice lang={lang} showUpgrade={!isGuest && !hasAgentPlan} />
       <div className="flex flex-col gap-2">
         <div className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
           <div className="relative min-w-0">
@@ -707,7 +709,7 @@ export function SmartConnectCenter({
               </div>
               <TokenConnectionControl
                 allowTokenReplacement
-                canConnect={allowedByPlan}
+                canConnect={canConnect}
                 canManage={canManage}
                 label={displayName(tokenFor)}
                 lang={lang}

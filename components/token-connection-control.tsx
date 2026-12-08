@@ -101,8 +101,8 @@ export function TokenConnectionControl({
             ? "تعذّر الوصول إلى المزوّد."
             : "Could not reach the provider.",
           upgrade_required: isArabic
-            ? "الخطة الحالية لا تسمح بربط التكاملات."
-            : "Your plan does not allow integrations.",
+            ? "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل."
+            : "Could not start the connection. Refresh the page and check your workspace permissions.",
         };
         setError(map[code] ?? (isArabic ? "تعذّر تأكيد حفظ المفتاح." : "Could not confirm the key was saved."));
         return;
@@ -204,7 +204,7 @@ export function TokenConnectionControl({
       )}
       {!canConnect ? (
         <p className="text-xs text-muted-foreground">
-          {isArabic ? "الباقة الحالية لا تشمل ربط الخدمات." : "The current plan does not include service connections."}
+          {isArabic ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة." : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."}
         </p>
       ) : showForm ? (
         <div className="flex w-full flex-col gap-2">

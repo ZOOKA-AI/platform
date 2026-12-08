@@ -11,6 +11,8 @@ import {
 } from "@/lib/integrations/tiktok/store";
 import { TIKTOK_SCOPES } from "@/lib/integrations/tiktok/config";
 import { TIKTOK_MAX_UPLOAD_BYTES } from "@/lib/integrations/tiktok/validate";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 export const metadata: Metadata = {
   title: "TikTok — ZOOKA-AI",
@@ -26,8 +28,11 @@ export default async function TiktokIntegrationPage({
     redirect("/login");
   }
   const params = await searchParams;
-  const canManage = ["owner", "admin"].includes(String(context.role));
+  const canManage = context.user.type === "regular" && ["owner", "admin"].includes(String(context.role));
   const lang = await getLang();
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, (work) =>
+    runInTenantPhase({ organizationId: context.organizationId, userId: context.user.id }, work)
+  );
 
   const connection = await getTiktokConnectionView(
     context.organizationId,
@@ -53,6 +58,7 @@ export default async function TiktokIntegrationPage({
       <TiktokConnectionPanel
         configured={configured}
         canManage={canManage}
+        hasPaidPlan={entitlements.isPaid}
         lang={lang}
         redirectUri={tiktokRedirectUri()}
         connection={connection}

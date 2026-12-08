@@ -70,8 +70,8 @@ export function N8nConnectionControl({
         setError(
           data.error === "upgrade_required"
             ? isArabic
-              ? "ربط n8n متاح في الباقات المدفوعة."
-              : "Connecting n8n requires a paid plan."
+              ? "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل."
+              : "Could not start the connection. Refresh the page and check your workspace permissions."
             : data.error === "unauthorized"
               ? isArabic
                 ? "المفتاح مرفوض من السيرفر (401). تأكد من المفتاح."
@@ -92,8 +92,8 @@ export function N8nConnectionControl({
       setReplacing(false);
       setMessage(
         isArabic
-          ? `تم الربط بنجاح. الوكيل يقدر يشغّل الـworkflows على سيرفرك.`
-          : "Connected. The agent can now trigger workflows on your server."
+          ? "تم الربط بنجاح. المحادثة تقرأ سير العمل؛ وتشغيله يتطلب وضع الوكيل بخطة مدفوعة."
+          : "Connected. Chat can read workflows; running them requires Agent mode on a paid plan."
       );
     } catch {
       setError(isArabic ? "خطأ في الشبكة." : "Network error.");
@@ -278,8 +278,8 @@ export function N8nConnectionControl({
         <p className="text-muted-foreground text-sm">
           {canManage
             ? isArabic
-              ? "الباقة الحالية لا تشمل ربط n8n."
-              : "The current plan does not include n8n connections."
+              ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة."
+              : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."
             : isArabic
               ? "يمكن لمالك مساحة العمل أو أحد مديريها ربط السيرفر."
               : "A workspace owner or admin can connect this server."}

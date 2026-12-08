@@ -111,8 +111,8 @@ async function UsageSettingsPageImpl() {
         {entitlements.isPaid ? null : (
           <p className="mt-4 text-muted-foreground text-sm">
             {ar
-              ? "الخطة المجانية لا تتضمن ربط أدوات ولا وضع الوكيل. الترقية تفتح الاثنين فورًا."
-              : "Free does not include tool connections or agent mode. Upgrading unlocks both immediately."}
+              ? "الخطة المجانية تشمل ربط الخدمات المتاحة وقراءة بياناتها في المحادثة. تنفيذ الإجراءات عليها يحتاج وضع الوكيل بخطة مدفوعة."
+              : "Free includes available service connections and reading their data in Chat. Actions on those services require Agent mode on a paid plan."}
             <Link className="ms-2 underline" href="/pricing">
               {ar ? "عرض الباقات" : "See plans"}
             </Link>

@@ -139,8 +139,8 @@ async function BlogPostContent({ params }: PageProps) {
         </h2>
         <p className="text-muted-foreground text-sm leading-relaxed">
           {ar
-            ? "التجربة المجانية تكتب فقط. ربط جيميل ودرايف وجيت هب ووضع الوكيل يبدأ من باقة الاحترافي."
-            : "The free preview writes only. Gmail, Drive, GitHub connections and agent mode start on the Pro plan."}
+            ? "أنشئ حسابًا مجانيًا لربط الخدمات المتاحة وقراءة بياناتها في المحادثة. المحادثة للقراءة فقط؛ تنفيذ الإجراءات على الموصلات يحتاج وضع الوكيل بخطة مدفوعة."
+            : "Create a free account to connect available services and read their data in Chat. Chat is read-only; connector actions require Agent mode on a paid plan."}
         </p>
         <div className="flex flex-wrap gap-3 text-sm">
           <Link href="/" className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">

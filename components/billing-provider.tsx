@@ -14,6 +14,7 @@ export interface BillingState {
   isGuest: boolean;
   organizationId: string | null;
   isSubscribed: boolean;
+  canConnectIntegrations: boolean;
   canUseAgentMode: boolean;
   hasAgentPlan: boolean;
   agentRunsRemaining: number;
@@ -28,6 +29,7 @@ const defaultState: BillingState = {
   isGuest: true,
   organizationId: null,
   isSubscribed: false,
+  canConnectIntegrations: false,
   canUseAgentMode: false,
   hasAgentPlan: false,
   agentRunsRemaining: 0,

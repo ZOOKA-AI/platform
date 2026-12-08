@@ -82,8 +82,8 @@ const ROWS = [
       en: "A limited free tier plus paid plans.",
     },
     zooka: {
-      ar: "تجربة تعريفية مجانية، والاستخدام التجاري 19$ أو 49$ شهريًا.",
-      en: "A free preview; commercial use from $19 or $49 per month.",
+      ar: "محادثة وربط خدمات مجانًا بعد التسجيل؛ تنفيذ الوكيل من 19$ أو 49$ شهريًا.",
+      en: "Free Chat and service connections after sign-up; Agent actions from $19 or $49 per month.",
     },
   },
 ] as const;
@@ -102,8 +102,8 @@ const FAQ = [
   {
     q: { ar: "هل ZOOKA-AI مجاني؟", en: "Is ZOOKA-AI free?" },
     a: {
-      ar: "فيه تجربة مجانية للتعريف: 10 رسائل يوميًا بدون حساب، أو 1,000 رسالة شهريًا بحساب مجاني. لكن الخدمة نفسها مش مجانية: ربط تكاملات شركتك وتشغيل الوكيل يحتاج باقة مدفوعة تبدأ من 19$ شهريًا.",
-      en: "There is a free preview: 10 messages a day without an account, or 1,000 messages a month with a free account. The service itself is not free: connecting your company tools and running the agent needs a paid plan from $19 per month.",
+      ar: "نعم، التجربة بدون حساب تشمل 10 رسائل يوميًا. الحساب المجاني يشمل 1,000 رسالة شهريًا وربط الخدمات المتاحة وقراءة بياناتها في المحادثة. المحادثة للقراءة فقط في كل الخطط؛ تنفيذ الإجراءات على الموصلات يحتاج وضع الوكيل بخطة مدفوعة تبدأ من 19$ شهريًا.",
+      en: "Yes. The preview without an account includes 10 messages a day. A free account includes 1,000 messages a month, available service connections and data reading in Chat. Chat stays read-only on every plan; connector actions require Agent mode on a paid plan from $19 per month.",
     },
   },
   {
@@ -302,8 +302,8 @@ async function CompareChatGptContent() {
         </h2>
         <p className="text-sm">
           {t(
-            "فيه تجربة تعريفية مجانية، لكن الخدمة نفسها مش مجانية. ده التفصيل بالظبط:",
-            "There is a free preview, but the service itself is not free. Here is exactly how it works:"
+            "المحادثة وربط الخدمات متاحان مجانًا بعد التسجيل، وتنفيذ الوكيل بخطة مدفوعة. إليك التفاصيل:",
+            "Chat and service connections are free after sign-up, while Agent actions require a paid plan. Here are the details:"
           )}
         </p>
         <ol className="flex list-inside list-decimal flex-col gap-2 text-muted-foreground text-sm">
@@ -315,14 +315,14 @@ async function CompareChatGptContent() {
           </li>
           <li>
             {t(
-              "بعد التسجيل: باقة تجريبية 1,000 رسالة شهريًا بنماذج أساسية، بدون ربط تكاملات وبدون Agent Mode.",
-              "After sign-up: a trial plan with 1,000 messages a month on standard models, without tool connections or agent mode."
+              "بعد التسجيل: 1,000 رسالة شهريًا بنماذج أساسية، مع ربط الخدمات المتاحة وقراءة بياناتها في المحادثة. المحادثة للقراءة فقط في كل الخطط.",
+              "After sign-up: 1,000 messages a month on standard models, with available service connections and data reading in Chat. Chat stays read-only on every plan."
             )}
           </li>
           <li>
             {t(
-              "الاستخدام التجاري: ربط أدوات الشركة وتشغيل الوكيل وفِرَق وصلاحيات وفاتورة رسمية — من 19$ (احترافي) أو 49$ (الأعمال) شهريًا.",
-              "Commercial use: company tool connections, agent runs, teams, roles and invoicing — from $19 (Pro) or $49 (Business) per month."
+              "تشغيل الوكيل لتنفيذ الإجراءات على الموصلات: باقة الاحترافي 19$ شهريًا، وباقة الأعمال للفرق 49$ شهريًا، ضمن صلاحيات المساحة وحدود الاستخدام.",
+              "Agent actions on connectors: Pro at $19 per month, or Business for teams at $49 per month, within workspace permissions and usage limits."
             )}
           </li>
         </ol>
