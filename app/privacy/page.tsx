@@ -35,7 +35,7 @@ async function PrivacyContent() {
           {ar ? "سياسة الخصوصية" : "Privacy Policy"}
         </h1>
         <p className="text-muted-foreground text-sm">
-          {ar ? "آخر تحديث: 5 ديسمبر 2026" : "Last updated: December 5, 2026"}
+          {ar ? "آخر تحديث: 8 ديسمبر 2026" : "Last updated: December 8, 2026"}
         </p>
       </header>
 
@@ -133,6 +133,14 @@ async function PrivacyContent() {
                 يمكن إرسال نتائج أدوات Gmail وDrive والتقويم التي يستخدمها
                 الوكيل إلى مزوّد النموذج لتوليد الرد، ويمكن أن تبقى هذه
                 النتائج في سجل المحادثة بعد فصل الاتصال.
+              </li>
+              <li>
+                عند استخدام البيانات الواردة من واجهات Google أو نقلها، تلتزم زوكا
+                بما تسمح به{" "}
+                <a className="underline" href="https://developers.google.com/terms/api-services-user-data-policy">
+                  سياسة بيانات المستخدم لخدمات Google API
+                </a>
+                ، بما فيها متطلبات الاستخدام المحدود.
               </li>
             </ul>
 
@@ -245,6 +253,14 @@ async function PrivacyContent() {
                 Gmail, Drive, and Calendar tool results the Agent uses may be
                 sent to the model provider to generate a reply and may remain
                 in your chat history after disconnection.
+              </li>
+              <li>
+                ZOOKA will use and transfer information received from Google APIs
+                only as permitted by the{" "}
+                <a className="underline" href="https://developers.google.com/terms/api-services-user-data-policy">
+                  Google API Services User Data Policy
+                </a>
+                , including its Limited Use requirements.
               </li>
             </ul>
 

@@ -28,12 +28,14 @@ describe("Google OAuth privacy disclosures", () => {
     {
       lang: "ar",
       dir: "rtl",
+      limitedUse: "متطلبات الاستخدام المحدود",
       providerRevocation: "ويحاول إبطال التفويض",
       chatHistory: "في سجل المحادثة بعد فصل الاتصال",
     },
     {
       lang: "en",
       dir: "ltr",
+      limitedUse: "Limited Use requirements",
       providerRevocation: "attempts to revoke the grant",
       chatHistory: "in your chat history after disconnection",
     },
@@ -48,6 +50,8 @@ describe("Google OAuth privacy disclosures", () => {
         `(${scope.replace("https://www.googleapis.com/auth/", "")})`
       );
     }
+    expect(html).toContain(copy.limitedUse);
+    expect(html).toContain('href="https://developers.google.com/terms/api-services-user-data-policy"');
     expect(html).toContain(copy.providerRevocation);
     expect(html).toContain(copy.chatHistory);
     expect(html).toContain('href="https://myaccount.google.com/connections"');
