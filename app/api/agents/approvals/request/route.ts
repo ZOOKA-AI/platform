@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { hasScope, requestApproval } from "@/lib/agents/command-center";
+import { getTask, hasScope, requestApproval } from "@/lib/agents/command-center";
 import {
   badRequest,
   callerOrganizationId,
@@ -48,6 +48,9 @@ async function POSTHandler(request: Request) {
     return badRequest("reason_required");
   }
 
+  if (parsed.data.taskId && !(await getTask({
+    organizationId: callerOrganizationId(caller), taskId: parsed.data.taskId, viewerUserId: null,
+  }))) return json({ error: "task_not_found" }, 404);
   const approval = await requestApproval(caller.agent, {
     organizationId: callerOrganizationId(caller),
     taskId: parsed.data.taskId ?? null,

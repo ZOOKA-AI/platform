@@ -1,5 +1,5 @@
 import { withPlatformClient } from "@/lib/db/platform-client";
-import { agentIdentityForTask, failPendingTask } from "@/lib/agents/command-center";
+import { agentIdentityForTask, failPendingTask, getTask } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
@@ -32,6 +32,8 @@ export type SchedulerConfig = {
    * so an owner pressing "run" cannot execute another tenant's work.
    */
   organizationId?: string;
+  /** A human queue trigger is limited to its own persisted tasks and schedules. */
+  viewerUserId?: string;
   /** Injected in tests so a scheduling pass never reaches the network. */
   fetchImpl?: typeof fetch;
 };
@@ -66,6 +68,7 @@ type Candidate = {
   title?: string | null;
   instruction?: string | null;
   ownerAgentId?: string | null;
+  actorUserId?: string | null;
 };
 
 /**
@@ -166,6 +169,9 @@ const PERMANENT_PRE_CLAIM_REFUSALS = new Set([
   "tool_not_assigned",
   "tool_not_authorized",
   "stored_probe_mismatch",
+  "task_actor_required",
+  "task_actor_not_authorized",
+  "stored_task_mismatch",
   "approval_rejected",
 ]);
 
@@ -188,7 +194,7 @@ async function failPreClaimRejection(task: Candidate, error: string | undefined)
       organizationId: task.organizationId,
       taskId: task.id,
       reason: `Rejected before claim: ${error ?? "unknown_error"}`,
-    })
+    }), task.actorUserId ?? null
   );
 }
 
@@ -217,9 +223,10 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
     try {
       // 1. Repair first: a task whose worker died must not block its workspace.
       const expired = await sql<
-        { id: string; taskId: string; organizationId: string; tool: string }[]
-      >`select id, "taskId", "organizationId", tool from "AgentExecution"
-        where status = 'running' and "leaseExpiresAt" is not null and "leaseExpiresAt" < now()
+        { id: string; taskId: string; organizationId: string; tool: string; actorUserId: string | null }[]
+      >`select e.id, e."taskId", e."organizationId", e.tool, t."actorUserId" from "AgentExecution" e
+        join "AgentTask" t on t.id=e."taskId" and t."organizationId"=e."organizationId"
+        where e.status = 'running' and e."leaseExpiresAt" is not null and e."leaseExpiresAt" < now()
         limit 50`;
       // Recurring schedules become tasks before anything is dispatched, inside this pass and
     // under the same advisory lock. A second scheduler cannot duplicate a slot: the work is
@@ -228,7 +235,26 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
     let materialised = { created: 0, advanced: 0, skipped: 0 };
     let materialiseError: string | null = null;
     try {
-      materialised = await materialiseDueSchedules({});
+      // The platform channel sees identity-only queue metadata. Schedule text,
+      // task inputs and evidence are loaded only in the stored actor's phase.
+      const schedules = await sql<{ id: string; organizationId: string; actorUserId: string | null }[]>`
+        select id, "organizationId", "actorUserId" from "AgentSchedule"
+        where enabled=true and "nextRunAt" <= now()
+          and (${config.organizationId ?? null}::text is null or "organizationId"=${config.organizationId ?? null})
+          and (${config.viewerUserId ?? null}::uuid is null or "actorUserId"=${config.viewerUserId ?? null}::uuid or "actorUserId" is null)
+          and ("actorUserId" is not null or tool in (
+            'workspace_readiness_inspect','load_skill','project_document_create','daily_evolution_cycle',
+            'studio_asset_list','studio_image_edit','studio_background_remove','studio_video_render',
+            'studio_promo_video','studio_ai_generate','studio_narration','studio_audio_edit'))
+        order by "nextRunAt", id limit 50`;
+      for (const schedule of schedules) {
+        const result = await withCommanderScope(schedule.organizationId, () => materialiseDueSchedules({
+          organizationId: schedule.organizationId, scheduleId: schedule.id, viewerUserId: schedule.actorUserId,
+        }), schedule.actorUserId);
+        materialised.created += result.created;
+        materialised.advanced += result.advanced;
+        materialised.skipped += result.skipped;
+      }
     } catch (error) {
       // A schedule that cannot be materialised must not stop execution of the tasks that
       // already exist; it is reported in the run row instead.
@@ -238,7 +264,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
 
     const repaired = await reclaimExpiredLeases(
         withCommanderScope,
-        expired.map((row) => ({ executionId: row.id, taskId: row.taskId, organizationId: row.organizationId, tool: row.tool })),
+        expired.map((row) => ({ executionId: row.id, taskId: row.taskId, organizationId: row.organizationId, tool: row.tool, actorUserId: row.actorUserId })),
         (tool) => WORKER_TOOLS[tool]?.readOnly === true
       );
 
@@ -270,21 +296,30 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
 
       // 3. Candidates, oldest first, then fair selection.
       const candidateLimit = Math.max(20, config.batchSize * 20);
-      const candidates = config.organizationId
-        ? await sql<Candidate[]>`
-            select id, "organizationId", "createdAt", payload, title, instruction, "ownerAgentId" from "AgentTask"
-            where status = 'pending' and "organizationId" = ${config.organizationId}
-            order by "createdAt" asc limit ${candidateLimit}`
-        : await sql<Candidate[]>`
-            select id, "organizationId", "createdAt", payload, title, instruction, "ownerAgentId" from "AgentTask"
-            where status = 'pending' order by "createdAt" asc limit ${candidateLimit}`;
+      const candidates = await sql<Candidate[]>`
+        select id, "organizationId", "createdAt", "actorUserId", "ownerAgentId" from "AgentTask"
+        where status = 'pending'
+          and (${config.organizationId ?? null}::text is null or "organizationId"=${config.organizationId ?? null})
+          and (${config.viewerUserId ?? null}::uuid is null or "actorUserId"=${config.viewerUserId ?? null}::uuid or "actorUserId" is null)
+          and ("actorUserId" is not null or payload->>'tool' in (
+            'workspace_readiness_inspect','load_skill','project_document_create','daily_evolution_cycle',
+            'studio_asset_list','studio_image_edit','studio_background_remove','studio_video_render',
+            'studio_promo_video','studio_ai_generate','studio_narration','studio_audio_edit'))
+        order by "createdAt", id limit ${candidateLimit}`;
       const chosen = selectFairly(candidates, runningByOrg, config, capacity);
 
       // 4. Each task runs inside its own workspace's transaction.
       const outcomes: SchedulerResult["outcomes"] = [];
-      for (const task of chosen) {
+      for (const metadata of chosen) {
+        const task = await withCommanderScope(metadata.organizationId, () => getTask({
+          organizationId: metadata.organizationId, taskId: metadata.id, viewerUserId: metadata.actorUserId ?? null,
+        }), metadata.actorUserId ?? null);
+        if (!task) {
+          outcomes.push({ taskId: metadata.id, organizationId: metadata.organizationId, status: "rejected", error: "task_actor_not_authorized" });
+          continue;
+        }
         const agent = await withCommanderScope(task.organizationId, () =>
-          agentIdentityForTask(task.organizationId, task.ownerAgentId ?? null)
+          agentIdentityForTask(task.organizationId, task.ownerAgentId ?? null), task.actorUserId
         );
         if (!agent) {
           const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_identity";
@@ -310,8 +345,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
           });
           continue;
         }
-        const outcome = await withCommanderScope(task.organizationId, () =>
-          runTask(agent as never, {
+        const outcome = await runTask(agent as never, {
             taskId: task.id,
             tool,
             fetchImpl: config.fetchImpl,
@@ -321,8 +355,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
                   ...(task.payload?.tool === "load_skill" ? {} : argumentsFromText(tool, task)),
                   ...(task.payload ?? {}),
                 }),
-          })
-        );
+          });
         if (isPermanentPreClaimRefusal(outcome)) {
           await failPreClaimRejection(task, outcome.error);
         }

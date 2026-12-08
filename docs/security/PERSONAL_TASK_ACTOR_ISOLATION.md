@@ -1,0 +1,108 @@
+# Personal connector task ownership
+
+This change belongs to the complete personal connector stack. It must not be
+deployed separately from the personal connection store, provider wrappers and
+authenticated connector entrypoints. No production database has been changed by
+the implementation or its fixtures.
+
+## Persisted authority
+
+Trusted task and schedule creation capture the full authenticated `actorUserId`.
+The `createdBy` display label remains an audit label, never an identity source.
+Model inputs, HTTP payloads, agent keys and approval authors cannot replace the
+stored actor. Legacy tasks and schedules are not backfilled. Personal account
+tasks without a provable full actor need to be recreated after sign-in.
+
+The worker loads only identity metadata through the existing service connection,
+scoped to the authenticated agent's organization and assignment. It then enters
+short database phases for that stored actor and rechecks current membership and
+the tool's existing role requirement. Provider calls happen outside transactions.
+The service connection receives no new grants, roles or bypass functions.
+
+Personal tools use the task's declared tool and normalized stored inputs. An
+explicit dispatch payload may only replay those exact inputs. Approval requests
+bind the task, tool, permissions and payload hash. External account mutations
+require approval even when an older agent preference permits unattended updates.
+Credential phases recheck membership, task activity and the workspace stop.
+
+## Credentials
+
+Generic worker credentials come only from the personal store, keyed by
+organization, full user and provider. Missing, revoked, expired or unreadable
+credentials fail closed. There is no platform token or legacy workspace fallback.
+
+Named GitHub probes remain under their existing administrative authorization.
+Their current secret value must have `WorkspaceSecret.lastModifiedBy` equal to
+the persisted actor. Trusted creation and rotation record that full writer.
+Legacy values remain unchanged with a null writer and require an explicit re-save;
+neither `createdBy` nor matching timestamps prove the current value's provenance.
+When B rotates A's value, A's personal probe can no longer consume that value.
+The separate operational administrative secret CRUD behavior is preserved.
+
+## Paid Agent admission and settlement
+
+Background personal connector tasks, including reads, require a freshly resolved
+paid entitlement. Synchronous Chat reads are handled separately by the Free Chat
+policy. The Chat Commander closure also requires the server-validated Agent mode
+flag before queueing any personal connector task, even for a paid workspace.
+Model fields or a reservation alone cannot enable that flag. Direct authenticated
+Agent task and schedule creation retain admission at dispatch.
+Entitlement reconciliation happens before the atomic database admission
+phase, so a Stripe lookup cannot hold a task or quota transaction open.
+
+An admitted Chat Agent turn may transfer its server-created `agent_run` UsageEvent
+through the trusted tool closure. The stored proof must match the task's exact
+organization and user, event kind and quantity. A direct or scheduled task obtains
+one atomic reservation at claim time. A retry or lease recovery reuses that proof.
+Claim, admission and execution-start commit together; a failed quota reservation
+rolls the claim back and never reaches the provider.
+
+Transfer, claim, retry, cancellation and settlement lock in the same order:
+the existing workspace `agent_run` usage lock, the proof lock when applicable,
+then task rows. This prevents a cancellation/Chat-void/worker race from deadlocking
+or spending twice.
+
+Chat `keep` retains its charge. Chat `void` records an explicit release request on
+referencing tasks. A shared proof can be released only when all references are
+cancelled, failed or blocked and no execution ever started. A committed attempt
+remains counted even after provider failure or mid-run cancellation. Safe queued
+cancellations reconcile a previously requested void; retries after release reserve
+again before doing work.
+
+## Evidence and dispatch privacy
+
+Application queries explicitly filter task, schedule, approval and decision
+history by the viewer even when tenant RLS is disabled. Linked execution history
+inherits the same filter. Shared agent keys use operational-only claim/report
+paths and receive only status and identifiers from trusted worker dispatch.
+Human queue triggers limit selection to their own tasks and operational jobs.
+
+Migration 0083 adds restrictive actor policies to tasks and schedules, with a
+current-membership check, plus linked-task policies on execution, approval and
+decision rows. Same-workspace user B cannot directly read A's personal evidence
+as either `zooka_app` or `zooka_runtime`. Actorless access is limited to explicitly
+listed internal tools; ambiguous legacy personal tasks remain hidden.
+
+Schedules copy the stored creator to every materialized occurrence. Platform
+selection loads queue identity metadata, then returns to each actor for inputs,
+materialization and lease recovery. Atomic task claim remains the execution
+winner when two dispatchers select the same metadata.
+
+## Local validation
+
+`tests/unit/personal-task-storage.test.ts` runs against PGlite by default and the
+same suite runs against a disposable native PostgreSQL database when
+`ZOOKA_TEST_WORKER_ACTOR_PG_URL` names a localhost database whose name starts with
+`zooka_personal_worker_fixture_`. The fixture refuses any other target. It applies
+0083 twice and exercises real application/runtime roles, linked evidence RLS,
+membership removal, assignment, exact proof validation, claim races, transfer
+versus void, cancellation versus admission, and named-secret current-writer
+provenance. Native-only concurrent-connection checks require the native run.
+
+`tests/unit/personal-worker-actor.test.ts` uses synthetic providers to verify full
+actor propagation, colliding audit labels, absent legacy actors, normal member
+reads, revocation, approval/resume, paid-plan downgrade, failed admission, stored
+payload pinning, cancellation/stops and provider I/O outside database phases.
+Existing Commander, worker, schedule, route, template and secret tests also cover
+the updated contracts. No real credentials, provider requests, payments, browser
+sessions or shared dependency installation are used by these fixtures.

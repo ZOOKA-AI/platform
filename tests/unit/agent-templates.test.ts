@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 const holder = vi.hoisted(() => ({
   db: null as ReturnType<typeof drizzle> | null,
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderScope: async (_org: string, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
     return holder.db;
@@ -60,6 +62,7 @@ beforeEach(async () => {
       readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8")
     );
   }
+  await applyTaskActorFixture(pg);
 });
 
 afterEach(async () => {

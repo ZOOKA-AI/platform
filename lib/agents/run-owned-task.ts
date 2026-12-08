@@ -1,12 +1,12 @@
 import "server-only";
 
-import { agentIdentityForTask, getTask } from "@/lib/agents/command-center";
+import { agentIdentityForTask, getTask, getTaskDispatchMetadata } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
 /**
- * Runs one known task of one workspace, entirely inside that workspace's tenant transaction.
+ * Runs one known task using short database phases in its own workspace.
  *
  * The cross-tenant scheduler deliberately refuses the production database (its platform connection
  * must never point at it), so production work that a workspace owner starts, or that the daily cron
@@ -21,7 +21,9 @@ export async function runOwnedTask(
   | WorkerOutcome
   | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
-  return withCommanderScope(organizationId, async () => {
+  const metadata = await getTaskDispatchMetadata({ organizationId, taskId });
+  if (!metadata) return { ok: false, status: "rejected", taskId, error: "task_not_found" };
+  const prepared = await withCommanderScope(organizationId, async () => {
     const task = await getTask({ organizationId, taskId });
     if (!task)
       return {
@@ -53,10 +55,14 @@ export async function runOwnedTask(
         taskId,
         error: "no_agent_identity",
       };
-    return runTask(agent as never, {
-      taskId,
-      tool,
-      payload: toolPayloadFor(tool, payload),
-    });
+    return { ok: true as const, agent, tool, payload };
+  }, metadata.actorUserId);
+  if (!prepared.ok) return prepared;
+  // The stored actor is loaded again by runTask; the dispatcher never supplies
+  // or substitutes a user identity, including when an admin resumes this task.
+  return runTask(prepared.agent as never, {
+    taskId,
+    tool: prepared.tool,
+    payload: prepared.tool === "github_repo_probe" ? prepared.payload : toolPayloadFor(prepared.tool, prepared.payload),
   });
 }

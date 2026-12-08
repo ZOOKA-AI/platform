@@ -1,5 +1,6 @@
 import type { WorkerTool } from "../worker-types";
 import { redact } from "../worker-types";
+import { personalWorkerActor } from "../worker-actor";
 import { browserRuntime } from "@/lib/browser/runtime";
 import { latestApprovalStatus, requestApproval } from "@/lib/agents/command-center";
 import {
@@ -81,6 +82,9 @@ export const browserTaskRun: WorkerTool = {
   timeoutMs: 120_000,
   maxAttempts: 1,
   async run(context) {
+    const actor = personalWorkerActor(context);
+    const runDb = context.runDb;
+    if (!actor || !runDb) return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
     const steps = parseSteps(context.payload.steps);
     if (!steps) return { ok: false, error: "invalid_steps", summary: "refused: invalid_steps" };
 
@@ -116,20 +120,20 @@ export const browserTaskRun: WorkerTool = {
           summary: "refused: a form submission must belong to a task, so a person can approve it",
         };
       }
-      const decision = await latestApprovalStatus(context.taskId, context.organizationId);
+      const decision = await runDb(() => latestApprovalStatus(context.taskId!, context.organizationId));
       if (decision === "rejected") {
         return { ok: false, error: "approval_rejected", summary: "refused: the submission was rejected by the owner" };
       }
       if (decision !== "approved") {
         if (decision === null) {
-          await requestApproval(
+          await runDb(() => requestApproval(
             { id: context.agentId } as never,
             {
               organizationId: context.organizationId,
-              taskId: context.taskId,
+              taskId: context.taskId!,
               reason: `The agent wants to submit a form: ${submits.map((step) => step.label ?? step.selector ?? "form").join(", ")}`,
             }
-          );
+          ));
         }
         return {
           ok: false,
@@ -140,23 +144,23 @@ export const browserTaskRun: WorkerTool = {
     }
 
     const caller: Caller = {
-      userId: "worker",
+      userId: actor.userId,
       organizationId: context.organizationId,
       role: "agent",
     };
 
-    const session = await createSession({
+    const session = await runDb(() => createSession({
       organizationId: context.organizationId,
-      ownerId: context.agentId,
+      ownerId: actor.userId,
       taskId: context.taskId ?? null,
       startUrl,
       ttlMinutes: 15,
-    });
+    }));
 
     const lines: string[] = [];
     let failed: string | null = null;
 
-    const started = await controlSession({ caller: { ...caller, role: "owner" }, sessionId: session.id, action: "start" }).catch(
+    const started = await controlSession({ caller, sessionId: session.id, action: "start", runDb }).catch(
       (error: unknown) => error
     );
     if (started instanceof Error) {
@@ -169,7 +173,7 @@ export const browserTaskRun: WorkerTool = {
       for (const [index, step] of steps.entries()) {
         const position = index + 1;
         // A pause, a take-over or an expiry stops the run here rather than after the next click.
-        const current = await getSession(context.organizationId, session.id);
+        const current = await runDb(() => getSession(context.organizationId, session.id));
         const verdict = current ? agentMayAct(current) : { ok: false as const, reason: "session_missing" };
         if (verdict.ok === false) {
           failed = verdict.reason;
@@ -180,12 +184,12 @@ export const browserTaskRun: WorkerTool = {
           const result = await browserRuntime().navigate(session.id, context.organizationId, step.url ?? "");
           if ("ok" in result && result.ok) {
             lines.push(`${position}. navigate → ${result.url} (${result.title.slice(0, 60)})`);
-            await appendEvent({
+            await runDb(() => appendEvent({
               organizationId: context.organizationId,
               sessionId: session.id,
               kind: "navigate",
               detail: { url: result.url, title: result.title.slice(0, 120) },
-            });
+            }));
           } else {
             failed = "code" in result ? result.code : "navigation_failed";
             lines.push(`${position}. navigate failed: ${failed}`);
@@ -197,7 +201,7 @@ export const browserTaskRun: WorkerTool = {
           const result = await browserRuntime().click(session.id, context.organizationId, step.selector ?? "");
           if ("ok" in result && result.ok) {
             lines.push(`${position}. click ${step.selector}`);
-            await appendEvent({ organizationId: context.organizationId, sessionId: session.id, kind: "click", detail: { selector: step.selector } });
+            await runDb(() => appendEvent({ organizationId: context.organizationId, sessionId: session.id, kind: "click", detail: { selector: step.selector } }));
           } else {
             failed = "code" in result ? result.code : "click_failed";
             lines.push(`${position}. click failed: ${failed}`);
@@ -216,12 +220,12 @@ export const browserTaskRun: WorkerTool = {
             lines.push(`${position}. type into ${step.selector}`);
             // The value is redacted before it reaches the timeline: a typed password must not be
             // readable later from the session record.
-            await appendEvent({
+            await runDb(() => appendEvent({
               organizationId: context.organizationId,
               sessionId: session.id,
               kind: "type",
               detail: { selector: step.selector, characters: (step.text ?? "").length },
-            });
+            }));
           } else {
             failed = "code" in result ? result.code : "type_failed";
             lines.push(`${position}. type failed: ${failed}`);
@@ -262,12 +266,12 @@ export const browserTaskRun: WorkerTool = {
           });
           if ("ok" in result && result.ok) {
             lines.push(`${position}. read ${result.text.length} characters from ${result.url}`);
-            await appendEvent({
+            await runDb(() => appendEvent({
               organizationId: context.organizationId,
               sessionId: session.id,
               kind: "read",
               detail: { url: result.url, characters: result.text.length },
-            });
+            }));
           } else {
             failed = "code" in result ? result.code : "read_failed";
             break;
@@ -277,12 +281,12 @@ export const browserTaskRun: WorkerTool = {
         if (step.action === "submit") {
           const result = await browserRuntime().click(session.id, context.organizationId, step.selector ?? "form");
           if ("ok" in result && result.ok) {
-            await appendEvent({
+            await runDb(() => appendEvent({
               organizationId: context.organizationId,
               sessionId: session.id,
               kind: "submit_approved",
               detail: { selector: step.selector, label: step.label ?? null },
-            });
+            }));
             lines.push(`${position}. submitted ${step.label ?? step.selector} on an approved decision`);
           } else {
             failed = "code" in result ? result.code : "submit_failed";
@@ -298,7 +302,7 @@ export const browserTaskRun: WorkerTool = {
             step.label ?? `step-${position}`
           );
           if ("ok" in result && result.ok) {
-            await recordEvidence({
+            await runDb(() => recordEvidence({
               organizationId: context.organizationId,
               sessionId: session.id,
               label: step.label ?? `step-${position}`,
@@ -306,7 +310,7 @@ export const browserTaskRun: WorkerTool = {
               title: result.title.slice(0, 200),
               path: result.path,
               bytes: result.bytes,
-            });
+            }));
             lines.push(`${position}. screenshot saved (${result.bytes} bytes)`);
           } else {
             failed = "code" in result ? result.code : "screenshot_failed";
@@ -329,8 +333,8 @@ export const browserTaskRun: WorkerTool = {
         ? { ok: false, error: failed, summary: redact(summary) }
         : { ok: true, summary: redact(summary), evidence };
     } finally {
-      const events = await listEvents(context.organizationId, session.id, 1).catch(() => []);
-      await controlSession({ caller: { ...caller, role: "owner" }, sessionId: session.id, action: "stop" }).catch(
+      const events = await runDb(() => listEvents(context.organizationId, session.id, 1)).catch(() => []);
+      await controlSession({ caller, sessionId: session.id, action: "stop", runDb }).catch(
         () => undefined
       );
       void events;

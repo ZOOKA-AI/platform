@@ -27,6 +27,7 @@ import {
 } from "@/lib/media/gateway-image";
 import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 /**
  * Command layer for the workspace agent.
@@ -486,6 +487,7 @@ async function execute(
     const projectId = evolve ? await evolutionProjectId(input.organizationId) : null;
     const task = await createTask({
       organizationId: input.organizationId,
+      actorUserId: input.userId,
       title: evolve ? evolutionTaskTitle(dubaiDate()) : "Platform readiness inspection",
       instruction: evolve
         ? "Run the native daily evolution cycle (collect, score, specify) for this workspace."
@@ -606,7 +608,7 @@ async function completeIntegrationStatusCommand(input: RunCommandInput): Promise
   try {
     const status = await getLiveIntegrationStatus(input.organizationId, {
       googleConfigured: isGoogleDriveConfigured(),
-      runDb: (work) => commandPhase(input, work),
+      runDb: integrationDbPhases({ organizationId: input.organizationId, userId: input.userId }),
     });
     const connected = [...status.connected];
     const needsReconnect = [...status.needsReconnect];

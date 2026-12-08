@@ -4,6 +4,8 @@ import { and, asc, desc, eq, lte } from "drizzle-orm";
 
 import { db } from "@/lib/db/queries";
 import { agentSchedule, agentTask } from "@/lib/db/schema";
+import { isUuid } from "@/lib/db/tenant";
+import { scheduleViewerPredicate, taskViewerPredicate } from "./task-visibility";
 
 import { nextRunAfter, isValidCron, isValidTimezone } from "./cron";
 
@@ -38,6 +40,7 @@ export type ScheduleRecord = {
   nextRunAt: Date | null;
   lastRunAt?: Date | null;
   createdBy: string;
+  actorUserId?: string | null;
 };
 
 /** The next instant a schedule should fire, or null if its expression cannot fire again. */
@@ -63,6 +66,8 @@ export async function materialiseDueSchedules(input: {
   now?: Date;
   limit?: number;
   organizationId?: string;
+  scheduleId?: string;
+  viewerUserId?: string | null;
 }): Promise<MaterialiseResult> {
   const now = input.now ?? new Date();
   const limit = input.limit ?? 50;
@@ -71,9 +76,10 @@ export async function materialiseDueSchedules(input: {
     .select()
     .from(agentSchedule)
     .where(
-      input.organizationId
-        ? and(eq(agentSchedule.enabled, true), lte(agentSchedule.nextRunAt, now), eq(agentSchedule.organizationId, input.organizationId))
-        : and(eq(agentSchedule.enabled, true), lte(agentSchedule.nextRunAt, now))
+      and(eq(agentSchedule.enabled, true), lte(agentSchedule.nextRunAt, now),
+        input.organizationId ? eq(agentSchedule.organizationId, input.organizationId) : undefined,
+        input.scheduleId ? eq(agentSchedule.id, input.scheduleId) : undefined,
+        scheduleViewerPredicate(input.viewerUserId))
     )
     .orderBy(asc(agentSchedule.nextRunAt))
     .limit(limit)) as ScheduleRecord[];
@@ -107,6 +113,7 @@ export async function materialiseDueSchedules(input: {
         status: "pending",
         approvalRequired: false,
         createdBy: schedule.createdBy ?? "scheduler",
+        actorUserId: schedule.actorUserId ?? null,
         scheduleId: schedule.id,
         scheduledFor: slot,
         payload: { tool: schedule.tool },
@@ -151,6 +158,7 @@ export async function materialiseDueSchedules(input: {
 /** Pausing keeps the expression and the history; it only stops materialisation. */
 export async function setScheduleEnabled(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   scheduleId: string;
   enabled: boolean;
   now?: Date;
@@ -159,7 +167,7 @@ export async function setScheduleEnabled(input: {
   const [existing] = (await db
     .select()
     .from(agentSchedule)
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId), scheduleViewerPredicate(input.viewerUserId)))
     .limit(1)) as ScheduleRecord[];
 
   if (!existing) return null;
@@ -171,7 +179,7 @@ export async function setScheduleEnabled(input: {
   const [row] = await db
     .update(agentSchedule)
     .set({ enabled: input.enabled, nextRunAt, updatedAt: now })
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId), scheduleViewerPredicate(input.viewerUserId)))
     .returning();
 
   return (row ?? null) as ScheduleRecord | null;
@@ -213,6 +221,8 @@ export type ScheduleInput = {
   agentId?: string | null;
   missedRunPolicy?: "skip" | "run_once";
   createdBy?: string;
+  /** The creator from the authenticated server context. */
+  actorUserId?: string | null;
 };
 
 const DEFAULT_TOOL = "github_repo_inspect";
@@ -235,6 +245,7 @@ export function validateScheduleInput(input: {
 }
 
 export async function createSchedule(input: ScheduleInput): Promise<ScheduleRecord | { error: string }> {
+  if (input.actorUserId != null && !isUuid(input.actorUserId)) return { error: "invalid_task_actor" };
   const check = validateScheduleInput({ cronExpression: input.cronExpression, timezone: input.timezone });
   if (!check.ok) return { error: check.error };
 
@@ -256,27 +267,28 @@ export async function createSchedule(input: ScheduleInput): Promise<ScheduleReco
       missedRunPolicy: input.missedRunPolicy ?? "skip",
       nextRunAt: next,
       createdBy: input.createdBy ?? "owner",
+      actorUserId: input.actorUserId ?? null,
     })
     .returning();
 
   return row as unknown as ScheduleRecord;
 }
 
-export async function listSchedules(organizationId: string, limit = 50): Promise<ScheduleRecord[]> {
+export async function listSchedules(organizationId: string, limit = 50, viewerUserId?: string | null): Promise<ScheduleRecord[]> {
   const rows = await db
     .select()
     .from(agentSchedule)
-    .where(eq(agentSchedule.organizationId, organizationId))
+    .where(and(eq(agentSchedule.organizationId, organizationId), scheduleViewerPredicate(viewerUserId)))
     .orderBy(asc(agentSchedule.nextRunAt))
     .limit(Math.min(Math.max(limit, 1), 100));
   return rows as unknown as ScheduleRecord[];
 }
 
-export async function getSchedule(input: { organizationId: string; scheduleId: string }): Promise<ScheduleRecord | null> {
+export async function getSchedule(input: { organizationId: string; scheduleId: string; viewerUserId?: string | null }): Promise<ScheduleRecord | null> {
   const [row] = await db
     .select()
     .from(agentSchedule)
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId), scheduleViewerPredicate(input.viewerUserId)))
     .limit(1);
   return (row as unknown as ScheduleRecord) ?? null;
 }
@@ -290,10 +302,11 @@ export async function getSchedule(input: { organizationId: string; scheduleId: s
  */
 export async function updateSchedule(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   scheduleId: string;
   patch: Partial<Pick<ScheduleInput, "title" | "instruction" | "cronExpression" | "timezone" | "tool" | "missedRunPolicy">>;
 }): Promise<ScheduleRecord | { error: string } | null> {
-  const current = await getSchedule({ organizationId: input.organizationId, scheduleId: input.scheduleId });
+  const current = await getSchedule(input);
   if (!current) return null;
 
   const cronExpression = input.patch.cronExpression?.trim() ?? current.cronExpression;
@@ -319,7 +332,7 @@ export async function updateSchedule(input: {
       nextRunAt: next,
       updatedAt: new Date(),
     })
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId), scheduleViewerPredicate(input.viewerUserId)))
     .returning();
 
   return row as unknown as ScheduleRecord;
@@ -331,10 +344,10 @@ export async function updateSchedule(input: {
  * Its tasks stay. They are execution history, and deleting the record of work that ran
  * would make the history disagree with what happened. Only the schedule is removed.
  */
-export async function deleteSchedule(input: { organizationId: string; scheduleId: string }): Promise<boolean> {
+export async function deleteSchedule(input: { organizationId: string; scheduleId: string; viewerUserId?: string | null }): Promise<boolean> {
   const rows = await db
     .delete(agentSchedule)
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId), scheduleViewerPredicate(input.viewerUserId)))
     .returning({ id: agentSchedule.id });
   return rows.length > 0;
 }
@@ -342,6 +355,7 @@ export async function deleteSchedule(input: { organizationId: string; scheduleId
 /** The tasks a schedule produced, newest first. Real rows, including the ones that failed. */
 export async function scheduleHistory(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   scheduleId: string;
   limit?: number;
 }): Promise<Array<{ id: string; status: string; scheduledFor: string | null; createdAt: string; title: string }>> {
@@ -354,7 +368,7 @@ export async function scheduleHistory(input: {
       title: agentTask.title,
     })
     .from(agentTask)
-    .where(and(eq(agentTask.scheduleId, input.scheduleId), eq(agentTask.organizationId, input.organizationId)))
+    .where(and(eq(agentTask.scheduleId, input.scheduleId), eq(agentTask.organizationId, input.organizationId), taskViewerPredicate(input.viewerUserId)))
     .orderBy(desc(agentTask.scheduledFor))
     .limit(Math.min(Math.max(input.limit ?? 20, 1), 100));
 

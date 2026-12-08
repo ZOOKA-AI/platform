@@ -158,7 +158,7 @@ async function DashboardDetails({ context, lang }: {
         ).chats,
       "chats"
     ),
-    section(async () => summarizeSchedules(await listSchedules(org, 50)), "schedules"),
+    section(async () => summarizeSchedules(await withCommanderScope(org, () => listSchedules(org, 50, context.user.id), context.user.id)), "schedules"),
     section(async () => summarizeIntegrations(await getLiveIntegrationStatus(org, {
       runDb: integrationDbPhases({ organizationId: org, userId: context.user.id }),
     })), "integrations"),

@@ -701,6 +701,8 @@ export const workspaceSecret = pgTable(
     name: varchar("name", { length: 64 }).notNull(),
     encryptedValue: text("encryptedValue").notNull(),
     createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    /** Trusted writer of the current value; legacy rows require an explicit re-save. */
+    lastModifiedBy: uuid("lastModifiedBy"),
     createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
@@ -926,6 +928,8 @@ export const agentSchedule = pgTable(
     nextRunAt: timestamp("nextRunAt", { withTimezone: true }),
     lastRunAt: timestamp("lastRunAt", { withTimezone: true }),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
+    // Full authenticated creator; legacy schedules remain null and cannot use personal accounts.
+    actorUserId: uuid("actorUserId"),
     createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -985,6 +989,10 @@ export const agentTask = pgTable(
     claimedAt: timestamp("claimedAt"),
     reportedAt: timestamp("reportedAt"),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
+    // Authorization identity, distinct from the display/audit label above. Never infer it from payload.
+    actorUserId: uuid("actorUserId"),
+    agentUsageReservationId: uuid("agentUsageReservationId"),
+    agentUsageReleaseRequested: boolean("agentUsageReleaseRequested").notNull().default(false),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => ({

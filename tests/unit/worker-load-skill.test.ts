@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderScope: async (_org: string, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/db/skills", () => ({
   listWorkspaceSkills: async () => [],
   getWorkspaceSkillByName: async (organizationId: string, name: string) =>
@@ -15,6 +16,7 @@ vi.mock("@/lib/db/skills", () => ({
 }));
 vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
 vi.mock("@/lib/agents/command-center", () => ({
+  getTaskDispatchMetadata: async () => ({ organizationId: "org-a", actorUserId: null }),
   getTask: async () => ({ status: "running", payload: {} }),
   countExecutions: async () => 0,
   countCrashRecoveries: async () => 0,

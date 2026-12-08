@@ -52,8 +52,8 @@ async function GETHandler(request: Request, context: Params) {
 
   const [agents, tasks, executions, schedules, documents] = await Promise.all([
     listProjectAgents(organizationId, id),
-    listProjectTasks({ organizationId, projectId: id, limit: query.data.limit ?? 20 }),
-    listProjectExecutions({ organizationId, projectId: id, limit: query.data.limit ?? 20 }),
+    listProjectTasks({ organizationId, projectId: id, limit: query.data.limit ?? 20, viewerUserId: caller.kind === "owner" ? caller.userId : null }),
+    listProjectExecutions({ organizationId, projectId: id, limit: query.data.limit ?? 20, viewerUserId: caller.kind === "owner" ? caller.userId : null }),
     listProjectSchedules(organizationId, id),
     listProjectDocuments(organizationId, id, 20),
   ]);

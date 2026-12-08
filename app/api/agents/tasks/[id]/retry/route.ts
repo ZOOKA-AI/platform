@@ -34,6 +34,7 @@ async function POSTHandler(
   }
 
   const result = await retryTask({
+      viewerUserId: caller.userId,
     organizationId: callerOrganizationId(caller),
     taskId: parsedId.data,
     // canManage above narrows the caller to an owner, so this is a signed-in human.

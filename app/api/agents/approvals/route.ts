@@ -32,6 +32,7 @@ async function GETHandler(request: Request) {
   }
 
   const approvals = await listApprovals(callerOrganizationId(caller), {
+    viewerUserId: caller.kind === "owner" ? caller.userId : null,
     status: parsed.data.status,
     limit: parsed.data.limit,
   });

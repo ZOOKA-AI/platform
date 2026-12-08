@@ -1,0 +1,365 @@
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle as embeddedDrizzle } from "drizzle-orm/pglite";
+import { drizzle as postgresDrizzle } from "drizzle-orm/postgres-js";
+import { sql } from "drizzle-orm";
+import postgres from "postgres";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ service: null as unknown }));
+vi.mock("@/lib/db/service-client", () => ({
+  serviceConnectionAvailable: () => Boolean(state.service),
+  serviceDb: () => state.service,
+}));
+// Any accidental unscoped query must hit an unused local port, never a saved URL.
+vi.mock("@/lib/db/connection-policy", () => ({ primaryDatabaseUrl: () => "postgres://unused@127.0.0.1:1/unused", assertDatabaseBinding: (url: string) => url }));
+
+import * as center from "@/lib/agents/command-center";
+import { runWithCommanderDb } from "@/lib/db/tenant-context";
+import { reserveWorkspaceUsage, settleWorkspaceUsageReservation } from "@/lib/db/queries";
+import { reserveTaskAgentUsage } from "@/lib/agents/task-admission";
+import { createSchedule, getSchedule, listSchedules, materialiseDueSchedules, scheduleHistory, updateSchedule } from "@/lib/agents/schedule";
+import { createWorkspaceSecret, getPersonalWorkspaceSecretValue, rotateWorkspaceSecret } from "@/lib/db/workspace-secrets";
+import { encryptWorkspaceSecret } from "@/lib/workspace/secrets/crypto";
+import { githubRepoProbe } from "@/lib/agents/worker-tools/github-inspect";
+import { bindIntegrationActor } from "@/lib/integrations/db-phase";
+
+const ORG = "10000000-1111-4111-8111-111111111111";
+const OTHER_ORG = "10000000-2222-4222-8222-222222222222";
+const A = "aaaaaaaa-1111-4111-8111-111111111111";
+const B = "aaaaaaaa-2222-4222-8222-222222222222";
+const AGENT = "30000000-1111-4111-8111-111111111111";
+const OTHER_AGENT = "30000000-2222-4222-8222-222222222222";
+const LEGACY = "40000000-1111-4111-8111-111111111111";
+const actorA = { organizationId: ORG, userId: A };
+const actorB = { organizationId: ORG, userId: B };
+const agent = { id: AGENT, organizationId: ORG, scopes: ["task:claim", "task:report"] };
+const nativeUrl = process.env.ZOOKA_TEST_WORKER_ACTOR_PG_URL;
+let pg: PGlite | undefined;
+let native: ReturnType<typeof postgres> | undefined;
+let database: ReturnType<typeof postgresDrizzle>;
+let exec: (statement: string) => Promise<unknown>;
+const migration = (name: string) => readFileSync(`lib/db/migrations/${name}`, "utf8");
+const normalize = <T,>(result: unknown): T[] => Array.isArray(result) ? result : (result as { rows: T[] }).rows;
+
+async function query(statement: string): Promise<Record<string, unknown>[]> {
+  if (native) return [...await native.unsafe(statement)];
+  return (await pg!.query<Record<string, unknown>>(statement)).rows;
+}
+
+async function asActor<T>(actor: { organizationId: string; userId: string }, work: () => Promise<T>, role = "zooka_runtime"): Promise<T> {
+  return database.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.organization_id', ${actor.organizationId}, true), set_config('app.user_id', ${actor.userId}, true)`);
+    await tx.execute(sql.raw(`set local role ${role}`));
+    return runWithCommanderDb(tx, work);
+  });
+}
+
+async function admin<T>(work: () => Promise<T>): Promise<T> {
+  return database.transaction((tx) => runWithCommanderDb(tx, work));
+}
+
+async function countUsage() {
+  return Number((await query('select count(*) as n from "UsageEvent"'))[0].n);
+}
+
+async function taskFor(userId = A, extra: Partial<center.CreateTaskInput> = {}) {
+  return asActor({ organizationId: ORG, userId }, () => center.createTask({
+    organizationId: ORG, actorUserId: userId, createdBy: "user:aaaaaaaa",
+    title: "Personal inspection", instruction: "Inspect this person's connected account",
+    payload: { tool: "github_repo_inspect", repo: "zooka-ai/platform", paths: [] }, ...extra,
+  }));
+}
+
+async function reserve() {
+  const result = await asActor(actorA, () => reserveWorkspaceUsage({ ...actorA, event: "agent_run", limit: 10 }));
+  if (!result.allowed) throw new Error("fixture_reservation_denied");
+  return result.reservationId;
+}
+
+async function claimAndAdmit(taskId: string, limit = 10, agentId = AGENT, openAttempt = false) {
+  return asActor(actorA, async () => {
+    const claim = await center.claimTask({ ...agent, id: agentId } as never, taskId);
+    if (!claim.ok) return { ok: false as const, error: claim.error };
+    const admission = await reserveTaskAgentUsage({ ...actorA, taskId, agentId, limit });
+    if (!admission.ok) throw new Error(admission.error);
+    if (openAttempt) {
+      const started = await center.startExecution({ organizationId: ORG, taskId, agentId, tool: "github_repo_inspect", attempt: 1 });
+      if (!started.ok) throw new Error(started.error);
+    }
+    return admission;
+  });
+}
+
+beforeAll(async () => {
+  if (nativeUrl) {
+    const url = new URL(nativeUrl);
+    if (url.hostname !== "127.0.0.1" || !url.pathname.startsWith("/zooka_personal_worker_fixture_")) throw new Error("disposable_local_worker_database_required");
+    native = postgres(nativeUrl, { max: 5, onnotice: () => {} });
+    database = postgresDrizzle(native);
+    exec = (statement) => native!.unsafe(statement);
+  } else {
+    pg = new PGlite();
+    database = embeddedDrizzle(pg) as unknown as typeof database;
+    exec = (statement) => pg!.exec(statement);
+  }
+  state.service = database;
+  vi.stubEnv("TENANT_RLS_ENABLED", "on");
+  vi.stubEnv("WORKSPACE_SECRETS_ENCRYPTION_KEY", Buffer.alloc(32, 19).toString("base64"));
+  await exec('create table "Organization" (id uuid primary key); create table "User" (id uuid primary key);');
+  await exec('create role zooka_runtime nologin nosuperuser nobypassrls; create table "OrganizationMember" ("organizationId" uuid, "userId" uuid, role text, primary key ("organizationId", "userId")); create table "UsageEvent" (id uuid primary key default gen_random_uuid(), "organizationId" uuid not null, "userId" uuid not null, event varchar(64), quantity integer default 1, "createdAt" timestamp default now());');
+  for (const name of ["0027_agent_command_center.sql", "0029_workspace_secrets.sql", "pending/0028_agent_tenant_scope.sql", "pending/0030_agent_rls_policies.sql", "pending/0033_decision_audit_uniqueness.sql", "pending/0038_schedule_and_agent_model.sql", "pending/0040_agent_tools_and_instructions.sql", "pending/0041_workspace_projects.sql", "pending/0034_agent_execution.sql", "pending/0035_worker_lease_and_scheduler.sql", "pending/0070_agent_permissions.sql"]) {
+    await exec(migration(name));
+  }
+  await exec(`insert into "AgentTask" (id, "organizationId", title, instruction, "createdBy", payload) values ('${LEGACY}','${ORG}','Legacy row','Legacy account evidence','user:aaaaaaaa','{"tool":"github_repo_inspect"}');`);
+  await exec(migration("pending/0083_task_actor_identity.sql"));
+  await exec(migration("pending/0083_task_actor_identity.sql"));
+  // Fixture grants reproduce app/runtime access without changing migration privileges.
+  await exec('grant usage on schema public to zooka_runtime, zooka_app; grant select, insert, update, delete on "OrganizationMember", "UsageEvent", "AgentTask", "AgentSchedule", "AgentApproval", "AgentDecision", "AgentIdentity", "AgentExecution" to zooka_runtime, zooka_app; create policy fixture_schedule_org on "AgentSchedule" for all using ("organizationId"=current_setting(\'app.organization_id\',true)) with check ("organizationId"=current_setting(\'app.organization_id\',true));');
+}, 60000);
+
+beforeEach(async () => {
+  await exec('delete from "WorkspaceSecret";');
+  await exec(`insert into "Organization" values ('${ORG}') on conflict do nothing; insert into "User" values ('${A}'),('${B}') on conflict do nothing;`);
+  await exec('delete from "AgentExecution"; delete from "AgentApproval"; delete from "AgentDecision"; delete from "AgentTask"; delete from "AgentSchedule"; delete from "AgentIdentity"; delete from "UsageEvent"; delete from "OrganizationMember";');
+  await exec(`insert into "OrganizationMember" values ('${ORG}','${A}','owner'),('${ORG}','${B}','member'); insert into "AgentIdentity" (id,"organizationId",slug,"displayName",role,"keyHash") values ('${AGENT}','${ORG}','worker-a','Worker A','worker','synthetic-a'),('${OTHER_AGENT}','${ORG}','worker-b','Worker B','worker','synthetic-b');`);
+});
+
+afterAll(async () => { vi.unstubAllEnvs(); state.service = null; await native?.end(); await pg?.close(); });
+
+describe("0083 actor persistence and evidence isolation", () => {
+  it("is additive, nullable and applies twice without guessing legacy ownership", async () => {
+    await exec(`insert into "AgentTask" (id,"organizationId",title,instruction,"createdBy",payload) values ('${LEGACY}','${ORG}','Old task','Old instructions','user:${A}','{"tool":"github_repo_inspect","userId":"${A}"}');`);
+    await exec(migration("pending/0083_task_actor_identity.sql"));
+    const row = (await query(`select "actorUserId", "createdBy", payload from "AgentTask" where id='${LEGACY}'`))[0];
+    expect(row.actorUserId).toBeNull();
+    expect(row.createdBy).toBe(`user:${A}`);
+    expect(await asActor(actorA, () => center.getTask({ organizationId: ORG, taskId: LEGACY }))).toBeNull();
+  });
+
+  it("preserves full colliding-prefix actors and filters application reads even with a privileged connection", async () => {
+    const a = await taskFor(A);
+    const b = await taskFor(B);
+    expect(a.createdBy).toBe(b.createdBy);
+    expect(a.actorUserId).toBe(A);
+    expect(b.actorUserId).toBe(B);
+    expect(await admin(() => center.getTask({ organizationId: ORG, taskId: a.id, viewerUserId: B }))).toBeNull();
+    expect((await admin(() => center.listTasks({ organizationId: ORG, viewerUserId: B }))).map((row) => row.id)).toEqual([b.id]);
+    expect((await admin(() => center.listTaskPage({ organizationId: ORG, viewerUserId: A }))).tasks.map((row) => row.id)).toEqual([a.id]);
+  });
+
+  it.each(["zooka_runtime", "zooka_app"])("blocks direct same-workspace %s reads of A's task and linked records by B", async (role) => {
+    const a = await taskFor(A);
+    await exec(`insert into "AgentExecution" ("taskId","organizationId",tool,"resultSummary") values ('${a.id}','${ORG}','github_repo_inspect','private-summary'); insert into "AgentApproval" ("taskId","organizationId",reason) values ('${a.id}','${ORG}','private-approval'); insert into "AgentDecision" ("taskId","organizationId",title,body) values ('${a.id}','${ORG}','private-title','private-evidence');`);
+    for (const table of ["AgentTask", "AgentExecution", "AgentApproval", "AgentDecision"]) {
+      const own = await asActor(actorA, async () => normalize(await (await import("@/lib/db/queries")).db.execute(sql.raw(`select * from "${table}"`))), role);
+      const other = await asActor(actorB, async () => normalize(await (await import("@/lib/db/queries")).db.execute(sql.raw(`select * from "${table}"`))), role);
+      expect(own).toHaveLength(1);
+      expect(other).toHaveLength(0);
+    }
+    await exec(`delete from "OrganizationMember" where "userId"='${A}'`);
+    expect(await asActor(actorA, () => center.getTask({ organizationId: ORG, taskId: a.id }), role)).toBeNull();
+  });
+
+  it("returns only dispatch metadata and enforces exact agent assignment", async () => {
+    const task = await taskFor(A, { ownerAgentId: AGENT });
+    const meta = await center.getTaskDispatchMetadata({ organizationId: ORG, taskId: task.id, agentId: AGENT });
+    expect(Object.keys(meta!).sort()).toEqual(["actorUserId", "id", "organizationId", "ownerAgentId"]);
+    expect(await center.getTaskDispatchMetadata({ organizationId: ORG, taskId: task.id, agentId: OTHER_AGENT })).toBeNull();
+    expect(await center.getTaskDispatchMetadata({ organizationId: OTHER_ORG, taskId: task.id, agentId: AGENT })).toBeNull();
+    expect(await center.nextTaskDispatchMetadata({ organizationId: ORG, agentId: OTHER_AGENT })).toBeNull();
+    expect((await center.nextTaskDispatchMetadata({ organizationId: ORG, agentId: AGENT }))?.id).toBe(task.id);
+  });
+
+  it("copies only a schedule's stored actor into each materialized occurrence", async () => {
+    const created = await asActor(actorA, () => createSchedule({ organizationId: ORG, actorUserId: A, title: "Inspect account", instruction: "Inspect my own connection", tool: "github_repo_inspect", cronExpression: "*/10 * * * *" }));
+    if ("error" in created) throw new Error(created.error);
+    await exec(`update "AgentSchedule" set "nextRunAt"=now()-interval '1 minute' where id='${created.id}'`);
+    await asActor(actorA, () => materialiseDueSchedules({ organizationId: ORG }));
+    const rows = await query(`select "actorUserId" from "AgentTask" where "scheduleId"='${created.id}'`);
+    expect(rows).toEqual([{ actorUserId: A }]);
+    expect(await admin(() => getSchedule({ organizationId: ORG, scheduleId: created.id, viewerUserId: B }))).toBeNull();
+    expect(await admin(() => listSchedules(ORG, 50, B))).toHaveLength(0);
+    expect(await admin(() => scheduleHistory({ organizationId: ORG, scheduleId: created.id, viewerUserId: B }))).toHaveLength(0);
+    expect(await admin(() => updateSchedule({ organizationId: ORG, scheduleId: created.id, viewerUserId: B, patch: { tool: "connector_read" } }))).toBeNull();
+    expect(await asActor(actorB, () => getSchedule({ organizationId: ORG, scheduleId: created.id }))).toBeNull();
+  });
+
+  it("refuses shared-key claim/report of personal tasks even with RLS bypassed by the fixture owner", async () => {
+    const task = await taskFor();
+    expect(await admin(() => center.claimTask(agent as never, task.id, null))).toMatchObject({ ok: false, error: "task_not_found" });
+    await claimAndAdmit(task.id);
+    expect(await admin(() => center.reportTask(agent as never, { taskId: task.id, status: "completed", evidence: "forged private report", viewerUserId: null }))).toBeNull();
+    expect((await query(`select status from "AgentTask" where id='${task.id}'`))[0].status).toBe("in_progress");
+  });
+
+  it("preserves explicitly internal actorless work while hiding ambiguous legacy work from queue selection", async () => {
+    await admin(() => center.createTask({ organizationId: ORG, title: "Ambiguous old task", instruction: "No reliable actor", payload: { tool: "github_repo_inspect" } }));
+    const operational = await admin(() => center.createTask({ organizationId: ORG, title: "Internal readiness", instruction: "Read workspace readiness", payload: { tool: "workspace_readiness_inspect", label: "Ready" } }));
+    expect((await center.nextTaskDispatchMetadata({ organizationId: ORG, agentId: AGENT }))?.id).toBe(operational.id);
+    expect((await asActor(actorB, () => center.listTasks({ organizationId: ORG }))).map((row) => row.id)).toEqual([operational.id]);
+  });
+
+  it("binds approval to the task command and permits only the actor to decide it", async () => {
+    const task = await taskFor();
+    const request = { organizationId: ORG, taskId: task.id, permissions: ["update"] as ["update"], tool: "browser_task_run", payload: { startUrl: "https://example.test", steps: [{ action: "type", text: "A" }] } };
+    const first = await asActor(actorA, () => center.requestTaskApproval(agent, request));
+    if (!("approvalId" in first) || !first.approvalId) throw new Error("missing_approval");
+    expect(await admin(() => center.decideApproval({ organizationId: ORG, approvalId: first.approvalId!, decision: "approved", decidedBy: B, viewerUserId: B }))).toBeNull();
+    await asActor(actorA, () => center.decideApproval({ organizationId: ORG, approvalId: first.approvalId!, decision: "approved", decidedBy: A, viewerUserId: A }));
+    expect(await asActor(actorA, () => center.requestTaskApproval(agent, request))).toMatchObject({ outcome: "approved" });
+    expect(await asActor(actorA, () => center.requestTaskApproval(agent, { ...request, payload: { ...request.payload, steps: [{ action: "type", text: "B" }] } }))).toMatchObject({ outcome: "pending" });
+  });
+});
+
+describe("one durable Agent admission per task", () => {
+  it("reuses a transferred reservation and a retried task without another charge", async () => {
+    const reservationId = await reserve();
+    const task = await taskFor(A, { agentUsageReservationId: reservationId });
+    expect(await claimAndAdmit(task.id)).toMatchObject({ ok: true, reused: true, reservationId });
+    await exec(`update "AgentTask" set status='failed' where id='${task.id}'`);
+    await asActor(actorA, () => center.retryTask({ organizationId: ORG, taskId: task.id, by: A, reason: "Retry the same work" }));
+    expect(await claimAndAdmit(task.id)).toMatchObject({ ok: true, reused: true, reservationId });
+    expect(await countUsage()).toBe(1);
+  });
+
+  it("refuses another actor's or a wrong-kind reservation at trusted task creation", async () => {
+    const reservationId = await reserve();
+    await expect(taskFor(B, { agentUsageReservationId: reservationId })).rejects.toThrow("task_admission_invalid");
+    await exec(`update "UsageEvent" set event='chat_message' where id='${reservationId}'`);
+    await expect(taskFor(A, { agentUsageReservationId: reservationId })).rejects.toThrow("task_admission_invalid");
+    expect((await query('select id from "AgentTask"'))).toHaveLength(0);
+  });
+
+  it("revalidates the exact stored proof at dispatch and rolls back a forged usage event", async () => {
+    const reservationId = await reserve();
+    const task = await taskFor(A, { agentUsageReservationId: reservationId });
+    await exec(`update "UsageEvent" set "userId"='${B}' where id='${reservationId}'`);
+    await expect(claimAndAdmit(task.id)).rejects.toThrow("task_admission_invalid");
+    expect((await query(`select status from "AgentTask" where id='${task.id}'`))[0].status).toBe("pending");
+    expect(await query('select id from "AgentExecution"')).toHaveLength(0);
+  });
+
+  it("atomically admits only one concurrent claimant selected from the same metadata", async () => {
+    const task = await taskFor();
+    const choices = await Promise.all([AGENT, OTHER_AGENT].map((agentId) => center.nextTaskDispatchMetadata({ organizationId: ORG, agentId })));
+    expect(choices.map((row) => row?.id)).toEqual([task.id, task.id]);
+    const outcomes = await Promise.all([claimAndAdmit(task.id, 10, AGENT), claimAndAdmit(task.id, 10, OTHER_AGENT)]);
+    expect(outcomes.filter((row) => row.ok)).toHaveLength(1);
+    expect(await countUsage()).toBe(1);
+  });
+
+  it("rolls back the claim and charges nothing when the quota reservation fails", async () => {
+    const task = await taskFor();
+    await expect(claimAndAdmit(task.id, 0)).rejects.toThrow("agent_run_quota_exceeded");
+    expect((await query(`select status,"agentUsageReservationId" from "AgentTask" where id='${task.id}'`))[0]).toEqual({ status: "pending", agentUsageReservationId: null });
+    expect(await countUsage()).toBe(0);
+  });
+
+  it("retains a Chat void while any shared task is pending and releases only after both safe cancellations", async () => {
+    const reservationId = await reserve();
+    const first = await taskFor(A, { agentUsageReservationId: reservationId });
+    const second = await taskFor(A, { agentUsageReservationId: reservationId });
+    await asActor(actorA, () => settleWorkspaceUsageReservation({ organizationId: ORG, reservationId, outcome: "void" }));
+    expect(await countUsage()).toBe(1);
+    await asActor(actorA, () => center.cancelTask({ organizationId: ORG, taskId: first.id, by: A, reason: "Cancel before work" }));
+    expect(await countUsage()).toBe(1);
+    await asActor(actorA, () => center.cancelTask({ organizationId: ORG, taskId: second.id, by: A, reason: "Cancel before work" }));
+    expect(await countUsage()).toBe(0);
+    expect((await query('select "agentUsageReservationId" from "AgentTask"')).every((row) => row.agentUsageReservationId === null)).toBe(true);
+  });
+
+  it("keeps a billed Chat run and any committed worker attempt after cancellation", async () => {
+    const reservationId = await reserve();
+    const task = await taskFor(A, { agentUsageReservationId: reservationId });
+    await asActor(actorA, () => settleWorkspaceUsageReservation({ organizationId: ORG, reservationId, outcome: "keep" }));
+    await asActor(actorA, () => center.cancelTask({ organizationId: ORG, taskId: task.id, by: A, reason: "Later cancellation" }));
+    expect(await countUsage()).toBe(1);
+    const running = await taskFor();
+    await claimAndAdmit(running.id, 10, AGENT, true);
+    const [{ agentUsageReservationId: attemptReservation }] = await query(`select "agentUsageReservationId" from "AgentTask" where id='${running.id}'`);
+    await asActor(actorA, () => settleWorkspaceUsageReservation({ organizationId: ORG, reservationId: String(attemptReservation), outcome: "void" }));
+    await asActor(actorA, () => center.cancelTask({ organizationId: ORG, taskId: running.id, by: A, reason: "Stop the attempt" }));
+    expect(await countUsage()).toBe(2);
+  });
+
+  it("serializes a live transfer against Chat void on native PostgreSQL", async () => {
+    // PGlite has one connection, so this exact lock race is exercised by the
+    // same suite with ZOOKA_TEST_WORKER_ACTOR_PG_URL in the native fixture.
+    if (!native) return;
+    const reservationId = await reserve();
+    let inserted!: () => void;
+    let release!: () => void;
+    const insertedPromise = new Promise<void>((resolve) => { inserted = resolve; });
+    const releasePromise = new Promise<void>((resolve) => { release = resolve; });
+    const transfer = asActor(actorA, async () => {
+      const task = await center.createTask({ organizationId: ORG, actorUserId: A, title: "Queued", instruction: "Inspect the account", payload: { tool: "github_repo_inspect" }, agentUsageReservationId: reservationId });
+      inserted();
+      await releasePromise;
+      return task;
+    });
+    await insertedPromise;
+    const settle = asActor(actorA, () => settleWorkspaceUsageReservation({ organizationId: ORG, reservationId, outcome: "void" }));
+    release();
+    const [task] = await Promise.all([transfer, settle]);
+    expect(await countUsage()).toBe(1);
+    expect((await query(`select "agentUsageReservationId", "agentUsageReleaseRequested" from "AgentTask" where id='${task.id}'`))[0]).toEqual({ agentUsageReservationId: reservationId, agentUsageReleaseRequested: true });
+  });
+
+  it("orders claim, cancellation and Chat void without deadlocking or releasing a committed attempt", async () => {
+    if (!native) return;
+    const reservationId = await reserve();
+    const task = await taskFor(A, { agentUsageReservationId: reservationId });
+    let claimed!: () => void;
+    let release!: () => void;
+    const claimedPromise = new Promise<void>((resolve) => { claimed = resolve; });
+    const releasePromise = new Promise<void>((resolve) => { release = resolve; });
+    const attempt = asActor(actorA, async () => {
+      expect((await center.claimTask(agent as never, task.id)).ok).toBe(true);
+      claimed();
+      await releasePromise;
+      expect((await reserveTaskAgentUsage({ ...actorA, taskId: task.id, agentId: AGENT, limit: 10 })).ok).toBe(true);
+      await center.startExecution({ organizationId: ORG, taskId: task.id, agentId: AGENT, tool: "github_repo_inspect", attempt: 1 });
+    });
+    await claimedPromise;
+    const cancel = asActor(actorA, () => center.cancelTask({ organizationId: ORG, taskId: task.id, by: A, reason: "Stop during admission" }));
+    const settle = asActor(actorA, () => settleWorkspaceUsageReservation({ organizationId: ORG, reservationId, outcome: "void" }));
+    release();
+    await Promise.all([attempt, cancel, settle]);
+    expect(await countUsage()).toBe(1);
+    expect(await query('select id from "AgentExecution"')).toHaveLength(1);
+    expect((await query(`select status from "AgentTask" where id='${task.id}'`))[0].status).toBe("cancelled");
+  });
+});
+
+describe("named secret value provenance", () => {
+  it("changes personal ownership only when a trusted actor writes a new secret value", async () => {
+    await asActor(actorA, () => createWorkspaceSecret({ organizationId: ORG, name: "GITHUB_KEY", createdBy: A, value: "synthetic_actor_a" }));
+    expect(await asActor(actorA, () => getPersonalWorkspaceSecretValue(ORG, "GITHUB_KEY", A))).toBe("synthetic_actor_a");
+    expect(await asActor(actorB, () => getPersonalWorkspaceSecretValue(ORG, "GITHUB_KEY", B))).toBeNull();
+    await asActor(actorB, () => rotateWorkspaceSecret(ORG, "GITHUB_KEY", "synthetic_actor_b", B));
+    expect(await asActor(actorA, () => getPersonalWorkspaceSecretValue(ORG, "GITHUB_KEY", A))).toBeNull();
+    expect(await asActor(actorB, () => getPersonalWorkspaceSecretValue(ORG, "GITHUB_KEY", B))).toBe("synthetic_actor_b");
+    expect((await query('select "createdBy", "lastModifiedBy" from "WorkspaceSecret"'))[0]).toEqual({ createdBy: A, lastModifiedBy: B });
+  });
+
+  it("never adopts a legacy named secret from creator labels or timestamps and refuses before provider I/O", async () => {
+    const ciphertext = encryptWorkspaceSecret("synthetic_legacy_value", ORG, "GITHUB_KEY");
+    await admin(async () => {
+      const { db } = await import("@/lib/db/queries");
+      await db.execute(sql`insert into "WorkspaceSecret" ("organizationId",name,"encryptedValue","createdBy") values (${ORG},'GITHUB_KEY',${ciphertext},${A})`);
+    });
+    await exec(migration("pending/0083_task_actor_identity.sql"));
+    expect((await query('select "lastModifiedBy" from "WorkspaceSecret"'))[0].lastModifiedBy).toBeNull();
+    const provider = vi.fn(async () => Response.json({}));
+    const outcome = await githubRepoProbe.run({
+      organizationId: ORG, agentId: AGENT, taskId: LEGACY, actor: actorA,
+      runDb: bindIntegrationActor(actorA, (work) => asActor(actorA, work)),
+      payload: { repo: "zooka-ai/platform", secretName: "GITHUB_KEY" },
+      signal: new AbortController().signal, fetchImpl: provider,
+    });
+    expect(outcome).toMatchObject({ ok: false, error: "credential_missing" });
+    expect(outcome.summary).toContain("Save this named secret again");
+    expect(provider).not.toHaveBeenCalled();
+  });
+});

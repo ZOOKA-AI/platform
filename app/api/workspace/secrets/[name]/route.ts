@@ -28,7 +28,7 @@ async function PATCHHandler(request: Request, context: Params) {
   if (!name.ok) return reply({ error: "invalid_path" }, 400);
   const parsed = await validateJson(request, rotateSecretBody);
   if (!parsed.ok) return reply({ error: "invalid_body", reason: parsed.reason }, 400);
-  const secret = await rotateWorkspaceSecret(workspace.organizationId, name.data, parsed.data.value);
+  const secret = await rotateWorkspaceSecret(workspace.organizationId, name.data, parsed.data.value, workspace.user.id);
   return secret ? reply({ secret }) : reply({ error: "not_found" }, 404);
 }
 
