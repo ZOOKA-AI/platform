@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import {
   navigationSections,
   primaryNavigationCenters,
@@ -60,7 +61,7 @@ async function openWorkspaceSearch(page: import("@playwright/test").Page) {
     .catch(() => false);
   if (!alreadyShown) {
     const viewport = page.viewportSize();
-    if (viewport && viewport.width < 768) {
+    if (viewport && viewport.width < MOBILE_BREAKPOINT) {
       await page
         .getByRole("button", { name: /more|المزيد/i })
         .filter({ visible: true })
@@ -122,10 +123,17 @@ async function signIn(page: import("@playwright/test").Page) {
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
     timeout: 30_000,
   });
-  // A redirect alone can land on a global error page. Require working chat
-  // chrome before moving on to the workspace destinations.
+  // A redirect alone can land on a global error page. Normal sign-in opens
+  // workspace home, so require its real content before testing navigation.
+  await expect(page).toHaveURL(/\/workspace\/home(?:\?|$)/);
   await expect(
-    page.getByTestId("sidebar-toggle-button").filter({ visible: true }).first()
+    page.getByRole("heading", {
+      level: 1,
+      name: /Welcome to Zooka|أهلاً بك في زوكا/,
+    })
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByRole("textbox", { name: /Type your request|اكتب طلبك/ })
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("body")).not.toContainText(PAGE_FAILURE_TEXT);
 }
@@ -180,6 +188,7 @@ test.describe("workspace navigation browser coverage", () => {
   for (const viewport of [
     { name: "desktop", width: 1440, height: 1000 },
     { name: "mobile", width: 390, height: 844 },
+    { name: "tablet", width: 884, height: 844 },
   ]) {
     for (const lang of ["en", "ar"] as const) {
       test(`${viewport.name} navigation opens one destination in every center (${lang})`, async ({
@@ -198,7 +207,7 @@ test.describe("workspace navigation browser coverage", () => {
         ]);
         await signIn(page);
 
-        const isMobile = viewport.name === "mobile";
+        const isMobile = viewport.width < MOBILE_BREAKPOINT;
         const direction = lang === "ar" ? "rtl" : "ltr";
         const pageErrors: string[] = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
