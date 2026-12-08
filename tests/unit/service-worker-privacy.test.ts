@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const ORIGIN = "https://preview.example";
 const OFFLINE = "Generic offline page";
 const source = readFileSync("public/sw.js", "utf8");
+
+function neverSettles<T>() {
+  return new Promise<T>(() => {
+    // Deliberately ignore cancellation to exercise the outer deadline as well.
+  });
+}
 
 class BrowserRequest extends Request {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
@@ -26,6 +32,7 @@ interface WorkerEvent {
 
 function worker() {
   let cacheFailure: "open" | "match" | "delete" | null = null;
+  let cacheHang: "open" | "match" | "put" | null = null;
   const stores = new Map<string, Map<string, Response>>();
   const listeners = new Map<string, (event: WorkerEvent) => void>();
   const network = vi.fn(
@@ -39,6 +46,9 @@ function worker() {
     }
   );
   const open = async (name: string) => {
+    if (cacheHang === "open") {
+      return neverSettles<never>();
+    }
     if (cacheFailure === "open") {
       throw new Error("CacheStorage is unavailable");
     }
@@ -46,12 +56,20 @@ function worker() {
     stores.set(name, items);
     return {
       match: async (request: RequestInfo | URL) => {
+        if (cacheHang === "match") {
+          return neverSettles<never>();
+        }
         if (cacheFailure === "match") {
           throw new Error("Cache reads are unavailable");
         }
         return items.get(key(request))?.clone();
       },
       put: async (request: RequestInfo | URL, response: Response) => {
+        if (cacheHang === "put") {
+          return neverSettles<never>();
+        }
+        // Cache.put resolves only after consuming the response body.
+        await response.clone().arrayBuffer();
         items.set(key(request), response.clone());
       },
       delete: async (request: RequestInfo | URL) => {
@@ -98,6 +116,10 @@ function worker() {
     Request: BrowserRequest,
     Response,
     URL,
+    AbortController,
+    DOMException,
+    setTimeout,
+    clearTimeout,
   });
 
   return {
@@ -109,12 +131,20 @@ function worker() {
     failCacheAt(method: "open" | "match" | "delete") {
       cacheFailure = method;
     },
+    hangCacheAt(method: "open" | "match" | "put") {
+      cacheHang = method;
+    },
     async lifecycle(type: "install" | "activate") {
       const work: Promise<unknown>[] = [];
       listeners.get(type)?.({ waitUntil: (promise) => work.push(promise) });
       await Promise.all(work);
     },
-    async request(path: string, navigate = false, init?: RequestInit) {
+    async request(
+      path: string,
+      navigate = false,
+      init?: RequestInit,
+      waitForBackground = true
+    ) {
       const request = new BrowserRequest(path, init);
       if (navigate) {
         Object.defineProperty(request, "mode", { value: "navigate" });
@@ -129,13 +159,273 @@ function worker() {
         },
       });
       const result = await (response ?? network(request));
-      await Promise.all(work);
+      if (waitForBackground) {
+        await Promise.all(work);
+      }
       return result;
     },
   };
 }
 
 const offlineError = () => Promise.reject(new TypeError("Network is offline"));
+afterEach(() => vi.useRealTimers());
+
+describe("service worker bounded optional work", () => {
+  it("clears a successful public attempt's deadline without aborting it later", async () => {
+    vi.useFakeTimers();
+    const sw = worker();
+    const pending = sw.request("/images/complete.png");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await (await pending).text()).toBe("Public icon");
+    const attempt = sw.network.mock.calls[0][1]?.signal;
+    expect(attempt?.aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(attempt?.aborted).toBe(false);
+    expect(sw.network).toHaveBeenCalledOnce();
+  });
+
+  it("never retries or caches a non-GET request, even when its response looks like a protection challenge", async () => {
+    vi.useFakeTimers();
+    const sw = worker();
+    sw.network.mockResolvedValue(
+      new Response("Synthetic challenge", { status: 403 })
+    );
+    const response = await sw.request("/_next/static/chunks/write.js", false, {
+      method: "POST",
+      body: "synthetic request body",
+    });
+    expect(response.status).toBe(403);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sw.network).toHaveBeenCalledOnce();
+    expect((sw.network.mock.calls[0][0] as Request).method).toBe("POST");
+    expect(sw.network.mock.calls[0][1]).toBeUndefined();
+    expect(sw.stores.size).toBe(0);
+  });
+
+  it("times out a hung anonymous fetch, preserves the original signal, and never caches its authenticated fallback", async () => {
+    vi.useFakeTimers();
+    const sw = worker();
+    const original = new AbortController();
+    let releaseAnonymous!: (response: Response) => void;
+    sw.network.mockImplementation(async (_request, init) =>
+      init?.credentials === "omit"
+        ? new Promise<Response>((resolve) => {
+            releaseAnonymous = resolve;
+          })
+        : new Response("Session bundle", {
+            headers: {
+              "Content-Type": "application/javascript",
+              "Cache-Control": "public,max-age=600",
+            },
+          })
+    );
+    const pending = sw.request("/_next/static/chunks/hung.js", false, {
+      signal: original.signal,
+      credentials: "include",
+    });
+    let finished = false;
+    pending.then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(finished).toBe(false);
+    expect(sw.network).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(finished).toBe(true);
+    expect(await (await pending).text()).toBe("Session bundle");
+    expect(sw.network).toHaveBeenCalledTimes(2);
+    const [request, first] = sw.network.mock.calls[0];
+    expect(first?.signal?.aborted).toBe(true);
+    expect((request as Request).signal.aborted).toBe(false);
+    expect((request as Request).credentials).toBe("include");
+    expect(original.signal.aborted).toBe(false);
+    expect(sw.network).toHaveBeenNthCalledWith(2, request, {
+      cache: "no-store",
+    });
+    releaseAnonymous(
+      new Response("Late public response", {
+        headers: { "Content-Type": "application/javascript" },
+      })
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect([...sw.stores.values()].every((items) => items.size === 0)).toBe(
+      true
+    );
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["before", "during"] as const)(
+    "preserves cancellation %s the anonymous request without a second fetch",
+    async (when) => {
+      vi.useFakeTimers();
+      const sw = worker();
+      const controller = new AbortController();
+      sw.network.mockImplementation(async () => neverSettles<Response>());
+      if (when === "before") {
+        controller.abort(new DOMException("Cancelled", "AbortError"));
+      }
+      const pending = sw.request("/_next/static/chunks/cancelled.js", false, {
+        signal: controller.signal,
+      });
+      let rejection: unknown;
+      pending.catch((error) => {
+        rejection = error;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      if (when === "during") {
+        controller.abort(new DOMException("Cancelled", "AbortError"));
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rejection).toMatchObject({ name: "AbortError" });
+      expect(sw.network).toHaveBeenCalledTimes(when === "before" ? 0 : 1);
+      if (when === "during") {
+        expect(sw.network.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
+
+  it("bounds a stalled public response body before returning or caching it", async () => {
+    vi.useFakeTimers();
+    const sw = worker();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    sw.network.mockImplementation(async (_request, init) => {
+      if (init?.credentials !== "omit") {
+        return new Response("Recovered bundle");
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller;
+        },
+      });
+      init.signal?.addEventListener(
+        "abort",
+        () => stream.error(init.signal?.reason),
+        { once: true }
+      );
+      return new Response(body, {
+        headers: { "Content-Type": "application/javascript" },
+      });
+    });
+    const pending = sw.request("/_next/static/chunks/body.js");
+    let finished = false;
+    pending.then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(finished).toBe(true);
+    expect(await (await pending).text()).toBe("Recovered bundle");
+    expect(sw.network).toHaveBeenCalledTimes(2);
+    expect([...sw.stores.values()].every((items) => items.size === 0)).toBe(
+      true
+    );
+  });
+
+  it.each(["open", "match"] as const)(
+    "does not let a hung cache %s block a static network response",
+    async (method) => {
+      vi.useFakeTimers();
+      const sw = worker();
+      sw.hangCacheAt(method);
+      const pending = sw.request("/images/available.png");
+      let finished = false;
+      pending.then(() => {
+        finished = true;
+      });
+      await vi.advanceTimersByTimeAsync(499);
+      expect(sw.network).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(finished).toBe(true);
+      expect(await (await pending).text()).toBe("Public icon");
+      expect(sw.network).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("does not delay a usable static response while optional cache storage is hung", async () => {
+    vi.useFakeTimers();
+    const sw = worker();
+    sw.hangCacheAt("put");
+    const pending = sw.request(
+      "/images/cache-write.png",
+      false,
+      undefined,
+      false
+    );
+    let finished = false;
+    pending.then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(finished).toBe(true);
+    expect(await (await pending).text()).toBe("Public icon");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(sw.network).toHaveBeenCalledOnce();
+  });
+
+  it.each(["network", "body", "cache-open", "cache-put"] as const)(
+    "finishes optional precaching and activates despite hung %s",
+    async (kind) => {
+      vi.useFakeTimers();
+      const sw = worker();
+      await (await sw.open("zooka-v1-pages")).put(
+        "/chat/saved",
+        new Response("Old account page")
+      );
+      if (kind === "cache-open") {
+        sw.hangCacheAt("open");
+      }
+      if (kind === "cache-put") {
+        sw.hangCacheAt("put");
+      }
+      if (kind === "network") {
+        sw.network.mockImplementation(async () => neverSettles<Response>());
+      }
+      if (kind === "body") {
+        sw.network.mockImplementation(async (request, init) => {
+          const signal = init?.signal ?? (request as Request).signal;
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              signal?.addEventListener(
+                "abort",
+                () => controller.error(signal.reason),
+                { once: true }
+              );
+            },
+          });
+          return new Response(body, {
+            headers: {
+              "Content-Type": key(request).endsWith("offline.html")
+                ? "text/html"
+                : "image/png",
+            },
+          });
+        });
+      }
+      const install = sw.lifecycle("install");
+      let finished = false;
+      install.then(() => {
+        finished = true;
+      });
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(finished).toBe(true);
+      await install;
+      expect(sw.skipWaiting).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+      for (const [input, init] of sw.network.mock.calls) {
+        expect(init?.credentials ?? (input as Request).credentials).toBe(
+          "omit"
+        );
+      }
+      await sw.lifecycle("activate");
+      expect(sw.claim).toHaveBeenCalledOnce();
+      expect(sw.stores.has("zooka-v1-pages")).toBe(false);
+    }
+  );
+});
 
 describe("service worker personal-content privacy", () => {
   it.each([
@@ -273,6 +563,7 @@ describe("service worker personal-content privacy", () => {
       );
       expect(sw.network).toHaveBeenLastCalledWith(expect.any(Request), {
         credentials: "omit",
+        signal: expect.any(AbortSignal),
       });
       expect(await (await sw.request("/workspace/home", true)).text()).toBe(
         "Fresh network content"
@@ -519,6 +810,7 @@ describe("service worker personal-content privacy", () => {
     );
     expect(sw.network).toHaveBeenLastCalledWith(expect.any(Request), {
       credentials: "omit",
+      signal: expect.any(AbortSignal),
     });
   });
 
