@@ -10,6 +10,8 @@ import { requireAcceptanceCredentials } from "./acceptance-guard";
 const email = process.env.ZOOKA_TEST_USER_EMAIL ?? "";
 const password = process.env.ZOOKA_TEST_USER_PASSWORD ?? "";
 const hasTestAccount = Boolean(email && password);
+const PAGE_FAILURE_TEXT =
+  /404|This page could not be found|This page couldn['’]t load|Application error|لا يمكن العثور على الصفحة/i;
 
 requireAcceptanceCredentials([
   {
@@ -120,6 +122,12 @@ async function signIn(page: import("@playwright/test").Page) {
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
     timeout: 30_000,
   });
+  // A redirect alone can land on a global error page. Require working chat
+  // chrome before moving on to the workspace destinations.
+  await expect(
+    page.getByTestId("sidebar-toggle-button").filter({ visible: true }).first()
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("body")).not.toContainText(PAGE_FAILURE_TEXT);
 }
 
 const centerDestinations = navigationSections.map((section) => {
@@ -269,7 +277,7 @@ test.describe("workspace navigation browser coverage", () => {
             );
           await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
           await expect(page.locator("body")).not.toContainText(
-            /404|This page could not be found|Application error|لا يمكن العثور على الصفحة/i
+            PAGE_FAILURE_TEXT
           );
           await expect(page.locator("html")).toHaveAttribute("dir", direction);
         }
@@ -311,7 +319,7 @@ test.describe("workspace navigation browser coverage", () => {
         .toBe(KNOWN_REDIRECTS[capability.href] ?? capability.href);
       await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
       await expect(page.locator("body")).not.toContainText(
-        /404|This page could not be found|Application error/i
+        PAGE_FAILURE_TEXT
       );
       await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
     }
@@ -535,7 +543,7 @@ test.describe("workspace navigation browser coverage", () => {
         .toBe(KNOWN_REDIRECTS[capability.href] ?? capability.href);
       await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
       await expect(page.locator("body")).not.toContainText(
-        /404|This page could not be found|Application error|لا يمكن العثور على الصفحة/i
+        PAGE_FAILURE_TEXT
       );
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     }

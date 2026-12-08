@@ -75,9 +75,18 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
     (context?.role === "owner" || context?.role === "admin");
   const isPlatformAdmin = platformRoleSatisfies(platformRole, "admin");
 
-  // Anonymous visitors get the public marketing page with no app chrome.
+  // Keep context available when a child renders chat before a workspace is
+  // resolved. Public pages still have no app chrome or additional layout box.
   if (!context) {
-    return <>{children}</>;
+    return (
+      <SidebarProvider
+        className="contents"
+        defaultOpen={!isCollapsed}
+        enableKeyboardShortcut={false}
+      >
+        {children}
+      </SidebarProvider>
+    );
   }
 
   return (
