@@ -3,6 +3,7 @@ import "server-only";
 import { AD_CONNECTOR_SPECS } from "@/lib/integrations/connectors/ads-registry";
 import {
   type ConnectorSpec,
+  connectorPathSegment,
   requireFields,
   splitCredential,
 } from "@/lib/integrations/connectors/types";
@@ -149,7 +150,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     verify: {
       method: "GET",
       url: (f) =>
-        `https://api.twilio.com/2010-04-01/Accounts/${f.sid}.json`,
+        `https://api.twilio.com/2010-04-01/Accounts/${connectorPathSegment(f.sid)}.json`,
     },
     describe: (payload) => {
       if (!text(payload, "sid")) {
@@ -169,7 +170,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://api.twilio.com/2010-04-01/Accounts/${f.sid}/IncomingPhoneNumbers.json?PageSize=20`,
+          `https://api.twilio.com/2010-04-01/Accounts/${connectorPathSegment(f.sid)}/IncomingPhoneNumbers.json?PageSize=20`,
         collectionPath: "incoming_phone_numbers",
         docsUrl:
           "https://www.twilio.com/docs/phone-numbers/api/incomingphonenumber-resource",
@@ -192,7 +193,12 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     credentialHintAr: "توكن Admin API ونطاق المتجر بصيغة TOKEN|store.myshopify.com",
     parse: (raw) => {
       const [token, shop] = splitCredential(raw);
-      const host = (shop ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "");
+      // A credential accepts a store host or its root URL, never a path/query,
+      // userinfo or an arbitrary host. Do not normalize an injected suffix away.
+      const host = (shop ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+      if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(host)) {
+        throw new Error("Invalid Shopify store domain.");
+      }
       return requireFields({ token: token ?? "", shop: host }, ["token", "shop"]);
     },
     auth: { kind: "headers", headers: { "X-Shopify-Access-Token": "{token}" } },
@@ -327,7 +333,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     verify: {
       method: "GET",
       url: (f) =>
-        `https://graph.facebook.com/v21.0/${f.phoneNumberId}?fields=id,verified_name,display_phone_number,quality_rating`,
+        `https://graph.facebook.com/v21.0/${connectorPathSegment(f.phoneNumberId)}?fields=id,verified_name,display_phone_number,quality_rating`,
     },
     describe: (payload) => {
       if (!text(payload, "id")) {
@@ -353,7 +359,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://graph.facebook.com/v21.0/${f.phoneNumberId}?fields=id,verified_name,display_phone_number,quality_rating,platform_type`,
+          `https://graph.facebook.com/v21.0/${connectorPathSegment(f.phoneNumberId)}?fields=id,verified_name,display_phone_number,quality_rating,platform_type`,
         docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
       },
       {
@@ -364,7 +370,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://graph.facebook.com/v21.0/${f.wabaId}/message_templates?limit=20`,
+          `https://graph.facebook.com/v21.0/${connectorPathSegment(f.wabaId)}/message_templates?limit=20`,
         collectionPath: "data",
         docsUrl:
           "https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates",
@@ -416,7 +422,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://api.x.com/2/users/${f.xUserId ?? "me"}/tweets?max_results=5`,
+          `https://api.x.com/2/users/${connectorPathSegment(f.xUserId ?? "me")}/tweets?max_results=5`,
         collectionPath: "data",
         docsUrl: "https://developer.x.com/en/docs/x-api/tweets/timelines",
       },

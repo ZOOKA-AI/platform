@@ -85,3 +85,11 @@ export function requireFields(
   }
   return fields;
 }
+
+/** A provider account/table identifier cannot change the fixed API endpoint. */
+export function connectorPathSegment(value: string): string {
+  if (!value || value === "." || value === ".." || /[\\/%?#]/.test(value)) {
+    throw new Error("Invalid connector identifier format.");
+  }
+  return encodeURIComponent(value);
+}

@@ -19,6 +19,7 @@ import {
 } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
  * BYOK connect: the workspace admin pastes a long-lived access token instead of
@@ -61,6 +62,14 @@ async function POSTImpl(
 
   if (isToken) {
     const definition = TOKEN_PROVIDERS[provider];
+    let url: string;
+    try {
+      url = typeof definition.validateUrl === "function"
+        ? definition.validateUrl(token)
+        : definition.validateUrl;
+    } catch {
+      return NextResponse.json({ error: "invalid_token" }, { status: 400 });
+    }
     let validatedToken = token;
     let account = {
       accountId: null as string | null,
@@ -68,11 +77,7 @@ async function POSTImpl(
       extra: {} as Record<string, unknown>,
     };
     try {
-      const url =
-        typeof definition.validateUrl === "function"
-          ? definition.validateUrl(token)
-          : definition.validateUrl;
-      const response = await fetch(url, {
+      const response = await guardedFetch(url, {
         method: definition.validateMethod ?? "GET",
         headers: {
           ...definition.auth(token),
@@ -87,7 +92,7 @@ async function POSTImpl(
           : {}),
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
-      });
+      }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
       if (response.status === 401 || response.status === 403) {
         return NextResponse.json({ error: "token_rejected" }, { status: 400 });
       }
@@ -165,14 +170,14 @@ async function POSTImpl(
     avatarUrl: null as string | null,
   };
   try {
-    const response = await fetch(definition.userUrl, {
+    const response = await guardedFetch(definition.userUrl, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
         "User-Agent": "zooka-ai",
       },
       cache: "no-store",
-    });
+    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
     if (response.status === 401 || response.status === 403) {
       return NextResponse.json({ error: "token_rejected" }, { status: 400 });
     }
