@@ -211,6 +211,7 @@ class ClientDocument extends ClientNode {
   readonly activeElement = null;
   readonly defaultView = {
     document: this,
+    navigator: { userAgent: "node" },
     HTMLIFrameElement: class {},
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
@@ -237,6 +238,8 @@ export async function createClientComponentRoot() {
   const document = new ClientDocument();
   vi.stubGlobal("document", document);
   vi.stubGlobal("window", document.defaultView);
+  // React DOM reads navigator during import; Node 20 has no host navigator.
+  vi.stubGlobal("navigator", document.defaultView.navigator);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const { createRoot } = await import("react-dom/client");
   const container = document.body.appendChild(document.createElement("div"));
