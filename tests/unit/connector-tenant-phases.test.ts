@@ -176,8 +176,8 @@ for (const tenantMode of ["on", "off"]) {
     beforeEach(() => vi.stubEnv("TENANT_RLS_ENABLED", tenantMode));
 
     it("reads and meters concurrent workspaces after request completion without accepting a forged actor", async () => {
-      stored.set(key(ORG_A, "slack"), { accessToken: "xoxb-synthetic-a" });
-      stored.set(key(ORG_B, "slack"), { accessToken: "xoxb-synthetic-b" });
+      stored.set(key(ORG_A, "slack"), { accessToken: "synthetic-slack-a" });
+      stored.set(key(ORG_B, "slack"), { accessToken: "synthetic-slack-b" });
       const fetcher = fakeHttp((_url, init) => response({ channels: [{ name: new Headers(init.headers).get("authorization") }] }));
       const a = createConnectorTools(ORG_A, USER_A);
       const b = createConnectorTools(ORG_B, USER_B);
@@ -187,17 +187,17 @@ for (const tenantMode of ["on", "off"]) {
       ]));
       expect(results).toEqual([expect.objectContaining({ ok: true }), expect.objectContaining({ ok: true })]);
       expect(fetcher).toHaveBeenCalledTimes(2);
-      expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer xoxb-synthetic-a");
-      expect(new Headers(fetcher.mock.calls[1][1]?.headers).get("Authorization")).toBe("Bearer xoxb-synthetic-b");
+      expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer synthetic-slack-a");
+      expect(new Headers(fetcher.mock.calls[1][1]?.headers).get("Authorization")).toBe("Bearer synthetic-slack-b");
       expect(mocks.catalog.appendAudit.mock.calls.map(([input]) => input.workspaceId).sort()).toEqual([ORG_A, ORG_B]);
       expect(seen.every((context) => context.userId === actors.get(context.organizationId))).toBe(true);
       expect(new Set(seen.map((context) => context.phase)).size).toBe(seen.length);
     });
 
     it("persists a provider refusal in a later phase and does not audit verification", async () => {
-      stored.set(key(ORG_A, "slack"), { accessToken: "xoxb-synthetic" });
+      stored.set(key(ORG_A, "slack"), { accessToken: "synthetic-slack" });
       let readPhase = 0;
-      mocks.catalog.getIntegrationTokens.mockImplementation(async (org: string) => { readPhase = assertDb(org).phase; return { accessToken: "xoxb-synthetic" }; });
+      mocks.catalog.getIntegrationTokens.mockImplementation(async (org: string) => { readPhase = assertDb(org).phase; return { accessToken: "synthetic-slack" }; });
       mocks.catalog.markConnectionError.mockImplementation(async (org: string) => { expect(assertDb(org).phase).toBeGreaterThan(readPhase); });
       fakeHttp(() => response({ error: "denied" }, 401));
       const result = await endedRequest(() => execute(createConnectorTools(ORG_A, USER_A).testConnectorConnection, { providerId: "slack" }));
