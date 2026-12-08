@@ -30,15 +30,14 @@ export default async function TiktokIntegrationPage({
   const params = await searchParams;
   const canManage = context.user.type === "regular" && ["owner", "admin"].includes(String(context.role));
   const lang = await getLang();
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, (work) =>
-    runInTenantPhase({ organizationId: context.organizationId, userId: context.user.id }, work)
-  );
+  const runDb = <T,>(work: () => Promise<T>) =>
+    runInTenantPhase({ organizationId: context.organizationId, userId: context.user.id }, work);
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
 
-  const connection = await getTiktokConnectionView(
-    context.organizationId,
-    context.user.id
-  );
-  const uploads = await listUploads(context.organizationId, context.user.id, 10);
+  const [connection, uploads] = await runDb(() => Promise.all([
+    getTiktokConnectionView(context.organizationId, context.user.id),
+    listUploads(context.organizationId, context.user.id, 10),
+  ]));
   const configured = isTiktokConfigured() && isTiktokStorageKeyPresent();
 
   return (

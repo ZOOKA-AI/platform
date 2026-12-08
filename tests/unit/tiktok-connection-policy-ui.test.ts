@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   xhr: vi.fn(),
   workspace: vi.fn(),
   entitlements: vi.fn(),
+  connectionView: vi.fn(),
+  uploads: vi.fn(),
   tenantPhase: vi.fn(async (_scope: unknown, work: () => Promise<unknown>) => work()),
   lang: "en" as "ar" | "en",
 }));
@@ -34,9 +36,9 @@ vi.mock("@/lib/integrations/tiktok/config", () => ({
   TIKTOK_SCOPES: ["user.info.basic", "video.upload"],
 }));
 vi.mock("@/lib/integrations/tiktok/store", () => ({
-  getTiktokConnectionView: async () => ({ connected: false, displayName: null, openId: null, scopes: [], accessExpiresAt: null, updatedAt: null }),
+  getTiktokConnectionView: mocks.connectionView,
   isTiktokStorageKeyPresent: () => true,
-  listUploads: async () => [],
+  listUploads: mocks.uploads,
 }));
 
 import TiktokIntegrationPage from "@/app/(chat)/workspace/integrations/tiktok/page";
@@ -92,6 +94,9 @@ beforeEach(() => {
   lastXhr = undefined;
   mocks.lang = "en";
   mocks.workspace.mockResolvedValue({ organizationId: "qa-workspace", user: { id: "qa-user", type: "regular" }, role: "owner" });
+  mocks.tenantPhase.mockImplementation(async (_scope, work) => work());
+  mocks.connectionView.mockResolvedValue({ connected: false, displayName: null, openId: null, scopes: [], accessExpiresAt: null, updatedAt: null });
+  mocks.uploads.mockResolvedValue([]);
   mocks.entitlements.mockImplementation(async (_organizationId, phase) => {
     await phase(async () => undefined);
     return { isPaid: false, canConnectIntegrations: true, canUseAgentMode: false };
@@ -161,6 +166,65 @@ describe("TikTok manual upload plan boundary", () => {
     mocks.entitlements.mockResolvedValue({ isPaid: true, canUseAgentMode: false });
     const paidTree = await TiktokIntegrationPage({ searchParams: Promise.resolve({}) });
     expect(findProps<TiktokPanelProps>(paidTree, (element) => element.type === TiktokConnectionPanel)).toMatchObject({ canManage: true, hasPaidPlan: true });
+  });
+
+  it.each([
+    { organizationId: "qa-workspace-a", userId: "qa-creator-a" },
+    { organizationId: "qa-workspace-b", userId: "qa-creator-b" },
+  ])("keeps every creator read scoped to $organizationId/$userId without enclosing external billing", async (identity) => {
+    type ActivePhase = typeof identity & { id: number };
+    let activePhase: ActivePhase | null = null;
+    let phaseNumber = 0;
+    const reads: Array<{ name: string; phase: ActivePhase }> = [];
+    const externalBilling = vi.fn(() => { expect(activePhase).toBeNull(); });
+    const connection = props().connection;
+    const uploads = [{ publishId: "qa-publish", fileName: "qa-video.mp4", fileSize: 16, status: "UPLOADED", failReason: null, uploadedBytes: 16, createdAt: "2026-12-08T00:00:00Z" }];
+
+    const recordRead = (name: string) => {
+      expect(activePhase, `${name} must run inside an authenticated DB phase`).toMatchObject(identity);
+      if (!activePhase) throw new Error(`${name}: missing tenant scope`);
+      reads.push({ name, phase: activePhase });
+    };
+    mocks.workspace.mockResolvedValue({ organizationId: identity.organizationId, user: { id: identity.userId, type: "regular" }, role: "owner" });
+    mocks.tenantPhase.mockImplementation(async (scope, work) => {
+      expect(scope).toEqual(identity);
+      const previous = activePhase;
+      activePhase = { ...identity, id: ++phaseNumber };
+      try {
+        return await work();
+      } finally {
+        activePhase = previous;
+      }
+    });
+    mocks.entitlements.mockImplementation(async (organizationId, phase) => {
+      expect(organizationId).toBe(identity.organizationId);
+      await phase(async () => { recordRead("entitlements"); });
+      externalBilling();
+      return { isPaid: true, canConnectIntegrations: true, canUseAgentMode: false };
+    });
+    mocks.connectionView.mockImplementation(async (organizationId, userId) => {
+      expect({ organizationId, userId }).toEqual(identity);
+      recordRead("connection");
+      return connection;
+    });
+    mocks.uploads.mockImplementation(async (organizationId, userId, limit) => {
+      expect({ organizationId, userId }).toEqual(identity);
+      expect(limit).toBe(10);
+      recordRead("uploads");
+      return uploads;
+    });
+
+    const tree = await TiktokIntegrationPage({ searchParams: Promise.resolve({}) });
+    const panel = findProps<TiktokPanelProps>(tree, (element) => element.type === TiktokConnectionPanel);
+    expect(panel).toMatchObject({ connection, uploads, hasPaidPlan: true });
+    expect(reads.map(({ name, phase }) => [name, phase.id])).toEqual([
+      ["entitlements", 1],
+      ["connection", 2],
+      ["uploads", 2],
+    ]);
+    expect(mocks.tenantPhase).toHaveBeenCalledTimes(2);
+    expect(externalBilling).toHaveBeenCalledOnce();
+    expect(activePhase).toBeNull();
   });
 
   it("does not grant connection management to a guest workspace owner", async () => {
