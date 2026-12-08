@@ -94,6 +94,40 @@ export const organizationMember = pgTable(
   })
 );
 
+/** Personal accounts never read or overwrite legacy workspace credential rows. */
+export const personalIntegrationConnection = pgTable(
+  "personal_integration_connection",
+  {
+    organizationId: uuid("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    providerId: varchar("provider_id", { length: 64 }).notNull(),
+    connectionId: uuid("connection_id").notNull().defaultRandom(),
+    source: varchar("source", { length: 16 }).notNull(),
+    encryptedTokens: text("encrypted_tokens").notNull(),
+    accountId: text("account_id"),
+    accountEmail: text("account_email"),
+    displayName: text("display_name"),
+    avatarUrl: text("avatar_url"),
+    scopes: jsonb("scopes").notNull().default([]),
+    expiresAt: timestamp("expires_at"),
+    status: varchar("status", { length: 16 }).notNull().default("connected"),
+    lastUsedAt: timestamp("last_used_at"),
+    lastError: text("last_error"),
+    revokedAt: timestamp("revoked_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.organizationId, table.userId, table.providerId] }),
+    actorIndex: index("personal_integration_connection_actor_idx").on(table.organizationId, table.userId),
+    membership: foreignKey({
+      name: "personal_integration_connection_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [organizationMember.organizationId, organizationMember.userId],
+    }).onDelete("cascade"),
+  })
+);
+
 export const googleDriveConnection = pgTable("GoogleDriveConnection", {
   organizationId: uuid("organizationId")
     .primaryKey()
