@@ -28,10 +28,10 @@ export const GOOGLE_READ_SCOPES = [
 export const GOOGLE_CONSENT_SCOPES = {
   workspace: GOOGLE_READ_SCOPES,
   "workspace-read": [GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE],
-  drive: [GOOGLE_DRIVE_SCOPE],
+  drive: Array.of(GOOGLE_DRIVE_SCOPE),
   gmail: [GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE],
-  "gmail-read": [GOOGLE_GMAIL_SCOPE],
-  calendar: [GOOGLE_CALENDAR_SCOPE],
+  "gmail-read": Array.of(GOOGLE_GMAIL_SCOPE),
+  calendar: Array.of(GOOGLE_CALENDAR_SCOPE),
 } satisfies Record<string, readonly string[]>;
 
 export type GoogleConsentProfile = keyof typeof GOOGLE_CONSENT_SCOPES;
