@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createGoogleDriveOAuthState } from "@/lib/integrations/google-drive/oauth-state";
 
 vi.mock("server-only", () => ({}));
 
@@ -156,6 +157,11 @@ describe("oauth state", () => {
     const { nonce, cookie } = createGrowthOAuthState(ORG, USER, AUTH_SECRET);
     expect(verifyGrowthOAuthState(nonce, cookie, "other-secret")).toBeNull();
     expect(verifyGrowthOAuthState("different-nonce", cookie, AUTH_SECRET)).toBeNull();
+  });
+
+  test("rejects a signed state for a product-specific consent flow", () => {
+    const { nonce, cookie } = createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET, "gmail-read");
+    expect(verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET)).toBeNull();
   });
 });
 

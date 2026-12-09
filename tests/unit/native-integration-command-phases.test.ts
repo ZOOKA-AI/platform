@@ -140,8 +140,18 @@ beforeEach(() => {
     assertDb(input.organizationId); expect(input.userId).toBe(USER);
   });
   m.googleRead.mockImplementation(async (org: string) => { assertDb(org); return connection; });
-  m.googleUpdate.mockImplementation(async (input: { organizationId: string }) => {
-    assertDb(input.organizationId); return true;
+  m.googleUpdate.mockImplementation(async (input: {
+    organizationId: string; userId: string; providerId: string;
+    connectionId: string; previousEncryptedTokens: string; encryptedTokens: string;
+  }) => {
+    assertDb(input.organizationId);
+    if (
+      input.userId !== USER || input.providerId !== "google_drive" ||
+      input.connectionId !== connection.connectionId ||
+      input.previousEncryptedTokens !== connection.encryptedTokens
+    ) return false;
+    connection = { ...connection, encryptedTokens: input.encryptedTokens };
+    return true;
   });
   m.n8n.mockImplementation(async (org: string) => { assertDb(org); return false; });
   m.catalog.mockImplementation(async (org: string) => { assertDb(org); return []; });
