@@ -79,6 +79,56 @@ describe("chat transport retry safety", () => {
     }
   );
 
+  it("sends the original body only once for a Request from another constructor", async () => {
+    const NativeRequest = Request;
+    const input = new NativeRequest(url, {
+      method: "POST",
+      body: "one chat message",
+    });
+    vi.stubGlobal("Request", class extends NativeRequest {});
+    expect(input).not.toBeInstanceOf(Request);
+    const accepted: string[] = [];
+    const lostResponse = new TypeError("Response lost after acceptance");
+    fetchMock.mockImplementation(async (source, init) => {
+      accepted.push(await new NativeRequest(source, init).text());
+      throw lostResponse;
+    });
+
+    expect(await observe(fetchWithErrorHandlers(input))).toBe(lostResponse);
+    expect(accepted).toEqual(["one chat message"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("inherits cancellation from a Request from another constructor", async () => {
+    const reason = new DOMException("Stopped", "AbortError");
+    const input = new Request(url, {
+      method: "POST",
+      body: "still readable",
+      signal: AbortSignal.abort(reason),
+    });
+    vi.stubGlobal("Request", class extends Request {});
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(fetchWithErrorHandlers(input)).rejects.toBe(reason);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await input.text()).toBe("still readable");
+  });
+
+  it("passes a URL and its referrer options to Fetch together", async () => {
+    const input = new URL(url);
+    const init = {
+      referrer: "https://example.invalid/chat",
+      referrerPolicy: "origin",
+    } as const;
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await fetchWithErrorHandlers(input, init);
+    expect(fetchMock).toHaveBeenCalledWith(
+      input,
+      expect.objectContaining(init)
+    );
+  });
+
   it.each([
     { requestMethod: undefined, initMethod: undefined },
     { requestMethod: "HEAD", initMethod: undefined },

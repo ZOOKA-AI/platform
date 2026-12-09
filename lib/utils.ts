@@ -26,11 +26,25 @@ export const fetcher = async (url: string) => {
   return response.json();
 };
 
+function getSourceRequest(input: RequestInfo | URL) {
+  if (typeof input === "string") return;
+  try {
+    // Native getters recognize Requests from other windows without consuming
+    // their bodies. URL objects have no Request method or signal.
+    return {
+      method: Reflect.get(Request.prototype, "method", input) as string,
+      signal: Reflect.get(Request.prototype, "signal", input) as AbortSignal,
+    };
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+  }
+}
+
 export async function fetchWithErrorHandlers(
   input: RequestInfo | URL,
   init?: RequestInit,
 ) {
-  const request = input instanceof Request ? input : undefined;
+  const request = getSourceRequest(input);
   const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
   // A lost response may follow an accepted request. Replaying a chat POST can
   // generate and charge twice, so automatic retries are limited to safe reads.
