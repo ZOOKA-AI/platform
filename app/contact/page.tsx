@@ -16,8 +16,8 @@ const B2B_POINTS = [
     en: "Multiple teams and members with a defined role for every user.",
   },
   {
-    ar: "ربط أدوات الشركة: Gmail وDrive وGitHub وVercel وn8n بضغطة.",
-    en: "Company tools connected in one click: Gmail, Drive, GitHub, Vercel, n8n.",
+    ar: "استفسر عن الأدوات المناسبة لفريقك ومتطلبات ربط كل حساب والصلاحيات اللازمة له.",
+    en: "Ask which tools suit your team and what each account connection and permission requires.",
   },
   {
     ar: "سجل تدقيق لكل إجراء على التكاملات، وتشفير AES-256-GCM للرموز.",
