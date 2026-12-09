@@ -52,6 +52,7 @@ test("Google Drive OAuth state is signed and bound to the workspace", () => {
 
   expect(verifyGoogleDriveOAuthState(nonce, cookie, secret)).toEqual({
     organizationId,
+    profile: "workspace",
     userId: "245d4f42-4792-4c89-a868-aa5652e04fa9",
   });
   expect(verifyGoogleDriveOAuthState(`${nonce}x`, cookie, secret)).toBeNull();

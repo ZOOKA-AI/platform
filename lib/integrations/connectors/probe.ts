@@ -12,6 +12,11 @@ import { verifyConnectorConnection } from "@/lib/integrations/connectors/execute
 import { isProbeable } from "@/lib/integrations/connectors/probeable";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import {
+  GOOGLE_CALENDAR_SCOPE,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
 import { getN8nCredentials } from "@/lib/integrations/n8n/store";
 import { OAUTH_PROVIDERS, isOAuthProviderId } from "@/lib/integrations/oauth/config";
@@ -169,14 +174,15 @@ function pick(payload: Record<string, unknown>, paths: string[]): string | null 
   return null;
 }
 
-/** Google: the health check already refreshes the token, which is the real test. */
 /** One least-privilege read per Google product: proves the token works for that product now. */
-const GOOGLE_LIVE_READ: Record<string, { url: string; account: (body: Record<string, unknown>) => string | null }> = {
+const GOOGLE_LIVE_READ: Record<string, { scope: string; url: string; account: (body: Record<string, unknown>) => string | null }> = {
   gmail: {
+    scope: GOOGLE_GMAIL_SCOPE,
     url: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
     account: (body) => (typeof body.emailAddress === "string" ? body.emailAddress : null),
   },
   google_drive: {
+    scope: GOOGLE_DRIVE_SCOPE,
     url: "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
     account: (body) => {
       const user = body.user as { emailAddress?: unknown } | undefined;
@@ -184,6 +190,7 @@ const GOOGLE_LIVE_READ: Record<string, { url: string; account: (body: Record<str
     },
   },
   google_calendar: {
+    scope: GOOGLE_CALENDAR_SCOPE,
     // The app is granted calendar.events only, which does not cover calendarList (that answered 403
     // "scope not granted" even with the scope granted). Read what the calendar tool itself reads.
     url: "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=1&fields=summary",
@@ -224,7 +231,7 @@ function googleDenialText(body: unknown): string {
 async function probeGoogle(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
   const live = GOOGLE_LIVE_READ[providerId];
   const outcome = await timed(async (signal) => {
-    const token = await getGoogleDriveAccessToken(workspaceId, runDb);
+    const token = await getGoogleDriveAccessToken(workspaceId, runDb, live.scope);
     if (!token) return null;
     const response = await fetch(live.url, {
       headers: { authorization: `Bearer ${token}` },
@@ -237,7 +244,7 @@ async function probeGoogle(providerId: string, workspaceId: string, runDb: Integ
     return failure(providerId, outcome.timedOut ? "timeout" : "network_error", outcome.error, outcome.latencyMs);
   }
   if (!outcome.value) {
-    return failure(providerId, "not_connected", "no google credential for this workspace", outcome.latencyMs, null);
+    return failure(providerId, "not_connected", "no usable Google read authorization for this product", outcome.latencyMs, null);
   }
   const { status, body } = outcome.value;
   if (status === 401) {

@@ -10,19 +10,13 @@ import {
 } from "@/lib/integrations/google-drive/oauth-state";
 import { getGoogleDriveOAuthConfig } from "@/lib/integrations/google-drive/server";
 import {
-  GOOGLE_CALENDAR_SCOPE,
-  GOOGLE_DRIVE_SCOPE,
-  GOOGLE_GMAIL_SCOPE,
-  GOOGLE_GMAIL_SEND_SCOPE,
+  GOOGLE_CONSENT_SCOPES,
+  requestedGoogleConsent,
 } from "@/lib/integrations/google-drive/token-response";
 import { assertCanConnect } from "@/lib/billing/assert-entitlement";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
-
-function readOnlyRequested(request: Request): boolean {
-  return new URL(request.url).searchParams.get("access") === "read";
-}
 
 export async function GET(request: Request) {
   const context = await requireWorkspaceRole("member");
@@ -61,10 +55,14 @@ export async function GET(request: Request) {
     );
   }
 
+  const profile = requestedGoogleConsent(new URL(request.url).searchParams);
+  if (!profile) return NextResponse.json({ error: "Unsupported Google permission selection." }, { status: 400 });
+
   const { nonce, cookie } = createGoogleDriveOAuthState(
     context.organizationId,
     context.user.id,
-    config.authSecret
+    config.authSecret,
+    profile
   );
   const verifier = createGoogleDriveCodeVerifier();
   const authorizationUrl = new URL(
@@ -74,11 +72,7 @@ export async function GET(request: Request) {
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: "code",
-    // `access=read` asks for the read scopes only (Drive and Gmail read), a subset of the default
-    // request: Smart Connect offers it when the user wants a read-only connection.
-    scope: readOnlyRequested(request)
-      ? `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE}`
-      : `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE} ${GOOGLE_CALENDAR_SCOPE}`,
+    scope: GOOGLE_CONSENT_SCOPES[profile].join(" "),
     access_type: "offline",
     prompt: "consent",
     state: nonce,

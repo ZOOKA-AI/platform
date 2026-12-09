@@ -6,7 +6,7 @@ import { ChevronDown, Link2, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
-import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess } from "@/components/google-workspace-consent-notice";
+import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess, googleWorkspaceProvider } from "@/components/google-workspace-consent-notice";
 import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { toast } from "@/components/toast";
@@ -583,7 +583,7 @@ export function SmartConnectCenter({
                 </DialogDescription>
               </DialogHeader>
               {googleAccess && (
-                <GoogleWorkspaceConsentNotice ar={ar} access={consent.readOnlyConnectUrl ? "choice" : googleAccess} />
+                <GoogleWorkspaceConsentNotice ar={ar} provider={googleWorkspaceProvider(consent.connectUrl)} access={consent.readOnlyConnectUrl ? "choice" : googleAccess} />
               )}
               <ul className="flex flex-col gap-1 text-sm">
                 {consent.scopes.length === 0 && (
@@ -610,8 +610,10 @@ export function SmartConnectCenter({
                   onClick={() => go(consent, consent.connectUrl)}
                   variant={consent.readOnlyConnectUrl ? "outline" : "default"}
                 >
-                  {googleAccess
-                    ? ar ? "متابعة بالصلاحيات الكاملة" : "Continue with full access"
+                  {googleAccess && consent.readOnlyConnectUrl
+                    ? googleWorkspaceProvider(consent.connectUrl) === "gmail"
+                      ? ar ? "متابعة بالقراءة والإرسال" : "Continue with read and send access"
+                      : ar ? "متابعة بالصلاحيات الكاملة" : "Continue with full access"
                     : ar ? "متابعة إلى شاشة التفويض" : "Continue to consent screen"}
                 </Button>
               </DialogFooter>

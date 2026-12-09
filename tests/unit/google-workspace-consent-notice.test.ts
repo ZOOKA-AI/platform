@@ -95,7 +95,7 @@ describe("Google Workspace pre-consent disclosure", () => {
         children: "Connect",
       });
       expect(link.props.href).toBe(
-        "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123"
+        `/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=${providerId.replace("google_", "")}`
       );
       expect(takePendingTask("pending-123", "google_drive")).toBeNull();
       link.props.onClick({
@@ -115,7 +115,7 @@ describe("Google Workspace pre-consent disclosure", () => {
       access: "read",
     });
     expect(read.props.href).toBe(
-      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&access=read"
+      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=gmail&access=read"
     );
     const calendar = renderToStaticMarkup(
       createElement(GoogleDriveConnectionControl, {
@@ -132,6 +132,7 @@ describe("Google Workspace pre-consent disclosure", () => {
     expect(calendar).toContain("returnTo=%2Fchat%2Fpending-123");
     expect(calendar).not.toContain("access=read");
     expect(calendar).not.toContain("Choose Read only");
+    expect(calendar).toContain("product=calendar");
   });
 
   it.each(["gmail", "google_drive"] as const)(
@@ -139,7 +140,7 @@ describe("Google Workspace pre-consent disclosure", () => {
     (providerId) => {
       const link = GoogleConnectionLink({ providerId });
       expect(link.props.href).toBe(
-        "/api/integrations/google-drive/connect?access=read"
+        `/api/integrations/google-drive/connect?product=${providerId.replace("google_", "")}&access=read`
       );
       const html = renderToStaticMarkup(
         createElement(GoogleDriveConnectionControl, {
@@ -151,11 +152,30 @@ describe("Google Workspace pre-consent disclosure", () => {
         })
       );
       const primary = html.match(/<a\b[^>]*data-testid="google-drive-connect"[^>]*>/)?.[0];
-      expect(primary).toContain('href="/api/integrations/google-drive/connect?access=read"');
-      expect(html).toContain("Connect with the full permissions shown");
+      expect(primary).toContain(`product=${providerId.replace("google_", "")}&amp;access=read`);
+      expect(html.includes("Connect Gmail for reading and sending")).toBe(providerId === "gmail");
+      expect(html).toContain("New consent replaces");
+      expect(html).toContain("Connect multiple Google services");
       expect(html).toContain('href="/api/integrations/google-drive/connect"');
     }
   );
+
+  it("can disconnect an actor's grant without granting a connected inbox badge", () => {
+    const settings = renderToStaticMarkup(createElement(GoogleDriveConnectionControl, {
+      configured: true,
+      connected: false,
+      hasGoogleGrant: true,
+      canManage: true,
+      requestedProvider: "gmail",
+      lang: "en",
+    }));
+    expect(settings).toContain(">Disconnect</button>");
+    expect(settings).not.toContain('data-testid="google-drive-status"');
+    const primary = settings.split("<details")[0];
+    expect(primary).toContain("read and send Gmail messages");
+    expect(primary).not.toContain("Drive files");
+    expect(primary).not.toContain("Calendar events");
+  });
 
   it("does not save a request for a cancelled click or accept an external return destination", () => {
     rememberLastUserMessage("pending-123", "my task");
@@ -169,7 +189,7 @@ describe("Google Workspace pre-consent disclosure", () => {
       access: "read",
     });
     expect(external.props.href).toBe(
-      "/api/integrations/google-drive/connect?access=read"
+      "/api/integrations/google-drive/connect?product=drive&access=read"
     );
     external.props.onClick({
       defaultPrevented: false,

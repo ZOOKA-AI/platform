@@ -77,7 +77,7 @@ import {
 
 function payload(product: "gmail" | "google_calendar") {
   const connectUrl =
-    "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123";
+    `/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=${product === "gmail" ? "gmail" : "calendar"}`;
   return {
     canTest: true,
     stored: { connected: [], needsReconnect: [] },
@@ -182,11 +182,11 @@ describe("Google consent choices on the actual Free connector UI", () => {
       const read = button(lang === "ar" ? "قراءة فقط" : "Read only");
       expect(read).toBeDefined();
       expect(read?.variant).toBe("default");
-      const full = button(lang === "ar" ? "متابعة بالصلاحيات الكاملة" : "Continue with full access");
+      const full = button(lang === "ar" ? "متابعة بالقراءة والإرسال" : "Continue with read and send access");
       expect(full?.variant).toBe("outline");
       read?.onClick?.({} as MouseEvent<HTMLButtonElement>);
       expect(m.assign).toHaveBeenCalledExactlyOnceWith(
-        "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&access=read"
+        "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=gmail&access=read"
       );
       expect(takePendingTask("pending-123", "google_drive")).toMatchObject({
         requestedProvider: "gmail",
@@ -204,14 +204,14 @@ describe("Google consent choices on the actual Free connector UI", () => {
     } as MouseEvent<HTMLButtonElement>);
     const disclosure = render();
     expect(disclosure).toContain("view, create, edit, and delete Google Calendar events");
-    expect(disclosure).toContain("read Gmail messages and Drive files");
+    expect(disclosure).not.toContain("read Gmail messages and Drive files");
     expect(button("Read only")).toBeUndefined();
     expect(m.assign).not.toHaveBeenCalled();
-    const proceed = button("Continue with full access");
+    const proceed = button("Continue to consent screen");
     expect(proceed).toBeDefined();
     proceed?.onClick?.({} as MouseEvent<HTMLButtonElement>);
     expect(m.assign).toHaveBeenCalledExactlyOnceWith(
-      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123"
+      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=calendar"
     );
     expect(takePendingTask("pending-123", "google_drive")).toMatchObject({
       requestedProvider: "google_calendar",
@@ -224,9 +224,9 @@ describe("Google consent choices on the actual Free connector UI", () => {
     button("Connect")?.onClick?.({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
     render();
     expect(m.assign).not.toHaveBeenCalled();
-    button("Continue with full access")?.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    button("Continue with read and send access")?.onClick?.({} as MouseEvent<HTMLButtonElement>);
     expect(m.assign).toHaveBeenCalledExactlyOnceWith(
-      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123"
+      "/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fpending-123&product=gmail"
     );
     expect(takePendingTask("pending-123", "google_drive")?.requestedProvider).toBe("gmail");
   });

@@ -14,12 +14,12 @@ describe("Smart Connect picks the way to connect from what the platform implemen
     const plan = connectPlanFor("gmail", "/chat/abc-123");
     expect(plan.method).toBe("oauth");
     expect(plan.needsPastedSecret).toBe(false);
-    expect(plan.connectUrl).toBe("/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123");
-    expect(plan.readOnlyConnectUrl).toBe("/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123&access=read");
+    expect(plan.connectUrl).toBe("/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123&product=gmail");
+    expect(plan.readOnlyConnectUrl).toBe("/api/integrations/google-drive/connect?returnTo=%2Fchat%2Fabc-123&product=gmail&access=read");
     const writes = plan.scopes.filter((line) => line.write).map((line) => line.scope);
-    expect(writes).toEqual(["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/calendar.events"]);
-    expect(plan.scopes.filter((line) => !line.write)).toHaveLength(2);
-    const calendar = plan.scopes.find((line) => line.scope.endsWith("calendar.events"));
+    expect(writes).toEqual(["https://www.googleapis.com/auth/gmail.send"]);
+    expect(plan.scopes.filter((line) => !line.write)).toHaveLength(1);
+    const calendar = connectPlanFor("google_calendar").scopes.find((line) => line.scope.endsWith("calendar.events"));
     expect(calendar?.en).toBe("View, create, edit, and delete events across your Google calendars");
     expect(calendar?.ar).toBe("عرض الأحداث وإنشاؤها وتعديلها وحذفها في تقاويم Google");
   });
@@ -36,7 +36,8 @@ describe("Smart Connect picks the way to connect from what the platform implemen
   it("Calendar does not offer a Google grant that only connects Drive and Gmail", () => {
     const plan = connectPlanFor("google_calendar");
     expect(plan.readOnlyConnectUrl).toBeNull();
-    expect(plan.readOnlyNote?.en).toContain("does not connect Calendar");
+    expect(plan.readOnlyNote?.en).toContain("Calendar events permission");
+    expect(plan.scopes).toHaveLength(1);
     expect(plan.scopes.some((line) => line.scope.endsWith("calendar.events"))).toBe(true);
   });
 
@@ -60,10 +61,13 @@ describe("Smart Connect picks the way to connect from what the platform implemen
     expect(connectPlanFor("github", "//evil.example").connectUrl).toBe("/api/integrations/github/connect");
   });
 
-  it("read-only Google asks for Drive and Gmail read scopes only (a subset, never wider)", () => {
-    const route = read("app/api/integrations/google-drive/connect/route.ts");
-    expect(route).toMatch(/readOnlyRequested\(request\)\s*\?\s*`\$\{GOOGLE_DRIVE_SCOPE\} \$\{GOOGLE_GMAIL_SCOPE\}`/);
-    expect(route).toMatch(/searchParams\.get\("access"\) === "read"/);
+  it("offers one read-only Drive grant and an optional read-only Gmail grant", () => {
+    const drive = connectPlanFor("google_drive");
+    expect(drive.connectUrl).toBe("/api/integrations/google-drive/connect?product=drive");
+    expect(drive.scopes.map((line) => line.scope)).toEqual(["https://www.googleapis.com/auth/drive.readonly"]);
+    expect(drive.readOnlyConnectUrl).toBeNull();
+    const gmail = connectPlanFor("gmail");
+    expect(gmail.readOnlyConnectUrl).toBe("/api/integrations/google-drive/connect?product=gmail&access=read");
   });
 
   it("templates carry placeholders, never a secret", () => {
@@ -109,6 +113,15 @@ describe("the request in progress survives the consent screen", () => {
     pending.rememberLastUserMessage("chat-2", "summarise my inbox");
     pending.savePendingTask("chat-2", "gmail", 1_000);
     expect(pending.takePendingTask("chat-2", "google_drive", 2_000)?.text).toBe("summarise my inbox");
+  });
+
+  it("matches a combined Google grant to its pending product, and preserves a task outside a single grant", () => {
+    fakeWindow();
+    pending.rememberLastUserMessage("calendar-chat", "read my calendar");
+    pending.savePendingTask("calendar-chat", "google_calendar", 1000);
+    expect(pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail"])).toBeNull();
+    expect(pending.takePendingTask("calendar-chat", "google_drive", 2000, ["google_drive"])).toBeNull();
+    expect(pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail", "google_calendar"])?.requestedProvider).toBe("google_calendar");
   });
 
   it("expires after 30 minutes, and can be put back after a failed check", () => {

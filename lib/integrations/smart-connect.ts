@@ -1,5 +1,6 @@
 import { reauthorizationUrl, safeReturnPath } from "@/lib/agent/connector-status";
 import {
+  GOOGLE_CONSENT_SCOPES,
   GOOGLE_CALENDAR_SCOPE,
   GOOGLE_DRIVE_SCOPE,
   GOOGLE_GMAIL_SCOPE,
@@ -99,11 +100,11 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
       providerId,
       method: "oauth",
       connectUrl,
-      readOnlyConnectUrl: calendar ? null : withQuery(connectUrl, { access: "read" }),
-      scopes: lines([GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE, GOOGLE_CALENDAR_SCOPE]),
+      readOnlyConnectUrl: providerId === "gmail" ? withQuery(connectUrl, { access: "read" }) : null,
+      scopes: lines(GOOGLE_CONSENT_SCOPES[calendar ? "calendar" : providerId === "gmail" ? "gmail" : "drive"]),
       readOnlyNote: calendar ? {
-        ar: "يستخدم ربط التقويم الحالي في زوكا حزمة صلاحيات Google الكاملة الموضّحة هنا. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
-        en: "ZOOKA’s current Calendar connection uses the full shared Google grant described here. The Drive and Gmail read-only option does not connect Calendar.",
+        ar: "تتطلب أدوات تقويم زوكا الحالية صلاحية أحداث التقويم المعروضة أعلاه.",
+        en: "ZOOKA’s current Calendar tools use the Calendar events permission shown above.",
       } : null,
       needsPastedSecret: false,
     };

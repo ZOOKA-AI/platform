@@ -2,7 +2,7 @@ import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase
 import { tool } from "ai";
 import { z } from "zod";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
-import { GOOGLE_GMAIL_SEND_SCOPE } from "@/lib/integrations/google-drive/token-response";
+import { GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE } from "@/lib/integrations/google-drive/token-response";
 
 /**
  * Gmail tools: search, read and send. They reuse the workspace Google
@@ -103,9 +103,11 @@ async function fetchGmail(
   runDb: IntegrationDbPhase
 ): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
   const sending = init?.method === "POST";
-  const accessToken = sending
-    ? await getGoogleDriveAccessToken(organizationId, runDb, GOOGLE_GMAIL_SEND_SCOPE)
-    : await getGoogleDriveAccessToken(organizationId, runDb);
+  const accessToken = await getGoogleDriveAccessToken(
+    organizationId,
+    runDb,
+    sending ? GOOGLE_GMAIL_SEND_SCOPE : GOOGLE_GMAIL_SCOPE
+  );
   if (!accessToken) {
     return { ok: false, error: sending ? SEND_SCOPE_MESSAGE : RECONNECT_MESSAGE };
   }

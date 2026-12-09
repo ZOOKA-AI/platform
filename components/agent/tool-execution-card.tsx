@@ -269,13 +269,14 @@ export function ToolExecutionCard({
         <>
           <GoogleWorkspaceConsentNotice
             ar={lang === "ar"}
-            access={reconnect.provider === "google_calendar" ? "full" : "choice"}
+            provider={reconnect.provider}
+            access={reconnect.provider === "google_calendar" ? "full" : reconnect.provider === "google_drive" ? "read" : "choice"}
           />
           {googleWrite && (
             <p className="text-muted-foreground mt-2 text-xs">
               {lang === "ar"
-                ? "يتطلب هذا الإجراء صلاحيات Google الكاملة الموضّحة في الإعدادات. اخترها صراحةً إذا أردت متابعة هذا الإجراء."
-                : "This action needs the full Google permissions shown in settings. Choose them explicitly if you want to continue this action."}
+                ? "يتطلب هذا الإجراء صلاحية الكتابة للمنتج الموضّح في الإعدادات. اخترها صراحةً إذا أردت متابعة هذا الإجراء."
+                : "This action needs the product’s write permission shown in settings. Choose them explicitly if you want to continue this action."}
             </p>
           )}
         </>

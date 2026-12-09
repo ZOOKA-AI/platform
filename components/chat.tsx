@@ -326,7 +326,7 @@ export function Chat({
       });
       return;
     }
-    void checkReturningConnection(id, connected as string).then(({ verified, provider, task, state, httpStatus }) => {
+    void checkReturningConnection(id, connected as string, searchParams.get("googleProducts")).then(({ verified, provider, task, state, httpStatus }) => {
       if (verified) {
         toast({
           type: "success",

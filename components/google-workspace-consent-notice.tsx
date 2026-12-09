@@ -8,17 +8,67 @@ export function googleWorkspaceAccess(
   if (href !== path && !href.startsWith(`${path}?`)) {
     return null;
   }
-  return new URLSearchParams(href.slice(path.length)).get("access") === "read"
+  const params = new URLSearchParams(href.slice(path.length));
+  return params.get("product") === "drive" || params.get("access") === "read"
     ? "read"
     : "full";
+}
+
+export function googleWorkspaceProvider(href: string) {
+  const product = new URLSearchParams(href.split("?")[1]).get("product");
+  switch (product) {
+    case "gmail":
+      return "gmail";
+    case "drive":
+      return "google_drive";
+    case "calendar":
+      return "google_calendar";
+    default:
+      return null;
+  }
+}
+
+function describeGrant(
+  provider: string | null | undefined,
+  access: Access,
+  ar: boolean
+) {
+  if (provider === "google_drive") {
+    return ar
+      ? "يطلب الربط قراءة ملفات Google Drive فقط."
+      : "This connection requests read-only access to Google Drive files.";
+  }
+  if (provider === "google_calendar") {
+    return ar
+      ? "يطلب الربط عرض أحداث تقاويم Google وإنشاءها وتعديلها وحذفها."
+      : "This connection requests permission to view, create, edit, and delete Google Calendar events across your calendars.";
+  }
+  if (provider === "gmail") {
+    if (access === "read")
+      return ar
+        ? "يطلب الربط قراءة رسائل Gmail فقط."
+        : "This connection requests read-only access to Gmail messages.";
+    return ar
+      ? "يمكنك اختيار قراءة رسائل Gmail فقط، أو قراءة الرسائل وإرسالها."
+      : "Choose read-only access to Gmail messages, or permission to read and send Gmail messages.";
+  }
+  if (access === "read")
+    return ar
+      ? "يطلب هذا الربط قراءة رسائل Gmail وملفات Google Drive فقط."
+      : "This connection requests read-only access to Gmail messages and Google Drive files.";
+  return ar
+    ? "يطلب الربط الكامل صلاحيات قراءة رسائل Gmail وملفات Drive، وإرسال رسائل Gmail، وعرض أحداث تقاويم Google وإنشائها وتعديلها وحذفها."
+    : "Full access requests permission to read Gmail messages and Drive files, send Gmail messages, and view, create, edit, and delete Google Calendar events across your calendars.";
 }
 
 export function GoogleWorkspaceConsentNotice({
   ar,
   access,
+  provider,
 }: {
   ar: boolean;
   access: Access;
+  provider?: string | null;
 }) {
   return (
     <div
@@ -31,23 +81,32 @@ export function GoogleWorkspaceConsentNotice({
           : "Connect your own Google account for use by your ZOOKA account in the current workspace. This connection does not grant other members access to your Google account. Connecting and reading data in Chat are available on Free."}
       </p>
       <p>
-        {access === "read"
-          ? ar
-            ? "يطلب هذا الربط قراءة رسائل Gmail وملفات Google Drive فقط."
-            : "This connection requests read-only access to Gmail messages and Google Drive files."
-          : ar
-            ? "يطلب الربط الكامل صلاحيات قراءة رسائل Gmail وملفات Drive، وإرسال رسائل Gmail، وعرض أحداث تقاويم Google وإنشائها وتعديلها وحذفها."
-            : "Full access requests permission to read Gmail messages and Drive files, send Gmail messages, and view, create, edit, and delete Google Calendar events across your calendars."}
-        {access === "choice" &&
+        {describeGrant(provider, access, ar)}
+        {!provider &&
+          access === "choice" &&
           (ar
             ? " اختر «قراءة فقط» لمنح قراءة Gmail وDrive فقط."
             : " Choose Read only to grant just Gmail and Drive read access.")}
       </p>
-      {access !== "read" && (
+      {provider && (
         <p>
           {ar
-            ? "تتيح أدوات التقويم الحالية في زوكا عرض أحداث تقويمك الأساسي وإنشاء أحداث فيه. تبقى المحادثة للقراءة فقط؛ إرسال البريد أو إنشاء حدث يتطلب وضع الوكيل في خطة مدفوعة والصلاحيات اللازمة وموافقتك على كل إجراء."
-            : "ZOOKA’s current Calendar tools list events from your primary calendar and create events there. Chat remains read-only; sending email or creating an event requires Agent mode on a paid plan, the required permissions, and your approval for each action."}
+            ? "تستبدل الموافقة الجديدة صلاحيات اتصال Google المحفوظ لحسابك في مساحة العمل هذه. لربط عدة خدمات معًا، استخدم خيار الخدمات المتعددة في الإعدادات."
+            : "New consent replaces the Google permissions saved for your account in this workspace. To connect several services together, use the multiple-services option in settings."}
+        </p>
+      )}
+      {provider === "gmail" && access !== "read" && (
+        <p>
+          {ar
+            ? "إرسال البريد يتطلب وضع الوكيل في خطة مدفوعة وموافقتك على كل إجراء."
+            : "Sending email requires Agent mode on a paid plan and your approval for each action."}
+        </p>
+      )}
+      {access !== "read" && (!provider || provider === "google_calendar") && (
+        <p>
+          {ar
+            ? "تتيح أدوات التقويم الحالية في زوكا عرض أحداث تقويمك الأساسي وإنشاء أحداث فيه. تبقى المحادثة للقراءة فقط؛ تنفيذ التغييرات يتطلب وضع الوكيل في خطة مدفوعة والصلاحيات اللازمة وموافقتك على كل إجراء."
+            : "ZOOKA’s current Calendar tools list events from your primary calendar and create events there. Chat remains read-only. External changes require Agent mode on a paid plan, the required permissions, and your approval for each action."}
         </p>
       )}
       <p>

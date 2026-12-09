@@ -17,6 +17,7 @@ const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
 export type LiveIntegrationStatus = {
   /** Providers whose stored credential is present and usable right now. */
   connected: Set<string>;
+  hasGoogleGrant: boolean;
   /** Providers that were connected once but must be re-authorised. */
   needsReconnect: Set<string>;
 };
@@ -42,7 +43,8 @@ export async function getLiveIntegrationStatus(
   const connected = new Set<string>();
   const needsReconnect = new Set<string>();
   const actor = integrationActor(runDb, organizationId);
-  if (!actor) return { connected, needsReconnect };
+  let hasGoogleGrant = false;
+  if (!actor) return { connected, needsReconnect, hasGoogleGrant };
 
   const tiktok = await runDb(() => getTiktokConnectionView(organizationId, actor.userId));
   if (tiktok.connected) {
@@ -57,6 +59,7 @@ export async function getLiveIntegrationStatus(
   if (options.googleConfigured !== false) {
     try {
       const google = await getGoogleConnectionHealth(organizationId, runDb);
+      hasGoogleGrant = google.hasGrant;
       for (const provider of google.providers) {
         (google.usable ? connected : needsReconnect).add(provider);
       }
@@ -128,5 +131,5 @@ export async function getLiveIntegrationStatus(
     }
   });
 
-  return { connected, needsReconnect };
+  return { connected, needsReconnect, hasGoogleGrant };
 }

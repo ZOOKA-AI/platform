@@ -1,3 +1,4 @@
+import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkspaceConnectorTools } from "@/lib/ai/workspace-connector-tools";
@@ -169,7 +170,7 @@ describe("semantic connector tools on Free and paid plans", () => {
       options
     );
     expect(result).toMatchObject({ body: "نص القراءة التجريبية" });
-    expect(m.google).toHaveBeenCalledWith("workspace-a", expect.any(Function));
+    expect(m.google).toHaveBeenCalledWith("workspace-a", expect.any(Function), GOOGLE_GMAIL_SCOPE);
     expect(m.phase).toHaveBeenCalledWith(
       { organizationId: "workspace-a", userId: "user-a" },
       expect.any(Function)
@@ -195,7 +196,7 @@ describe("semantic connector tools on Free and paid plans", () => {
       options
     );
     expect(result).toHaveProperty("error");
-    expect(m.google).toHaveBeenCalledWith("workspace-b", expect.any(Function));
+    expect(m.google).toHaveBeenCalledWith("workspace-b", expect.any(Function), GOOGLE_GMAIL_SCOPE);
     expect(m.fetch).not.toHaveBeenCalled();
   });
 

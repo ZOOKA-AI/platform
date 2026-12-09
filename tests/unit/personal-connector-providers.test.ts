@@ -46,6 +46,7 @@ import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   getGoogleAuthorizedProviders,
+  getGoogleConnectionHealth,
   getGoogleDriveAccessToken,
   saveGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/server";
@@ -433,6 +434,79 @@ describe("personal providers with actual SQL and encrypted storage", () => {
       })
     ).toHaveProperty("error");
     expect(m.transport).not.toHaveBeenCalled();
+  });
+
+  it("does not display read access for a stored send-only grant, but leaves it manageable", async () => {
+    await saveGoogleDriveTokens(
+      org,
+      {
+        accessToken: "synthetic-send",
+        refreshToken: "synthetic-refresh",
+        expiresAt: Date.now() + 600000,
+        scope: GOOGLE_GMAIL_SEND_SCOPE,
+      },
+      alice.userId
+    );
+    expect(
+      await getGoogleConnectionHealth(org, integrationDbPhases(alice))
+    ).toMatchObject({ hasGrant: true, providers: [] });
+    expect(
+      await getGoogleConnectionHealth(org, integrationDbPhases(bob))
+    ).toMatchObject({ hasGrant: false, providers: [] });
+  });
+
+  it("reflects narrower refresh scopes immediately and never adds ungranted access", async () => {
+    await saveGoogleDriveTokens(
+      org,
+      {
+        accessToken: "synthetic-old",
+        refreshToken: "synthetic-refresh",
+        expiresAt: 0,
+        scope: GOOGLE_DRIVE_SCOPE + " " + GOOGLE_GMAIL_SCOPE,
+      },
+      alice.userId
+    );
+    m.transport.mockResolvedValueOnce(
+      response({
+        access_token: "synthetic-new",
+        refresh_token: "synthetic-rotated",
+        expires_in: 5,
+        scope: GOOGLE_GMAIL_SCOPE,
+      })
+    );
+    expect(
+      await getGoogleConnectionHealth(org, integrationDbPhases(alice))
+    ).toMatchObject({ providers: ["gmail"], usable: true });
+    m.transport.mockResolvedValueOnce(
+      response({
+        access_token: "synthetic-broad",
+        expires_in: 3600,
+        scope: GOOGLE_GMAIL_SCOPE + " " + GOOGLE_GMAIL_SEND_SCOPE,
+      })
+    );
+    expect(
+      await getGoogleDriveAccessToken(
+        org,
+        integrationDbPhases(alice),
+        GOOGLE_GMAIL_SCOPE
+      )
+    ).toBeNull();
+    m.transport.mockResolvedValueOnce(
+      response({ access_token: "synthetic-narrow", expires_in: 3600 })
+    );
+    expect(
+      await getGoogleDriveAccessToken(
+        org,
+        integrationDbPhases(alice),
+        GOOGLE_GMAIL_SCOPE
+      )
+    ).toBe("synthetic-narrow");
+    expect(String(m.transport.mock.calls.at(-1)?.[1]?.body)).toContain(
+      "refresh_token=synthetic-rotated"
+    );
+    expect(
+      await getGoogleAuthorizedProviders(org, integrationDbPhases(alice))
+    ).toEqual(["gmail"]);
   });
 
   it("does not resurrect a disconnected Google grant during refresh", async () => {

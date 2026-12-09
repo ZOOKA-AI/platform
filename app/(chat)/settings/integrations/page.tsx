@@ -134,7 +134,7 @@ export default async function IntegrationsPage({
   const feedback = getGoogleDriveCallbackFeedback(googleDrive, lang);
   const connectedIds = liveStatus?.connected ?? new Set<string>();
   const needsReconnectIds = liveStatus?.needsReconnect ?? new Set<string>();
-  const googleDriveConnected = connectedIds.has("google_drive");
+  const requestedGoogleProvider = setupProviderId === "gmail" || setupProviderId === "google_calendar" ? setupProviderId : "google_drive";
   const googleNeedsReconnect = ["google_drive", "gmail", "google_calendar"].some(
     (id) => needsReconnectIds.has(id)
   );
@@ -240,16 +240,16 @@ export default async function IntegrationsPage({
       >
         {shows("google_drive", "gmail", "google_calendar") && <article className="flex flex-col justify-between gap-4 rounded-lg border p-4 sm:flex-row sm:items-center">
           <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Google Drive &amp; Gmail</h2>
+            <h2 className="font-medium">{requestedGoogleProvider === "google_calendar" ? "Google Calendar" : requestedGoogleProvider === "gmail" ? "Gmail" : "Google Drive"}</h2>
             <p className="text-muted-foreground text-sm">
               {isArabic
-                ? "ابحث عن ملفات Google Docs والنصوص واقرأها من المحادثة. هذا الموصل لا يعدّل ملفات Drive."
-                : "Search and read Google Docs and text files in Chat. This connector does not modify Drive files."}
+                ? "اختر صلاحيات حساب Google الذي تريد استخدامه في هذه المساحة."
+                : "Choose the Google permissions you want to use in this workspace."}
             </p>
             <p className="text-muted-foreground text-xs">
               {isArabic
-                ? "تُحفظ بيانات الربط مشفّرة وتخص حسابك داخل مساحة العمل. يُرسل نص الملف المقروء إلى النموذج ويُحفظ ضمن المحادثة."
-                : "Connection credentials are encrypted and belong to your account in this workspace. Read file text is sent to the model and saved with the chat."}
+                ? "تُحفظ بيانات الربط مشفّرة وتخص حسابك داخل مساحة العمل. قد تُرسل نتائج أدوات Google إلى النموذج وتبقى في سجل المحادثة."
+                : "Connection credentials are encrypted and belong to your account in this workspace. Google tool results may be sent to the model and retained in chat history."}
             </p>
             {googleNeedsReconnect ? (
               <p
@@ -266,9 +266,10 @@ export default async function IntegrationsPage({
             <GoogleDriveConnectionControl
               canManage={canManage}
               configured={googleDriveConfigured}
-              connected={googleDriveConnected}
+              connected={connectedIds.has(requestedGoogleProvider)}
+              hasGoogleGrant={liveStatus?.hasGoogleGrant ?? false}
               returnTo={returnTo}
-              requestedProvider={setupProviderId === "gmail" || setupProviderId === "google_calendar" ? setupProviderId : "google_drive"}
+              requestedProvider={requestedGoogleProvider}
               lang={lang}
             />
           ) : (
@@ -607,7 +608,7 @@ export default async function IntegrationsPage({
                     canManage &&
                     googleDriveConfigured ? (
                       <>
-                        <GoogleWorkspaceConsentNotice ar={isArabic} access="full" />
+                        <GoogleWorkspaceConsentNotice ar={isArabic} access="full" provider="google_calendar" />
                         <GoogleConnectionLink
                           className="inline-flex min-h-11 items-center text-xs underline"
                           providerId="google_calendar"

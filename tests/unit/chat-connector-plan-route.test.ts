@@ -1,3 +1,4 @@
+import { GOOGLE_GMAIL_SCOPE } from "@/lib/integrations/google-drive/token-response";
 import type { ToolSet } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -281,7 +282,8 @@ describe("Chat endpoint connector entitlement and admission", () => {
       ).toMatchObject({ ok: true, emailAddress: "qa@example.invalid" });
       expect(m.google).toHaveBeenCalledWith(
         organizationId,
-        expect.any(Function)
+        expect.any(Function),
+        GOOGLE_GMAIL_SCOPE
       );
     }
   );

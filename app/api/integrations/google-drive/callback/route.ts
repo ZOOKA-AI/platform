@@ -11,7 +11,7 @@ import {
   getGoogleDriveOAuthConfig,
   saveGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/server";
-import { parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
+import { GOOGLE_CONSENT_SCOPES, googleProvidersForScopes, parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
@@ -40,8 +40,8 @@ function finish(result: string, stage?: string) {
 
 export async function GET(request: Request) {
   // Back to the chat that asked for this connection, when one did.
-  const done = (result: string, stage?: string) =>
-    applyReturnTo(finish(result, stage), request, "google_drive", result === "connected");
+  const done = (result: string, stage?: string, provider = "google_drive") =>
+    applyReturnTo(finish(result, stage), request, provider, result === "connected");
   const requestUrl = new URL(request.url);
   const context = await requireWorkspaceRole("member");
   const config = getGoogleDriveOAuthConfig();
@@ -114,7 +114,7 @@ export async function GET(request: Request) {
       return done("error", `token_${response.status}`);
     }
     const value = await response.json();
-    const tokens = parseGoogleDriveTokens(value);
+    const tokens = parseGoogleDriveTokens(value, undefined, GOOGLE_CONSENT_SCOPES[stateBinding.profile]);
     try {
       await runDb(() => saveGoogleDriveTokens(context.organizationId, tokens, context.user.id));
     } catch (error) {
@@ -122,7 +122,16 @@ export async function GET(request: Request) {
       console.error("Google Drive token storage failed");
       return done("error", "save");
     }
-    return done("connected");
+    const granted = googleProvidersForScopes(tokens.scope);
+    // Gmail send-only has no read badge. The return screen still verifies the
+    // requested product before a pending chat can resume.
+    const result = done("connected", undefined, granted[0] ?? "gmail");
+    const target = new URL(result.headers.get("location")!);
+    if (target.searchParams.has("connected")) {
+      target.searchParams.set("googleProducts", granted.join(","));
+      result.headers.set("location", target.toString());
+    }
+    return result;
   } catch (error) {
     console.error("Google Drive OAuth callback failed", {
       reason: error instanceof Error ? error.name : "unknown",

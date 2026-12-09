@@ -5,31 +5,30 @@ import { type ComponentProps, useState } from "react";
 import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
 import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
 import { Button } from "@/components/ui/button";
-import { reauthorizationUrl } from "@/lib/agent/connector-status";
+import {
+  googleConnectUrl,
+  type WorkspaceGoogleProvider,
+} from "@/lib/agent/connector-status";
 import { savePendingTask } from "@/lib/agent/pending-task";
 import { safeReturnPath } from "@/lib/integrations/settings-link";
-
-type GoogleProduct = "google_drive" | "gmail" | "google_calendar";
 
 /** Keep the original Chat and product through the existing Google consent route. */
 export function GoogleConnectionLink({
   returnTo,
   providerId = "google_drive",
   access = "read",
+  combined = false,
   onClick,
   ...anchor
 }: Omit<ComponentProps<"a">, "href"> & {
   returnTo?: string | null;
-  providerId?: GoogleProduct;
+  providerId?: WorkspaceGoogleProvider;
+  combined?: boolean;
   access?: "read" | "full";
 }) {
   const back = safeReturnPath(returnTo);
   const chatId = back?.startsWith("/chat/") ? back.slice(6) : null;
-  const base = reauthorizationUrl(providerId, back);
-  const href =
-    access === "read" && providerId !== "google_calendar"
-      ? `${base}${base.includes("?") ? "&" : "?"}access=read`
-      : base;
+  const href = googleConnectUrl(combined ? null : providerId, back, access);
 
   return (
     <a
@@ -48,6 +47,7 @@ export function GoogleConnectionLink({
 export function GoogleDriveConnectionControl({
   configured,
   connected,
+  hasGoogleGrant = connected,
   canManage,
   lang,
   returnTo,
@@ -55,17 +55,19 @@ export function GoogleDriveConnectionControl({
 }: {
   configured: boolean;
   connected: boolean;
+  hasGoogleGrant?: boolean;
   canManage: boolean;
   lang: "ar" | "en";
   returnTo?: string | null;
-  requestedProvider?: GoogleProduct;
+  requestedProvider?: WorkspaceGoogleProvider;
 }) {
   const router = useRouter();
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [error, setError] = useState("");
   const [revocationNotice, setRevocationNotice] = useState(false);
   const isArabic = lang === "ar";
-  const hasReadOnlyChoice = requestedProvider !== "google_calendar";
+  const isGmail = requestedProvider === "gmail";
+  const isCalendar = requestedProvider === "google_calendar";
 
   const disconnect = async () => {
     setIsDisconnecting(true);
@@ -111,87 +113,9 @@ export function GoogleDriveConnectionControl({
         </span>
         <span className="text-muted-foreground max-w-56 text-end text-xs">
           {isArabic
-            ? "ربط Google Drive غير متاح حاليًا. حاول لاحقًا."
-            : "Connecting Google Drive is currently unavailable. Try again later."}
+            ? "ربط Google غير متاح حاليًا. حاول لاحقًا."
+            : "Connecting Google is currently unavailable. Try again later."}
         </span>
-      </div>
-    );
-  }
-
-  if (connected) {
-    return (
-      <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:max-w-sm">
-        <span
-          className="rounded-full border px-3 py-1 text-xs"
-          data-testid="google-drive-status"
-        >
-          {isArabic ? "حسابك متصل" : "Your account is connected"}
-        </span>
-        {canManage && (
-          <ConfirmDestructiveAction
-            confirmLabel={isArabic ? "فصل" : "Disconnect"}
-            description={
-              isArabic
-                ? "سيُفصل حساب Google Drive الخاص بك."
-                : "Your own Google Drive account will be disconnected."
-            }
-            disabled={isDisconnecting}
-            lang={lang}
-            onConfirm={() => void disconnect()}
-            title={isArabic ? "فصل Google Drive؟" : "Disconnect Google Drive?"}
-          >
-            <Button
-              disabled={isDisconnecting}
-              size="sm"
-              type="button"
-              variant="destructive"
-            >
-              {isDisconnecting
-                ? isArabic
-                  ? "جارٍ الفصل…"
-                  : "Disconnecting…"
-                : isArabic
-                  ? "فصل"
-                  : "Disconnect"}
-            </Button>
-          </ConfirmDestructiveAction>
-        )}
-        {canManage && (
-          <>
-            <GoogleWorkspaceConsentNotice
-              ar={isArabic}
-              access={hasReadOnlyChoice ? "choice" : "full"}
-            />
-            {hasReadOnlyChoice && (
-              <GoogleConnectionLink
-                className="inline-flex min-h-11 items-center text-xs underline"
-                returnTo={returnTo}
-                providerId={requestedProvider}
-                access="read"
-              >
-                {isArabic
-                  ? "تحديث الربط للقراءة فقط"
-                  : "Reconnect with read-only access"}
-              </GoogleConnectionLink>
-            )}
-            <GoogleConnectionLink
-              className="inline-flex min-h-11 items-center text-xs underline"
-              returnTo={returnTo}
-              providerId={requestedProvider}
-              access="full"
-            >
-              {isArabic
-                ? "تحديث صلاحيات الربط الكامل"
-                : "Reconnect with full access"}
-            </GoogleConnectionLink>
-          </>
-        )}
-        <span className="text-muted-foreground max-w-64 text-end text-xs">
-          {isArabic
-            ? "الاتصال المحفوظ لا يؤكد نجاح العمليات؛ اختبر كل خدمة بعد الموافقة."
-            : "Stored authorization is not a live health check; test each service after consent."}
-        </span>
-        {error && <span className="text-destructive text-xs">{error}</span>}
       </div>
     );
   }
@@ -200,51 +124,124 @@ export function GoogleDriveConnectionControl({
     return (
       <span className="text-muted-foreground max-w-56 text-end text-xs">
         {isArabic
-          ? "سجّل الدخول لربط حساب Google Drive الخاص بك."
-          : "Sign in to connect your own Google Drive account."}
+          ? "سجّل الدخول لربط حساب Google الخاص بك."
+          : "Sign in to connect your own Google account."}
       </span>
     );
   }
 
   return (
     <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:max-w-sm">
+      {connected && (
+        <span data-testid="google-drive-status">
+          {isArabic ? "حسابك متصل" : "Your account is connected"}
+        </span>
+      )}
       <GoogleWorkspaceConsentNotice
         ar={isArabic}
-        access={hasReadOnlyChoice ? "choice" : "full"}
+        provider={requestedProvider}
+        access={isCalendar ? "full" : isGmail ? "choice" : "read"}
       />
-      {hasReadOnlyChoice && (
-        <Button
-          asChild
-          className="h-auto min-h-11 max-w-full whitespace-normal text-center"
-          size="sm"
-        >
-          <GoogleConnectionLink
-            data-testid="google-drive-connect"
-            returnTo={returnTo}
-            providerId={requestedProvider}
-            access="read"
-          >
-            {isArabic ? "ربط للقراءة فقط" : "Connect with read-only access"}
-          </GoogleConnectionLink>
-        </Button>
-      )}
       <Button
         asChild
-        className="h-auto min-h-11 max-w-full whitespace-normal text-center"
         size="sm"
-        variant={hasReadOnlyChoice ? "outline" : "default"}
+        className="h-auto min-h-11 max-w-full whitespace-normal text-center"
       >
         <GoogleConnectionLink
-          data-testid={hasReadOnlyChoice ? "google-drive-connect-full" : "google-drive-connect"}
+          data-testid="google-drive-connect"
           returnTo={returnTo}
           providerId={requestedProvider}
+          access={isCalendar ? "full" : "read"}
+        >
+          {isCalendar
+            ? isArabic
+              ? "ربط أحداث التقويم"
+              : "Connect calendar events"
+            : isArabic
+              ? "ربط للقراءة فقط"
+              : "Connect with read-only access"}
+        </GoogleConnectionLink>
+      </Button>
+      {isGmail && (
+        <GoogleConnectionLink
+          className="inline-flex min-h-11 items-center text-xs underline"
+          data-testid="google-drive-connect-full"
+          providerId="gmail"
+          returnTo={returnTo}
           access="full"
         >
           {isArabic
-            ? "ربط بالصلاحيات الكاملة الموضّحة"
-            : "Connect with the full permissions shown"}
+            ? "ربط Gmail للقراءة والإرسال"
+            : "Connect Gmail for reading and sending"}
         </GoogleConnectionLink>
-      </Button>
+      )}
+      <details className="w-full text-sm">
+        <summary className="cursor-pointer">
+          {isArabic
+            ? "ربط عدة خدمات Google معًا"
+            : "Connect multiple Google services"}
+        </summary>
+        <GoogleWorkspaceConsentNotice
+          ar={isArabic}
+          access={isCalendar ? "full" : "choice"}
+        />
+        <div className="flex flex-col items-start gap-1">
+          {requestedProvider !== "google_calendar" && (
+            <GoogleConnectionLink
+              className="inline-flex min-h-11 items-center underline"
+              combined
+              returnTo={returnTo}
+              providerId={requestedProvider}
+              access="read"
+            >
+              {isArabic ? "قراءة Gmail وDrive" : "Read Gmail and Drive"}
+            </GoogleConnectionLink>
+          )}
+          <GoogleConnectionLink
+            className="inline-flex min-h-11 items-center underline"
+            combined
+            returnTo={returnTo}
+            providerId={requestedProvider}
+            access="full"
+          >
+            {isArabic
+              ? "ربط Gmail وDrive والتقويم بالصلاحيات الموضّحة"
+              : "Connect Gmail, Drive and Calendar with the permissions shown"}
+          </GoogleConnectionLink>
+        </div>
+      </details>
+      {hasGoogleGrant && (
+        <ConfirmDestructiveAction
+          confirmLabel={isArabic ? "فصل" : "Disconnect"}
+          description={
+            isArabic
+              ? "سيُفصل اتصال Google الخاص بك وجميع صلاحياته المحفوظة لهذه المساحة."
+              : "Your personal Google connection and its saved permissions for this workspace will be disconnected."
+          }
+          disabled={isDisconnecting}
+          lang={lang}
+          onConfirm={() => void disconnect()}
+          title={
+            isArabic ? "فصل حساب Google؟" : "Disconnect your Google account?"
+          }
+        >
+          <Button
+            disabled={isDisconnecting}
+            size="sm"
+            type="button"
+            variant="destructive"
+          >
+            {isDisconnecting
+              ? isArabic
+                ? "جارٍ الفصل…"
+                : "Disconnecting…"
+              : isArabic
+                ? "فصل"
+                : "Disconnect"}
+          </Button>
+        </ConfirmDestructiveAction>
+      )}
+      {error && <span className="text-destructive text-xs">{error}</span>}
       {revocationNotice && (
         <p className="text-muted-foreground max-w-64 text-end text-xs">
           {isArabic

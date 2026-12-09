@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import {
+  createGoogleDriveOAuthState,
+  verifyGoogleDriveOAuthState,
+} from "@/lib/integrations/google-drive/oauth-state";
 import { getGoogleDriveCallbackFeedback } from "@/lib/integrations/google-drive/callback-feedback";
 import { isRevokedGoogleDriveGrant } from "@/lib/integrations/google-drive/token-response";
 
@@ -41,4 +45,27 @@ test("Google badges reflect each granted scope rather than inheriting Drive acce
     ["google_drive", "gmail", "google_calendar"]
   );
   assert.deepEqual(googleProvidersForScopes(""), []);
+});
+
+test("the Google consent profile is signed together with both actor IDs and the nonce", () => {
+  const org = "10000000-0000-4000-8000-000000000001";
+  const user = "20000000-0000-4000-8000-000000000001";
+  const { cookie, nonce } = createGoogleDriveOAuthState(
+    org,
+    user,
+    "synthetic-state",
+    "gmail-read"
+  );
+  assert.equal(
+    verifyGoogleDriveOAuthState(nonce, cookie, "synthetic-state")?.profile,
+    "gmail-read"
+  );
+  assert.equal(
+    verifyGoogleDriveOAuthState(
+      nonce,
+      cookie.replace(".gmail-read.", ".gmail."),
+      "synthetic-state"
+    ),
+    null
+  );
 });

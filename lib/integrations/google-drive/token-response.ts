@@ -25,6 +25,58 @@ export const GOOGLE_READ_SCOPES = [
   GOOGLE_CALENDAR_SCOPE,
 ];
 
+export const GOOGLE_CONSENT_SCOPES = {
+  workspace: GOOGLE_READ_SCOPES,
+  "workspace-read": [GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE],
+  drive: [GOOGLE_DRIVE_SCOPE],
+  gmail: [GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE],
+  "gmail-read": [GOOGLE_GMAIL_SCOPE],
+  calendar: [GOOGLE_CALENDAR_SCOPE],
+} satisfies Record<string, readonly string[]>;
+
+export type GoogleConsentProfile = keyof typeof GOOGLE_CONSENT_SCOPES;
+
+export function requestedGoogleConsent(
+  params: URLSearchParams
+): GoogleConsentProfile | null {
+  const product = params.get("product");
+  const access = params.get("access");
+  if (
+    params.getAll("product").length > 1 ||
+    params.getAll("access").length > 1 ||
+    (access !== null && access !== "read" && access !== "full")
+  )
+    return null;
+  switch (product) {
+    case null:
+      return access === "read" ? "workspace-read" : "workspace";
+    case "drive":
+      return "drive";
+    case "gmail":
+      return access === "read" ? "gmail-read" : "gmail";
+    case "calendar":
+      return access === "read" ? null : "calendar";
+    default:
+      return null;
+  }
+}
+
+export function grantedGoogleScopes(
+  reported: string | undefined,
+  allowed: readonly string[]
+) {
+  const scopes = [...new Set((reported ?? "").split(/\s+/).filter(Boolean))];
+  if (
+    !scopes.length ||
+    scopes.some(
+      (scope) => !GOOGLE_READ_SCOPES.includes(scope) || !allowed.includes(scope)
+    )
+  ) {
+    throw new Error("Google did not return a permitted grant");
+  }
+  return scopes.join(" ");
+}
+
 const tokensSchema = z.object({
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1),
@@ -40,7 +92,8 @@ export function isRevokedGoogleDriveGrant(errorCode: unknown) {
 
 export function parseGoogleDriveTokens(
   value: unknown,
-  previousRefreshToken?: string
+  previousRefreshToken?: string,
+  requestedScopes: readonly string[] = GOOGLE_READ_SCOPES
 ) {
   const parsed = z
     .object({
@@ -51,17 +104,9 @@ export function parseGoogleDriveTokens(
       token_type: z.string().optional(),
     })
     .parse(value);
-  const scopes = (parsed.scope ?? GOOGLE_DRIVE_SCOPE).split(/\s+/);
-  const unauthorizedScope = scopes.find(
-    (scope) => !GOOGLE_READ_SCOPES.includes(scope)
-  );
-  if (
-    scopes.length === 0 ||
-    unauthorizedScope ||
-    !scopes.includes(GOOGLE_DRIVE_SCOPE) ||
-    (parsed.token_type && parsed.token_type.toLowerCase() !== "bearer")
-  ) {
-    throw new Error("Google read-only access was not granted");
+  const scope = grantedGoogleScopes(parsed.scope, requestedScopes);
+  if (parsed.token_type && parsed.token_type.toLowerCase() !== "bearer") {
+    throw new Error("Google did not return a bearer token");
   }
   const refreshToken = parsed.refresh_token ?? previousRefreshToken;
   if (!refreshToken) {
@@ -71,7 +116,7 @@ export function parseGoogleDriveTokens(
     accessToken: parsed.access_token,
     refreshToken,
     expiresAt: Date.now() + parsed.expires_in * 1000,
-    scope: scopes.join(" "),
+    scope,
   });
 }
 

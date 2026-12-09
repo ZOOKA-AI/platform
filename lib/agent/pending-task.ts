@@ -43,7 +43,7 @@ function lastUserMessage(raw: string | null): LastUserMessage | null {
 
 /**
  * The provider name the consent flow reports on return. Gmail, Drive and Calendar share one Google
- * connection, whose callback always answers ?connected=google_drive.
+ * connection, which older callbacks identify as google_drive.
  */
 export function connectFlowProvider(provider: string): string {
   return provider === "gmail" || provider === "google_calendar" ? "google_drive" : provider;
@@ -120,7 +120,9 @@ export function savePendingTask(chatId: string, provider: string, now = Date.now
 }
 
 /** On return: the task for this chat and provider, once, and only while it is recent. */
-export function takePendingTask(chatId: string, provider: string, now = Date.now()): PendingTask | null {
+export function takePendingTask(
+  chatId: string, provider: string, now = Date.now(), grantedGoogleProducts: string[] | null = null,
+): PendingTask | null {
   const s = store();
   if (!s) return null;
   try {
@@ -144,6 +146,9 @@ export function takePendingTask(chatId: string, provider: string, now = Date.now
     // Older Google tasks kept only the shared callback ID, so their product cannot be verified.
     const requestedProvider = task.requestedProvider ?? (task.provider === "google_drive" ? null : task.provider);
     if (typeof requestedProvider !== "string" || connectFlowProvider(requestedProvider) !== task.provider) return null;
+    if (grantedGoogleProducts !== null && task.provider === "google_drive") {
+      if (!grantedGoogleProducts.includes(requestedProvider)) return null;
+    } else if (provider !== "google_drive" && requestedProvider !== provider) return null;
     s.removeItem(PENDING + chatId);
     return {
       chatId, provider: task.provider, requestedProvider,
@@ -189,8 +194,13 @@ function canResumeTask(task: PendingTask): boolean {
 }
 
 /** Verify the actual requested product before the chat resends a task after OAuth. */
-export async function checkReturningConnection(chatId: string, callbackProvider: string) {
-  const task = takePendingTask(chatId, callbackProvider);
+export async function checkReturningConnection(chatId: string, callbackProvider: string, googleProducts?: string | null) {
+  // Callback parameters identify candidate products. Only the matching live
+  // product read below can authorize resuming a still-current request.
+  const granted = googleProducts == null ? null : googleProducts.split(",").filter(
+    (id) => ["google_drive", "gmail", "google_calendar"].includes(id)
+  );
+  const task = takePendingTask(chatId, callbackProvider, Date.now(), granted);
   const provider = task?.requestedProvider ?? callbackProvider;
   let state: string | null = null;
   let httpStatus: number | null = null;

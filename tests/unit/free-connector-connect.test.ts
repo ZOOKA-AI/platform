@@ -17,10 +17,13 @@ const m = vi.hoisted(() => ({
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => m.context,
   requireWorkspaceRole: async () =>
-    m.context && ["owner", "admin", "member"].includes(m.context.role) ? m.context : null,
+    m.context && ["owner", "admin", "member"].includes(m.context.role)
+      ? m.context
+      : null,
 }));
 vi.mock("@/lib/db/tenant-client", () => ({
-  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) =>
+    work(),
 }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
@@ -152,6 +155,41 @@ describe("authenticated Free connection contract", () => {
     }
   );
 
+  it.each([
+    ["gmail&access=read", ["gmail.readonly"]],
+    ["gmail", ["gmail.readonly", "gmail.send"]],
+    ["calendar", ["calendar.events"]],
+    ["drive", ["drive.readonly"]],
+  ] as const)(
+    "requests only the selected Google product for %s",
+    async (product, scopes) => {
+      const result = await google(
+        request("google-drive/connect?product=" + product)
+      );
+      const url = new URL(result.headers.get("location") ?? "");
+      expect(url.searchParams.get("scope")?.split(" ")).toEqual(
+        scopes.map((s) => "https://www.googleapis.com/auth/" + s)
+      );
+      expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    }
+  );
+
+  it.each([
+    "calendar&access=read",
+    "unknown",
+    "gmail&product=calendar",
+    "gmail&access=other",
+  ])(
+    "refuses unsupported or ambiguous Google consent %s",
+    async (selection) => {
+      const result = await google(
+        request("google-drive/connect?product=" + selection)
+      );
+      expect(result.status).toBe(400);
+      expect(result.headers.has("location")).toBe(false);
+    }
+  );
+
   it("stores a validated Free connection only for the session's workspace", async () => {
     const response = await token(
       request("slack/token", {
@@ -189,7 +227,11 @@ describe("authenticated Free connection contract", () => {
       })
     );
     expect(response.status).toBe(200);
-    expect(m.n8nSave).toHaveBeenCalledWith("workspace-a", expect.any(Object), "user-a");
+    expect(m.n8nSave).toHaveBeenCalledWith(
+      "workspace-a",
+      expect.any(Object),
+      "user-a"
+    );
     expect(m.fetch).not.toHaveBeenCalled();
   });
 

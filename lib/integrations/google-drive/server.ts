@@ -15,6 +15,7 @@ import {
 import {
   type GoogleDriveTokens,
   googleProvidersForScopes,
+  grantedGoogleScopes,
   isRevokedGoogleDriveGrant,
 } from "@/lib/integrations/google-drive/token-response";
 
@@ -130,12 +131,19 @@ export async function getGoogleConnectionHealth(
   organizationId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const providers = await getGoogleAuthorizedProviders(organizationId, runDb);
-  if (providers.length === 0) {
-    return { providers, usable: false };
-  }
   const accessToken = await getGoogleDriveAccessToken(organizationId, runDb);
-  return { providers, usable: accessToken !== null };
+  // Refresh may narrow or revoke the grant. Keep credential ownership separate
+  // from read badges, so the user can also disconnect a send-only grant.
+  const actor = integrationActor(runDb, organizationId);
+  const connection = actor && await runDb(() => getPersonalGoogleConnection(organizationId, actor.userId));
+  if (!connection) return { hasGrant: false, providers: [], usable: false };
+  try {
+    const tokens = decryptTokens(connection.encryptedTokens);
+    const providers = googleProvidersForScopes(tokens.scope);
+    return { hasGrant: true, providers, usable: tokens.accessToken === accessToken && tokens.expiresAt > Date.now() };
+  } catch {
+    return { hasGrant: true, providers: [], usable: false };
+  }
 }
 
 export async function isGoogleDriveConnected(organizationId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
@@ -239,13 +247,16 @@ export async function getGoogleDriveAccessToken(
         access_token: z.string().min(1),
         expires_in: z.number().positive(),
         scope: z.string().optional(),
+        token_type: z.string().regex(/^bearer$/i).optional(),
+        refresh_token: z.string().min(1).optional(),
       })
       .parse(result);
     const updatedTokens = {
       ...tokens,
       accessToken: refreshed.access_token,
+      refreshToken: refreshed.refresh_token ?? tokens.refreshToken,
       expiresAt: Date.now() + refreshed.expires_in * 1000,
-      scope: refreshed.scope ?? tokens.scope,
+      scope: grantedGoogleScopes(refreshed.scope ?? tokens.scope, tokens.scope.split(/\s+/)),
     };
     const saved = await runDb(() => saveRefreshedGoogleDriveTokens({
       organizationId,

@@ -67,6 +67,13 @@ vi.mock("@/lib/integrations/tiktok/api", () => ({
 import { GET as google } from "@/app/api/integrations/google-drive/callback/route";
 import { GET as tiktok } from "@/app/api/integrations/tiktok/callback/route";
 import { createGoogleDriveOAuthState } from "@/lib/integrations/google-drive/oauth-state";
+import {
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+  GOOGLE_GMAIL_SEND_SCOPE,
+  GOOGLE_CALENDAR_SCOPE,
+  type GoogleConsentProfile,
+} from "@/lib/integrations/google-drive/token-response";
 import { createTiktokState } from "@/lib/integrations/tiktok/state";
 
 const actor = {
@@ -90,6 +97,7 @@ beforeEach(() => {
     return Response.json({
       access_token: "synthetic-google-access",
       refresh_token: "synthetic-google-refresh",
+      scope: GOOGLE_DRIVE_SCOPE,
       expires_in: 3600,
     });
   });
@@ -128,10 +136,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function callback(provider: "google_drive" | "tiktok") {
+function callback(
+  provider: "google_drive" | "tiktok",
+  profile: GoogleConsentProfile = "workspace",
+  cancelled = false
+) {
   const ticket =
     provider === "google_drive"
-      ? createGoogleDriveOAuthState(actor.organizationId, actor.userId, secret)
+      ? createGoogleDriveOAuthState(
+          actor.organizationId,
+          actor.userId,
+          secret,
+          profile
+        )
       : createTiktokState(actor, secret);
   m.cookie = ticket.cookie;
   const cookie =
@@ -139,7 +156,7 @@ function callback(provider: "google_drive" | "tiktok") {
       ? `google_drive_oauth_state=${encodeURIComponent(ticket.cookie)}; google_drive_oauth_verifier=synthetic-valid-pkce-verifier-for-this-isolated-test; `
       : "";
   const request = new Request(
-    `https://preview.example/api/integrations/${provider === "google_drive" ? "google-drive" : provider}/callback?code=synthetic-code&state=${ticket.nonce}`,
+    `https://preview.example/api/integrations/${provider === "google_drive" ? "google-drive" : provider}/callback?${cancelled ? "error=access_denied" : "code=synthetic-code"}&state=${ticket.nonce}`,
     {
       headers: { cookie: `${cookie}oauth_return_to=%2Fchat%2Fpending-task` },
     }
@@ -187,9 +204,9 @@ describe.each(["google_drive", "tiktok"] as const)(
 
     it("lets the original member authorize their own account and return to the chat", async () => {
       const response = await callback(provider);
-      expect(response.headers.get("location")).toBe(
-        `https://preview.example/chat/pending-task?connected=${provider}`
-      );
+      const target = new URL(response.headers.get("location")!);
+      expect(target.origin + target.pathname).toBe("https://preview.example/chat/pending-task");
+      expect(target.searchParams.get("connected")).toBe(provider);
       if (provider === "google_drive") {
         expect(m.googleSave).toHaveBeenCalledWith(
           actor.organizationId,
@@ -205,3 +222,70 @@ describe.each(["google_drive", "tiktok"] as const)(
     });
   }
 );
+
+describe("personal Google product consent", () => {
+  function grant(scope?: string) {
+    m.fetch.mockResolvedValue(
+      Response.json({
+        access_token: "synthetic-access",
+        refresh_token: "synthetic-refresh",
+        expires_in: 3600,
+        token_type: "Bearer",
+        scope,
+      })
+    );
+  }
+
+  it.each([
+    ["gmail-read", GOOGLE_GMAIL_SCOPE, "gmail"],
+    ["calendar", GOOGLE_CALENDAR_SCOPE, "google_calendar"],
+    ["drive", GOOGLE_DRIVE_SCOPE, "google_drive"],
+    ["workspace-read", GOOGLE_GMAIL_SCOPE, "gmail"],
+    ["gmail", GOOGLE_GMAIL_SEND_SCOPE, "gmail"],
+  ] as const)(
+    "stores only actual %s grant for the bound actor",
+    async (profile, scope, provider) => {
+      grant(scope + " " + scope);
+      const result = await callback("google_drive", profile);
+      const target = new URL(result.headers.get("location")!);
+      expect(target.pathname).toBe("/chat/pending-task");
+      expect(target.searchParams.get("connected")).toBe(provider);
+      expect(target.searchParams.get("googleProducts")).toBe(scope === GOOGLE_GMAIL_SEND_SCOPE ? "" : provider);
+      expect(m.googleSave).toHaveBeenCalledWith(
+        actor.organizationId,
+        expect.objectContaining({ scope }),
+        actor.userId
+      );
+    }
+  );
+
+  it.each([
+    ["gmail-read", GOOGLE_DRIVE_SCOPE],
+    ["gmail-read", GOOGLE_GMAIL_SCOPE + " " + GOOGLE_GMAIL_SEND_SCOPE],
+    ["calendar", GOOGLE_GMAIL_SCOPE],
+    ["workspace", ""],
+    ["workspace", undefined],
+  ] as const)(
+    "rejects a consent mismatch or missing grant before credential replacement",
+    async (profile, scope) => {
+      grant(scope);
+      const result = await callback("google_drive", profile);
+      expect(result.headers.get("location")).toContain("connect_error=");
+      expect(m.googleSave).not.toHaveBeenCalled();
+    }
+  );
+
+  it("reports all actual read products after a partial combined grant", async () => {
+    grant(GOOGLE_GMAIL_SCOPE + " " + GOOGLE_CALENDAR_SCOPE);
+    const result = await callback("google_drive", "workspace");
+    const target = new URL(result.headers.get("location")!);
+    expect(target.searchParams.get("googleProducts")).toBe("gmail,google_calendar");
+  });
+
+  it("keeps prior grants intact when the owner cancels", async () => {
+    const result = await callback("google_drive", "calendar", true);
+    expect(result.headers.get("location")).toContain("connect_error=");
+    expect(m.fetch).not.toHaveBeenCalled();
+    expect(m.googleSave).not.toHaveBeenCalled();
+  });
+});

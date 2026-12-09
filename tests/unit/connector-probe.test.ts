@@ -1,3 +1,8 @@
+import {
+  GOOGLE_CALENDAR_SCOPE,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 import { connectorActorPhase } from "../support/connector-actor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -329,6 +334,24 @@ describe("integration probe", () => {
     const missing = await probeIntegration({ workspaceId: "ws", providerId: "google_calendar" });
     expect(missing.error).toContain("scope not granted");
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["gmail", GOOGLE_GMAIL_SCOPE],
+    ["google_drive", GOOGLE_DRIVE_SCOPE],
+    ["google_calendar", GOOGLE_CALENDAR_SCOPE],
+  ])("requires the matching read permission before verifying %s", async (providerId, scope) => {
+    getGoogleDriveAccessToken.mockResolvedValueOnce(null);
+    const read = vi.fn();
+    vi.stubGlobal("fetch", read);
+    try {
+      const result = await probeIntegration({ workspaceId: "ws", providerId });
+      expect(getGoogleDriveAccessToken).toHaveBeenCalledWith("ws", expect.any(Function), scope);
+      expect(result).toMatchObject({ ok: false, code: "not_connected", httpStatus: null });
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("google: no credential anywhere is not connected, without calling Google", async () => {

@@ -65,6 +65,11 @@ import { createTelegramBotTools } from "@/lib/ai/tools/telegram-bot";
 import { createEmailRoutingTools } from "@/lib/ai/tools/email-routing";
 import { createIntegrationSetupTools } from "@/lib/ai/tools/integration-setup";
 import { getFreshGitHubOAuthToken } from "@/lib/integrations/github/token-refresh";
+import {
+  GOOGLE_CALENDAR_SCOPE,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
@@ -123,7 +128,7 @@ function execute(tool: unknown, input: unknown = {}) {
 }
 function encryptedGoogle(accessToken: string, expiresAt: number) {
   return encryptGoogleDriveTokens(JSON.stringify({
-    accessToken, refreshToken: "synthetic-refresh", expiresAt, scope: "synthetic-scope",
+    accessToken, refreshToken: "synthetic-refresh", expiresAt, scope: GOOGLE_DRIVE_SCOPE,
   }), GOOGLE_KEY);
 }
 
@@ -152,7 +157,9 @@ beforeEach(() => {
   mocks.catalog.getIntegrationTokenBundle.mockImplementation(async (org: string, provider: string, userId: string) => {
     expect(userId).toBe(actors.get(org));
     const tokens = await mocks.catalog.getIntegrationTokens(org, provider, userId);
-    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext", scopes: [] } : null;
+    if (!tokens) return null;
+    const scopes = provider === "google_drive" ? [GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_CALENDAR_SCOPE] : [];
+    return { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext", scopes };
   });
   mocks.catalog.updateIntegrationTokensIfUnchanged.mockImplementation(async (input) => {
     assertDb(input.workspaceId);
@@ -413,11 +420,17 @@ for (const tenantMode of ["on", "off"]) {
     });
 
     it("keeps a catalog refresh and later stored connection reads in separate phases", async () => {
-      const expired = encryptGoogleDriveTokens(JSON.stringify({
+      let encryptedTokens = encryptGoogleDriveTokens(JSON.stringify({
         accessToken: "synthetic-old", refreshToken: "synthetic-refresh", expiresAt: 0,
         scope: "https://www.googleapis.com/auth/drive.readonly",
       }), GOOGLE_KEY);
-      mocks.google.getGoogleDriveConnection.mockImplementation(async (org: string) => { assertDb(org); return { connectionId: "qa-google", encryptedTokens: expired }; });
+      mocks.google.getGoogleDriveConnection.mockImplementation(async (org: string) => { assertDb(org); return { connectionId: "qa-google", encryptedTokens }; });
+      mocks.google.updateGoogleDriveConnectionIfUnchanged.mockImplementation(async (input) => {
+        assertDb(ORG_A);
+        expect(input).toMatchObject({organizationId: ORG_A, userId: USER_A, connectionId: "qa-google", previousEncryptedTokens: encryptedTokens});
+        encryptedTokens = input.encryptedTokens;
+        return true;
+      });
       fakeHttp(() => response({ access_token: "synthetic-new", expires_in: 3600 }));
       mocks.catalog.listWorkspaceIntegrations.mockImplementation(async (org: string) => {
         assertDb(org); return [{ providerId: "vercel", status: "connected" }];

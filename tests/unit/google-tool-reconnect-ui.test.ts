@@ -103,13 +103,13 @@ describe("Google reconnection from the actual Chat tool card", () => {
         returnTo: destination.searchParams.get("returnTo"),
       }));
       const primary = settings.match(/<a\b[^>]*data-testid="google-drive-connect"[^>]*>/)?.[0];
-      expect(settings).toContain("Connect with the full permissions shown");
+      expect(primary).toContain(`product=${providerId.replace("google_", "")}`);
       if (providerId === "google_calendar") {
         expect(primary).not.toContain("access=read");
         expect(settings).not.toContain("Connect with read-only access");
       } else {
         expect(primary).toContain("access=read");
-        expect(settings).toContain('data-testid="google-drive-connect-full"');
+        expect(settings.includes('data-testid="google-drive-connect-full"')).toBe(providerId === "gmail");
       }
       expect(m.fetch).not.toHaveBeenCalled();
     }
@@ -136,7 +136,7 @@ describe("Google reconnection from the actual Chat tool card", () => {
     (tool) => {
       const { html, link } = card({ tool });
       expect(link?.href).toMatch(/^\/settings\/integrations\?/);
-      expect(html).toContain("This action needs the full Google permissions shown in settings");
+      expect(html).toContain("This action needs the product’s write permission shown in settings");
       expect(html).toContain("your approval for each action");
       expect(html).toContain("paid plan");
       expect(html).not.toContain('href="/api/integrations/google-drive/connect');
@@ -170,6 +170,6 @@ describe("Google reconnection from the actual Chat tool card", () => {
     m.lang = "ar";
     const { html } = card({ tool: "sendGmailMessage" });
     expect(html).toContain("مراجعة صلاحيات Google");
-    expect(html).toContain("يتطلب هذا الإجراء صلاحيات Google الكاملة الموضّحة في الإعدادات");
+    expect(html).toContain("يتطلب هذا الإجراء صلاحية الكتابة للمنتج الموضّح في الإعدادات");
   });
 });

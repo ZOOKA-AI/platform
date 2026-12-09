@@ -152,7 +152,22 @@ export function needsReauthorization(state: ConnectorState): boolean {
 
 /** Providers whose official consent screen is reached through /api/integrations/<id>/connect. */
 const OAUTH_CONNECT = new Set(["github", "vercel", "x", "meta", "linkedin"]);
-const GOOGLE_CONNECT = new Set(["google_drive", "gmail", "google_calendar"]);
+export type WorkspaceGoogleProvider = "gmail" | "google_drive" | "google_calendar";
+
+const googleProducts: Record<WorkspaceGoogleProvider, string> = {
+  gmail: "gmail",
+  google_drive: "drive",
+  google_calendar: "calendar",
+};
+
+export function googleConnectUrl(provider: WorkspaceGoogleProvider | null, returnTo?: string | null, access?: "read" | "full") {
+  const query = new URLSearchParams();
+  const back = safeReturnPath(returnTo ?? null);
+  if (back) query.set("returnTo", back);
+  if (provider) query.set("product", googleProducts[provider]);
+  if (access === "read" && provider !== "google_calendar") query.set("access", "read");
+  return "/api/integrations/google-drive/connect" + (query.size ? `?${query}` : "");
+}
 
 /**
  * Where the user goes to (re)authorize. OAuth providers start the provider's own consent screen
@@ -164,9 +179,8 @@ export function reauthorizationUrl(providerId: string, returnTo?: string | null)
     const query = back ? `?returnTo=${encodeURIComponent(back)}` : "";
     return `/api/integrations/${providerId}/connect${query}`;
   }
-  if (GOOGLE_CONNECT.has(providerId)) {
-    const query = back ? `?returnTo=${encodeURIComponent(back)}` : "";
-    return `/api/integrations/google-drive/connect${query}`;
+  if (providerId === "gmail" || providerId === "google_drive" || providerId === "google_calendar") {
+    return googleConnectUrl(providerId, back);
   }
   if (providerId === "tiktok") {
     const query = back ? `?returnTo=${encodeURIComponent(back)}` : "";
