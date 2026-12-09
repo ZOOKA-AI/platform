@@ -118,7 +118,7 @@ async function TvContent({ searchParams }: { searchParams: TvSearchParams }) {
         </nav>
 
         {listed.length > 0 ? (
-          <VideoStream lang={lang} videos={listed} />
+          <VideoStream continuous={false} lang={lang} videos={listed} />
         ) : (
           <EmptyChannel ar={ar} />
         )}

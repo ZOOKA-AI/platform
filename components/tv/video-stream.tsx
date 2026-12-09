@@ -22,11 +22,13 @@ export function VideoStream({
   lang,
   hrefFor = (video) => `/tv?v=${video.id}`,
   showDraftBadge = true,
+  continuous = true,
 }: {
   videos: TvVideo[];
   lang: Lang;
   hrefFor?: (video: TvVideo) => string;
   showDraftBadge?: boolean;
+  continuous?: boolean;
 }) {
   const ar = lang === "ar";
   const track = useRef<HTMLUListElement>(null);
@@ -36,7 +38,7 @@ export function VideoStream({
   const holdUntil = useRef(0);
   const position = useRef<number | null>(null);
   // Repeat the list so the strip can loop forever without a visible jump.
-  const loop = videos.length > 1;
+  const loop = continuous && videos.length > 1;
   const items = loop ? [...videos, ...videos] : videos;
 
   const half = useCallback(() => {
@@ -78,6 +80,14 @@ export function VideoStream({
           el.scrollLeft += h;
         } else if (target >= h) {
           el.scrollLeft -= h;
+        }
+      }
+      if (!loop) {
+        const end = el.scrollWidth - el.clientWidth;
+        const delta = sign * direction * width;
+        if ((delta < 0 && el.scrollLeft <= 1) || (delta > 0 && el.scrollLeft >= end - 1)) {
+          el.scrollTo({ left: delta < 0 ? end : 0, behavior: "smooth" });
+          return;
         }
       }
       el.scrollBy({ left: sign * direction * width, behavior: "smooth" });
