@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   TOPUP_METADATA_KIND,
   creditsTopupEnabled,
   planTopup,
+  topupTestConfigured,
   topupDescription,
   topupFromSession,
   topupLedgerKey,
@@ -17,6 +18,26 @@ describe("credit top-up switch", () => {
       expect(creditsTopupEnabled(value)).toBe(false);
     }
     expect(creditsTopupEnabled("true")).toBe(true);
+  });
+});
+
+describe("isolated checkout credentials", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it.each(["sk_test_fixture", "rk_test_fixture"])("accepts the test key %s with a signing secret", key => {
+    vi.stubEnv("STRIPE_SECRET_KEY_TEST", key);
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET_TEST", "whsec_fixture");
+    expect(topupTestConfigured()).toBe(true);
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET_TEST", "");
+    expect(topupTestConfigured()).toBe(false);
+  });
+  it.each(["sk_live_fixture", "rk_live_fixture", "pk_test_fixture", ""])("refuses %s even in the test variable", key => {
+    vi.stubEnv("STRIPE_SECRET_KEY_TEST", key);
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET_TEST", "whsec_fixture");
+    expect(topupTestConfigured()).toBe(false);
+  });
+  it("keeps test credits out of production", () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(creditsTopupEnabled("true")).toBe(false);
   });
 });
 
@@ -50,10 +71,14 @@ describe("topupFromSession", () => {
   const paid = {
     id: "cs_test_123",
     payment_status: "paid",
+    mode: "payment",
+    livemode: false,
+    client_reference_id: "13c70401-c383-4be4-91f2-116065d26e56",
     amount_total: 2000,
     currency: "usd",
     metadata: {
       kind: TOPUP_METADATA_KIND,
+      testMode: "true",
       organizationId: "13c70401-c383-4be4-91f2-116065d26e56",
       pack: "boost",
       credits: "2000",
@@ -71,6 +96,18 @@ describe("topupFromSession", () => {
       currency: "usd",
     });
     expect(topupLedgerKey("cs_test_123")).toBe("stripe:topup:cs_test_123");
+  });
+
+  it.each([
+    { livemode: true },
+    { mode: "subscription" },
+    { amount_total: 100 },
+    { currency: "eur" },
+    { client_reference_id: "other" },
+    { metadata: { ...paid.metadata, credits: "2000junk" } },
+    { metadata: { ...paid.metadata, testMode: "false" } },
+  ])("refuses an inconsistent provider receipt", change => {
+    expect(topupFromSession({ ...paid, ...change })).toBeNull();
   });
 
   it("ignores a subscription checkout or any other event", () => {

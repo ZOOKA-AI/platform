@@ -21,19 +21,23 @@ import { CREDITS_PER_USD, creditsForUsd, findPack } from "@/lib/saas/credit-pack
 export const TOPUP_METADATA_KIND = "credit_topup";
 
 export function creditsTopupEnabled(value = process.env.CREDITS_TOPUP_ENABLED) {
-  return value === "true";
+  return value === "true" && process.env.VERCEL_ENV !== "production";
 }
 
-let testClient: Stripe | undefined;
+function testKey() {
+  const key = process.env.STRIPE_SECRET_KEY_TEST;
+  return key && /^(?:sk|rk)_test_[^\s]+$/.test(key) ? key : null;
+}
+
+export function topupTestConfigured() {
+  return Boolean(testKey()) && /^whsec_[^\s]+$/.test(process.env.STRIPE_WEBHOOK_SECRET_TEST ?? "");
+}
 
 /** The test-mode client. There is deliberately no fallback to the live key. */
 export function getTopupStripe() {
-  const key = process.env.STRIPE_SECRET_KEY_TEST;
-  if (!key) {
-    throw new Error("STRIPE_SECRET_KEY_TEST is not configured");
-  }
-  testClient ??= new Stripe(key, { timeout: 45_000, maxNetworkRetries: 2 });
-  return testClient;
+  const key = testKey();
+  if (!key) throw new Error("Stripe test credentials unavailable");
+  return new Stripe(key, { timeout: 45_000, maxNetworkRetries: 2 });
 }
 
 /** Stable ledger key for one Stripe session, so a repeated webhook is a no-op. */
@@ -87,6 +91,9 @@ export type GrantedTopup = {
 export function topupFromSession(session: {
   id?: string | null;
   payment_status?: string | null;
+  mode?: string | null;
+  livemode?: boolean;
+  client_reference_id?: string | null;
   metadata?: Record<string, string> | null;
   amount_total?: number | null;
   currency?: string | null;
@@ -95,17 +102,19 @@ export function topupFromSession(session: {
   if (metadata.kind !== TOPUP_METADATA_KIND) {
     return null;
   }
-  if (session.payment_status !== "paid" || !session.id) {
+  if (session.payment_status !== "paid" || session.mode !== "payment" || session.livemode !== false || !session.id) {
     return null;
   }
   const organizationId = metadata.organizationId?.trim();
-  const credits = Number.parseInt(metadata.credits ?? "", 10);
-  if (!organizationId || !Number.isSafeInteger(credits) || credits <= 0) {
+  const plan = planTopup(metadata.pack);
+  if (!organizationId || session.client_reference_id !== organizationId || metadata.testMode !== "true" ||
+      !plan || metadata.credits !== String(plan.credits) ||
+      session.amount_total !== plan.amount || session.currency !== "usd") {
     return null;
   }
   return {
     organizationId,
-    credits,
+    credits: plan.credits,
     key: topupLedgerKey(session.id),
     reference: session.id,
     packId: metadata.pack ?? null,
