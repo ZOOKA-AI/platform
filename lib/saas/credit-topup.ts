@@ -10,9 +10,11 @@
  *                               falling back to the live key, which would take real money.
  *  - STRIPE_WEBHOOK_SECRET_TEST the test endpoint's signing secret.
  *
- * Credits are granted only from the signed webhook, never from the browser and never from the
- * return URL, and the ledger key is derived from the Stripe session id, so a retried delivery
- * cannot grant twice.
+ * Credits are granted only on Stripe's word, never on the browser's. Two server-side paths carry
+ * that word: the signed webhook, and the return page, which re-reads the session from Stripe with
+ * the secret test key (the browser supplies only the session id, and the session must belong to the
+ * signed-in workspace). Both derive the ledger key from the session id, so whichever arrives second,
+ * and every retry, is a no-op.
  */
 import Stripe from "stripe";
 
@@ -21,19 +23,42 @@ import { CREDITS_PER_USD, creditsForUsd, findPack } from "@/lib/saas/credit-pack
 export const TOPUP_METADATA_KIND = "credit_topup";
 
 export function creditsTopupEnabled(value = process.env.CREDITS_TOPUP_ENABLED) {
-  return value === "true";
+  return value === "true" && process.env.VERCEL_ENV !== "production";
 }
 
-let testClient: Stripe | undefined;
+function testKey() {
+  // Pasted dashboard values often carry a trailing newline or space; the key itself never does.
+  const key = process.env.STRIPE_SECRET_KEY_TEST?.trim();
+  return key && /^(?:sk|rk)_test_[^\s]+$/.test(key) ? key : null;
+}
+
+function webhookSecret() {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET_TEST?.trim();
+  return secret && /^whsec_[^\s]+$/.test(secret) ? secret : null;
+}
+
+export function topupTestConfigured() {
+  return Boolean(testKey()) && Boolean(webhookSecret());
+}
+
+/** Names the configuration problem without exposing any part of a secret beyond its public prefix. */
+export function topupConfigProblem(): string | null {
+  const key = process.env.STRIPE_SECRET_KEY_TEST?.trim() ?? "";
+  if (!testKey()) {
+    const prefix = /^(sk_test|rk_test|sk_live|rk_live|pk_test|pk_live|whsec)_/.exec(key)?.[1];
+    return `test_key_${prefix ?? (key ? "unrecognized" : "missing")}`;
+  }
+  if (!webhookSecret()) {
+    return (process.env.STRIPE_WEBHOOK_SECRET_TEST ?? "").trim() ? "webhook_secret_unrecognized" : "webhook_secret_missing";
+  }
+  return null;
+}
 
 /** The test-mode client. There is deliberately no fallback to the live key. */
 export function getTopupStripe() {
-  const key = process.env.STRIPE_SECRET_KEY_TEST;
-  if (!key) {
-    throw new Error("STRIPE_SECRET_KEY_TEST is not configured");
-  }
-  testClient ??= new Stripe(key, { timeout: 45_000, maxNetworkRetries: 2 });
-  return testClient;
+  const key = testKey();
+  if (!key) throw new Error("Stripe test credentials unavailable");
+  return new Stripe(key, { timeout: 45_000, maxNetworkRetries: 2 });
 }
 
 /** Stable ledger key for one Stripe session, so a repeated webhook is a no-op. */
@@ -87,29 +112,120 @@ export type GrantedTopup = {
 export function topupFromSession(session: {
   id?: string | null;
   payment_status?: string | null;
+  mode?: string | null;
+  livemode?: boolean;
+  client_reference_id?: string | null;
   metadata?: Record<string, string> | null;
   amount_total?: number | null;
   currency?: string | null;
+  /** Present when Adaptive Pricing let the buyer pay in a local currency (e.g. AED). */
+  currency_conversion?: { amount_total?: number | null; source_currency?: string | null } | null;
 }): GrantedTopup | null {
   const metadata = session.metadata ?? {};
   if (metadata.kind !== TOPUP_METADATA_KIND) {
     return null;
   }
-  if (session.payment_status !== "paid" || !session.id) {
+  if (session.payment_status !== "paid" || session.mode !== "payment" || session.livemode !== false || !session.id) {
     return null;
   }
   const organizationId = metadata.organizationId?.trim();
-  const credits = Number.parseInt(metadata.credits ?? "", 10);
-  if (!organizationId || !Number.isSafeInteger(credits) || credits <= 0) {
+  const plan = planTopup(metadata.pack);
+  if (!organizationId || session.client_reference_id !== organizationId || metadata.testMode !== "true" ||
+      !plan || metadata.credits !== String(plan.credits) || !paidPlanAmount(session, plan.amount)) {
     return null;
   }
   return {
     organizationId,
-    credits,
+    credits: plan.credits,
     key: topupLedgerKey(session.id),
     reference: session.id,
     packId: metadata.pack ?? null,
     amountTotal: session.amount_total ?? null,
     currency: session.currency ?? null,
   };
+}
+
+/**
+ * The pack is priced in USD. A buyer who paid in USD shows it directly; a buyer who paid in a
+ * local currency through Adaptive Pricing shows the USD source amount in currency_conversion.
+ */
+function paidPlanAmount(
+  session: {
+    amount_total?: number | null;
+    currency?: string | null;
+    currency_conversion?: { amount_total?: number | null; source_currency?: string | null } | null;
+  },
+  amount: number
+) {
+  if (session.currency === "usd") {
+    return session.amount_total === amount;
+  }
+  const conversion = session.currency_conversion;
+  return conversion?.source_currency === "usd" && conversion.amount_total === amount;
+}
+
+const TEST_SESSION_ID = /^cs_test_[A-Za-z0-9]{10,200}$/;
+
+export type TopupSettlement =
+  | { status: "granted" | "duplicate"; credits: number; balance: number }
+  | { status: "pending" | "invalid" | "unavailable" };
+
+/**
+ * Settles a test top-up from the return page by asking Stripe, not the browser. The session must
+ * be a paid test-mode credit purchase for this exact workspace; anything else grants nothing.
+ */
+export async function settleTopupSession(
+  input: { sessionId: unknown; organizationId: string },
+  deps: {
+    retrieve?: (id: string) => Promise<Parameters<typeof topupFromSession>[0]>;
+    grant?: (grant: GrantedTopup) => Promise<{ ok: boolean; balance: number; duplicate?: boolean }>;
+  } = {}
+): Promise<TopupSettlement> {
+  if (typeof input.sessionId !== "string" || !TEST_SESSION_ID.test(input.sessionId)) {
+    return { status: "invalid" };
+  }
+  let session: Parameters<typeof topupFromSession>[0];
+  try {
+    session = deps.retrieve
+      ? await deps.retrieve(input.sessionId)
+      : ((await getTopupStripe().checkout.sessions.retrieve(input.sessionId)) as Parameters<typeof topupFromSession>[0]);
+  } catch (error) {
+    const code = (error as { code?: unknown; type?: unknown })?.code ?? (error as { type?: unknown })?.type ?? "unknown";
+    console.info(JSON.stringify({ msg: "credits.topup.settle", reason: "retrieve_failed", code: String(code).slice(0, 60) }));
+    return { status: "unavailable" };
+  }
+  if (session.id !== input.sessionId) {
+    return { status: "invalid" };
+  }
+  if (session.payment_status !== "paid") {
+    console.info(JSON.stringify({ msg: "credits.topup.settle", reason: "not_paid", paymentStatus: session.payment_status ?? null }));
+    return { status: "pending" };
+  }
+  const grant = topupFromSession(session);
+  if (!grant || grant.organizationId.toLowerCase() !== input.organizationId.toLowerCase()) {
+    console.info(JSON.stringify({
+      msg: "credits.topup.settle",
+      reason: grant ? "workspace_mismatch" : "not_a_matching_topup",
+      currency: session.currency ?? null,
+      conversionSource: session.currency_conversion?.source_currency ?? null,
+    }));
+    return { status: "invalid" };
+  }
+  const grantFn =
+    deps.grant ??
+    (async (g: GrantedTopup) => {
+      const { grantCredits } = await import("@/lib/saas/credits");
+      return grantCredits({
+        organizationId: g.organizationId,
+        credits: g.credits,
+        key: g.key,
+        reference: g.reference,
+        metadata: { pack: g.packId, amount: g.amountTotal, currency: g.currency, mode: "test", via: "return" },
+      });
+    });
+  const result = await grantFn(grant).catch(() => null);
+  if (!result?.ok) {
+    return { status: "unavailable" };
+  }
+  return { status: result.duplicate ? "duplicate" : "granted", credits: grant.credits, balance: result.balance };
 }

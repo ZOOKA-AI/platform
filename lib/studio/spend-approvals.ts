@@ -5,6 +5,7 @@ import type { InferSelectModel } from "drizzle-orm";
 
 import { db } from "@/lib/db/queries";
 import * as schema from "@/lib/db/schema";
+import { studioSpendUsd } from "./spend-precision";
 
 /**
  * Permission to spend money, as a record that can only be spent once.
@@ -56,9 +57,9 @@ export type RequestApprovalInput = {
 
 const DEFAULT_TTL_MINUTES = 60;
 
-function money(value: number): string {
+function money(value: number, direction: "up" | "down"): string {
   if (!Number.isFinite(value) || value < 0) throw new ApprovalError("invalid_cost");
-  return value.toFixed(4);
+  return studioSpendUsd(value, direction).toFixed(4);
 }
 
 /**
@@ -72,7 +73,8 @@ export async function requestApproval(input: RequestApprovalInput): Promise<Spen
     throw new ApprovalError("cost_unknown", "an approval needs a named cost");
   }
   const ceiling = input.maxCostUsd ?? input.quotedCostUsd;
-  if (!Number.isFinite(ceiling) || ceiling < input.quotedCostUsd) {
+  const quotedCostUsd = money(input.quotedCostUsd, "up");
+  if (!Number.isFinite(ceiling) || ceiling < Number(quotedCostUsd)) {
     throw new ApprovalError("ceiling_below_quote", "the ceiling cannot be below the quoted cost");
   }
   const ttl = input.ttlMinutes ?? DEFAULT_TTL_MINUTES;
@@ -88,8 +90,8 @@ export async function requestApproval(input: RequestApprovalInput): Promise<Spen
       modelId: input.modelId,
       capability: input.capability,
       operation: input.operation,
-      quotedCostUsd: money(input.quotedCostUsd),
-      maxCostUsd: money(ceiling),
+      quotedCostUsd,
+      maxCostUsd: money(ceiling, "down"),
       idempotencyKey: input.idempotencyKey,
       expiresAt: new Date(Date.now() + ttl * 60_000),
       note: input.note ?? null,
@@ -132,7 +134,7 @@ export async function approveApproval(input: {
     updatedAt: sql`now()`,
   };
   if (input.maxCostUsd !== undefined) {
-    const ceiling = money(input.maxCostUsd);
+    const ceiling = money(input.maxCostUsd, "down");
     patch.maxCostUsd = ceiling;
   }
 
@@ -147,7 +149,7 @@ export async function approveApproval(input: {
         // A ceiling typed by an approver can never be below what was quoted; the CHECK protects the rest.
         input.maxCostUsd === undefined
           ? sql`true`
-          : sql`${schema.studioSpendApproval.quotedCostUsd} <= ${money(input.maxCostUsd)}`
+          : sql`${schema.studioSpendApproval.quotedCostUsd} <= ${money(input.maxCostUsd, "down")}`
       )
     )
     .returning();
@@ -191,7 +193,7 @@ export type ConsumeInput = {
  * concurrency story, and it does not depend on the application remembering to check first.
  */
 export async function consumeApproval(input: ConsumeInput): Promise<SpendApproval> {
-  const cost = money(input.costUsd);
+  const cost = money(input.costUsd, "up");
   const [row] = await db
     .update(schema.studioSpendApproval)
     .set({
@@ -350,6 +352,7 @@ export async function listApprovals(
 export function approvalUsable(row: SpendApproval, costUsd: number): { ok: boolean; reason?: string } {
   if (row.status !== "approved") return { ok: false, reason: `not_approved:${row.status}` };
   if (new Date(row.expiresAt).getTime() <= Date.now()) return { ok: false, reason: "expired" };
-  if (costUsd > Number(row.maxCostUsd)) return { ok: false, reason: "above_ceiling" };
+  if (!Number.isFinite(costUsd) || costUsd < 0) return { ok: false, reason: "invalid_cost" };
+  if (studioSpendUsd(costUsd, "up") > Number(row.maxCostUsd)) return { ok: false, reason: "above_ceiling" };
   return { ok: true };
 }

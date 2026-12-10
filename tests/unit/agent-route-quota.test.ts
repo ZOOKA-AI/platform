@@ -1,3 +1,5 @@
+// DB boundaries are exercised with a real database in streamed-provider-phases.test.ts.
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_: unknown, work: () => unknown) => work() }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**

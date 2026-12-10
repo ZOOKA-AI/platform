@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { checkQuota, recordUsage } from "@/lib/saas/quota";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { webQuotaRefusal } from "@/lib/saas/quota-messages";
 
 const searchInputSchema = z.object({
@@ -130,7 +131,7 @@ export function createWebSearch({
         };
       }
 
-      const quota = await checkQuota(userId, "web_search", organizationId);
+      const quota = await checkQuota(userId, "web_search", organizationId, (work) => runInTenantPhase({ organizationId, userId }, work));
       if (!quota.allowed) {
         return {
           ...webQuotaRefusal(quota, "search"),
@@ -142,7 +143,7 @@ export function createWebSearch({
 
       try {
         const results = await searchTavily(query);
-        await recordUsage(userId, "web_search", organizationId);
+        await runInTenantPhase({ organizationId, userId }, () => recordUsage(userId, "web_search", organizationId));
         return {
           results,
           warning:

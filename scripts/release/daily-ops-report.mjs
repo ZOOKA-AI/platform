@@ -9,6 +9,7 @@
  * Usage: DATABASE_URL=... node scripts/release/daily-ops-report.mjs
  */
 import postgres from "postgres";
+import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -18,7 +19,7 @@ if (!url) {
 const scrub = (text) =>
   String(text).replaceAll(url, "<db>").replace(/postgres(ql)?:\/\/[^\s"']+/g, "<connection>");
 
-const sql = postgres(url, { max: 1, prepare: false, connection: { application_name: "zooka-daily-ops-report" } });
+const sql = postgres(url, { max: 1, prepare: false, connection: { application_name: "zooka-daily-ops-report" }, ...postgresTlsOptions(url) });
 
 const table = (rows, columns) => {
   if (rows.length === 0) return "_none_\n";

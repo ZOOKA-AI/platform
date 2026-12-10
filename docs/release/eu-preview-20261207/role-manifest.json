@@ -1,0 +1,265 @@
+{
+  "primary_unscoped": {
+    "BlogPost": {
+      "privileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "source": "lib/blog/store.ts"
+    },
+    "Project": {
+      "privileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "source": "lib/db/projects.ts"
+    },
+    "token_wallets": {
+      "privileges": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "source": "lib/db/token-wallets.ts"
+    },
+    "token_grants": {
+      "privileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "source": "lib/db/token-wallets.ts"
+    },
+    "CreditLedger": {
+      "privileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "source": "lib/saas/credits.ts"
+    },
+    "AgentSchedule": {
+      "privileges": [
+        "SELECT",
+        "UPDATE"
+      ],
+      "source": "lib/agents/schedule.ts materialiseDueSchedules"
+    },
+    "AgentTask": {
+      "privileges": [
+        "SELECT",
+        "INSERT"
+      ],
+      "source": "lib/agents/schedule.ts materialiseDueSchedules"
+    }
+  },
+  "primary_other_grants": "Same tenant policies/privileges as runtime; no bootstrap tables, no DELETE audit",
+  "service_select": [
+    "Account",
+    "Affiliate",
+    "AgentApproval",
+    "AgentChannel",
+    "AgentDecision",
+    "AgentDeployment",
+    "AgentExecution",
+    "AgentExportReplay",
+    "AgentIdentity",
+    "AgentLaunchPlan",
+    "AgentMessage",
+    "AgentProject",
+    "AgentSchedule",
+    "AgentTask",
+    "AgentTemplateLink",
+    "Base44AgentSession",
+    "BlogPost",
+    "BrowserEvent",
+    "BrowserEvidence",
+    "BrowserSession",
+    "Chat",
+    "CreditLedger",
+    "Document",
+    "EmailSuppression",
+    "EmailVerificationToken",
+    "GoogleDriveConnection",
+    "GrowthAudit",
+    "GrowthSettings",
+    "GuestUsage",
+    "InternalExecutionBudget",
+    "Invitation",
+    "LaunchTestingClaim",
+    "MailAddress",
+    "MailAttachment",
+    "MailAudit",
+    "MailDraft",
+    "MailMessage",
+    "MediaJob",
+    "Message",
+    "Message_v2",
+    "N8nConnection",
+    "OAuthConnection",
+    "Organization",
+    "OrganizationMember",
+    "PasswordResetToken",
+    "PhoneOtp",
+    "PlatformAuditLog",
+    "PlatformFlag",
+    "PlatformRole",
+    "Project",
+    "ProjectDocument",
+    "ReferralEvent",
+    "ReferralInvite",
+    "ReferralProfile",
+    "RewardLedger",
+    "SchedulerRun",
+    "Session",
+    "Stream",
+    "StudioAsset",
+    "StudioProject",
+    "StudioSpendApproval",
+    "Subscription",
+    "Suggestion",
+    "SupportConversation",
+    "SupportMessage",
+    "TikTokConnection",
+    "TikTokPublishEvent",
+    "TikTokPublishJob",
+    "TikTokUpload",
+    "UsageEvent",
+    "User",
+    "VerificationToken",
+    "Vote",
+    "Vote_v2",
+    "WebhookEvent",
+    "WebhookRateBucket",
+    "WorkspaceSecret",
+    "WorkspaceSecretSettings",
+    "WorkspaceSkill",
+    "_selfhost_migrations",
+    "agent_memory",
+    "billing_event",
+    "creative_credits",
+    "creative_usage",
+    "file",
+    "integration_audit",
+    "integration_connection",
+    "integration_provider",
+    "lead",
+    "mcp_api_key",
+    "price_snapshot",
+    "publish_post",
+    "token_grants",
+    "token_wallets",
+    "usage_counter"
+  ],
+  "service_mutations": {
+    "User": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "Organization": [
+      "INSERT"
+    ],
+    "OrganizationMember": [
+      "INSERT"
+    ],
+    "Subscription": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "PasswordResetToken": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "EmailVerificationToken": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "PhoneOtp": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "GuestUsage": [
+      "INSERT",
+      "UPDATE",
+      "DELETE"
+    ],
+    "EmailSuppression": [
+      "INSERT"
+    ],
+    "ReferralProfile": [
+      "INSERT"
+    ],
+    "ReferralInvite": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "RewardLedger": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "GrowthSettings": [
+      "UPDATE"
+    ],
+    "GrowthAudit": [
+      "INSERT"
+    ],
+    "LaunchTestingClaim": [
+      "INSERT"
+    ],
+    "MailAddress": [
+      "INSERT"
+    ],
+    "MailMessage": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "MailDraft": [
+      "INSERT"
+    ],
+    "MailAudit": [
+      "INSERT"
+    ],
+    "SupportConversation": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "SupportMessage": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "WebhookEvent": [
+      "INSERT",
+      "UPDATE",
+      "DELETE"
+    ],
+    "WebhookRateBucket": [
+      "INSERT",
+      "UPDATE",
+      "DELETE"
+    ],
+    "mcp_api_key": [
+      "UPDATE"
+    ],
+    "PlatformFlag": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "PlatformAuditLog": [
+      "INSERT"
+    ],
+    "usage_counter": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "integration_audit": [
+      "INSERT"
+    ]
+  },
+  "service_select_reason": "Explicit application inventory for admin reporting and existing service backup endpoint. No legacy/future table default grants.",
+  "known_limitations": [
+    "Full-project /api/admin/backup enumerates legacy EU tables too and will fail loudly on those; use management/workflow backup for the whole project.",
+    "Existing legacy PUBLIC-executable SECURITY DEFINER statistics functions remain unchanged; new roles have no direct legacy table privilege.",
+    "AgentTask DELETE retains the repository existing FK cascade to AgentExecution; absence of direct execution DELETE is not an immutable retention claim.",
+    "Connection authentication and session-pooler behavior require separate live credential checks."
+  ]
+}

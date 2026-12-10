@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { safeCallbackPath } from "@/lib/auth/safe-callback";
+import { safeSameOriginPath } from "@/lib/auth/safe-callback";
 import type { Lang } from "@/lib/i18n";
 
 /**
@@ -22,7 +22,9 @@ export function languageEntry(
   const target = segments.length ? `/${segments.join("/")}` : "/";
   const next = url.searchParams.get("next");
   // Same-origin paths only: "/\\host" and "/\t/host" resolve to another site in a URL parser.
-  const destination = safeCallbackPath(next) ?? target;
+  // A language change must keep login and signup pages. Post-sign-in callback
+  // exclusions do not apply here; both query and catch-all paths still stay local.
+  const destination = safeSameOriginPath(next) ?? safeSameOriginPath(target) ?? "/";
 
   const response = NextResponse.redirect(new URL(destination, url.origin), 307);
   response.cookies.set("zooka_lang", lang, {

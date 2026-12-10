@@ -57,6 +57,7 @@ const ALWAYS_KEEP = new Set([
   "showTaskProgress",
   "testConnectorConnection",
   "listConnectorMatrix",
+  "listIntegrationCatalog",
   "describeConnector",
   "readPlatformSections",
   "load_skill",
