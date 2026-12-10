@@ -20,12 +20,17 @@ const schema = z.object({
 });
 
 function origin(request: Request) {
-  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
-  }
+  // Return the buyer to the host they are signed in on. The per-deployment VERCEL_URL has no
+  // session cookie, so a preview prefers its configured branch URL, then the stable branch alias.
   const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "");
   if (configured) {
     return configured;
+  }
+  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_BRANCH_URL) {
+    return `https://${process.env.VERCEL_BRANCH_URL}`;
+  }
+  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`;
   }
   const url = new URL(request.url);
   return `${url.protocol}//${url.host}`;
