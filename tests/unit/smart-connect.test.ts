@@ -120,9 +120,8 @@ describe("the request in progress survives the consent screen", () => {
     const chat = read("components/chat.tsx");
     const block = chat.slice(chat.indexOf("const resumedRef = useRef(false);"), chat.indexOf('const urlQuery = searchParams.get("query");'));
     expect(block).toMatch(/searchParams\.get\("connected"\)/);
-    expect(block).toMatch(/\/probe`, \{ method: "POST"/);
-    expect(block).toMatch(/if \(result\?\.state === "VERIFIED"\) \{[\s\S]*sendMessage\(\{ role: "user", parts: \[\{ type: "text", text: task\.text \}\] \}\)/);
-    expect(block).toMatch(/if \(task\) restorePendingTask\(task\);/);
+    expect(block).toContain("checkReturningConnection(id, connected");
+    expect(block).toMatch(/if \(verified\) \{[\s\S]*sendMessage\(\{ role: "user", parts: \[\{ type: "text", text: task\.text \}\] \}\)/);
     expect(chat).toMatch(/rememberLastUserMessage\(id, sentText\)/);
   });
 
@@ -149,9 +148,23 @@ describe("Smart Connect never shows a stored credential as working", () => {
     expect(center).toMatch(/consent\.readOnlyConnectUrl &&/);
   });
 
-  it("starts configured consent with the full capability URL and keeps read-only optional", () => {
+  it("offers only needed permissions when one or more Google services require reconnect", () => {
+    const settings = read("app/(chat)/settings/integrations/page.tsx");
+    expect(settings).toContain("One or more Google services need to reconnect.");
+    expect(settings).toContain("grant only the permissions needed for your task");
+    expect(settings).toContain("وامنح الصلاحيات اللازمة لمهمتك فقط");
+    const permissions = connectPlanFor("google_calendar").scopes;
+    expect(permissions.find((item) => item.scope.endsWith("/calendar.events"))?.en).toBe("Read and create calendar events");
+    expect(permissions.every((item) => !/you approve|بموافقتك/i.test(item.en + item.ar))).toBe(true);
+  });
+
+  it("opens the Google disclosure before its scoped choices and keeps other configured handoffs direct", () => {
     const center = read("components/smart-connect/smart-connect-center.tsx");
     expect(center).toMatch(/if \(plan\.action === "consent"\) \{\s*go\(plan, plan\.connectUrl\);/);
+    const googleDisclosure = center.indexOf('if (plan.action === "consent" && googleWorkspaceAccess(plan.connectUrl))');
+    const directHandoff = center.indexOf('if (plan.action === "consent")');
+    expect(googleDisclosure).toBeGreaterThanOrEqual(0);
+    expect(center.slice(googleDisclosure, directHandoff)).toMatch(/setConsent\(plan\);\s*return;/);
     const gmail = connectPlanFor("gmail");
     expect(gmail.connectUrl).not.toContain("access=read");
     expect(gmail.readOnlyConnectUrl).toContain("access=read");

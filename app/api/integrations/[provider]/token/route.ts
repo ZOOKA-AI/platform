@@ -18,8 +18,8 @@ import {
   TOKEN_PROVIDERS,
 } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 
 /**
  * BYOK connect: the workspace admin pastes a long-lived access token instead of
@@ -84,7 +84,7 @@ async function POSTImpl(
           Accept: "application/json",
           "User-Agent": "zooka-ai",
           ...(definition.validateMethod === "POST"
-            ? { "Content-Type": "application/x-www-form-urlencoded" }
+            ? { "Content-Type": definition.validateContentType ?? "application/x-www-form-urlencoded" }
             : {}),
         },
         ...(definition.validateMethod === "POST" && definition.validateBody

@@ -42,6 +42,7 @@ export type TokenProviderDefinition = {
   /** Defaults to GET; POST providers also supply validateBody. */
   validateMethod?: "GET" | "POST";
   validateBody?: (token: string) => string;
+  validateContentType?: string;
   /** Server-only credential selection after successful validation; never account metadata. */
   tokenToPersist?: (payload: Record<string, unknown>, originalToken: string) => string;
   auth: (token: string) => Record<string, string>;

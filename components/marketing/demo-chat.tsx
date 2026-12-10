@@ -360,9 +360,13 @@ export function DemoChat({ lang }: { lang: Lang }) {
                 window.speechSynthesis.speak(unlock);
               }
             }}
+            title={t(
+              "يقرأ الرد بصوت عالٍ من متصفحك. ده مش مكالمة حية.",
+              "Reads the reply aloud in your browser. This is not a live call."
+            )}
             type="button"
           >
-            {t("🔊 صوتي", "🔊 Voice")}
+            {t("🔊 اقرأ الرد", "🔊 Read replies aloud")}
           </button>
           <span className="rounded-full border border-white/15 px-2.5 py-1 text-muted-foreground">
             {t(

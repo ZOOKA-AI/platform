@@ -96,7 +96,12 @@ beforeEach(() => {
         result: { id: 123_456, is_bot: true, username: "synthetic_bot" },
       });
     }
+    // Shopify answers GraphQL now (#498); the REST fields stay for the other assertions.
     return Response.json({
+      data: {
+        shop: { myshopifyDomain: "demo.myshopify.com", name: "Synthetic shop" },
+        products: { nodes: [] },
+      },
       shop: { domain: "demo.myshopify.com", name: "Synthetic shop" },
       products: [],
     });
@@ -156,9 +161,9 @@ describe("public connector credentials cannot choose an API action or network ho
       })
     ).toMatchObject({ ok: true, count: 0 });
     expect(m.transport).toHaveBeenCalledWith(
-      "https://demo.myshopify.com/admin/api/2024-10/products.json?limit=10",
+      "https://demo.myshopify.com/admin/api/2026-07/graphql.json",
       expect.objectContaining({
-        method: "GET",
+        method: "POST",
         redirect: "manual",
         dispatcher: expect.anything(),
       })

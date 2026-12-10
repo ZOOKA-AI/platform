@@ -43,8 +43,8 @@ const MCP_PROVIDERS = new Set(["ryze"]);
 const GOOGLE_SCOPE_TEXT: Array<[string, { ar: string; en: string; write: boolean }]> = [
   [GOOGLE_DRIVE_SCOPE, { ar: "قراءة ملفات Google Drive", en: "Read Google Drive files", write: false }],
   [GOOGLE_GMAIL_SCOPE, { ar: "قراءة رسائل Gmail", en: "Read Gmail messages", write: false }],
-  [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال بريد من Gmail (بموافقتك لكل رسالة)", en: "Send Gmail (you approve each message)", write: true }],
-  [GOOGLE_CALENDAR_SCOPE, { ar: "إنشاء أحداث التقويم (بموافقتك)", en: "Create calendar events (you approve each)", write: true }],
+  [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال رسائل من Gmail", en: "Send Gmail messages", write: true }],
+  [GOOGLE_CALENDAR_SCOPE, { ar: "قراءة أحداث التقويم وإنشاؤها", en: "Read and create calendar events", write: true }],
 ];
 
 const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
