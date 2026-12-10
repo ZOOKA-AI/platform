@@ -187,3 +187,12 @@ describe("each step gets the same payload a direct task would", () => {
     expect(calls.payloads.connector_status).toEqual({});
   });
 });
+
+describe("skill_run is a read, not a spend", () => {
+  test("it needs no approval and is not classed as spending", async () => {
+    vi.doUnmock("@/lib/agents/worker");
+    const { permissionsForTool, permissionsRequiringApproval } = await import("@/lib/agents/agent-tools");
+    expect(permissionsForTool("skill_run")).toEqual(["read"]);
+    expect(permissionsRequiringApproval("skill_run", {}, null)).toEqual([]);
+  });
+});

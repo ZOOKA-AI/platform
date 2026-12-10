@@ -49,6 +49,8 @@ const PERMISSION_BY_TOOL: Record<string, AgentActionPermission> = {
   connector_link: "read",
   github_repo_probe: "read",
   load_skill: "read",
+  // Runs only read-only tools the agent is already assigned (lib/agents/worker-tools/skill-run.ts).
+  skill_run: "read",
   project_document_create: "update",
   daily_evolution_cycle: "update",
   browser_task_run: "update",
@@ -62,6 +64,10 @@ const PERMISSION_BY_TOOL: Record<string, AgentActionPermission> = {
 };
 
 const DESCRIPTIONS: Record<string, Omit<ToolCatalogEntry, "id" | "permission">> = {
+  skill_run: {
+    summary: "Runs a catalog skill's read-only tools in order and reports each step; needs every tool the skill lists.",
+    writes: false,
+  },
   load_skill: {
     summary: "Reads the instructions for an enabled skill in this workspace.",
     writes: false,
