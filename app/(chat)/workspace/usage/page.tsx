@@ -1,8 +1,14 @@
 import Link from "next/link";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import { redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import {
+  billingDateFormatter,
+  subscriptionStatusLabel,
+  workspaceAccessNotice,
+  workspacePlanLabel,
+} from "@/lib/billing/presentation";
 import { getWorkspaceBilling, getWorkspaceUsageDetail } from "@/lib/db/queries";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { getLang } from "@/lib/i18n";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
@@ -31,13 +37,14 @@ async function UsageReportPageImpl() {
   ]);
 
   const plan = entitlements.plan;
-  const status = billing.subscription?.status ?? "none";
+  const status = subscriptionStatusLabel(billing.subscription?.status, lang);
   const periodEnd = billing.subscription?.periodEnd;
-  const formatter = new Intl.DateTimeFormat(isArabic ? "ar-AE" : "en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Dubai",
-  });
+  const formatter = billingDateFormatter(lang);
+  const accessNotice = workspaceAccessNotice(
+    entitlements,
+    billing.subscription,
+    lang
+  );
 
   const cards = [
     {
@@ -61,17 +68,17 @@ async function UsageReportPageImpl() {
     >
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-semibold text-2xl">
+          <h1 className="text-2xl font-semibold">
             {isArabic ? "تقرير الاستخدام الشهري" : "Monthly usage report"}
           </h1>
-          <p className="mt-1 text-muted-foreground text-sm">
+          <p className="text-muted-foreground mt-1 text-sm">
             {isArabic
               ? "أرقام مقروءة مباشرة من سجلات الاستخدام والاشتراك الفعلية، بلا تقديرات."
               : "Numbers read directly from the recorded usage and subscription rows, no estimates."}
           </p>
         </div>
         <Link
-          className="rounded-md border px-3 py-2 text-sm hover:bg-muted/60"
+          className="hover:bg-muted/60 rounded-md border px-3 py-2 text-sm"
           href="/workspace/billing"
         >
           {isArabic ? "الباقة والفوترة" : "Plan and billing"}
@@ -81,31 +88,47 @@ async function UsageReportPageImpl() {
       <section className="mb-6 grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">
-            {isArabic ? "الباقة الحالية" : "Current plan"}
+            {isArabic ? "الصلاحيات الحالية" : "Current access"}
           </p>
-          <p className="mt-1 font-semibold text-lg uppercase">{plan}</p>
+          <p className="mt-1 text-lg font-semibold">
+            {workspacePlanLabel(plan, lang)}
+          </p>
         </div>
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">
-            {isArabic ? "حالة الاشتراك" : "Subscription status"}
+            {isArabic
+              ? "حالة الاشتراك المسجّلة"
+              : "Recorded subscription status"}
           </p>
-          <p className="mt-1 font-semibold text-lg">{status}</p>
+          <p className="mt-1 text-lg font-semibold">{status}</p>
         </div>
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">
-            {isArabic ? "نهاية الدورة الحالية" : "Current period ends"}
+            {isArabic
+              ? "نهاية فترة الاشتراك المسجّلة (توقيت الإمارات)"
+              : "Recorded period ends (Dubai time)"}
           </p>
-          <p className="mt-1 font-semibold text-sm">
-            {periodEnd ? formatter.format(periodEnd) : isArabic ? "غير محدد" : "Not set"}
+          <p className="mt-1 text-sm font-semibold">
+            {periodEnd
+              ? formatter.format(periodEnd)
+              : isArabic
+                ? "غير محدد"
+                : "Not set"}
           </p>
         </div>
       </section>
 
+      {accessNotice ? (
+        <p className="text-muted-foreground mb-6 rounded-md border p-3 text-sm">
+          {accessNotice}
+        </p>
+      ) : null}
+
       <section className="mb-6 grid gap-3 sm:grid-cols-3">
         {cards.map((card) => (
-          <div className="rounded-xl border bg-muted/30 p-4" key={card.label}>
+          <div className="bg-muted/30 rounded-xl border p-4" key={card.label}>
             <p className="text-muted-foreground text-xs">{card.label}</p>
-            <p className="mt-1 font-bold text-2xl tabular-nums">
+            <p className="mt-1 text-2xl font-bold tabular-nums">
               {card.value.toLocaleString(isArabic ? "ar-AE" : "en-GB")}
             </p>
           </div>
@@ -114,15 +137,23 @@ async function UsageReportPageImpl() {
 
       <section className="mb-6">
         <h2 className="mb-3 font-medium">
-          {isArabic ? "توزيع الاستخدام هذا الشهر" : "Usage breakdown this month"}
+          {isArabic
+            ? "توزيع الاستخدام هذا الشهر"
+            : "Usage breakdown this month"}
         </h2>
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-muted/60 text-muted-foreground text-xs">
-                <th className="p-3 text-start">{isArabic ? "النوع" : "Type"}</th>
-                <th className="p-3 text-start">{isArabic ? "الكمية" : "Quantity"}</th>
-                <th className="p-3 text-start">{isArabic ? "عدد الأحداث" : "Entries"}</th>
+                <th className="p-3 text-start">
+                  {isArabic ? "النوع" : "Type"}
+                </th>
+                <th className="p-3 text-start">
+                  {isArabic ? "الكمية" : "Quantity"}
+                </th>
+                <th className="p-3 text-start">
+                  {isArabic ? "عدد الأحداث" : "Entries"}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -130,13 +161,18 @@ async function UsageReportPageImpl() {
                 detail.breakdown.map((row) => (
                   <tr className="border-t" key={row.event}>
                     <td className="p-3">{label(row.event, lang)}</td>
-                    <td className="p-3 tabular-nums">{row.total.toLocaleString()}</td>
+                    <td className="p-3 tabular-nums">
+                      {row.total.toLocaleString()}
+                    </td>
                     <td className="p-3 tabular-nums">{row.entries}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td className="p-6 text-center text-muted-foreground" colSpan={3}>
+                  <td
+                    className="text-muted-foreground p-6 text-center"
+                    colSpan={3}
+                  >
                     {isArabic
                       ? "لا توجد أحداث مسجلة هذا الشهر بعد."
                       : "No recorded events this month yet."}
@@ -156,9 +192,15 @@ async function UsageReportPageImpl() {
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-muted/60 text-muted-foreground text-xs">
-                <th className="p-3 text-start">{isArabic ? "الحدث" : "Event"}</th>
-                <th className="p-3 text-start">{isArabic ? "الكمية" : "Quantity"}</th>
-                <th className="p-3 text-start">{isArabic ? "الوقت" : "Time"}</th>
+                <th className="p-3 text-start">
+                  {isArabic ? "الحدث" : "Event"}
+                </th>
+                <th className="p-3 text-start">
+                  {isArabic ? "الكمية" : "Quantity"}
+                </th>
+                <th className="p-3 text-start">
+                  {isArabic ? "الوقت" : "Time"}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -167,14 +209,17 @@ async function UsageReportPageImpl() {
                   <tr className="border-t" key={row.id}>
                     <td className="p-3">{label(row.event, lang)}</td>
                     <td className="p-3 tabular-nums">{row.quantity}</td>
-                    <td className="p-3 text-muted-foreground">
+                    <td className="text-muted-foreground p-3">
                       {formatter.format(row.createdAt)}
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td className="p-6 text-center text-muted-foreground" colSpan={3}>
+                  <td
+                    className="text-muted-foreground p-6 text-center"
+                    colSpan={3}
+                  >
                     {isArabic ? "لا توجد أحداث بعد." : "No events yet."}
                   </td>
                 </tr>
@@ -184,7 +229,7 @@ async function UsageReportPageImpl() {
         </div>
       </section>
 
-      <p className="mt-6 text-muted-foreground text-xs">
+      <p className="text-muted-foreground mt-6 text-xs">
         {isArabic
           ? "الباقة الحالية تعكس صلاحيات مساحة عملك الفعلية. تُقرأ أرقام الاستخدام وتفاصيل الاشتراك المسجلة عند فتح الصفحة. لا تُسجّل هنا تكلفة الدولار، لذا لا تُعرض تقديرات مالية."
           : "Your current plan reflects the access available to this workspace. Recorded usage and subscription details are read when the page opens. Dollar costs are not recorded here, so no monetary estimates are shown."}

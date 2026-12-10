@@ -34,6 +34,102 @@ test("mobile menu closes on Escape and returns focus", async ({ page }) => {
   await expect(toggle).toBeFocused();
 });
 
+for (const [lang, width] of [
+  ["ar", 390],
+  ["en", 1440],
+] as const) {
+  test(`homepage TV lists each video once and follows ${lang} navigation`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await context.addCookies([
+      { name: "zooka_lang", value: lang, url: new URL("/", baseURL).href },
+    ]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    const track = page.getByTestId("video-stream-track");
+    await expect(track).toBeVisible();
+    const links = await track
+      .getByRole("link", { includeHidden: true })
+      .evaluateAll((cards) => cards.map((card) => card.getAttribute("href")));
+    expect(links.length).toBeGreaterThan(1);
+    expect(new Set(links).size).toBe(links.length);
+    const offset = () => track.evaluate((el) => Math.abs(el.scrollLeft));
+    await page
+      .getByRole("button", {
+        name: lang === "ar" ? "الفيديو التالي" : "Next video",
+      })
+      .click();
+    await expect.poll(offset).toBeGreaterThan(1);
+    await page
+      .getByRole("button", {
+        name: lang === "ar" ? "الفيديو السابق" : "Previous video",
+      })
+      .click();
+    await expect.poll(offset).toBe(0);
+  });
+}
+
+test.describe("homepage TV motion", () => {
+  test.use({ hasTouch: true });
+
+  test("respects keyboard pause, touch resume and reduced motion", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await context.addCookies([
+      { name: "zooka_lang", value: "en", url: new URL("/", baseURL).href },
+    ]);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const track = page.getByTestId("video-stream-track");
+    const toggle = page.getByRole("button", {
+      name: "Automatic video scrolling",
+    });
+    await track.scrollIntoViewIfNeeded();
+    const offset = () => track.evaluate((el) => Math.abs(el.scrollLeft));
+    const drift = () =>
+      track.evaluate(async (el) => {
+        const before = el.scrollLeft;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return Math.abs(el.scrollLeft - before);
+      });
+    await expect.poll(offset).toBeGreaterThan(1);
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.blur();
+    expect(await drift()).toBe(0);
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(drift).toBeGreaterThan(1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(toggle).toBeHidden();
+    expect(await drift()).toBe(0);
+  });
+});
+
+test("homepage intro keeps a usable fallback when the clip fails", async ({
+  page,
+}) => {
+  const clip = "/videos/brand/zk-intro-1080x1920.mp4";
+  await page.route(`**${clip}`, (route) => route.abort());
+  await page.goto("/");
+  const intro = page
+    .locator("figure")
+    .filter({ has: page.locator(`a[href="${clip}"]`) });
+  await intro.scrollIntoViewIfNeeded();
+  await expect(intro.locator("[data-nosnippet]")).toContainText(
+    /تعذّر|could not/
+  );
+  await expect(intro.getByRole("img")).toBeVisible();
+  await expect(intro.getByRole("link")).toHaveAttribute("href", clip);
+});
+
 test("AI TV plays a brand video with captions and an English cut", async ({
   page,
 }) => {
