@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 
 import { createCommanderTools } from "@/lib/ai/tools/commander";
+import { regularPrompt } from "@/lib/ai/prompts";
 
 /**
  * The bridge's contract, checked without a database.
@@ -123,5 +124,29 @@ describe("the bridge offers no way to fake completion", () => {
     )) as Record<string, unknown>;
     assert.equal(status.status, "pending");
     assert.match(String(status.completion), /^Not completed/);
+  });
+});
+
+
+describe("concise agent interaction contract", () => {
+  test("requires verified task state and preserves approval decisions", () => {
+    expect(regularPrompt).toContain("use getExecutionStatus if available");
+    expect(regularPrompt).toContain("the state is unverified");
+    expect(regularPrompt).toContain("a successful list call is not a recorded approval");
+    expect(regularPrompt).toContain("Never infer approval from chat text or bypass an approval gate");
+    expect(regularPrompt).toContain("one precise next action");
+  });
+
+  test("directs credential setup to the secure page without promising secret access", () => {
+    expect(regularPrompt).toContain("do not echo it or copy it into a task");
+    expect(regularPrompt).toContain("/workspace/security");
+    expect(regularPrompt).toContain("never promise access to raw secrets");
+  });
+
+  test("queue guidance does not encourage unsupported or duplicate work", () => {
+    const description = tools().createExecutionTask.description;
+    expect(description).toContain("a supported operation");
+    expect(description).toContain("getExecutionStatus instead of creating a duplicate");
+    expect(description).toContain("Never include a raw credential");
   });
 });
