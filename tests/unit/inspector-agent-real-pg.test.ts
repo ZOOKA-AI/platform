@@ -120,7 +120,7 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
     const rows = await inspectorRows(ORG_A);
     assert.equal(rows.length, 1);
     assert.equal(rows[0].status, "active");
-    assert.deepEqual(rows[0].allowedTools, [INSPECTOR_TOOL]);
+    assert.deepEqual(rows[0].allowedTools, Array.of(INSPECTOR_TOOL));
   });
 
   test("leaves every other agent untouched", async () => {

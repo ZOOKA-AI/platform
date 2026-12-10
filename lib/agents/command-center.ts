@@ -536,7 +536,7 @@ export async function ensureInspectorAgent(organizationId: string): Promise<Insp
         updateWithoutApproval: false,
         deleteWithoutApproval: false,
         sendMessagesWithoutApproval: false,
-        allowedTools: [INSPECTOR_TOOL],
+        allowedTools: Array.of(INSPECTOR_TOOL),
         instructions:
           "Internal read-only readiness inspection of this workspace. Runs only when an owner or admin asks. No external services, no credits.",
       })
