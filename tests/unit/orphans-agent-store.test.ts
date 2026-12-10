@@ -37,6 +37,9 @@ it("enforces distinct dedicated project refs at both Vercel deployment targets",
     { ...preview, VERCEL_ENV:"production" }, { ...production, VERCEL_ENV:"preview" },
     { ...preview, ORPHANS_PREVIEW_PROJECT_REF:undefined }, { ...production, ORPHANS_PRODUCTION_PROJECT_REF:undefined },
     { ...preview, ORPHANS_PRODUCTION_PROJECT_REF:ref }, { ...preview, VERCEL_ENV:undefined, VERCEL:"1" },
+    // Both service environments must remain dedicated, including the inactive target.
+    { ...preview, SUPABASE_PROJECT_REF:prod },
+    { ...production, SUPABASE_PROJECT_REF:ref },
   ]) expect(() => orphansDatabaseOptions(value)).toThrow("orphans_store_unavailable");
 });
 

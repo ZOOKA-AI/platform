@@ -76,11 +76,12 @@ export function orphansDatabaseOptions(env: Environment) {
   try {
     const ref = env.ORPHANS_SUPABASE_PROJECT_REF;
     const address = env.ORPHANS_DATABASE_URL;
+    const platformRefs = platformProjectRefs(env);
     if (
       !ref ||
       !/^[a-z0-9]{20}$/.test(ref) ||
       !address ||
-      platformProjectRefs(env).has(ref)
+      platformRefs.has(ref)
     ) {
       throw unavailable();
     }
@@ -94,6 +95,8 @@ export function orphansDatabaseOptions(env: Environment) {
         !/^[a-z0-9]{20}$/.test(preview) ||
         !/^[a-z0-9]{20}$/.test(production) ||
         preview === production ||
+        platformRefs.has(preview) ||
+        platformRefs.has(production) ||
         ref !== (deployment === "preview" ? preview : production)
       ) {
         throw unavailable();
