@@ -1,0 +1,28 @@
+{
+  "id": "com.zooka-ai.collections",
+  "version": "0.1.0",
+  "name": "ZOOKA Collections",
+  "icon": "./zooka-icon.png",
+  "permissions": [
+    {
+      "permission": "invoice_read",
+      "purpose": "Reads open invoices to rank which overdue invoices to follow up first. Nothing is written, sent or stored outside Stripe."
+    },
+    {
+      "permission": "customer_read",
+      "purpose": "Reads the customer name and preferred language on each invoice to draft the follow-up message."
+    }
+  ],
+  "ui_extension": {
+    "views": [
+      { "viewport": "stripe.dashboard.drawer.default", "component": "CollectionsHome" },
+      { "viewport": "stripe.dashboard.invoice.list", "component": "CollectionsHome" }
+    ],
+    "content_security_policy": {
+      "connect-src": null,
+      "image-src": null,
+      "purpose": ""
+    }
+  },
+  "distribution_type": "public"
+}

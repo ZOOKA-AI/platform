@@ -1,0 +1,21 @@
+{
+  "name": "zooka-collections",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ZOOKA Collections: an Arabic/English Stripe App that ranks overdue invoices and drafts follow-ups. Read-only.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@stripe/ui-extension-sdk": "^9.4.0",
+    "react": "^17.0.2",
+    "stripe": "^17.0.0"
+  },
+  "devDependencies": {
+    "@stripe/ui-extension-tools": "^0.1.0",
+    "@types/react": "^17.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
