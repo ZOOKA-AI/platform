@@ -296,9 +296,6 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
      * `/api/chat` is session-only. Anonymous visitors use `/api/demo-chat`,
      * a narrow preview that cannot read another user's chatId or write rows.
      */
-    if (!agentMode && hasApprovedConnectorWriteCall(messages)) {
-      return new ChatbotError("forbidden:chat").toResponse();
-    }
     const { session } = workspaceContext;
     const isToolApprovalFlow = Boolean(messages?.length);
 
@@ -529,8 +526,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       uiMessages = [...convertToUIMessages(messagesFromDb), message as ChatMessage];
     }
 
-    // Use server-rebuilt history: a stale client approval for an already
-    // completed Agent write must not prevent a later read-only Chat turn.
+    // Authorize only after rebuilding persisted approval history. An already
+    // resolved write carried in a client's stale history is not a new write.
     if (!agentAccessAuthorized && hasApprovedConnectorWriteCall(uiMessages)) {
       return new ChatbotError("forbidden:chat").toResponse();
     }

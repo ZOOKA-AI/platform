@@ -434,6 +434,8 @@ describe("switching back to Chat after connector approvals", () => {
       (await modelFor({ messages: [decision], agentMode: false })).response
         .status
     ).toBe(403);
+    expect(m.prior).toHaveBeenCalled();
+    expect(m.reserve).not.toHaveBeenCalled();
     expect(m.model).not.toHaveBeenCalled();
     expect(m.fetch).not.toHaveBeenCalled();
   });

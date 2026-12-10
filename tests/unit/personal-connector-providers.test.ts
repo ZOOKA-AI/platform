@@ -190,7 +190,7 @@ beforeEach(async () => {
       throw new Error("Provider request inside a fixture database phase");
     }
     return response({
-      products: [],
+      data: { products: { nodes: [] } },
       id: "synthetic-profile",
       username: "alice",
     });
@@ -227,7 +227,11 @@ describe("personal providers with actual SQL and encrypted storage", () => {
         operationId: "list_products",
         runDb: integrationDbPhases(actor),
       });
-    expect(await read()).toMatchObject({ ok: true });
+    expect(await read()).toMatchObject({
+      ok: true,
+      count: 0,
+      summary: { items: [], count: 0 },
+    });
     for (const actor of [bob, outsider]) {
       expect(await read(actor)).toMatchObject({ code: "not_connected" });
     }
