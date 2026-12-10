@@ -29,6 +29,7 @@ vi.mock("@/lib/db/queries", async () => {
 vi.mock("@/lib/agents/command-center", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents/command-center")>()),
   agentIdentityForTask: async () => state.agent,
+  firstAgentIdentityWithTool: async () => state.agent,
 }));
 vi.mock("@/lib/agents/commander-scope", async () => {
   const { runWithCommanderDb } = await import("@/lib/db/tenant-context");
@@ -238,7 +239,7 @@ test("a refused oldest task leaves the queue so the next task runs on pass two",
 
 test.each([
   "owner_agent_unavailable",
-  "no_agent_identity",
+  "no_agent_with_tool",
   "named_secret_not_supported",
 ])(
   "scheduler refusal %s marks the task failed inside its workspace scope",

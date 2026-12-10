@@ -82,7 +82,7 @@ export async function POST(
           Accept: "application/json",
           "User-Agent": "zooka-ai",
           ...(definition.validateMethod === "POST"
-            ? { "Content-Type": "application/x-www-form-urlencoded" }
+            ? { "Content-Type": definition.validateContentType ?? "application/x-www-form-urlencoded" }
             : {}),
         },
         ...(definition.validateMethod === "POST" && definition.validateBody

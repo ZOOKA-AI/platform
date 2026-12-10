@@ -17,7 +17,9 @@ export async function withTaskUsageLock<T>(
   organizationId: string,
   work: () => Promise<T>
 ): Promise<T> {
-  return db.transaction(async (tx) => {
+  const active = commanderActiveDb() as typeof db | null;
+  const database = active ?? db;
+  return database.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`usage:${organizationId}:agent_run`}))`
     );

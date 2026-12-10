@@ -9,6 +9,7 @@ import { growthNotice } from "@/lib/analytics/growth-notice";
 import { readSettings } from "@/lib/growth/referrals";
 import { getGrowthFunnel } from "@/lib/growth/funnel";
 import { JourneySection } from "./journey-section";
+import { PartnerOpportunities } from "./partner-opportunities";
 import { getJourney } from "@/lib/growth/journey";
 import { getLang } from "@/lib/i18n";
 
@@ -78,6 +79,8 @@ export default async function GrowthAdminPage() {
             : "Referral program is live. Values apply to new rewards immediately, and every change lands in an append-only audit log."}
         </p>
       </header>
+
+      {platformAdmin.role === "super_admin" && <PartnerOpportunities lang={lang} />}
 
       <form
         action={async (formData: FormData) => {

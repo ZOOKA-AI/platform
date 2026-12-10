@@ -1,8 +1,10 @@
 import "server-only";
 
-import { guardedFetch } from "@/lib/studio/outbound-guard";
-
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import {
+  inCurrentIntegrationScope,
+  integrationActor,
+  type IntegrationDbPhase,
+} from "@/lib/integrations/db-phase";
 
 import { buildHeaders } from "@/lib/integrations/connectors/auth";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
@@ -14,6 +16,7 @@ import {
   markConnectionError,
   recordIntegrationUsage,
 } from "@/lib/integrations/catalog";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
  * The only place connectors touch the network.
@@ -98,7 +101,10 @@ function compactRows(rows: unknown[], limit = 5) {
   });
 }
 
-function summarize(payload: Record<string, unknown>, operation: ConnectorOperation) {
+function summarize(
+  payload: Record<string, unknown>,
+  operation: ConnectorOperation
+) {
   if (operation.responseKind === "text") {
     const text = String(payload.text ?? "");
     return { preview: text.slice(0, 600), length: text.length };
@@ -162,7 +168,9 @@ export async function runConnectorOperation(input: {
       code: "unknown_provider",
     };
   }
-  const operation = spec.operations.find((entry) => entry.id === input.operationId);
+  const operation = spec.operations.find(
+    (entry) => entry.id === input.operationId
+  );
   if (!operation) {
     return {
       ok: false,
@@ -202,7 +210,9 @@ export async function runConnectorOperation(input: {
   }
 
   const metric = `connector_read_${spec.providerId}`;
-  const used = await runDb(() => getIntegrationUsage(input.workspaceId, metric));
+  const used = await runDb(() =>
+    getIntegrationUsage(input.workspaceId, metric)
+  );
   if (used >= CONNECTOR_READ_CAP_PER_MONTH) {
     return {
       ok: false,
@@ -220,7 +230,10 @@ export async function runConnectorOperation(input: {
   } catch {
     return invalidCredentialResult(spec, operation.id);
   }
-  if (operation.requiredCredentialField && !fields[operation.requiredCredentialField]) {
+  if (
+    operation.requiredCredentialField &&
+    !fields[operation.requiredCredentialField]
+  ) {
     return {
       ok: false,
       providerId: spec.providerId,
@@ -252,6 +265,18 @@ export async function runConnectorOperation(input: {
       headers,
       body,
     });
+    let payload: Record<string, unknown> | undefined;
+    let failure = result.ok ? null : `provider returned ${result.status}`;
+    if (!failure && operation.mapResponse) {
+      try {
+        payload = operation.mapResponse(safeJson(result.body));
+      } catch (error) {
+        failure =
+          error instanceof Error
+            ? error.message
+            : "provider returned an invalid response";
+      }
+    }
 
     await runDb(async () => {
       await recordIntegrationUsage(input.workspaceId, metric, 1);
@@ -260,25 +285,25 @@ export async function runConnectorOperation(input: {
         providerId: spec.providerId,
         action: `read:${operation.id}`,
         userId: actor.userId,
-        detail: { status: result.status, ok: result.ok },
+        detail: { status: result.status, ok: failure === null },
       });
     });
 
-    if (!result.ok) {
-      const message = `provider returned ${result.status}`;
+    if (failure !== null) {
+      const reason = failure;
       if (result.status === 401 || result.status === 403) {
-        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, message, actor.userId, bundle));
+        await runDb(() => markConnectionError(input.workspaceId, spec.providerId, reason, actor.userId, bundle));
       }
       return {
         ok: false,
         providerId: spec.providerId,
         operationId: operation.id,
-        error: message,
+        error: failure,
         code: "provider_error",
       };
     }
 
-    const payload =
+    payload ??=
       operation.responseKind === "text"
         ? { text: result.body }
         : (JSON.parse(result.body) as Record<string, unknown>);
@@ -360,23 +385,32 @@ export async function verifyConnectorConnection(input: {
     return invalidCredentialResult(spec, null);
   }
   try {
-    const result = await fetchOperation(url, {
-      method: spec.verify.method,
-      signal: input.signal,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "zooka-ai",
-        ...buildHeaders(spec, fields),
-      },
-    });
+    const result = await fetchOperation(
+      url,
+      {
+        method: spec.verify.method,
+        signal: input.signal,
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "zooka-ai",
+          ...buildHeaders(spec, fields),
+          ...(spec.verify.contentType
+            ? { "Content-Type": spec.verify.contentType }
+            : {}),
+        },
+        body: spec.verify.body?.(fields),
+      }
+    );
     if (!result.ok) {
-      await runDb(() => markConnectionError(
-        input.workspaceId,
-        spec.providerId,
-        `provider returned ${result.status}`,
-        actor.userId,
-        bundle
-      ));
+      await runDb(() =>
+        markConnectionError(
+          input.workspaceId,
+          spec.providerId,
+          `provider returned ${result.status}`,
+          actor.userId,
+          bundle
+        )
+      );
       return {
         ok: false,
         providerId: spec.providerId,
@@ -385,16 +419,16 @@ export async function verifyConnectorConnection(input: {
         code: "provider_error",
       };
     }
-    const described = spec.describe(
-      safeJson(result.body)
+    const described = spec.describe(safeJson(result.body));
+    await runDb(() =>
+      appendAudit({
+        workspaceId: input.workspaceId,
+        providerId: spec.providerId,
+        action: "verified",
+        userId: actor.userId,
+        detail: { status: result.status },
+      })
     );
-    await runDb(() => appendAudit({
-      workspaceId: input.workspaceId,
-      providerId: spec.providerId,
-      action: "verified",
-      userId: actor.userId,
-      detail: { status: result.status },
-    }));
     return {
       ok: true,
       providerId: spec.providerId,

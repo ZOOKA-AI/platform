@@ -11,8 +11,8 @@ import { costUsd, MODEL_REGISTRY, type ModelTier, type RegistryModel } from "./r
  *
  * Candidates must be listed by the gateway, servable by this deployment, allowed by the plan,
  * closed-circuit, and support what the task needs (tools for agent work, vision for images).
- * Among those, the mode decides the order: cost, speed tier or declared quality. A cost ceiling
- * per request moves the choice down to a cheaper candidate when the estimate is over it.
+ * Among candidates with a known estimate within the ceiling, the mode decides the order.
+ * A refused automatic route must not become a request for the platform default.
  */
 export const ROUTING_MODES = ["auto", "fast", "balanced", "powerful", "economy", "manual"] as const;
 export type RoutingMode = (typeof ROUTING_MODES)[number];
@@ -86,6 +86,12 @@ export type RouteDecision = {
   rejected: Array<{ id: string; why: string }>;
 };
 
+export class NoEligibleModelError extends Error {
+  constructor() {
+    super("No eligible model has a verified estimate within the request ceiling.");
+  }
+}
+
 export function routeModel(input: RouteInput): RouteDecision {
   const outputTokens = EXPECTED_OUTPUT[input.task.type];
   if (input.mode === "manual" && input.manualModelId) {
@@ -99,6 +105,10 @@ export function routeModel(input: RouteInput): RouteDecision {
     };
   }
 
+  if (!Number.isFinite(input.costCeilingUsd) || input.costCeilingUsd < 0) {
+    throw new NoEligibleModelError();
+  }
+  const cost = (model: RegistryModel) => costUsd(model.id, input.inputTokens, outputTokens) ?? Number.POSITIVE_INFINITY;
   const rejected: Array<{ id: string; why: string }> = [];
   const eligible: RegistryModel[] = [];
   for (const model of MODEL_REGISTRY) {
@@ -118,22 +128,16 @@ export function routeModel(input: RouteInput): RouteDecision {
                 ? "context too small"
                 : isCircuitOpen(model.id)
                   ? "circuit open after recent failures"
-                  : null;
+                  : cost(model) > input.costCeilingUsd
+                    ? "price unknown or estimate exceeds the request ceiling"
+                    : null;
     if (why) rejected.push({ id: model.id, why });
     else eligible.push(model);
   }
   if (eligible.length === 0) {
-    return {
-      mode: input.mode,
-      modelId: "openai/gpt-4.1-mini",
-      reason: "no eligible model; using the platform default",
-      estimatedCostUsd: costUsd("openai/gpt-4.1-mini", input.inputTokens, outputTokens),
-      candidates: [],
-      rejected,
-    };
+    throw new NoEligibleModelError();
   }
 
-  const cost = (model: RegistryModel) => costUsd(model.id, input.inputTokens, outputTokens) ?? Number.POSITIVE_INFINITY;
   let ordered: RegistryModel[];
   let why: string;
   switch (input.mode) {
@@ -156,25 +160,19 @@ export function routeModel(input: RouteInput): RouteDecision {
       why = "balanced: balanced tier, best quality per dollar";
       break;
     default: {
-      const target = TIER_RANK[autoTier(input.task)];
+      const targetTier = autoTier(input.task);
+      const target = TIER_RANK[targetTier];
+      const shortfall = (model: RegistryModel) => Math.max(0, target - TIER_RANK[model.tier]);
       ordered = [...eligible].sort(
-        (a, b) => Math.abs(TIER_RANK[a.tier] - target) - Math.abs(TIER_RANK[b.tier] - target) || b.quality - a.quality || cost(a) - cost(b),
+        (a, b) => shortfall(a) - shortfall(b) || cost(a) - cost(b) || b.quality - a.quality,
       );
-      why = `auto: ${input.task.type} (${input.task.complexity}) -> ${autoTier(input.task)} tier`;
+      why = shortfall(ordered[0]) === 0
+        ? `auto: ${input.task.type} (${input.task.complexity}); cheapest model meeting the ${targetTier} tier`
+        : `auto: ${input.task.type} (${input.task.complexity}); no eligible ${targetTier} model, using the best available tier`;
     }
   }
 
-  let chosen = ordered[0];
-  if (cost(chosen) > input.costCeilingUsd) {
-    const cheaper = ordered.find((model) => cost(model) <= input.costCeilingUsd);
-    if (cheaper) {
-      why += `; ${chosen.id} over the ${input.costCeilingUsd.toFixed(4)} USD ceiling, moved to ${cheaper.id}`;
-      chosen = cheaper;
-    } else {
-      chosen = [...eligible].sort((a, b) => cost(a) - cost(b))[0];
-      why += "; every candidate over the ceiling, cheapest chosen";
-    }
-  }
+  const chosen = ordered[0];
   if (input.task.needsTools) why += "; needs tool calling";
   if (input.task.needsVision) why += "; needs vision";
 

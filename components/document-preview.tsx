@@ -11,6 +11,7 @@ import {
 } from "react";
 import useSWR from "swr";
 import { useArtifact } from "@/hooks/use-artifact";
+import { documentRevisionHasContentHistory } from "@/lib/artifacts/document-save";
 import type { Document } from "@/lib/db/schema";
 import { cn, fetcher } from "@/lib/utils";
 import type { ArtifactKind, UIArtifact } from "./artifact";
@@ -111,7 +112,11 @@ export function DocumentPreview({
         }
       : null;
 
-  if (!document || (artifact.status !== "streaming" && !document.content?.trim())) {
+  if (
+    !document ||
+    (artifact.status !== "streaming" &&
+      !documentRevisionHasContentHistory(document, documents ?? []))
+  ) {
     return artifact.status === "streaming" ? <LoadingSkeleton artifactKind={artifact.kind} />
       : <div role="status">NOT_VERIFIED — لا يوجد محتوى محفوظ / No saved content</div>;
   }

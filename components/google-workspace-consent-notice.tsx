@@ -1,23 +1,40 @@
+import { googleWorkspaceHandoffProfile } from "@/lib/integrations/google-drive/consent-profile";
+
 type Access = "read" | "full" | "choice";
 
-/** Only the shared Gmail, Drive and Calendar handoff has these scopes and data flows. */
+const workspaceConnectPath = "/api/integrations/google-drive/connect";
+
+/** Recognize this endpoint even when its consent selection is invalid. */
+export function isGoogleWorkspaceHandoff(href: string): boolean {
+  return (
+    href === workspaceConnectPath ||
+    href.startsWith(`${workspaceConnectPath}?`) ||
+    href.startsWith(`${workspaceConnectPath}#`)
+  );
+}
+
+/** Only valid Workspace OAuth handoffs have these scopes and data flows. */
 export function googleWorkspaceAccess(
   href: string
 ): Exclude<Access, "choice"> | null {
-  const path = "/api/integrations/google-drive/connect";
-  if (href !== path && !href.startsWith(`${path}?`)) {
-    return null;
+  switch (googleWorkspaceHandoffProfile(href)) {
+    case "drive":
+    case "gmail-read":
+    case "workspace-read":
+      return "read";
+    case "calendar":
+    case "gmail":
+    case "workspace":
+      return "full";
+    default:
+      return null;
   }
-  const params = new URLSearchParams(href.slice(path.length));
-  return params.get("product") === "drive" || params.get("access") === "read"
-    ? "read"
-    : "full";
 }
 
 export function googleWorkspaceProvider(href: string) {
-  const product = new URLSearchParams(href.split("?")[1]).get("product");
-  switch (product) {
+  switch (googleWorkspaceHandoffProfile(href)) {
     case "gmail":
+    case "gmail-read":
       return "gmail";
     case "drive":
       return "google_drive";

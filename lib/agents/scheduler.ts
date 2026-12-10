@@ -1,5 +1,10 @@
 import { withPlatformClient } from "@/lib/db/platform-client";
-import { agentIdentityForTask, failPendingTask, getTask } from "@/lib/agents/command-center";
+import {
+  agentIdentityForTask,
+  failPendingTask,
+  firstAgentIdentityWithTool,
+  getTask,
+} from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
@@ -166,6 +171,7 @@ function selectFairly(
 // for approval (approval_required) or one that lost a claim race to another
 // worker is not failed: it either proceeds after approval or is owned elsewhere.
 const PERMANENT_PRE_CLAIM_REFUSALS = new Set([
+  "no_agent_with_tool",
   "tool_not_assigned",
   "tool_not_authorized",
   "stored_probe_mismatch",
@@ -318,11 +324,15 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
           outcomes.push({ taskId: metadata.id, organizationId: metadata.organizationId, status: "rejected", error: "task_actor_not_authorized" });
           continue;
         }
+        const tool = toolForTask(task, config);
         const agent = await withCommanderScope(task.organizationId, () =>
-          agentIdentityForTask(task.organizationId, task.ownerAgentId ?? null), task.actorUserId
+          task.ownerAgentId
+            ? agentIdentityForTask(task.organizationId, task.ownerAgentId)
+            : firstAgentIdentityWithTool(task.organizationId, tool),
+          task.actorUserId
         );
         if (!agent) {
-          const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_identity";
+          const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_with_tool";
           await failPreClaimRejection(task, error);
           outcomes.push({
             taskId: task.id,
@@ -333,7 +343,6 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
           });
           continue;
         }
-        const tool = toolForTask(task, config);
         if (tool === "github_repo_inspect" && task.payload?.secretName !== undefined) {
           await failPreClaimRejection(task, "named_secret_not_supported");
           outcomes.push({

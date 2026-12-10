@@ -3,8 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { firstImageUrl, renderMarkdown } from "@/lib/blog/markdown";
+import { selectRelatedPosts } from "@/lib/blog/related";
 import { getPublishedPost, listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 type PageProps = { params: Promise<{ slug: string }> };
@@ -49,7 +51,7 @@ async function BlogPostContent({ params }: PageProps) {
   const uiLang = await getLang();
   const ar = uiLang === "ar";
   const all = await listPublishedPosts(60);
-  const related = all.filter((item) => item.slug !== post.slug).slice(0, 3);
+  const related = selectRelatedPosts(post, all);
 
   const articleLd = {
     "@context": "https://schema.org",
@@ -91,12 +93,12 @@ async function BlogPostContent({ params }: PageProps) {
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(articleLd) }}
       />
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbs) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbs) }}
       />
 
       <nav className="text-muted-foreground text-sm">
@@ -154,7 +156,7 @@ async function BlogPostContent({ params }: PageProps) {
 
       {related.length > 0 && (
         <section className="flex flex-col gap-3 border-t pt-6">
-          <h2 className="font-semibold text-lg">{ar ? "اقرأ أيضاً" : "Read next"}</h2>
+          <h2 className="font-semibold text-lg">{post.lang === "ar" ? "اقرأ أيضاً" : "Read next"}</h2>
           <ul className="flex flex-col gap-2 text-sm">
             {related.map((item) => (
               <li key={item.slug}>

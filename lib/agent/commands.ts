@@ -6,7 +6,7 @@ import type { OrganizationRole } from "@/app/(auth)/auth";
 import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
 import { requirePlatformRole } from "@/lib/auth/platform-role";
 import { publishPost } from "@/lib/blog/store";
-import { createTask } from "@/lib/agents/command-center";
+import { createTask, ensureInspectorAgent } from "@/lib/agents/command-center";
 import { EMERGENCY_RESUME, EMERGENCY_STOP, isEmergencyStopped, recordEmergency } from "@/lib/agents/emergency";
 import { EVOLUTION_TOOL, dubaiDate, evolutionTaskTitle } from "@/lib/evolution/daily-cycle";
 import { ensureEvolutionProject } from "@/lib/evolution/project";
@@ -286,7 +286,8 @@ export type CommandResult = {
     | "daily_image_limit"
     | "image_storage_not_configured"
     | "handler_failed"
-    | "emergency_stop";
+    | "emergency_stop"
+    | "inspector_unavailable";
 };
 
 export type RunCommandInput = {
@@ -484,8 +485,24 @@ async function execute(
       };
     }
     const evolve = spec.id === "agents.evolve";
+    // The platform check runs as the workspace's own internal inspector: created once,
+    // read-only, assigned only the readiness tool. A disabled inspector stays disabled.
+    const inspector = evolve ? null : await ensureInspectorAgent(input.organizationId);
+    if (inspector && !inspector.ok) {
+      return {
+        command: spec.id,
+        ok: false,
+        error: "inspector_unavailable",
+        message:
+          inspector.reason === "inspector_disabled"
+            ? "وكيل الفحص الداخلي متعطّل في مساحة العمل، فما اتجدولش أي فحص. فعّله من مركز الوكلاء لو عايز تشغّله."
+            : "وكيل الفحص الداخلي اتشالت منه أداة الفحص، فما اتجدولش أي فحص. رجّعها له من مركز الوكلاء لو عايز تشغّله.",
+        data: { reason: inspector.reason },
+      };
+    }
     const projectId = evolve ? await evolutionProjectId(input.organizationId) : null;
     const task = await createTask({
+      ownerAgentId: inspector?.ok ? inspector.agentId : null,
       organizationId: input.organizationId,
       actorUserId: input.userId,
       title: evolve ? evolutionTaskTitle(dubaiDate()) : "Platform readiness inspection",

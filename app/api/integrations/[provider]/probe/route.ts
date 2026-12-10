@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { probeIntegration } from "@/lib/integrations/connectors/probe";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 /**
  * Run the real check for one integration, on the tenant's own credential.
@@ -23,6 +24,10 @@ export async function POST(
     workspaceId: context.organizationId,
     providerId: provider,
     userId: context.user.id,
+    runDb: integrationDbPhases({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+    }),
   });
 
   const status = result.code === "not_connected" ? 409 : result.ok ? 200 : 502;

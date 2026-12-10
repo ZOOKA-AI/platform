@@ -115,8 +115,10 @@ beforeEach(() => {
       });
     }
     return Response.json({
-      shop: { domain: "demo.myshopify.com", name: "Synthetic shop" },
-      products: [],
+      data: {
+        shop: { name: "Synthetic shop", myshopifyDomain: "demo.myshopify.com" },
+        products: { nodes: [] },
+      },
     });
   });
 });
@@ -174,10 +176,11 @@ describe("public connector credentials cannot choose an API action or network ho
       })
     ).toMatchObject({ ok: true, count: 0 });
     expect(m.transport).toHaveBeenCalledWith(
-      "https://demo.myshopify.com/admin/api/2024-10/products.json?limit=10",
+      "https://demo.myshopify.com/admin/api/2026-07/graphql.json",
       expect.objectContaining({
-        method: "GET",
+        method: "POST",
         redirect: "manual",
+        body: expect.stringContaining("query ZookaProducts"),
         dispatcher: expect.anything(),
       })
     );

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import type { GoogleConsentProfile } from "./consent-profile";
+
+export { requestedGoogleConsent } from "./consent-profile";
+export type { GoogleConsentProfile } from "./consent-profile";
 
 export const GOOGLE_DRIVE_SCOPE =
   "https://www.googleapis.com/auth/drive.readonly";
@@ -32,34 +36,7 @@ export const GOOGLE_CONSENT_SCOPES = {
   gmail: [GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE],
   "gmail-read": Array.of(GOOGLE_GMAIL_SCOPE),
   calendar: Array.of(GOOGLE_CALENDAR_SCOPE),
-} satisfies Record<string, readonly string[]>;
-
-export type GoogleConsentProfile = keyof typeof GOOGLE_CONSENT_SCOPES;
-
-export function requestedGoogleConsent(
-  params: URLSearchParams
-): GoogleConsentProfile | null {
-  const product = params.get("product");
-  const access = params.get("access");
-  if (
-    params.getAll("product").length > 1 ||
-    params.getAll("access").length > 1 ||
-    (access !== null && access !== "read" && access !== "full")
-  )
-    return null;
-  switch (product) {
-    case null:
-      return access === "read" ? "workspace-read" : "workspace";
-    case "drive":
-      return "drive";
-    case "gmail":
-      return access === "read" ? "gmail-read" : "gmail";
-    case "calendar":
-      return access === "read" ? null : "calendar";
-    default:
-      return null;
-  }
-}
+} satisfies Record<GoogleConsentProfile, readonly string[]>;
 
 export function grantedGoogleScopes(
   reported: string | undefined,

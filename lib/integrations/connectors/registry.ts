@@ -1,6 +1,7 @@
 import "server-only";
 
 import { AD_CONNECTOR_SPECS } from "@/lib/integrations/connectors/ads-registry";
+import { SHOPIFY_CONNECTOR_SETTINGS } from "@/lib/integrations/connectors/shopify";
 import {
   type ConnectorSpec,
   connectorPathSegment,
@@ -184,72 +185,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     writeStatus:
       "Sending SMS or placing calls is excluded: no write path without explicit owner approval.",
   },
-  {
-    providerId: "shopify",
-    label: "Shopify",
-    labelAr: "شوبيفاي",
-    credentialType: "oauth",
-    credentialHintEn: "Admin API token and store domain, pasted as TOKEN|store.myshopify.com",
-    credentialHintAr: "توكن Admin API ونطاق المتجر بصيغة TOKEN|store.myshopify.com",
-    parse: (raw) => {
-      const [token, shop] = splitCredential(raw);
-      // A credential accepts a store host or its root URL, never a path/query,
-      // userinfo or an arbitrary host. Do not normalize an injected suffix away.
-      const host = (shop ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
-      if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(host)) {
-        throw new Error("Invalid Shopify store domain.");
-      }
-      return requireFields({ token: token ?? "", shop: host }, ["token", "shop"]);
-    },
-    auth: { kind: "headers", headers: { "X-Shopify-Access-Token": "{token}" } },
-    verify: {
-      method: "GET",
-      url: (f) => `https://${f.shop}/admin/api/2024-10/shop.json`,
-    },
-    describe: (payload) => {
-      const shop = nested(payload, "shop");
-      if (!text(shop, "domain")) {
-        throw new Error("shopify returned no shop for this token");
-      }
-      return {
-        accountId: text(shop, "domain"),
-        accountName: text(shop, "name"),
-        extra: {
-          shopDomain: text(shop, "myshopify_domain"),
-          shopEmail: text(shop, "email"),
-        },
-      };
-    },
-    operations: [
-      {
-        id: "list_products",
-        titleEn: "List products",
-        titleAr: "سرد المنتجات",
-        kind: "read",
-        method: "GET",
-        url: (f) => `https://${f.shop}/admin/api/2024-10/products.json?limit=10`,
-        collectionPath: "products",
-        docsUrl: "https://shopify.dev/docs/api/admin-rest",
-      },
-      {
-        id: "count_orders",
-        titleEn: "Count orders",
-        titleAr: "عدّ الطلبات",
-        kind: "read",
-        method: "GET",
-        url: (f) =>
-          `https://${f.shop}/admin/api/2024-10/orders/count.json?status=any`,
-        docsUrl: "https://shopify.dev/docs/api/admin-rest",
-      },
-    ],
-    blockers: [
-      "A custom app must be installed in the tenant's store to mint the Admin API token.",
-    ],
-    scopes: ["read_products", "read_orders"],
-    docsUrl: "https://shopify.dev/docs/apps/auth/admin-app-access-tokens",
-    writeStatus:
-      "Product and order changes are not implemented; reads only in this release.",
-  },
+  { providerId: "shopify", ...SHOPIFY_CONNECTOR_SETTINGS },
   {
     providerId: "tiktok",
     label: "TikTok",

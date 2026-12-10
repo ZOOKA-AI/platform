@@ -1,8 +1,13 @@
 import Link from "next/link";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import { redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import {
+  subscriptionStatusLabel,
+  workspaceAccessNotice,
+  workspacePlanLabel,
+} from "@/lib/billing/presentation";
 import { getWorkspaceBilling } from "@/lib/db/queries";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { getLang } from "@/lib/i18n";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
@@ -17,7 +22,9 @@ function currentPeriod() {
 }
 
 function fill(used: number, limit: number) {
-  if (limit <= 0) return 0;
+  if (limit <= 0) {
+    return 0;
+  }
   return Math.min(100, Math.round((used / limit) * 100));
 }
 
@@ -36,7 +43,13 @@ async function UsageSettingsPageImpl() {
 
   const plan = workspacePlans[entitlements.plan] ?? workspacePlans.free;
   const { start, end } = currentPeriod();
-  const status = billing?.subscription?.status ?? "free";
+  const status = subscriptionStatusLabel(billing.subscription?.status, lang);
+  const planLabel = workspacePlanLabel(entitlements.plan, lang);
+  const accessNotice = workspaceAccessNotice(
+    entitlements,
+    billing.subscription,
+    lang
+  );
 
   const rows = [
     {
@@ -74,42 +87,47 @@ async function UsageSettingsPageImpl() {
       dir={ar ? "rtl" : "ltr"}
     >
       <header className="flex flex-col gap-2">
-        <h1 className="font-semibold text-2xl">
+        <h1 className="text-2xl font-semibold">
           {ar ? "الاستخدام والحدود" : "Usage and limits"}
         </h1>
         <p className="text-muted-foreground text-sm">
           {ar
-            ? `باقتك الحالية ${plan.name}، والعدّاد يتصفّر أول كل شهر ميلادي بتوقيت UTC.`
-            : `You are on the ${plan.name} plan. Counters reset on the first of each month, UTC.`}
+            ? `صلاحياتك الحالية: باقة ${planLabel}. يتصفّر العدّاد أول كل شهر ميلادي بتوقيت UTC.`
+            : `Current access: ${planLabel}. Counters reset on the first of each month, UTC.`}
         </p>
       </header>
 
       <section className="rounded-lg border p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-muted-foreground text-xs uppercase tracking-wide">
-              {ar ? "الباقة" : "Plan"}
+            <p className="text-muted-foreground text-xs tracking-wide uppercase">
+              {ar ? "الصلاحيات الحالية" : "Current access"}
             </p>
-            <p className="font-semibold text-xl">{plan.name}</p>
+            <p className="text-xl font-semibold">{planLabel}</p>
           </div>
           <div className="text-end">
-            <p className="text-muted-foreground text-xs uppercase tracking-wide">
-              {ar ? "حالة الاشتراك" : "Subscription"}
+            <p className="text-muted-foreground text-xs tracking-wide uppercase">
+              {ar ? "حالة الاشتراك المسجّلة" : "Recorded subscription status"}
             </p>
-            <p className="font-medium text-sm">{status}</p>
+            <p className="text-sm font-medium">{status}</p>
           </div>
           <div className="text-end">
-            <p className="text-muted-foreground text-xs uppercase tracking-wide">
-              {ar ? "الفترة الحالية" : "Current period"}
+            <p className="text-muted-foreground text-xs tracking-wide uppercase">
+              {ar ? "فترة الاستخدام (UTC)" : "Usage period (UTC)"}
             </p>
-            <p className="font-medium text-sm">
+            <p className="text-sm font-medium">
               {dateFormat.format(start)} —{" "}
               {dateFormat.format(new Date(end.getTime() - 1))}
             </p>
           </div>
         </div>
+        {accessNotice ? (
+          <p className="text-muted-foreground mt-4 rounded-md border p-3 text-sm">
+            {accessNotice}
+          </p>
+        ) : null}
         {entitlements.isPaid ? null : (
-          <p className="mt-4 text-muted-foreground text-sm">
+          <p className="text-muted-foreground mt-4 text-sm">
             {ar
               ? "الخطة المجانية تشمل ربط الخدمات المتاحة وقراءة بياناتها في المحادثة. تنفيذ الإجراءات عليها يحتاج وضع الوكيل بخطة مدفوعة."
               : "Free includes available service connections and reading their data in Chat. Actions on those services require Agent mode on a paid plan."}
@@ -135,13 +153,15 @@ async function UsageSettingsPageImpl() {
                     : numberFormat(row.used)}
                 </p>
               </div>
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div className="bg-muted mt-3 h-2 w-full overflow-hidden rounded-full">
                 <div
                   className={`h-full rounded-full ${tight ? "bg-amber-500" : "bg-blue-500"}`}
-                  style={{ width: `${included ? fill(row.used, row.limit) : 0}%` }}
+                  style={{
+                    width: `${included ? fill(row.used, row.limit) : 0}%`,
+                  }}
                 />
               </div>
-              <p className="mt-2 text-muted-foreground text-xs">
+              <p className="text-muted-foreground mt-2 text-xs">
                 {included
                   ? ar
                     ? `المتبقي ${numberFormat(remaining)}`

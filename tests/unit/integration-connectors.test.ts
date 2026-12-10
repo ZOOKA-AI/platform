@@ -9,12 +9,15 @@ const catalog = vi.hoisted(() => ({
   audit: [] as unknown[],
   usage: [] as unknown[],
   errors: [] as unknown[],
+  used: 0,
+  guardedFetch: vi.fn(),
 }));
 
+vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch: catalog.guardedFetch }));
 vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens: async () => catalog.tokens,
   getIntegrationTokenBundle: async () => catalog.tokens ? { tokens: catalog.tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null,
-  getIntegrationUsage: async () => 0,
+  getIntegrationUsage: async () => catalog.used,
   recordIntegrationUsage: async (workspaceId: string, metric: string) => {
     catalog.usage.push({ workspaceId, metric });
   },
@@ -33,6 +36,7 @@ import {
   getConnectorSpec,
 } from "@/lib/integrations/connectors/registry";
 import {
+  CONNECTOR_READ_CAP_PER_MONTH,
   runConnectorOperation as executeAsActor,
   verifyConnectorConnection as verifyAsActor,
 } from "@/lib/integrations/connectors/execute";
@@ -97,7 +101,7 @@ test("compound credentials parse into the fields their URLs need", () => {
   assert.equal(shopifyFields.shop, "demo.myshopify.com");
   assert.equal(
     shopify.verify.url(shopifyFields),
-    "https://demo.myshopify.com/admin/api/2024-10/shop.json"
+    "https://demo.myshopify.com/admin/api/2026-07/graphql.json"
   );
 
   const whatsapp = getConnectorSpec("whatsapp")!;
@@ -254,4 +258,63 @@ test("matrix names come from the provider catalogue, never from inference", () =
   }
   const names = rows.map((row) => row.name);
   assert.equal(new Set(names).size, names.length, "catalogue names must be unique");
+});
+
+const SHOPIFY_READ = { workspaceId: "org_1", providerId: "shopify" };
+
+test("Shopify connection verification posts a fixed GraphQL query and returns its existing identity shape", async () => {
+  catalog.tokens = { accessToken: "fixture-token|demo.myshopify.com" };
+  catalog.guardedFetch.mockResolvedValueOnce(Response.json({ data: { shop: {
+    primaryDomain: { host: "store.example" }, myshopifyDomain: "demo.myshopify.com", name: "Demo Store", email: "ops@example.test",
+  } } }));
+  const result = await verifyConnectorConnection(SHOPIFY_READ);
+  assert.ok(result.ok);
+  assert.deepEqual(result.summary, { accountId: "store.example", accountName: "Demo Store", shopDomain: "demo.myshopify.com", shopEmail: "ops@example.test" });
+  const [url, init] = catalog.guardedFetch.mock.lastCall ?? [];
+  assert.equal(url, "https://demo.myshopify.com/admin/api/2026-07/graphql.json");
+  assert.equal(init?.method, "POST");
+  assert.equal(init?.headers["Content-Type"], "application/json");
+  assert.match(JSON.parse(init?.body).query, /query ZookaShop/);
+});
+
+test("Shopify product and order reads keep their output shapes and usage meter", async () => {
+  catalog.tokens = { accessToken: "fixture-token|demo.myshopify.com" };
+  catalog.guardedFetch
+    .mockResolvedValueOnce(Response.json({ data: { products: { nodes: [{ legacyResourceId: "42", title: "Bag", descriptionHtml: "", vendor: "Maker", productType: "Accessories", createdAt: "2026-01-02", handle: "bag", updatedAt: "2026-01-03" }] } } }))
+    .mockResolvedValueOnce(Response.json({ data: { ordersCount: { count: 12001, precision: "EXACT" } } }));
+  const products = await runConnectorOperation({ ...SHOPIFY_READ, operationId: "list_products" });
+  assert.ok(products.ok);
+  assert.deepEqual(products.summary, { count: 1, items: [{ id: 42, title: "Bag", body_html: "", vendor: "Maker", product_type: "Accessories", created_at: "2026-01-02", handle: "bag", updated_at: "2026-01-03" }] });
+  const orders = await runConnectorOperation({ ...SHOPIFY_READ, operationId: "count_orders" });
+  assert.ok(orders.ok);
+  assert.deepEqual(orders.summary, { count: 12001 });
+  assert.equal(orders.count, 12001);
+  assert.match(JSON.parse(catalog.guardedFetch.mock.lastCall?.[1].body).query, /ordersCount\(limit: null\)/);
+  assert.deepEqual(catalog.usage.slice(-2), Array.from({ length: 2 }, () => ({ workspaceId: "org_1", metric: "connector_read_shopify" })));
+});
+
+test("Shopify never treats GraphQL errors or approximate order counts as successful reads", async () => {
+  catalog.tokens = { accessToken: "fixture-token|demo.myshopify.com" };
+  for (const payload of [
+    { errors: [{ message: "Rejected" }] },
+    { data: { ordersCount: { count: 10000, precision: "AT_LEAST" } } },
+  ]) {
+    catalog.guardedFetch.mockResolvedValueOnce(Response.json(payload));
+    const result = await runConnectorOperation({ ...SHOPIFY_READ, operationId: "count_orders" });
+    assert.equal(result.ok === false && result.code, "provider_error");
+    assert.deepEqual((catalog.audit.at(-1) as { detail: unknown }).detail, { status: 200, ok: false });
+  }
+});
+
+test("Shopify keeps the monthly cap and refuses credentials without a myshopify.com store", async () => {
+  catalog.guardedFetch.mockClear();
+  catalog.tokens = { accessToken: "fixture-token|demo.myshopify.com" };
+  catalog.used = CONNECTOR_READ_CAP_PER_MONTH;
+  const capped = await runConnectorOperation({ ...SHOPIFY_READ, operationId: "list_products" });
+  assert.equal(capped.ok === false && capped.code, "usage_limit");
+  catalog.used = 0;
+  catalog.tokens = { accessToken: "fixture-token|store.example" };
+  const result = await verifyConnectorConnection(SHOPIFY_READ);
+  assert.equal(result.ok, false);
+  assert.equal(catalog.guardedFetch.mock.calls.length, 0);
 });

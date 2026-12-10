@@ -396,6 +396,7 @@ describe("personal connector route boundaries", () => {
       workspaceId: "workspace-a",
       userId: "user-a",
       providerId: "github",
+      runDb: expect.objectContaining({ actor: currentActor() }),
     });
   });
 

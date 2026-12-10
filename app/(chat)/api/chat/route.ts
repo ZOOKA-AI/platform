@@ -40,17 +40,16 @@ import {
 } from "@/lib/ai/provider-diagnostics";
 import {
   allowedModelIds,
-  chatModels,
   modelSupportsTools,
   paidModelIds,
 } from "@/lib/ai/models";
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import { isAccessDeniedError, recordModelAccessDenied, recordModelFailure, recordModelSuccess } from "@/lib/ai/routing/health";
-import { costUsd } from "@/lib/ai/routing/registry";
-import { costCeilingFor, parseRoutingSelection, type RouteDecision, routeModel } from "@/lib/ai/routing/router";
-import { gatewayDeniedModelIds } from "@/lib/ai/routing/registry";
+import { costUsd, gatewayDeniedModelIds, MODEL_REGISTRY } from "@/lib/ai/routing/registry";
+import { costCeilingFor, NoEligibleModelError, parseRoutingSelection, type RouteDecision, routeModel } from "@/lib/ai/routing/router";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
 import {
+  canServeExactModel,
   describeModelRoute,
   GATEWAY_FALLBACK_MODEL,
   getLanguageModel,
@@ -210,8 +209,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     let { message, messages, history } = requestBody;
 
     // Routing: "route:<mode>" asks the router to pick; a concrete id is the user's manual choice
-    // and is kept as is. The first pass runs without paid models, before the plan is known; a
-    // second pass below widens it for paid workspaces.
+    // and is kept as is. Automatic admission uses the workspace's actual entitlement below.
     const routingMode = parseRoutingSelection(selectedChatModel);
     const routingText = (message?.parts ?? messages?.at(-1)?.parts ?? [])
       .map((part) => ("text" in part && typeof part.text === "string" ? part.text : ""))
@@ -229,20 +227,6 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         0,
       ) + routingText.length) / 4,
     );
-    const routingUnavailable = new Set(unavailableModelIds(chatModels.map((model) => model.id), process.env));
-    let routeDecision: RouteDecision | undefined;
-    if (routingMode !== "manual") {
-      routeDecision = routeModel({
-        mode: routingMode,
-        task: routingTask,
-        inputTokens: routingInputTokens,
-        allowPaid: false,
-        unavailable: routingUnavailable,
-        costCeilingUsd: costCeilingFor("free"),
-      });
-      selectedChatModel = routeDecision.modelId;
-    }
-
     const botResult = await botVerdict;
 
     /*
@@ -269,12 +253,12 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       }
     }
 
-    if (!allowedModelIds.has(selectedChatModel)) {
+    if (routingMode === "manual" && !allowedModelIds.has(selectedChatModel)) {
       return new ChatbotError("bad_request:api").toResponse();
     }
     // Refuse before anything is stored or counted: a model this deployment cannot
     // serve used to fail after the message was saved and a usage event recorded.
-    if (unavailableModelIds([selectedChatModel], process.env).length > 0) {
+    if (routingMode === "manual" && unavailableModelIds([selectedChatModel], process.env).length > 0) {
       return new ChatbotError(
         "bad_request:api",
         `Model ${selectedChatModel} is not available on this deployment`,
@@ -283,7 +267,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // A manual pick the gateway is known to refuse failed on every step of every reply before
     // falling over (production 2026-11-29: anthropic/claude-haiku-4.5, 2-3 failures per reply).
     // Substitute once, up front, and report the switch so the reply still names both models.
-    const requestedModel = selectedChatModel;
+    let requestedModel = selectedChatModel;
     let knownDeniedFallback: ModelFallbackEvent | undefined;
     if (
       routingMode === "manual" &&
@@ -298,7 +282,6 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       };
       selectedChatModel = GATEWAY_FALLBACK_MODEL;
     }
-    const supportsTools = modelSupportsTools(selectedChatModel);
 
     try {
       await checkIpRateLimit(ipAddress(request));
@@ -313,12 +296,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
      * `/api/chat` is session-only. Anonymous visitors use `/api/demo-chat`,
      * a narrow preview that cannot read another user's chatId or write rows.
      */
-    if (agentMode && !supportsTools) {
-      return agentModeErrorResponse(
-        "unsupported_model",
-        lang,
-        selectedChatModel,
-      );
+    if (!agentMode && hasApprovedConnectorWriteCall(messages)) {
+      return new ChatbotError("forbidden:chat").toResponse();
     }
     const { session } = workspaceContext;
     const isToolApprovalFlow = Boolean(messages?.length);
@@ -383,20 +362,31 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       ? workspacePlans[entitlements.plan].monthlyAgentRuns
       : 0;
 
-    if (routingMode !== "manual" && entitlements.canUseAgentMode) {
-      // Paid workspace: the router may use paid models, within the plan's per-request ceiling.
-      // Every routable model calls tools, so `supportsTools` above still holds.
-      routeDecision = routeModel({
-        mode: routingMode,
-        task: routingTask,
-        inputTokens: routingInputTokens,
-        allowPaid: true,
-        unavailable: routingUnavailable,
-        costCeilingUsd: costCeilingFor(entitlements.plan),
-      });
+    let routeDecision: RouteDecision | undefined;
+    if (routingMode !== "manual") {
+      try {
+        routeDecision = routeModel({
+          mode: routingMode,
+          task: routingTask,
+          inputTokens: routingInputTokens,
+          allowPaid: entitlements.canUseAgentMode,
+          unavailable: new Set(MODEL_REGISTRY.filter(({ id }) => !allowedModelIds.has(id) || !canServeExactModel(id)).map(({ id }) => id)),
+          costCeilingUsd: costCeilingFor(entitlements.plan),
+        });
+      } catch (error) {
+        if (!(error instanceof NoEligibleModelError)) throw error;
+        return new ChatbotError("bad_request:api", lang === "ar"
+          ? "لا يوجد نموذج متاح يناسب هذا الطلب ضمن سقف التكلفة. لم يبدأ التنفيذ."
+          : "No available model meets this request within its cost limit. Execution did not start.").toResponse();
+      }
       selectedChatModel = routeDecision.modelId;
+      requestedModel = selectedChatModel;
     }
 
+    const supportsTools = modelSupportsTools(selectedChatModel);
+    if (agentMode && !supportsTools) {
+      return agentModeErrorResponse("unsupported_model", lang, selectedChatModel);
+    }
     if (!entitlements.canUseAgentMode && paidModelIds.has(selectedChatModel)) {
       return agentModeErrorResponse("paid_model_required", lang);
     }
@@ -637,7 +627,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
 
     // What actually answers, decided by the server and reported with the reply. The selector
     // only says what was asked for; the route can change it, and the gateway can fall back.
-    const modelRoute = describeModelRoute(selectedChatModel);
+    const modelRoute = describeModelRoute(selectedChatModel, routeDecision?.candidates);
     let modelFallback: ModelFallbackEvent | undefined = knownDeniedFallback;
 
     // One handler for both layers: model errors arrive as stream chunks through
@@ -893,6 +883,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         after(tracing.flush);
         const result = tracing.streamText({
           model: getLanguageModel(selectedChatModel, {
+            admittedModels: routeDecision?.candidates,
             onFallback: (event) => {
               modelFallback = event;
               recordModelFailure(event.from);
@@ -1009,9 +1000,12 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           usage = undefined;
         }
         if (!modelFailed) recordModelSuccess(served);
-        const actualCostUsd =
-          usage?.inputTokens !== undefined && usage?.outputTokens !== undefined
-            ? costUsd(served, usage.inputTokens, usage.outputTokens)
+        const pricedModel = modelRoute.provider === "groq" && selectedChatModel.startsWith("groq/")
+          ? selectedChatModel : served;
+        // The aggregate cannot be attributed to one price if a step switched models.
+        const usageEstimateUsd =
+          !modelFallback && usage?.inputTokens !== undefined && usage?.outputTokens !== undefined
+            ? costUsd(pricedModel, usage.inputTokens, usage.outputTokens)
             : null;
         const report: RunReport = {
           agentBuild: {
@@ -1041,7 +1035,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             selected: selectedChatModel,
             reason: routeDecision?.reason ?? "manual: the user chose this model; the router does not replace it",
             estimatedCostUsd: routeDecision?.estimatedCostUsd ?? null,
-            actualCostUsd,
+            usageEstimateUsd,
+            actualCostUsd: null,
             inputTokens: usage?.inputTokens ?? null,
             outputTokens: usage?.outputTokens ?? null,
             switches: modelFallback
@@ -1064,7 +1059,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             fallback: Boolean(modelFallback),
             routingMode,
             taskType: routingTask.type,
-            actualCostUsd,
+            usageEstimateUsd,
             agentMode: report.agentMode,
             toolCalls: report.executions.length,
           }),

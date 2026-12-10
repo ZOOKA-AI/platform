@@ -234,6 +234,7 @@ async function probeGoogle(providerId: string, workspaceId: string, runDb: Integ
     const token = await getGoogleDriveAccessToken(workspaceId, runDb, live.scope);
     if (!token) return null;
     const response = await fetch(live.url, {
+      redirect: "error",
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
       signal,
@@ -311,6 +312,7 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
   }
   const outcome = await timed(async (signal) => {
     const response = await fetch(definition.userUrl, {
+      redirect: "error",
       headers: { accept: "application/json", authorization: `Bearer ${token}`, "user-agent": "zooka-ai" },
       cache: "no-store",
       signal,
@@ -580,6 +582,7 @@ async function probeGoogleAds(providerId: string, workspaceId: string, runDb: In
 async function probeStripePlatform(providerId: string): Promise<ProbeResult> {
   const outcome = await timed(async (signal) => {
     const response = await fetch("https://api.stripe.com/v1/account", {
+      redirect: "error",
       headers: {
         authorization: `Bearer ${process.env.STRIPE_SECRET_KEY ?? ""}`,
         "user-agent": "zooka-ai",

@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { SiteFooter } from "@/components/site-footer";
 import { CapabilityGrid } from "@/components/workspace-capabilities";
 import {
   isStudioProviderNotReady,
@@ -152,6 +153,20 @@ describe("unified workspace navigation", () => {
     expect(isWorkspaceNavigationPath("/about")).toBe(false);
   });
 
+  it("links the public status page through the bilingual site footer", () => {
+    for (const [lang, label] of [
+      ["ar", "حالة الموقع"],
+      ["en", "Web status"],
+    ] as const) {
+      const footer = renderToStaticMarkup(
+        createElement(SiteFooter, { lang, year: 2026 })
+      );
+      expect(footer).toContain('href="/status"');
+      expect(footer).toContain(`>${label}</a>`);
+    }
+    expect(isWorkspaceNavigationPath("/status")).toBe(false);
+  });
+
   it("only exposes the admin center to a platform admin and marks notifications unavailable", () => {
     expect(
       workspaceNavigationFor(false).some((item) => item.id === "admin-center")
@@ -209,6 +224,7 @@ describe("no orphaned app pages", () => {
       "/privacy",
       "/privacy-policy",
       "/refund",
+      "/status",
       "/terms",
       "/videos",
     ];

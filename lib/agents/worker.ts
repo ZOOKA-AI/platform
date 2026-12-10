@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+  agentAllowsTool,
+  permissionsForTool,
+  permissionsRequiringApproval,
+} from "@/lib/agents/agent-tools";
+import {
   claimTask,
   countCrashRecoveries,
   countExecutions,
@@ -13,11 +18,6 @@ import {
   startExecution,
   taskActorCanExecute,
 } from "@/lib/agents/command-center";
-import {
-  agentAllowsTool,
-  permissionsRequiringApproval,
-  permissionsForTool,
-} from "@/lib/agents/agent-tools";
 import { githubRepoInspect, githubRepoProbe } from "@/lib/agents/worker-tools/github-inspect";
 import { vercelDeploymentInspect } from "@/lib/agents/worker-tools/vercel-inspect";
 import { projectDocumentCreate } from "@/lib/agents/worker-tools/project-document";
@@ -60,7 +60,7 @@ import { bindIntegrationActor, integrationDbPhases, type IntegrationDbPhase } fr
  * - attempts are counted, so a broken task cannot be retried for ever.
  */
 
-type WorkerAgent = {
+interface WorkerAgent {
   id: string;
   organizationId: string;
   /**
@@ -71,18 +71,18 @@ type WorkerAgent = {
    * the second gate, and it is the one that holds when the queue was filled by something other than the route.
    */
   allowedTools?: unknown;
-   updateWithoutApproval?: boolean;
-   deleteWithoutApproval?: boolean;
-   sendMessagesWithoutApproval?: boolean;
-};
+  updateWithoutApproval?: boolean;
+  deleteWithoutApproval?: boolean;
+  sendMessagesWithoutApproval?: boolean;
+}
 
+import { browserTaskRun } from "./worker-tools/browser-task";
 import {
   connectorCatalog,
   connectorLink,
   connectorRead,
   connectorStatus,
 } from "./worker-tools/connectors";
-import { browserTaskRun } from "./worker-tools/browser-task";
 import {
   studioAssetList,
   studioAudioEdit,
@@ -119,16 +119,16 @@ export const WORKER_TOOLS: Record<string, WorkerTool> = {
 };
 
 export class WorkerRefusal extends Error {
-  constructor(
-    readonly code: string,
-    message: string
-  ) {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
     super(message);
+    this.code = code;
     this.name = "WorkerRefusal";
   }
 }
 
-export type WorkerOutcome = {
+export interface WorkerOutcome {
   ok: boolean;
   taskId: string;
   executionId: string | null;
@@ -138,7 +138,7 @@ export type WorkerOutcome = {
   summary?: string;
   /** What the tool produced, so a caller can name the artefact instead of guessing it. */
   evidence?: Record<string, unknown> | null;
-};
+}
 
 /** Attempts lost to a dead worker that are not charged to the tool's attempt budget. */
 export const FREE_CRASH_RETRIES = 2;
@@ -190,7 +190,10 @@ export async function runTask(
 
   // Read-only is the default. A writing tool may run only when it is on the explicit internal
   // list and says of itself that it writes nothing but this platform's own tenant-scoped rows.
-  const mayRun = Boolean(tool) && (tool.readOnly || (tool.internalWrite === true && INTERNAL_WRITE_TOOLS.has(tool.name)));
+  const mayRun =
+    Boolean(tool) &&
+    (tool.readOnly ||
+      (tool.internalWrite === true && INTERNAL_WRITE_TOOLS.has(tool.name)));
   if (!tool || !mayRun) {
     // Refused before any claim: an unknown or writing tool must not take a task.
     return {
@@ -236,11 +239,13 @@ export async function runTask(
 
   const storedPayload = task.payload as Record<string, unknown> | null;
   const isStoredProbe = storedPayload?.tool === "github_repo_probe";
-  if (isStoredProbe && (
-    input.tool !== "github_repo_probe" ||
-    !namedGithubProbePayload.safeParse(storedPayload).success ||
-    (input.payload !== undefined && !isDeepStrictEqual(input.payload, storedPayload))
-  )) {
+  if (
+    isStoredProbe &&
+    (input.tool !== "github_repo_probe" ||
+      !namedGithubProbePayload.safeParse(storedPayload).success ||
+      (input.payload !== undefined &&
+        !isDeepStrictEqual(input.payload, storedPayload)))
+  ) {
     return {
       ok: false,
       taskId: input.taskId,
@@ -329,13 +334,15 @@ export async function runTask(
     ? permissionsForTool(input.tool, effectivePayload).filter((permission) => permission !== "read")
     : permissionsRequiringApproval(input.tool, effectivePayload, agent);
   if (permissions.length > 0) {
-    const approval = await step(() => requestTaskApproval(agent, {
-      organizationId: agent.organizationId,
-      taskId: input.taskId,
-      permissions,
-      tool: input.tool,
-      payload: effectivePayload,
-    }));
+    const approval = await step(() =>
+      requestTaskApproval(agent, {
+        organizationId: agent.organizationId,
+        taskId: input.taskId,
+        permissions,
+        tool: input.tool,
+        payload: effectivePayload,
+      })
+    );
     if (approval.outcome !== "approved") {
       const error =
         approval.outcome === "rejected"
@@ -349,7 +356,8 @@ export async function runTask(
         ok: false,
         taskId: input.taskId,
         executionId: null,
-        status: approval.outcome === "pending" ? "awaiting_approval" : "rejected",
+        status:
+          approval.outcome === "pending" ? "awaiting_approval" : "rejected",
         tool: input.tool,
         error,
       };
@@ -372,7 +380,9 @@ export async function runTask(
   // budget, so recovery after a crash actually re-runs the task; past that they count, so a task
   // that keeps killing workers still ends blocked instead of looping. Numbering (attempt and
   // idempotency key) keeps using every attempt, so keys never repeat.
-  const crashes = await step(() => countCrashRecoveries(agent.organizationId, input.taskId));
+  const crashes = await step(() =>
+    countCrashRecoveries(agent.organizationId, input.taskId)
+  );
   const chargeable = attempts - Math.min(crashes, FREE_CRASH_RETRIES);
   // Claim, retry-limit decision and the initial execution with its lease commit together in one
   // step. Committed separately, a crash between them would leave an in_progress task with no
@@ -387,7 +397,9 @@ export async function runTask(
       return { kind: "rejected" as const, error: "task_actor_not_authorized" };
     }
     const claim = await claimTask(agent as never, input.taskId);
-    if (!claim.ok) return { kind: "rejected" as const, error: claim.error };
+    if (!claim.ok) {
+      return { kind: "rejected" as const, error: claim.error };
+    }
 
     if (chargeable >= tool.maxAttempts) {
       // Claimed so that ownership is unambiguous, then blocked rather than retried
@@ -425,7 +437,9 @@ export async function runTask(
     }
     return { kind: "started" as const, execution: started.execution };
   }).catch((error: unknown) => {
-    if (error instanceof StartRejected) return { kind: "rejected" as const, error: error.code };
+    if (error instanceof StartRejected) {
+      return { kind: "rejected" as const, error: error.code };
+    }
     throw error;
   });
 
@@ -459,7 +473,9 @@ export async function runTask(
   // Proof of life while the tool works, so a six-second read does not look like
   // a dead worker, and a frozen one stops looking alive within the lease.
   const beat = setInterval(() => {
-    void step(() => heartbeat(executionId, agent.organizationId)).catch(() => {});
+    step(() => heartbeat(executionId, agent.organizationId)).catch(
+      () => undefined
+    );
   }, HEARTBEAT_MS);
 
   let aborted = false;
@@ -482,19 +498,23 @@ export async function runTask(
     const durationMs = Date.now() - beganAt;
 
     // A cancellation that landed while the tool was working outranks the result.
-    const current = await step(() => getTask({
-      organizationId: agent.organizationId,
-      taskId: input.taskId,
-    }));
-    if (current?.status === "cancelled") {
-      await step(() => finishExecution({
+    const current = await step(() =>
+      getTask({
         organizationId: agent.organizationId,
-        executionId,
-        status: "cancelled",
-        durationMs,
-        resultSummary: result.summary,
-        error: "cancelled_during_execution",
-      }));
+        taskId: input.taskId,
+      })
+    );
+    if (current?.status === "cancelled") {
+      await step(() =>
+        finishExecution({
+          organizationId: agent.organizationId,
+          executionId,
+          status: "cancelled",
+          durationMs,
+          resultSummary: result.summary,
+          error: "cancelled_during_execution",
+        })
+      );
       return {
         ok: false,
         taskId: input.taskId,
@@ -506,21 +526,31 @@ export async function runTask(
     }
 
     if (!result.ok) {
-      const closed = await step(() => finishExecution({
-        organizationId: agent.organizationId,
-        executionId,
-        status: "failed",
-        durationMs,
-        resultSummary: result.summary,
-        error: result.error,
-      }));
+      const closed = await step(() =>
+        finishExecution({
+          organizationId: agent.organizationId,
+          executionId,
+          status: "failed",
+          durationMs,
+          resultSummary: result.summary,
+          error: result.error,
+        })
+      );
       // Only the worker that still owned the attempt may settle the task. A stale worker whose
       // lease expired would otherwise fail a task recovery has already requeued for someone else.
-      if (closed) await step(() => reportTask(agent as never, {
-        taskId: input.taskId,
-        status: "failed",
-        evidence: `${tool.name} failed: ${result.error}. ${result.summary}`.slice(0, 4000),
-      }));
+      if (closed) {
+        await step(() =>
+          reportTask(agent as never, {
+            taskId: input.taskId,
+            status: "failed",
+            evidence:
+              `${tool.name} failed: ${result.error}. ${result.summary}`.slice(
+                0,
+                4000
+              ),
+          })
+        );
+      }
       return {
         ok: false,
         taskId: input.taskId,
@@ -536,15 +566,19 @@ export async function runTask(
     // Prove we still own this attempt before claiming anything. If recovery has
     // already closed it, this returns null and the worker says so instead of
     // completing work that has been declared abandoned.
-    const stillOurs = await step(() => heartbeat(executionId, agent.organizationId));
+    const stillOurs = await step(() =>
+      heartbeat(executionId, agent.organizationId)
+    );
     if (!stillOurs) {
-      await step(() => finishExecution({
-        organizationId: agent.organizationId,
-        executionId,
-        status: "cancelled",
-        durationMs,
-        error: "lease_lost",
-      })).catch(() => {});
+      await step(() =>
+        finishExecution({
+          organizationId: agent.organizationId,
+          executionId,
+          status: "cancelled",
+          durationMs,
+          error: "lease_lost",
+        })
+      ).catch(() => undefined);
       return {
         ok: false,
         taskId: input.taskId,
@@ -552,31 +586,43 @@ export async function runTask(
         status: "failed",
         tool: tool.name,
         error: "lease_lost",
-        summary: "The attempt's lease expired before it could report; recovery owns it now.",
+        summary:
+          "The attempt's lease expired before it could report; recovery owns it now.",
       };
     }
 
-    const reported = tool.name === loadSkill.name
-      ? await step(() => reportLoadedSkill(agent as never, {
-          taskId: input.taskId,
-          ...(result.evidence as SkillSnapshot),
-        }))
-      : await step(() => reportTask(agent as never, {
-          taskId: input.taskId,
-          status: "completed",
-          evidence: JSON.stringify({ tool: tool.name, summary: result.summary, result: result.evidence }).slice(0, 8000),
-        }));
+    const reported =
+      tool.name === loadSkill.name
+        ? await step(() =>
+            reportLoadedSkill(agent as never, {
+              taskId: input.taskId,
+              ...(result.evidence as SkillSnapshot),
+            })
+          )
+        : await step(() =>
+            reportTask(agent as never, {
+              taskId: input.taskId,
+              status: "completed",
+              evidence: JSON.stringify({
+                tool: tool.name,
+                summary: result.summary,
+                result: result.evidence,
+              }).slice(0, 8000),
+            })
+          );
     if (!reported) {
       // The task moved out from under us (cancelled or already settled). The
       // execution is recorded as cancelled; nothing claims a completion.
-      await step(() => finishExecution({
-        organizationId: agent.organizationId,
-        executionId,
-        status: "cancelled",
-        durationMs,
-        resultSummary: result.summary,
-        error: "task_settled_before_report",
-      }));
+      await step(() =>
+        finishExecution({
+          organizationId: agent.organizationId,
+          executionId,
+          status: "cancelled",
+          durationMs,
+          resultSummary: result.summary,
+          error: "task_settled_before_report",
+        })
+      );
       return {
         ok: false,
         taskId: input.taskId,
@@ -587,14 +633,16 @@ export async function runTask(
       };
     }
 
-    await step(() => finishExecution({
-      organizationId: agent.organizationId,
-      executionId,
-      status: "succeeded",
-      durationMs,
-      resultSummary: result.summary,
-      evidenceRef: `execution:${executionId}`,
-    }));
+    await step(() =>
+      finishExecution({
+        organizationId: agent.organizationId,
+        executionId,
+        status: "succeeded",
+        durationMs,
+        resultSummary: result.summary,
+        evidenceRef: `execution:${executionId}`,
+      })
+    );
 
     return {
       ok: true,
@@ -607,34 +655,56 @@ export async function runTask(
        * A caller that receives "it worked" without the artefact id has to guess which asset was made,
        * and guessing is how a result gets attached to the wrong thing.
        */
-      evidence: (result.evidence as Record<string, unknown> | undefined) ?? null,
+      evidence:
+        (result.evidence as Record<string, unknown> | undefined) ?? null,
       summary: result.summary,
     };
   } catch (error) {
     const durationMs = Date.now() - beganAt;
     aborted = controller.signal.aborted;
-    const message = error instanceof Error ? error.message : String(error);
-    const closed = await step(() => finishExecution({
-      organizationId: agent.organizationId,
-      executionId,
-      status: aborted ? "timed_out" : "failed",
-      durationMs,
-      error: aborted ? `timeout_after_${tool.timeoutMs}ms` : message.slice(0, 2000),
-    }));
-    if (closed) await step(() => reportTask(agent as never, {
-      taskId: input.taskId,
-      status: "failed",
-      evidence: aborted
-        ? `${tool.name} timed out after ${tool.timeoutMs}ms.`
-        : `${tool.name} threw: ${message}`.slice(0, 4000),
-    }));
+    // Driver errors can contain SQL and bound parameters. The inspection is
+    // user-visible, so surface a stable reason rather than the raw query.
+    const inspectionFailed = tool.name === "workspace_readiness_inspect";
+    const message = inspectionFailed
+      ? "workspace_readiness_unavailable"
+      : error instanceof Error
+        ? error.message
+        : String(error);
+    const closed = await step(() =>
+      finishExecution({
+        organizationId: agent.organizationId,
+        executionId,
+        status: aborted ? "timed_out" : "failed",
+        durationMs,
+        error: aborted
+          ? `timeout_after_${tool.timeoutMs}ms`
+          : message.slice(0, 2000),
+      })
+    );
+    if (closed) {
+      await step(() =>
+        reportTask(agent as never, {
+          taskId: input.taskId,
+          status: "failed",
+          evidence: aborted
+            ? `${tool.name} timed out after ${tool.timeoutMs}ms.`
+            : `${tool.name} threw: ${message}`.slice(0, 4000),
+        })
+      );
+    }
     return {
       ok: false,
       taskId: input.taskId,
       executionId,
       status: aborted ? "timed_out" : "failed",
       tool: tool.name,
-      error: aborted ? "timeout" : error instanceof WorkerRefusal ? error.code : "tool_error",
+      error: aborted
+        ? "timeout"
+        : inspectionFailed
+          ? "workspace_readiness_unavailable"
+          : error instanceof WorkerRefusal
+            ? error.code
+            : "tool_error",
     };
   } finally {
     clearTimeout(timer);
@@ -645,7 +715,9 @@ export async function runTask(
 /** Where chat and the console read the truth about a task's last attempt. */
 export async function executionReport(organizationId: string, taskId: string) {
   const execution = await latestExecution(organizationId, taskId);
-  if (!execution) return null;
+  if (!execution) {
+    return null;
+  }
   return {
     tool: execution.tool,
     attempt: execution.attempt,
