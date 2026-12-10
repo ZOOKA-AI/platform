@@ -136,14 +136,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function callback(
+async function callback(
   provider: "google_drive" | "tiktok",
   profile: GoogleConsentProfile = "workspace",
   cancelled = false
 ) {
   const ticket =
     provider === "google_drive"
-      ? createGoogleDriveOAuthState(
+      ? await createGoogleDriveOAuthState(
           actor.organizationId,
           actor.userId,
           secret,

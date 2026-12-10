@@ -74,9 +74,9 @@ export async function GET(request: Request) {
     );
   }
 
-  let stateBinding: ReturnType<typeof verifyGoogleDriveOAuthState>;
+  let stateBinding: Awaited<ReturnType<typeof verifyGoogleDriveOAuthState>>;
   try {
-    stateBinding = verifyGoogleDriveOAuthState(
+    stateBinding = await verifyGoogleDriveOAuthState(
       state,
       decodeURIComponent(stateCookie),
       config.authSecret

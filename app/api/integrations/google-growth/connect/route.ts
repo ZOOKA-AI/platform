@@ -8,6 +8,7 @@ import {
   createGrowthOAuthState,
   GOOGLE_GROWTH_COOKIE_PATH,
   GOOGLE_GROWTH_STATE_COOKIE,
+  GOOGLE_OAUTH_STATE_TTL_SECONDS,
   GOOGLE_GROWTH_VERIFIER_COOKIE,
 } from "@/lib/integrations/google-growth/oauth-state";
 import { getGrowthOAuthConfig } from "@/lib/integrations/google-growth/server";
@@ -37,7 +38,7 @@ async function GETImpl(request: Request) {
     );
   }
 
-  const { nonce, cookie } = createGrowthOAuthState(
+  const { nonce, cookie } = await createGrowthOAuthState(
     context.organizationId,
     context.user.id,
     config.authSecret
@@ -62,7 +63,7 @@ async function GETImpl(request: Request) {
   const response = NextResponse.redirect(authorizationUrl);
   const cookieOptions = {
     httpOnly: true,
-    maxAge: 600,
+    maxAge: GOOGLE_OAUTH_STATE_TTL_SECONDS,
     path: GOOGLE_GROWTH_COOKIE_PATH,
     sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",

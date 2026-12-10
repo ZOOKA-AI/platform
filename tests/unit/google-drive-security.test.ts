@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import {
   createGoogleDriveOAuthState,
+  GOOGLE_OAUTH_STATE_TTL_SECONDS,
   verifyGoogleDriveOAuthState,
 } from "@/lib/integrations/google-drive/oauth-state";
 import { getGoogleDriveCallbackFeedback } from "@/lib/integrations/google-drive/callback-feedback";
@@ -47,25 +48,50 @@ test("Google badges reflect each granted scope rather than inheriting Drive acce
   assert.deepEqual(googleProvidersForScopes(""), []);
 });
 
-test("the Google consent profile is signed together with both actor IDs and the nonce", () => {
-  const org = "10000000-0000-4000-8000-000000000001";
-  const user = "20000000-0000-4000-8000-000000000001";
-  const { cookie, nonce } = createGoogleDriveOAuthState(
-    org,
-    user,
-    "synthetic-state",
+const actorOrg = "10000000-0000-4000-8000-000000000001";
+const actorUser = "20000000-0000-4000-8000-000000000001";
+const fixtureSecret = "synthetic-state";
+
+test("the authenticated state protects the consent profile and both actor IDs", async () => {
+  const { cookie, nonce } = await createGoogleDriveOAuthState(
+    actorOrg,
+    actorUser,
+    fixtureSecret,
     "gmail-read"
   );
-  assert.equal(
-    verifyGoogleDriveOAuthState(nonce, cookie, "synthetic-state")?.profile,
-    "gmail-read"
-  );
-  assert.equal(
-    verifyGoogleDriveOAuthState(
-      nonce,
-      cookie.replace(".gmail-read.", ".gmail."),
-      "synthetic-state"
-    ),
-    null
-  );
+  assert.deepEqual(await verifyGoogleDriveOAuthState(nonce, cookie, fixtureSecret), {
+    organizationId: actorOrg,
+    userId: actorUser,
+    profile: "gmail-read",
+  });
+  assert.equal(cookie.includes(actorOrg), false);
+  assert.equal(cookie.includes(actorUser), false);
+  assert.equal(cookie.includes("gmail-read"), false);
+  const parts = cookie.split(".");
+  const ciphertext = parts[3];
+  assert.ok(ciphertext);
+  parts[3] = (ciphertext.startsWith("a") ? "b" : "a") + ciphertext.slice(1);
+  assert.equal(await verifyGoogleDriveOAuthState(nonce, parts.join("."), fixtureSecret), null);
+  assert.equal(await verifyGoogleDriveOAuthState(nonce, cookie, "different-fixture"), null);
+  assert.equal(await verifyGoogleDriveOAuthState("A".repeat(43), cookie, fixtureSecret), null);
+  assert.equal(await verifyGoogleDriveOAuthState(nonce, "old.cleartext.state.cookie.tag", fixtureSecret), null);
+});
+
+test("expires the state server-side even if the browser sends its cookie", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const created = new Date("2026-12-10T12:00:00Z");
+    vi.setSystemTime(created);
+    const { cookie, nonce } = await createGoogleDriveOAuthState(
+      actorOrg,
+      actorUser,
+      fixtureSecret
+    );
+    vi.setSystemTime(created.getTime() + (GOOGLE_OAUTH_STATE_TTL_SECONDS - 1) * 1000);
+    assert.ok(await verifyGoogleDriveOAuthState(nonce, cookie, fixtureSecret));
+    vi.setSystemTime(created.getTime() + GOOGLE_OAUTH_STATE_TTL_SECONDS * 1000);
+    assert.equal(await verifyGoogleDriveOAuthState(nonce, cookie, fixtureSecret), null);
+  } finally {
+    vi.useRealTimers();
+  }
 });

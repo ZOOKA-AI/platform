@@ -1,16 +1,18 @@
 /**
  * CSRF state + PKCE for the growth connector.
  *
- * Growth uses the shared Google signer and PKCE helpers with its own cookies.
+ * Growth uses the shared state envelope with its own derived key and PKCE helpers.
  * Its callback binds the organization and user; Growth requests a fixed set
  * of scopes and has no selectable Workspace product.
  */
 import {
   createGoogleDriveCodeChallenge,
   createGoogleDriveCodeVerifier,
-  createGoogleDriveOAuthState,
-  verifyGoogleDriveOAuthState,
+  createGoogleOAuthState,
+  verifyGoogleOAuthState,
 } from "@/lib/integrations/google-drive/oauth-state";
+
+export { GOOGLE_OAUTH_STATE_TTL_SECONDS } from "@/lib/integrations/google-drive/oauth-state";
 
 export const GOOGLE_GROWTH_STATE_COOKIE = "google_growth_oauth_state";
 export const GOOGLE_GROWTH_VERIFIER_COOKIE = "google_growth_oauth_verifier";
@@ -21,11 +23,11 @@ export function createGrowthOAuthState(
   userId: string,
   secret: string
 ) {
-  return createGoogleDriveOAuthState(organizationId, userId, secret, "workspace");
+  return createGoogleOAuthState("growth", organizationId, userId, secret, "workspace");
 }
 
-export function verifyGrowthOAuthState(nonce: string, cookie: string, secret: string) {
-  const binding = verifyGoogleDriveOAuthState(nonce, cookie, secret);
+export async function verifyGrowthOAuthState(nonce: string, cookie: string, secret: string) {
+  const binding = await verifyGoogleOAuthState("growth", nonce, cookie, secret);
   if (binding?.profile !== "workspace") return null;
   return { organizationId: binding.organizationId, userId: binding.userId };
 }

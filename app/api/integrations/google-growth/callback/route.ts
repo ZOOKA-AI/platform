@@ -78,9 +78,9 @@ async function GETImpl(request: Request) {
     );
   }
 
-  let stateBinding: ReturnType<typeof verifyGrowthOAuthState>;
+  let stateBinding: Awaited<ReturnType<typeof verifyGrowthOAuthState>>;
   try {
-    stateBinding = verifyGrowthOAuthState(
+    stateBinding = await verifyGrowthOAuthState(
       state,
       decodeURIComponent(stateCookie),
       config.authSecret

@@ -6,6 +6,7 @@ import {
   createGoogleDriveOAuthState,
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
+  GOOGLE_OAUTH_STATE_TTL_SECONDS,
   GOOGLE_DRIVE_VERIFIER_COOKIE,
 } from "@/lib/integrations/google-drive/oauth-state";
 import { getGoogleDriveOAuthConfig } from "@/lib/integrations/google-drive/server";
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
   const profile = requestedGoogleConsent(new URL(request.url).searchParams);
   if (!profile) return NextResponse.json({ error: "Unsupported Google permission selection." }, { status: 400 });
 
-  const { nonce, cookie } = createGoogleDriveOAuthState(
+  const { nonce, cookie } = await createGoogleDriveOAuthState(
     context.organizationId,
     context.user.id,
     config.authSecret,
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
   const response = NextResponse.redirect(authorizationUrl);
   const cookieOptions = {
     httpOnly: true,
-    maxAge: 600,
+    maxAge: GOOGLE_OAUTH_STATE_TTL_SECONDS,
     path: GOOGLE_DRIVE_COOKIE_PATH,
     sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",

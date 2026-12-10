@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createGoogleDriveOAuthState } from "@/lib/integrations/google-drive/oauth-state";
+import { createGoogleDriveOAuthState, verifyGoogleDriveOAuthState } from "@/lib/integrations/google-drive/oauth-state";
 
 vi.mock("server-only", () => ({}));
 
@@ -147,21 +147,25 @@ describe("growth scopes", () => {
 });
 
 describe("oauth state", () => {
-  test("binds the state to one organization and user", () => {
-    const { nonce, cookie } = createGrowthOAuthState(ORG, USER, AUTH_SECRET);
-    const binding = verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET);
+  test("binds the state to one organization and user", async () => {
+    const { nonce, cookie } = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
+    const binding = await verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET);
     expect(binding).toEqual({ organizationId: ORG, userId: USER });
   });
 
-  test("rejects a foreign secret and a swapped nonce", () => {
-    const { nonce, cookie } = createGrowthOAuthState(ORG, USER, AUTH_SECRET);
-    expect(verifyGrowthOAuthState(nonce, cookie, "other-secret")).toBeNull();
-    expect(verifyGrowthOAuthState("different-nonce", cookie, AUTH_SECRET)).toBeNull();
+  test("rejects a foreign secret and a swapped nonce", async () => {
+    const { nonce, cookie } = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
+    expect(await verifyGrowthOAuthState(nonce, cookie, "other-secret")).toBeNull();
+    expect(await verifyGrowthOAuthState("A".repeat(43), cookie, AUTH_SECRET)).toBeNull();
   });
 
-  test("rejects a signed state for a product-specific consent flow", () => {
-    const { nonce, cookie } = createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET, "gmail-read");
-    expect(verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET)).toBeNull();
+  test("never accepts Workspace consent in Growth, even for the combined profile", async () => {
+    for (const profile of ["gmail-read", "workspace"] as const) {
+      const { nonce, cookie } = await createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET, profile);
+      expect(await verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET)).toBeNull();
+    }
+    const growth = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
+    expect(await verifyGoogleDriveOAuthState(growth.nonce, growth.cookie, AUTH_SECRET)).toBeNull();
   });
 });
 
