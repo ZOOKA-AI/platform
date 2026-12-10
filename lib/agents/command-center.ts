@@ -1,7 +1,8 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, notLike, or, sql } from "drizzle-orm";
+import { agentAllowsTool } from "@/lib/agents/tool-policy";
 import {
   agentApproval,
   agentDecision,
@@ -334,10 +335,25 @@ export async function countOtherActiveAgents(input: { organizationId: string; ag
       and(
         eq(agentIdentity.organizationId, input.organizationId),
         eq(agentIdentity.status, "active"),
-        ne(agentIdentity.id, input.agentId)
+        ne(agentIdentity.id, input.agentId),
+        // The internal inspector cannot execute ordinary work, so it does not count as
+        // the workspace's remaining way to run tasks.
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`)
       )
     );
   return rows.length;
+}
+
+/** Whether this agent is the workspace's internal inspector. */
+export async function isInspectorAgent(input: { organizationId: string; agentId: string }) {
+  const [row] = await db
+    .select({ slug: agentIdentity.slug })
+    .from(agentIdentity)
+    .where(
+      and(eq(agentIdentity.id, input.agentId), eq(agentIdentity.organizationId, input.organizationId))
+    )
+    .limit(1);
+  return Boolean(row?.slug.startsWith(INSPECTOR_SLUG_PREFIX));
 }
 
 export async function heartbeat(agent: AgentIdentity) {
@@ -470,10 +486,143 @@ export async function firstAgentIdentity(organizationId: string) {
   const [row] = await db
     .select(AGENT_FOR_SCHEDULER)
     .from(agentIdentity)
-    .where(and(eq(agentIdentity.organizationId, organizationId), eq(agentIdentity.status, "active")))
+    .where(
+      and(
+        eq(agentIdentity.organizationId, organizationId),
+        eq(agentIdentity.status, "active"),
+        // The internal inspector runs only tasks assigned to it by an owner or admin command.
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`)
+      )
+    )
     .orderBy(agentIdentity.createdAt)
     .limit(1);
   return row ?? null;
+}
+
+/** Slug prefix of the per-workspace internal inspection agent. */
+export const INSPECTOR_SLUG_PREFIX = "zooka-inspector-";
+/** The only tool the internal inspector may run: read-only, in-workspace, no external calls, no credits. */
+export const INSPECTOR_TOOL = "workspace_readiness_inspect";
+
+/** One deterministic slug per workspace, so the inspector is provisioned at most once. */
+export function inspectorSlug(organizationId: string) {
+  const digest = createHash("sha256").update(organizationId).digest("hex").slice(0, 40);
+  return `${INSPECTOR_SLUG_PREFIX}${digest}`;
+}
+
+export type InspectorAgent =
+  | { ok: true; agentId: string; created: boolean }
+  | { ok: false; reason: "inspector_disabled" | "inspector_tool_removed" };
+
+/**
+ * The workspace's internal inspection agent, created on first use.
+ *
+ * It is created once, active, and assigned only the readiness tool. If the owner later
+ * disables it or removes the tool, that choice stands: this never reactivates it or
+ * restores its tools, and it never changes any other agent.
+ */
+export async function ensureInspectorAgent(organizationId: string): Promise<InspectorAgent> {
+  const slug = inspectorSlug(organizationId);
+  const fields = {
+    id: agentIdentity.id,
+    status: agentIdentity.status,
+    allowedTools: agentIdentity.allowedTools,
+  };
+  const read = () =>
+    db
+      .select(fields)
+      .from(agentIdentity)
+      .where(and(eq(agentIdentity.slug, slug), eq(agentIdentity.organizationId, organizationId)))
+      .limit(1);
+
+  let [row] = await read();
+  let created = false;
+  if (!row) {
+    const inserted = await db
+      .insert(agentIdentity)
+      .values({
+        organizationId,
+        slug,
+        displayName: "وكيل الفحص الداخلي",
+        role: "inspector",
+        // The key is never shown or stored anywhere: this identity cannot be used from outside.
+        keyHash: hashKey(generateAgentKey()),
+        scopes: ["task:read", "task:claim", "task:report"],
+        updateWithoutApproval: false,
+        deleteWithoutApproval: false,
+        sendMessagesWithoutApproval: false,
+        allowedTools: Array.of(INSPECTOR_TOOL),
+        instructions:
+          "Internal read-only readiness inspection of this workspace. Runs only when an owner or admin asks. No external services, no credits.",
+      })
+      .onConflictDoNothing({ target: agentIdentity.slug })
+      .returning(fields);
+    created = inserted.length > 0;
+    [row] = created ? inserted : await read();
+  }
+  if (!row || row.status !== "active") return { ok: false, reason: "inspector_disabled" };
+  if (!agentAllowsTool(row, INSPECTOR_TOOL)) return { ok: false, reason: "inspector_tool_removed" };
+  return { ok: true, agentId: row.id, created };
+}
+
+/**
+ * Closes a task whose immediate run was refused for a reason that waiting cannot fix,
+ * so the task list and the console tell the same story. Only a task that never started
+ * (still pending) is touched. Returns the task's status afterwards.
+ */
+export async function settleRefusedTask(input: {
+  organizationId: string;
+  taskId: string;
+  reason: string;
+}): Promise<string | null> {
+  await db
+    .update(agentTask)
+    .set({
+      status: "failed",
+      evidence: JSON.stringify({ immediateRun: "refused", reason: input.reason }),
+      reportedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(agentTask.id, input.taskId),
+        eq(agentTask.organizationId, input.organizationId),
+        eq(agentTask.status, "pending")
+      )
+    );
+  const task = await getTask({ organizationId: input.organizationId, taskId: input.taskId });
+  return task?.status ?? null;
+}
+
+/**
+ * The oldest active agent of the workspace that is assigned `tool`.
+ *
+ * An unassigned task used to run as the oldest active agent whatever its tools, so a
+ * workspace whose first agent lacked the tool was refused with "tool_not_assigned" even
+ * when another active agent had it. This picks an agent that is already allowed to run
+ * the tool; it never widens any agent's permissions.
+ */
+export async function firstAgentIdentityWithTool(organizationId: string, tool: string) {
+  const rows = await db
+    .select(AGENT_FOR_SCHEDULER)
+    .from(agentIdentity)
+    .where(
+      and(
+        eq(agentIdentity.organizationId, organizationId),
+        eq(agentIdentity.status, "active"),
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`),
+        // Filter on the tool before the limit, so an eligible agent is found however many
+        // ineligible ones were created before it. Mirrors agentAllowsTool: NULL is the legacy
+        // unrestricted policy, an array must name the tool.
+        sql`(${agentIdentity.allowedTools} is null
+             or json_typeof(${agentIdentity.allowedTools}) = 'null'
+             or (json_typeof(${agentIdentity.allowedTools}) = 'array'
+                 and ${agentIdentity.allowedTools}::jsonb ? ${tool}))`
+      )
+    )
+    .orderBy(agentIdentity.createdAt)
+    .limit(50);
+  // Second gate: the same rule as the worker applies, in code.
+  return rows.find((row) => agentAllowsTool(row, tool)) ?? null;
 }
 
 /**
@@ -1323,6 +1472,7 @@ export async function retryTask(input: {
       status: agentTask.status,
       title: agentTask.title,
       approvalRequired: agentTask.approvalRequired,
+      ownerAgentId: agentTask.ownerAgentId,
     })
     .from(agentTask)
     .where(
@@ -1346,13 +1496,19 @@ export async function retryTask(input: {
     }
   }
 
+  // A platform check stays with the workspace's internal inspector: it is the only agent
+  // meant to run it, and an unassigned retry would never reach it.
+  const keepOwner =
+    target.ownerAgentId !== null &&
+    (await isInspectorAgent({ organizationId: input.organizationId, agentId: target.ownerAgentId }));
+
   // Conditional on the status that was read, so a retry racing a late report or a
   // second retry cannot both win.
   const [row] = await db
     .update(agentTask)
     .set({
       status: "pending",
-      ownerAgentId: null,
+      ownerAgentId: keepOwner ? target.ownerAgentId : null,
       claimedAt: null,
       reportedAt: null,
       evidence: null,

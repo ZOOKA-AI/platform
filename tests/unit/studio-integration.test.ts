@@ -24,7 +24,7 @@ vi.mock("@/lib/db/queries", () => ({
     return holder.db;
   },
 }));
-vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null }));
+vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null, commanderContextEnded: () => false }));
 
 import { matchActionsForRequest, findAction, listActions } from "@/lib/actions/catalog";
 import { resolveModel, SEGMENTATION_MODELS } from "@/lib/studio/background";

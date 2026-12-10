@@ -71,7 +71,7 @@ gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: true });`}
               {lang === "ar" ? "الضروري فقط" : "Necessary only"}
             </button>
             <button
-              className="min-h-11 rounded-md bg-primary px-4 py-2.5 text-sm text-primary-foreground"
+              className="min-h-11 rounded-md bg-foreground px-4 py-2.5 text-sm text-background"
               onClick={() => saveConsent("accepted")}
               type="button"
             >

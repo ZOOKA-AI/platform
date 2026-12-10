@@ -1,3 +1,5 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { tool } from "ai";
 import { z } from "zod";
 import { resolveProviderId } from "@/lib/agent/connector-status";
@@ -10,14 +12,13 @@ import {
 import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
 import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
 
-const CONNECT_BASE = "https://zooka-ai.com/settings/integrations";
-
 /**
  * Integration onboarding for any workspace: what exists, how to create the
  * account and credential from zero, where to paste it, and a live proof that a
  * connection actually answers.
  */
-export function createIntegrationSetupTools(organizationId: string) {
+export function createIntegrationSetupTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     listIntegrationCatalog: tool({
       description:
@@ -28,6 +29,7 @@ export function createIntegrationSetupTools(organizationId: string) {
         // verifyIntegration for a single provider, not to a catalog listing.
         const status = await getLiveIntegrationStatus(organizationId, {
           googleConfigured: isGoogleDriveConfigured(),
+          runDb,
         });
         return {
           count: INTEGRATION_PROVIDERS.length,
@@ -68,7 +70,7 @@ export function createIntegrationSetupTools(organizationId: string) {
         }
         return {
           ...playbook,
-          connectUrl: `${CONNECT_BASE}#${playbook.providerId}`,
+          connectUrl: connectorSettingsHref(playbook.providerId),
         };
       },
     }),
@@ -82,7 +84,8 @@ export function createIntegrationSetupTools(organizationId: string) {
       execute: async ({ providerId }) => {
         return checkIntegrationReadiness(
           organizationId,
-          resolveProviderId(providerId)
+          resolveProviderId(providerId),
+          runDb
         );
       },
     }),
@@ -100,7 +103,7 @@ export function createIntegrationSetupTools(organizationId: string) {
         }
         return {
           providerId: playbook.providerId,
-          url: `${CONNECT_BASE}#${playbook.providerId}`,
+          url: connectorSettingsHref(playbook.providerId),
           credential: playbook.credentialAr,
           credentialEn: playbook.credentialEn,
           selfServe: playbook.selfServe,

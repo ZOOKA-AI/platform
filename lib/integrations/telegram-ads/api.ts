@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getIntegrationTokens,
   markConnectionError,
@@ -17,9 +19,10 @@ type TelegramResult =
 async function telegramGet(
   workspaceId: string,
   method: string,
-  params: Record<string, string> = {}
+  params: Record<string, string> = {},
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<TelegramResult> {
-  const tokens = await getIntegrationTokens(workspaceId, "telegram_ads");
+  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "telegram_ads"));
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
   if (!token) {
@@ -43,7 +46,7 @@ async function telegramGet(
     const payload = text ? (JSON.parse(text) as Record<string, unknown>) : {};
     if (!response.ok) {
       const message = `Telegram Ads returned ${response.status}`;
-      await markConnectionError(workspaceId, "telegram_ads", message);
+      await runDb(() => markConnectionError(workspaceId, "telegram_ads", message));
       return { ok: false, error: message };
     }
     if (payload.ok === false) {
@@ -71,8 +74,8 @@ function asString(value: unknown) {
   return typeof value === "string" ? value : null;
 }
 
-export async function getTelegramAdsAccount(workspaceId: string) {
-  const result = await telegramGet(workspaceId, "getCurrentAccount");
+export async function getTelegramAdsAccount(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+  const result = await telegramGet(workspaceId, "getCurrentAccount", {}, runDb);
   if (!result.ok) {
     return result;
   }
@@ -92,12 +95,13 @@ export async function getTelegramAdsAccount(workspaceId: string) {
 
 export async function listTelegramAds(
   workspaceId: string,
-  options: { limit?: number; status?: string } = {}
+  options: { limit?: number; status?: string } = {},
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
   const result = await telegramGet(workspaceId, "getAdsList", {
     limit: String(Math.min(Math.max(options.limit ?? 20, 1), 100)),
     return_target: "true",
-  });
+  }, runDb);
   if (!result.ok) {
     return result;
   }

@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { saveAgentMemory } from "@/lib/db/agent-memory";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * Lets the agent keep what it learns instead of asking the same question next
@@ -37,13 +38,13 @@ export function createSaveMemory({
     }),
     execute: async ({ key, value, importance }) => {
       try {
-        const saved = await saveAgentMemory({
+        const saved = await runInTenantPhase({ organizationId, userId }, () => saveAgentMemory({
           importance,
           key,
           organizationId,
           userId,
           value,
-        });
+        }));
         return { saved: true, key: saved.key };
       } catch (error) {
         return {

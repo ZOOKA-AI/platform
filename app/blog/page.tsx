@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -36,7 +37,7 @@ async function BlogIndexContent() {
   const ar = lang === "ar";
   const posts = await listPublishedPosts(60);
 
-  const jsonLd = {
+  const blogLd = {
     "@context": "https://schema.org",
     "@type": "Blog",
     name: `${SITE_NAME} Blog`,
@@ -73,13 +74,13 @@ async function BlogIndexContent() {
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(blogLd) }}
       />
       {posts.length > 0 && (
         <script
           type="application/ld+json"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList) }}
+          dangerouslySetInnerHTML={{ __html: jsonLd(itemList) }}
         />
       )}
 

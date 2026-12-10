@@ -1,0 +1,187 @@
+{
+  "asOf": "2026-12-05",
+  "scope": "public-referral-pilot",
+  "transactionEnabled": false,
+  "serviceAreas": [
+    "civil-status",
+    "traffic-transport",
+    "notary",
+    "supply",
+    "social-insurance",
+    "tax",
+    "investment-business",
+    "local-government",
+    "education",
+    "health-insurance",
+    "agriculture-irrigation",
+    "industry-trade",
+    "public-utilities",
+    "post-finance",
+    "jobs-training",
+    "tourism-heritage",
+    "housing",
+    "complaints-initiatives",
+    "statistics",
+    "innovation-support"
+  ],
+  "accessClasses": [
+    "public-information",
+    "official-referral",
+    "authorization-required",
+    "verified-authorized-api"
+  ],
+  "researchTags": [
+    "experience-improvement",
+    "inter-service-integration",
+    "capability-gap"
+  ],
+  "records": [
+    {
+      "id": "digital-egypt",
+      "authority": "منصة مصر الرقمية ووزارة الاتصالات وتكنولوجيا المعلومات",
+      "areas": [
+        "traffic-transport",
+        "notary",
+        "supply",
+        "investment-business",
+        "housing"
+      ],
+      "access": "official-referral",
+      "url": "https://digital.gov.eg/",
+      "evidence": [
+        "https://mcit.gov.eg/Ar/Media_Center/Press_Room/Press_Releases/98928",
+        "https://mcit.gov.eg/ar/Media_Center/Press_Room/Press_Releases/121620"
+      ],
+      "publicCheck": "official-reference-confirmed",
+      "observedHttpStatus": 503,
+      "acceptanceLimit": "الدخول والهوية والتوقيع والمعاملة داخل الجهة الرسمية. يلزم تحقق مستقل من فتح الإحالة على جهاز مواطن."
+    },
+    {
+      "id": "capmas",
+      "authority": "الجهاز المركزي للتعبئة العامة والإحصاء",
+      "areas": [
+        "statistics"
+      ],
+      "access": "public-information",
+      "url": "https://www.capmas.gov.eg/",
+      "evidence": [
+        "https://old.capmas.gov.eg/Admin/Pages%20Files/20251127114135%D8%AA%D9%82%D8%AF%D9%8A%D8%B1%20%D8%A7%D9%84%D8%B3%D9%83%D8%A7%D9%86%20%D9%84%D8%A7%D9%82%D8%B3%D8%A7%D9%85%20%D9%88%D9%85%D8%B1%D8%A7%D9%83%D8%B2%20%D8%AC%D9%85%D9%87%D9%88%D8%B1%D9%8A%D8%A9%20%D9%85%D8%B5%D8%B1%20%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9.pdf#page=1"
+      ],
+      "publicCheck": "official-reference-confirmed",
+      "observedHttpStatus": 503,
+      "acceptanceLimit": "تقديرات السكان في 1 يوليو 2025 لها فترة قياس محددة. إعادة الاستخدام الآلي أو النشر يحتاجان تحققًا من الترخيص."
+    },
+    {
+      "id": "public-local-services",
+      "authority": "دليل الخدمات العامة والمحليات",
+      "areas": [
+        "local-government",
+        "industry-trade"
+      ],
+      "access": "official-referral",
+      "url": "https://psm.gov.eg/services/search",
+      "evidence": [
+        "https://psm.gov.eg/providers/6/services",
+        "https://cairo.gov.eg/ar/governorate-entities/neighborhoods/services/"
+      ],
+      "publicCheck": "official-reference-confirmed",
+      "observedHttpStatus": 503,
+      "acceptanceLimit": "يختار المستخدم المحافظة والحي في الدليل الرسمي قبل التقديم. يلزم تحقق مستقل من فتح رابط الإحالة من هاتف."
+    },
+    {
+      "id": "new-cities-services",
+      "authority": "هيئة المجتمعات العمرانية الجديدة",
+      "areas": [
+        "housing",
+        "local-government"
+      ],
+      "access": "official-referral",
+      "url": "https://www.nuca-services.gov.eg/",
+      "evidence": [
+        "https://www.nuca-services.gov.eg/"
+      ],
+      "publicCheck": "accessible-http",
+      "observedHttpStatus": 200,
+      "acceptanceLimit": "نطاقها المدن الجديدة. تسجيل الحساب والملكية والمكتب الهندسي لدى جهة الخدمة."
+    },
+    {
+      "id": "government-complaints",
+      "authority": "منظومة الشكاوى الحكومية الموحدة ورئاسة مجلس الوزراء",
+      "areas": [
+        "complaints-initiatives"
+      ],
+      "access": "official-referral",
+      "url": "https://www.shakwa.eg/",
+      "evidence": [
+        "https://cabinet.gov.eg/News/Details/86621"
+      ],
+      "publicCheck": "official-reference-confirmed",
+      "observedHttpStatus": 503,
+      "helpPhone": "16528",
+      "acceptanceLimit": "رقم 16528 وارد في إعلان مجلس الوزراء. يظل تقديم الشكوى والمستندات والمتابعة لدى المنظومة."
+    },
+    {
+      "id": "labour-jobs",
+      "authority": "وزارة العمل المصرية",
+      "areas": [
+        "jobs-training"
+      ],
+      "access": "official-referral",
+      "url": "https://www.labour.gov.eg/ar/%D9%81%D8%B1%D8%B5-%D8%A7%D9%84%D8%B9%D9%85%D9%84/",
+      "evidence": [
+        "https://www.labour.gov.eg/ar/%D9%81%D8%B1%D8%B5-%D8%A7%D9%84%D8%B9%D9%85%D9%84/"
+      ],
+      "publicCheck": "official-reference-confirmed",
+      "acceptanceLimit": "تاريخ الإعلان وسريانه وشروطه تُثبت من رابط الفرصة الفردية قبل عرضها كفرصة متاحة."
+    },
+    {
+      "id": "creativa-innovation",
+      "authority": "وزارة الاتصالات وتكنولوجيا المعلومات",
+      "areas": [
+        "education",
+        "jobs-training",
+        "innovation-support"
+      ],
+      "access": "public-information",
+      "url": "https://mcit.gov.eg/ar/Digital_Egypt",
+      "evidence": [
+        "https://mcit.gov.eg/ar/Innovation/Boost_your_Business/Creativa_Innovation_Hubs"
+      ],
+      "publicCheck": "accessible-http",
+      "observedHttpStatus": 200,
+      "acceptanceLimit": "شروط كل فعالية أو مركز تُؤخذ من إعلانه، ولا يُستنتج عدد المراكز من صفحات مختلفة."
+    },
+    {
+      "id": "itida-support",
+      "authority": "هيئة تنمية صناعة تكنولوجيا المعلومات",
+      "areas": [
+        "innovation-support",
+        "industry-trade"
+      ],
+      "access": "public-information",
+      "url": "https://itida.gov.eg/arabic/Programs/ITAC-CFP/Pages/default.aspx",
+      "evidence": [
+        "https://www.itida.gov.eg/English/Programs/ITAC-CFP/Pages/default.aspx",
+        "https://itida.gov.eg/Arabic/Pages/Incubation.aspx"
+      ],
+      "publicCheck": "accessible-http",
+      "observedHttpStatus": 200,
+      "opportunities": [
+        {
+          "program": "ITAC Product Development Round 41",
+          "status": "deadline-passed",
+          "deadline": "2026-10-29",
+          "source": "https://www.itida.gov.eg/English/Programs/ITAC-CFP/Pages/default.aspx"
+        },
+        {
+          "program": "Start IT",
+          "status": "eligibility-review",
+          "source": "https://itida.gov.eg/Arabic/Pages/Incubation.aspx"
+        }
+      ],
+      "acceptanceLimit": "الجولة 41 انتهت. عرض Start IT للبحث في الأهلية وشروط الإعلان، وأي تمويل أو قبول يحتاج إثباتًا رسميًا."
+    }
+  ],
+  "verifiedAuthorizedApis": [],
+  "verificationNote": "حالة HTTP تصف طلب القراءة من بيئة التحقق في التاريخ المحدد. إثبات وجود مصدر رسمي لا يثبت فتح الخدمة من كل جهاز أو اعتمادًا لتكامل. فئات المجالات دون سجل تبقى قيد البحث."
+}
