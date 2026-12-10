@@ -11,7 +11,7 @@ import { test } from "vitest";
  * before the graceful "say continue" message could be written. The user got a
  * disconnected stream and a retry button with no explanation.
  */
-const source = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+const source = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf8");
 
 const numberFrom = (pattern: RegExp, what: string): number => {
   const m = source.match(pattern);

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const ROUTE = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+const ROUTE = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf8");
 
 type Tools = Record<string, { execute: (i: unknown, o: unknown) => Promise<Record<string, unknown>> }>;
 
@@ -53,8 +53,8 @@ describe("the task plan is visible, structured and harmless", () => {
 });
 
 describe("multi-step runs: budget, workflow and approval continuation", () => {
-  it("Agent runs get 16 steps, plain chat keeps 5", () => {
-    expect(ROUTE).toContain("stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5)");
+  it("interactive agent and plain chat requests share a five-step ceiling", () => {
+    expect(ROUTE).toContain('stopWhen: stepCountIs(scopeProfiles["/"].maxSteps)');
   });
 
   it("the prompt asks for plan, autonomous reads, approval through the tool and continuation", () => {
@@ -64,11 +64,11 @@ describe("multi-step runs: budget, workflow and approval continuation", () => {
     expect(ROUTE).toContain("keep going after an approval from where you stopped");
   });
 
-  it("an approved write resumes the run automatically, a denied one does not", () => {
+  it("an explicit tool decision sends only its pointer to the server", () => {
     const chat = readFileSync(join(process.cwd(), "components/chat.tsx"), "utf8");
-    const block = chat.slice(chat.indexOf("sendAutomaticallyWhen"), chat.indexOf("sendAutomaticallyWhen") + 600);
-    expect(block).toContain('part.state === "approval-responded"');
-    expect(block).toContain("?.approved === true");
+    expect(chat).toContain("approvalPointer(messages.at(-1), approvalId, approved)");
+    expect(chat).toContain("rawSendMessage(undefined, { body: { approvalDecision: decision } })");
+    expect(chat).not.toContain("messages: request.messages");
   });
 });
 

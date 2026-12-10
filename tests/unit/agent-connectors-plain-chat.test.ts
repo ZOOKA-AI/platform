@@ -5,7 +5,7 @@ import { panelState, PANEL_PROVIDERS, PANEL_STATES } from "@/lib/agent/connector
 import { enforceApprovals, requiresHumanApproval } from "@/lib/agent/permissions";
 import { gatewayDeniedModelIds, registryModel } from "@/lib/ai/routing/registry";
 
-const ROUTE = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+const ROUTE = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf8");
 const AVAILABILITY = readFileSync(join(process.cwd(), "app/api/models/availability/route.ts"), "utf8");
 
 /**

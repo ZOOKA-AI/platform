@@ -41,7 +41,7 @@ type Decision = {
 };
 
 export type ApprovalRebuild<M> =
-  | { ok: true; messages: M[]; decisions: number; newUserMessage: boolean }
+  | { ok: true; messages: M[]; decisions: number; appliedApprovalToolCallIds: string[]; newUserMessage: boolean }
   | {
       ok: false;
       reason: "no_decision" | "unknown_or_used" | "expired" | "malformed";
@@ -130,7 +130,7 @@ export function rebuildApprovalHistory<
   }
 
   const seen = new Set<string>();
-  let applied = 0;
+  const appliedApprovalToolCallIds: string[] = [];
   for (const decision of decisions) {
     if (seen.has(decision.toolCallId)) {
       return { ok: false, reason: "unknown_or_used" };
@@ -165,12 +165,12 @@ export function rebuildApprovalHistory<
       approved: decision.approved,
       ...(decision.reason ? { reason: decision.reason } : {}),
     };
-    applied += 1;
+    appliedApprovalToolCallIds.push(decision.toolCallId);
   }
 
   const persistedIds = new Set(rows.map((row) => row.id));
   const userMessage = trailingNewUserMessage(client, persistedIds);
-  if (applied === 0 && !userMessage) {
+  if (appliedApprovalToolCallIds.length === 0 && !userMessage) {
     return { ok: false, reason: "no_decision" };
   }
 
@@ -179,7 +179,8 @@ export function rebuildApprovalHistory<
   return {
     ok: true,
     messages,
-    decisions: applied,
+    decisions: appliedApprovalToolCallIds.length,
+    appliedApprovalToolCallIds,
     newUserMessage: Boolean(userMessage),
   };
 }

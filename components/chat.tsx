@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { captureException } from "@sentry/nextjs";
 import { DefaultChatTransport } from "ai";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
 import { useBilling } from "@/components/billing-provider";
@@ -25,6 +25,8 @@ import { useAutoResume } from "@/hooks/use-auto-resume";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
+import { applyRecordedApproval, approvalPointer } from "@/lib/ai/chat-approval-decision";
+import { createChatApprovalDelivery } from "@/lib/ai/chat-approval-delivery";
 import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
 import { useSession } from "next-auth/react";
@@ -93,6 +95,7 @@ export function Chat({
   const { isGuest, lang, canUseAgentMode, refreshAgentUsage } = useBilling();
   const { voiceMode } = useVoiceMode();
   const lastSpokenRef = useRef<string | null>(null);
+  const approvalDelivery = useMemo(() => createChatApprovalDelivery(id), [id]);
   const searchParams = useSearchParams();
   const guestQuota = useGuestQuota();
   const isWorkAssistant = searchParams.get("mode") === "work";
@@ -146,48 +149,24 @@ export function Chat({
     stop,
     regenerate,
     resumeStream,
-    addToolApprovalResponse,
   } = useChat<ChatMessage>({
     id,
     messages: initialMessages,
     generateId: generateUUID,
-    sendAutomaticallyWhen: ({ messages: currentMessages }) => {
-      const lastMessage = currentMessages.at(-1);
-      const shouldContinue =
-        lastMessage?.parts?.some(
-          (part) =>
-            "state" in part &&
-            part.state === "approval-responded" &&
-            "approval" in part &&
-            (part.approval as { approved?: boolean })?.approved === true,
-        ) ?? false;
-      return shouldContinue;
-    },
     transport: new DefaultChatTransport({
       api: "/api/chat",
       fetch: fetchWithErrorHandlers,
       prepareSendMessagesRequest(request) {
         const lastMessage = request.messages.at(-1);
-        const isToolApprovalContinuation =
-          lastMessage?.role !== "user" ||
-          request.messages.some((msg) =>
-            msg.parts?.some((part) => {
-              const state = (part as { state?: string }).state;
-              return (
-                state === "approval-responded" || state === "output-denied"
-              );
-            }),
-          );
+        const isDecision = request.body && "approvalDecision" in request.body;
 
         return {
           body: {
             id: request.id,
-            ...(isToolApprovalContinuation
-              ? { messages: request.messages }
-              : { message: lastMessage }),
-            ...(isGuest && !isToolApprovalContinuation
-              ? { history: request.messages.slice(0, -1) }
+            ...(!isDecision && lastMessage?.role === "user"
+              ? { message: lastMessage }
               : {}),
+            routePath: "/",
             selectedChatModel: currentModelIdRef.current,
             selectedVisibilityType: visibilityType,
             agentMode: agentModeRef.current,
@@ -197,6 +176,10 @@ export function Chat({
       },
     }),
     onData: (dataPart) => {
+      if (dataPart.type === "data-chat-approval") {
+        approvalDelivery.acknowledge(dataPart.data);
+        return;
+      }
       if (dataPart.type === "data-redacted-messages") {
         const redacted = new Map(dataPart.data.map((message) => [message.id, message.parts]));
         setMessages((current) => current.map((message) =>
@@ -231,6 +214,7 @@ export function Chat({
       mutate(unstable_serialize(getChatHistoryPaginationKey));
     },
     onError: (error) => {
+      approvalDelivery.reportTransportError();
       setResponseStopped(true);
       const failedAgentRun = agentRunPendingRef.current || agentModeRef.current;
       agentRunPendingRef.current = false;
@@ -278,6 +262,37 @@ export function Chat({
       }
     },
   });
+
+  const addToolApprovalResponse = useCallback(async ({
+    id: approvalId,
+    approved,
+  }: { id: string; approved: boolean }) => {
+    if (isReadonly || status === "submitted" || status === "streaming") {
+      return;
+    }
+    const decision = approvalPointer(messages.at(-1), approvalId, approved);
+    if (!decision) {
+      return;
+    }
+    const result = await approvalDelivery.submit(
+      decision,
+      () => rawSendMessage(undefined, { body: { approvalDecision: decision } }),
+    );
+    if (result.state === "recorded") {
+      // Apply after the SDK finishes writing its streaming snapshot. A real
+      // result already in the message takes precedence over the receipt.
+      setMessages((current) => current.map((message) =>
+        message.id === result.decision.messageId
+          ? { ...message, parts: applyRecordedApproval(message.parts, result.decision) as ChatMessage["parts"] }
+          : message,
+      ));
+    } else if (result.state === "unconfirmed" && !result.errorReported) {
+      toast({
+        type: "error",
+        description: lang === "ar" ? "لم يصل تأكيد تسجيل القرار. جرّب مرة أخرى." : "The decision was not confirmed. Try again.",
+      });
+    }
+  }, [approvalDelivery, isReadonly, lang, messages, rawSendMessage, setMessages, status]);
 
   const sendMessage = useCallback<typeof rawSendMessage>(
     (...args) => {
@@ -468,6 +483,7 @@ export function Chat({
         />
 
         <Artifact
+          lang={lang}
           addToolApprovalResponse={addToolApprovalResponse}
           agentMode={agentMode}
           attachments={attachments}

@@ -13,7 +13,7 @@ test("documents are never written by a model the gateway refuses", () => {
 // Owner-testing and launch accounts get Pro features from entitlements; the hourly cap must
 // read the same source instead of the Stripe subscription alone.
 test("the hourly chat cap follows the entitlement plan", () => {
-  const route = readFileSync("app/(chat)/api/chat/route.ts", "utf8");
+  const route = readFileSync("app/api/chat/route.ts", "utf8");
   expect(route).toMatch(/const hourlyPlan = entitlements\.plan === "free" \? effectivePlan : entitlements\.plan;/);
   expect(route).toMatch(/hourlyPlan === "business"/);
 });

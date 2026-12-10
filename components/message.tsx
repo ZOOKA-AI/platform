@@ -28,6 +28,8 @@ import { Weather } from "./weather";
 import { RunReportPanel } from "./agent/run-report";
 import { mergeRunReports, type RunReport } from "@/lib/ai/execution-status";
 import { TaskProgressCard } from "./agent/task-progress-card";
+import { ExpiredToolApproval, PlatformToolPart } from "./agent/platform-tool-part";
+import { platformToolFromPart } from "@/lib/ai/platform-cards";
 import { ToolExecutionCard } from "./agent/tool-execution-card";
 
 const GITHUB_WRITE_TOOLS = new Set([
@@ -47,6 +49,8 @@ const PurePreviewMessage = ({
   regenerate,
   isReadonly,
   onRetryDraft,
+  lang,
+  isLatest,
   requiresScrollPadding: _requiresScrollPadding,
 }: {
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
@@ -57,6 +61,8 @@ const PurePreviewMessage = ({
   setMessages: UseChatHelpers<ChatMessage>["setMessages"];
   regenerate: UseChatHelpers<ChatMessage>["regenerate"];
   isReadonly: boolean;
+  lang: "ar" | "en";
+  isLatest: boolean;
   onRetryDraft?: (draft: string) => void;
   requiresScrollPadding: boolean;
 }) => {
@@ -76,6 +82,7 @@ const PurePreviewMessage = ({
   );
 
   useDataStream();
+  const canRespondToApproval = isLatest && !isReadonly && !isLoading;
 
   return (
     <div
@@ -130,6 +137,32 @@ const PurePreviewMessage = ({
           {message.parts?.map((part, index) => {
             const { type } = part;
             const key = `message-${message.id}-part-${index}`;
+
+            const platformTool = platformToolFromPart(part);
+            if (platformTool) {
+              return message.role === "assistant" ? (
+                <PlatformToolPart
+                  approvalExpired={!isLatest}
+                  isLoading={isLoading}
+                  isReadonly={!canRespondToApproval}
+                  key={key}
+                  lang={lang}
+                  name={platformTool}
+                  part={part as Parameters<typeof PlatformToolPart>[0]["part"]}
+                  respond={addToolApprovalResponse}
+                />
+              ) : null;
+            }
+
+            if (
+              message.role === "assistant" &&
+              !isLatest &&
+              (type.startsWith("tool-") || type === "dynamic-tool") &&
+              "state" in part &&
+              part.state === "approval-requested"
+            ) {
+              return <ExpiredToolApproval key={key} lang={lang} />;
+            }
 
             if (type === "reasoning") {
               const hasContent = part.text?.trim().length > 0;
@@ -508,6 +541,7 @@ const PurePreviewMessage = ({
                         <ToolInput input={githubPart.input as never} />
                       )}
                       {githubPart.state === "approval-requested" &&
+                        canRespondToApproval &&
                         approvalId && (
                           <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
                             <button
@@ -646,7 +680,7 @@ const PurePreviewMessage = ({
                         state === "approval-requested") && (
                         <ToolInput input={part.input} />
                       )}
-                      {state === "approval-requested" && approvalId && (
+                      {state === "approval-requested" && canRespondToApproval && approvalId && (
                         <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
                           <button
                             className="rounded-md px-3 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground"
@@ -778,7 +812,7 @@ const PurePreviewMessage = ({
               return (
                 <ToolExecutionCard
                   addToolApprovalResponse={addToolApprovalResponse}
-                  isReadonly={isReadonly}
+                  isReadonly={!canRespondToApproval}
                   key={(part as { toolCallId?: string }).toolCallId ?? `tool-${index}`}
                   ledger={runReport?.data.executions}
                   part={part as never}
@@ -789,7 +823,7 @@ const PurePreviewMessage = ({
             return null;
           })}
 
-          {message.role === "assistant" && runReport && <RunReportPanel onRetryDraft={onRetryDraft} report={runReport.data} />}
+          {message.role === "assistant" && runReport && <RunReportPanel lang={lang} onRetryDraft={onRetryDraft} report={runReport.data} />}
 
           {!isReadonly && (
             <MessageActions

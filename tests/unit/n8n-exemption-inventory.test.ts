@@ -111,11 +111,26 @@ test("the documented list has no entry that no longer exists", () => {
   assert.deepEqual(stale, [], `stale exemptions: ${stale.join(", ")}`);
 });
 
-test("the n8n doorway is the only machine route that is POST-only", async () => {
+test("the n8n doorway rejects an unsigned GET", async () => {
   const response = await proxy(
     new NextRequest(`${ORIGIN}/api/integrations/n8n/tiktok/run`, { method: "GET" })
   );
   assert.equal(response.status, 401);
   const body = (await response.json()) as Record<string, unknown>;
   assert.equal(body.code, "unauthorized:auth");
+});
+
+test("only the exact scoped POST carrying a bridge assertion reaches its signature verifier", async () => {
+  const bearer = `Bearer a.b.${"x".repeat(43)}`;
+  function probe(pathname: string, method: string, authorization = bearer) {
+    return proxy(new NextRequest(`${ORIGIN}${pathname}`, {
+      method,
+      headers: { accept: "application/json", authorization },
+    }));
+  }
+
+  assert.ok(passes(await probe("/api/orphans-agent", "POST")));
+  assert.equal((await probe("/api/orphans-agent", "GET")).status, 401);
+  assert.equal((await probe("/api/orphans-agent", "POST", "Bearer invalid")).status, 401);
+  assert.equal((await probe("/api/orphans-agent/other", "POST")).status, 401);
 });

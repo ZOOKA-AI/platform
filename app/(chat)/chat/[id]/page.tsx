@@ -39,7 +39,7 @@ async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
     organizationId: context.organizationId,
   });
 
-  if (!chat) {
+  if (!chat || chat.deletedAt) {
     redirect("/");
   }
 
@@ -55,6 +55,7 @@ async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
 
   const messagesFromDb = await getMessagesByChatId({
     id,
+    viewerId: context.user.id,
     organizationId: context.organizationId,
   });
 

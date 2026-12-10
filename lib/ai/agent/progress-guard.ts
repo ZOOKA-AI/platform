@@ -3,7 +3,7 @@ import { classifyToolOutput } from "@/lib/ai/execution-status";
 
 /** Continue open plans after reads, without forcing a write or retrying a failed call.
  * The model still owns plan updates. Tool success is not task completion.
- * At most six continuation steps, inside the chat route's existing 16-step cap.
+ * The interactive chat route additionally limits the complete stream to five steps.
  */
 interface StepLike {
   toolCalls?: ReadonlyArray<{ toolName?: string; toolCallId?: string }>;

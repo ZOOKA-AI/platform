@@ -90,11 +90,13 @@ function PureMessages({
             <PreviewMessage
               addToolApprovalResponse={addToolApprovalResponse}
               chatId={chatId}
+              isLatest={index === messages.length - 1}
               isLoading={
                 status === "streaming" && messages.length - 1 === index
               }
               isReadonly={isReadonly}
               key={message.id}
+              lang={lang}
               message={message}
               onRetryDraft={
                 status === "ready" && !isReadonly ? onRetryDraft : undefined

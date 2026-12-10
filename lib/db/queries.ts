@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Attribution } from "@/lib/growth/attribution";
 import { accountDatabaseError } from "./diagnostics";
+import { type ChatApprovalTransition, chatApprovalTransition } from "./chat-approval-transition";
 import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
 import { serviceConnectionAvailable, serviceDb } from "./service-client";
 import { tenantScopeEnabled } from "./tenant";
@@ -1116,7 +1117,7 @@ export async function getChatsByOrganizationId({
   try {
     const extendedLimit = limit + 1;
     const visibleToUser = and(
-      or(eq(chat.userId, userId), eq(chat.visibility, "public")),
+      or(eq(chat.userId, userId), and(eq(chat.visibility, "public"), sql`not "Chat"."privateSources"`)),
       isNull(chat.deletedAt)
     );
 
@@ -1320,16 +1321,21 @@ export async function updateMessage({
   id,
   parts,
   organizationId,
+  expectedParts,
 }: {
   id: string;
   parts: DBMessage["parts"];
   organizationId: string;
+  expectedParts?: DBMessage["parts"];
 }) {
   try {
     return await db
       .update(message)
       .set({ parts })
-      .where(
+      .where(and(
+        expectedParts === undefined
+          ? undefined
+          : sql`${message.parts}::jsonb = ${JSON.stringify(expectedParts)}::jsonb`,
         inArray(
           message.id,
           db
@@ -1340,18 +1346,27 @@ export async function updateMessage({
               and(eq(message.id, id), eq(chat.organizationId, organizationId))
             )
         )
-      );
-  } catch (_error) {
+      ))
+      .returning({ id: message.id });
+  } catch (error) {
+    if (pgError(error).code === "25006") throw error;
     throw new ChatbotError("bad_request:database", "Failed to update message");
   }
+}
+
+export async function replaceChatApprovalPart(args: ChatApprovalTransition) {
+  const [row] = await db.execute<{ parts: unknown[] }>(chatApprovalTransition(args));
+  return row?.parts ?? null;
 }
 
 export async function getMessagesByChatId({
   id,
   organizationId,
+  viewerId,
 }: {
   id: string;
   organizationId: string;
+  viewerId?: string;
 }) {
   try {
     return await db
@@ -1366,9 +1381,10 @@ export async function getMessagesByChatId({
       .from(message)
       .innerJoin(chat, eq(message.chatId, chat.id))
       .where(
-        and(eq(message.chatId, id), eq(chat.organizationId, organizationId))
+        and(eq(message.chatId, id), eq(chat.organizationId, organizationId), isNull(chat.deletedAt),
+          viewerId ? or(eq(chat.userId, viewerId), and(eq(chat.visibility, "public"), sql`not "Chat"."privateSources"`)) : undefined)
       )
-      .orderBy(asc(message.createdAt));
+      .orderBy(asc(message.createdAt), asc(message.id));
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",
@@ -1740,16 +1756,21 @@ export async function updateChatVisibilityById({
   chatId,
   visibility,
   organizationId,
+  userId,
 }: {
   chatId: string;
   visibility: "private" | "public";
   organizationId: string;
+  userId: string;
 }) {
   try {
-    return await db
+    const rows = await db
       .update(chat)
       .set({ visibility })
-      .where(and(eq(chat.id, chatId), eq(chat.organizationId, organizationId)));
+      .where(and(eq(chat.id, chatId), eq(chat.organizationId, organizationId), eq(chat.userId, userId), isNull(chat.deletedAt),
+        visibility === "public" ? sql`not "Chat"."privateSources"` : undefined))
+      .returning({ id: chat.id });
+    return rows.length > 0;
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",

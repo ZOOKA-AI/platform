@@ -155,7 +155,7 @@ describe("bounded read continuation", () => {
   });
   it("keeps the existing outer step cap and uses the actual registered tool set", () => {
     const route = readFileSync(
-      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      join(process.cwd(), "app/api/chat/route.ts"),
       "utf8"
     );
     expect(route).toContain(
@@ -165,7 +165,7 @@ describe("bounded read continuation", () => {
       "progressGuard(steps, activeToolNames)"
     );
     expect(route).toContain(
-      "stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5)"
+      'stopWhen: stepCountIs(scopeProfiles["/"].maxSteps)'
     );
   });
 });

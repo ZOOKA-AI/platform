@@ -8,7 +8,8 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 - Ad-network connector specs: **10**
 - Pasted-token connect paths: **10**
 - OAuth clients configured: **5**
-- Chat tools registered: **96** in **34** files
+- Chat tools registered: **104** in **38** files
+- Supporting tool modules: **3**
 
 ## Providers
 
@@ -24,7 +25,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `telegram_ads` | Telegram Ads | ads | available | token | 2 |
 | `tiktok_ads` | TikTok Ads | ads | available | ads connector | 0 |
 | `x_ads` | X Ads | ads | available | ads connector | 0 |
-| `n8n` | n8n Automation | automation | available | — | 2 |
+| `n8n` | n8n Automation | automation | available | — | 4 |
 | `shopify` | Shopify | commerce | available | connector | 0 |
 | `agora` | Agora / Daily | communication | coming_soon | — | 0 |
 | `gmail` | Gmail | communication | available | platform-managed | 4 |
@@ -71,6 +72,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 
 | file | tools |
 | --- | --- |
+| `account-records` | 2 |
 | `browser` | 7 |
 | `commander` | 3 |
 | `connectors` | 5 |
@@ -78,7 +80,6 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `email-routing` | 2 |
 | `export-document` | 1 |
 | `facebook` | 3 |
-| `focus` | 0 |
 | `generate-image` | 1 |
 | `generate-video` | 4 |
 | `get-weather` | 1 |
@@ -87,8 +88,10 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `google-calendar` | 2 |
 | `google-drive` | 3 |
 | `google-gmail` | 4 |
+| `index` | 1 |
 | `instagram` | 3 |
 | `integration-setup` | 4 |
+| `knowledge-base-search` | 1 |
 | `launch` | 2 |
 | `linkedin` | 2 |
 | `load-skill` | 1 |
@@ -103,5 +106,28 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `telegram-ads` | 2 |
 | `telegram-bot` | 3 |
 | `update-document` | 1 |
+| `verified-sources` | 1 |
 | `web-search` | 1 |
+| `workflow-automation` | 3 |
 | `x` | 2 |
+
+## Route-scoped agent tools
+
+These registrations still require the corresponding route, account and provider configuration. Writes require explicit approval for each call.
+
+| tool | file | routes | action |
+| --- | --- | --- | --- |
+| `query_supabase_records` | `account-records` | `/`, `/orphansservice` | READ |
+| `create_or_update_booking` | `account-records` | `/`, `/orphansservice` | UPDATE |
+| `search_knowledge_base` | `knowledge-base-search` | `/` | READ |
+| `retrieve_verified_sources` | `verified-sources` | `/orphansservice` | READ |
+| `present_structured_summary` | `index` | `/`, `/orphansservice` | READ |
+| `list_approved_n8n_workflows` | `workflow-automation` | `/`, `/orphansservice` | READ |
+| `trigger_n8n_workflow` | `workflow-automation` | `/`, `/orphansservice` | EXECUTE |
+| `mcp_client` | `workflow-automation` | `/`, `/orphansservice` | READ |
+
+## Supporting tool modules
+
+- `focus` · Selects the tool families available to a turn.
+- `orphans-workflow-authority` · Binds workflow authority to the isolated route.
+- `workflow-notification` · Validates enrolled workflow delivery and cost evidence.

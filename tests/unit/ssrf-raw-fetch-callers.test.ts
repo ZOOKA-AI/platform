@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
  * refuses private/metadata addresses and re-checks every redirect hop before it
  * is requested.
  */
-const CALLERS = ["lib/ai/tools/read-url.ts", "lib/integrations/n8n/server.ts", "lib/ai/tools/n8n.ts", "lib/integrations/tiktok/media.ts"];
+const CALLERS = ["lib/ai/tools/read-url.ts", "lib/integrations/n8n/server.ts", "lib/ai/tools/workflow-automation.ts", "lib/mcp/client-adapter.ts", "lib/integrations/tiktok/media.ts"];
 
 describe("outbound callers with user-controlled URLs", () => {
   test("none of them call the raw fetch()", () => {

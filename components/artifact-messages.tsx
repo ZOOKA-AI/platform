@@ -11,6 +11,7 @@ import { PreviewMessage, ThinkingMessage } from "./message";
 type ArtifactMessagesProps = {
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
   chatId: string;
+  lang: "ar" | "en";
   status: UseChatHelpers<ChatMessage>["status"];
   votes: Vote[] | undefined;
   messages: ChatMessage[];
@@ -23,6 +24,7 @@ type ArtifactMessagesProps = {
 function PureArtifactMessages({
   addToolApprovalResponse,
   chatId,
+  lang,
   status,
   votes,
   messages,
@@ -49,9 +51,11 @@ function PureArtifactMessages({
         <PreviewMessage
           addToolApprovalResponse={addToolApprovalResponse}
           chatId={chatId}
+          isLatest={index === messages.length - 1}
           isLoading={status === "streaming" && index === messages.length - 1}
           isReadonly={isReadonly}
           key={message.id}
+          lang={lang}
           message={message}
           regenerate={regenerate}
           requiresScrollPadding={
@@ -89,6 +93,13 @@ function areEqual(
   prevProps: ArtifactMessagesProps,
   nextProps: ArtifactMessagesProps
 ) {
+  if (prevProps.lang !== nextProps.lang || prevProps.isReadonly !== nextProps.isReadonly) return false;
+  if (
+    prevProps.messages.length !== nextProps.messages.length ||
+    prevProps.messages.at(-1)?.id !== nextProps.messages.at(-1)?.id
+  ) {
+    return false;
+  }
   if (
     prevProps.artifactStatus === "streaming" &&
     nextProps.artifactStatus === "streaming"
@@ -100,9 +111,6 @@ function areEqual(
     return false;
   }
   if (prevProps.status && nextProps.status) {
-    return false;
-  }
-  if (prevProps.messages.length !== nextProps.messages.length) {
     return false;
   }
   if (!equal(prevProps.votes, nextProps.votes)) {

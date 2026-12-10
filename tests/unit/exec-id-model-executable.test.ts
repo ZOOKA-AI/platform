@@ -99,7 +99,7 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
   });
 
   it("the chat route records successes and Smart Connect reads them per workspace", () => {
-    const route = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+    const route = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf8");
     expect(route).toMatch(/onSuccess: \(entry\) =>\s+recordToolSuccess\(\{\s+workspaceId: workspaceContext\.organizationId/);
     const api = readFileSync(join(process.cwd(), "app/api/integrations/smart-connect/route.ts"), "utf8");
     expect(api).toContain("executableProviders(context.organizationId)");

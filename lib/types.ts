@@ -60,6 +60,7 @@ export type CustomUIDataTypes = {
   "document-error": string;
   "chat-title": string;
   "redacted-messages": Array<{ id: string; parts: unknown[] }>;
+  "chat-approval": { messageId: string; toolCallId: string; approvalId: string; approved: boolean };
   "run-report": RunReport;
 };
 
