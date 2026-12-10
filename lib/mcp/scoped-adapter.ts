@@ -6,5 +6,7 @@ export interface ApprovedMcpTransport {callRead(input:{serverId:string;toolName:
 export type ApprovedRead<I,O>={scope:RouteScope;serverId:string;toolName:string;input:z.ZodType<I>;output:z.ZodType<O>;readOnly:true};
 export async function callApprovedMcpRead<I,O>(config:ApprovedRead<I,O>,ctx:{binding:AgentBinding;reauthenticate:()=>Promise<unknown>;transport:ApprovedMcpTransport},raw:unknown){
  const b=assertBinding(ctx.binding,await ctx.reauthenticate());if(b.routeScope!==config.scope||config.readOnly!==true)throw Error("scope_mismatch");
- return config.output.parse(await ctx.transport.callRead({serverId:config.serverId,toolName:config.toolName,input:config.input.parse(raw),signal:AbortSignal.timeout(10000)}));
+ const result=await ctx.transport.callRead({serverId:config.serverId,toolName:config.toolName,input:config.input.parse(raw),signal:AbortSignal.timeout(10000)});
+ assertBinding(b,await ctx.reauthenticate());
+ return config.output.parse(result);
 }

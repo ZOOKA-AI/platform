@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 import * as schema from "@/lib/db/schema";
+import { studioTestWav } from "../support/studio-audio";
 
 /**
  * Studio bytes must outlive the function instance that produced them.
@@ -40,6 +41,7 @@ const holder = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@vercel/blob/client", () => ({ generateClientTokenFromReadWriteToken: vi.fn(async () => crypto.randomUUID()) }));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
     return holder.db;
@@ -48,20 +50,26 @@ vi.mock("@/lib/db/queries", () => ({
 
 // An in-memory private Blob store with the same surface the studio uses.
 vi.mock("@vercel/blob", () => ({
+  BlobNotFoundError: class extends Error {},
   put: vi.fn(async (pathname: string, body: Buffer, options: { access: string; contentType: string; addRandomSuffix: boolean }) => {
     holder.puts.push({ pathname, ...options });
     const stored = options.addRandomSuffix ? pathname.replace(/(\.[a-z0-9]+)$/i, "-r4nd0m$1") : pathname;
     holder.blobs.set(stored, { bytes: Buffer.from(body), contentType: options.contentType, access: options.access });
     return { pathname: stored, url: `https://blob.test/${stored}` };
   }),
-  get: vi.fn(async (pathname: string, options: { access: string }) => {
+  get: vi.fn(async (pathname: string, options: { access: string; headers?: HeadersInit }) => {
     const blob = holder.blobs.get(pathname);
     if (!blob || options.access !== blob.access) return null;
+    const range = new Headers(options.headers).get("range")?.match(/^bytes=(\d+)-(\d+)$/);
+    const part = range ? blob.bytes.subarray(Number(range[1]), Number(range[2]) + 1) : blob.bytes;
+    const headers = new Headers({ "content-length": String(part.length) });
+    if (range) headers.set("content-range", `bytes ${range[1]}-${range[2]}/${blob.bytes.length}`);
     return {
       statusCode: 200,
+      headers,
       stream: new ReadableStream<Uint8Array>({
         start(controller) {
-          controller.enqueue(new Uint8Array(blob.bytes));
+          controller.enqueue(new Uint8Array(part));
           controller.close();
         },
       }),
@@ -277,12 +285,126 @@ describe("an image stored where there is no ffprobe (Vercel) is still usable", (
     assert.equal(holder.writes.length, 0, "an image needs no scratch copy to be measured");
   });
 
+  describe("audio upload and playback without ffprobe", () => {
+    test("reads real MP3, WAV and M4A audio packets, not the file's name", async () => {
+      holder.probeMissing = true;
+      const { store, readAssetBytes } = await import("@/lib/studio/media");
+      const mp3Frame = Buffer.alloc(417);
+      mp3Frame.set([0xff, 0xfb, 0x90, 0]); // 128 kbit/s MPEG-1 Layer III silence.
+      const samples = [
+        { name: "clip.mp3", type: "audio/mp3", mime: "audio/mpeg", bytes: Buffer.concat(Array(8).fill(mp3Frame)), seconds: 8 * 1152 / 44100 },
+        { name: "clip.WAV", type: "audio/x-wav", mime: "audio/wav", bytes: studioTestWav(), seconds: 1 },
+        { name: "تعليق.m4a", type: "application/octet-stream", mime: "audio/mp4", bytes: readFileSync("acceptance/studio-audio.m4a"), seconds: 2.02 },
+      ];
+      for (const sample of samples) {
+        const row = await store({ organizationId: ORG, projectId: null, createdBy: null, mimeType: sample.type, fileName: sample.name, bytes: sample.bytes });
+        assert.equal(row.status, "ready", sample.name);
+        assert.ok(Math.abs(Number(row.durationSeconds) - sample.seconds) < 0.05, String(row.durationSeconds));
+        assert.equal(row.mimeType, sample.mime);
+        assert.equal(row.label, sample.name);
+        assert.deepEqual((await readAssetBytes(ORG, row.id)).bytes, sample.bytes);
+      }
+      assert.equal(holder.writes.length, 0);
+      const invalid = await store({ organizationId: ORG, projectId: null, createdBy: null, mimeType: "", fileName: "image.wav", bytes: FAKE_PNG });
+      assert.equal(invalid.status, "failed");
+      await assert.rejects(readAssetBytes(ORG, invalid.id), { code: "asset_not_ready" });
+    });
+
+    test("streams exact private byte ranges for preview and preserves Arabic download names", async () => {
+      const { store, getReadyAsset } = await import("@/lib/studio/media");
+      const { studioFileResponse } = await import("@/lib/studio/asset-file");
+      const wav = studioTestWav();
+      const row = await store({ organizationId: ORG, projectId: null, createdBy: null, mimeType: "audio/wav", fileName: "مقطع.wav", bytes: wav });
+      await assert.rejects(getReadyAsset(OTHER_ORG, row.id), { code: "asset_not_found" });
+      const asset = await getReadyAsset(ORG, row.id);
+      const request = (range: string) => new Request("https://studio.test/file", { headers: { range } });
+      for (const [header, start, end] of [
+        ["bytes=0-1", 0, 1], ["bytes=-7", wav.length - 7, wav.length - 1], ["bytes=8040-", 8040, wav.length - 1],
+      ] as const) {
+        const res = await studioFileResponse(asset, request(header));
+        assert.equal(res.status, 206);
+        assert.equal(res.headers.get("content-range"), `bytes ${start}-${end}/${wav.length}`);
+        assert.equal(res.headers.get("content-length"), String(end - start + 1));
+        assert.deepEqual(Buffer.from(await res.arrayBuffer()), wav.subarray(start, end + 1));
+      }
+      const invalid = await studioFileResponse(asset, request(`bytes=${wav.length}-`));
+      assert.equal(invalid.status, 416);
+      assert.equal(invalid.headers.get("content-range"), `bytes */${wav.length}`);
+      const full = await studioFileResponse(asset, new Request("https://studio.test/file?download=1"));
+      assert.equal(full.status, 200);
+      assert.equal(full.headers.get("content-type"), "audio/wav");
+      assert.ok(full.headers.get("content-disposition")?.includes(`filename*=UTF-8''${encodeURIComponent("مقطع.wav")}`));
+      assert.deepEqual(Buffer.from(await full.arrayBuffer()), wav);
+    });
+  });
+
   test("an image whose header does not match its type still falls back to ffprobe and is marked failed", async () => {
     holder.probeMissing = true;
     const { store } = await import("@/lib/studio/media");
     const row = await store({ organizationId: ORG, projectId: null, createdBy: null, mimeType: "image/jpeg", bytes: FAKE_PNG });
     assert.equal(row.status, "failed");
     assertNothingPersistedLocally();
+  });
+});
+
+describe("recovering and finalising private audio", () => {
+  test("a large direct upload reserves quota and cannot play before its stored bytes pass inspection", async () => {
+    const { beginAudioUpload, getReadyAsset, inspectUploadedAudio, deleteAsset, STUDIO_QUOTA_BYTES } = await import("@/lib/studio/media");
+    const { generateClientTokenFromReadWriteToken } = await import("@vercel/blob/client");
+    const wav = studioTestWav(5 * 1024 * 1024);
+    const file = { name: "large.WAV", mimeType: "", bytes: wav.length };
+    await pg.query(`insert into "StudioAsset"("organizationId",kind,source,"storagePath","mimeType",bytes) values ($1,'audio','upload','blob:existing','audio/wav',$2)`, [ORG, STUDIO_QUOTA_BYTES - wav.length]);
+    const before = Date.now();
+    const grant = await beginAudioUpload(ORG, "studio-user", file);
+    assert.equal(grant.pathname, `${ORG}/studio-media/${grant.id}.wav`);
+    const opts = vi.mocked(generateClientTokenFromReadWriteToken).mock.lastCall?.[0];
+    assert.equal(opts?.pathname, grant.pathname);
+    assert.equal(opts?.maximumSizeInBytes, wav.length);
+    assert.equal(opts?.allowOverwrite, false);
+    assert.equal(opts?.addRandomSuffix, false);
+    assert.ok(typeof opts?.validUntil === "number" && opts.validUntil >= before + 600_000 && opts.validUntil <= Date.now() + 600_000);
+    assert.deepEqual(opts?.allowedContentTypes, ["audio/wav"]);
+    await assert.rejects(beginAudioUpload(ORG, "studio-user", file), { code: "quota_exceeded" });
+    await assert.rejects(deleteAsset(ORG, grant.id), { code: "upload_grant_active" });
+    await assert.rejects(getReadyAsset(ORG, grant.id), { code: "asset_not_ready" });
+    await assert.rejects(inspectUploadedAudio(OTHER_ORG, grant.id), { code: "asset_not_found" });
+    await assert.rejects(inspectUploadedAudio(ORG, grant.id), { code: "asset_bytes_missing" });
+    holder.blobs.set(grant.pathname, { bytes: wav, access: "private", contentType: grant.mimeType });
+    const finalized = await inspectUploadedAudio(ORG, grant.id);
+    assert.equal(finalized.status, "ready");
+    assert.ok(Math.abs(Number(finalized.durationSeconds) - (wav.length - 44) / 8000) < 0.001);
+    assert.equal((await inspectUploadedAudio(ORG, grant.id)).id, grant.id);
+  });
+
+  test("mismatched bytes never open and an expired reservation can be reclaimed", async () => {
+    const { beginAudioUpload, deleteAsset, getReadyAsset, inspectUploadedAudio, usage } = await import("@/lib/studio/media");
+    const bytes = 5 * 1024 * 1024;
+    for (const actual of [bytes - 1, bytes + 1]) {
+      const grant = await beginAudioUpload(ORG, "studio-user", { name: "track.wav", mimeType: "audio/wav", bytes });
+      holder.blobs.set(grant.pathname, { bytes: Buffer.alloc(actual), access: "private", contentType: grant.mimeType });
+      await assert.rejects(inspectUploadedAudio(ORG, grant.id), { code: "upload_size_mismatch" });
+      await assert.rejects(getReadyAsset(ORG, grant.id), { code: "asset_not_ready" });
+      await assert.rejects(deleteAsset(OTHER_ORG, grant.id), { code: "asset_not_found" });
+      assert.equal((await usage(ORG)).bytes, bytes);
+      await pg.query(`update "StudioAsset" set operation='{"directUploadUntil":0}' where id=$1`, [grant.id]);
+      await deleteAsset(ORG, grant.id);
+      assert.equal(holder.blobs.has(grant.pathname), false);
+      assert.equal((await usage(ORG)).bytes, 0);
+    }
+  });
+
+  test("recovers an old failed track in place, but not renamed junk or an empty trim", async () => {
+    const { store, editAudio, inspectUploadedAudio } = await import("@/lib/studio/media");
+    const values = { organizationId: ORG, projectId: null, createdBy: null, mimeType: "audio/wav" };
+    const old = await store({ ...values, bytes: studioTestWav() });
+    await pg.query(`update "StudioAsset" set status='failed', "durationSeconds"=null where id=$1`, [old.id]);
+    const recovered = await inspectUploadedAudio(ORG, old.id);
+    assert.equal(recovered.id, old.id);
+    assert.equal(recovered.status, "ready");
+    assert.equal(Number(recovered.durationSeconds), 1);
+    await assert.rejects(editAudio({ organizationId: ORG, assetId: old.id, op: "trim", start: 1 }), { code: "trim_past_end" });
+    const invalid = await store({ ...values, bytes: FAKE_PNG });
+    await assert.rejects(inspectUploadedAudio(ORG, invalid.id), { code: "unreadable_media" });
   });
 });
 

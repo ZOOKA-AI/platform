@@ -1,6 +1,6 @@
 import {tool} from "ai";
 import {z} from "zod";
-import {assertBinding,scopeProfiles,type AgentBinding} from "@/lib/ai/agent/route-scope";
+import {assertBinding,bindingSchema,scopeProfiles,type AgentBinding} from "@/lib/ai/agent/route-scope";
 import {actionInput,bookingInput,decisionInput,decisionResult,knowledgeInput,notificationInput,ownedRows,proposalSchema,recordsInput,serviceRows,slotRow,slotRows,slotsInput,sourceInput,sourceCardSchema,summaryInput,type Action,type Card,type ScopeEvent,type SourceInput,type SourceCard} from "./scoped-contracts";
 
 export interface ScopedRepository {
@@ -17,7 +17,7 @@ export type ScopedContext={
  binding:AgentBinding;reauthenticate:()=>Promise<unknown>;repository:ScopedRepository;
  publish:(event:ScopeEvent)=>void;retrieveSource:(input:SourceInput)=>Promise<SourceCard>;
 };
-const verify=async(ctx:ScopedContext)=>assertBinding(ctx.binding,await ctx.reauthenticate());
+const verify=async(ctx:ScopedContext,expected:AgentBinding=ctx.binding)=>assertBinding(expected,await ctx.reauthenticate());
 async function records(ctx:ScopedContext,b:AgentBinding,input:z.infer<typeof recordsInput>){
  const raw=await ctx.repository.query(b,input);
  if(input.table==="services")return serviceRows.parse(raw).slice(0,input.limit);
@@ -48,19 +48,29 @@ export async function decideScopedAction(ctx:ScopedContext,raw:unknown){
  return decisionResult.parse(await ctx.repository.decide(b,input));
 }
 export function createScopedServiceTools(ctx:ScopedContext){
- const profile=scopeProfiles[ctx.binding.routeScope];if(!profile)throw Error("unknown_scope");
+ const binding=bindingSchema.parse(ctx.binding);
+ const profile=scopeProfiles[binding.routeScope];if(!profile)throw Error("unknown_scope");
  let calls=0;let pending=false;let running=false;
  const wrap=<T,>(schema:z.ZodType<T>,label:string,work:(v:T,b:AgentBinding)=>Promise<Card>)=>async(raw:unknown)=>{
   if(calls>=profile.maxSteps||pending||running)return {status:"stopped",message:"أكمل التأكيد أو ابدأ طلبًا جديدًا."};
-  calls++;running=true;const id=crypto.randomUUID();ctx.publish({type:"status",id,label,active:true});
-  try{const b=await verify(ctx),v=schema.parse(raw),card=await work(v,b);
-   if(card.kind==="confirmation")pending=true;ctx.publish({type:"card",card});
+  calls++;running=true;const id=crypto.randomUUID();let statusStarted=false;
+  try{
+   const b=await verify(ctx,binding),v=schema.parse(raw);
+   ctx.publish({type:"status",id,label,active:true});statusStarted=true;
+   const card=await work(v,b);
+   if(card.kind==="confirmation")pending=true;
+   // Revalidate the original binding before emitting any awaited result.
+   await verify(ctx,binding);
+   ctx.publish({type:"card",card});
    // Private data and verbatim publisher content must not become model tool results.
    // Only public service/slot identifiers may guide the next administrative step.
    const publicRefs=card.kind==="records"&&["الخدمات المتاحة","المواعيد المتاحة","دليل الخدمات"].includes(card.title)?card.records.map(x=>({id:x.id})):undefined;
    return {status:card.kind==="confirmation"?"confirmation_required":"displayed",message:card.kind==="confirmation"?"انتظر تأكيد المستخدم.":"النتيجة في بطاقة مستقلة.",...(publicRefs?{publicRefs}:{})};
   }catch{return {status:"failed",message:"تعذر إتمام الخطوة."};}
-  finally{running=false;ctx.publish({type:"status",id,label,active:false});}
+  finally{
+   running=false;
+   if(statusStarted){try{ctx.publish({type:"status",id,label,active:false});}catch{/* Closed stream. */}}
+  }
  };
  return {
  query_supabase_records:tool({description:"عرض سجلات صاحب الحساب أو دليل الخدمات فقط.",inputSchema:recordsInput,execute:wrap(recordsInput,"جارٍ التحقق من البيانات…",async(v,b)=>({kind:"records",title:v.table==="services"?"الخدمات المتاحة":"سجلات حسابك",records:await records(ctx,b,v)}))}),
