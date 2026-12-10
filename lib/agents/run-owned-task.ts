@@ -70,7 +70,8 @@ export async function runOwnedTask(
         tool,
         payload: toolPayloadFor(tool, payload),
       };
-      if (tool !== "workspace_readiness_inspect") {
+      // skill_run includes the readiness read, so it takes the same committed-step path.
+      if (tool !== "workspace_readiness_inspect" && tool !== "skill_run") {
         return {
           kind: "inline" as const,
           outcome: await runTask(agent as never, toolInput),

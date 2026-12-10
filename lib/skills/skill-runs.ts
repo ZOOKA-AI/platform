@@ -3,7 +3,7 @@ import "server-only";
 import { and, desc, eq, like } from "drizzle-orm";
 
 import { withCommanderScope } from "@/lib/agents/commander-scope";
-import * as queriesModule from "@/lib/db/queries";
+import { db as sharedDb } from "@/lib/db/queries";
 import { agentExecution } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 
@@ -24,8 +24,7 @@ export async function lastSkillPasses(
     return await withCommanderScope(
       organizationId,
       async () => {
-        const db = (commanderActiveDb() ??
-          queriesModule.db) as typeof queriesModule.db;
+        const db = (commanderActiveDb() ?? sharedDb) as typeof sharedDb;
         const rows = await db
           .select({
             summary: agentExecution.resultSummary,

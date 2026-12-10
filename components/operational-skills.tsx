@@ -5,12 +5,12 @@ import {
   skillReadiness,
 } from "@/lib/skills/ops-catalog";
 
-type Props = {
+interface Props {
   lang: "ar" | "en";
   registeredTools: ReadonlySet<string>;
   /** Last real passing skill_run per skill id in this workspace (from AgentExecution). */
   lastPassedAt?: ReadonlyMap<string, Date>;
-};
+}
 
 const CATEGORIES: Record<OpsSkill["category"], [string, string]> = {
   database: ["قواعد البيانات", "Database"],
@@ -50,23 +50,27 @@ export function OperationalSkills({
   return (
     <section aria-labelledby="operational-skills-heading" className="space-y-4">
       <div>
-        <h2 className="font-semibold text-xl" id="operational-skills-heading">
+        <h2 className="text-xl font-semibold" id="operational-skills-heading">
           {ar ? "دليل المهارات التشغيلية" : "Operational skills catalog"}
         </h2>
         <p className="text-muted-foreground text-sm">
           {ar
-            ? "الحالة محسوبة من الأدوات المسجّلة فعليًا ومن آخر تشغيل ناجح حقيقي للمهارة في مساحة عملك. لتشغيل مهارة اكتب في مهمة الوكيل: skill_run ثم اسم المهارة، والوكيل لازم يكون عنده كل أدواتها."
-            : "Status is computed from the tools actually registered and from the last real passing run of each skill in your workspace. To run a skill, write skill_run followed by its id in an agent task; the agent must be assigned every tool it uses."}
+            ? "الحالة محسوبة من الأدوات المسجّلة فعليًا ومن آخر تشغيل ناجح حقيقي للمهارة في مساحة عملك. «افحص المنصة بالكامل» يشغّل مهارة فحص المنصة على وكيل فحص مستقل للقراءة فقط. ولتشغيل أي مهارة في مهمة وكيل اكتب skill_run ثم اسم المهارة، والوكيل لازم يكون عنده كل أدواتها."
+            : "Status is computed from the tools actually registered and from the last real passing run of each skill in your workspace. “Full platform audit” runs the platform-audit skill on a separate read-only audit agent. To run any skill in an agent task, write skill_run followed by its id; the agent must be assigned every tool it uses."}
         </p>
       </div>
       {(Object.keys(CATEGORIES) as OpsSkill["category"][]).map((category) => {
-        const skills = OPS_SKILLS.filter((skill) => skill.category === category);
+        const skills = OPS_SKILLS.filter(
+          (skill) => skill.category === category
+        );
         if (skills.length === 0) {
           return null;
         }
         return (
           <div className="space-y-2" key={category}>
-            <h3 className="font-semibold">{CATEGORIES[category][ar ? 0 : 1]}</h3>
+            <h3 className="font-semibold">
+              {CATEGORIES[category][ar ? 0 : 1]}
+            </h3>
             <div className="grid gap-3 sm:grid-cols-2">
               {skills.map((skill) => {
                 const readiness = skillReadiness(
@@ -88,7 +92,9 @@ export function OperationalSkills({
                     {readiness.status === "NOT_READY" && (
                       <p className="text-sm">
                         {ar ? "الأدوات المفقودة: " : "Missing tools: "}
-                        <span dir="ltr">{readiness.missingTools.join(", ")}</span>
+                        <span dir="ltr">
+                          {readiness.missingTools.join(", ")}
+                        </span>
                       </p>
                     )}
                     <p className="text-muted-foreground text-sm">

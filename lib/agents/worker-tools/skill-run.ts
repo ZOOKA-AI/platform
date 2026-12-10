@@ -3,6 +3,7 @@ import {
   type SkillMode,
   skillReadiness,
 } from "@/lib/skills/ops-catalog";
+import { toolPayloadFor } from "../tool-payload";
 import { agentAllowsTool } from "../tool-policy";
 import type { WorkerTool, WorkerToolResult } from "../worker-types";
 import { redact } from "../worker-types";
@@ -21,13 +22,13 @@ const RUNNABLE_MODES: SkillMode[] = ["read_only", "dry_run", "test", "monitor"];
 
 export const SKILL_RUN_TOOL = "skill_run";
 
-type StepResult = {
+interface StepResult {
   tool: string;
   ok: boolean;
   summary: string;
   error?: string;
   evidence?: unknown;
-};
+}
 
 export const skillRun: WorkerTool = {
   name: SKILL_RUN_TOOL,
@@ -109,9 +110,11 @@ export const skillRun: WorkerTool = {
         continue;
       }
       try {
+        // Same resolution as a task naming the tool directly: the tool's defaults plus only the
+        // keys it declares, so a skill cannot pass a step anything the tool would not accept.
         const result = await tool.run({
           ...context,
-          payload: { ...(perTool[toolName] ?? {}) },
+          payload: toolPayloadFor(toolName, perTool[toolName] ?? null),
         });
         steps.push(
           result.ok
