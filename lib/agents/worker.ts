@@ -479,7 +479,12 @@ export async function runTask(
   } catch (error) {
     const durationMs = Date.now() - beganAt;
     aborted = controller.signal.aborted;
-    const message = error instanceof Error ? error.message : String(error);
+    // Driver errors can contain SQL and bound parameters. The inspection is
+    // user-visible, so surface a stable reason rather than the raw query.
+    const inspectionFailed = tool.name === "workspace_readiness_inspect";
+    const message = inspectionFailed
+      ? "workspace_readiness_unavailable"
+      : error instanceof Error ? error.message : String(error);
     const closed = await step(() => finishExecution({
       organizationId: agent.organizationId,
       executionId,
@@ -500,7 +505,7 @@ export async function runTask(
       executionId,
       status: aborted ? "timed_out" : "failed",
       tool: tool.name,
-      error: aborted ? "timeout" : "tool_error",
+      error: aborted ? "timeout" : inspectionFailed ? "workspace_readiness_unavailable" : "tool_error",
     };
   } finally {
     clearTimeout(timer);

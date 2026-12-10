@@ -438,24 +438,25 @@ export type CreateTaskInput = {
   payload?: Record<string, unknown> | null;
 };
 
+function taskValues(input: CreateTaskInput) {
+  return {
+    organizationId: input.organizationId,
+    title: input.title.slice(0, 200),
+    instruction: input.instruction.slice(0, 8000),
+    ownerAgentId: input.ownerAgentId ?? null,
+    priority: input.priority ?? "normal",
+    dependencies: input.dependencies ?? [],
+    environment: input.environment ?? "production",
+    approvalRequired: input.approvalRequired ?? false,
+    rollbackPlan: input.rollbackPlan ?? null,
+    projectId: input.projectId ?? null,
+    payload: input.payload ?? null,
+    createdBy: input.createdBy ?? "owner",
+  };
+}
+
 export async function createTask(input: CreateTaskInput) {
-  const [row] = await db
-    .insert(agentTask)
-    .values({
-      organizationId: input.organizationId,
-      title: input.title.slice(0, 200),
-      instruction: input.instruction.slice(0, 8000),
-      ownerAgentId: input.ownerAgentId ?? null,
-      priority: input.priority ?? "normal",
-      dependencies: input.dependencies ?? [],
-      environment: input.environment ?? "production",
-      approvalRequired: input.approvalRequired ?? false,
-      rollbackPlan: input.rollbackPlan ?? null,
-      projectId: input.projectId ?? null,
-      payload: input.payload ?? null,
-      createdBy: input.createdBy ?? "owner",
-    })
-    .returning();
+  const [row] = await db.insert(agentTask).values(taskValues(input)).returning();
   return row;
 }
 
@@ -1551,7 +1552,7 @@ export async function restartTask(input: {
   by: string;
   reason: string;
 }): Promise<
-  | { ok: true; task: typeof agentTask.$inferSelect }
+  | { ok: true; task: typeof agentTask.$inferSelect; reused: boolean }
   | { ok: false; error: "task_not_found" | "not_restartable" | "approval_rejected" }
 > {
   const [source] = await db
@@ -1571,7 +1572,13 @@ export async function restartTask(input: {
     source.ownerAgentId !== null &&
     (await isInspectorAgent({ organizationId: input.organizationId, agentId: source.ownerAgentId }));
 
-  const task = await createTask({
+  // One successor per old task. A lost response or double submission returns it
+  // instead of minting another attempt. The primary key also handles a true race.
+  const hash = createHash("sha256")
+    .update(JSON.stringify(["zooka:agent-task:restart:v1", input.organizationId, source.id]))
+    .digest("hex");
+  const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  const values = taskValues({
     organizationId: input.organizationId,
     title: source.title,
     instruction: source.instruction,
@@ -1586,6 +1593,17 @@ export async function restartTask(input: {
     createdBy: `restart:${input.by}`.slice(0, 64),
   });
 
+  const [task] = await db
+    .insert(agentTask)
+    .values({ ...values, id })
+    .onConflictDoNothing({ target: agentTask.id })
+    .returning();
+  if (!task) {
+    const existing = await getTask({ organizationId: input.organizationId, taskId: id });
+    if (!existing) return { ok: false, error: "not_restartable" };
+    return { ok: true, task: existing, reused: true };
+  }
+
   await recordDecision(null, {
     organizationId: input.organizationId,
     title: `New run: ${source.title}`.slice(0, 200),
@@ -1594,7 +1612,7 @@ export async function restartTask(input: {
     taskId: source.id,
   });
 
-  return { ok: true, task };
+  return { ok: true, task, reused: false };
 }
 
 /** Decisions attached to one task: retries, cancellations, the audit trail. */

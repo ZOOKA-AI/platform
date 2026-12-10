@@ -82,7 +82,7 @@ export async function POST(request: Request) {
         "@/lib/agents/run-owned-task"
       );
       try {
-        ranNow = await runOwnedTask(organizationId, queuedTask.taskId);
+        ranNow = await runOwnedTask(organizationId, queuedTask.taskId, user.id);
       } catch {
         ranNow = { ok: false, error: "run_unavailable" };
       }

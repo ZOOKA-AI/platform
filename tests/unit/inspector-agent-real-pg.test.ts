@@ -369,6 +369,17 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
       label: "Owner platform check",
     });
 
+    const repeated = await withCommanderScope(ORG_F, () =>
+      restartTask({
+        organizationId: ORG_F,
+        taskId: old.id,
+        by: "owner",
+        reason: "response lost",
+      })
+    );
+    assert.equal(repeated.ok && repeated.reused, true);
+    assert.equal(repeated.ok && repeated.task.id, fresh?.id);
+
     const [kept] =
       await admin`select status, evidence from "AgentTask" where id = ${old.id}`;
     assert.equal(kept.status, "failed");

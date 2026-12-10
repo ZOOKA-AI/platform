@@ -31,19 +31,27 @@ async function POSTHandler(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
   // Starting work again is a management action, as retry is.
-  if (!canManage(caller)) return forbidden("owner_or_admin_required");
+  if (!canManage(caller)) {
+    return forbidden("owner_or_admin_required");
+  }
 
   const { id } = await params;
   const parsedId = fields.uuid.safeParse(id);
-  if (!parsedId.success) return badRequest("invalid_body");
+  if (!parsedId.success) {
+    return badRequest("invalid_body");
+  }
 
   const parsed = await validateJson(
     request,
     z.object({ reason: fields.reason }).strict()
   );
-  if (!parsed.ok) return badRequest(parsed.reason);
+  if (!parsed.ok) {
+    return badRequest(parsed.reason);
+  }
 
   const organizationId = callerOrganizationId(caller);
   const result = await restartTask({
@@ -61,28 +69,38 @@ async function POSTHandler(
   }
 
   const newTaskId = result.task.id;
-  after(async () => {
-    const { runOwnedTask, taskStatusAfterRun } = await import(
-      "@/lib/agents/run-owned-task"
-    );
-    let ranNow: unknown;
-    try {
-      ranNow = await runOwnedTask(organizationId, newTaskId);
-    } catch {
-      ranNow = { ok: false, error: "run_unavailable" };
-    }
-    // Settles a refusal that waiting cannot fix, so the task list shows the same truth.
-    await taskStatusAfterRun(organizationId, newTaskId, ranNow).catch(
-      () => null
-    );
-  });
+  if (!result.reused) {
+    after(async () => {
+      const { runOwnedTask, taskStatusAfterRun } = await import(
+        "@/lib/agents/run-owned-task"
+      );
+      let ranNow: unknown;
+      try {
+        ranNow = await runOwnedTask(
+          organizationId,
+          newTaskId,
+          caller.kind === "owner" ? caller.userId : null
+        );
+      } catch {
+        ranNow = { ok: false, error: "run_unavailable" };
+      }
+      // Settles a refusal that waiting cannot fix, so the task list shows the same truth.
+      await taskStatusAfterRun(organizationId, newTaskId, ranNow).catch(
+        () => null
+      );
+    });
+  }
 
   return json(
     {
       task: result.task,
       restartedFrom: parsedId.data,
-      execution: commandExecutionState(newTaskId, undefined),
-      message: `اتعملت مهمة جديدة ${newTaskId} وبتشتغل دلوقتي. تابع حالتها النهائية وتقريرها في القائد؛ المهمة القديمة فاضلة بسجلها زي ما هي.`,
+      execution: result.reused
+        ? null
+        : commandExecutionState(newTaskId, undefined),
+      message: result.reused
+        ? `المهمة الجديدة ${newTaskId} اتعملت بالفعل. تابع حالتها وتقريرها في القائد.`
+        : `اتعملت مهمة جديدة ${newTaskId} وبتشتغل دلوقتي. تابع حالتها النهائية وتقريرها في القائد؛ المهمة القديمة فاضلة بسجلها زي ما هي.`,
     },
     202
   );

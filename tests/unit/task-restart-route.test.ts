@@ -94,7 +94,7 @@ describe("starting a new run of a finished task", () => {
   beforeEach(() => {
     state.restartCalls = [];
     state.runCalls = [];
-    state.restartResult = { ok: true, task: { id: "new-task" } };
+    state.restartResult = { ok: true, task: { id: "new-task" }, reused: false };
     state.taskStatus = "completed";
     pending.work = [];
   });
@@ -125,6 +125,15 @@ describe("starting a new run of a finished task", () => {
     assert.equal(pending.work.length, 1);
     await pending.work[0]();
     assert.deepEqual(state.runCalls, ["new-task"]);
+  });
+
+  test("a retransmission returns the existing task without dispatching again", async () => {
+    state.caller = owner();
+    state.restartResult = { ok: true, task: { id: "new-task" }, reused: true };
+    const response = await call();
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).task.id, "new-task");
+    assert.equal(pending.work.length, 0);
   });
 
   test("a refusal from the domain is reported and nothing runs", async () => {

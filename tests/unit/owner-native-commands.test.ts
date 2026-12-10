@@ -164,7 +164,7 @@ test("native dispatch starts only after the authenticated command transaction co
     data: { taskId: "task-1", ranNow: { ok: true, evidence: { checked: true } } },
   });
   expect(result).not.toHaveProperty("queuedTask");
-  expect(m.scheduler).toHaveBeenCalledExactlyOnceWith(owner.organizationId, "task-1");
+  expect(m.scheduler).toHaveBeenCalledExactlyOnceWith(owner.organizationId, "task-1", owner.userId);
   expect(m.scope).toHaveBeenCalledExactlyOnceWith({ organizationId: owner.organizationId, userId: owner.userId }, expect.any(Function));
 });
 
