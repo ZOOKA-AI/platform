@@ -60,7 +60,7 @@ export async function listPublishedPosts(limit = 50): Promise<BlogPostSummary[]>
       select slug, lang, title, excerpt, keyword, body, author, published_at
       from "BlogPost"
       where status = 'published'
-      order by published_at desc nulls last
+      order by published_at desc nulls last, slug asc
       limit ${limit}
     `;
     return rows.map((row) => ({
