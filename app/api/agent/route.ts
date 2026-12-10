@@ -1,7 +1,8 @@
 import { agentExportKeyPattern, withAgentExportReplay } from "@/lib/db/agent-export-replay";
 import { createExportDocument, exportDocumentInput } from "@/lib/ai/tools/export-document";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { isPlatformStopped } from "@/lib/platform/emergency-stop";
 import {
   appendAgentMessage,
@@ -61,6 +62,9 @@ type AgentResponse = {
 
 async function POSTImpl(request: Request) {
   const context = await getWorkspaceContext();
+  if (tenantScopeEnabled() && !context?.user?.organizationId) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
   if (!context) {
     return new ChatbotError("unauthorized:chat").toResponse();
   }
@@ -114,7 +118,7 @@ async function POSTImpl(request: Request) {
       key,
       message,
       format: exportFormat,
-    }, () => executeAgent(context, message, exportFormat));
+    }, (markExternalWorkStarted) => executeAgent(context, message, exportFormat, markExternalWorkStarted));
   }
   return executeAgent(context, message, exportFormat);
 }
@@ -122,12 +126,22 @@ async function POSTImpl(request: Request) {
 async function executeAgent(
   context: NonNullable<Awaited<ReturnType<typeof getWorkspaceContext>>>,
   message: string,
-  exportFormat?: "pdf" | "docx" | "xlsx"
+  exportFormat?: "pdf" | "docx" | "xlsx",
+  markExternalWorkStarted?: () => void,
 ) {
   // Same entitlement source as the usage and billing pages.
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const phase = <T>(work: () => Promise<T>) => runInTenantPhase(
+    { organizationId: context.organizationId, userId: context.user.id }, work,
+  );
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, phase);
   const plan = entitlements.plan;
   const limit = (workspacePlans[plan] ?? workspacePlans.free).monthlyAgentRuns;
+  const reservation = await phase(() => reserveWorkspaceUsage({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+    event: "agent_run",
+    limit,
+  }));
 
   // Atomic quota (#331): the monthly agent-run check and the UsageEvent it
   // counts are written in one transaction under a per-workspace, per-feature
@@ -135,12 +149,7 @@ async function executeAgent(
   // check-then-record let concurrent requests read the same total and all
   // pass. The reserved row IS this run's recorded unit, so the success path
   // below must never record it a second time.
-  const reservation = await reserveWorkspaceUsage({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    event: "agent_run",
-    limit,
-  });
+  // The admission phase has committed before search or the n8n request starts.
 
   if (!reservation.allowed) {
     return Response.json(
@@ -163,11 +172,11 @@ async function executeAgent(
   // it is recorded instead of hidden (#331).
   const releaseReservation = async () => {
     try {
-      await settleWorkspaceUsageReservation({
+      await phase(() => settleWorkspaceUsageReservation({
         reservationId,
         organizationId: context.organizationId,
         outcome: "void",
-      });
+      }));
     } catch (error) {
       console.error("Failed to void agent-run reservation", {
         reservationId,
@@ -192,12 +201,14 @@ async function executeAgent(
     const quota = await checkQuota(
       context.user.id,
       "web_search",
-      context.organizationId
+      context.organizationId,
+      phase,
     ).catch(() => ({ allowed: false }));
     if (quota.allowed) {
       try {
+        markExternalWorkStarted?.();
         sources = await searchTavily(searchQueryFor(message));
-        await recordUsage(context.user.id, "web_search", context.organizationId);
+        await phase(() => recordUsage(context.user.id, "web_search", context.organizationId));
       } catch {
         sources = [];
       }
@@ -208,12 +219,13 @@ async function executeAgent(
   const agentUserId = `${context.organizationId}:${context.user.id}`;
 
   // Conversation memory lives in Postgres, so it survives n8n rebuilds.
-  const history = await getAgentHistory(context.organizationId, agentUserId, 10).catch(
+  const history = await phase(() => getAgentHistory(context.organizationId, agentUserId, 10)).catch(
     () => []
   );
 
   let upstream: Response;
   try {
+    markExternalWorkStarted?.();
     upstream = await fetch(WEBHOOK_URL, {
       method: "POST",
       headers: {
@@ -301,19 +313,21 @@ async function executeAgent(
   }
 
   try {
-    await appendAgentMessage({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      conversationKey: agentUserId,
-      role: "user",
-      content: message,
-    });
-    await appendAgentMessage({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      conversationKey: agentUserId,
-      role: "assistant",
-      content: reply,
+    await phase(async () => {
+      await appendAgentMessage({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        conversationKey: agentUserId,
+        role: "user",
+        content: message,
+      });
+      await appendAgentMessage({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        conversationKey: agentUserId,
+        role: "assistant",
+        content: reply,
+      });
     });
   } catch {
     // Memory writes must never lose an answer that was already produced.
@@ -340,5 +354,5 @@ async function executeAgent(
   );
 }
 
-// Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.
-export const POST = withRequestTenantHandler(POSTImpl);
+// Each DB phase commits before external work begins. Identity comes from the session above.
+export const POST = POSTImpl;

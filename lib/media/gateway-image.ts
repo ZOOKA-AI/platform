@@ -2,6 +2,19 @@ import { gateway } from "@ai-sdk/gateway";
 import { put } from "@vercel/blob";
 import { generateImage } from "ai";
 import { blobPathToUrl } from "@/lib/blob-path";
+import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
+
+export const PAID_IMAGE_DISABLED_MESSAGE =
+  "توليد الصور المدفوع متوقف على هذه البيئة. لم يُرسل طلب إلى مزوّد الصور.";
+
+export class ImageGenerationDisabledError extends Error {
+  readonly code = "paid_disabled";
+
+  constructor() {
+    super(PAID_IMAGE_DISABLED_MESSAGE);
+    this.name = "ImageGenerationDisabledError";
+  }
+}
 
 export class ImageStageError extends Error {
   readonly stage: "provider" | "output" | "storage";
@@ -77,6 +90,11 @@ export async function generateStoredImage(input: {
   prompt: string;
   cartoon: boolean;
 }) {
+  // Every caller, including native commands, must honor the same owner policy
+  // and deployment opt-in before a billable request or storage write can occur.
+  if (!paidGenerationEnabled()) {
+    throw new ImageGenerationDisabledError();
+  }
   const result = await generateImage({
     model: gateway.imageModel("bfl/flux-2-pro"),
     prompt: input.cartoon

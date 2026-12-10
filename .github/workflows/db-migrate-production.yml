@@ -5,8 +5,8 @@ name: db-migrate-production
 # - mode=plan (default): read-only, lists migration files whose tables are missing in production.
 # - mode=apply: runs exactly the files named in `files` (comma-separated, e.g.
 #   0028_workspace_skills.sql,pending/0068_workspace_skills_grants.sql), each in its own
-#   transaction, except pending/0075_fk_indexes.sql which runs each index in autocommit,
-#   then re-plans. Requires typing APPLY in `confirm`.
+#   transaction, except pending/0090_fk_indexes.sql (individual concurrent index builds in
+#   autocommit), then re-plans. Requires typing APPLY in `confirm`.
 # - mode=restore_drill: read-only backup drill. Dumps production's public schema from one
 #   snapshot, restores it into this job's own throwaway PostgreSQL 17, and compares every
 #   table (row count + checksum). Prints names and numbers only; nothing is uploaded and

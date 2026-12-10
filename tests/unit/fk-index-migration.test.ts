@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { applyFkIndexes, parseFkIndexes, preflightFkIndexes } from "../../scripts/release/fk-index-preflight.mjs";
 
 const migration = readFileSync(
-  join(process.cwd(), "lib/db/migrations/pending/0075_fk_indexes.sql"),
+  join(process.cwd(), "lib/db/migrations/pending/0090_fk_indexes.sql"),
   "utf8"
 );
 
@@ -74,6 +74,14 @@ test("the audited foreign keys have one distinct, concurrent, standalone index e
 
   assert.deepEqual(keys.sort(), auditedKeys);
   assert.equal(new Set(keys).size, keys.length, "duplicate index targets");
+});
+
+test("the audited migration is recognized by release planning but excluded from automatic selfhost migrations", () => {
+  const plan = readFileSync("scripts/release/migration-plan.mjs", "utf8");
+  const selfhost = readFileSync("scripts/selfhost/migrate.ts", "utf8");
+  expect(plan).toContain("if (file === FK_INDEX_FILE)");
+  expect(plan).toContain('report.filter((row) => row.status !== "covered")');
+  expect(selfhost).toContain('if (file === "0090_fk_indexes.sql") continue;');
 });
 
 const adminUrl = process.env.QUOTA_PG_URL;

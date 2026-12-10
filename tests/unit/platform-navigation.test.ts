@@ -19,7 +19,7 @@ describe("unified product navigation", () => {
   it("states known limits instead of live status or unsupported security claims", () => {
     expect(readinessItems).toHaveLength(6);
     expect(readinessItems.find((s) => s.en === "Remote browser")?.enState).toBe(
-      "Not connected",
+      "Execution service check required",
     );
     expect(readinessItems.map((s) => s.enDetail).join(" ")).toContain(
       "not a live monitor",

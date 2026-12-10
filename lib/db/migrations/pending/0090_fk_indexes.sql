@@ -1,8 +1,8 @@
 -- Production audit 2026-11-30: foreign keys without a supporting index.
 -- Execute each statement separately in autocommit, never in a transaction.
 -- Production-only: some tables and columns do not exist on self-hosted schemas.
--- After an interrupted build, check pg_index.indisvalid: IF NOT EXISTS does not repair
--- an invalid index; drop that index concurrently before retrying.
+-- After an interrupted build, the preflight refuses invalid indexes. Stop and seek
+-- a separately approved operator repair; this migration never removes indexes.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "AgentApproval_taskId_fk_idx" ON public."AgentApproval" ("taskId");
 --> statement-breakpoint
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "AgentApproval_requestedBy_fk_idx" ON public."AgentApproval" ("requestedBy");

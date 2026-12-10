@@ -1,4 +1,4 @@
-export const FK_INDEX_FILE = "pending/0075_fk_indexes.sql";
+export const FK_INDEX_FILE = "pending/0090_fk_indexes.sql";
 
 /** @typedef {{name: string, table: string, columns: string[], statement: string}} FkIndex */
 /** @typedef {{name: string, table: string, columns: string[], status: string, index: string|null}} Inspection */

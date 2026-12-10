@@ -83,6 +83,7 @@ const COLUMNS: { id: string; ar: string; en: string; links: FooterLink[] }[] = [
     en: "Support",
     links: [
       { href: "/support", ar: "مركز المساعدة", en: "Help Center" },
+      { href: "/status", ar: "حالة الموقع", en: "Web status" },
       { href: "/support#faq", ar: "الأسئلة الشائعة", en: "FAQ" },
       {
         href: "/support#contact",

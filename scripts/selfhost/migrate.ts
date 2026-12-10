@@ -29,8 +29,9 @@ async function collect(): Promise<{ name: string; sql: string }[]> {
       const pending = await readdir(join(migrationsRoot, entry.name));
       for (const file of pending.sort()) {
         if (!file.endsWith(".sql") || file.endsWith(".down.sql")) continue;
-        // Production's audited schema includes tables and columns not present in self-hosted installs.
-        if (file === "0075_fk_indexes.sql") continue;
+        // The audited production targets are not guaranteed on self-hosted schemas.
+        // The explicitly approved release runner alone builds these indexes in autocommit.
+        if (file === "0090_fk_indexes.sql") continue;
         out.push({ name: `pending/${file}`, sql: await readFile(join(migrationsRoot, entry.name, file), "utf8") });
       }
     }

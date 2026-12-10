@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -11,8 +12,11 @@ import {
 } from "@/lib/db/queries";
 import {
   generateStoredImage,
+  ImageGenerationDisabledError,
   ImageStageError,
+  PAID_IMAGE_DISABLED_MESSAGE,
 } from "@/lib/media/gateway-image";
+import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
 
 export const maxDuration = 180;
 
@@ -34,6 +38,9 @@ async function createJob(request: Request) {
   if (!context || context.user.type === "guest") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const inWorkspace = <T,>(work: () => Promise<T>) => runInTenantPhase(
+    { organizationId: context.organizationId, userId: context.user.id }, work
+  );
 
   let raw: unknown;
   try {
@@ -67,17 +74,25 @@ async function createJob(request: Request) {
         { status: 422 }
       );
     }
+    // Refuse before reserving a daily attempt. The shared image helper repeats
+    // this check so another caller cannot bypass the owner spending decision.
+    if (!paidGenerationEnabled()) {
+      return NextResponse.json(
+        { code: "paid_disabled", error: PAID_IMAGE_DISABLED_MESSAGE },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     if (!process.env.BLOB_READ_WRITE_TOKEN) {
       return NextResponse.json(
         { error: "Image storage is not configured" },
         { status: 503 }
       );
     }
-    const job = await reserveGatewayImage({
+    const job = await inWorkspace(() => reserveGatewayImage({
       organizationId: context.organizationId,
       actionType,
       prompt,
-    });
+    }));
     if (!job) {
       return NextResponse.json(
         { error: "Daily image attempt limit reached (3 per workspace, UTC)" },
@@ -91,11 +106,11 @@ async function createJob(request: Request) {
         prompt,
         cartoon: actionType === "CARTOON",
       });
-      const saved = await finishMediaJob({
+      const saved = await inWorkspace(() => finishMediaJob({
         id: job.id,
         status: "succeeded",
         assetUrl,
-      });
+      }));
       if (!saved) {
         throw new Error("Unable to commit image result");
       }
@@ -104,6 +119,13 @@ async function createJob(request: Request) {
         { headers: { "Cache-Control": "no-store" } }
       );
     } catch (error) {
+      if (error instanceof ImageGenerationDisabledError) {
+        await inWorkspace(() => finishMediaJob({ id: job.id, status: "failed", error: "paid_disabled" })).catch(() => null);
+        return NextResponse.json(
+          { jobId: job.id, code: "paid_disabled", error: PAID_IMAGE_DISABLED_MESSAGE },
+          { status: 409, headers: { "Cache-Control": "no-store" } }
+        );
+      }
       const reference = randomUUID();
       const stage =
         error instanceof ImageStageError ? error.stage : "persistence";
@@ -115,11 +137,11 @@ async function createJob(request: Request) {
           error instanceof ImageStageError ? error.upstreamStatus : null,
       });
       try {
-        await finishMediaJob({
+        await inWorkspace(() => finishMediaJob({
           id: job.id,
           status: "failed",
           error: `Image ${stage} failed. Reference: ${reference}`,
-        });
+        }));
       } catch {
         console.error("[media-image] failure status could not be persisted", {
           reference,
@@ -150,11 +172,11 @@ async function createJob(request: Request) {
     );
   }
 
-  const job = await createMediaJob({
+  const job = await inWorkspace(() => createMediaJob({
     organizationId: context.organizationId,
     actionType: parsed.data.actionType,
     prompt: parsed.data.prompt,
-  });
+  }));
 
   const origin = new URL(request.url).origin;
   const body = JSON.stringify({
@@ -175,22 +197,22 @@ async function createJob(request: Request) {
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      await finishMediaJob({
+      await inWorkspace(() => finishMediaJob({
         id: job.id,
         status: "failed",
         error: `Media engine rejected the job (${response.status})`,
-      });
+      }));
       return NextResponse.json(
         { error: "Media engine rejected the job", jobId: job.id },
         { status: 502 }
       );
     }
   } catch {
-    await finishMediaJob({
+    await inWorkspace(() => finishMediaJob({
       id: job.id,
       status: "failed",
       error: "Media engine is unreachable",
-    });
+    }));
     return NextResponse.json(
       { error: "Media engine is unreachable", jobId: job.id },
       { status: 502 }
@@ -245,6 +267,6 @@ async function GETImpl(request: Request) {
   }
 }
 
-// Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.
-export const POST = withRequestTenantHandler(POSTImpl);
+// POST commits admission before provider I/O and settles in a later tenant phase.
+export const POST = POSTImpl;
 export const GET = withRequestTenantHandler(GETImpl);

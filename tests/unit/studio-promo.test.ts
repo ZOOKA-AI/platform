@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null }));
+vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null, commanderContextEnded: () => false }));
 
 import { actionPayload, findAction, matchActionsForRequest } from "@/lib/actions/catalog";
 import { studioPromoVideo } from "@/lib/agents/worker-tools/studio-promo";

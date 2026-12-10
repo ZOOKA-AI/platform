@@ -59,6 +59,8 @@ describe("integration registry", () => {
     const tools = registry.tools;
     expect(tools.size).toBeGreaterThan(0);
     const total = [...tools.values()].reduce((sum, count) => sum + count, 0);
-    expect(total).toBe(90);
+    // GitHub now has five additional read tools and one approved batch-write tool.
+    expect(tools.get("github")).toBe(13);
+    expect(total).toBe(96);
   });
 });

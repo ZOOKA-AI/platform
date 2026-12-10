@@ -6,14 +6,15 @@
 //
 //   node scripts/release/migration-plan.mjs                 -> plan: list migrations whose tables are missing
 //   node scripts/release/migration-plan.mjs --apply a.sql,b.sql -> run exactly those files, in order,
-//                                                             each in its own transaction, except 0075
-//                                                             (one autocommit statement at a time)
+//                                                             each in its own transaction, except 0090_fk_indexes.sql
+//                                                             (one autocommit statement at a time), then re-plan
 //
 // The connection string comes from DATABASE_URL and is never printed.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { applyFkIndexes, FK_INDEX_FILE, parseFkIndexes, preflightFkIndexes, requireCompatible } from "./fk-index-preflight.mjs";
+import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 
 const DIR = "lib/db/migrations";
 const url = process.env.DATABASE_URL;
@@ -53,11 +54,19 @@ function resolveFile(name) {
   return path.join(DIR, clean);
 }
 
-const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, ...postgresTlsOptions(url) });
 
 async function plan(label) {
   const rows = [];
   for (const file of migrationFiles()) {
+    if (file === FK_INDEX_FILE) {
+      const targets = parseFkIndexes(readFileSync(path.join(DIR, file), "utf8"));
+      const report = await preflightFkIndexes(sql, targets);
+      const missing = report.filter((row) => row.status !== "covered")
+        .map((row) => `${row.name} (${row.status})`);
+      if (missing.length) rows.push({ file, missing });
+      continue;
+    }
     const tables = createdTables(readFileSync(path.join(DIR, file), "utf8"));
     if (tables.length === 0) continue;
     const missing = [];
@@ -70,7 +79,7 @@ async function plan(label) {
   console.log(`\n${label}`);
   if (rows.length === 0) console.log("Every table created by a migration file exists.");
   for (const row of rows) console.log(`  - ${row.file}: missing ${row.missing.join(", ")}`);
-  console.log("Note: files that only grant or alter (no CREATE TABLE) are not detectable here; name them explicitly when applying.");
+  console.log("Note: other files that only grant or alter (no CREATE TABLE) are not detectable here; name them explicitly when applying.");
   if (process.env.GITHUB_STEP_SUMMARY) {
     const body = rows.length ? rows.map((r) => `- \`${r.file}\`: missing ${r.missing.join(", ")}`).join("\n") : "No missing tables.";
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${label}\n\n${body}\n\n`);
@@ -93,7 +102,7 @@ try {
       const contents = readFileSync(file, "utf8");
       if (file === resolveFile(FK_INDEX_FILE)) {
         const { covered, attempted } = await applyFkIndexes(sql, parseFkIndexes(contents));
-        console.log(`Verified ${name}: ${covered} already covered; ${attempted} build statement(s) issued.`);
+        console.log(`Verified ${name}: ${covered} already covered, ${attempted} built or covered during apply.`);
         continue;
       }
       const statements = contents
