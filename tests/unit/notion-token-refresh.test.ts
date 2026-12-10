@@ -26,8 +26,8 @@ const {
   runInTenantTransaction: vi.fn(),
   transaction: vi.fn(),
 }));
-vi.mock("@/lib/db/queries", () => ({
-  db: new Proxy(
+vi.mock("@/lib/db/queries", () => {
+  const db = new Proxy(
     { execute, transaction },
     {
       get(target, property) {
@@ -36,10 +36,19 @@ vi.mock("@/lib/db/queries", () => ({
         return handle[property];
       },
     }
-  ),
-}));
+  );
+  // Usage counters moved to the admin connection on main; this database is the same PGlite.
+  return { db, adminDb: () => db };
+});
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantTransaction }));
-vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch }));
+// Every connector request goes through the outbound guard since #538. The token exchange stays on
+// `guardedFetch`; provider reads are handed to `fetchReads` so each path stays observable.
+vi.mock("@/lib/studio/outbound-guard", () => ({
+  guardedFetch: (url: string, init?: RequestInit, guard?: unknown) =>
+    String(url) === "https://api.notion.com/v1/oauth/token"
+      ? guardedFetch(url, init, guard)
+      : fetchReads(url, init),
+}));
 
 import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 import { connectorRead } from "@/lib/agents/worker-tools/connectors";

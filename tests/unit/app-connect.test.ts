@@ -142,13 +142,17 @@ describe("shopify one-click flow", () => {
     const { state, cookie } = stateFrom(await startShopify("mystore"));
     guardedFetch
       .mockResolvedValueOnce(json({ access_token: "shpat_live", scope: "read_products,read_orders" }))
-      .mockResolvedValueOnce(json({ shop: { domain: "mystore.com", name: "My Store", myshopify_domain: "mystore.myshopify.com" } }));
+      .mockResolvedValueOnce(json({ data: { shop: { primaryDomain: { host: "mystore.com" }, name: "My Store", myshopifyDomain: "mystore.myshopify.com" } } }));
     const response = await finishAppConnect(
       callback({ code: "c1", shop: "mystore.myshopify.com", state, timestamp: "1" }, cookie),
       "shopify"
     );
     expect(response.headers.get("location")).toContain("shopify=success");
     expect(guardedFetch.mock.calls[0][0]).toBe("https://mystore.myshopify.com/admin/oauth/access_token");
+    expect(guardedFetch.mock.calls[1]).toEqual([
+      "https://mystore.myshopify.com/admin/api/2026-07/graphql.json",
+      expect.objectContaining({ method: "POST", headers: expect.objectContaining({ "Content-Type": "application/json" }), body: expect.stringContaining("query ZookaShop") }),
+    ]);
     expect(saveIntegrationConnection).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: "org-a",
@@ -190,6 +194,19 @@ describe("shopify one-click flow", () => {
     guardedFetch
       .mockResolvedValueOnce(json({ access_token: "shpat_bad" }))
       .mockResolvedValueOnce(json({ errors: "Invalid API key" }, 401));
+    const response = await finishAppConnect(
+      callback({ code: "c1", shop: "mystore.myshopify.com", state, timestamp: "1" }, cookie),
+      "shopify"
+    );
+    expect(response.headers.get("location")).toContain("shopify=token_failed");
+    expect(saveIntegrationConnection).not.toHaveBeenCalled();
+  });
+
+  test("rejects GraphQL authorization errors even when Shopify returns HTTP 200", async () => {
+    const { state, cookie } = stateFrom(await startShopify("mystore"));
+    guardedFetch
+      .mockResolvedValueOnce(json({ access_token: "shpat_bad" }))
+      .mockResolvedValueOnce(json({ errors: [{ message: "Access denied" }] }));
     const response = await finishAppConnect(
       callback({ code: "c1", shop: "mystore.myshopify.com", state, timestamp: "1" }, cookie),
       "shopify"

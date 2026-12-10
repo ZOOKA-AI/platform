@@ -7,7 +7,7 @@ import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
-import { db } from "@/lib/db/queries";
+import { adminDb, db } from "@/lib/db/queries";
 import { normalizeScopes } from "@/lib/integrations/scopes";
 
 /**
@@ -266,7 +266,9 @@ export async function recordIntegrationUsage(
   metric: string,
   amount = 1
 ) {
-  await db.execute(sql`
+  // Usage and audit ledgers are service-only (0057/0058), even when the
+  // integration itself is accessed inside a tenant transaction.
+  await adminDb().execute(sql`
     insert into usage_counter (workspace_id, metric, period_start, used)
     values (${workspaceId}, ${metric}, date_trunc('month', now())::date, ${amount})
     on conflict (workspace_id, metric, period_start) do update set
@@ -279,7 +281,7 @@ export async function getIntegrationUsage(
   workspaceId: string,
   metric: string
 ) {
-  const rows = (await db.execute(sql`
+  const rows = (await adminDb().execute(sql`
     select used from usage_counter
     where workspace_id = ${workspaceId}
       and metric = ${metric}
@@ -297,7 +299,7 @@ export async function appendAudit(input: {
   userId?: string | null;
   detail?: unknown;
 }) {
-  await db.execute(sql`
+  await adminDb().execute(sql`
     insert into integration_audit (workspace_id, user_id, provider, action, detail)
     values (${input.workspaceId}, ${input.userId ?? null}, ${input.providerId},
             ${input.action}, ${JSON.stringify(input.detail ?? {})}::jsonb)

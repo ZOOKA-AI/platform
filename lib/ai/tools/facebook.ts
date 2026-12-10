@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -11,14 +12,15 @@ import {
  * publish a text post. Publishing needs an explicit approval flag from the user
  * and never claims success unless Facebook returns a post id.
  */
-export function createFacebookTools(organizationId: string) {
+export function createFacebookTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     readFacebookPage: tool({
       description:
         "Read the connected Facebook page: name, link, fans and followers.",
       inputSchema: z.object({}),
       execute: async () => {
-        const result = await getFacebookPage(organizationId);
+        const result = await getFacebookPage(organizationId, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -33,7 +35,7 @@ export function createFacebookTools(organizationId: string) {
         limit: z.number().int().min(1).max(25).optional(),
       }),
       execute: async ({ limit }) => {
-        const result = await listFacebookPosts(organizationId, limit ?? 10);
+        const result = await listFacebookPosts(organizationId, limit ?? 10, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -65,7 +67,7 @@ export function createFacebookTools(organizationId: string) {
         const result = await publishFacebookPost(organizationId, {
           message,
           link,
-        });
+        }, runDb);
         if (!result.ok) {
           return { error: result.error };
         }

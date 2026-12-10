@@ -11,7 +11,14 @@
  * the non-quota event "chat_failed", so attempts and failures stay visible.
  */
 
-type Part = { type?: unknown; text?: unknown };
+type Part = {
+  type?: unknown;
+  text?: unknown;
+  state?: unknown;
+  input?: unknown;
+  rawInput?: unknown;
+  providerExecuted?: unknown;
+};
 type Message = { role?: unknown; parts?: unknown };
 
 export function assistantProducedOutput(messages: readonly Message[], priorIds: ReadonlySet<string> = new Set()): boolean {
@@ -25,7 +32,16 @@ export function assistantProducedOutput(messages: readonly Message[], priorIds: 
       if (part?.type === "text" || part?.type === "reasoning") {
         return typeof part.text === "string" && part.text.trim().length > 0;
       }
-      return typeof part?.type === "string" && part.type.startsWith("tool-");
+      if (typeof part?.type !== "string" || !part.type.startsWith("tool-")) return false;
+      // AI SDK 6 preserves rejected tool input as rawInput without validated input.
+      // That failure happened before execute, so it is not usable assistant output.
+      // Execution errors and provider-executed calls may have incurred cost and still count.
+      return !(
+        part.state === "output-error" &&
+        part.input === undefined &&
+        part.rawInput !== undefined &&
+        part.providerExecuted !== true
+      );
     });
   });
 }

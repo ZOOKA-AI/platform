@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import { hasIntegrationAccessToken } from "@/lib/integrations/catalog";
 import { getFacebookPage } from "@/lib/integrations/facebook/graph";
 import { listEmailDomains } from "@/lib/integrations/improvmx/api";
@@ -29,16 +31,16 @@ export type IntegrationReadiness = {
  * credential. A stored token is not evidence: only an answered provider call
  * counts, so this is what the agent quotes when a tenant asks "هل الربط شغال؟".
  */
-const VERIFIERS: Record<string, (workspaceId: string) => Promise<VerifyResult>> =
+const VERIFIERS: Record<string, (workspaceId: string, runDb: IntegrationDbPhase) => Promise<VerifyResult>> =
   {
-    instagram: (id) => getInstagramProfile(id),
-    meta: (id) => getFacebookPage(id),
-    linkedin: (id) => getLinkedInProfile(id),
-    snapchat: (id) => getSnapchatOverview(id),
-    telegram_ads: (id) => getTelegramAdsAccount(id),
-    telegram_bot: (id) => getTelegramBot(id),
-    improvmx: (id) => listEmailDomains(id),
-    google_ads: (id) => listGoogleAdsCustomers(id),
+    instagram: (id, runDb) => getInstagramProfile(id, runDb),
+    meta: (id, runDb) => getFacebookPage(id, runDb),
+    linkedin: (id, runDb) => getLinkedInProfile(id, runDb),
+    snapchat: (id, runDb) => getSnapchatOverview(id, runDb),
+    telegram_ads: (id, runDb) => getTelegramAdsAccount(id, runDb),
+    telegram_bot: (id, runDb) => getTelegramBot(id, runDb),
+    improvmx: (id, runDb) => listEmailDomains(id, runDb),
+    google_ads: (id, runDb) => listGoogleAdsCustomers(id, runDb),
   };
 
 function summarize(data: unknown) {
@@ -53,9 +55,19 @@ function summarize(data: unknown) {
   }
 }
 
+// Connected means a usable, unexpired, unrevoked access token (#504), read inside the DB phase.
+async function hasStoredCredential(workspaceId: string, providerId: string, runDb: IntegrationDbPhase) {
+  try {
+    return await runDb(() => hasIntegrationAccessToken(workspaceId, providerId));
+  } catch {
+    return false;
+  }
+}
+
 export async function checkIntegrationReadiness(
   workspaceId: string,
-  providerId: string
+  providerId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<IntegrationReadiness> {
   const playbook = INTEGRATION_PLAYBOOKS.find(
     (entry) => entry.providerId === providerId
@@ -63,7 +75,7 @@ export async function checkIntegrationReadiness(
   const selfServe = playbook?.selfServe ?? false;
   const verifier = VERIFIERS[providerId];
   if (!verifier) {
-    const connected = await hasIntegrationAccessToken(workspaceId, providerId).catch(() => false);
+    const connected = await hasStoredCredential(workspaceId, providerId, runDb);
     return {
       providerId,
       connected,
@@ -74,7 +86,7 @@ export async function checkIntegrationReadiness(
       selfServe,
     };
   }
-  const result = await verifier(workspaceId);
+  const result = await verifier(workspaceId, runDb);
   if (result.ok) {
     return {
       providerId,
@@ -84,7 +96,7 @@ export async function checkIntegrationReadiness(
       selfServe,
     };
   }
-  const connected = await hasIntegrationAccessToken(workspaceId, providerId).catch(() => false);
+  const connected = await hasStoredCredential(workspaceId, providerId, runDb);
   return {
     providerId,
     connected,
@@ -94,11 +106,11 @@ export async function checkIntegrationReadiness(
   };
 }
 
-export async function listIntegrationReadiness(workspaceId: string) {
+export async function listIntegrationReadiness(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
   const providerIds = INTEGRATION_PLAYBOOKS.map((entry) => entry.providerId);
   const results: IntegrationReadiness[] = [];
   for (const providerId of providerIds) {
-    results.push(await checkIntegrationReadiness(workspaceId, providerId));
+    results.push(await checkIntegrationReadiness(workspaceId, providerId, runDb));
   }
   return results;
 }

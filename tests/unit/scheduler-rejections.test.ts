@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   db: null as unknown,
   pg: null as PGlite | null,
   agent: { id: "agent", organizationId: "workspace-a" } as object | null,
+  materialiseDueSchedules: vi.fn(),
   runTask: vi.fn(),
   scopes: [] as string[],
 }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/db/queries", () => ({
 vi.mock("@/lib/agents/command-center", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents/command-center")>()),
   agentIdentityForTask: async () => state.agent,
+  firstAgentIdentityWithTool: async () => state.agent,
 }));
 vi.mock("@/lib/agents/commander-scope", async () => {
   const { runWithCommanderDb } = await import("@/lib/db/tenant-context");
@@ -41,11 +43,7 @@ vi.mock("@/lib/agents/worker-lease", () => ({
   reclaimExpiredLeases: async () => [],
 }));
 vi.mock("@/lib/agents/schedule", () => ({
-  materialiseDueSchedules: async () => ({
-    created: 0,
-    advanced: 0,
-    skipped: 0,
-  }),
+  materialiseDueSchedules: state.materialiseDueSchedules,
 }));
 vi.mock("@/lib/db/platform-client", () => ({
   withPlatformClient: async (work: (sql: unknown) => Promise<unknown>) => {
@@ -109,6 +107,9 @@ beforeEach(async () => {
   await pg.exec('DELETE FROM "AgentTask"; DELETE FROM "AgentIdentity"');
   state.agent = { id: "agent", organizationId: ORG_A };
   state.scopes = [];
+  state.materialiseDueSchedules
+    .mockReset()
+    .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
   state.runTask.mockReset();
 });
 
@@ -150,6 +151,31 @@ function workerOutcome(
     ...overrides,
   };
 }
+
+test("a schedule materialisation failure emits a fixed event and dispatches existing tasks", async () => {
+  const taskId = await queue();
+  state.materialiseDueSchedules.mockRejectedValueOnce(
+    new Error("schedule materialisation details")
+  );
+  state.runTask.mockResolvedValueOnce(
+    workerOutcome(taskId, { ok: true, status: "completed", error: undefined })
+  );
+  const logError = vi
+    .spyOn(console, "error")
+    .mockImplementation(() => undefined);
+
+  try {
+    const result = await runScheduler({ globalLimit: 1 });
+
+    expect(result).toMatchObject({ ran: true, attempted: 1, succeeded: 1 });
+    expect(result.outcomes).toMatchObject([{ taskId, status: "completed" }]);
+    expect(logError.mock.calls).toEqual([
+      [JSON.stringify({ event: "schedule_materialisation_failed" })],
+    ]);
+  } finally {
+    logError.mockRestore();
+  }
+});
 
 test("a refused oldest task leaves the queue so the next task runs on pass two", async () => {
   const taskA = await queue();
@@ -195,7 +221,7 @@ test("a refused oldest task leaves the queue so the next task runs on pass two",
 
 test.each([
   "owner_agent_unavailable",
-  "no_agent_identity",
+  "no_agent_with_tool",
   "named_secret_not_supported",
 ])(
   "scheduler refusal %s marks the task failed inside its workspace scope",

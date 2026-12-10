@@ -4,7 +4,7 @@ import type { UseChatHelpers } from "@ai-sdk/react";
 import Link from "next/link";
 import type { UIMessage } from "ai";
 import equal from "fast-deep-equal";
-import { AudioLines, Bot, CheckIcon, Volume2 } from "lucide-react";
+import { AudioLines, Bot, CheckIcon, ChevronDown, Sparkles, Volume2 } from "lucide-react";
 import {
   type ChangeEvent,
   type Dispatch,
@@ -31,6 +31,7 @@ import {
 } from "@/components/ai-elements/model-selector";
 import { useBilling } from "@/components/billing-provider";
 import { LiveSessionConsole } from "@/components/live-session-console";
+import { RealtimeVoiceControl } from "@/components/realtime-voice-control";
 import { VoiceInputButton } from "@/components/voice-input-button";
 import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import { agentPresets, resolvePresetModelId } from "@/lib/ai/agent-presets";
@@ -61,6 +62,7 @@ import { ArrowUpIcon, PaperclipIcon, StopIcon } from "./icons";
 import { PreviewAttachment } from "./preview-attachment";
 import { SuggestedActions } from "./suggested-actions";
 import { Button } from "./ui/button";
+import styles from "./multimodal-input.module.css";
 import type { VisibilityType } from "./visibility-selector";
 
 function setCookie(name: string, value: string) {
@@ -107,6 +109,7 @@ function PureMultimodalInput({
   onRetry: () => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const presetsRef = useRef<HTMLDetailsElement>(null);
   const availability = useModelAvailability();
   const { width } = useWindowSize();
   const { canUseAgentMode, hasAgentPlan, agentRunsRemaining, lang, isGuest } =
@@ -153,7 +156,7 @@ function PureMultimodalInput({
 
   const resetHeight = useCallback(() => {
     if (textareaRef.current) {
-      textareaRef.current.style.height = "44px";
+      textareaRef.current.style.height = "auto";
     }
   }, []);
 
@@ -424,7 +427,7 @@ function PureMultimodalInput({
   }, [handlePaste]);
 
   return (
-    <div className={cn("relative flex w-full flex-col gap-4", className)}>
+    <div className={cn(styles.root, "relative flex w-full min-w-0 flex-col gap-2", className)}>
       {messages.length === 0 &&
         !agentMode &&
         attachments.length === 0 &&
@@ -446,8 +449,50 @@ function PureMultimodalInput({
         type="file"
       />
 
+      {agentMode && availability.ready && messages.length === 0 && (
+        <details
+          className={styles.templates}
+          data-testid="agent-presets"
+          ref={presetsRef}
+        >
+          <summary className={styles.templateToggle}>
+            <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
+            <span>{lang === "ar" ? "مهام جاهزة" : "Task templates"}</span>
+            <ChevronDown aria-hidden="true" className={styles.templateChevron} />
+          </summary>
+          <fieldset
+            aria-label={lang === "ar" ? "مهام الوكيل الجاهزة" : "Agent task templates"}
+            className={styles.templateList}
+          >
+            {agentPresets.map((preset) => {
+              const presetModelId = resolvePresetModelId(preset, availability.unavailable);
+              if (!presetModelId) return null;
+              return (
+                <Button
+                  className="h-auto min-h-10 min-w-0 rounded-xl whitespace-normal text-start text-xs"
+                  data-testid={`agent-preset-${preset.id}`}
+                  key={preset.id}
+                  onClick={() => {
+                    onModelChange?.(presetModelId);
+                    setInput(preset.prompt[lang]);
+                    if (presetsRef.current) presetsRef.current.open = false;
+                    textareaRef.current?.focus();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {preset.label[lang]}
+                </Button>
+              );
+            })}
+          </fieldset>
+        </details>
+      )}
+
       <PromptInput
-        className="zk-composer rounded-2xl border border-border/70 bg-background/90 px-3 pt-2 pb-2 backdrop-blur-md transition-[border-color,box-shadow] duration-300 ease-out"
+        className="rounded-3xl border border-border/70 bg-background/95 p-2.5 shadow-sm transition-[border-color,box-shadow] duration-200 focus-within:border-primary/50 focus-within:shadow-md sm:p-3"
+        data-testid="message-composer"
         onSubmit={(event) => {
           event.preventDefault();
           if (!input.trim() && attachments.length === 0) {
@@ -460,47 +505,6 @@ function PureMultimodalInput({
           }
         }}
       >
-        {agentMode && availability.ready && messages.length === 0 && (
-          <div className="grid gap-2" data-testid="agent-presets">
-            <p className="px-2 text-sm font-medium">
-              {lang === "ar"
-                ? "ابدأ بمهمة جاهزة، وعدّلها قبل الإرسال:"
-                : "Start with a task template and edit it before sending:"}
-            </p>
-            <fieldset
-              aria-label={
-                lang === "ar" ? "مهام الوكيل الجاهزة" : "Agent task templates"
-              }
-              className="grid min-w-0 grid-cols-2 gap-2 px-2 sm:flex sm:flex-wrap"
-            >
-              {agentPresets.map((preset) => {
-                // A preset is only offered when this deployment can actually call one of its
-                // models; a refused id used to leave the button failing or silently rerouting.
-                const presetModelId = resolvePresetModelId(preset, availability.unavailable);
-                if (!presetModelId) {
-                  return null;
-                }
-                return (
-                  <Button
-                    className="h-auto min-h-9 min-w-0 whitespace-normal text-center"
-                    data-testid={`agent-preset-${preset.id}`}
-                    key={preset.id}
-                    onClick={() => {
-                      onModelChange?.(presetModelId);
-                      setInput(preset.prompt[lang]);
-                      textareaRef.current?.focus();
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    {preset.label[lang]}
-                  </Button>
-                );
-              })}
-            </fieldset>
-          </div>
-        )}
         {(attachments.length > 0 || uploadQueue.length > 0) && (
           <div
             className="flex flex-row items-end gap-2 overflow-x-scroll"
@@ -555,12 +559,13 @@ function PureMultimodalInput({
             </Button>
           </div>
         )}
-        <div className="flex flex-row items-start gap-1 sm:gap-2">
+        <div className="min-w-0">
           <PromptInputTextarea
-            className="min-w-0 grow resize-none border-0! border-none! bg-transparent p-2 text-base font-medium leading-relaxed text-foreground outline-none ring-0 [-ms-overflow-style:none] [scrollbar-width:none] placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-scrollbar]:hidden"
+            className="min-w-0 resize-none border-0! border-none! bg-transparent px-2 py-3 text-base leading-relaxed text-foreground outline-none ring-0 placeholder:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 md:text-base"
             data-testid="multimodal-input"
-            maxHeight={200}
-            minHeight={40}
+            maxHeight={224}
+            minHeight={52}
+            style={{ maxHeight: "min(224px, 32dvh)" }}
             onChange={handleInput}
             placeholder={
               agentMode
@@ -598,15 +603,15 @@ function PureMultimodalInput({
             </div>
           ) : null}
         </div>
-        <PromptInputToolbar className="min-w-0 items-end gap-2 border-top-0! border-t-0! p-0 shadow-none dark:border-0 dark:border-transparent!">
-          <PromptInputTools className="min-w-0 flex-1 flex-wrap gap-0 sm:gap-0.5">
+        <PromptInputToolbar className={styles.toolbar}>
+          <div className={styles.mode}>
             <Button
               aria-label={lang === "ar" ? "الوكيل" : "Agent"}
               aria-pressed={agentMode}
               className={cn(
-                "h-8 gap-1 rounded-full px-2 font-semibold text-xs transition-all duration-200",
+                "h-10 gap-1.5 rounded-xl px-2.5 font-semibold text-xs transition-colors duration-150",
                 agentMode
-                  ? "shadow-md shadow-primary/30"
+                  ? "shadow-sm"
                   : "border border-primary/40 text-primary hover:bg-primary/10"
               )}
               data-testid="agent-mode-toggle"
@@ -619,7 +624,7 @@ function PureMultimodalInput({
               <Bot className="size-4" />
               {agentMode
                 ? lang === "ar"
-                  ? "الوكيل: مفعّل"
+                  ? "الوكيل مفعّل"
                   : "Agent: on"
                 : lang === "ar"
                   ? "الوكيل"
@@ -633,6 +638,20 @@ function PureMultimodalInput({
                 {lang === "ar" ? "رقّي للوكيل" : "Unlock agent"}
               </Link>
             )}
+          </div>
+          <div className={styles.model}>
+            <ModelSelectorCompact
+              availability={availability}
+              canUseAgentMode={canUseAgentMode}
+              onModelChange={onModelChange}
+              selectedModelId={selectedModelId}
+            />
+          </div>
+          <PromptInputTools
+            aria-label={lang === "ar" ? "أدوات الرسالة" : "Message tools"}
+            className={styles.tools}
+            role="group"
+          >
             {/* Classic voice row: tap the mic to dictate (tap again to stop
                 and the text lands in the box), tap the speaker to hear the
                 last reply, and the wave toggles hands-free voice chat. The
@@ -646,7 +665,7 @@ function PureMultimodalInput({
               aria-label={
                 lang === "ar" ? "اسمع آخر رد" : "Listen to the last reply"
               }
-              className="size-8 rounded-full p-0"
+              className="size-10 rounded-xl p-0"
               data-testid="speak-reply-button"
               disabled={!lastReplyText}
               onClick={handleSpeakLastReply}
@@ -663,7 +682,7 @@ function PureMultimodalInput({
             <Button
               aria-label={lang === "ar" ? "محادثة صوتية" : "Voice chat"}
               aria-pressed={voiceMode}
-              className="size-8 rounded-full p-0"
+              className="size-10 rounded-xl p-0"
               data-testid="voice-mode-toggle"
               onClick={() => {
                 if (!voiceMode) {
@@ -689,30 +708,26 @@ function PureMultimodalInput({
             </Button>
             <AttachmentsButton
               fileInputRef={fileInputRef}
+              lang={lang}
               selectedModelId={selectedModelId}
               status={status}
             />
             <LiveSessionConsole lang={lang} slug={chatId} />
-            <ModelSelectorCompact
-              availability={availability}
-              canUseAgentMode={canUseAgentMode}
-              onModelChange={onModelChange}
-              selectedModelId={selectedModelId}
-            />
+            <RealtimeVoiceControl lang={lang} />
           </PromptInputTools>
 
           <div
-            className="flex shrink-0 items-center self-end"
+            className={styles.submit}
             data-testid="composer-submit-slot"
           >
-            {status === "submitted" ? (
-              <StopButton setMessages={setMessages} stop={stop} />
+            {status === "submitted" || status === "streaming" ? (
+              <StopButton lang={lang} setMessages={setMessages} stop={stop} />
             ) : (
               <PromptInputSubmit
                 aria-label={lang === "ar" ? "إرسال الرسالة" : "Send message"}
-                className="size-9 shrink-0 rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/30 transition-all duration-200 hover:scale-105 hover:bg-primary/90 active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                className="size-11 shrink-0 rounded-2xl bg-primary text-primary-foreground shadow-sm transition-colors duration-150 hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
                 data-testid="send-button"
-                disabled={!input.trim() || uploadQueue.length > 0}
+                disabled={(!input.trim() && attachments.length === 0) || uploadQueue.length > 0}
                 status={status}
               >
                 <ArrowUpIcon size={16} />
@@ -812,10 +827,12 @@ export const MultimodalInput = memo(
 
 function PureAttachmentsButton({
   fileInputRef,
+  lang,
   status,
   selectedModelId,
 }: {
   fileInputRef: React.MutableRefObject<HTMLInputElement | null>;
+  lang: "ar" | "en";
   status: UseChatHelpers<ChatMessage>["status"];
   selectedModelId: string;
 }) {
@@ -824,10 +841,11 @@ function PureAttachmentsButton({
 
   return (
     <Button
-      className="size-8 rounded-full p-0 transition-colors hover:bg-accent"
-      aria-label="Attach image"
+      className="size-10 rounded-xl p-0 transition-colors hover:bg-accent"
+      aria-label={lang === "ar" ? "إرفاق صورة" : "Attach image"}
       data-testid="attachments-button"
       title="PNG · JPEG"
+      type="button"
       disabled={status !== "ready" || isReasoningModel}
       onClick={(event) => {
         event.preventDefault();
@@ -906,7 +924,10 @@ function PureModelSelectorCompact({
     <ModelSelector onOpenChange={setOpen} open={open}>
       <ModelSelectorTrigger asChild>
         <Button
-          className="h-8 w-auto max-w-[120px] justify-between px-2 sm:max-w-[160px] md:w-[200px]"
+          className="h-10 w-full min-w-0 justify-between rounded-xl px-2.5 text-xs"
+          data-testid="model-selector-trigger"
+          title={shownModel.name}
+          type="button"
           variant="ghost"
         >
           {provider && <ModelSelectorLogo provider={provider} />}
@@ -1011,15 +1032,19 @@ const ROUTING_OPTIONS = [
 ] as const;
 
 function PureStopButton({
+  lang,
   stop,
   setMessages,
 }: {
+  lang: "ar" | "en";
   stop: () => void;
   setMessages: UseChatHelpers<ChatMessage>["setMessages"];
 }) {
   return (
     <Button
-      className="size-7 rounded-full bg-foreground p-1 text-background transition-colors duration-200 hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
+      aria-label={lang === "ar" ? "إيقاف الرد" : "Stop response"}
+      className="size-11 rounded-2xl bg-foreground p-1 text-background transition-colors duration-150 hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
+      type="button"
       data-testid="stop-button"
       onClick={(event) => {
         event.preventDefault();

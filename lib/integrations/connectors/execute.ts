@@ -1,6 +1,13 @@
 import "server-only";
 
 import { isUuid } from "@/lib/db/tenant";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
+
+import {
+  inCurrentIntegrationScope,
+  type IntegrationDbPhase,
+} from "@/lib/integrations/db-phase";
+
 import { buildHeaders } from "@/lib/integrations/connectors/auth";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import type { ConnectorOperation } from "@/lib/integrations/connectors/types";
@@ -43,6 +50,7 @@ export type ConnectorRunResult =
         | "unknown_provider"
         | "unknown_operation"
         | "not_connected"
+        | "invalid_credentials"
         | "write_blocked"
         | "usage_limit"
         | "provider_error"
@@ -65,6 +73,21 @@ function credentialFields(
   return fields;
 }
 
+function invalidCredentialResult(
+  spec: { providerId: string; credentialHintEn: string },
+  operationId: string | null
+): ConnectorRunResult {
+  // A parser may include its input in an exception. Return only the registry's
+  // fixed format hint, never the exception or the stored credential.
+  return {
+    ok: false,
+    providerId: spec.providerId,
+    operationId,
+    code: "invalid_credentials",
+    error: `Stored connection details have an invalid format. Reconnect using: ${spec.credentialHintEn}`,
+  };
+}
+
 function compactRows(rows: unknown[], limit = 5) {
   return rows.slice(0, limit).map((row) => {
     if (!row || typeof row !== "object") {
@@ -81,7 +104,10 @@ function compactRows(rows: unknown[], limit = 5) {
   });
 }
 
-function summarize(payload: Record<string, unknown>, operation: ConnectorOperation) {
+function summarize(
+  payload: Record<string, unknown>,
+  operation: ConnectorOperation
+) {
   if (operation.responseKind === "text") {
     const text = String(payload.text ?? "");
     return { preview: text.slice(0, 600), length: text.length };
@@ -108,14 +134,18 @@ function summarize(payload: Record<string, unknown>, operation: ConnectorOperati
 }
 
 async function fetchOperation(
+  // Every provider now goes through the outbound guard (#538), so the id no longer picks the client.
+  _providerId: string,
   url: string,
   init: RequestInit
 ): Promise<{ status: number; ok: boolean; body: string; contentType: string }> {
-  const response = await fetch(url, {
+  const response = await guardedFetch(url, {
     ...init,
     cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
-  });
+    signal: init.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
+      : AbortSignal.timeout(20_000),
+  }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
   const contentType = response.headers.get("content-type") ?? "";
   return {
     status: response.status,
@@ -127,24 +157,37 @@ async function fetchOperation(
 
 type ConnectorScope = { workspaceId: string; userId?: string | null };
 
-async function loadConnectorTokens(input: ConnectorScope, providerId: string) {
+async function loadConnectorTokens(
+  input: ConnectorScope,
+  providerId: string,
+  runDb: IntegrationDbPhase
+) {
+  const read = () => getIntegrationTokens(input.workspaceId, providerId);
+  // Other providers keep main's contract: a DB phase that fails to commit propagates.
+  if (providerId !== "notion") return { tokens: await runDb(read) };
   try {
-    const read = () => getIntegrationTokens(input.workspaceId, providerId);
-    if (providerId !== "notion") return { tokens: await read() };
     // Scheduled tasks have no authenticated user. Keep their existing tenant-
-    // scoped reads without holding a write lock on the credential row.
+    // scoped reads without holding a write lock on the credential row. An
+    // authenticated read uses Notion's own independent, committed transaction.
     const tokens = isUuid(input.userId)
       ? await withNotionConnectionTransaction(input, read)
-      : await getIntegrationTokens(input.workspaceId, providerId, { recordUse: false });
+      : await runDb(() =>
+          getIntegrationTokens(input.workspaceId, providerId, { recordUse: false })
+        );
     return { tokens };
   } catch {
     return { error: "Could not load the workspace connection" };
   }
 }
 
-async function recordConnectorError(input: ConnectorScope, providerId: string, message: string) {
+async function recordConnectorError(
+  input: ConnectorScope,
+  providerId: string,
+  message: string,
+  runDb: IntegrationDbPhase
+) {
   const write = () => markConnectionError(input.workspaceId, providerId, message);
-  if (providerId !== "notion") await write();
+  if (providerId !== "notion") await runDb(write);
   else if (isUuid(input.userId)) await withNotionConnectionTransaction(input, write);
 }
 
@@ -155,12 +198,12 @@ function fetchConnectorRead(
   url: string,
   init: RequestInit,
 ) {
-  if (providerId !== "notion") return fetchOperation(url, init);
+  if (providerId !== "notion") return fetchOperation(providerId, url, init);
   return readWithNotionRefresh(input, tokens, (accessToken) => {
-    if (!accessToken) return fetchOperation(url, init);
+    if (!accessToken) return fetchOperation(providerId, url, init);
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${accessToken}`);
-    return fetchOperation(url, { ...init, headers });
+    return fetchOperation(providerId, url, { ...init, headers });
   });
 }
 
@@ -169,6 +212,7 @@ export async function runConnectorOperation(input: {
   providerId: string;
   operationId: string;
   userId?: string | null;
+  runDb?: IntegrationDbPhase;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -180,7 +224,9 @@ export async function runConnectorOperation(input: {
       code: "unknown_provider",
     };
   }
-  const operation = spec.operations.find((entry) => entry.id === input.operationId);
+  const operation = spec.operations.find(
+    (entry) => entry.id === input.operationId
+  );
   if (!operation) {
     return {
       ok: false,
@@ -200,7 +246,8 @@ export async function runConnectorOperation(input: {
     };
   }
 
-  const connection = await loadConnectorTokens(input, spec.providerId);
+  const runDb = input.runDb ?? inCurrentIntegrationScope;
+  const connection = await loadConnectorTokens(input, spec.providerId, runDb);
   if (connection.error) {
     return { ok: false, providerId: spec.providerId, operationId: operation.id, error: connection.error, code: "network_error" };
   }
@@ -217,20 +264,44 @@ export async function runConnectorOperation(input: {
   }
 
   const metric = `connector_read_${spec.providerId}`;
-  const used = await getIntegrationUsage(input.workspaceId, metric);
+  const used = await runDb(() =>
+    getIntegrationUsage(input.workspaceId, metric)
+  );
   if (used >= CONNECTOR_READ_CAP_PER_MONTH) {
     return {
       ok: false,
       providerId: spec.providerId,
       operationId: operation.id,
-      error: `monthly read cap reached (${used}/${CONNECTOR_READ_CAP_PER_MONTH}); raises plan to continue`,
+      error: `monthly read cap reached (${used}/${CONNECTOR_READ_CAP_PER_MONTH}); wait for the monthly reset or contact support`,
       code: "usage_limit",
     };
   }
 
   const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
-  const url = operation.url(fields);
+  let fields: Record<string, string>;
+  try {
+    fields = credentialFields(raw, spec.parse, stored);
+  } catch {
+    return invalidCredentialResult(spec, operation.id);
+  }
+  if (
+    operation.requiredCredentialField &&
+    !fields[operation.requiredCredentialField]
+  ) {
+    return {
+      ok: false,
+      providerId: spec.providerId,
+      operationId: operation.id,
+      error: spec.credentialHintEn,
+      code: "not_configured",
+    };
+  }
+  let url: string;
+  try {
+    url = operation.url(fields);
+  } catch {
+    return invalidCredentialResult(spec, operation.id);
+  }
   const headers: Record<string, string> = {
     Accept: "application/json",
     "User-Agent": "zooka-ai",
@@ -247,31 +318,46 @@ export async function runConnectorOperation(input: {
       headers,
       body,
     });
+    let payload: Record<string, unknown> | undefined;
+    let failure = result.ok ? null : `provider returned ${result.status}`;
+    if (!failure && operation.mapResponse) {
+      try {
+        payload = operation.mapResponse(safeJson(result.body));
+      } catch (error) {
+        failure =
+          error instanceof Error
+            ? error.message
+            : "provider returned an invalid response";
+      }
+    }
 
-    await recordIntegrationUsage(input.workspaceId, metric, 1);
-    await appendAudit({
-      workspaceId: input.workspaceId,
-      providerId: spec.providerId,
-      action: `read:${operation.id}`,
-      userId: input.userId ?? null,
-      detail: { status: result.status, ok: result.ok },
+    await runDb(async () => {
+      await recordIntegrationUsage(input.workspaceId, metric, 1);
+      await appendAudit({
+        workspaceId: input.workspaceId,
+        providerId: spec.providerId,
+        action: `read:${operation.id}`,
+        userId: input.userId ?? null,
+        detail: { status: result.status, ok: failure === null },
+      });
     });
 
-    if (!result.ok) {
-      const message = `provider returned ${result.status}`;
+    if (failure !== null) {
+      const reason = failure;
+      // A Notion 403 is a page-sharing answer, not a broken credential (#504).
       if (result.status === 401 || (result.status === 403 && spec.providerId !== "notion")) {
-        await recordConnectorError(input, spec.providerId, message);
+        await recordConnectorError(input, spec.providerId, reason, runDb);
       }
       return {
         ok: false,
         providerId: spec.providerId,
         operationId: operation.id,
-        error: message,
+        error: failure,
         code: "provider_error",
       };
     }
 
-    const payload =
+    payload ??=
       operation.responseKind === "text"
         ? { text: result.body }
         : (JSON.parse(result.body) as Record<string, unknown>);
@@ -291,15 +377,17 @@ export async function runConnectorOperation(input: {
   } catch (error) {
     const message = error instanceof Error ? error.message : "network error";
     if (error instanceof NotionRefreshError && error.attemptedRead) {
-      await recordIntegrationUsage(input.workspaceId, metric, 1);
+      await runDb(() => recordIntegrationUsage(input.workspaceId, metric, 1));
     }
-    await appendAudit({
-      workspaceId: input.workspaceId,
-      providerId: spec.providerId,
-      action: `read_failed:${operation.id}`,
-      userId: input.userId ?? null,
-      detail: { error: message },
-    });
+    await runDb(() =>
+      appendAudit({
+        workspaceId: input.workspaceId,
+        providerId: spec.providerId,
+        action: `read_failed:${operation.id}`,
+        userId: input.userId ?? null,
+        detail: { error: message },
+      })
+    );
     return {
       ok: false,
       providerId: spec.providerId,
@@ -315,6 +403,8 @@ export async function verifyConnectorConnection(input: {
   workspaceId: string;
   providerId: string;
   userId?: string | null;
+  runDb?: IntegrationDbPhase;
+  signal?: AbortSignal;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -326,7 +416,8 @@ export async function verifyConnectorConnection(input: {
       code: "unknown_provider",
     };
   }
-  const connection = await loadConnectorTokens(input, spec.providerId);
+  const runDb = input.runDb ?? inCurrentIntegrationScope;
+  const connection = await loadConnectorTokens(input, spec.providerId, runDb);
   if (connection.error) {
     return { ok: false, providerId: spec.providerId, operationId: null, error: connection.error, code: "network_error" };
   }
@@ -342,19 +433,36 @@ export async function verifyConnectorConnection(input: {
     };
   }
   const { accessToken: _token, ...stored } = tokens;
-  const fields = credentialFields(raw, spec.parse, stored);
+  let fields: Record<string, string>;
+  let url: string;
   try {
-    const result = await fetchConnectorRead(input, spec.providerId, tokens, spec.verify.url(fields), {
+    fields = credentialFields(raw, spec.parse, stored);
+    url = spec.verify.url(fields);
+  } catch {
+    return invalidCredentialResult(spec, null);
+  }
+  try {
+    const result = await fetchConnectorRead(input, spec.providerId, tokens, url, {
       method: spec.verify.method,
+      signal: input.signal,
       headers: {
         Accept: "application/json",
         "User-Agent": "zooka-ai",
         ...buildHeaders(spec, fields),
+        ...(spec.verify.contentType
+          ? { "Content-Type": spec.verify.contentType }
+          : {}),
       },
+      body: spec.verify.body?.(fields),
     });
     if (!result.ok) {
       if (spec.providerId !== "notion" || result.status === 401) {
-        await recordConnectorError(input, spec.providerId, `provider returned ${result.status}`);
+        await recordConnectorError(
+          input,
+          spec.providerId,
+          `provider returned ${result.status}`,
+          runDb
+        );
       }
       return {
         ok: false,
@@ -364,16 +472,16 @@ export async function verifyConnectorConnection(input: {
         code: "provider_error",
       };
     }
-    const described = spec.describe(
-      safeJson(result.body)
+    const described = spec.describe(safeJson(result.body));
+    await runDb(() =>
+      appendAudit({
+        workspaceId: input.workspaceId,
+        providerId: spec.providerId,
+        action: "verified",
+        userId: input.userId ?? null,
+        detail: { status: result.status },
+      })
     );
-    await appendAudit({
-      workspaceId: input.workspaceId,
-      providerId: spec.providerId,
-      action: "verified",
-      userId: input.userId ?? null,
-      detail: { status: result.status },
-    });
     return {
       ok: true,
       providerId: spec.providerId,

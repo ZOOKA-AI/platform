@@ -1,8 +1,10 @@
 import "server-only";
 
 import { AD_CONNECTOR_SPECS } from "@/lib/integrations/connectors/ads-registry";
+import { SHOPIFY_CONNECTOR_SETTINGS } from "@/lib/integrations/connectors/shopify";
 import {
   type ConnectorSpec,
+  connectorPathSegment,
   requireFields,
   splitCredential,
 } from "@/lib/integrations/connectors/types";
@@ -149,7 +151,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     verify: {
       method: "GET",
       url: (f) =>
-        `https://api.twilio.com/2010-04-01/Accounts/${f.sid}.json`,
+        `https://api.twilio.com/2010-04-01/Accounts/${connectorPathSegment(f.sid)}.json`,
     },
     describe: (payload) => {
       if (!text(payload, "sid")) {
@@ -169,7 +171,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://api.twilio.com/2010-04-01/Accounts/${f.sid}/IncomingPhoneNumbers.json?PageSize=20`,
+          `https://api.twilio.com/2010-04-01/Accounts/${connectorPathSegment(f.sid)}/IncomingPhoneNumbers.json?PageSize=20`,
         collectionPath: "incoming_phone_numbers",
         docsUrl:
           "https://www.twilio.com/docs/phone-numbers/api/incomingphonenumber-resource",
@@ -183,67 +185,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     writeStatus:
       "Sending SMS or placing calls is excluded: no write path without explicit owner approval.",
   },
-  {
-    providerId: "shopify",
-    label: "Shopify",
-    labelAr: "شوبيفاي",
-    credentialType: "oauth",
-    credentialHintEn: "Admin API token and store domain, pasted as TOKEN|store.myshopify.com",
-    credentialHintAr: "توكن Admin API ونطاق المتجر بصيغة TOKEN|store.myshopify.com",
-    parse: (raw) => {
-      const [token, shop] = splitCredential(raw);
-      const host = (shop ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "");
-      return requireFields({ token: token ?? "", shop: host }, ["token", "shop"]);
-    },
-    auth: { kind: "headers", headers: { "X-Shopify-Access-Token": "{token}" } },
-    verify: {
-      method: "GET",
-      url: (f) => `https://${f.shop}/admin/api/2024-10/shop.json`,
-    },
-    describe: (payload) => {
-      const shop = nested(payload, "shop");
-      if (!text(shop, "domain")) {
-        throw new Error("shopify returned no shop for this token");
-      }
-      return {
-        accountId: text(shop, "domain"),
-        accountName: text(shop, "name"),
-        extra: {
-          shopDomain: text(shop, "myshopify_domain"),
-          shopEmail: text(shop, "email"),
-        },
-      };
-    },
-    operations: [
-      {
-        id: "list_products",
-        titleEn: "List products",
-        titleAr: "سرد المنتجات",
-        kind: "read",
-        method: "GET",
-        url: (f) => `https://${f.shop}/admin/api/2024-10/products.json?limit=10`,
-        collectionPath: "products",
-        docsUrl: "https://shopify.dev/docs/api/admin-rest",
-      },
-      {
-        id: "count_orders",
-        titleEn: "Count orders",
-        titleAr: "عدّ الطلبات",
-        kind: "read",
-        method: "GET",
-        url: (f) =>
-          `https://${f.shop}/admin/api/2024-10/orders/count.json?status=any`,
-        docsUrl: "https://shopify.dev/docs/api/admin-rest",
-      },
-    ],
-    blockers: [
-      "A custom app must be installed in the tenant's store to mint the Admin API token.",
-    ],
-    scopes: ["read_products", "read_orders"],
-    docsUrl: "https://shopify.dev/docs/apps/auth/admin-app-access-tokens",
-    writeStatus:
-      "Product and order changes are not implemented; reads only in this release.",
-  },
+  { providerId: "shopify", ...SHOPIFY_CONNECTOR_SETTINGS },
   {
     providerId: "tiktok",
     label: "TikTok",
@@ -256,7 +198,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     verify: {
       method: "GET",
       url: () =>
-        "https://open.tiktokapis.com/v2/user/info/?fields=open_id,union_id,display_name,username,avatar_url,follower_count",
+        "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url",
     },
     describe: (payload) => {
       const error = nested(payload, "error");
@@ -278,6 +220,16 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
       };
     },
     operations: [
+      {
+        id: "basic_profile",
+        titleEn: "Read the basic profile",
+        titleAr: "قراءة الملف الأساسي",
+        kind: "read",
+        method: "GET",
+        url: () => "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url",
+        collectionPath: "data",
+        docsUrl: "https://developers.tiktok.com/doc/tiktok-api-v2-get-user-info",
+      },
       {
         id: "profile",
         titleEn: "Read profile",
@@ -303,20 +255,21 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     label: "WhatsApp Business",
     labelAr: "واتساب للأعمال",
     credentialType: "oauth",
-    credentialHintEn: "Phone number id and system-user token, pasted as PHONE_NUMBER_ID|TOKEN",
-    credentialHintAr: "معرّف الرقم وتوكن مستخدم النظام بصيغة PHONE_NUMBER_ID|TOKEN",
+    credentialHintEn: "PHONE_NUMBER_ID|TOKEN, optionally followed by |WABA_ID for message templates",
+    credentialHintAr: "أدخل PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID لقراءة القوالب",
     parse: (raw) => {
-      const [phoneNumberId, token] = splitCredential(raw);
-      return requireFields(
-        { phoneNumberId: phoneNumberId ?? "", token: token ?? "" },
-        ["phoneNumberId", "token"]
-      );
+      const [phoneNumberId, token, wabaId, ...extra] = raw.split("|").map((part) => part.trim());
+      if (!/^\d+$/.test(phoneNumberId ?? "") || !token || extra.length ||
+          (wabaId !== undefined && !/^\d+$/.test(wabaId))) {
+        throw new Error("Expected PHONE_NUMBER_ID|TOKEN with an optional numeric WABA_ID.");
+      }
+      return { phoneNumberId, token, wabaId: wabaId ?? "" };
     },
     auth: { kind: "bearer" },
     verify: {
       method: "GET",
       url: (f) =>
-        `https://graph.facebook.com/v21.0/${f.phoneNumberId}?fields=id,verified_name,display_phone_number,quality_rating`,
+        `https://graph.facebook.com/v21.0/${connectorPathSegment(f.phoneNumberId)}?fields=id,verified_name,display_phone_number,quality_rating`,
     },
     describe: (payload) => {
       if (!text(payload, "id")) {
@@ -342,17 +295,18 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://graph.facebook.com/v21.0/${f.phoneNumberId}?fields=id,verified_name,display_phone_number,quality_rating,platform_type`,
+          `https://graph.facebook.com/v21.0/${connectorPathSegment(f.phoneNumberId)}?fields=id,verified_name,display_phone_number,quality_rating,platform_type`,
         docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
       },
       {
         id: "list_templates",
+        requiredCredentialField: "wabaId",
         titleEn: "List message templates",
         titleAr: "سرد قوالب الرسائل",
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://graph.facebook.com/v21.0/${f.phoneNumberId}/message_templates?limit=20`,
+          `https://graph.facebook.com/v21.0/${connectorPathSegment(f.wabaId)}/message_templates?limit=20`,
         collectionPath: "data",
         docsUrl:
           "https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates",
@@ -361,7 +315,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     blockers: [
       "The tenant needs an approved WhatsApp Business Account with a verified number assigned to the app that issued the token.",
     ],
-    scopes: ["whatsapp_business_messaging"],
+    scopes: ["whatsapp_business_management"],
     docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
     writeStatus:
       "Sending messages is excluded from this release; it needs an approved WABA and explicit approval per send.",
@@ -404,7 +358,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://api.x.com/2/users/${f.xUserId ?? "me"}/tweets?max_results=5`,
+          `https://api.x.com/2/users/${connectorPathSegment(f.xUserId ?? "me")}/tweets?max_results=5`,
         collectionPath: "data",
         docsUrl: "https://developer.x.com/en/docs/x-api/tweets/timelines",
       },

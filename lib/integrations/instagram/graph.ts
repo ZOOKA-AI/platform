@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getIntegrationTokens,
   markConnectionError,
@@ -86,8 +88,8 @@ async function graphRequest(
   }
 }
 
-export async function getInstagramProfile(workspaceId: string) {
-  const credentials = await getInstagramCredentials(workspaceId);
+export async function getInstagramProfile(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
@@ -102,7 +104,7 @@ export async function getInstagramProfile(workspaceId: string) {
     }
   );
   if (!result.ok) {
-    await markConnectionError(workspaceId, "instagram", result.error);
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error));
     return result;
   }
   return { ok: true as const, data: result.data };
@@ -110,9 +112,10 @@ export async function getInstagramProfile(workspaceId: string) {
 
 export async function listInstagramMedia(
   workspaceId: string,
-  limit = 10
+  limit = 10,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await getInstagramCredentials(workspaceId);
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
@@ -128,7 +131,7 @@ export async function listInstagramMedia(
     }
   );
   if (!result.ok) {
-    await markConnectionError(workspaceId, "instagram", result.error);
+    await runDb(() => markConnectionError(workspaceId, "instagram", result.error));
     return result;
   }
   const items = Array.isArray(result.data.data)
@@ -156,9 +159,10 @@ export async function publishInstagramMedia(
     imageUrl?: string;
     videoUrl?: string;
     shareToFeed?: boolean;
-  }
+  },
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await getInstagramCredentials(workspaceId);
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
@@ -188,7 +192,7 @@ export async function publishInstagramMedia(
     { method: "POST", body: containerBody }
   );
   if (!created.ok) {
-    await markConnectionError(workspaceId, "instagram", created.error);
+    await runDb(() => markConnectionError(workspaceId, "instagram", created.error));
     return created;
   }
   const creationId =
@@ -214,7 +218,7 @@ export async function publishInstagramMedia(
           typeof status.data.status === "string"
             ? status.data.status
             : "Instagram could not process the media.";
-        await markConnectionError(workspaceId, "instagram", detail);
+        await runDb(() => markConnectionError(workspaceId, "instagram", detail));
         return { ok: false as const, error: detail };
       }
     }
@@ -229,7 +233,7 @@ export async function publishInstagramMedia(
     { method: "POST", body: { creation_id: creationId } }
   );
   if (!published.ok) {
-    await markConnectionError(workspaceId, "instagram", published.error);
+    await runDb(() => markConnectionError(workspaceId, "instagram", published.error));
     return published;
   }
   const mediaId = typeof published.data.id === "string" ? published.data.id : null;

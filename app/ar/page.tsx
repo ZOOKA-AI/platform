@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { workspaceCapabilities } from "@/lib/marketing/workspace-capabilities";
 import { SITE_URL } from "@/lib/site";
 
 const PAGE_URL = `${SITE_URL}/ar`;
@@ -33,33 +34,6 @@ const TASKS = [
   "جهّز عرض سعر لشركة مقاولات بصيغة جدول",
   "اقترح خطة تسويق شهرية لمطعم في دبي",
   "صغ بريدًا لمتابعة فاتورة متأخرة بلطف",
-];
-
-const CAPABILITIES = [
-  {
-    title: "بريد إلكتروني نيابةً عنك",
-    body: "يقرأ ويبحث ويرسل من جيميل حسابك الخاص بعد موافقتك، ويحفظ الرموز مشفّرة لمساحة عملك فقط.",
-  },
-  {
-    title: "ملفاتك ومستنداتك",
-    body: "يبحث في درايف ويقرأ المستندات ويستخدمها كسياق للرد، ويحفظ ما يولّده في ملفاتك.",
-  },
-  {
-    title: "كود ونشر",
-    body: "يقرأ مستودعات جيت هب، يفتح المهام، ويراجع النشر — دون أن تنسخ وتلصق أي شيء.",
-  },
-  {
-    title: "أتمتة حقيقية",
-    body: "يشغّل سير عمل n8n الخاص بك ويحوّل الطلبات المتكررة إلى خطوات تعمل من نفسها.",
-  },
-  {
-    title: "قرارات بموافقتك",
-    body: "ينفّذ المهمة كاملة بنفسه، ولا يتوقف ليسألك إلا عند قرار حساس أو إنفاق أو إرسال لطرف خارجي.",
-  },
-  {
-    title: "باقات تتمايز بوضوح",
-    body: "فرد، شركة، مكتب، أو مؤسسة بفروع: لكل مستوى حدوده وعدد أعضائه وسجل تدقيقه.",
-  },
 ];
 
 const PLANS = [
@@ -156,7 +130,7 @@ export default function ArabicLandingPage() {
         url: PAGE_URL,
         inLanguage: "ar",
         description:
-          "وكيل ذكاء اصطناعي لشركات الخدمات في الإمارات: ردود العملاء، عروض الأسعار، الفواتير، والأتمتة.",
+          "مساحة عمل للذكاء الاصطناعي بالعربية والإنجليزية تجمع المحادثات والوكلاء والاستوديو والتكاملات.",
         offers: {
           "@type": "AggregateOffer",
           priceCurrency: "USD",
@@ -192,14 +166,14 @@ export default function ArabicLandingPage() {
       <main className="mx-auto max-w-5xl px-5 py-16">
         <section className="text-center">
           <p className="mb-4 inline-block rounded-full bg-blue-50 px-4 py-1 text-blue-700 text-sm">
-            مصمم لشركات الخدمات في الإمارات
+            مساحة عمل زوكا للذكاء الاصطناعي
           </p>
           <h1 className="mx-auto max-w-3xl text-balance font-bold text-4xl leading-tight md:text-5xl">
-            موظف ذكي يرد على عملائك ويُنجز المهمة من محادثة واحدة
+            اكتب ردودك وجهّز مستنداتك من مساحة عمل واحدة
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-lg text-slate-600 leading-relaxed">
-            Zooka يكتب الردود، يجهّز عروض الأسعار والفواتير، ويتابع الطلبات — بالعربية
-            أو الإنجليزية، وبلغة أعمال محترمة.
+            استخدم زوكا بالعربية أو الإنجليزية لصياغة رد أو تلخيص مستند أو تجهيز
+            محتوى في الاستوديو. راجع إعدادات مساحة العمل لمعرفة الأدوات المتاحة لحسابك.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
@@ -240,10 +214,10 @@ export default function ArabicLandingPage() {
         <section className="mt-16">
           <h2 className="mb-6 text-center font-semibold text-2xl">ماذا يستطيع Zooka أن يفعل؟</h2>
           <div className="grid gap-4 md:grid-cols-3">
-            {CAPABILITIES.map((item) => (
-              <div className="rounded-2xl border border-slate-200 p-5" key={item.title}>
-                <h3 className="mb-2 font-semibold">{item.title}</h3>
-                <p className="text-slate-600 text-sm leading-relaxed">{item.body}</p>
+            {workspaceCapabilities.map((item) => (
+              <div className="rounded-2xl border border-slate-200 p-5" key={item.title.en}>
+                <h3 className="mb-2 font-semibold">{item.title.ar}</h3>
+                <p className="text-slate-600 text-sm leading-relaxed">{item.body.ar}</p>
               </div>
             ))}
           </div>
@@ -315,9 +289,9 @@ export default function ArabicLandingPage() {
 
         <footer className="mt-12 text-center text-slate-500 text-sm">
           <p>
-            <Link className="hover:text-slate-700" href="/">
+            <a className="hover:text-slate-700" href="/en" hrefLang="en" lang="en">
               English
-            </Link>
+            </a>
             {" · "}
             <Link className="hover:text-slate-700" href="/contact">
               تواصل معنا

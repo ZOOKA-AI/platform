@@ -61,7 +61,7 @@ describe("pasted-token probe renewal", () => {
     expect(result.ok).toBe(true);
     expect(result.account).toBe("Royalharoon.com");
     expect(result.detail.renewed).toBe(true);
-    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws");
+    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws", expect.any(Function));
     expect(seen).toHaveLength(2);
     vi.unstubAllGlobals();
   });
@@ -78,7 +78,7 @@ describe("pasted-token probe renewal", () => {
 
     expect(result.ok).toBe(false);
     expect(result.code).toBe("unauthorized");
-    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws");
+    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws", expect.any(Function));
     vi.unstubAllGlobals();
   });
 
@@ -97,3 +97,7 @@ describe("pasted-token probe renewal", () => {
     vi.unstubAllGlobals();
   });
 });
+
+vi.mock("@/lib/studio/outbound-guard", () => ({
+  guardedFetch: (url: string, init?: RequestInit) => fetch(url, init),
+}));

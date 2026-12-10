@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "fixture-telegram-webhook");
   mocks.findChannel.mockResolvedValue({ id: "channel", createdBy: "owner", organizationId: "workspace", secretName: "bot" });
-  mocks.getSecret.mockResolvedValue('{"token":"fixture","replyLanguage":"ar","ownerTelegramUserId":"1234"}');
+  mocks.getSecret.mockResolvedValue('{"token":"123:fixture","replyLanguage":"ar","ownerTelegramUserId":"1234"}');
   mocks.askAgent.mockResolvedValue({ ok: true, reply: "تم الفحص" });
   mocks.sendMessage.mockResolvedValue({ ok: true });
 });

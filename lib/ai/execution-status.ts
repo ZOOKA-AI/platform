@@ -52,9 +52,39 @@ export type ExecutionLogEntry = {
   connectorState?: string | null;
   /** True when this call ran only after the user approved it in the chat. */
   approved?: boolean;
+  /** Bounded facts about this call; never proof that the entire task completed. */
+  evidence?: ExecutionEvidence;
   /** ZOOKA Proof: whether a create/update returned something the user can check. */
   proof?: import("@/lib/proof/evidence").Proof;
 };
+
+/** Metadata only: never retain provider payloads, issue bodies, URLs or secrets. */
+export interface ExecutionEvidence {
+  scope: "issue_and_pull_request_metadata_only" | "tool_result_only";
+  taskCompleted: false;
+  returnedCount?: number;
+  hasMore?: boolean;
+  inspectedFiles?: false;
+  inspectedChecks?: false;
+  inspectedLogs?: false;
+}
+
+export function executionEvidence(tool: string, output: unknown): ExecutionEvidence {
+  if (tool !== "listGitHubIssues") {
+    return { scope: "tool_result_only", taskCompleted: false };
+  }
+  const record = output && typeof output === "object" ? output as Record<string, unknown> : {};
+  return {
+    scope: "issue_and_pull_request_metadata_only",
+    taskCompleted: false,
+    ...(typeof record.returnedCount === "number" && Number.isSafeInteger(record.returnedCount) && record.returnedCount >= 0
+      ? { returnedCount: record.returnedCount } : {}),
+    ...(typeof record.hasMore === "boolean" ? { hasMore: record.hasMore } : {}),
+    inspectedFiles: false,
+    inspectedChecks: false,
+    inspectedLogs: false,
+  };
+}
 
 /** What the server knows about the model that answered, sent with every assistant reply. */
 export type ModelRunInfo = {
@@ -69,6 +99,8 @@ export type ModelRunInfo = {
 };
 
 export type RunReport = {
+  /** Deployment provenance, not a model-invented version or completion claim. */
+  agentBuild?: { revision: string | null; continuationPolicy: "bounded-read-v2" };
   model: ModelRunInfo;
   /** `level` is "limited" when agent mode is on but no tool that acts is actually exposed. */
   agentMode: { requested: boolean; active: boolean; level?: "off" | "limited" | "full" };
@@ -80,6 +112,8 @@ export type RunReport = {
     selected: string;
     reason: string;
     estimatedCostUsd: number | null;
+    /** Catalog estimate from recorded usage. Older reports used actualCostUsd for this estimate. */
+    usageEstimateUsd?: number | null;
     actualCostUsd: number | null;
     inputTokens: number | null;
     outputTokens: number | null;
@@ -145,6 +179,9 @@ export function outcomeForError(message: string): ToolOutcome {
 export function classifyToolOutput(output: unknown): ToolOutcome {
   if (output === undefined || output === null) {
     return { status: "FAILED", error: "The tool returned no result." };
+  }
+  if (typeof output === "string" && output.trim() === "NO CONTENT AVAILABLE") {
+    return { status: "FAILED", error: "The connector returned no readable content; access is not verified." };
   }
   if (typeof output !== "object" || Array.isArray(output)) {
     return { status: "SUCCESS" };

@@ -61,6 +61,16 @@ export type ChannelCredentials = {
 };
 
 /** Reads the JSON stored in the vault and rejects anything incomplete. */
+/** Same shape the Telegram connector accepts (lib/integrations/telegram-bot/token.ts). */
+export function isTelegramBotToken(value: string | undefined): value is string {
+  return typeof value === "string" && /^[1-9]\d{0,19}:[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
+/** A WhatsApp Business phone number id is a numeric Graph object id. */
+export function isWhatsAppPhoneNumberId(value: string | undefined): value is string {
+  return typeof value === "string" && /^\d{1,32}$/.test(value);
+}
+
 export function parseChannelCredentials(provider: ChannelProvider, raw: string): ChannelCredentials | null {
   let parsed: unknown;
   try {
@@ -80,6 +90,14 @@ export function parseChannelCredentials(provider: ChannelProvider, raw: string):
   }
   const token = String(record.token).trim();
   const phoneNumberId = typeof record.phoneNumberId === "string" ? record.phoneNumberId.trim() : undefined;
+  // A stored credential is data, never part of an API path: it cannot pick the provider method
+  // (Telegram) or the Graph object (WhatsApp). Anything outside the expected shape is unusable.
+  if (provider === "telegram" && !isTelegramBotToken(token)) {
+    return null;
+  }
+  if (provider === "whatsapp" && !isWhatsAppPhoneNumberId(phoneNumberId)) {
+    return null;
+  }
   const ownerId = provider === "telegram" ? record.ownerTelegramUserId : undefined;
   if (ownerId !== undefined && (typeof ownerId !== "string" || !/^[1-9]\d{3,19}$/.test(ownerId))) {
     return null;

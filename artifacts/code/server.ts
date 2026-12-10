@@ -6,19 +6,26 @@ import { createDocumentHandler } from "@/lib/artifacts/server";
 
 export const codeDocumentHandler = createDocumentHandler<"code">({
   kind: "code",
-  onCreateDocument: async ({ title, dataStream }) => {
+  onCreateDocument: async ({ title, requestText, dataStream, abortSignal }) => {
     let draftContent = "";
 
     const { fullStream } = streamObject({
       model: getArtifactModel(),
+      abortSignal,
+      maxRetries: 0,
+      maxOutputTokens: 4096,
       system: codePrompt,
-      prompt: title,
+      prompt: requestText?.trim()
+        ? `Document title: ${title}\n\nUser request:\n${requestText}`
+        : title,
       schema: z.object({
         code: z.string(),
       }),
     });
 
     for await (const delta of fullStream) {
+      if (delta.type === "error") throw delta.error;
+      abortSignal?.throwIfAborted();
       const { type } = delta;
 
       if (type === "object") {
@@ -39,11 +46,19 @@ export const codeDocumentHandler = createDocumentHandler<"code">({
 
     return draftContent;
   },
-  onUpdateDocument: async ({ document, description, dataStream }) => {
+  onUpdateDocument: async ({
+    document,
+    description,
+    dataStream,
+    abortSignal,
+  }) => {
     let draftContent = "";
 
     const { fullStream } = streamObject({
       model: getArtifactModel(),
+      abortSignal,
+      maxRetries: 0,
+      maxOutputTokens: 4096,
       system: updateDocumentPrompt(document.content, "code"),
       prompt: description,
       schema: z.object({
@@ -52,6 +67,8 @@ export const codeDocumentHandler = createDocumentHandler<"code">({
     });
 
     for await (const delta of fullStream) {
+      if (delta.type === "error") throw delta.error;
+      abortSignal?.throwIfAborted();
       const { type } = delta;
 
       if (type === "object") {
