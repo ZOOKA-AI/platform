@@ -115,6 +115,12 @@ jobs:
       - name: Audit production dependency candidate
         if: always() && !cancelled()
         run: pnpm audit --prod --json > dependency-audit.json
+      - name: Record reviewed dependency diff and blob identities
+        if: success()
+        run: |
+          git hash-object package.json pnpm-lock.yaml patches/exceljs@4.4.0.patch | sed 's/^/CANDIDATE_BLOB /'
+          base64 -w 4000 dependency-candidate.patch | sed 's/^/CANDIDATE_DIFF_B64 /'
+          base64 -w 4000 patches/exceljs@4.4.0.patch | sed 's/^/CANDIDATE_EXCEL_PATCH_B64 /'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
