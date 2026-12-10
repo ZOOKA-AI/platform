@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   audit: vi.fn(),
   createTask: vi.fn(),
   inspector: vi.fn(),
+  auditor: vi.fn(),
   taskStatus: vi.fn(),
   stopped: vi.fn(),
   record: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("@/lib/media/gateway-image", () => ({ generateStoredImage: vi.fn() }));
 vi.mock("@/lib/agents/command-center", () => ({
   createTask: m.createTask,
   ensureInspectorAgent: m.inspector,
+  ensureAuditAgent: m.auditor,
 }));
 vi.mock("@/lib/agents/emergency", () => ({
   EMERGENCY_STOP: "EMERGENCY_STOP",
@@ -70,6 +72,7 @@ beforeEach(() => {
     agentId: "inspector-1",
     created: false,
   });
+  m.auditor.mockResolvedValue({ ok: true, agentId: "auditor-1", created: false });
   m.taskStatus.mockResolvedValue("completed");
   m.scheduler.mockResolvedValue({ ran: true, succeeded: 1 });
 });
@@ -217,4 +220,50 @@ test("a disabled inspector stays disabled and no check is queued", async () => {
 test("the evolution cycle does not touch the inspector", async () => {
   await runCommand({ ...owner, text: "طوّر نفسك" });
   expect(m.inspector).not.toHaveBeenCalled();
+});
+
+test("the full platform audit has its own command, matched before the inspector", () => {
+  for (const text of ["افحص المنصة بالكامل", "فحص المنصة الشامل", "full platform audit"]) {
+    const parsed = parseCommand(text);
+    expect(parsed).toMatchObject({ spec: { id: "agents.audit" } });
+  }
+  expect(parseCommand("افحص المنصة")).toMatchObject({ spec: { id: "agents.inspect" } });
+});
+
+test("the full audit is assigned to the audit agent and never to the inspector", async () => {
+  const result = await runCommand({ ...owner, text: "افحص المنصة بالكامل" });
+  expect(result).toMatchObject({ ok: true, command: "agents.audit" });
+  expect(m.auditor).toHaveBeenCalledExactlyOnceWith(owner.organizationId);
+  expect(m.inspector).not.toHaveBeenCalled();
+  expect(m.createTask).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      ownerAgentId: "auditor-1",
+      payload: expect.objectContaining({
+        tool: "skill_run",
+        skillId: "platform-audit",
+        mode: "read_only",
+      }),
+    })
+  );
+});
+
+test("the plain platform check still never reaches the audit agent", async () => {
+  await runCommand({ ...owner, text: "افحص المنصة" });
+  expect(m.auditor).not.toHaveBeenCalled();
+  expect(m.inspector).toHaveBeenCalledOnce();
+});
+
+test("a disabled audit agent stays disabled and no audit is queued", async () => {
+  m.auditor.mockResolvedValueOnce({ ok: false, reason: "audit_agent_disabled" });
+  const result = await runCommand({ ...owner, text: "افحص المنصة بالكامل" });
+  expect(result).toMatchObject({ ok: false, error: "audit_agent_unavailable" });
+  expect(m.createTask).not.toHaveBeenCalled();
+});
+
+test("the emergency stop blocks the full audit", async () => {
+  m.stopped.mockResolvedValueOnce(true);
+  const result = await runCommand({ ...owner, text: "افحص المنصة بالكامل" });
+  expect(result).toMatchObject({ ok: false, error: "emergency_stop" });
+  expect(m.auditor).not.toHaveBeenCalled();
+  expect(m.createTask).not.toHaveBeenCalled();
 });

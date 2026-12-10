@@ -112,6 +112,19 @@ function clip(value: string, max: number): string {
  * explicit payload value always wins over these.
  */
 export function argumentsFromText(tool: string, task: Candidate): Record<string, unknown> {
+  if (tool === "skill_run") {
+    // The skill must be named ("skill_run <skill-id>"); nothing is guessed. Without a name
+    // skill_run reports unknown_skill rather than running a default.
+    const text = `${task.title ?? ""}\n${task.instruction ?? ""}`;
+    const matches = [...text.matchAll(/\bskill_run[ \t]+([a-z0-9]+(?:-[a-z0-9]+)*)(?![a-zA-Z0-9_-])/g)];
+    if (matches.length !== 1 || matches[0][1].length > 64) return {};
+    const label = clip(task.title ?? "", 60);
+    return {
+      skillId: matches[0][1],
+      mode: "read_only",
+      toolPayloads: { workspace_readiness_inspect: { label: label.length >= 3 ? label : "Platform audit" } },
+    };
+  }
   if (tool === "load_skill") {
     const text = `${task.title ?? ""}\n${task.instruction ?? ""}`;
     const matches = [...text.matchAll(/\bload_skill[ \t]+([a-z0-9-]+(?:,[a-z0-9-]+)*)(?![a-zA-Z0-9_,-])/g)];
