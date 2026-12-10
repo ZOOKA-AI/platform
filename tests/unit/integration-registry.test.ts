@@ -10,6 +10,7 @@ import {
   readProviders,
   readTokenProviderIds,
   renderMarkdown,
+  STAGED_TOOL_FILES,
 } from "../../scripts/integrations/registry-report.mjs";
 
 /**
@@ -61,6 +62,14 @@ describe("integration registry", () => {
     const total = [...tools.values()].reduce((sum, count) => sum + count, 0);
     // GitHub now has five additional read tools and one approved batch-write tool.
     expect(tools.get("github")).toBe(13);
-    expect(total).toBe(96);
+    expect(tools.get("scoped-services")).toBe(7);
+    expect(total).toBe(103);
+    const staged = [...tools.entries()].filter(([name]) => STAGED_TOOL_FILES.has(name)).reduce((sum, [, count]) => sum + count, 0);
+    expect(staged).toBe(7);
+    expect(total - staged).toBe(96);
+    // Do not silently advertise the staged scope as active in the existing chat handler.
+    const route = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+    expect(route).not.toContain("createScopedServiceTools");
+    expect(route).not.toContain("scoped-services");
   });
 });
