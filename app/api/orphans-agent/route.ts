@@ -5,7 +5,6 @@ import { getOrphansAgentStore } from "@/lib/db/orphans-agent";
 
 import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 
-export const runtime = "nodejs";
 const headers = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
