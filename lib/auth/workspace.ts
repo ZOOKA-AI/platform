@@ -11,6 +11,10 @@ const rolePriority: Record<OrganizationRole, number> = {
   owner: 2,
 };
 
+function isOrganizationRole(value: unknown): value is OrganizationRole {
+  return typeof value === "string" && Object.hasOwn(rolePriority, value);
+}
+
 export async function getWorkspaceContext() {
   const session = await auth();
   if (!session?.user) {
@@ -44,8 +48,16 @@ export async function getWorkspaceContext() {
 }
 
 export async function requireWorkspaceRole(minimumRole: OrganizationRole) {
+  if (!isOrganizationRole(minimumRole)) {
+    return null;
+  }
+
   const context = await getWorkspaceContext();
-  if (!context || rolePriority[context.role] < rolePriority[minimumRole]) {
+  if (
+    !context ||
+    !isOrganizationRole(context.role) ||
+    rolePriority[context.role] < rolePriority[minimumRole]
+  ) {
     return null;
   }
 
