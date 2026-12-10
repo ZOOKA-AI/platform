@@ -1,0 +1,22 @@
+{
+  "$comment": "Owner Policy Registry. Each entry is a decision the owner made; the gate fails any change whose code contradicts one. Change an entry only in a PR that touches this file alone and carries the owner-decision label, with the #344 comment that records the owner's order.",
+  "version": 1,
+  "policies": [
+    {
+      "id": "OP-2026-12-03-03",
+      "key": "paid_checkout",
+      "value": "open",
+      "summary": "Owner authorizes public paid subscriptions, superseding OP-2026-12-03-02. Merge and enable after matching the production Stripe account and verifying live prices, signed webhooks and entitlements. Preserve existing prices, subscriptions and the emergency stop.",
+      "source": "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7375781193",
+      "decided": "2026-12-03"
+    },
+    {
+      "id": "OP-2026-11-30-01",
+      "key": "paid_generation",
+      "value": "disabled",
+      "summary": "Billable generation is disabled. A future approved owner decision and an explicit deployment opt-in are both required to enable it.",
+      "source": "CLAUDE.md (PAID_GENERATION_ENABLED=false)",
+      "decided": "2026-11-30"
+    }
+  ]
+}

@@ -56,6 +56,8 @@ export function isValidExternalId(provider: ChannelProvider, id: string): boolea
 export type ChannelCredentials = {
   token: string;
   phoneNumberId?: string;
+  replyLanguage?: "ar";
+  ownerTelegramUserId?: string;
 };
 
 /** Reads the JSON stored in the vault and rejects anything incomplete. */
@@ -78,5 +80,21 @@ export function parseChannelCredentials(provider: ChannelProvider, raw: string):
   }
   const token = String(record.token).trim();
   const phoneNumberId = typeof record.phoneNumberId === "string" ? record.phoneNumberId.trim() : undefined;
-  return { token, phoneNumberId };
+  const ownerId = provider === "telegram" ? record.ownerTelegramUserId : undefined;
+  if (ownerId !== undefined && (typeof ownerId !== "string" || !/^[1-9]\d{3,19}$/.test(ownerId))) {
+    return null;
+  }
+  return { token, phoneNumberId, ...(ownerId === undefined ? {} : { ownerTelegramUserId: ownerId }), ...(provider === "telegram" && record.replyLanguage === "ar" ? { replyLanguage: "ar" as const } : {}) };
+}
+
+
+/** Owner-command credentials are usable only in the owner's private Telegram chat. */
+export function allowsTelegramSender(
+  credentials: ChannelCredentials,
+  chat: { type?: string; id?: number | string } | undefined,
+  senderId: number | string | undefined
+): boolean {
+  const ownerId = credentials.ownerTelegramUserId;
+  if (!ownerId) return true;
+  return chat?.type === "private" && String(chat.id) === ownerId && String(senderId) === ownerId;
 }

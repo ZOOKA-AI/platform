@@ -9,10 +9,12 @@
  * - a ticket system (specified in docs/experience-2/SUPPORT-CENTER-SPEC.md,
  *   needs a database migration approved by the owner first).
  */
+import { CONTACT_EMAIL } from "@/lib/legal-entity";
 
-export const SUPPORT_EMAIL = "support@zooka-ai.com";
+// One monitored inbox for support, legal and billing (lib/legal-entity.ts).
+export const SUPPORT_EMAIL = CONTACT_EMAIL;
 export const GENERAL_EMAIL = "info@zooka-ai.com";
-export const REPO_ISSUES = "https://github.com/ZOOKA-AI/chatbot/issues/new";
+export const REPO_ISSUES = "https://github.com/ZOOKA-AI/platform/issues/new";
 
 interface Bilingual {
   ar: string;
@@ -89,7 +91,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     links: [
       { href: "/settings/mcp", label: { ar: "مفاتيح MCP", en: "MCP keys" } },
       {
-        href: "https://github.com/ZOOKA-AI/chatbot",
+        href: "https://github.com/ZOOKA-AI/platform",
         label: { ar: "المستودع على GitHub", en: "GitHub repository" },
       },
     ],
@@ -186,8 +188,8 @@ export const SUPPORT_FAQ: FaqItem[] = [
   {
     q: { ar: "كيف أتواصل مع الدعم؟", en: "How do I contact support?" },
     a: {
-      ar: "راسلنا على support@zooka-ai.com، أو أبلغ عن مشكلة تقنية على GitHub. الدعم بالبريد وليس دعمًا مباشرًا على مدار الساعة.",
-      en: "Email support@zooka-ai.com, or report a technical issue on GitHub. Support is by email, not a live 24/7 channel.",
+      ar: "راسلنا على info@zooka-ai.com، أو أبلغ عن مشكلة تقنية على GitHub. الدعم بالبريد وليس دعمًا مباشرًا على مدار الساعة.",
+      en: "Email info@zooka-ai.com, or report a technical issue on GitHub. Support is by email, not a live 24/7 channel.",
     },
   },
   {

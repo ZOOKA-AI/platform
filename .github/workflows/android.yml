@@ -43,7 +43,27 @@ jobs:
           gradle-version: "8.10.2"
 
       # One signing key across runs, so each new APK installs over the previous one.
-      - name: Restore signing key
+      # Preferred: a fixed key kept as the repository secret ANDROID_SIGNING_KEYSTORE_B64
+      # (base64 of the keystore). A cache entry is evicted after 7 days without use, and a
+      # new key would make the next APK refuse to install over the old one.
+      - name: Install the fixed signing key (repository secret)
+        id: fixed_key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_B64 }}
+        working-directory: .
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            echo "Signing with the fixed repository key."
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::ANDROID_SIGNING_KEYSTORE_B64 is not set; falling back to the cached key, which expires after 7 days unused."
+          fi
+
+      - name: Restore signing key (fallback cache)
+        if: steps.fixed_key.outputs.present != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore

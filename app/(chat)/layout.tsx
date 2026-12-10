@@ -1,24 +1,36 @@
 import { cookies } from "next/headers";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import { Suspense } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
-import { MobileBottomNav } from "@/components/mobile-bottom-nav";
+import { BackgroundScene } from "@/components/brand/background-scene";
 import { BillingProvider } from "@/components/billing-provider";
 import { DataStreamProvider } from "@/components/data-stream-provider";
+import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { getPlatformRole } from "@/lib/auth/platform-role";
+import { platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getWorkspaceBilling } from "@/lib/db/queries";
-import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { getLang } from "@/lib/i18n";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 import { displayWorkspaceName } from "@/lib/workspace-name";
 
-async function LayoutImpl({ children }: { children: React.ReactNode }) {
+function LayoutImpl({ children }: { children: React.ReactNode }) {
   return (
     <>
       <DataStreamProvider>
-        <Suspense fallback={<div className="flex h-dvh" />}>
-          <SidebarWrapper>{children}</SidebarWrapper>
+        <Suspense
+          fallback={
+            <div
+              className="flex h-dvh items-center justify-center text-muted-foreground"
+              role="status"
+            >
+              <span dir="auto">جارٍ التحميل… / Loading…</span>
+            </div>
+          }
+        >
+          <TenantSidebarWrapper>{children}</TenantSidebarWrapper>
         </Suspense>
       </DataStreamProvider>
     </>
@@ -31,16 +43,22 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
     cookies(),
     getLang(),
   ]);
-  const isCollapsed = cookieStore.get("sidebar_state")?.value !== "true";
+  // A first-time visitor has no sidebar_state cookie, so an absent cookie must
+  // mean "open": otherwise the desktop sidebar renders off-canvas (offcanvas
+  // collapsible) with no visible trigger and workspace navigation is unreachable.
+  const isCollapsed = cookieStore.get("sidebar_state")?.value === "false";
 
   const isGuest = !context || context.user.type === "guest";
   // Independent reads: run together rather than one after the other.
-  const [billing, entitlements] = context
+  const [billing, entitlements, platformRole] = context
     ? await Promise.all([
         getWorkspaceBilling(context.organizationId),
         getWorkspaceEntitlements(context.organizationId),
+        context.user.type === "guest"
+          ? Promise.resolve(null)
+          : getPlatformRole(context.user.id),
       ])
-    : [null, null];
+    : [null, null, null];
   const subscription = billing?.subscription;
   const hasPaidPlan =
     !!subscription &&
@@ -55,10 +73,20 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
     hasPaidPlan &&
     !!subscription?.externalCustomerId &&
     (context?.role === "owner" || context?.role === "admin");
+  const isPlatformAdmin = platformRoleSatisfies(platformRole, "admin");
 
-  // Anonymous visitors get the public marketing page with no app chrome.
+  // Keep context available when a child renders chat before a workspace is
+  // resolved. Public pages still have no app chrome or additional layout box.
   if (!context) {
-    return <>{children}</>;
+    return (
+      <SidebarProvider
+        className="contents"
+        defaultOpen={!isCollapsed}
+        enableKeyboardShortcut={false}
+      >
+        {children}
+      </SidebarProvider>
+    );
   }
 
   return (
@@ -77,6 +105,7 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
       <SidebarProvider defaultOpen={!isCollapsed}>
         <AppSidebar
           isGuest={isGuest}
+          isPlatformAdmin={isPlatformAdmin}
           role={context?.role}
           user={context?.user}
           workspaceName={
@@ -85,14 +114,20 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
               : undefined
           }
         />
-        <SidebarInset>
+        <SidebarInset className="zk-surface-reference isolate">
+          <BackgroundScene />
           {children}
-          <MobileBottomNav />
+          <MobileBottomNav
+            isPlatformAdmin={isPlatformAdmin}
+            role={context.role}
+          />
         </SidebarInset>
       </SidebarProvider>
     </BillingProvider>
   );
 }
 
-// Tenant-scoped render: data read during this page runs inside the caller's tenant.
-export default withTenantPage(LayoutImpl);
+// Scope the async reader itself: React renders its element after the shell returns.
+const TenantSidebarWrapper = withTenantPage(SidebarWrapper);
+
+export default LayoutImpl;

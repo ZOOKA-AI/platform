@@ -12,7 +12,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  */
 
 export type LiveConfig =
-  | { configured: false; reason: "live_not_configured" }
+  | { configured: false; reason: "live_not_configured" | "live_invalid_endpoint" }
   | { configured: true; url: string; apiKey: string; apiSecret: string };
 
 const ROOM_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -25,6 +25,20 @@ export function readLiveConfig(
   const apiSecret = (env.LIVEKIT_API_SECRET ?? "").trim();
   if (!url || !apiKey || !apiSecret) {
     return { configured: false, reason: "live_not_configured" };
+  }
+  try {
+    const endpoint = new URL(url);
+    const localDevelopment =
+      env.NODE_ENV === "development" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
+    const secure = endpoint.protocol === "wss:" || endpoint.protocol === "https:";
+    const local = localDevelopment &&
+      (endpoint.protocol === "ws:" || endpoint.protocol === "http:");
+    if ((!secure && !local) || endpoint.username || endpoint.password || endpoint.hash) {
+      return { configured: false, reason: "live_invalid_endpoint" };
+    }
+  } catch {
+    return { configured: false, reason: "live_invalid_endpoint" };
   }
   return { configured: true, url, apiKey, apiSecret };
 }

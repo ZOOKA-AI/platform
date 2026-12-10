@@ -118,7 +118,7 @@ describe("what the Android notice says", () => {
   test("in an Android browser it points to the app", () => {
     assert.match(supportNotice(support, "ar") ?? "", /تطبيق ZOOKA-AI لأندرويد/);
     assert.match(supportNotice(support, "en") ?? "", /Android app/);
-    assert.match(ANDROID_APP_URL, /^https:\/\/github\.com\/ZOOKA-AI\/chatbot\/releases\/download\/android-latest\/zooka-live\.apk$/);
+    assert.match(ANDROID_APP_URL, /^https:\/\/github\.com\/ZOOKA-AI\/platform\/releases\/download\/android-latest\/zooka-live\.apk$/);
   });
 
   test("inside the app the screen works, so there is nothing to explain", () => {

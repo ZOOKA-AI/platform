@@ -18,6 +18,7 @@ import {
   TOKEN_PROVIDERS,
 } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 
 /**
@@ -61,6 +62,7 @@ async function POSTImpl(
 
   if (isToken) {
     const definition = TOKEN_PROVIDERS[provider];
+    let validatedToken = token;
     let account = {
       accountId: null as string | null,
       accountName: null as string | null,
@@ -71,14 +73,15 @@ async function POSTImpl(
         typeof definition.validateUrl === "function"
           ? definition.validateUrl(token)
           : definition.validateUrl;
-      const response = await fetch(url, {
+      const request = provider === "shopify" ? guardedFetch : fetch;
+      const response = await request(url, {
         method: definition.validateMethod ?? "GET",
         headers: {
           ...definition.auth(token),
           Accept: "application/json",
           "User-Agent": "zooka-ai",
           ...(definition.validateMethod === "POST"
-            ? { "Content-Type": "application/x-www-form-urlencoded" }
+            ? { "Content-Type": definition.validateContentType ?? "application/x-www-form-urlencoded" }
             : {}),
         },
         ...(definition.validateMethod === "POST" && definition.validateBody
@@ -90,6 +93,12 @@ async function POSTImpl(
       if (response.status === 401 || response.status === 403) {
         return NextResponse.json({ error: "token_rejected" }, { status: 400 });
       }
+      if (provider === "ryze" && response.status === 400) {
+        const rejection = await response.json().catch(() => null) as { error?: unknown } | null;
+        if (rejection?.error === "invalid_grant" || rejection?.error === "invalid_token") {
+          return NextResponse.json({ error: "token_rejected" }, { status: 400 });
+        }
+      }
       if (!response.ok) {
         return NextResponse.json(
           { error: "provider_unreachable" },
@@ -99,6 +108,7 @@ async function POSTImpl(
       const payload = (await response.json()) as Record<string, unknown>;
       try {
         account = definition.describe(payload);
+        validatedToken = definition.tokenToPersist?.(payload, token) ?? token;
       } catch {
         // Slack answers 200 with {ok:false} for a bad token, and several
         // providers embed the error in a 200 body. A credential that cannot be
@@ -112,31 +122,41 @@ async function POSTImpl(
       );
     }
 
-    await saveIntegrationConnection({
-      workspaceId: context.organizationId,
-      providerId: provider,
-      tokens: {
-        accessToken: token,
-        tokenType: "bearer",
-        ...account.extra,
-      },
-      scopes: definition.scopes,
-      displayName: account.accountName,
-      connectedBy: context.user.id,
-      expiresAt: null,
-    });
-
-    const readBack = await getIntegrationTokens(
-      context.organizationId,
-      provider
-    );
+    let encryptedRoundTrip: boolean;
+    try {
+      await saveIntegrationConnection({
+        workspaceId: context.organizationId,
+        providerId: provider,
+        tokens: {
+          accessToken: validatedToken,
+          tokenType: "bearer",
+          ...account.extra,
+        },
+        scopes: definition.scopes,
+        displayName: account.accountName,
+        connectedBy: context.user.id,
+        expiresAt: null,
+      });
+      const readBack = await getIntegrationTokens(context.organizationId, provider);
+      encryptedRoundTrip = readBack?.accessToken === validatedToken;
+    } catch (error) {
+      // The provider can invalidate the submitted token when it rotates. Never
+      // claim a durable connection, or expose storage errors, if retention fails.
+      if (provider === "ryze") {
+        return NextResponse.json({ error: "storage_failed" }, { status: 500 });
+      }
+      throw error;
+    }
+    if (provider === "ryze" && !encryptedRoundTrip) {
+      return NextResponse.json({ error: "storage_failed" }, { status: 500 });
+    }
     return NextResponse.json({
       provider,
       connected: true,
       accountName: account.accountName,
       accountId: account.accountId,
       oauthAvailable: false,
-      encryptedRoundTrip: readBack?.accessToken === token,
+      encryptedRoundTrip,
     });
   }
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@vercel/functions", () => ({ waitUntil: () => {} }));
 
-import { attachPostgresPool, MAX_CONCURRENT_RETRIES, MIN_SWAP_INTERVAL_MS, poolStats } from "@/lib/db/pool-lifecycle";
+import { attachPostgresPool, DB_LOG_LEVELS, MAX_CONCURRENT_RETRIES, MIN_SWAP_INTERVAL_MS, poolStats } from "@/lib/db/pool-lifecycle";
 
 /**
  * Production: random parameterized reads sat in Postgres as `active`/`ClientRead` forever (the
@@ -197,5 +197,13 @@ describe("no retry storm, no pile of pools", () => {
     expect(results.filter((m) => /after a retry/.test(m))).toHaveLength(MAX_CONCURRENT_RETRIES);
     expect(results.filter((m) => /retry budget exhausted/.test(m))).toHaveLength(5);
     expect(n).toBe(2); // one swap for all of them
+  });
+});
+
+describe("db log levels", () => {
+  it("only a stuck query is an error; the first-query timing record is info", () => {
+    expect(DB_LOG_LEVELS["pool.first_query"]).toBe("info");
+    expect(DB_LOG_LEVELS["watchdog.retry_ok"]).toBe("warn");
+    expect(DB_LOG_LEVELS.watchdog).toBe("error");
   });
 });

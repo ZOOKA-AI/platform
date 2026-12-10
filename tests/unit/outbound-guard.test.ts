@@ -135,4 +135,110 @@ describe("fetching with redirects", () => {
     );
     assert.ok(hops <= 4);
   });
+
+  test("cross-origin reads drop even provider-specific headers; same-origin reads retain them", async () => {
+    const seen: RequestInit[] = [];
+    const locations = ["/same", "https://cdn.example.com/result", "/final"];
+    const fetchImpl: typeof fetch = async (_url, init = {}) => {
+      seen.push(init);
+      const location = locations.shift();
+      return location ? Response.redirect(new URL(location, String(_url)), 302) : new Response("ok");
+    };
+    await guardedFetch("https://gpu.example.com/start", { headers: { "x-qa-scope": "fixture" } },
+      { env: {}, fetchImpl, resolve: publicResolve });
+    assert.deepEqual(seen.map((step) => new Headers(step.headers).get("x-qa-scope")),
+      ["fixture", "fixture", null, null]);
+    assert.equal(seen[2].credentials, "omit");
+  });
+
+  test("does not replay a mutation on a different origin", async () => {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => {
+      calls++;
+      return Response.redirect("https://cdn.example.com/result", 307);
+    };
+    await assert.rejects(guardedFetch("https://gpu.example.com/start", { method: "POST", body: "fixture" },
+      { env: {}, fetchImpl, resolve: publicResolve }), /outbound_blocked:cross_origin_replay/);
+    assert.equal(calls, 1);
+  });
+});
+
+describe("SSRF hardening: IPv6 literals and IPv4 embedded in IPv6", () => {
+  const publicResolve = async () => ["93.184.216.34"];
+  test("embedded IPv4 is normalised before every check", async () => {
+    const { normalizeAddress, isMetadataAddress, isPrivateAddress } = await import("@/lib/studio/outbound-guard");
+    assert.equal(normalizeAddress("[::ffff:169.254.169.254]"), "169.254.169.254");
+    assert.equal(normalizeAddress("::ffff:a9fe:a9fe"), "169.254.169.254");
+    assert.equal(normalizeAddress("0:0:0:0:0:ffff:7f00:1"), "127.0.0.1");
+    assert.equal(normalizeAddress("64:ff9b::a9fe:a9fe"), "169.254.169.254");
+    assert.equal(isMetadataAddress("::ffff:a9fe:a9fe"), true);
+    for (const a of ["::ffff:127.0.0.1", "::ffff:7f00:1", "::1", "fe80::1", "febf::1", "fc00::1", "::ffff:10.0.0.5"]) {
+      assert.equal(isPrivateAddress(a), true, a);
+    }
+    assert.equal(isPrivateAddress("2606:4700::1111"), false);
+  });
+
+  test("IPv6-literal metadata and loopback hosts are refused", async () => {
+    const { assessOutbound } = await import("@/lib/studio/outbound-guard");
+    for (const url of ["http://[::ffff:169.254.169.254]/", "http://[::ffff:a9fe:a9fe]/latest", "http://[64:ff9b::a9fe:a9fe]/"]) {
+      const v = await assessOutbound(url, { env: {}, resolve: publicResolve });
+      assert.equal(v.ok, false, url);
+      if (!v.ok) assert.equal(v.reason, "metadata_endpoint", url);
+    }
+    for (const url of ["http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://[fe80::1]/"]) {
+      const v = await assessOutbound(url, { env: {}, resolve: publicResolve });
+      assert.equal(v.ok, false, url);
+    }
+  });
+
+  test("a hostname resolving to a private address is refused even if another check missed it", async () => {
+    const { assessOutbound } = await import("@/lib/studio/outbound-guard");
+    const v = await assessOutbound("https://rebind.example.com/", { env: {}, resolve: async () => ["::ffff:10.0.0.7"] });
+    assert.equal(v.ok, false);
+  });
+
+  test("the metadata service stays refused even with the private-network acknowledgement", async () => {
+    const { assessOutbound } = await import("@/lib/studio/outbound-guard");
+    const env = { COMFYUI_ALLOW_PRIVATE_NETWORK: "1" };
+    const v = await assessOutbound("http://[::ffff:169.254.169.254]/", { env, resolve: publicResolve });
+    assert.equal(v.ok, false);
+  });
+});
+
+describe("DNS rebinding: the connection uses the address that passed the check", () => {
+  test("a real request goes to the vetted address, never to a second DNS answer", async () => {
+    const http = await import("node:http");
+    const server = http.createServer((req, res) => res.end(`host=${req.headers.host}`));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const port = (server.address() as { port: number }).port;
+    try {
+      // "pinned.invalid" does not exist in real DNS. It can only reach the local server
+      // if the connection uses the address the guard vetted, which proves pinning.
+      const env = { COMFYUI_ALLOW_PRIVATE_NETWORK: "1" };
+      const res = await guardedFetch(`http://pinned.invalid:${port}/`, {}, { env, resolve: async () => ["127.0.0.1"] });
+      assert.equal(await res.text(), `host=pinned.invalid:${port}`);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a resolver that answers public then private is refused on the private answer", async () => {
+    let calls = 0;
+    const rebinding = async () => (calls++ === 0 ? ["93.184.216.34"] : ["169.254.169.254"]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://rebind.example.com/next" } }));
+    await assert.rejects(
+      guardedFetch("https://rebind.example.com/", {}, { env: {}, resolve: rebinding, fetchImpl: fetchImpl as unknown as typeof fetch }),
+      /metadata_endpoint/
+    );
+  });
+
+  test("every request carries a dispatcher pinned to the vetted address", async () => {
+    const seen: unknown[] = [];
+    const fetchImpl = vi.fn(async (_u: unknown, init: { dispatcher?: unknown }) => {
+      seen.push(init.dispatcher);
+      return new Response("ok");
+    });
+    await guardedFetch("https://example.com/", {}, { env: {}, resolve: async () => ["93.184.216.34"], fetchImpl: fetchImpl as unknown as typeof fetch });
+    assert.ok(seen[0], "dispatcher missing");
+  });
 });

@@ -61,7 +61,7 @@ describe("mail address rules", () => {
 
   it("refuses a full address on another domain", () => {
     expect(checkAddress(`helmy@${MAIL_DOMAIN}`).ok).toBe(true);
-    expect(checkAddress("helmy@gmail.com")).toEqual({ ok: false, reason: "domain_not_allowed" });
+    expect(checkAddress("someone@example.com")).toEqual({ ok: false, reason: "domain_not_allowed" });
   });
 
   it("masks an address for logs without losing its shape", () => {

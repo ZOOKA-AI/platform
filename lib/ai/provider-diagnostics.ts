@@ -1,4 +1,5 @@
 import type { Lang } from "@/lib/i18n";
+import { isToolInputValidationError } from "@/lib/ai/tool-input-error";
 
 type ProviderEnvironment = {
   aiGatewayApiKey?: string;
@@ -41,6 +42,11 @@ function getStatusCode(error: unknown) {
 }
 
 export function describeModelProviderFailure(error: unknown, lang: Lang) {
+  if (isToolInputValidationError(error)) {
+    return lang === "ar"
+      ? "تعذر بدء الأداة لأن المدخلات التي أنشأها الوكيل لا تطابق الصيغة المطلوبة. أعد المحاولة، وإذا تكرر الخطأ فعدّل تفاصيل الطلب."
+      : "The tool did not start because the agent's input did not match the required format. Retry, or revise the request if the error continues.";
+  }
   const statusCode = getStatusCode(error);
   const name =
     error && typeof error === "object" && "name" in error
@@ -89,7 +95,9 @@ export function logModelProviderFailure(
   console.error("AI model request failed", {
     area,
     modelId,
-    errorName: typeof name === "string" ? name : "unknown",
+    errorName: isToolInputValidationError(error)
+      ? "AI_InvalidToolInputError"
+      : typeof name === "string" ? name : "unknown",
     statusCode: getStatusCode(error),
   });
 }

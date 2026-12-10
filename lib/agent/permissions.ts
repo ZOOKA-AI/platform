@@ -37,12 +37,18 @@ const ROLE_RANK: Record<WorkspaceRole, number> = { member: 0, admin: 1, owner: 2
 /** Explicit classes for tools whose names do not follow the verb convention. */
 const EXPLICIT: Record<string, AgentAction> = {
   searchWeb: "READ",
-  // Pure computation inside an isolated WASM interpreter: no network, files or workspace data.
-  runCode: "READ",
   readUrl: "READ",
   getWeather: "READ",
+  // Creates a file in the workspace's private storage: a create, not a read.
+  exportDocument: "CREATE",
   loadSkill: "READ",
+  // The registered tool name (route.ts); reads an enabled skill's instructions, changes nothing.
+  load_skill: "READ",
   requestSuggestions: "READ",
+  // Static registry matrix: lists what exists, reads nothing from any provider.
+  listConnectorMatrix: "READ",
+  // Declares and updates the visible plan; reaches no provider and changes nothing.
+  showTaskProgress: "READ",
   testConnectorConnection: "READ",
   runConnectorRead: "READ",
   describeConnector: "READ",

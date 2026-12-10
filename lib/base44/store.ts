@@ -4,6 +4,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
 import { base44AgentSession, usageEvent } from "@/lib/db/schema";
 import { createBase44Conversation } from "./agent";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /** Usage events that the metered Base44 agent writes. */
 export const BASE44_TURN_EVENT = "base44_turn";
@@ -47,20 +48,21 @@ export async function ensureBase44Session({
   userId: string;
   organizationId: string;
 }): Promise<Base44Metering> {
-  const existing = await getBase44Session(userId);
+  const context = { organizationId, userId };
+  const existing = await runInTenantPhase(context, () => getBase44Session(userId));
   if (existing) {
     return existing;
   }
 
   const conversationId = await createBase44Conversation();
-  const [row] = await db
+  const [row] = await runInTenantPhase(context, () => db
     .insert(base44AgentSession)
     .values({ userId, organizationId, conversationId })
     .onConflictDoUpdate({
       target: base44AgentSession.userId,
       set: { organizationId, updatedAt: new Date() },
     })
-    .returning();
+    .returning());
 
   return {
     conversationId: row?.conversationId ?? conversationId,

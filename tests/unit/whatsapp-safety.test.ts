@@ -16,7 +16,8 @@ vi.mock("next/server", async () => ({
 vi.mock("@/lib/webhooks/events", () => ({ claimWebhookEvent: claim }));
 vi.mock("@sentry/nextjs", () => ({ captureException: capture }));
 vi.mock("ai", () => ({ generateText: generate }));
-vi.mock("@/lib/ai/providers", () => ({ getLanguageModel: model }));
+vi.mock("@/lib/ai/providers", () => ({
+  GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini", getLanguageModel: model }));
 
 import {
   handleWhatsAppWebhook,

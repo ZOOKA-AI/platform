@@ -10,8 +10,13 @@ import { PLATFORM_OWNER_BOOTSTRAP_DDL } from "@/lib/platform/bootstrap-owner-ddl
 import { MAIL_DDL } from "@/lib/mail/ddl";
 import { SIGNUP_ATTRIBUTION_DDL } from "@/lib/growth/ddl";
 import { SUPPORT_INBOX_DDL } from "@/lib/support/ddl";
+import { VIDEO_JOB_DDL } from "@/lib/media/video-job-ddl";
 
 const TABLES: Record<string, string[]> = {
+  // Video generation (migration 0071). A video job has to remember which provider
+  // request it belongs to and what it was quoted, so status polling and
+  // cancellation can reach the same request after the HTTP call is gone.
+  media_job_provider_0071: VIDEO_JOB_DDL,
   // WhatsApp support inbox (migration 0072). Two platform-level tables, RLS on
   // with no policy and no runtime grant, so only the bootstrap connection can
   // touch a customer conversation.
@@ -154,7 +159,7 @@ END $$`,
     'CREATE INDEX IF NOT EXISTS "MediaJob_organizationId_createdAt_idx" ON "MediaJob" ("organizationId", "createdAt")',
   ],
   BlogPost: [
-    'CREATE TABLE IF NOT EXISTS "BlogPost" ("slug" text PRIMARY KEY NOT NULL, "lang" varchar(8) DEFAULT \'en\' NOT NULL, "title" text NOT NULL, "excerpt" text, "body" text NOT NULL, "keyword" text, "status" varchar(16) DEFAULT \'draft\' NOT NULL, "author" text DEFAULT \'ZOOKA-AI\' NOT NULL, "published_at" timestamp, "created_at" timestamp DEFAULT now() NOT NULL, "updated_at" timestamp DEFAULT now() NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS "BlogPost" ("slug" text PRIMARY KEY NOT NULL, "lang" varchar(8) DEFAULT \'en\' NOT NULL, "title" text NOT NULL, "excerpt" text, "body" text NOT NULL, "keyword" text, "status" varchar(16) DEFAULT \'draft\' NOT NULL, "author" text DEFAULT \'Zooka AI\' NOT NULL, "published_at" timestamp, "created_at" timestamp DEFAULT now() NOT NULL, "updated_at" timestamp DEFAULT now() NOT NULL)',
     'CREATE INDEX IF NOT EXISTS "BlogPost_status_published_at_idx" ON "BlogPost" USING btree ("status", "published_at")',
     'ALTER TABLE "BlogPost" ENABLE ROW LEVEL SECURITY',
   ],

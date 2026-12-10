@@ -12,7 +12,10 @@ import { resolveNamedWorkspaceCredential, resolvePlatformCredential, resolveWork
  * evidence that is stored in the database.
  */
 
-const DEFAULT_ALLOWED = ["ZOOKA-AI/chatbot"];
+// The product repository, under both names: the account renamed it from
+// `chatbot` to `platform` on 2026-11-30, and GitHub keeps redirecting the old
+// path, so a run queued with either name must still be accepted.
+const DEFAULT_ALLOWED = ["ZOOKA-AI/platform", "ZOOKA-AI/chatbot"];
 
 function allowedRepos(): string[] {
   return (process.env.WORKER_GITHUB_ALLOWED_REPOS ?? DEFAULT_ALLOWED.join(","))
@@ -183,7 +186,7 @@ export const githubRepoProbe: WorkerTool = {
   description: "Checks whether a named workspace GitHub credential can access an allowlisted repository. Does not inspect files.",
   async run({ organizationId, payload, signal, fetchImpl }) {
     const repo = payload.repo === undefined
-      ? "zooka-ai/chatbot"
+      ? "zooka-ai/platform"
       : typeof payload.repo === "string" ? payload.repo.toLowerCase() : "";
     if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repo) || !allowedRepos().includes(repo)) {
       return { ok: false, summary: "Repository is invalid or outside the authorized scope.", error: "repo_not_authorized" };

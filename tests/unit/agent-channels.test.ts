@@ -1,14 +1,37 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+import { askAgentForChannel } from "@/lib/agent/channels/bridge";
 
 import {
+  allowsTelegramSender,
   isValidExternalId,
   normalizeExternalId,
   parseChannelCredentials,
 } from "@/lib/agent/channels/providers";
 import { verifySlackSignature, verifyTelegramSecret } from "@/lib/agent/channels/verify";
 import { sendChannelMessage } from "@/lib/agent/channels/send";
+
+it("never falls back to the production channel target in Preview", async () => {
+  const fetchImpl = vi.fn(async () => Response.json({ reply: "ok" }));
+  const args = { userId: "qa", provider: "slack", senderId: "qa", text: "test", fetchImpl };
+  try {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("AGENT_WEBHOOK_URL", "https://prod.invalid/hook");
+    vi.stubEnv("AGENT_WEBHOOK_KEY", "fixture");
+    vi.stubEnv("AGENT_WEBHOOK_URL_PREVIEW", "https://qa.invalid/hook");
+    vi.stubEnv("AGENT_WEBHOOK_KEY_PREVIEW", "");
+    assert.deepEqual(await askAgentForChannel(args), { ok: false, error: "not_configured" });
+    assert.equal(fetchImpl.mock.calls.length, 0);
+    vi.stubEnv("AGENT_WEBHOOK_KEY_PREVIEW", "preview-fixture");
+    assert.deepEqual(await askAgentForChannel(args), { ok: true, reply: "ok" });
+    assert.equal(fetchImpl.mock.calls.length, 1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 describe("channel sender normalisation", () => {
   it("strips the plus and spaces from a WhatsApp number", () => {
@@ -156,4 +179,33 @@ describe("outbound send", () => {
     assert.equal(result.ok, false);
     assert.equal(result.error, "channel_not_found");
   });
+});
+
+it("honors opt-in Arabic replies for a Telegram channel", async () => {
+  vi.stubEnv("VERCEL_ENV", "preview");
+  vi.stubEnv("AGENT_WEBHOOK_URL_PREVIEW", "https://qa.invalid/hook");
+  vi.stubEnv("AGENT_WEBHOOK_KEY_PREVIEW", "fixture");
+  try {
+    const credentials = parseChannelCredentials("telegram", '{"token":"fixture","replyLanguage":"ar"}');
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ reply: "أهلًا" }));
+    await askAgentForChannel({
+      userId: "qa", provider: "telegram", senderId: "1234", text: "Hello",
+      replyLanguage: credentials?.replyLanguage, fetchImpl,
+    });
+    const body = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body));
+    assert.match(body.message, /^أجب بالعربية\./);
+    assert.match(body.message, /Hello$/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("restricts owner Telegram credentials to the exact private sender", () => {
+  const credentials = parseChannelCredentials("telegram", '{"token":"fixture","ownerTelegramUserId":"1234"}');
+  assert.ok(credentials);
+  assert.equal(allowsTelegramSender(credentials, { type: "private", id: 1234 }, 1234), true);
+  assert.equal(allowsTelegramSender(credentials, { type: "supergroup", id: 1234 }, 1234), false);
+  assert.equal(allowsTelegramSender(credentials, { type: "private", id: 1234 }, 5678), false);
+  assert.equal(allowsTelegramSender(credentials, { type: "private", id: 5678 }, 1234), false);
+  assert.equal(parseChannelCredentials("telegram", '{"token":"fixture","ownerTelegramUserId":1234}'), null);
 });

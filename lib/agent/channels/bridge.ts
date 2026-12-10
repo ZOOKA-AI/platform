@@ -6,19 +6,18 @@ import "server-only";
  * Telegram is the same answer the chat UI gives, and the same key stays server
  * side. Fails closed: with no key configured, nothing is sent anywhere.
  */
-const WEBHOOK_URL =
-  process.env.AGENT_WEBHOOK_URL_PREVIEW ??
-  process.env.AGENT_WEBHOOK_URL ??
-  "https://helmyharoon817979.n8n-wsk.com/webhook/zooka-agent";
-
-const WEBHOOK_KEY =
-  process.env.AGENT_WEBHOOK_KEY_PREVIEW ??
-  process.env.AGENT_WEBHOOK_KEY ??
-  process.env.SOLAS_AGENT_KEY ??
-  "";
+function configuredTarget() {
+  const preview = process.env.VERCEL_ENV === "preview";
+  const rawUrl = preview ? process.env.AGENT_WEBHOOK_URL_PREVIEW : process.env.AGENT_WEBHOOK_URL;
+  const key = preview ? process.env.AGENT_WEBHOOK_KEY_PREVIEW : process.env.AGENT_WEBHOOK_KEY;
+  if (!rawUrl || !key?.trim() || !URL.canParse(rawUrl)) return null;
+  const url = new URL(rawUrl);
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  return { url, key };
+}
 
 export function channelBridgeConfigured(): boolean {
-  return WEBHOOK_KEY.length > 0;
+  return configuredTarget() !== null;
 }
 
 export type ChannelAgentReply = { ok: true; reply: string } | { ok: false; error: "not_configured" | "unreachable" | "agent_error" | "empty" };
@@ -28,20 +27,25 @@ export async function askAgentForChannel(args: {
   provider: string;
   senderId: string;
   text: string;
+  replyLanguage?: "ar";
   fetchImpl?: typeof fetch;
 }): Promise<ChannelAgentReply> {
-  if (!WEBHOOK_KEY) {
+  const target = configuredTarget();
+  if (!target) {
     return { ok: false, error: "not_configured" };
   }
   const doFetch = args.fetchImpl ?? fetch;
   let upstream: Response;
   try {
-    upstream = await doFetch(WEBHOOK_URL, {
+    upstream = await doFetch(target.url, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-solas-key": WEBHOOK_KEY },
+      headers: { "content-type": "application/json", "x-solas-key": target.key },
+      redirect: "error",
       body: JSON.stringify({
         userId: args.userId,
-        message: args.text.slice(0, 2000),
+        message: args.replyLanguage === "ar"
+          ? `أجب بالعربية.\n\nرسالة المستخدم:\n${args.text.slice(0, 2000)}`
+          : args.text.slice(0, 2000),
         history: [],
         channel: { provider: args.provider, senderId: args.senderId },
       }),

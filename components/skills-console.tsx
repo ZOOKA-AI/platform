@@ -11,6 +11,7 @@ type Skill = {
 
 type Draft = Pick<Skill, "name" | "description" | "instructions">;
 type Lang = "ar" | "en";
+type SkillPack = { slug: string; name: string; version: string };
 
 const emptyDraft: Draft = { name: "", description: "", instructions: "" };
 
@@ -18,13 +19,22 @@ export function hasSkillTrigger(description: string): boolean {
   return /use\s+when|استخدم\s+عندما/iu.test(description);
 }
 
-export function SkillsConsole({ canManage, lang }: { canManage: boolean; lang: Lang }) {
+export function SkillsConsole({
+  canManage,
+  lang,
+  packs,
+}: {
+  canManage: boolean;
+  lang: Lang;
+  packs: readonly SkillPack[];
+}) {
   const ar = lang === "ar";
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [importReceipt, setImportReceipt] = useState<{ slug: string; imported: number; skipped: number } | null>(null);
   const [editor, setEditor] = useState<{ originalName: string | null; draft: Draft } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
@@ -49,9 +59,15 @@ export function SkillsConsole({ canManage, lang }: { canManage: boolean; lang: L
     void load();
   }, [load]);
 
-  async function mutate(url: string, method: string, data?: object) {
+  async function mutate(
+    url: string,
+    method: string,
+    data?: object,
+    onSuccess?: (response: Response) => Promise<void>
+  ) {
     setBusy(true);
     setError(null);
+    setImportReceipt(null);
     try {
       const response = await fetch(url, {
         method,
@@ -63,10 +79,13 @@ export function SkillsConsole({ canManage, lang }: { canManage: boolean; lang: L
           401: t("يرجى تسجيل الدخول مجدداً.", "Please sign in again."),
           403: t("تحتاج إلى صلاحية المالك أو المسؤول لإجراء التغييرات.", "Owner or admin access is required to make changes."),
           404: t("لم تعد هذه المهارة موجودة. أعد تحميل القائمة.", "This skill no longer exists. Reload the list."),
-          409: t("يوجد اسم مهارة مطابق بالفعل.", "A skill with this name already exists."),
+          409: data && "version" in data
+            ? t("تغيّر إصدار الحزمة. حدّث الصفحة وحاول مرة أخرى.", "The pack version changed. Refresh and try again.")
+            : t("يوجد اسم مهارة مطابق بالفعل.", "A skill with this name already exists."),
         };
         throw new Error(messages[response.status] ?? t("تعذر حفظ التغييرات. حاول مرة أخرى.", "Could not save changes. Try again."));
       }
+      await onSuccess?.(response);
       setEditor(null);
       setDeleting(null);
       await load();
@@ -75,6 +94,18 @@ export function SkillsConsole({ canManage, lang }: { canManage: boolean; lang: L
     } finally {
       setBusy(false);
     }
+  }
+
+  function importPack(pack: SkillPack) {
+    return mutate(
+      `/api/workspace/skill-packs/${encodeURIComponent(pack.slug)}`,
+      "POST",
+      { version: pack.version },
+      async (response) => {
+        const { imported, skipped }: { imported: string[]; skipped: string[] } = await response.json();
+        setImportReceipt({ slug: pack.slug, imported: imported.length, skipped: skipped.length });
+      }
+    );
   }
 
   function itemUrl(name: string) {
@@ -91,6 +122,39 @@ export function SkillsConsole({ canManage, lang }: { canManage: boolean; lang: L
       </header>
 
       {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
+      {canManage && packs.length > 0 ? (
+        <section className="flex flex-col gap-2 rounded-lg border p-4">
+          <h2 className="font-semibold text-sm">{t("حزم المهارات", "Skill packs")}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              "تُضاف المهارات الجديدة كمسودات معطّلة لتراجعها وتفعّلها عند الجاهزية.",
+              "Review new skills as disabled drafts and enable them when ready."
+            )}
+          </p>
+          {packs.map((pack) => (
+            <div className="flex flex-wrap items-center justify-between gap-2" key={pack.slug}>
+              <span className="text-sm">{pack.name} {pack.version}</span>
+              <button
+                aria-label={`${t("استيراد مسودات المهارات", "Import skill drafts")} · ${pack.name}`}
+                className="rounded border px-3 py-2 text-sm"
+                disabled={busy || loading || Boolean(editor) || Boolean(deleting)}
+                onClick={() => void importPack(pack)}
+                type="button"
+              >
+                {t("استيراد مسودات المهارات", "Import skill drafts")}
+              </button>
+              {importReceipt?.slug === pack.slug ? (
+                <p className="w-full text-sm" role="status">
+                  {t(
+                    `أُضيفت ${importReceipt.imported} مسودة. الأسماء الموجودة مسبقًا: ${importReceipt.skipped}.`,
+                    `Imported drafts: ${importReceipt.imported}. Existing names: ${importReceipt.skipped}.`
+                  )}
+                </p>
+              ) : null}
+            </div>
+          ))}
+        </section>
+      ) : null}
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold text-sm">{t("المهارات", "Skills")}</h2>
         {canManage && !editor ? (

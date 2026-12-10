@@ -6,6 +6,13 @@ import { describe, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+// Readiness now comes from running the binaries, which a test runner may or may not have. The probe
+// is mocked so the adapter's own behaviour is what is under test, not the machine it runs on.
+vi.mock("@/lib/studio/local-engines", () => ({
+  localMediaReadiness: vi.fn(async () => ({ ready: true, blocked: null, detail: null })),
+}));
+
+import { localMediaReadiness } from "@/lib/studio/local-engines";
 import { comfyEndpoint, createComfyProvider, localProvider, providerRegistry } from "@/lib/studio/providers";
 
 /**
@@ -72,6 +79,20 @@ describe("the local provider refuses to be sold as generation", () => {
     const result = await localProvider.generate({ organizationId: "org", prompt: "قطة", capability: "image" });
     assert.equal(result.ok, false);
     if (result.ok === false) assert.equal(result.code, "not_generative");
+  });
+
+  test("a runtime without ffmpeg is not ready, and names the missing engine", async () => {
+    vi.mocked(localMediaReadiness).mockResolvedValueOnce({
+      ready: false,
+      blocked: "engine_missing",
+      detail: "ffmpeg is not installed on this runtime",
+    });
+    const status = await localProvider.status();
+    assert.equal(status.ready, false);
+    if (status.ready === false) {
+      assert.equal(status.blocked, "engine_missing");
+      assert.match(String(status.detail), /ffmpeg/);
+    }
   });
 });
 

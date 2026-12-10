@@ -55,14 +55,31 @@ export function registryModel(id: string): RegistryModel | undefined {
   return MODEL_REGISTRY.find((model) => model.id === id);
 }
 
+/**
+ * Ids this deployment's AI Gateway account refuses (gatewayAccess "denied", verified against
+ * production logs). A request to one always fails, then falls over to the fallback model on every
+ * step, so the chat route substitutes before the call and the picker shows it as unavailable.
+ */
+export function gatewayDeniedModelIds(): string[] {
+  return MODEL_REGISTRY.filter((model) => model.gatewayAccess === "denied").map((model) => model.id);
+}
+
 /** Selectable ids the gateway no longer serves. */
 export function delistedModelIds(): string[] {
   return MODEL_REGISTRY.filter((model) => !model.listed).map((model) => model.id);
 }
 
-/** USD for a call, or null when the price is unknown. */
+/** Catalog price estimate in USD for valid token counts and a known price. */
 export function costUsd(modelId: string, inputTokens: number, outputTokens: number): number | null {
+  if (
+    !Number.isSafeInteger(inputTokens) || inputTokens < 0 ||
+    !Number.isSafeInteger(outputTokens) || outputTokens < 0
+  ) {
+    return null;
+  }
   const model = registryModel(modelId);
-  if (!model || model.inUsdPerMTok === null || model.outUsdPerMTok === null) return null;
-  return (inputTokens * model.inUsdPerMTok + outputTokens * model.outUsdPerMTok) / 1_000_000;
+  if (!model || model.inUsdPerMTok === null || model.outUsdPerMTok === null ||
+      model.inUsdPerMTok < 0 || model.outUsdPerMTok < 0) return null;
+  const estimate = (inputTokens * model.inUsdPerMTok + outputTokens * model.outUsdPerMTok) / 1_000_000;
+  return Number.isFinite(estimate) ? estimate : null;
 }

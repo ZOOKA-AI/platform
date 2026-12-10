@@ -56,4 +56,34 @@ describe("task detail", () => {
     const detail = buildTaskDetail({ ...task, status: "running" }, { status: "failed", startedAt: past }, now);
     assert.equal(detail.progress.stage, "failed");
   });
+
+  test.each(["completed", "failed", "blocked"])("shows the agent's %s report as unverified evidence", (status) => {
+    const detail = buildTaskDetail({
+      ...task,
+      status,
+      approvalRequired: true,
+      agentReport: { evidence: "Result submitted by the assigned agent", reportedAt: past },
+    }, null, now);
+    assert.equal(detail.progress.stage, status);
+    assert.equal(detail.progress.evidenceVerified, false);
+    assert.equal(detail.evidence.present, true);
+    assert.equal(detail.evidence.reportedAt, past.toISOString());
+    assert.equal(detail.evidence.summary, "Result submitted by the assigned agent");
+    assert.equal(detail.timing.finishedAt, null);
+    assert.match(detail.line, /Pending independent verification/);
+  });
+
+  test("a worker result takes precedence over an agent report", () => {
+    const detail = buildTaskDetail({
+      ...task,
+      status: "completed",
+      agentReport: { evidence: "Result submitted by the assigned agent", reportedAt: past },
+    }, {
+      status: "succeeded",
+      resultSummary: { bytes: 42 },
+    }, now);
+    assert.deepEqual(detail.evidence.summary, { bytes: 42 });
+    assert.equal(detail.evidence.reportedAt, undefined);
+    assert.equal(detail.progress.evidenceVerified, true);
+  });
 });

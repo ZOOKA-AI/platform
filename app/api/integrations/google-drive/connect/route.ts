@@ -20,6 +20,10 @@ import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 
+function readOnlyRequested(request: Request): boolean {
+  return new URL(request.url).searchParams.get("access") === "read";
+}
+
 async function GETImpl(request: Request) {
   const context = await requireWorkspaceRole("admin");
   if (!context || context.user.type !== "regular") {
@@ -69,7 +73,11 @@ async function GETImpl(request: Request) {
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: "code",
-    scope: `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE} ${GOOGLE_CALENDAR_SCOPE}`,
+    // `access=read` asks for the read scopes only (Drive and Gmail read), a subset of the default
+    // request: Smart Connect offers it when the user wants a read-only connection.
+    scope: readOnlyRequested(request)
+      ? `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE}`
+      : `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE} ${GOOGLE_CALENDAR_SCOPE}`,
     access_type: "offline",
     prompt: "consent",
     state: nonce,

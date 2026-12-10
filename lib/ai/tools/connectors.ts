@@ -1,3 +1,6 @@
+import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
+import { resolveWorkspaceCredential } from "@/lib/agents/worker-credentials";
 import { tool } from "ai";
 import { z } from "zod";
 import { runConnectorOperation } from "@/lib/integrations/connectors/execute";
@@ -8,6 +11,8 @@ import {
 import { CONNECTOR_SPECS, getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import { probeIntegration } from "@/lib/integrations/connectors/probe";
 import { isProbeable } from "@/lib/integrations/connectors/probeable";
+import { getPlaybook } from "@/lib/integrations/playbooks";
+import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
 import {
   CONNECTOR_STATE_LABELS,
   needsReauthorization,
@@ -19,16 +24,23 @@ import {
  * Providers that have their own agent tools instead of a declarative read spec. runConnectorRead
  * used to answer "unknown_provider" for them, which read as "this integration does not exist".
  */
-const DEDICATED_TOOLS: Record<string, string[]> = {
-  github: ["listGitHubRepos", "readGitHubFile", "listGitHubIssues"],
-  gmail: ["searchGmail", "readGmailMessage"],
-  google_drive: ["searchGoogleDrive", "readGoogleDriveFile"],
+export const DEDICATED_TOOLS: Record<string, string[]> = {
+  github: ["listGitHubRepos", "readGitHubFile", "listGitHubIssues", "inspectGitHubBranch", "inspectGitHubPullRequest", "listGitHubPullRequestFiles", "listGitHubCheckRuns", "listGitHubCommitStatuses"],
+  // getGmailAccount returns the address without reading mail; searchGmail reads message headers.
+  gmail: ["getGmailAccount", "searchGmail", "readGmailMessage"],
+  google_drive: ["listGoogleDriveFiles", "searchGoogleDrive", "readGoogleDriveFile"],
   google_calendar: ["listCalendarEvents"],
   google_ads: ["listGoogleAdsCustomers", "googleAdsAccountSummary", "runGoogleAdsQuery"],
-  n8n: ["testConnectorConnection"],
-  vercel: ["testConnectorConnection"],
+  n8n: ["listN8nWorkflows", "testConnectorConnection"],
+  vercel: ["listVercelProjects", "testConnectorConnection"],
   supabase: ["testConnectorConnection"],
 };
+
+function dedicatedToolsFor(providerId: string) {
+  return Object.hasOwn(DEDICATED_TOOLS, providerId)
+    ? DEDICATED_TOOLS[providerId]
+    : undefined;
+}
 
 /**
  * Generic connector tools. They work for any tenant because every call is scoped
@@ -36,12 +48,84 @@ const DEDICATED_TOOLS: Record<string, string[]> = {
  * Reads only: writes are declared but refused, so the agent can never spend,
  * publish or send on the strength of a chat message.
  */
+const vercelProjectListSchema = z.object({
+  projects: z.array(
+    z.object({
+      name: z.string().trim().min(1),
+      framework: z.string().nullish(),
+      updatedAt: z.number().int().nonnegative().max(8_640_000_000_000_000).nullish(),
+      targets: z.object({
+        production: z.object({
+          readyState: z.string().nullish(),
+          url: z.string().nullish(),
+        }).nullish(),
+      }).nullish(),
+    })
+  ),
+});
+
+/**
+ * Vercel projects through the workspace's own credential only (no platform fallback: a tenant
+ * must never see the platform's projects). Exported for tests.
+ */
+export async function listVercelProjectsFor(
+  organizationId: string,
+  limit: number,
+  fetchImpl: typeof fetch = fetch,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const resolved = await runDb(() => resolveWorkspaceCredential(organizationId, "vercel"));
+  if (!resolved.ok) {
+    return { ok: false, providerId: "vercel", code: "not_connected", error: resolved.detail };
+  }
+  const response = await fetchImpl(`https://api.vercel.com/v9/projects?limit=${limit}`, {
+    headers: { Authorization: `Bearer ${resolved.token}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    return {
+      ok: false,
+      providerId: "vercel",
+      code: response.status === 401 || response.status === 403 ? "unauthorized" : "provider_error",
+      httpStatus: response.status,
+      error: `Vercel refused the project list (${response.status}).`,
+    };
+  }
+  const body = vercelProjectListSchema.safeParse(await response.json().catch(() => null));
+  if (!body.success) {
+    return {
+      ok: false,
+      providerId: "vercel",
+      code: "provider_error",
+      httpStatus: response.status,
+      error: "Vercel did not return a project list.",
+    };
+  }
+  return {
+    ok: true,
+    providerId: "vercel",
+    httpStatus: response.status,
+    projects: body.data.projects.slice(0, limit).map((p) => ({
+      name: p.name,
+      framework: p.framework ?? null,
+      updatedAt: p.updatedAt == null ? null : new Date(p.updatedAt).toISOString(),
+      production: p.targets?.production
+        ? {
+            state: p.targets.production.readyState ?? null,
+            url: p.targets.production.url ? `https://${p.targets.production.url}` : null,
+          }
+        : null,
+    })),
+  };
+}
+
 export function createConnectorTools(
   organizationId: string,
   userId?: string | null,
   options: { chatId?: string } = {}
 ) {
   const returnTo = options.chatId ? `/chat/${options.chatId}` : null;
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     listConnectorMatrix: tool({
       description:
@@ -71,7 +155,7 @@ export function createConnectorTools(
 
     testConnectorConnection: tool({
       description:
-        "Prove one provider connection for this workspace with a live read-only call (identity or list endpoint) using the stored encrypted credential. Works for every connected provider: github, n8n, vercel, supabase, google_drive, gmail, google_calendar, google_ads, stripe, meta, instagram, linkedin, x and every key-based connector. Returns state (VERIFIED, NOT_CONNECTED, AUTH_EXPIRED, PERMISSION_DENIED, PROVIDER_UNAVAILABLE, TOOL_EXECUTION_FAILED), the provider's HTTP status, latency, and a reauthorizeUrl when the user must reconnect. Only VERIFIED is a pass.",
+        "Prove one provider connection for this workspace with a live read-only call (identity or list endpoint) using the stored encrypted credential. Works for every connected provider: github, n8n, vercel, supabase, google_drive, gmail, google_calendar, google_ads, stripe, meta, instagram, linkedin, x and every key-based connector. Returns state (VERIFIED, NOT_CONNECTED, INVALID_CREDENTIAL, AUTH_EXPIRED, PERMISSION_DENIED, PROVIDER_UNAVAILABLE, TOOL_EXECUTION_FAILED), the provider's HTTP status, latency, and a reauthorizeUrl when the user must reconnect. INVALID_CREDENTIAL requires corrected connection details, not a network retry. Only VERIFIED is a pass.",
       inputSchema: z.object({
         providerId: z
           .string()
@@ -92,6 +176,7 @@ export function createConnectorTools(
           workspaceId: organizationId,
           providerId: resolved,
           userId: userId ?? null,
+          runDb,
         });
         return {
           ok: result.ok,
@@ -112,9 +197,16 @@ export function createConnectorTools(
       },
     }),
 
+    listVercelProjects: tool({
+      description:
+        "List this workspace's Vercel projects (name, framework, latest production deployment state and URL). Read-only, uses the workspace's own Vercel connection; never deploys, promotes or changes anything.",
+      inputSchema: z.object({ limit: z.number().int().min(1).max(20).optional() }),
+      execute: async ({ limit }) => listVercelProjectsFor(organizationId, limit ?? 10, fetch, runDb),
+    }),
+
     runConnectorRead: tool({
       description:
-        "Run one read operation on a connected provider for this workspace and return a compact result. Refuses writes, unconnected providers and over-cap usage instead of pretending.",
+        `Run one read operation on a connected provider for this workspace and return a compact result. Refuses writes, unconnected providers and over-cap usage instead of pretending. Not for providers with their own tools: ${Object.entries(DEDICATED_TOOLS).map(([p, t]) => `${p} → ${t[0]}`).join(", ")}.`,
       inputSchema: z.object({
         providerId: z.string().describe("Connector id."),
         operationId: z
@@ -125,13 +217,14 @@ export function createConnectorTools(
         const resolved = resolveProviderId(providerId);
         const spec = getConnectorSpec(resolved);
         if (!spec) {
-          const dedicated = DEDICATED_TOOLS[resolved];
+          const dedicated = dedicatedToolsFor(resolved);
           if (dedicated) {
             return {
               ok: false,
               providerId: resolved,
               code: "use_dedicated_tool",
-              error: `${resolved} is read through its own tools, not runConnectorRead.`,
+              // Name the tools in the message itself: a light model reads the error, not the field.
+              error: `${resolved} is read through its own tools, not runConnectorRead. Call ${dedicated.join(" or ")} instead.`,
               tools: dedicated,
             };
           }
@@ -148,37 +241,74 @@ export function createConnectorTools(
           providerId: spec.providerId,
           operationId: operationId.trim(),
           userId: userId ?? null,
+          runDb,
         });
       },
     }),
 
     describeConnector: tool({
       description:
-        "Explain one connector precisely: the exact credential the tenant must provide, where it comes from, available read operations, why writes are unavailable, and real blockers.",
+        "Describe a connector from its implementation: credential setup, supported reads, how to call them, and write limits. This does not check workspace credentials. Use testConnectorConnection for live verification.",
       inputSchema: z.object({ providerId: z.string() }),
       execute: async ({ providerId }) => {
-        const spec = getConnectorSpec(providerId.trim());
-        if (!spec) {
+        const resolved = resolveProviderId(providerId);
+        const spec = getConnectorSpec(resolved);
+        const verification = {
+          authenticationVerified: false,
+          readOperationsVerified: false,
+          writeOperationsVerified: false,
+          verificationTool: isProbeable(resolved) ? "testConnectorConnection" : null,
+        };
+        const connectUrl = connectorSettingsHref(resolved);
+
+        if (spec) {
           return {
-            error: `no connector for ${providerId}`,
-            available: CONNECTOR_SPECS.map((entry) => entry.providerId),
+            ok: true,
+            providerId: spec.providerId,
+            label: spec.label,
+            labelAr: spec.labelAr,
+            credentialType: spec.credentialType,
+            credentialHintEn: spec.credentialHintEn,
+            credentialHintAr: spec.credentialHintAr,
+            readOperations: spec.operations
+              .filter((op) => op.kind === "read")
+              .map((op) => ({ id: op.id, en: op.titleEn, ar: op.titleAr, tool: "runConnectorRead" })),
+            writeStatus: spec.writeStatus,
+            blockers: spec.blockers,
+            scopes: spec.scopes,
+            docsUrl: spec.docsUrl,
+            connectUrl,
+            ...verification,
           };
         }
+
+        const dedicated = dedicatedToolsFor(resolved);
+        const provider = INTEGRATION_PROVIDERS.find((entry) => entry.id === resolved);
+        if (!dedicated || !provider) {
+          return {
+            ok: false,
+            code: "unknown_provider",
+            error: "No connector description is registered for that provider.",
+            available: [...CONNECTOR_SPECS.map((entry) => entry.providerId), ...Object.keys(DEDICATED_TOOLS)],
+          };
+        }
+
+        const playbook = getPlaybook(resolved);
         return {
-          providerId: spec.providerId,
-          label: spec.label,
-          labelAr: spec.labelAr,
-          credentialType: spec.credentialType,
-          credentialHintEn: spec.credentialHintEn,
-          credentialHintAr: spec.credentialHintAr,
-          readOperations: spec.operations
-            .filter((op) => op.kind === "read")
-            .map((op) => ({ id: op.id, en: op.titleEn, ar: op.titleAr })),
-          writeStatus: spec.writeStatus,
-          blockers: spec.blockers,
-          scopes: spec.scopes,
-          docsUrl: spec.docsUrl,
-          connectUrl: `https://zooka-ai.com/settings/integrations#${spec.providerId}`,
+          ok: true,
+          providerId: resolved,
+          label: provider.name,
+          labelAr: provider.nameAr,
+          credentialType: playbook?.connection ?? null,
+          credentialHintEn: playbook?.credentialEn ?? null,
+          credentialHintAr: playbook?.credentialAr ?? null,
+          readOperations: dedicated
+            .filter((name) => name !== "testConnectorConnection")
+            .map((name) => ({ id: name, tool: name })),
+          writeStatus: "A write requires its own supported tool and a separate user approval.",
+          docsUrl: playbook?.docsUrl ?? null,
+          connectUrl,
+          ...verification,
         };
       },
     }),

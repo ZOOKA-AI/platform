@@ -20,6 +20,8 @@ export const CONNECTOR_STATES = [
   "NOT_CONNECTED",
   /** The provider refused the stored credential (HTTP 401, expired or revoked token). */
   "AUTH_EXPIRED",
+  /** Stored connection details do not match the provider's required format. */
+  "INVALID_CREDENTIAL",
   /** The credential is valid but lacks the scope or repository access (HTTP 403). */
   "PERMISSION_DENIED",
   /** The provider could not be reached, timed out, answered 5xx, or has no read path here. */
@@ -35,6 +37,7 @@ export const CONNECTOR_STATE_LABELS: Record<ConnectorState, { ar: string; en: st
   VERIFIED: { ar: "مُتحقق بنداء حي", en: "Verified by a live call" },
   NOT_CONNECTED: { ar: "غير مربوط", en: "Not connected" },
   AUTH_EXPIRED: { ar: "انتهى التفويض", en: "Authorization expired" },
+  INVALID_CREDENTIAL: { ar: "صحّح بيانات الاتصال", en: "Correct connection details" },
   PERMISSION_DENIED: { ar: "صلاحية ناقصة", en: "Permission denied" },
   PROVIDER_UNAVAILABLE: { ar: "المزوّد غير متاح", en: "Provider unavailable" },
   TOOL_EXECUTION_FAILED: { ar: "فشل التنفيذ", en: "Tool execution failed" },
@@ -45,9 +48,9 @@ export const CONNECTOR_STATE_LABELS: Record<ConnectorState, { ar: string; en: st
  * rows, token cards); the values are every spelling a model or a user has been seen to use.
  */
 const PROVIDER_ALIASES: Record<string, string[]> = {
-  github: ["github", "git_hub", "gh", "جيت_هب", "جيتهب"],
-  n8n: ["n8n", "n8n_io", "n8nio", "n8n_cloud"],
-  vercel: ["vercel", "فيرسل"],
+  github: ["github", "git_hub", "gh", "جيت_هب", "جيتهب", "جيت_هاب"],
+  n8n: ["n8n", "n8n_io", "n8nio", "n8n_cloud", "n8n_automation", "أتمتة_n8n"],
+  vercel: ["vercel", "فيرسل", "فيرسيل"],
   supabase: ["supabase", "supa_base", "سوبابيس"],
   google_drive: ["google_drive", "drive", "gdrive", "googledrive", "جوجل_درايف", "درايف"],
   gmail: ["gmail", "google_mail", "googlemail", "جيميل", "جي_ميل"],
@@ -120,6 +123,8 @@ export function connectorStateFrom(check: ConnectorCheck): ConnectorState {
       return "NOT_CONNECTED";
     case "auth_expired":
       return "AUTH_EXPIRED";
+    case "invalid_credentials":
+      return "INVALID_CREDENTIAL";
     case "permission_denied":
       return "PERMISSION_DENIED";
     case "network_error":
@@ -139,7 +144,7 @@ export function connectorStateFrom(check: ConnectorCheck): ConnectorState {
 
 /** States in which the user can fix the problem by connecting or re-authorizing. */
 export function needsReauthorization(state: ConnectorState): boolean {
-  return state === "NOT_CONNECTED" || state === "AUTH_EXPIRED" || state === "PERMISSION_DENIED";
+  return state === "NOT_CONNECTED" || state === "AUTH_EXPIRED" || state === "INVALID_CREDENTIAL" || state === "PERMISSION_DENIED";
 }
 
 /** Providers whose official consent screen is reached through /api/integrations/<id>/connect. */
@@ -183,6 +188,8 @@ export function providerForTool(toolName: string, input?: unknown): string | nul
     [/Drive/, "google_drive"],
     [/Calendar/, "google_calendar"],
     [/N8n/i, "n8n"],
+    [/Vercel/, "vercel"],
+    [/Supabase/, "supabase"],
     [/Facebook/, "meta"],
     [/Instagram/, "instagram"],
     [/LinkedIn/, "linkedin"],
@@ -199,3 +206,77 @@ export function providerForTool(toolName: string, input?: unknown): string | nul
   }
   return null;
 }
+
+/** The states the in-chat connector panel shows. */
+export const PANEL_STATES = [
+  "CONNECTED",
+  "VERIFIED",
+  "EXECUTABLE",
+  "AUTH_EXPIRED",
+  "INVALID_CREDENTIAL",
+  "PERMISSION_DENIED",
+  "UNSUPPORTED",
+  "NOT_CONFIGURED",
+] as const;
+export type PanelState = (typeof PANEL_STATES)[number];
+
+export const PANEL_STATE_LABELS: Record<PanelState, { ar: string; en: string }> = {
+  CONNECTED: { ar: "متصل · لم يُتحقق بعد", en: "Connected · not verified yet" },
+  VERIFIED: { ar: "مُتحقق بقراءة حية", en: "Verified" },
+  EXECUTABLE: { ar: "قابل للتنفيذ · نُفذت أداة بنجاح", en: "Executable · a tool ran successfully" },
+  AUTH_EXPIRED: { ar: "منتهي", en: "Expired" },
+  INVALID_CREDENTIAL: { ar: "صحّح بيانات الاتصال", en: "Correct connection details" },
+  PERMISSION_DENIED: { ar: "صلاحية مرفوضة", en: "Permission denied" },
+  UNSUPPORTED: { ar: "غير مدعوم هنا", en: "Unsupported here" },
+  NOT_CONFIGURED: { ar: "يحتاج إعداداً", en: "Setup required" },
+};
+
+/**
+ * Maps a stored status or a live probe result onto the panel's six states. Only a live read that
+ * answered is VERIFIED; a stored credential alone is CONNECTED. A provider with no live read path
+ * is UNSUPPORTED rather than "failed", and an unreachable provider stays CONNECTED (the credential
+ * may be fine) so the user retries instead of reconnecting for nothing.
+ */
+export function panelState(input: {
+  stored: "connected" | "needs_reconnect" | "none";
+  probe?: { state: ConnectorState; code?: string | null } | null;
+  /**
+   * When a real agent tool on this provider last succeeded for this workspace. EXECUTABLE needs
+   * both: a live read that answered now AND a recorded successful tool run. A token or a passing
+   * check alone is never EXECUTABLE.
+   */
+  executedAt?: string | null;
+}): PanelState {
+  const probe = input.probe;
+  if (probe) {
+    if (probe.code === "no_probe") return "UNSUPPORTED";
+    switch (probe.state) {
+      case "VERIFIED":
+        return input.executedAt ? "EXECUTABLE" : "VERIFIED";
+      case "AUTH_EXPIRED":
+        return "AUTH_EXPIRED";
+      case "INVALID_CREDENTIAL":
+        return "INVALID_CREDENTIAL";
+      case "PERMISSION_DENIED":
+        return "PERMISSION_DENIED";
+      case "NOT_CONNECTED":
+        return "NOT_CONFIGURED";
+      default:
+        return input.stored === "none" ? "NOT_CONFIGURED" : "CONNECTED";
+    }
+  }
+  if (input.stored === "needs_reconnect") return "AUTH_EXPIRED";
+  return input.stored === "connected" ? "CONNECTED" : "NOT_CONFIGURED";
+}
+
+/** Providers the in-chat panel lists, in order. */
+export const PANEL_PROVIDERS = [
+  "github",
+  "gmail",
+  "google_drive",
+  "google_calendar",
+  "google_ads",
+  "n8n",
+  "vercel",
+  "supabase",
+] as const;

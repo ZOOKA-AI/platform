@@ -1,0 +1,171 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  MAX_FORCED_STEPS,
+  openPlanSteps,
+  progressGuard,
+} from "@/lib/ai/agent/progress-guard";
+
+const focused = [
+  "showTaskProgress",
+  "listVercelProjects",
+  "listGitHubRepos",
+  "sendGmailMessage",
+  "createExecutionTask",
+];
+const reads = ["listVercelProjects", "listGitHubRepos"];
+const stopped = { activeTools: [], toolChoice: "none" };
+const call = (toolName: string, output: unknown = { ok: true }) => ({
+  toolCalls: [{ toolName }],
+  toolResults: [{ toolName, output }],
+});
+const plan = (...statuses: string[]) =>
+  call("showTaskProgress", { steps: statuses.map((status) => ({ status })) });
+
+describe("bounded read continuation", () => {
+  it("requires an initial tool without hiding the plan", () => {
+    expect(progressGuard([], focused)).toEqual({ toolChoice: "required" });
+  });
+  it("requires a real read after a plan, excluding all writes", () => {
+    expect(progressGuard([plan("pending", "pending")], focused)).toEqual({
+      activeTools: reads,
+      toolChoice: "required",
+    });
+  });
+  it("continues after a successful read while allowing the model to update its plan", () => {
+    const steps = [plan("pending", "pending"), call("listGitHubRepos")];
+    expect(openPlanSteps(steps)).toBe(2);
+    expect(progressGuard(steps, focused)).toEqual({
+      activeTools: [...reads, "showTaskProgress"],
+      toolChoice: "required",
+    });
+    expect(progressGuard([...steps, plan("done", "pending")], focused)).toEqual(
+      { activeTools: reads, toolChoice: "required" }
+    );
+  });
+  it("does not force continuation with no plan or a completed plan", () => {
+    expect(progressGuard([call("listGitHubRepos")], focused)).toBeNull();
+    expect(
+      progressGuard([plan("done"), call("listGitHubRepos")], focused)
+    ).toBeNull();
+  });
+  it.each(["failed", "blocked", "needs_approval", "awaiting_approval"])(
+    "stops on %s even with other pending steps",
+    (status) => {
+      expect(progressGuard([plan(status, "pending")], focused)).toEqual(
+        stopped
+      );
+      expect(
+        progressGuard(
+          [plan("pending"), call("listGitHubRepos", { status })],
+          focused
+        )
+      ).toEqual(stopped);
+    }
+  );
+  it.each([{ error: "provider failed" }, null, "NO CONTENT AVAILABLE"])(
+    "does not force a retry after unsuccessful output %j",
+    (output) => {
+      expect(
+        progressGuard(
+          [plan("pending"), call("listGitHubRepos", output)],
+          focused
+        )
+      ).toEqual(stopped);
+    }
+  );
+  it("does not force another tool after a write, whether successful or queued", () => {
+    expect(
+      progressGuard([plan("pending"), call("sendGmailMessage")], focused)
+    ).toEqual(stopped);
+    expect(
+      progressGuard(
+        [plan("pending"), call("createExecutionTask", { status: "queued" })],
+        focused
+      )
+    ).toEqual(stopped);
+  });
+  it("does not force past an unresolved approval call", () => {
+    expect(
+      progressGuard(
+        [
+          plan("pending"),
+          { toolCalls: [{ toolName: "sendGmailMessage" }], toolResults: [] },
+        ],
+        focused
+      )
+    ).toEqual(stopped);
+  });
+  it("bounds consecutive reads as well as plan/read cycles", () => {
+    const steps = [
+      plan("pending"),
+      ...Array.from({ length: MAX_FORCED_STEPS }, () =>
+        call("listGitHubRepos")
+      ),
+    ];
+    expect(progressGuard(steps, focused)).toEqual(stopped);
+  });
+  it("leaves a declared pending write to the normal approval flow rather than forcing reads forever", () => {
+    const declaredWrite = call("showTaskProgress", {
+      steps: [{ status: "pending", tool: "sendGmailMessage" }],
+    });
+    expect(progressGuard([declaredWrite], focused)).toBeNull();
+  });
+  it("matches each parallel call to its own result, not just the tool name", () => {
+    const parallel = {
+      toolCalls: [
+        { toolName: "listGitHubRepos", toolCallId: "first" },
+        { toolName: "listGitHubRepos", toolCallId: "second" },
+      ],
+      toolResults: [
+        {
+          toolName: "listGitHubRepos",
+          toolCallId: "first",
+          output: { ok: true },
+        },
+      ],
+    };
+    expect(progressGuard([plan("pending"), parallel], focused)).toEqual(
+      stopped
+    );
+    expect(
+      progressGuard(
+        [
+          plan("pending"),
+          {
+            ...parallel,
+            toolResults: [
+              ...parallel.toolResults,
+              {
+                toolName: "listGitHubRepos",
+                toolCallId: "second",
+                output: { ok: true },
+              },
+            ],
+          },
+        ],
+        focused
+      )
+    ).toMatchObject({ toolChoice: "required" });
+  });
+  it("never forces a write-only or empty set", () => {
+    expect(progressGuard([], ["showTaskProgress"])).toBeNull();
+    expect(progressGuard([plan("pending")], ["sendGmailMessage"])).toBeNull();
+  });
+  it("keeps the existing outer step cap and uses the actual registered tool set", () => {
+    const route = readFileSync(
+      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      "utf8"
+    );
+    expect(route).toContain(
+      "focusedToolNames !== null || steps.length > 0"
+    );
+    expect(route).toContain(
+      "progressGuard(steps, activeToolNames)"
+    );
+    expect(route).toContain(
+      "stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5)"
+    );
+  });
+});

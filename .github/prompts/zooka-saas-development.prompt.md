@@ -1,7 +1,7 @@
 # Zooka AI SaaS development and Vercel cleanup
 
 Continue the existing Zooka AI work on GitHub. The repository is
-`ZOOKA-AI/chatbot`, the existing draft is PR #18, and its branch is
+`ZOOKA-AI/platform`, the existing draft is PR #18, and its branch is
 `copilot/build-zooka-saas-foundation`. Update that PR; do not create a duplicate
 branch or PR.
 

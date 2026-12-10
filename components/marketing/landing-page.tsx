@@ -1,3 +1,4 @@
+import { jsonLd } from "@/lib/seo/json-ld";
 import {
   Bot,
   Code2,
@@ -30,6 +31,7 @@ import {
   PROVIDER_CATEGORIES,
 } from "@/lib/integrations/providers";
 import { CTA } from "@/lib/marketing/cta";
+import { workspaceCapabilities } from "@/lib/marketing/workspace-capabilities";
 import { SITE_URL } from "@/lib/site";
 import { visibleVideos } from "@/lib/tv/videos";
 
@@ -189,51 +191,6 @@ const heroFeatures = [
   },
 ];
 
-const capabilities = [
-  {
-    title: { ar: "بريد إلكتروني نيابةً عنك", en: "Email on your behalf" },
-    body: {
-      ar: "يقرأ ويبحث ويرسل من جيميل حسابك الخاص بعد موافقتك، ويحفظ الرموز مشفّرة لمساحة عملك فقط.",
-      en: "Reads, searches and sends from your own Gmail after your consent, with tokens encrypted for your workspace only.",
-    },
-  },
-  {
-    title: { ar: "ملفاتك ومستنداتك", en: "Your files and documents" },
-    body: {
-      ar: "يبحث في درايف ويقرأ المستندات ويستخدمها كسياق للرد، ويحفظ ما يولّده في ملفاتك.",
-      en: "Searches Drive, reads documents as context for answers, and stores what it generates back in your files.",
-    },
-  },
-  {
-    title: { ar: "كود ونشر", en: "Code and shipping" },
-    body: {
-      ar: "يقرأ مستودعات جيت هب، يفتح المهام، ويراجع النشر على فيرسل — دون أن تنسخ ولصق أي شيء.",
-      en: "Reads GitHub repositories, opens issues and reviews Vercel deployments without any copy-paste.",
-    },
-  },
-  {
-    title: { ar: "أتمتة حقيقية", en: "Real automation" },
-    body: {
-      ar: "يشغّل سير عمل n8n الخاص بك ويحوّل الطلبات المتكررة إلى خطوات تعمل من نفسها.",
-      en: "Triggers your own n8n workflows and turns repeated requests into steps that run themselves.",
-    },
-  },
-  {
-    title: { ar: "قرارات بموافقتك", en: "Decisions stay yours" },
-    body: {
-      ar: "ينفّذ المهمة كاملة بنفسه، ولا يتوقف ليسألك إلا عند قرار حساس أو إنفاق أو إرسال لطرف خارجي.",
-      en: "Carries the task through by itself and only stops to ask on a sensitive decision, spend, or message to someone new.",
-    },
-  },
-  {
-    title: { ar: "باقات تتمايز بوضوح", en: "Plans that actually differ" },
-    body: {
-      ar: "فرد، شركة، مكتب، أو مؤسسة بفروع: لكل مستوى حدوده وعدد أعضائه وسجل تدقيقه.",
-      en: "Individual, company, office or multi-branch: each level has its own limits, seats and audit trail.",
-    },
-  },
-];
-
 const faqs = [
   {
     q: {
@@ -287,33 +244,13 @@ const faqs = [
   },
 ];
 
-/** Providers a customer can connect by themselves from /settings/integrations today. */
-export const SELF_SERVE = new Set([
-  "google_drive",
-  "gmail",
-  "instagram",
-  "meta",
-  "linkedin",
-  "snapchat",
-  "telegram_ads",
-  "telegram_bot",
-  "improvmx",
-  "google_ads",
-  "github",
-  "vercel",
-  "n8n",
-]);
-
 export function LandingPage({ lang }: { lang: Lang }) {
-  const INTEGRATION_PROVIDERS = getIntegrationProviders(
+  const providers = getIntegrationProviders(
     isWhatsAppConfigured(process.env)
   );
   const isArabic = lang === "ar";
   const t = (ar: string, en: string) => (isArabic ? ar : en);
-  const available = INTEGRATION_PROVIDERS.filter(
-    (provider) => provider.status === "available"
-  );
-  const grouped = available.reduce<Record<string, typeof available>>(
+  const grouped = providers.reduce<Record<string, typeof providers>>(
     (accumulator, provider) => {
       accumulator[provider.category] = [
         ...(accumulator[provider.category] ?? []),
@@ -342,8 +279,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
                 className="size-1.5 rounded-full bg-[#24D6E6] shadow-[0_0_10px_#24D6E6]"
               />
               {t(
-                "وكيل أعمال يعمل نيابةً عنك — لا مجرد محادثة",
-                "A business agent that works for you — not just a chat"
+                "مساحة عمل زوكا للذكاء الاصطناعي",
+                "ZOOKA AI workspace"
               )}
             </span>
             <h1 className="max-w-4xl text-4xl leading-[1.25] font-bold text-balance md:text-6xl">
@@ -426,8 +363,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </h2>
             <p className="text-muted-foreground max-w-2xl text-lg text-balance">
               {t(
-                "لشركات التنظيف والصيانة والعقارات الصغيرة في الإمارات. تربط جيميل ودرايف بحسابك، والوكيل ينفّذ الخطوات بنفسه ويوريك الناتج قبل ما ترسله.",
-                "For small cleaning, maintenance and real-estate teams in the UAE. Connect your own Gmail and Drive, and the agent runs the steps and shows you the output before you send it."
+                "استخدم زوكا بالعربية أو الإنجليزية لصياغة رد، أو تلخيص مستند، أو تجهيز محتوى في الاستوديو. من إعدادات مساحة العمل تقدر تشوف الأدوات المتاحة لحسابك.",
+                "Use ZOOKA in Arabic or English to draft a reply, summarize a document, or prepare content in Studio. Open workspace settings to see which tools are available to your account."
               )}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
@@ -442,8 +379,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </div>
             <p className="text-muted-foreground text-sm">
               {t(
-                "10 رسائل مجانية كل يوم · كتابة فقط، بدون فتح بريدك أو ملفاتك · ",
-                "10 free messages a day · writing only, we never open your mail or files · "
+                "10 رسائل مجانية كل يوم · بالكتابة أو بالإملاء الصوتي، ومن غير ما نفتح بريدك أو ملفاتك · ",
+                "10 free messages a day · type or dictate; we never open your mail or files · "
               )}
               <Link
                 className="text-[#8fb2ff] underline-offset-4 hover:underline"
@@ -584,12 +521,12 @@ export function LandingPage({ lang }: { lang: Lang }) {
             <div className="grid items-center gap-8 md:grid-cols-[1fr_280px]">
               <div>
                 <h2 className="text-3xl font-semibold">
-                  {t("ماذا ينفّذ فعليًا؟", "What does it actually do?")}
+                  {t("ما الذي يمكنك عمله؟", "What can you do in ZOOKA?")}
                 </h2>
                 <p className="text-muted-foreground mt-3 max-w-2xl">
                   {t(
-                    "لا نبيع وعودًا: هذه القدرات مبنية ومختبَرة على zooka-ai.com نفسها.",
-                    "No promises: these capabilities are built and tested on zooka-ai.com itself."
+                    "تعتمد إجراءات الأدوات على باقتك وصلاحيات الحساب المتصل.",
+                    "Tool actions depend on your plan and the permissions of the connected account."
                   )}
                 </p>
               </div>
@@ -608,7 +545,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
               />
             </div>
             <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {capabilities.map((capability) => (
+              {workspaceCapabilities.map((capability) => (
                 <article
                   className="zk-card zk-card-hover p-6"
                   key={capability.title.en}
@@ -631,19 +568,19 @@ export function LandingPage({ lang }: { lang: Lang }) {
               <div>
                 <h2 className="text-3xl font-semibold">
                   {t(
-                    "التكاملات اللي تربطها بنفسك",
-                    "Integrations you connect yourself"
+                    "دليل التكاملات",
+                    "Integration catalog"
                   )}
                 </h2>
                 <p className="text-muted-foreground mt-3 max-w-2xl">
                   {t(
-                    `ما بنعلن عن أي تكامل كـ«متصل» قبل ما تربطه بنفسك من صفحة التكاملات. الربط الذاتي متاح فعليًا لثلاثة عشر: جوجل درايف، جيميل، إنستغرام، فيسبوك، لينكدإن، سناب شات، تيليجرام أدز، بوت تيليجرام، توجيه البريد، إعلانات جوجل، جيت هب، فيرسل، وn8n (جيت هب: الوكيل يقرأ ويكتب بعد موافقتك. فيرسل: ربط الحساب الآن، وإجراءات الوكيل قادمة). وباقي الكتالوج (${INTEGRATION_PROVIDERS.length - SELF_SERVE.size} من ${INTEGRATION_PROVIDERS.length}) ينتظر موافقة المزوّد أو يعمل عبر جسر الوكيل — بنكتبها صريحة بدل ما نوعد بربط بضغطة لكل حاجة.`,
-                    `Nothing is shown as "connected" before you connect it yourself from the integrations page. Self-serve is live for thirteen: Google Drive, Gmail, Instagram, Facebook, LinkedIn, Snapchat, Telegram Ads, Telegram Bot, ImprovMX email routing, Google Ads, GitHub, Vercel and n8n (GitHub: the agent reads and writes after your approval. Vercel: account connection today, agent actions coming). The rest of the catalog (${INTEGRATION_PROVIDERS.length - SELF_SERVE.size} of ${INTEGRATION_PROVIDERS.length}) waits on provider approval or runs through the agent bridge or waits on provider approval — stated plainly instead of promising one-click for everything.`
+                    "تصفّح الأدوات حسب المجال. بعد تسجيل الدخول، افتح إعدادات التكاملات لمعرفة خيارات الربط والصلاحيات المتاحة لحسابك.",
+                    "Browse tools by category. Sign in and open integration settings to see connection options and permissions for your account."
                   )}
                 </p>
               </div>
-              <Link className="text-sm underline" href="/login">
-                {t("اربط حسابك", "Connect your account")}
+              <Link className="text-sm underline" href="/settings/integrations">
+                {t("إعدادات التكاملات", "Integration settings")}
               </Link>
             </div>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -663,11 +600,13 @@ export function LandingPage({ lang }: { lang: Lang }) {
                         <span>
                           {isArabic ? provider.nameAr : provider.name}
                         </span>
-                        <span className="text-muted-foreground rounded-full border px-2 py-0.5 text-[11px]">
-                          {SELF_SERVE.has(provider.id)
-                            ? t("تربطه بنفسك", "you connect it")
-                            : t("عبر الوكيل", "via agent")}
-                        </span>
+                        {provider.status !== "available" && (
+                          <span className="text-muted-foreground rounded-full border px-2 py-0.5 text-[11px]">
+                            {provider.status === "beta"
+                              ? t("تجريبي", "Beta")
+                              : t("قريبًا", "Coming soon")}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -730,75 +669,6 @@ export function LandingPage({ lang }: { lang: Lang }) {
                 size="sm"
               />
             </div>
-          </div>
-        </section>
-
-        <section className="border-b" id="proof">
-          <div className="mx-auto w-full max-w-6xl px-5 py-16">
-            <span className="text-xs tracking-widest text-[#8fb2ff] uppercase">
-              {t("أرقام حقيقية", "Real numbers")}
-            </span>
-            <h2 className="mt-2 text-3xl font-semibold">
-              {t(
-                "أرقام نقدر نثبتها، لا شعارات",
-                "Numbers we can prove, not badges"
-              )}
-            </h2>
-            <p className="text-muted-foreground mt-3 max-w-2xl">
-              {t(
-                "الأرقام تحت محسوبة من قاعدة بياناتنا في أكتوبر 2026، ومفيش شهادة عميل واحدة مدفوعة أو مكتوبة من عندنا — الشهادات مكانها فاضي لحد ما عميل حقيقي يكتبها باسمه.",
-                "The numbers below are counted from our database in October 2026, and there is not one paid or in-house testimonial on this page — that space stays empty until a real customer writes one in their own name."
-              )}
-            </p>
-            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                {
-                  value: "271",
-                  label: t(
-                    "حساب مسجّل حتى أكتوبر 2026",
-                    "registered accounts as of October 2026"
-                  ),
-                },
-                {
-                  value: String(
-                    INTEGRATION_PROVIDERS.filter(
-                      (provider) => provider.status === "available"
-                    ).length
-                  ),
-                  label: t(
-                    `تكامل جاهز فعلاً من ${INTEGRATION_PROVIDERS.length} في الكتالوج، والباقي معلّم «قريباً» أو «تجريبي»`,
-                    `integrations live today, out of ${INTEGRATION_PROVIDERS.length} in the catalog; the rest are labelled coming soon or beta`
-                  ),
-                },
-                {
-                  value: String(SELF_SERVE.size),
-                  label: t(
-                    "ربط ذاتي من داخل التطبيق من غير تدخّل مننا",
-                    "self-serve connections, no setup on our side"
-                  ),
-                },
-                {
-                  value: "0",
-                  label: t(
-                    "شهادات مشتراة أو مكتوبة من الشركة",
-                    "paid or company-written testimonials"
-                  ),
-                },
-              ].map((stat) => (
-                <div className="zk-card p-5" key={stat.label}>
-                  <p className="text-3xl font-semibold">{stat.value}</p>
-                  <p className="text-muted-foreground mt-2 text-sm">
-                    {stat.label}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <p className="text-muted-foreground mt-6 text-sm">
-              {t(
-                "نبني على أدوات مجرّبة: Google (OAuth للدرايف وجيميل) · GitHub · Vercel · Supabase · n8n — وأي شهادة عميل ننشرها لازم تكون باسمه وبموافقته.",
-                "Built on tools you already trust: Google (OAuth for Drive and Gmail) · GitHub · Vercel · Supabase · n8n. Any customer quote we publish carries their name and their permission."
-              )}
-            </p>
           </div>
         </section>
 
@@ -933,7 +803,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
           </div>
         </section>
 
-        <section className="mx-auto w-full max-w-6xl px-5 py-20">
+        <section className="mx-auto w-full max-w-6xl px-5 py-12 md:py-16">
           <div className="zk-frame zk-brand-bg relative overflow-hidden px-6 py-14 text-center">
             <h2 className="text-3xl font-semibold">
               {t(
@@ -964,7 +834,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
 
       <script
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: jsonLd({
             "@context": "https://schema.org",
             "@type": "SoftwareApplication",
             name: "ZOOKA-AI",

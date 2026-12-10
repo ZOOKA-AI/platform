@@ -7,16 +7,43 @@ import {
   isAgentAccessAuthorized,
 } from "@/lib/ai/agent-access";
 import { agentModeErrorResponse } from "@/lib/ai/agent-mode-errors";
-import { agentPresets } from "@/lib/ai/agent-presets";
+import {
+  agentPresets,
+  resolvePresetModelId,
+} from "@/lib/ai/agent-presets";
 import { chatModels, modelSupportsTools } from "@/lib/ai/models";
 
-test("Agent presets use configured models that support tools", () => {
+test("Agent presets only name configured models that support tools", () => {
   for (const preset of agentPresets) {
-    assert.ok(chatModels.some((model) => model.id === preset.modelId));
-    assert.equal(modelSupportsTools(preset.modelId), true);
+    assert.ok(preset.modelIds.length > 0);
+    for (const id of preset.modelIds) {
+      assert.ok(chatModels.some((model) => model.id === id), id);
+      assert.equal(modelSupportsTools(id), true, id);
+    }
     assert.ok(preset.prompt.ar.length > 0);
     assert.ok(preset.prompt.en.length > 0);
   }
+});
+
+test("A preset resolves to a servable model, never to a refused one", () => {
+  // Production 2026-12-03: the gateway refuses claude-haiku-4.5, and two presets named ids the
+  // gateway no longer publishes, so pressing them failed or silently rerouted.
+  const refused = new Set([
+    "anthropic/claude-haiku-4.5",
+    "xai/grok-4.1-fast-non-reasoning",
+    "google/gemini-3-pro-preview",
+  ]);
+  for (const preset of agentPresets) {
+    const resolved = resolvePresetModelId(preset, refused);
+    assert.ok(resolved, preset.id);
+    assert.equal(refused.has(resolved), false);
+    assert.equal(modelSupportsTools(resolved), true);
+  }
+});
+
+test("A preset with nothing servable resolves to null so it can be hidden", () => {
+  const all = new Set(agentPresets[0].modelIds);
+  assert.equal(resolvePresetModelId(agentPresets[0], all), null);
 });
 
 test("Google Drive approval parts are detected and denied outside Agent mode", () => {

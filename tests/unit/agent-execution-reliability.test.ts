@@ -180,3 +180,31 @@ describe("chat limits and input", () => {
     assert.equal(chatTextCounterState(MAX_CHAT_TEXT_LENGTH + 1), "over");
   });
 });
+
+describe("run reports across an approval", () => {
+  test("the approved call's record from the second report is shown", async () => {
+    const { mergeRunReports, classifyToolPart: statusForToolPart } = await import("@/lib/ai/execution-status");
+    const base = { model: { requested: "m", served: "m", provider: "p" }, agentMode: { requested: false, active: false }, toolsAvailable: [], generatedAt: "t" };
+    const first = { ...base, executions: [] };
+    const entry = { executionId: "exe_1", toolCallId: "call_1", tool: "createWorkspaceProject", status: "SUCCESS", startedAt: "t", durationMs: 30 };
+    const second = { ...base, model: { ...base.model, served: "m2" }, executions: [entry] };
+    const merged = mergeRunReports([first, second] as never)!;
+    assert.equal(merged.model.served, "m2");
+    assert.equal(merged.executions.length, 1);
+    assert.equal(mergeRunReports([second, second] as never)!.executions.length, 1);
+    assert.equal(mergeRunReports([]), undefined);
+    if (typeof statusForToolPart === "function") {
+      const status = statusForToolPart({ type: "tool-createWorkspaceProject", toolCallId: "call_1", state: "output-available", output: { ok: true } } as never, merged.executions as never);
+      assert.equal((status as { status: string }).status, "SUCCESS");
+    }
+  });
+});
+
+describe("read-only tools are not put behind approval", () => {
+  test("load_skill (the registered name) is a read", async () => {
+    const { actionForTool, requiresHumanApproval } = await import("@/lib/agent/permissions");
+    assert.equal(actionForTool("load_skill"), "READ");
+    assert.equal(requiresHumanApproval("load_skill"), false);
+    assert.equal(requiresHumanApproval("createWorkspaceProject"), true);
+  });
+});

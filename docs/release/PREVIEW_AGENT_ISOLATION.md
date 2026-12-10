@@ -89,3 +89,10 @@ and submit one registration to close this single gap.
 - No live payment path activated; `lib/billing/{ledger,guard,payments,config}.ts` and `0050_billing_ledger` exist only on `feat/uae-billing`
 - rc-1 billing tests: `billing-security` + `billing-webhook-safety` = 10 passed
 - No secret value appears in this document, the report, or any commit
+# Workspace channel bridge
+
+The channel bridge requires both `AGENT_WEBHOOK_URL_PREVIEW` and
+`AGENT_WEBHOOK_KEY_PREVIEW` on Vercel Preview. Other environments must supply
+their own `AGENT_WEBHOOK_URL` and `AGENT_WEBHOOK_KEY`. There is no built-in URL,
+cross-environment fallback, or redirect. An incomplete pair disables channel
+forwarding. Provision the matching HTTPS endpoint and key before rollout.

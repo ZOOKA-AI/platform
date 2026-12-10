@@ -1,4 +1,5 @@
 import "server-only";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
  * Fetching the video a queued job points at.
@@ -90,8 +91,8 @@ export async function fetchMedia(
   }
   let response: Response;
   try {
-    response = await fetch(raw, {
-      redirect: "follow",
+    // Assessed before the request, hop by hop, not only after the final redirect.
+    response = await guardedFetch(raw, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { "user-agent": "ZOOKA-AI/1.0 (+https://zooka-ai.com)" },
     });

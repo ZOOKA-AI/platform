@@ -9,7 +9,7 @@
  */
 
 export const ANDROID_APP_URL =
-  "https://github.com/ZOOKA-AI/chatbot/releases/download/android-latest/zooka-live.apk";
+  "https://github.com/ZOOKA-AI/platform/releases/download/android-latest/zooka-live.apk";
 
 export type NativeMessage =
   | { type: "hello"; screen: boolean; version?: string }

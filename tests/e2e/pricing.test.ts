@@ -2,12 +2,21 @@ import { expect, test } from "@playwright/test";
 
 test("pricing page lists the three monthly workspace plans", async ({
   page,
+  context,
+  baseURL,
 }) => {
-  await page.context().addCookies([
+  await context.addInitScript(() => {
+    try {
+      window.localStorage.setItem("zooka-cookie-consent", "rejected");
+    } catch {
+      // Storage unavailable: the consent banner stays visible.
+    }
+  });
+  await context.addCookies([
     {
       name: "zooka_lang",
       value: "en",
-      url: "http://localhost:3000",
+      url: baseURL ?? "http://localhost:3000",
     },
   ]);
   await page.goto("/pricing");

@@ -21,9 +21,32 @@
 
 <br/>
 
-> **Status:** live in production at [zooka-ai.com](https://zooka-ai.com) (verified 2026-11-23).
+> **Status:** live in production at [zooka-ai.com](https://zooka-ai.com) and
+> [platform.zooka-ai.com](https://platform.zooka-ai.com) (verified 2026-11-30).
 > This README describes what the software does today. Anything that is not implemented is listed
 > under [Known gaps](#known-gaps) rather than described as a feature.
+>
+> **Repository:** this project lives at `ZOOKA-AI/platform`. It was renamed from
+> `ZOOKA-AI/chatbot` on 2026-11-30, and GitHub redirects the old path; see
+> [docs/REPO_RENAME_20261130.md](docs/REPO_RENAME_20261130.md).
+
+## Product at a glance
+
+**ZOOKA-AI Platform** is one workspace where a business runs AI work instead of only asking
+questions. Everything below is implemented and reachable on the live site.
+
+| Surface | What it does | Where |
+|---|---|---|
+| Chat | Multi-model conversations with tools, files and memory | `/` |
+| Agents | Autonomous runs with per-run quota, tools and channels | `/agents` |
+| Studio | Image generation, media tools and templates | `/studio` |
+| Integrations | GitHub, Vercel, Google Drive, Gmail, Calendar, n8n, Stripe, Supabase and more | `/settings/integrations` |
+| Workspaces | Multi-tenant organisations, roles and invitations | `/settings` |
+| Billing | Plans, entitlements and the Stripe portal (paid signup closed) | `/pricing` |
+
+**Official contact:** [info@zooka-ai.com](mailto:info@zooka-ai.com) · **Repository:**
+[github.com/ZOOKA-AI/platform](https://github.com/ZOOKA-AI/platform) · **Live:**
+[zooka-ai.com](https://zooka-ai.com) · [platform.zooka-ai.com](https://platform.zooka-ai.com)
 
 ## What it solves
 
@@ -105,7 +128,7 @@ This section is deliberately narrow, because it is the part most easily overstat
 
 ## Open source status
 
-- The repository is public: [github.com/ZOOKA-AI/chatbot](https://github.com/ZOOKA-AI/chatbot).
+- The repository is public: [github.com/ZOOKA-AI/platform](https://github.com/ZOOKA-AI/platform).
 - `LICENSE` carries the **Apache License 2.0** notice inherited from the upstream Vercel AI
   Chatbot template, which is credited there as `Copyright 2024 Vercel, Inc.`. `NOTICE` records
   that provenance and the project's own additions.

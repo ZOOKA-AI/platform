@@ -21,7 +21,12 @@ export default async function DocumentsPage() {
     <main className="mx-auto max-w-4xl px-4 py-10">
       <header className="mb-6">
         <p className="text-xs opacity-60">المستندات / Documents</p>
-        <h1 className="text-2xl font-semibold">مستندات المساحة</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-semibold">مستندات المساحة</h1>
+          <Link className="text-sm underline" href="/workspace/quotes">
+            متابعة عروض الأسعار
+          </Link>
+        </div>
         <p className="mt-1 text-sm opacity-70">
           {documents.length === 0
             ? "لا توجد مستندات بعد. اطلب من وكيل مُخوَّل إنشاء مستند داخل مشروع."

@@ -104,7 +104,7 @@ export function ScreenRecorder() {
         if (active.current) setBytes(size.current);
         if (size.current >= MAX_RECORDING_BYTES && next.state !== "inactive") {
           setMessage(
-            "وصل التسجيل إلى حد الحجم؛ أُوقف تلقائياً لحماية ذاكرة المتصفح.",
+            "وصل التسجيل إلى حد الحجم؛ أُوقف تلقائياً لحماية ذاكرة المتصفح."
           );
           stop();
         }
@@ -139,7 +139,7 @@ export function ScreenRecorder() {
       setMessage(
         audio && capture.getAudioTracks().length === 0
           ? "بدأ التسجيل دون صوت؛ المصدر أو المتصفح لم يوفّر مسار صوت."
-          : "بدأ تسجيل المصدر الذي اخترته. لا يُرفع الملف إلى خادم Zooka.",
+          : "بدأ تسجيل المصدر الذي اخترته. لا يُرفع الملف إلى خادم Zooka."
       );
       timer.current = setTimeout(() => {
         if (active.current) {

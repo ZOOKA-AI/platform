@@ -31,6 +31,8 @@ export type ToolOutcome = { status: OutcomeStatus; error?: string };
 export type ExecutionLogEntry = {
   /** Unique per execution, distinct from the model's toolCallId (which a retry can reuse). */
   executionId?: string;
+  /** Calls made for this execution: 2 when a read was retried after a transient failure. */
+  attempts?: number;
   toolCallId: string;
   tool: string;
   status: OutcomeStatus;
@@ -50,7 +52,39 @@ export type ExecutionLogEntry = {
   connectorState?: string | null;
   /** True when this call ran only after the user approved it in the chat. */
   approved?: boolean;
+  /** Bounded facts about this call; never proof that the entire task completed. */
+  evidence?: ExecutionEvidence;
+  /** ZOOKA Proof: whether a create/update returned something the user can check. */
+  proof?: import("@/lib/proof/evidence").Proof;
 };
+
+/** Metadata only: never retain provider payloads, issue bodies, URLs or secrets. */
+export interface ExecutionEvidence {
+  scope: "issue_and_pull_request_metadata_only" | "tool_result_only";
+  taskCompleted: false;
+  returnedCount?: number;
+  hasMore?: boolean;
+  inspectedFiles?: false;
+  inspectedChecks?: false;
+  inspectedLogs?: false;
+}
+
+export function executionEvidence(tool: string, output: unknown): ExecutionEvidence {
+  if (tool !== "listGitHubIssues") {
+    return { scope: "tool_result_only", taskCompleted: false };
+  }
+  const record = output && typeof output === "object" ? output as Record<string, unknown> : {};
+  return {
+    scope: "issue_and_pull_request_metadata_only",
+    taskCompleted: false,
+    ...(typeof record.returnedCount === "number" && Number.isSafeInteger(record.returnedCount) && record.returnedCount >= 0
+      ? { returnedCount: record.returnedCount } : {}),
+    ...(typeof record.hasMore === "boolean" ? { hasMore: record.hasMore } : {}),
+    inspectedFiles: false,
+    inspectedChecks: false,
+    inspectedLogs: false,
+  };
+}
 
 /** What the server knows about the model that answered, sent with every assistant reply. */
 export type ModelRunInfo = {
@@ -65,6 +99,8 @@ export type ModelRunInfo = {
 };
 
 export type RunReport = {
+  /** Deployment provenance, not a model-invented version or completion claim. */
+  agentBuild?: { revision: string | null; continuationPolicy: "bounded-read-v2" };
   model: ModelRunInfo;
   /** `level` is "limited" when agent mode is on but no tool that acts is actually exposed. */
   agentMode: { requested: boolean; active: boolean; level?: "off" | "limited" | "full" };
@@ -76,6 +112,8 @@ export type RunReport = {
     selected: string;
     reason: string;
     estimatedCostUsd: number | null;
+    /** Catalog estimate from recorded usage. Older reports used actualCostUsd for this estimate. */
+    usageEstimateUsd?: number | null;
     actualCostUsd: number | null;
     inputTokens: number | null;
     outputTokens: number | null;
@@ -89,9 +127,37 @@ export type RunReport = {
 };
 
 /**
+ * One assistant message can carry several run reports: an approved tool call continues the same
+ * message in a second request, and that request reports the execution the approval caused. The
+ * message shows the latest model and routing, and every execution from every report, so a call
+ * approved in the chat is matched to its server record instead of reading "no record".
+ */
+export function mergeRunReports(reports: RunReport[]): RunReport | undefined {
+  if (reports.length === 0) return undefined;
+  if (reports.length === 1) return reports[0];
+  const latest = reports[reports.length - 1];
+  const seen = new Set<string>();
+  const executions: ExecutionLogEntry[] = [];
+  for (const report of reports) {
+    for (const entry of report.executions ?? []) {
+      const key = entry.executionId ?? `${entry.toolCallId}:${entry.tool}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      executions.push(entry);
+    }
+  }
+  return { ...latest, executions };
+}
+
+/**
  * Failures that mean "could not run here" rather than "ran and broke": missing connection,
  * missing configuration, missing permission, plan or quota limits, a pending or refused approval.
  */
+/** Connector states and codes that mean "could not run here", never "ran and broke". */
+// A refused credential (AUTH_EXPIRED) stays FAILED: the call ran and the provider said no.
+const BLOCKED_STATES = new Set(["NOT_CONNECTED", "PERMISSION_DENIED"]);
+const BLOCKED_CODES = new Set(["not_connected", "permission_denied", "no_probe", "not_configured"]);
+
 const BLOCKED_PATTERN =
   /not connected|not configured|not granted|reconnect|no n8n connection|permission|unauthori[sz]ed|forbidden|requires? (?:a )?(?:pro|business|paid|plan)|plan required|quota|rate.?limit|approval|denied|غير مُ?عدّ|غير مضبوط|غير متصل|غير مربوط|اربط|صلاحية|الحصة|الخطة/i;
 
@@ -114,10 +180,28 @@ export function classifyToolOutput(output: unknown): ToolOutcome {
   if (output === undefined || output === null) {
     return { status: "FAILED", error: "The tool returned no result." };
   }
+  if (typeof output === "string" && output.trim() === "NO CONTENT AVAILABLE") {
+    return { status: "FAILED", error: "The connector returned no readable content; access is not verified." };
+  }
   if (typeof output !== "object" || Array.isArray(output)) {
     return { status: "SUCCESS" };
   }
   const record = output as Record<string, unknown>;
+
+  // Structured first: a connector result that names its state is classified by that state, not by
+  // how its error sentence happens to be worded (the same "not connected" read as FAILED for
+  // GitHub and BLOCKED for Gmail when only the text was matched).
+  const structuredState = typeof record.state === "string" ? record.state : null;
+  const structuredCode = typeof record.code === "string" ? record.code : null;
+  if (
+    (structuredState && BLOCKED_STATES.has(structuredState)) ||
+    (structuredCode && BLOCKED_CODES.has(structuredCode))
+  ) {
+    return {
+      status: "BLOCKED",
+      error: errorText(record.error) ?? `${structuredState ?? structuredCode}`,
+    };
+  }
 
   const explicitError = errorText(record.error);
   if (explicitError) {

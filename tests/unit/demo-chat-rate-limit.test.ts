@@ -21,6 +21,7 @@ vi.mock("@/lib/guest-quota", () => ({
 }));
 vi.mock("@/lib/i18n", () => ({ getLang: async () => state.lang }));
 vi.mock("@/lib/ai/providers", () => ({
+  GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini",
   getLanguageModel: (id: string) =>
     createGateway({ apiKey: "test", fetch: state.fetch }).languageModel(id),
 }));

@@ -28,6 +28,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { href: "/admin/browser", labelAr: "المتصفح", labelEn: "Browser", group: "platform", ready: true },
   { href: "/admin/automation", labelAr: "الأتمتة", labelEn: "Automation", group: "operations", ready: true },
   { href: "/admin/security", labelAr: "الأمان", labelEn: "Security", group: "governance", ready: true },
+  { href: "/admin/credentials", labelAr: "الاعتمادات", labelEn: "Credentials", group: "governance", ready: true },
   { href: "/admin/billing", labelAr: "الفوترة", labelEn: "Billing", group: "governance", ready: true },
   { href: "/admin/reports", labelAr: "التقارير اليومية", labelEn: "Daily reports", group: "governance", ready: false },
 ];

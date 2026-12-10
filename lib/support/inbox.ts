@@ -1,6 +1,7 @@
 import "server-only";
 import { generateText } from "ai";
 import { sql } from "drizzle-orm";
+import { captureException } from "@sentry/nextjs";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { getLanguageModel } from "@/lib/ai/providers";
 import { adminDb } from "@/lib/db/queries";
@@ -27,6 +28,8 @@ export type SupportDecision = {
   reason: string;
   model: string | null;
   duplicate?: boolean;
+  /** Row id of the outbound message, so its delivery status can be tracked. */
+  outboundId: string | null;
 };
 
 const HOLDING_AR = "وصلتنا رسالتك، وسيتواصل معك أحد أفراد فريق ZOOKA-AI قريبًا.";
@@ -104,6 +107,7 @@ export async function handleSupportMessage(input: {
       reply: "",
       needsHuman: false,
       ticket: null,
+      outboundId: null,
       reason: "invalid_recipient",
       model: null,
     };
@@ -114,6 +118,7 @@ export async function handleSupportMessage(input: {
       reply: "",
       needsHuman: false,
       ticket: null,
+      outboundId: null,
       reason: "empty_text",
       model: null,
     };
@@ -132,6 +137,7 @@ export async function handleSupportMessage(input: {
         reply: "",
         needsHuman: false,
         ticket: null,
+        outboundId: null,
         reason: "duplicate",
         model: null,
         duplicate: true,
@@ -214,11 +220,13 @@ export async function handleSupportMessage(input: {
   const send = !capReached && reason === "ok";
   const sendStatus = send ? "queued" : capReached ? "blocked_free_cap" : "held_for_human";
 
-  await q.execute(sql`
+  const inserted = (await q.execute(sql`
     INSERT INTO "SupportMessage"
       ("conversationId", "waId", direction, body, intent, model, "sendStatus")
     VALUES (${conversation.id}, ${waId}, 'outbound', ${reply}, ${intent}, ${model}, ${sendStatus})
-  `);
+    RETURNING id
+  `)) as unknown as { id: string }[];
+  const outboundId = inserted?.[0]?.id ?? null;
 
   await q.execute(sql`
     UPDATE "SupportConversation"
@@ -236,6 +244,7 @@ export async function handleSupportMessage(input: {
     ticket: conversation.ticketRef,
     reason,
     model,
+    outboundId,
   };
 }
 
@@ -294,4 +303,93 @@ export async function getSupportSummary(): Promise<SupportSummary> {
     freeCap: freeMonthlyCap(),
     queue,
   };
+}
+
+/**
+ * Records whether the reply that was queued for this message actually reached
+ * Meta. The send itself is performed by the caller (the secure gateway), which
+ * keeps this module free of outbound side effects.
+ */
+export async function recordSupportSendResult(input: {
+  waId: string;
+  messageId?: string | null;
+  ok: boolean;
+  detail?: string | null;
+}): Promise<void> {
+  const waId = (input.waId ?? "").trim();
+  if (!/^[1-9]\d{7,14}$/.test(waId)) {
+    return;
+  }
+  const q = adminDb();
+  await q.execute(sql`
+    UPDATE "SupportMessage"
+    SET "sendStatus" = ${input.ok ? "sent" : "failed"}
+    WHERE id = (
+      SELECT m.id FROM "SupportMessage" m
+      JOIN "SupportConversation" c ON c.id = m."conversationId"
+      WHERE c."waId" = ${waId} AND m.direction = 'outbound'
+      ORDER BY m."createdAt" DESC
+      LIMIT 1
+    )
+  `);
+}
+
+export type DeliveryStatusValue = "sent" | "delivered" | "read" | "failed";
+
+/**
+ * Records the outcome of the send on the exact outbound row that produced it.
+ *
+ * The previous version updated "the newest outbound row for this waId", which is
+ * wrong as soon as two messages are handled at the same time. The gateway now
+ * passes the row id, and the wamid Meta returned, so later delivery statuses can
+ * be matched to the same row.
+ */
+export async function recordSupportDelivery(input: {
+  outboundId: string | null;
+  ok: boolean;
+  outboundMessageId?: string | null;
+}): Promise<void> {
+  const id = (input.outboundId ?? "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return;
+  }
+  const status: DeliveryStatusValue = input.ok ? "sent" : "failed";
+  const wamid = (input.outboundMessageId ?? "").trim() || null;
+  try {
+    await adminDb().execute(sql`
+      UPDATE "SupportMessage"
+      SET "sendStatus" = ${status},
+          "messageId" = COALESCE(${wamid}, "messageId")
+      WHERE id = ${id}
+    `);
+  } catch (error) {
+    captureException(error, { tags: { area: "support-delivery-record" } });
+  }
+}
+
+/**
+ * Applies a Meta delivery status (`sent`, `delivered`, `read`, `failed`) to the
+ * outbound row that carries that wamid. Status events are idempotent, so they do
+ * not need a claim; re-applying the same status changes nothing.
+ */
+export async function applyDeliveryStatus(input: {
+  messageId: string;
+  status: DeliveryStatusValue;
+}): Promise<boolean> {
+  const messageId = (input.messageId ?? "").trim();
+  if (!messageId) {
+    return false;
+  }
+  try {
+    const rows = (await adminDb().execute(sql`
+      UPDATE "SupportMessage"
+      SET "sendStatus" = ${input.status}
+      WHERE "messageId" = ${messageId} AND direction = 'outbound'
+      RETURNING id
+    `)) as unknown as { id: string }[];
+    return Array.isArray(rows) && rows.length > 0;
+  } catch (error) {
+    captureException(error, { tags: { area: "support-delivery-status" } });
+    return false;
+  }
 }

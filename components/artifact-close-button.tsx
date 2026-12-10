@@ -1,5 +1,6 @@
+import { hideDocument } from "@/lib/artifacts/stream-state";
 import { memo } from "react";
-import { initialArtifactData, useArtifact } from "@/hooks/use-artifact";
+import { useArtifact } from "@/hooks/use-artifact";
 import { CrossIcon } from "./icons";
 import { Button } from "./ui/button";
 
@@ -10,15 +11,9 @@ function PureArtifactCloseButton() {
     <Button
       className="h-fit p-2 dark:hover:bg-zinc-700"
       data-testid="artifact-close-button"
+      aria-label="تصغير المستند / Minimize document"
       onClick={() => {
-        setArtifact((currentArtifact) =>
-          currentArtifact.status === "streaming"
-            ? {
-                ...currentArtifact,
-                isVisible: false,
-              }
-            : { ...initialArtifactData, status: "idle" }
-        );
+        setArtifact(hideDocument);
       }}
       variant="outline"
     >

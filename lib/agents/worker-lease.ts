@@ -37,12 +37,17 @@ export async function heartbeat(executionId: string, organizationId: string) {
  * Finds attempts whose lease ran out and closes them, inside each workspace's own
  * transaction. Returns the tasks it repaired.
  *
- * The task is set to `failed`, never to `completed`: nothing verified the work, so
- * there is nothing to be optimistic about. It stays retryable like any failure.
+ * The task is never set to `completed`: nothing verified the work. When the attempt's tool is
+ * safe to repeat (read-only), the task goes back to `pending`, so a worker picks it up again and
+ * the run's retry ceiling still applies (a task that keeps killing workers ends `blocked`). The
+ * scheduler only dispatches pending tasks, so `failed` here used to end the task for good after
+ * any worker crash. A tool that writes something stays `failed`: repeating it could do the work
+ * twice, so a person decides.
  */
 export async function reclaimExpiredLeases(
   runInTenant: <T>(organizationId: string, fn: () => Promise<T>) => Promise<T>,
-  expired: Array<{ executionId: string; taskId: string; organizationId: string }>
+  expired: Array<{ executionId: string; taskId: string; organizationId: string; tool?: string }>,
+  retrySafe: (tool: string) => boolean = () => false
 ) {
   const repaired: string[] = [];
   for (const row of expired) {
@@ -65,13 +70,24 @@ export async function reclaimExpiredLeases(
         )
         .returning({ id: agentExecution.id });
       if (!closed) return;
+      const requeue = row.tool !== undefined && retrySafe(row.tool);
+      const at = new Date().toISOString();
       await db
         .update(agentTask)
-        .set({
-          status: "failed",
-          evidence: sql`${'Lease expired: the worker never reported back. Closed by recovery at ' + new Date().toISOString()}`,
-          reportedAt: new Date(),
-        })
+        .set(
+          requeue
+            ? {
+                status: "pending",
+                ownerAgentId: null,
+                claimedAt: null,
+                evidence: sql`${`Lease expired: the worker never reported back. Requeued by recovery at ${at} (read-only tool, safe to repeat).`}`,
+              }
+            : {
+                status: "failed",
+                evidence: sql`${`Lease expired: the worker never reported back. Closed by recovery at ${at}.`}`,
+                reportedAt: new Date(),
+              }
+        )
         .where(
           and(
             eq(agentTask.id, row.taskId),

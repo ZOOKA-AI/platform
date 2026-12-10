@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { AdminBottomNav } from "@/components/admin/admin-bottom-nav";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { requirePlatformRole } from "@/lib/auth/platform-role";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -44,7 +45,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
-      <aside className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:w-60 lg:border-b-0 lg:border-e">
+      <aside className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:overflow-y-auto lg:border-b-0 lg:border-e">
         <div className="mb-4 px-2">
           <p className="text-sm font-semibold text-white">
             {lang === "ar" ? "مركز قيادة ZOOKA-AI" : "ZOOKA-AI command center"}
@@ -55,7 +56,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
         <AdminNav lang={lang} />
       </aside>
-      <main className="min-w-0 flex-1 bg-[#0b1220] p-4 lg:p-6">{children}</main>
+      <main className="min-w-0 flex-1 bg-[#0b1220] p-4 pb-24 lg:p-6 lg:pb-6">{children}</main>
+      <AdminBottomNav lang={lang} />
     </div>
   );
 }

@@ -114,9 +114,25 @@ export function poolStats(): PoolStats[] {
   return [...registry.values()].map((read) => read());
 }
 
+type LogLevel = "info" | "warn" | "error";
+
+/**
+ * Level per event. Only a stuck query is an error; pool.first_query is a timing record and was
+ * filling the production error view (100 "errors" in 2h, none of them failures), hiding real ones.
+ */
+export const DB_LOG_LEVELS: Record<string, LogLevel> = {
+  "pool.first_query": "info",
+  "watchdog.retry_ok": "warn",
+  watchdog: "error",
+};
+
 const log = (event: string, fields: Record<string, unknown>) => {
   // One JSON line per event: searchable in runtime logs, never carries SQL text or values.
-  console.error(JSON.stringify({ msg: `db.${event}`, ...fields }));
+  const line = JSON.stringify({ msg: `db.${event}`, ...fields });
+  const level = DB_LOG_LEVELS[event] ?? "error";
+  if (level === "info") console.info(line);
+  else if (level === "warn") console.warn(line);
+  else console.error(line);
 };
 
 /**

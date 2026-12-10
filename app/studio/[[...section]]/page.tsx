@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { Studio } from "@/components/studio/studio";
+import { getLang } from "@/lib/i18n";
 import { isStudioSection, studioSections } from "@/lib/studio";
 
 export const metadata: Metadata = {
@@ -26,5 +28,18 @@ export default async function StudioPage({
   const { section } = await params;
   const selected = section?.[0] ?? "home";
   if ((section?.length ?? 0) > 1 || !isStudioSection(selected)) notFound();
-  return <Studio key={selected} section={selected} />;
+  return (
+    <Suspense fallback={null}>
+      <StudioWithLang section={selected} />
+    </Suspense>
+  );
+}
+
+/** The visitor's language comes from the zooka_lang cookie, as on every other public page. */
+async function StudioWithLang({
+  section,
+}: {
+  section: Parameters<typeof Studio>[0]["section"];
+}) {
+  return <Studio key={section} lang={await getLang()} section={section} />;
 }

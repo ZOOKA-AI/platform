@@ -122,7 +122,7 @@
 | الحقل | القيمة |
 |---|---|
 | اسم العرض | `ZOOKA-AI Publisher` |
-| البريد | `helmyharoon8@gmail.com` |
+| البريد | `h***@gmail.com` |
 | الفئة | أنشطة تجارية وصفحات (Business and Pages) |
 | سياسة الخصوصية | `https://zoka-ai.com/privacy` |
 | شروط الخدمة | `https://zoka-ai.com/terms` |

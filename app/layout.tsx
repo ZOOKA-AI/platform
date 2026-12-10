@@ -1,3 +1,4 @@
+import { jsonLd } from "@/lib/seo/json-ld";
 import type { Metadata, Viewport } from "next";
 import { Cairo, Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "sonner";
@@ -8,10 +9,12 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { SITE_YEAR } from "@/lib/site-year";
+import { dirOf, getLang } from "@/lib/i18n";
 
 import "./globals.css";
 import "@/styles/zooka-tokens-v2.css";
 import { SessionProvider } from "next-auth/react";
+import { OFFICIAL_SAME_AS } from "@/lib/social-accounts";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -24,7 +27,7 @@ export const metadata: Metadata = {
       "p:domain_verify": "f6cbf0cf80175d361a3df212368f409d",
     },
   },
-  icons: { icon: [{ url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" }, { url: "/icon.svg", type: "image/svg+xml" }], apple: "/brand/apple-touch-icon-180.png" },
+  icons: { icon: [{ url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" }, { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/brand/apple-touch-icon-180.png" },
   openGraph: {
     type: "website",
     url: "./",
@@ -85,13 +88,6 @@ const DARK_THEME_COLOR = "hsl(240deg 10% 3.92%)";
 const THEME_COLOR_SCRIPT = `\
 (function() {
   var html = document.documentElement;
-  var isEnglish = document.cookie.split(';').some(function(cookie) {
-    return cookie.trim() === 'zooka_lang=en';
-  });
-  if (isEnglish) {
-    html.dir = 'ltr';
-    html.lang = 'en';
-  }
   var meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) {
     meta = document.createElement('meta');
@@ -107,11 +103,15 @@ const THEME_COLOR_SCRIPT = `\
   updateThemeColor();
 })();`;
 
-export default function RootLayout({
+export const instant = false;
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const lang = await getLang();
+
   return (
     <html
       className={`${geist.variable} ${geistMono.variable} ${cairo.variable}`}
@@ -119,8 +119,8 @@ export default function RootLayout({
       // visual flicker before hydration. Hence the `suppressHydrationWarning`
       // prop is necessary to avoid the React hydration mismatch warning.
       // https://github.com/pacocoursey/next-themes?tab=readme-ov-file#with-app
-      dir="rtl"
-      lang="ar"
+      dir={dirOf(lang)}
+      lang={lang}
       suppressHydrationWarning
     >
       <head>
@@ -133,7 +133,7 @@ export default function RootLayout({
         <script
           // Sitewide entity so every page references one Organization node.
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
+            __html: jsonLd({
               "@context": "https://schema.org",
               "@type": "Organization",
               "@id": `${SITE_URL}/#organization`,
@@ -143,16 +143,8 @@ export default function RootLayout({
               url: SITE_URL,
               logo: `${SITE_URL}/brand/app-icon-512.png`,
               description: SITE_DESCRIPTION,
-              sameAs: [
-                "https://github.com/ZOOKA-AI",
-                "https://g.dev/zooka-ai",
-                "https://developers.google.com/profile/u/zooka-ai",
-                "https://x.com/zooka_ai",
-                "https://www.linkedin.com/company/zooka-ai/",
-                "https://www.youtube.com/@zooka_ai_official",
-                "https://t.me/zooka_ai_official",
-                "https://discord.gg/7ynqJxMZfQ",
-              ],
+              // Every live official profile, from the same source as /social and the footer.
+              sameAs: OFFICIAL_SAME_AS,
             }),
           }}
           type="application/ld+json"

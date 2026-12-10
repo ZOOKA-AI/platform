@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 
+import { localMediaReadiness } from "./local-engines";
 import { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 import { guardedFetch } from "./outbound-guard";
 import { freeImageStatuses, generateFreeImage, type FreeImageProviderId } from "../media/free-image";
@@ -66,11 +67,25 @@ export const localProvider: MediaProvider = {
   // Ready, but not a generator: selecting it for a prompt would be the lie this flag prevents.
   generative: false,
   async status() {
+    const capabilities: Capability[] = ["image", "video", "audio"];
+    // Ready means the binaries answered, not that the settings mention them: a deployment without
+    // ffmpeg must say so here, or the panel offers an action that fails on click.
+    const readiness = await localMediaReadiness();
+    if (!readiness.ready) {
+      return {
+        ready: false,
+        provider: "local-ffmpeg",
+        kind: "local",
+        capabilities,
+        blocked: readiness.blocked ?? "engine_missing",
+        detail: readiness.detail,
+      };
+    }
     return {
       ready: true,
       provider: "local-ffmpeg",
       kind: "local",
-      capabilities: ["image", "video", "audio"],
+      capabilities,
       detail: "deterministic editing and rendering; it does not invent pictures",
     };
   },
