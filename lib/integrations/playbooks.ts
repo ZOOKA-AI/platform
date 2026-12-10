@@ -132,8 +132,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن وصول عضو لينكدإن",
     prerequisites: [
       {
-        en: "A LinkedIn app at developer.linkedin.com (any page, personal profile is enough).",
-        ar: "تطبيق لينكدإن على developer.linkedin.com (صفحتك الشخصية تكفي).",
+        en: "A Developer Portal app associated with your LinkedIn Company Page.",
+        ar: "تطبيق في بوابة المطورين مرتبط بصفحة شركتك على لينكدإن.",
       },
       {
         en: "The products 'Sign In with LinkedIn using OpenID Connect' and 'Share on LinkedIn' added to it.",
@@ -142,16 +142,16 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     steps: [
       {
-        en: "Create the app, verify it against a company page, then add both products.",
-        ar: "أنشئ التطبيق، وثّقه على صفحة شركة، ثم أضف المنتجين.",
+        en: "Create the app, have a Company Page super admin verify the association, then add both products.",
+        ar: "أنشئ التطبيق، واطلب من المدير الرئيسي لصفحة الشركة توثيق الربط، ثم أضف المنتجين.",
       },
       {
-        en: "Under Auth, add the redirect https://zooka-ai.com/api/integrations/linkedin/callback and take the Client ID and Secret.",
-        ar: "في Auth أضف التحويل https://zooka-ai.com/api/integrations/linkedin/callback وخُذ Client ID وSecret.",
+        en: "In the Developer Portal Token Generator, select the app and member authorization. Use openid, profile, email and w_member_social.",
+        ar: "في أداة إنشاء توكن في بوابة المطورين، اختر التطبيق وتفويض العضو. اختر openid وprofile وemail وw_member_social.",
       },
       {
-        en: "Request scopes openid profile w_member_social, complete the OAuth flow, and paste the access token into the LinkedIn card.",
-        ar: "اطلب الصلاحيات openid profile w_member_social، أكمل تفويض OAuth، والصق توكن الوصول في كارت لينكدإن.",
+        en: "Approve access on LinkedIn and paste the access token into the LinkedIn connection settings in ZOOKA.",
+        ar: "وافق على الوصول في لينكدإن، ثم الصق توكن الوصول في إعدادات ربط لينكدإن داخل زوكا.",
       },
     ],
     verifyEn: "We call /v2/userinfo and return the member name and email.",
@@ -160,7 +160,7 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
       "Member tokens live about 60 days and are not refreshed automatically; reconnect when reads start failing. Company-page posting needs an organization URN.",
     limitsAr:
       "توكن العضو يعيش نحو 60 يومًا ولا يُجدَّد تلقائيًا؛ أعد الربط عند بدء الفشل. النشر على صفحة شركة يحتاج معرّف المؤسسة.",
-    docsUrl: "https://learn.microsoft.com/en-us/linkedin/",
+    docsUrl: "https://www.linkedin.com/help/linkedin/answer/a526048",
   },
   {
     providerId: "snapchat",
@@ -171,12 +171,12 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن وصول Snapchat Marketing API",
     prerequisites: [
       {
-        en: "A Snap Business account with an organization and an ad account.",
-        ar: "حساب Snap للأعمال فيه مؤسسة وحساب إعلاني.",
+        en: "A Snap Business organization and an ad account, with access to an Organization Admin for app setup.",
+        ar: "مؤسسة وحساب إعلاني في سناب للأعمال، ومدير للمؤسسة يتولى إعداد التطبيق.",
       },
       {
-        en: "A Snap Kit / Marketing API app (client id, secret, redirect URI).",
-        ar: "تطبيق Snap Kit / Marketing API (client id وsecret وredirect URI).",
+        en: "A Marketing API OAuth app in Snap Business Manager.",
+        ar: "تطبيق OAuth لواجهة Marketing API في مدير أعمال سناب.",
       },
     ],
     steps: [
@@ -185,21 +185,21 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "في business.snapchat.com أنشئ المؤسسة والحساب الإعلاني.",
       },
       {
-        en: "At developer.snapchat.com create an app, enable the Marketing API scope, and copy client id and secret.",
-        ar: "في developer.snapchat.com أنشئ تطبيقًا، فعّل صلاحية Marketing API، وانسخ client id وsecret.",
+        en: "As an Organization Admin, open Business Details in Snap Business Manager and create an OAuth app.",
+        ar: "بصلاحية مدير المؤسسة، افتح «تفاصيل النشاط التجاري» (Business Details) في مدير أعمال سناب وأنشئ تطبيق OAuth.",
       },
       {
-        en: "Run the OAuth2 authorization-code flow for scope snapchat-marketing-api and paste the resulting access token into the Snapchat card.",
-        ar: "نفّذ تدفق OAuth2 (authorization code) بصلاحية snapchat-marketing-api والصق توكن الوصول الناتج في كارت سناب شات.",
+        en: "Use the authorization-code flow with snapchat-marketing-api. Paste the resulting access token in ZOOKA's Snapchat connection settings.",
+        ar: "استخدم مسار رمز التفويض بصلاحية snapchat-marketing-api. الصق توكن الوصول الناتج في إعدادات ربط سناب شات داخل زوكا.",
       },
     ],
     verifyEn: "We call GET /v1/me/organizations and return the organization name.",
     verifyAr: "نستدعي GET /v1/me/organizations ونعيد اسم المؤسسة.",
     limitsEn:
-      "Access tokens expire in about an hour. Automatic refresh uses the client credentials configured for this workspace; without them, reconnect when reads fail.",
+      "Access tokens expire in about an hour. Automatic renewal requires a refresh token and a matching app configured in ZOOKA. Otherwise, reconnect with a fresh token.",
     limitsAr:
-      "توكن الوصول ينتهي بعد نحو ساعة. التجديد التلقائي يستخدم بيانات التطبيق المهيّأة لمساحة العمل؛ بدونها أعد الربط عند فشل القراءة.",
-    docsUrl: "https://developers.snap.com/api/marketing-api/",
+      "ينتهي توكن الوصول بعد نحو ساعة. يتطلب التجديد التلقائي توكن تجديد وإعداد التطبيق المطابق داخل زوكا. في غير ذلك، أعد الربط بتوكن جديد.",
+    docsUrl: "https://developers.snap.com/marketing-api/Ads-API/authentication",
   },
   {
     providerId: "telegram_ads",
@@ -516,22 +516,22 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن Shopify Admin API ونطاق المتجر",
     prerequisites: [
       {
-        en: "A Shopify store on a plan that allows custom apps.",
-        ar: "متجر شوبيفاي على خطة تسمح بالتطبيقات المخصّصة.",
+        en: "A Shopify store and permission to manage its installed app.",
+        ar: "متجر شوبيفاي وصلاحية إدارة التطبيق المثبّت عليه.",
       },
     ],
     steps: [
       {
-        en: "In the Shopify Dev Dashboard, open an app authorized for your store.",
-        ar: "من لوحة المطورين في شوبيفاي، افتح تطبيقًا مصرّحًا له بالوصول إلى متجرك.",
+        en: "For an existing legacy app, open Shopify admin → Settings → Apps and sales channels → Develop apps. Select your installed app.",
+        ar: "إذا كان لديك تطبيق قديم، افتح لوحة شوبيفاي ← الإعدادات ← التطبيقات وقنوات البيع ← تطوير التطبيقات، ثم اختر التطبيق المثبّت.",
       },
       {
-        en: "Grant read access to products and orders, then install the app in your store.",
-        ar: "امنح صلاحية قراءة المنتجات والطلبات، ثم ثبّت التطبيق في متجرك.",
+        en: "Under API credentials, use the Admin API token with read_products and read_orders. Enter it and the store's myshopify.com domain in ZOOKA's Shopify connection settings.",
+        ar: "من «بيانات اعتماد API»، استخدم توكن Admin API بصلاحيتي read_products وread_orders. أدخل التوكن ونطاق المتجر على myshopify.com في إعدادات ربط شوبيفاي داخل زوكا.",
       },
       {
-        en: "Copy the Admin API access token and paste it with the store domain.",
-        ar: "انسخ توكن Admin API والصقه مع نطاق المتجر.",
+        en: "For a new app, use the Shopify Dev Dashboard from your merchant or Partner account. Custom apps created on or after December 1, 2026 require expiring offline tokens. This manual connection does not renew them.",
+        ar: "للتطبيق الجديد، استخدم لوحة مطوري شوبيفاي (Dev Dashboard) من حساب التاجر أو الشريك. منذ 1 ديسمبر 2026، تحتاج التطبيقات المخصّصة الجديدة إلى توكن وصول صالح لمدة محدودة للعمل في الخلفية. الربط اليدوي لا يجدّده.",
       },
     ],
     verifyEn: "Zooka verifies the store identity through Shopify's GraphQL Admin API.",
@@ -890,7 +890,7 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
       { en: "The organization id from Ads Manager.", ar: "معرّف المؤسسة من Ads Manager." },
     ],
     steps: [
-      { en: "business.snapchat.com → Business Settings → OAuth Apps → create.", ar: "business.snapchat.com → إعدادات العمل → تطبيقات OAuth → إنشاء." },
+      { en: "As an Organization Admin, open Business Details in Snap Business Manager and create an OAuth app.", ar: "بصلاحية مدير المؤسسة، افتح «تفاصيل النشاط التجاري» (Business Details) في مدير أعمال سناب وأنشئ تطبيق OAuth." },
       { en: "Authorize and copy the access token.", ar: "فوّض وانسخ توكن الوصول." },
       { en: "Paste token and organization id as TOKEN|organization_id", ar: "الصق التوكن والمعرّف بصيغة TOKEN|organization_id" },
     ],
@@ -898,7 +898,7 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     verifyAr: "GET /v1/me/organizations يعيد المؤسسة.",
     limitsEn: "Reads only: organizations and ad accounts. Publishing is a separate allowlisted app.",
     limitsAr: "قراءة فقط: المؤسسات والحسابات الإعلانية. النشر تطبيق آخر يحتاج إدراجًا.",
-    docsUrl: "https://marketingapi.snapchat.com/docs/",
+    docsUrl: "https://developers.snap.com/marketing-api/Ads-API/authentication",
   },
   {
     providerId: "linkedin_ads",
