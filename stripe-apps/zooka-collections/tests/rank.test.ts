@@ -37,3 +37,16 @@ describe("draftFollowUp", () => {
     expect(text).toContain("45 days overdue");
   });
 });
+
+import { draftReminder, rankDueSoon } from "../src/lib/rank";
+describe("rankDueSoon", () => {
+  it("lists open invoices due within 7 days, soonest first, and excludes overdue or far-off ones", () => {
+    const out = rankDueSoon([inv("late", 1000, 2), inv("tomorrow", 500, -1), inv("in5", 9000, -5), inv("in10", 9000, -10)], NOW);
+    expect(out.map((i) => i.id)).toEqual(["tomorrow", "in5"]);
+    expect(out[0].daysUntilDue).toBe(1);
+  });
+  it("drafts a friendly Arabic pre-due reminder", () => {
+    const [u] = rankDueSoon([inv("in_2", 9900, -1, { number: "ZK-9", customer_name: "مطعم النخيل" })], NOW);
+    expect(draftReminder(u, "ar")).toContain("تستحق خلال 1 يوم");
+  });
+});

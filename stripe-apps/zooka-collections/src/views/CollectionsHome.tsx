@@ -3,19 +3,20 @@ import Stripe from "stripe";
 import { createHttpClient, STRIPE_API_KEY } from "@stripe/ui-extension-sdk/http_client";
 import type { ExtensionContextValue } from "@stripe/ui-extension-sdk/context";
 import { Banner, Box, Button, ContextView, Divider, Inline, List, ListItem, Spinner, TextArea } from "@stripe/ui-extension-sdk/ui";
-import { draftFollowUp, rankOverdue, type InvoiceLike, type Lang, type RankedInvoice } from "../lib/rank";
+import { draftFollowUp, draftReminder, dueSoonReason, rankDueSoon, rankOverdue, type InvoiceLike, type Lang, type RankedInvoice, type UpcomingInvoice } from "../lib/rank";
 
 const stripe = new Stripe(STRIPE_API_KEY, { httpClient: createHttpClient(), apiVersion: "2024-06-20" as Stripe.LatestApiVersion });
 
 const T = {
-  ar: { title: "زوكا للتحصيل", sub: "الفواتير المتأخرة اللي تتابعها النهارده", none: "مفيش فواتير متأخرة. شغل ممتاز!", error: "تعذّر قراءة الفواتير", draft: "مسودة المتابعة (راجعها قبل الإرسال)", lang: "English", readOnly: "التطبيق بيقرأ الفواتير بس، ومش بيبعت أي رسالة أو يغيّر أي حاجة." },
-  en: { title: "ZOOKA Collections", sub: "Overdue invoices to follow up today", none: "No overdue invoices. Nice work!", error: "Couldn't read invoices", draft: "Follow-up draft (review before sending)", lang: "العربية", readOnly: "Read-only: this app never sends messages or changes anything." },
+  ar: { title: "زوكا للتحصيل", sub: "الفواتير المتأخرة اللي تتابعها النهارده", none: "مفيش فواتير متأخرة. شغل ممتاز!", error: "تعذّر قراءة الفواتير", draft: "مسودة المتابعة (راجعها قبل الإرسال)", lang: "English", readOnly: "التطبيق بيقرأ الفواتير بس، ومش بيبعت أي رسالة أو يغيّر أي حاجة.", overdue: "متأخرة: تابعها النهارده", soon: "تستحق خلال 7 أيام: ذكّر بلطف", noneSoon: "مفيش فواتير مستحقة قريبًا." },
+  en: { title: "ZOOKA Collections", sub: "Overdue invoices to follow up today", none: "No overdue invoices. Nice work!", error: "Couldn't read invoices", draft: "Follow-up draft (review before sending)", lang: "العربية", readOnly: "Read-only: this app never sends messages or changes anything.", overdue: "Overdue: follow up today", soon: "Due within 7 days: send a friendly reminder", noneSoon: "Nothing due in the next 7 days." },
 };
 
 const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
   const initial: Lang = (userContext?.locale ?? "").toLowerCase().startsWith("ar") ? "ar" : "en";
   const [lang, setLang] = useState<Lang>(initial);
   const [items, setItems] = useState<RankedInvoice[] | null>(null);
+  const [soon, setSoon] = useState<UpcomingInvoice[]>([]);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const t = T[lang];
@@ -35,7 +36,8 @@ const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
           });
           if (rows.length >= 500) break;
         }
-        if (alive) setItems(rankOverdue(rows, Math.floor(Date.now() / 1000)));
+        const now = Math.floor(Date.now() / 1000);
+        if (alive) { setItems(rankOverdue(rows, now)); setSoon(rankDueSoon(rows, now)); }
       } catch {
         if (alive) setFailed(true);
       }
@@ -44,6 +46,7 @@ const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
   }, []);
 
   const current = useMemo(() => items?.find((i) => i.id === selected) ?? null, [items, selected]);
+  const upcoming = useMemo(() => soon.find((i) => i.id === selected) ?? null, [soon, selected]);
 
   return (
     <ContextView title={t.title} description={t.sub}
@@ -52,6 +55,7 @@ const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
         <Banner type="default" description={t.readOnly} />
         {failed && <Banner type="critical" title={t.error} />}
         {!failed && items === null && <Spinner />}
+        {items && <Inline css={{ fontWeight: "semibold" }}>{t.overdue}</Inline>}
         {items && items.length === 0 && <Inline>{t.none}</Inline>}
         {items && items.length > 0 && (
           <List onAction={(id) => setSelected(String(id))}>
@@ -66,6 +70,22 @@ const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
           <>
             <Divider />
             <TextArea label={t.draft} rows={10} value={draftFollowUp(current, lang)} readOnly />
+          </>
+        )}
+        {items && (
+          <>
+            <Divider />
+            <Inline css={{ fontWeight: "semibold" }}>{t.soon}</Inline>
+            {soon.length === 0 ? <Inline>{t.noneSoon}</Inline> : (
+              <List onAction={(id) => setSelected(String(id))}>
+                {soon.map((inv) => (
+                  <ListItem key={inv.id} id={inv.id}
+                    title={<Inline>{inv.customer_name || inv.customer_email || inv.number || inv.id}</Inline>}
+                    secondaryTitle={<Inline>{dueSoonReason(inv, lang)}</Inline>} />
+                ))}
+              </List>
+            )}
+            {upcoming && <TextArea label={t.draft} rows={8} value={draftReminder(upcoming, lang)} readOnly />}
           </>
         )}
       </Box>

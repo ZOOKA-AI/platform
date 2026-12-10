@@ -1,1 +1,1 @@
-export default {test:{include:["tests/**/*.test.ts"]}}
+export default {css:{postcss:{plugins:[]}},test:{include:["tests/**/*.test.ts"]}}
