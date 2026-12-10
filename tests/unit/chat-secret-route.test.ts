@@ -7,10 +7,13 @@ const mocks = vi.hoisted(() => ({
   saveChat: vi.fn(),
   saveMessages: vi.fn(),
   updateMessage: vi.fn(),
+  transition: vi.fn(),
   title: vi.fn(),
   model: vi.fn(),
   chat: vi.fn(),
   prior: vi.fn(),
+  modelSupportsTools: vi.fn(),
+  missingProvider: vi.fn(),
   reserve: vi.fn(),
   commitReached: vi.fn(),
   commit: undefined as Promise<void> | undefined,
@@ -32,6 +35,7 @@ vi.mock("@/lib/auth/workspace", () => ({
     session: { user: { id: "user-1", type: "regular" } },
   }),
 }));
+vi.mock("@/lib/auth/platform-role", () => ({ getPlatformRole: async () => null }));
 vi.mock("@/lib/db/workspace-secrets", () => ({
   getChatSecretDetectionEnabled: mocks.enabled,
   createWorkspaceSecret: mocks.create,
@@ -44,6 +48,7 @@ vi.mock("@/lib/db/queries", () => ({
   saveChat: mocks.saveChat,
   saveMessages: mocks.saveMessages,
   updateMessage: mocks.updateMessage,
+  replaceChatApprovalPart: mocks.transition,
   updateChatTitleById: vi.fn(),
   createStreamId: vi.fn(),
   deleteChatById: vi.fn(),
@@ -59,11 +64,11 @@ vi.mock("@/lib/ai/models", () => ({
   allowedModelIds: new Set(["chat-model"]),
   chatModels: [{ id: "chat-model" }],
   paidModelIds: new Set(),
-  modelSupportsTools: () => false,
+  modelSupportsTools: mocks.modelSupportsTools,
 }));
 vi.mock("@/lib/ai/model-availability", () => ({ unavailableModelIds: () => [] }));
 vi.mock("@/lib/ai/provider-diagnostics", () => ({
-  getMissingModelProviderMessage: () => null,
+  getMissingModelProviderMessage: mocks.missingProvider,
   describeModelProviderFailure: () => "error",
   logModelProviderFailure: vi.fn(),
 }));
@@ -128,6 +133,10 @@ const post = (body: object) => new Request("https://example.test/api/chat", {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.saveMessages.mockReset();
+  mocks.updateMessage.mockReset().mockResolvedValue([{ id }]);
+  mocks.transition.mockReset().mockResolvedValue(null);
+  mocks.missingProvider.mockReset().mockReturnValue(null);
+  mocks.modelSupportsTools.mockReset().mockReturnValue(false);
   mocks.writes.length = 0;
   mocks.streams.length = 0;
   mocks.tenantOn = false;
@@ -148,7 +157,7 @@ beforeEach(() => {
 
 describe("chat POST secret handling", () => {
   it("redacts before title, storage, model and client stream with detection enabled", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     const response = await POST(post({ message: message(), secretDetectionEnabled: false }));
     expect(response.status).toBe(200);
     await response.text();
@@ -160,22 +169,30 @@ describe("chat POST secret handling", () => {
     }
   });
 
-  it("redacts approval messages, request history and older stored turns before model use", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+  it("treats a legacy full-history new turn as a quota-reserved and persisted user message", async () => {
+    const { POST } = await import("@/app/api/chat/route");
     mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
     mocks.prior.mockResolvedValue([{ id: "old", chatId: id, role: "user", parts: message().parts, attachments: [], createdAt: new Date() }]);
     const response = await POST(post({ messages: [message()], history: [message()] }));
     expect(response.status).toBe(200);
     await response.text();
     expect(mocks.create).toHaveBeenCalledTimes(1);
-    for (const payload of [mocks.updateMessage.mock.calls, mocks.model.mock.calls, mocks.streams, mocks.writes]) {
+    expect(mocks.reserve).toHaveBeenCalledWith(expect.objectContaining({ event: "chat_message" }));
+    expect(mocks.saveMessages).toHaveBeenCalledWith(expect.objectContaining({
+      messages: [expect.objectContaining({ id, role: "user" })],
+    }));
+    // The CAS compares the trusted previous database value. Only the sanitized
+    // replacement may be written or appear in the model or response.
+    const updates = mocks.updateMessage.mock.calls.map(([update]) => update.parts);
+    expect(JSON.stringify(mocks.streams)).not.toContain(secret);
+    for (const payload of [mocks.saveMessages.mock.calls, updates, mocks.model.mock.calls, mocks.writes]) {
       expect(JSON.stringify(payload)).not.toContain(secret);
       expect(JSON.stringify(payload)).toContain("🔒 $GITHUB_TOKEN_");
     }
   });
 
   it("honors the workspace setting, not a request override", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.enabled.mockResolvedValue(false);
     const response = await POST(post({ message: message(), secretDetectionEnabled: true }));
     expect(response.status).toBe(200);
@@ -186,7 +203,7 @@ describe("chat POST secret handling", () => {
   });
 
   it("fails closed without logging or invoking title, storage or model when the vault fails", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.create.mockRejectedValue(new Error(secret));
     const response = await POST(post({ message: message() }));
@@ -205,7 +222,7 @@ describe("chat POST secret handling", () => {
     Object.assign(new Error("permission denied"), { code: "42501" }),
     Object.assign(new Error('relation "OtherTable" does not exist'), { code: "42P01" }),
   ])("fails closed when the workspace setting cannot be read: %s", async (error) => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.enabled.mockRejectedValue(error);
     const response = await POST(post({ message: message() }));
     expect(response.status).toBe(503);
@@ -215,11 +232,101 @@ describe("chat POST secret handling", () => {
   });
 });
 
+describe("chat decision admission", () => {
+  const approval = { id: "approval-1" };
+  const responseId = "44444444-5555-4666-8777-888888888888";
+  const proposal = {
+    type: "tool-createWorkspaceProject",
+    toolCallId: "call-1",
+    state: "approval-requested",
+    input: { name: "Stored project" },
+    approval,
+  };
+  const decision = { messageId: responseId, toolCallId: proposal.toolCallId, approvalId: approval.id, approved: true };
+  const persisted = (parts: unknown[]) => ({ id: responseId, chatId: id, role: "assistant", parts, attachments: [], createdAt: new Date() });
+
+  beforeEach(() => {
+    mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+    mocks.prior.mockResolvedValue([persisted([proposal])]);
+  });
+
+  it("persists a denial and acknowledges it without provider, model, or quota checks", async () => {
+    const { POST } = await import("@/app/api/chat/route");
+    const denial = { ...decision, approved: false };
+    mocks.missingProvider.mockReturnValue("No model configured");
+    mocks.transition.mockResolvedValue([{ state: "output-denied" }]);
+
+    const response = await POST(post({ approvalDecision: denial }));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("data-chat-approval");
+    expect(mocks.transition).toHaveBeenCalledWith({
+      chatId: id,
+      organizationId: "org-1",
+      userId: "user-1",
+      messageId: responseId,
+      index: 0,
+      expected: proposal,
+      next: { ...proposal, state: "output-denied", approval: { ...approval, approved: false } },
+      requireLatest: true,
+    });
+    expect(mocks.missingProvider).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges the same durable decision without another transition or provider call", async () => {
+    const { POST } = await import("@/app/api/chat/route");
+    mocks.prior.mockResolvedValue([persisted([{
+      ...proposal, state: "output-available", approval: { ...approval, approved: true },
+    }])]);
+    const response = await POST(post({ approvalDecision: decision }));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("data-chat-approval");
+    expect(mocks.transition).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
+  it("leaves an older still-pending part unchanged after a later turn", async () => {
+    const { POST } = await import("@/app/api/chat/route");
+    mocks.prior.mockResolvedValue([persisted([proposal]), { ...persisted(message().parts), id, role: "user" }]);
+    const response = await POST(post({ approvalDecision: decision }));
+    expect(response.status).toBe(403);
+    expect(mocks.transition).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
+  it("leaves the canon and its vault unchanged when an approval loses the latest-message CAS", async () => {
+    const { POST } = await import("@/app/api/chat/route");
+    const prior = { ...persisted(message().parts), id, role: "user" };
+    const latest = persisted([proposal]);
+    mocks.modelSupportsTools.mockReturnValue(true);
+    mocks.prior
+      .mockResolvedValueOnce([prior, latest])
+      .mockResolvedValue([prior, latest, { ...prior, id: "newer" }]);
+    const response = await POST(post({ approvalDecision: decision }));
+    expect(response.status).toBe(403);
+    expect(mocks.transition).toHaveBeenCalledOnce();
+    expect(mocks.updateMessage).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cross-origin browser decision even with a valid session", async () => {
+    const { POST } = await import("@/app/api/chat/route");
+    const request = post({ approvalDecision: decision });
+    request.headers.set("origin", "https://unrelated.example");
+    const response = await POST(request);
+    expect(response.status).toBe(403);
+    expect(mocks.chat).not.toHaveBeenCalled();
+    expect(mocks.transition).not.toHaveBeenCalled();
+  });
+});
+
 describe("chat read-only write incident", () => {
   const readOnly = () => new Error("private database detail", { cause: { code: "25006" } });
 
   it("returns a retryable response if the initial save is rejected", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.saveMessages.mockRejectedValueOnce(readOnly());
     const response = await POST(post({ message: message() }));
     expect(response.status).toBe(503);
@@ -229,7 +336,7 @@ describe("chat read-only write incident", () => {
   });
 
   it("sends the localized retry code in the stream if storing the reply fails", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.saveMessages.mockResolvedValueOnce(undefined).mockRejectedValueOnce(readOnly());
     const response = await POST(post({ message: message() }));
     expect(response.status).toBe(200);
@@ -242,7 +349,7 @@ describe("chat read-only write incident", () => {
 describe("chat provider admission ordering", () => {
 
   it.each([false, true])("preserves the actual flag-off/on callback context (tenant=%s) without shared fallback from an ended scope", async (enabled) => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.tenantOn = enabled;
     mocks.title.mockImplementation(async () => {
       expect(commanderActiveDb()).toBeNull();
@@ -261,7 +368,7 @@ describe("chat provider admission ordering", () => {
     expect(mocks.saveMessages).toHaveBeenCalledTimes(2);
   });
   it("waits for the outer commit before the eager reply and title providers start", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.tenantOn = true;
     let release!: () => void;
     let reached!: () => void;
@@ -281,7 +388,7 @@ describe("chat provider admission ordering", () => {
   });
 
   it("starts neither provider when atomic admission refuses after the early quota read", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.reserve.mockResolvedValueOnce({ allowed: false, used: 10 });
     const response = await POST(post({ message: message() }));
     expect(response.status).toBe(429);
@@ -290,7 +397,7 @@ describe("chat provider admission ordering", () => {
   });
 
   it.each([false, true])("handles failed outer commit with early refusal=%s and no provider or unhandled rejection", async (early) => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.tenantOn = true;
     if (early) mocks.reserve.mockResolvedValueOnce({ allowed: false, used: 10 });
     mocks.commitError = new Error("synthetic commit failed");
@@ -299,4 +406,19 @@ describe("chat provider admission ordering", () => {
     expect(mocks.title).not.toHaveBeenCalled();
     expect(mocks.model).not.toHaveBeenCalled();
   });
+});
+
+it("refuses a file attached to a public chat before saving it or invoking a provider", async () => {
+  const { POST } = await import("@/app/api/chat/route");
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "public" });
+  const response = await POST(post({
+    selectedVisibilityType: "private",
+    message: {
+      ...message(),
+      parts: [{type:"file", mediaType:"image/png", name:"sample.png", url:"/api/files/org-1/user-1/fixture.png"}],
+    },
+  }));
+  expect(response.status).toBe(403);
+  expect(mocks.saveMessages).not.toHaveBeenCalled();
+  expect(mocks.model).not.toHaveBeenCalled();
 });

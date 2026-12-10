@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated": "2026-12-05",
+  "updated": "2026-12-10",
   "registry_issue": "https://github.com/ZOOKA-AI/platform/issues/344",
   "statuses": [
     "OPEN",
@@ -2838,6 +2838,37 @@
       "orders": [
         "ORD-002",
         "ORD-014"
+      ]
+    },
+    {
+      "id": "AGENT-SCOPED-TOOLS",
+      "source": "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7574386591",
+      "requirement": "نواة مشتركة بأدوات محددة النطاق لحساب المستخدم والمواعيد والمصادر وn8n وMCP.",
+      "owner": "codex",
+      "status": "IN_PROGRESS",
+      "acceptance": "اختبر عزل حسابين، استدعاءات متوالية بحد 5، موافقة قابلة للإلغاء والتنفيذ مرة واحدة، وبث البطاقات مع استعادة المحادثة.",
+      "evidence": [
+        "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7574386591"
+      ],
+      "orders": [
+        "ORD-009",
+        "ORD-010"
+      ]
+    },
+    {
+      "id": "ZEKR-ORPHANS-BRIDGE",
+      "source": "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7574386591",
+      "requirement": "ربط واجهة ذكر القائمة بالنواة المشتركة عبر جلسة Base44 موثقة ومشروع Supabase مخصص للخدمة.",
+      "owner": "codex",
+      "status": "IN_PROGRESS",
+      "acceptance": "أثبت هوية عضوين في مشروع الاختبار المستقل، واعرض النصوص الأصلية مع ترخيصها ونسبتها مجانًا، واختبر النشر المتطابق للواجهتين ثم النطاق الرسمي.",
+      "evidence": [
+        "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7574386591",
+        "https://github.com/ZOOKA-AI/zekr-ai-quran-tafseer/pull/47"
+      ],
+      "orders": [
+        "ORD-009",
+        "ORD-010"
       ]
     }
   ],

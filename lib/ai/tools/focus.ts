@@ -55,6 +55,10 @@ const ALWAYS_KEEP = new Set([
   // Code execution combines with any connector ("merge my Gmail and Drive data with Python").
   "runCode",
   "showTaskProgress",
+  "query_supabase_records",
+  "create_or_update_booking",
+  "search_knowledge_base",
+  "present_structured_summary",
   "testConnectorConnection",
   "listConnectorMatrix",
   "listIntegrationCatalog",

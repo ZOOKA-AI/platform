@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { KnowledgeFileUpload } from "@/components/knowledge-file-upload";
+import { getLang } from "@/lib/i18n";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { listWorkspaceDocuments } from "@/lib/projects/documents";
 
@@ -15,7 +17,7 @@ export default async function DocumentsPage() {
   const context = await getWorkspaceContext();
   if (!context) redirect("/login");
 
-  const documents = await listWorkspaceDocuments(context.organizationId);
+  const [documents, lang] = await Promise.all([listWorkspaceDocuments(context.organizationId), getLang()]);
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-10">
@@ -33,6 +35,8 @@ export default async function DocumentsPage() {
             : `${documents.length} مستندًا محفوظًا في هذه المساحة.`}
         </p>
       </header>
+
+      <KnowledgeFileUpload key={`${context.organizationId}/${context.user.id}`} lang={lang} />
 
       {documents.length === 0 ? (
         <Link

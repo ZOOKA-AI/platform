@@ -85,6 +85,9 @@ export function createExecutionLedger(
     context?: Record<string, string>;
     /** Enforce the server-created SDK step context before each chat tool callback. */
     enforceStepToolScope?: boolean;
+    /** Revalidate the signed principal and workspace before each dispatch, including read retries. */
+    authorizeExecution?: (toolName: string) => Promise<boolean | "private_chat_required">;
+    language?: "ar" | "en";
     log?: Logger;
     /** Called after a call that succeeded, with its entry (never the payload). Must not throw. */
     onSuccess?: (entry: ExecutionLogEntry) => void;
@@ -181,7 +184,26 @@ export function createExecutionLedger(
           const retryable = base.action === "READ";
           const aborted = () => Boolean((callOptions?.abortSignal as AbortSignal | undefined)?.aborted);
           let attempts = 1;
-          const run = () => (execute as (i: unknown, o: unknown) => unknown)(input, callOptions);
+          const run = async () => {
+            const admission = options.authorizeExecution
+              ? await options.authorizeExecution(name).catch(() => false)
+              : true;
+            if (admission === "private_chat_required") {
+              return {
+                ok: false, state: "PERMISSION_DENIED", code: "private_chat_required",
+                error: options.language === "ar" ? "يتطلب هذا المصدر محادثة خاصة." : "This source requires a private conversation.",
+              };
+            }
+            if (!admission) {
+              return {
+                ok: false,
+                state: "PERMISSION_DENIED",
+                code: "permission_denied",
+                error: options.language === "ar" ? "تحقق من تسجيل الدخول ومساحة العمل." : "Check your sign-in and workspace.",
+              };
+            }
+            return (execute as (i: unknown, o: unknown) => unknown)(input, callOptions);
+          };
           try {
             let output: unknown;
             try {
@@ -238,8 +260,8 @@ export function createExecutionLedger(
               base.executionId,
             );
           } catch (error) {
-            const message =
-              error instanceof Error && error.message ? error.message.slice(0, 500) : "The tool threw an error.";
+            // The provider or driver may include credentials, SQL or request data in its exception.
+            const message = options.language === "ar" ? "تعذّر إكمال الخطوة." : "The tool could not complete this step.";
             record({
               ...base,
               attempts,
@@ -249,7 +271,7 @@ export function createExecutionLedger(
               connectorState: null,
               ...outcomeForError(message),
             });
-            throw error;
+            throw new Error(message);
           }
         },
       };

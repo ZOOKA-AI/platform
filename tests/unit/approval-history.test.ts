@@ -53,6 +53,7 @@ describe("server-bound tool approvals", () => {
     if (!result.ok) return;
     const part = result.messages[1].parts[0] as Record<string, unknown>;
     expect(part.state).toBe("approval-responded");
+    expect(result.appliedApprovalToolCallIds).toEqual(["call_1"]);
     expect(part.approval).toEqual({ id: "appr_1", approved: true });
     expect(part.input).toEqual(requested.input);
   });
@@ -216,6 +217,7 @@ describe("server-bound tool approvals", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.newUserMessage).toBe(true);
+    expect(result.appliedApprovalToolCallIds).toEqual([]);
     expect(result.messages.map((m) => m.id)).toEqual(["u1", "a1", "u2"]);
     // The earlier user message keeps its stored text, not the client's rewrite.
     expect((result.messages[0].parts[0] as { text: string }).text).toBe(

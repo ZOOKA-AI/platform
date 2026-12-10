@@ -3,6 +3,17 @@
  * tested without a Next.js runtime.
  */
 
+export const MAX_KNOWLEDGE_UPLOAD_BYTES = 64 * 1024;
+export function decodeKnowledgeText(bytes: Uint8Array): string | null {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return text.trim() && !/\p{Cc}/u.test(text.replace(/[\t\n\r]/g, ""))
+      ? text
+      : null;
+  } catch {
+    return null;
+  }
+}
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** Largest image returned inline as a data URL when Blob storage refuses it. */
 export const INLINE_FALLBACK_MAX_BYTES = 128 * 1024;
@@ -55,6 +66,9 @@ export type UploadErrorCode =
   | "bad_request"
   | "missing"
   | "too_large"
+  | "text_too_large"
+  | "invalid_text"
+  | "document_unavailable"
   | "unsupported_type"
   | "storage_unavailable";
 
@@ -72,9 +86,21 @@ const MESSAGES: Record<UploadErrorCode, { ar: string; en: string }> = {
     ar: "حجم الصورة أكبر من 5 ميجابايت.",
     en: "The image is larger than 5 MB.",
   },
+  text_too_large: {
+    ar: "الحد الأقصى للمستند النصي 64 كيلوبايت.",
+    en: "Text documents must be 64 KB or smaller.",
+  },
+  document_unavailable: {
+    ar: "تعذّر حفظ المستند في مساحة العمل.",
+    en: "The document could not be saved in this workspace.",
+  },
+  invalid_text: {
+    ar: "اختر ملف TXT أو Markdown غير فارغ بترميز UTF-8.",
+    en: "Choose a non-empty UTF-8 TXT or Markdown file.",
+  },
   unsupported_type: {
-    ar: "المرفقات المدعومة حاليًا: صور PNG وJPEG فقط.",
-    en: "Supported attachments right now: PNG and JPEG images only.",
+    ar: "المرفقات المدعومة حاليًا: PNG وJPEG ومستندات TXT وMarkdown.",
+    en: "Supported attachments right now: PNG and JPEG images, TXT and Markdown documents.",
   },
   storage_unavailable: {
     ar: "التخزين غير متاح الآن. جرّب صورة أصغر من 128 كيلوبايت أو أعد المحاولة لاحقًا.",

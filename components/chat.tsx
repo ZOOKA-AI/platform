@@ -25,6 +25,7 @@ import { useAutoResume } from "@/hooks/use-auto-resume";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
+import { applyRecordedApproval, approvalPointer } from "@/lib/ai/chat-approval-decision";
 import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
 import { useSession } from "next-auth/react";
@@ -93,6 +94,7 @@ export function Chat({
   const { isGuest, lang, canUseAgentMode, refreshAgentUsage } = useBilling();
   const { voiceMode } = useVoiceMode();
   const lastSpokenRef = useRef<string | null>(null);
+  const approvalRequestInFlight = useRef(false);
   const searchParams = useSearchParams();
   const guestQuota = useGuestQuota();
   const isWorkAssistant = searchParams.get("mode") === "work";
@@ -146,48 +148,24 @@ export function Chat({
     stop,
     regenerate,
     resumeStream,
-    addToolApprovalResponse,
   } = useChat<ChatMessage>({
     id,
     messages: initialMessages,
     generateId: generateUUID,
-    sendAutomaticallyWhen: ({ messages: currentMessages }) => {
-      const lastMessage = currentMessages.at(-1);
-      const shouldContinue =
-        lastMessage?.parts?.some(
-          (part) =>
-            "state" in part &&
-            part.state === "approval-responded" &&
-            "approval" in part &&
-            (part.approval as { approved?: boolean })?.approved === true,
-        ) ?? false;
-      return shouldContinue;
-    },
     transport: new DefaultChatTransport({
       api: "/api/chat",
       fetch: fetchWithErrorHandlers,
       prepareSendMessagesRequest(request) {
         const lastMessage = request.messages.at(-1);
-        const isToolApprovalContinuation =
-          lastMessage?.role !== "user" ||
-          request.messages.some((msg) =>
-            msg.parts?.some((part) => {
-              const state = (part as { state?: string }).state;
-              return (
-                state === "approval-responded" || state === "output-denied"
-              );
-            }),
-          );
+        const isDecision = request.body && "approvalDecision" in request.body;
 
         return {
           body: {
             id: request.id,
-            ...(isToolApprovalContinuation
-              ? { messages: request.messages }
-              : { message: lastMessage }),
-            ...(isGuest && !isToolApprovalContinuation
-              ? { history: request.messages.slice(0, -1) }
+            ...(!isDecision && lastMessage?.role === "user"
+              ? { message: lastMessage }
               : {}),
+            routePath: "/",
             selectedChatModel: currentModelIdRef.current,
             selectedVisibilityType: visibilityType,
             agentMode: agentModeRef.current,
@@ -197,6 +175,15 @@ export function Chat({
       },
     }),
     onData: (dataPart) => {
+      if (dataPart.type === "data-chat-approval") {
+        const decision = dataPart.data;
+        setMessages((current) => current.map((message) =>
+          message.id === decision.messageId
+            ? { ...message, parts: applyRecordedApproval(message.parts, decision) as ChatMessage["parts"] }
+            : message,
+        ));
+        return;
+      }
       if (dataPart.type === "data-redacted-messages") {
         const redacted = new Map(dataPart.data.map((message) => [message.id, message.parts]));
         setMessages((current) => current.map((message) =>
@@ -278,6 +265,25 @@ export function Chat({
       }
     },
   });
+
+  const addToolApprovalResponse = useCallback(async ({
+    id: approvalId,
+    approved,
+  }: { id: string; approved: boolean }) => {
+    if (isReadonly || approvalRequestInFlight.current || status === "submitted" || status === "streaming") {
+      return;
+    }
+    const decision = approvalPointer(messages.at(-1), approvalId, approved);
+    if (!decision) {
+      return;
+    }
+    approvalRequestInFlight.current = true;
+    try {
+      await rawSendMessage(undefined, { body: { approvalDecision: decision } });
+    } finally {
+      approvalRequestInFlight.current = false;
+    }
+  }, [isReadonly, messages, rawSendMessage, status]);
 
   const sendMessage = useCallback<typeof rawSendMessage>(
     (...args) => {
@@ -468,6 +474,7 @@ export function Chat({
         />
 
         <Artifact
+          lang={lang}
           addToolApprovalResponse={addToolApprovalResponse}
           agentMode={agentMode}
           attachments={attachments}

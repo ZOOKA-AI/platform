@@ -210,17 +210,18 @@ describe("chat POST body", () => {
     selectedChatModel: "chat-model",
     selectedVisibilityType: "private" as const,
   };
+  const messageId = (index: number) => `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`;
 
   test("the message array is bounded", () => {
     const many = Array.from({ length: 201 }, (_, i) => ({
-      id: `m${i}`,
+      id: messageId(i),
       role: "user",
       parts: [{ type: "text", text: "hi" }],
     }));
     assert.equal(postRequestBodySchema.safeParse({ ...base, messages: many }).success, false);
 
     const long = Array.from({ length: 60 }, (_, i) => ({
-      id: `m${i}`,
+      id: messageId(i),
       role: "user",
       parts: [{ type: "text", text: "hi" }],
     }));
@@ -300,7 +301,7 @@ describe("chat POST body", () => {
   test("the whole conversation has a content budget, not just each field", () => {
     // 60 messages x 1500 chars = 90k, each field legal, the total is not.
     const heavy = Array.from({ length: 60 }, (_, i) => ({
-      id: `m${i}`,
+      id: messageId(i),
       role: "user",
       parts: [{ type: "text", text: "x".repeat(1500) }],
     }));
@@ -309,7 +310,7 @@ describe("chat POST body", () => {
 
     // An ordinary long conversation stays well inside it.
     const ordinary = Array.from({ length: 40 }, (_, i) => ({
-      id: `m${i}`,
+      id: messageId(i),
       role: "user",
       parts: [{ type: "text", text: "x".repeat(500) }],
     }));
@@ -321,7 +322,7 @@ describe("chat POST body", () => {
       ...base,
       message: { id: UUID, role: "user", parts: [{ type: "text", text: "x".repeat(2000) }] },
       history: Array.from({ length: 20 }, (_, i) => ({
-        id: `h${i}`,
+        id: messageId(i),
         role: "user",
         parts: [{ type: "text", text: "x".repeat(2000) }],
       })),
@@ -332,7 +333,7 @@ describe("chat POST body", () => {
     const over = {
       ...nearMiss,
       history: Array.from({ length: 20 }, (_, i) => ({
-        id: `h${i}`,
+        id: messageId(i),
         role: "user",
         parts: [{ type: "text", text: "x".repeat(3000) }],
       })),
@@ -347,5 +348,18 @@ describe("chat POST body", () => {
       messages: [{ id: "m1", role: "root", parts: [] }],
     };
     assert.equal(postRequestBodySchema.safeParse(bad).success, false);
+  });
+
+  test("decision requests accept only a bounded pointer and never carry another turn", () => {
+    const approvalDecision = { messageId: UUID, approvalId: "approval-1", toolCallId: "call-1", approved: false };
+    assert.equal(postRequestBodySchema.safeParse({ ...base, approvalDecision }).success, true);
+    for (const body of [
+      { approvalDecision: { ...approvalDecision, input: { approved: true } } },
+      { approvalDecision: { ...approvalDecision, toolCallId: "x".repeat(257) } },
+      { approvalDecision, message: { id: UUID, role: "user", parts: [{ type: "text", text: "hello" }] } },
+      { approvalDecision, messages: [] },
+    ]) {
+      assert.equal(postRequestBodySchema.safeParse({ ...base, ...body }).success, false);
+    }
   });
 });

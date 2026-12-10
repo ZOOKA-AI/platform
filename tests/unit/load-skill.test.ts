@@ -44,7 +44,7 @@ beforeEach(() => {
 
 describe("workspace skills", () => {
   test("chat offers skills to all tool-capable models, not only agent mode", () => {
-    const source = readFileSync("app/(chat)/api/chat/route.ts", "utf8");
+    const source = readFileSync("app/api/chat/route.ts", "utf8");
     expect(source).toMatch(/const skillsPrompt = supportsTools\s*\?/);
     expect(source).toMatch(/\.\.\.\(supportsTools\s*\?\s*\{\s*load_skill:/);
     expect(source).toContain("${skillsPrompt}");

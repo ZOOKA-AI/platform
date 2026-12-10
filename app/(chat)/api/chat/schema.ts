@@ -15,7 +15,7 @@ const filePartSchema = z.object({
 
 const partSchema = z.discriminatedUnion("type", [textPartSchema, filePartSchema]);
 
-const userMessageSchema = z.object({
+export const userMessageSchema = z.object({
   id: z.string().uuid(),
   role: z.enum(["user"]),
   parts: z.array(partSchema).max(8),
@@ -28,6 +28,11 @@ const messageSchema = z.object({
   id: z.string().max(64),
   role: z.enum(["user", "assistant", "system", "tool", "data"]),
   parts: z.array(z.any()).max(20),
+}).superRefine((message, ctx) => {
+  // Only a real user turn can be appended to the server's rebuilt approval history.
+  if (message.role === "user" && !userMessageSchema.safeParse(message).success) {
+    ctx.addIssue({ code: "custom", path: ["parts"], message: "Invalid user message" });
+  }
 });
 
 /**
@@ -51,12 +56,21 @@ function textOf(parts: unknown): number {
   }, 0);
 }
 
+export const approvalDecisionSchema = z.object({
+  messageId: z.string().uuid(),
+  toolCallId: z.string().min(1).max(256),
+  approvalId: z.string().min(1).max(256),
+  approved: z.boolean(),
+}).strict();
+
 export const postRequestBodySchema = z.object({
+  routePath: z.literal("/").optional(),
   id: z.string().uuid(),
   // Either a single new message or all messages (for tool approvals)
   message: userMessageSchema.optional(),
   // A long conversation is legitimate; an unbounded array is not.
   messages: z.array(messageSchema).max(200).optional(),
+  approvalDecision: approvalDecisionSchema.optional(),
   // Prior turns for guests, whose conversations are not stored server-side
   history: z.array(messageSchema).max(20).optional(),
   selectedChatModel: z
@@ -73,6 +87,9 @@ export const postRequestBodySchema = z.object({
   selectedVisibilityType: z.enum(["public", "private"]),
   agentMode: z.boolean().default(false),
 }).superRefine((body, ctx) => {
+  if (body.approvalDecision && (body.message || body.messages || body.history)) {
+    ctx.addIssue({ code: "custom", path: ["approvalDecision"], message: "Submit the approval decision by itself." });
+  }
   const total =
     textOf(body.message?.parts) +
     (body.messages ?? []).reduce((sum, message) => sum + textOf(message.parts), 0) +

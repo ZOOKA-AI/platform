@@ -5,8 +5,9 @@ function isToolError(output: unknown) {
   return (
     typeof output === "object" &&
     output !== null &&
-    "error" in output &&
-    Boolean(output.error)
+    (("error" in output && Boolean(output.error)) ||
+      ("ok" in output && output.ok === false) ||
+      ("success" in output && output.success === false))
   );
 }
 
@@ -30,7 +31,7 @@ export function getWorkAssistantProgress({
     lastUserIndex >= 0 ? lastUserIndex + 1 : 0
   );
   const toolParts = currentTurnMessages.flatMap((message) =>
-    message.parts.filter((part) => part.type.startsWith("tool-"))
+    message.parts.filter((part) => part.type.startsWith("tool-") || part.type === "dynamic-tool")
   );
   const completedTools = toolParts.filter(
     (part) =>
@@ -41,7 +42,8 @@ export function getWorkAssistantProgress({
   const failedTools = toolParts.filter(
     (part) =>
       ("state" in part &&
-        (part.state === "output-error" || part.state === "output-denied")) ||
+        (part.state === "output-error" || part.state === "output-denied" ||
+          (part.state === "approval-responded" && part.approval.approved === false))) ||
       ("state" in part &&
         part.state === "output-available" &&
         isToolError(part.output))

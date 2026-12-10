@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  * The callback must therefore open its own tenant transaction for the workspace
  * resolved at the top of the handler.
  */
-const source = readFileSync("app/(chat)/api/chat/route.ts", "utf8");
+const source = readFileSync("app/api/chat/route.ts", "utf8");
 
 describe("chat finish callback", () => {
   it("opens a tenant transaction instead of reusing the request handle", () => {

@@ -261,6 +261,9 @@ async function route(request: NextRequest, requestId: string) {
     pathname === "/terms" ||
     pathname === "/embed" ||
     pathname === "/embed.js" ||
+    pathname === "/orphansservice/assistant" ||
+    // This exact POST verifies a signed, body-bound Base44 assertion itself.
+    (request.method === "POST" && pathname === "/api/orphans-agent") ||
     pathname === "/api/demo-chat" ||
     pathname === "/api/guest-quota" ||
     // Machine-to-machine webhooks: every route verifies its own provider

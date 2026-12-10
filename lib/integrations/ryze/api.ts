@@ -9,7 +9,7 @@ import {
 } from "@/lib/integrations/catalog";
 
 const TOKEN_URL = "https://connector.get-ryze.ai/token";
-const MCP_URL = "https://connector.get-ryze.ai/mcp";
+export const RYZE_MCP_ENDPOINT = "https://connector.get-ryze.ai/mcp";
 
 export const RYZE_NOT_CONNECTED =
   "Ryze is not connected for this workspace. Connect it from Settings → Integrations with a Ryze refresh token.";
@@ -37,6 +37,7 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
   try {
     const response = await fetch(TOKEN_URL, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "application/json",
@@ -86,6 +87,15 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
   }
 }
 
+/** Exchange only this workspace's existing Ryze credential. Never expose the refresh token to adapters. */
+export async function getRyzeMcpAccessToken(workspaceId: string, runDb: IntegrationDbPhase) {
+  const session = await ryzeSession(workspaceId, runDb);
+  if (session.ok) return { ok: true, token: session.data.accessToken } as const;
+  if (session.error === RYZE_NOT_CONNECTED) return { ok: false, code: "not_connected" } as const;
+  if (session.error === "Ryze rejected the refresh token") return { ok: false, code: "reauthorization_required" } as const;
+  return { ok: false, code: "mcp_unavailable" } as const;
+}
+
 async function mcpRpc(
   accessToken: string,
   payload: Record<string, unknown>,
@@ -99,8 +109,9 @@ async function mcpRpc(
   if (sessionId) {
     headers["mcp-session-id"] = sessionId;
   }
-  const response = await fetch(MCP_URL, {
+  const response = await fetch(RYZE_MCP_ENDPOINT, {
     method: "POST",
+    redirect: "error",
     headers,
     body: JSON.stringify(payload),
     cache: "no-store",

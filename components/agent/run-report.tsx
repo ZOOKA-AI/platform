@@ -1,6 +1,7 @@
 "use client";
 
 import { type RunReport, STATUS_LABELS } from "@/lib/ai/execution-status";
+import { isPlatformToolName, platformToolLabels } from "@/lib/ai/platform-cards";
 import { unprovenCount } from "@/lib/proof/evidence";
 import { ExecutionStatusBadge } from "./tool-execution-card";
 
@@ -11,11 +12,14 @@ import { ExecutionStatusBadge } from "./tool-execution-card";
  */
 export function RunReportPanel({
   report,
+  lang = "ar",
   onRetryDraft,
 }: {
   report: RunReport;
+  lang?: "ar" | "en";
   onRetryDraft?: (draft: string) => void;
 }) {
+  const label = (name: string) => isPlatformToolName(name) ? platformToolLabels[name][lang] : name;
   const failedTools = report.executions.filter((entry) => entry.status === "FAILED");
   const unproven = unprovenCount(report.executions);
   const lastFailure = failedTools.at(-1);
@@ -78,7 +82,7 @@ export function RunReportPanel({
           <button
             className="hover:bg-muted rounded-md border px-3 py-1.5"
             onClick={() => onRetryDraft(
-              `راجع الخطوة التي فشلت (الأداة ${lastFailure.tool}، المعرّف ${lastFailure.toolCallId}). اقترح طريقة لإعادة المحاولة واعرضها للمراجعة قبل التنفيذ.`
+              `راجع الخطوة التي فشلت (الأداة ${label(lastFailure.tool)}، المعرّف ${lastFailure.toolCallId}). اقترح طريقة لإعادة المحاولة واعرضها للمراجعة قبل التنفيذ.`
             )}
             type="button"
           >
@@ -105,8 +109,8 @@ export function RunReportPanel({
               </thead>
               <tbody>
                 {report.executions.map((entry) => (
-                  <tr key={entry.executionId ?? entry.toolCallId} title={entry.error ?? STATUS_LABELS[entry.status].en}>
-                    <td className="pe-2 font-mono">{entry.tool}</td>
+                  <tr key={entry.executionId ?? entry.toolCallId} title={isPlatformToolName(entry.tool) ? STATUS_LABELS[entry.status][lang] : entry.error ?? STATUS_LABELS[entry.status].en}>
+                    <td className="pe-2 font-mono">{label(entry.tool)}</td>
                     <td className="pe-2"><ExecutionStatusBadge status={entry.status} /></td>
                     <td className="pe-2" data-testid="proof-cell" title={[entry.proof?.ref, entry.proof?.facts?.size ? `${entry.proof.facts.size} bytes` : null, entry.proof?.facts?.etag].filter(Boolean).join(" · ") || undefined}>
                       {entry.proof?.status === "UNPROVEN"

@@ -84,7 +84,7 @@ describe("working notes never reach the chat", () => {
   });
 
   it("is applied on the server for Agent runs, and the prompt no longer asks for a plan first", () => {
-    const route = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+    const route = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf8");
     expect(route).toMatch(/experimental_transform: agentAccessAuthorized \? \(\) => holdToolStepText<TextStreamPart<ToolSet>>\(\)/);
     expect(route).not.toContain("briefly state your understanding and intended next step");
     expect(route).toContain("Do not write a plan, your reasoning or notes about earlier turns in the reply");
@@ -112,7 +112,7 @@ describe("tool routing names only real tools", () => {
     for (const [provider, tools] of Object.entries(DEDICATED_TOOLS)) {
       for (const name of tools) expect(real.has(name), `${provider} → ${name}`).toBe(true);
     }
-    const route = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+    const route = readFileSync(join(process.cwd(), "app/api/chat/route.ts"), "utf8");
     const routing = route.slice(route.indexOf("Tool routing ("), route.indexOf("Tool routing (") + 700);
     for (const name of ["listGitHubRepos", "listCalendarEvents", "listGoogleDriveFiles", "listVercelProjects", "getGmailAccount", "listN8nWorkflows", "testConnectorConnection"]) {
       expect(routing).toContain(name);

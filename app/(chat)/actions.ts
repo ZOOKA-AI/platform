@@ -47,20 +47,23 @@ async function updateChatVisibilityImpl({
 }) {
   const context = await getWorkspaceContext();
   if (!context) {
-    return;
+    return "denied" as const;
   }
   const chat = await getChatById({
     id: chatId,
     organizationId: context.organizationId,
   });
-  if (!chat || chat.userId !== context.user.id) {
-    return;
+  if (!chat) return "draft" as const;
+  if (chat.userId !== context.user.id) {
+    return "denied" as const;
   }
-  await updateChatVisibilityById({
+  const updated = await updateChatVisibilityById({
+    userId: context.user.id,
     chatId,
     visibility,
     organizationId: context.organizationId,
   });
+  return updated ? "saved" as const : "denied" as const;
 }
 
 // Tenant-scoped actions: each mutation runs inside the caller's tenant transaction.
