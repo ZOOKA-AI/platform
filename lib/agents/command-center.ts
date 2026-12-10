@@ -594,11 +594,19 @@ export async function firstAgentIdentityWithTool(organizationId: string, tool: s
       and(
         eq(agentIdentity.organizationId, organizationId),
         eq(agentIdentity.status, "active"),
-        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`)
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`),
+        // Filter on the tool before the limit, so an eligible agent is found however many
+        // ineligible ones were created before it. Mirrors agentAllowsTool: NULL is the legacy
+        // unrestricted policy, an array must name the tool.
+        sql`(${agentIdentity.allowedTools} is null
+             or json_typeof(${agentIdentity.allowedTools}) = 'null'
+             or (json_typeof(${agentIdentity.allowedTools}) = 'array'
+                 and ${agentIdentity.allowedTools}::jsonb ? ${tool}))`
       )
     )
     .orderBy(agentIdentity.createdAt)
     .limit(50);
+  // Second gate: the same rule as the worker applies, in code.
   return rows.find((row) => agentAllowsTool(row, tool)) ?? null;
 }
 

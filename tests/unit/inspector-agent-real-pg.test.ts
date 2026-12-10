@@ -193,4 +193,21 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
     assert.equal(row.status, "failed");
     assert.match(String(row.evidence), /no_agent_with_tool/);
   });
+
+  test("finds the only eligible agent even after 50 ineligible ones", async () => {
+    const ORG_C = "53333333-3333-4333-8333-333333333333";
+    await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_C}`;
+    for (let i = 0; i < 50; i++) {
+      await admin`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId", "allowedTools", "createdAt")
+                  values (${`insp-many-${i}`}, 'N', 'worker', 'hn', ${ORG_C}, '["daily_evolution_cycle"]'::json, now() - interval '1 hour' + ${i} * interval '1 second')`;
+    }
+    const [eligible] =
+      await admin`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId", "allowedTools")
+                values ('insp-many-51', 'E', 'worker', 'he', ${ORG_C}, '["workspace_readiness_inspect"]'::json) returning id`;
+    const found = await withCommanderScope(ORG_C, () =>
+      firstAgentIdentityWithTool(ORG_C, INSPECTOR_TOOL)
+    );
+    assert.equal(found?.id, eligible.id);
+    await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_C}`;
+  });
 });
