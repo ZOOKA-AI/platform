@@ -1,0 +1,40 @@
+name: dependency-lock-preflight-368
+on:
+  push:
+    branches:
+      - qa/368-dependency-lock-preflight-20261211
+permissions:
+  contents: read
+jobs:
+  lockfile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: corepack enable
+      - name: Generate candidate manifest in disposable checkout
+        run: node scripts/qa/dependency-lock-preflight-368.mjs
+      - name: Resolve lockfile without dependency scripts
+        run: pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile
+      - name: Verify frozen candidate lockfile
+        run: pnpm install --lockfile-only --ignore-scripts --frozen-lockfile
+      - name: Save reproducible candidate diff
+        run: git diff -- package.json pnpm-lock.yaml > dependency-candidate.patch
+      - name: Audit production dependency candidate
+        run: pnpm audit --prod --json > dependency-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-candidate-368
+          path: |
+            package.json
+            pnpm-lock.yaml
+            dependency-candidate.patch
+            dependency-audit.json
+          retention-days: 3
+          if-no-files-found: error
