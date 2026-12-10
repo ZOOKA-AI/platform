@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   reserve: vi.fn(),
   chat: vi.fn(),
   prior: vi.fn(),
-  reserve: vi.fn(),
   commitReached: vi.fn(),
   commit: undefined as Promise<void> | undefined,
   commitError: undefined as Error | undefined,
@@ -140,7 +139,6 @@ beforeEach(() => {
   mocks.create.mockResolvedValue({ id: "secret" });
   mocks.chat.mockResolvedValue(null);
   mocks.prior.mockResolvedValue([]);
-  mocks.reserve.mockResolvedValue({ allowed: true, reservationId: "reservation-1", used: 0 });
   mocks.title.mockResolvedValue(null);
   mocks.model.mockReturnValue({
     toUIMessageStream: () => (async function* () {})(),
