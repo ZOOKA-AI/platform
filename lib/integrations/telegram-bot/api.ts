@@ -1,5 +1,8 @@
 import "server-only";
 
+import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
+
 import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
@@ -18,7 +21,12 @@ async function botToken(workspaceId: string) {
   const tokens = await getIntegrationTokens(workspaceId, "telegram_bot");
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  return token || null;
+  if (!token) return null;
+  try {
+    return parseTelegramBotToken(token);
+  } catch {
+    return null;
+  }
 }
 
 async function call<T>(
@@ -39,7 +47,7 @@ async function call<T>(
         url.searchParams.set(key, value);
       }
     }
-    const response = await fetch(url, {
+    const response = await guardedFetch(url.toString(), {
       method: body ? "POST" : "GET",
       headers: body
         ? { "Content-Type": "application/json", Accept: "application/json" }
@@ -47,7 +55,7 @@ async function call<T>(
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
-    });
+    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
     const payload = (await response.json().catch(() => ({}))) as {
       ok?: boolean;
       result?: unknown;

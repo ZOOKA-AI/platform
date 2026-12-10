@@ -54,7 +54,8 @@ export async function fetchWithErrorHandlers(
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(new DOMException("Chat request timed out", "TimeoutError")),
-    58_000,
+    // Just above the route's 285 s turn ceiling so the server's own timeout message arrives first.
+    295_000,
   );
   const signal = requestSignal
     ? AbortSignal.any([controller.signal, requestSignal])

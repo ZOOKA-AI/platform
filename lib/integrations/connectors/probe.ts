@@ -1,5 +1,7 @@
 import "server-only";
 
+import { guardedFetch } from "@/lib/studio/outbound-guard";
+
 import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { getIntegrationTokens, listWorkspaceIntegrations, saveIntegrationConnection } from "@/lib/integrations/catalog";
@@ -383,12 +385,16 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
   if (!raw) {
     return failure(providerId, "not_connected", "no stored token for this workspace", 0);
   }
-  const url =
-    typeof definition.validateUrl === "function" ? definition.validateUrl(raw) : definition.validateUrl;
+  let url: string;
+  try {
+    url = typeof definition.validateUrl === "function" ? definition.validateUrl(raw) : definition.validateUrl;
+  } catch {
+    return failure(providerId, "invalid_credentials", "Stored connection details have an invalid format. Reconnect this provider.", 0);
+  }
 
   const call = (token: string) =>
     timed(async (signal) => {
-      const response = await fetch(url, {
+      const response = await guardedFetch(url, {
         method: definition.validateMethod ?? "GET",
         headers: {
           accept: "application/json",
@@ -403,7 +409,7 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
           : {}),
         cache: "no-store",
         signal,
-      });
+      }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
       return { status: response.status, payload: await readJson(response) };
     });
 

@@ -333,3 +333,7 @@ describe("integration probe", () => {
     vi.unstubAllGlobals();
   });
 });
+
+vi.mock("@/lib/studio/outbound-guard", () => ({
+  guardedFetch: (url: string, init?: RequestInit) => fetch(url, init),
+}));
