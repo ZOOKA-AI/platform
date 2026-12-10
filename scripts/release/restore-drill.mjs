@@ -16,6 +16,8 @@ import { execFile } from "node:child_process";
 import { rm, stat, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import postgres from "postgres";
+import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
+import { withLibpqTls } from "./libpq-tls.mjs";
 
 const run = promisify(execFile);
 const SOURCE_URL = process.env.SOURCE_URL;
@@ -61,7 +63,7 @@ const scrub = (text) =>
 
 const seconds = (start) => ((performance.now() - start) / 1000).toFixed(1);
 
-const source = postgres(SOURCE_URL, { max: 1, prepare: false, idle_timeout: 0, connection: { application_name: "zooka-restore-drill" } });
+const source = postgres(SOURCE_URL, { max: 1, prepare: false, idle_timeout: 0, connection: { application_name: "zooka-restore-drill" }, ...postgresTlsOptions(SOURCE_URL) });
 const target = postgres(TARGET_URL, { max: 1 });
 let failed = false;
 
@@ -81,14 +83,17 @@ try {
 
   const dumpStart = performance.now();
   let usedSnapshot = true;
-  try {
-    await run("pg_dump", ["--format=custom", "--schema=public", "--no-owner", "--no-privileges", `--snapshot=${snapshot}`, `--file=${DUMP}`, SOURCE_URL], { maxBuffer: 64 * 1024 * 1024 });
-  } catch (error) {
-    // Connection poolers can refuse an imported snapshot; fall back to pg_dump's own.
-    usedSnapshot = false;
-    console.log(`snapshot import not available (${scrub(String(error.stderr ?? error.message).split("\n")[0]).slice(0, 160)}); dumping with pg_dump's own snapshot`);
-    await run("pg_dump", ["--format=custom", "--schema=public", "--no-owner", "--no-privileges", `--file=${DUMP}`, SOURCE_URL], { maxBuffer: 64 * 1024 * 1024 });
-  }
+  await withLibpqTls(SOURCE_URL, async (env) => {
+    const options = { maxBuffer: 64 * 1024 * 1024, ...(env ? { env } : {}) };
+    try {
+      await run("pg_dump", ["--format=custom", "--schema=public", "--no-owner", "--no-privileges", `--snapshot=${snapshot}`, `--file=${DUMP}`, SOURCE_URL], options);
+    } catch (error) {
+      // Connection poolers can refuse an imported snapshot; fall back to pg_dump's own.
+      usedSnapshot = false;
+      console.log(`snapshot import not available (${scrub(String(error.stderr ?? error.message).split("\n")[0]).slice(0, 160)}); dumping with pg_dump's own snapshot`);
+      await run("pg_dump", ["--format=custom", "--schema=public", "--no-owner", "--no-privileges", `--file=${DUMP}`, SOURCE_URL], options);
+    }
+  });
   const dumpSeconds = seconds(dumpStart);
   const { size } = await stat(DUMP);
   console.log(`dump: ${(size / 1024 / 1024).toFixed(2)} MiB in ${dumpSeconds}s (consistent snapshot: ${usedSnapshot})`);

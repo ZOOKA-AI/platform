@@ -6,10 +6,12 @@ vi.mock("@/lib/policy/owner-registry", () => ({
   paidGenerationDecision: () => "approved",
 }));
 
-
 vi.mock("server-only", () => ({}));
 
-import type { GatewayProvider, ModelOffer } from "@/lib/studio/gateway/providers";
+import type {
+  GatewayProvider,
+  ModelOffer,
+} from "@/lib/studio/gateway/providers";
 import { routeGeneration } from "@/lib/studio/gateway/router";
 
 /**
@@ -39,21 +41,41 @@ function fakeProvider(spec: {
     capabilities: spec.capabilities,
     readiness: () =>
       spec.ready === false
-        ? { ready: false, code: (spec.code ?? "credential_missing") as never, detail: spec.code ?? "missing" }
+        ? {
+            ready: false,
+            code: (spec.code ?? "credential_missing") as never,
+            detail: spec.code ?? "missing",
+          }
         : { ready: true, code: "ready", detail: "ok" },
     listModels: async () => {
-      if (spec.failure) throw Object.assign(new Error("boom"), { code: spec.failure.code });
+      if (spec.failure) {
+        throw Object.assign(new Error("boom"), { code: spec.failure.code });
+      }
       return spec.offers ?? [];
     },
     estimate: (offer, units) =>
       offer.priceUsd === null
         ? { usd: null, kind: "unknown" as const, note: "no rate published" }
-        : { usd: offer.priceUsd * Math.max(1, units.outputs ?? 1), kind: "estimated" as const, note: "test rate" },
-    submit: async () => ({ providerId: spec.id, modelId: "m", jobId: "j", handle: null }),
-    status: async () => ({ state: "completed" as const, position: null, detail: null }),
+        : {
+            usd: offer.priceUsd * Math.max(1, units.outputs ?? 1),
+            kind: "estimated" as const,
+            note: "test rate",
+          },
+    submit: async () => ({
+      providerId: spec.id,
+      modelId: "m",
+      jobId: "j",
+      handle: null,
+    }),
+    status: async () => ({
+      state: "completed" as const,
+      position: null,
+      detail: null,
+    }),
     result: async () => ({ url: null, raw: null, providerCostUsd: null }),
     cancel: async () => false,
-    classify: (error: unknown) => (error as { code?: string })?.code ?? "provider_error",
+    classify: (error: unknown) =>
+      (error as { code?: string })?.code ?? "provider_error",
   };
 }
 
@@ -76,16 +98,110 @@ const local = () =>
     offers: [{ ...offer("local:image_edit", 0), capabilities: ["image_edit"] }],
   });
 const comfy = () =>
-  fakeProvider({ id: "comfyui", tier: "self_hosted", paid: false, capabilities: ["image_generate"], ready: false, code: "endpoint_missing" });
-const runcomfy = (offers = [offer("runcomfy/cheap", 0.06), offer("runcomfy/pricey", 0.5)]) =>
-  fakeProvider({ id: "runcomfy-cloud", tier: "cloud", paid: true, capabilities: ["image_generate"], offers });
+  fakeProvider({
+    id: "comfyui",
+    tier: "self_hosted",
+    paid: false,
+    capabilities: ["image_generate"],
+    ready: false,
+    code: "endpoint_missing",
+  });
+const runcomfy = (
+  offers = [offer("runcomfy/cheap", 0.06), offer("runcomfy/pricey", 0.5)]
+) =>
+  fakeProvider({
+    id: "runcomfy-cloud",
+    tier: "cloud",
+    paid: true,
+    capabilities: ["image_generate"],
+    offers,
+  });
 const fal = (offers: ModelOffer[]) =>
-  fakeProvider({ id: "fal-cloud", tier: "cloud", paid: true, capabilities: ["image_generate"], offers });
+  fakeProvider({
+    id: "fal-cloud",
+    tier: "cloud",
+    paid: true,
+    capabilities: ["image_generate"],
+    offers,
+  });
 
 const PAID_ON = { PAID_GENERATION_ENABLED: "true" };
 const APPROVED = { approvalReference: "approval-1" };
 
 describe("the ladder decides, in the owner's order", () => {
+  test.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
+    "invalid provider estimate %s is not an eligible price",
+    async (value) => {
+      const decision = await routeGeneration({
+        capability: "image_generate",
+        env: PAID_ON,
+        providers: [runcomfy([offer("invalid-price", value)])],
+        ...APPROVED,
+      });
+      assert.equal(decision.chosen, null);
+    }
+  );
+
+  test.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
+    "invalid committed spend %s cannot admit paid work",
+    async (value) => {
+      const decision = await routeGeneration({
+        capability: "image_generate",
+        env: PAID_ON,
+        alreadyCommittedUsd: value,
+        providers: [runcomfy()],
+        ...APPROVED,
+      });
+      assert.equal(decision.chosen, null);
+    }
+  );
+
+  test.each(["0", "-1", "bad", "NaN", "Infinity", "", "   "])(
+    "explicit %j cap cannot be overridden by a caller budget or zero estimate",
+    async (value) => {
+      const decision = await routeGeneration({
+        capability: "image_generate",
+        env: { ...PAID_ON, RUNCOMFY_MAX_SPEND_USD: value },
+        budgetUsd: 10,
+        providers: [runcomfy([offer("zero-estimate", 0)])],
+        ...APPROVED,
+      });
+      assert.equal(decision.chosen, null);
+    }
+  );
+
+  test("a caller budget cannot raise the configured paid-provider cap", async () => {
+    const decision = await routeGeneration({
+      capability: "image_generate",
+      env: { ...PAID_ON, RUNCOMFY_MAX_SPEND_USD: "0.01" },
+      budgetUsd: 10,
+      providers: [runcomfy()],
+      ...APPROVED,
+    });
+    assert.equal(decision.chosen, null);
+  });
+
+  test("a caller budget cannot raise the configured paid run limit", async () => {
+    const decision = await routeGeneration({
+      capability: "image_generate",
+      env: { ...PAID_ON, RUNCOMFY_MAX_SPEND_USD: "0.1" },
+      budgetUsd: 10,
+      alreadyCommittedUsd: 0.08,
+      providers: [runcomfy()],
+      ...APPROVED,
+    });
+    assert.equal(decision.chosen, null);
+  });
+
+  test("a zero cap leaves free local work available", async () => {
+    const decision = await routeGeneration({
+      capability: "image_edit",
+      env: { ...PAID_ON, RUNCOMFY_MAX_SPEND_USD: "0" },
+      providers: [local()],
+    });
+    assert.equal(decision.chosen?.providerId, "local-engines");
+  });
+
   test("a local capability never reaches a cloud provider", async () => {
     const decision = await routeGeneration({
       capability: "image_edit",
@@ -104,17 +220,30 @@ describe("the ladder decides, in the owner's order", () => {
       ...APPROVED,
     });
     assert.equal(decision.chosen?.providerId, "runcomfy-cloud");
-    assert.ok(decision.refused.some((entry) => entry.providerId === "comfyui" && entry.reason === "endpoint_missing"));
+    assert.ok(
+      decision.refused.some(
+        (entry) =>
+          entry.providerId === "comfyui" && entry.reason === "endpoint_missing"
+      )
+    );
   });
 
   test("paid generation off refuses every paid provider", async () => {
-    const decision = await routeGeneration({ capability: "image_generate", env: {}, providers: [comfy(), runcomfy()] });
+    const decision = await routeGeneration({
+      capability: "image_generate",
+      env: {},
+      providers: [comfy(), runcomfy()],
+    });
     assert.equal(decision.chosen, null);
     assert.equal(decision.reason, "paid_generation_disabled");
   });
 
   test("a token without an approval is refused as an approval problem", async () => {
-    const decision = await routeGeneration({ capability: "image_generate", env: PAID_ON, providers: [runcomfy()] });
+    const decision = await routeGeneration({
+      capability: "image_generate",
+      env: PAID_ON,
+      providers: [runcomfy()],
+    });
     assert.equal(decision.chosen, null);
     assert.equal(decision.reason, "approval_required");
   });
@@ -128,7 +257,10 @@ describe("the ladder decides, in the owner's order", () => {
     });
     assert.equal(decision.chosen?.modelId, "runcomfy/cheap");
     assert.equal(decision.chosen?.cost.usd, 0.06);
-    assert.deepEqual(decision.comparison.map((entry) => entry.modelId), ["runcomfy/cheap", "runcomfy/pricey"]);
+    assert.deepEqual(
+      decision.comparison.map((entry) => entry.modelId),
+      ["runcomfy/cheap", "runcomfy/pricey"]
+    );
   });
 });
 
@@ -142,7 +274,11 @@ describe("a requested model is never swapped", () => {
       ...APPROVED,
     });
     assert.equal(decision.chosen, null);
-    assert.ok(decision.refused.some((entry) => entry.reason === "requested_model_not_offered"));
+    assert.ok(
+      decision.refused.some(
+        (entry) => entry.reason === "requested_model_not_offered"
+      )
+    );
     assert.equal(decision.order.length, 0);
   });
 
@@ -170,7 +306,9 @@ describe("money is respected before a provider is chosen", () => {
       ...APPROVED,
     });
     assert.equal(decision.chosen, null);
-    assert.ok(decision.refused.some((entry) => entry.reason.startsWith("over_budget")));
+    assert.ok(
+      decision.refused.some((entry) => entry.reason.startsWith("over_budget"))
+    );
   });
 
   test("without a requested model the budget keeps the affordable one and refuses the rest", async () => {
@@ -182,7 +320,13 @@ describe("money is respected before a provider is chosen", () => {
       ...APPROVED,
     });
     assert.equal(decision.chosen?.modelId, "runcomfy/cheap");
-    assert.ok(decision.refused.some((entry) => entry.modelId === "runcomfy/pricey" && entry.reason.startsWith("over_budget")));
+    assert.ok(
+      decision.refused.some(
+        (entry) =>
+          entry.modelId === "runcomfy/pricey" &&
+          entry.reason.startsWith("over_budget")
+      )
+    );
   });
 
   test("an unpriced model is a refusal, never a zero", async () => {
@@ -193,7 +337,9 @@ describe("money is respected before a provider is chosen", () => {
       ...APPROVED,
     });
     assert.equal(decision.chosen, null);
-    assert.ok(decision.refused.some((entry) => entry.reason === "cost_unknown"));
+    assert.ok(
+      decision.refused.some((entry) => entry.reason === "cost_unknown")
+    );
   });
 
   test("the running limit blocks a job that would pass the cap", async () => {
@@ -206,7 +352,11 @@ describe("money is respected before a provider is chosen", () => {
       ...APPROVED,
     });
     assert.equal(decision.chosen, null);
-    assert.ok(decision.refused.some((entry) => entry.reason.startsWith("run_limit_exceeded")));
+    assert.ok(
+      decision.refused.some((entry) =>
+        entry.reason.startsWith("run_limit_exceeded")
+      )
+    );
   });
 });
 
@@ -226,7 +376,13 @@ describe("outages and preference", () => {
       ...APPROVED,
     });
     assert.equal(decision.chosen?.providerId, "fal-cloud");
-    assert.ok(decision.refused.some((entry) => entry.providerId === "runcomfy-cloud" && entry.reason === "provider_unavailable"));
+    assert.ok(
+      decision.refused.some(
+        (entry) =>
+          entry.providerId === "runcomfy-cloud" &&
+          entry.reason === "provider_unavailable"
+      )
+    );
   });
 
   test("preference reorders qualified candidates but cannot admit a refused provider", async () => {
@@ -244,7 +400,13 @@ describe("outages and preference", () => {
       env: PAID_ON,
       providers: [
         runcomfy(),
-        fakeProvider({ id: "fal-cloud", tier: "cloud", paid: true, capabilities: ["image_generate"], ready: false }),
+        fakeProvider({
+          id: "fal-cloud",
+          tier: "cloud",
+          paid: true,
+          capabilities: ["image_generate"],
+          ready: false,
+        }),
       ],
       preferProvider: "fal-cloud",
       ...APPROVED,
@@ -253,7 +415,11 @@ describe("outages and preference", () => {
   });
 
   test("a capability nobody offers is refused as such", async () => {
-    const decision = await routeGeneration({ capability: "narration", env: {}, providers: [runcomfy()] });
+    const decision = await routeGeneration({
+      capability: "narration",
+      env: {},
+      providers: [runcomfy()],
+    });
     assert.equal(decision.chosen, null);
     assert.equal(decision.reason, "no_provider_for_capability");
   });

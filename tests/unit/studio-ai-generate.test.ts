@@ -7,7 +7,7 @@ vi.mock("@/lib/policy/owner-registry", () => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null }));
+vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null, commanderContextEnded: () => false }));
 
 import { actionPayload, findAction, matchActionsForRequest } from "@/lib/actions/catalog";
 /*

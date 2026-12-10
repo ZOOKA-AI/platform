@@ -2,13 +2,13 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { listActions } from "@/lib/actions/catalog";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { listAgents, listApprovals } from "@/lib/agents/command-center";
 import { listSchedules } from "@/lib/agents/schedule";
 import { CONNECTOR_STATE_LABELS } from "@/lib/agent/connector-status";
 import { type AgentPrincipal, decide } from "@/lib/agent/permissions";
 import { PLATFORM_SECTIONS, sectionsVisibleTo } from "@/lib/agent/platform-sections";
-import { platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
+import { isFounderAgentPrincipal, platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
 import { getAdminOverview, getWorkspaceBilling } from "@/lib/db/queries";
 import { listWorkspaceSkills } from "@/lib/db/skills";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
@@ -53,7 +53,7 @@ function failure(error: unknown) {
 export function createPlatformTools(principal: AgentPrincipal & { organizationId: string }) {
   const { organizationId, userId } = principal;
   const isPlatformAdmin = platformRoleSatisfies(principal.platformRole, "admin");
-  const scoped = <T,>(work: () => Promise<T>) => withCommanderScope(organizationId, work, userId);
+  const scoped = <T,>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, work);
 
   const tools = {
     readPlatformSections: tool({
@@ -86,12 +86,20 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const entitlements = await getWorkspaceEntitlements(organizationId);
+          const entitlements = await getWorkspaceEntitlements(organizationId, scoped);
+          const founderVerified = isFounderAgentPrincipal(
+            principal,
+            process.env.ZOOKA_FOUNDER_USER_ID,
+            process.env.ZOOKA_FOUNDER_WORKSPACE_ID,
+          );
           return {
             ok: true,
             workspaceRole: principal.workspaceRole,
             platformRole: principal.platformRole ?? "none",
             plan: entitlements.plan,
+            ...(founderVerified
+              ? { ownerAgent: { mode: "OWNER_AUTONOMOUS_AGENT", agentAccessAuthorized: principal.agentEntitled } }
+              : {}),
             canUseAgentMode: entitlements.canUseAgentMode,
             canConnectIntegrations: entitlements.canConnectIntegrations,
           };
@@ -108,8 +116,8 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       execute: async () => {
         try {
           const [billing, entitlements] = await Promise.all([
-            getWorkspaceBilling(organizationId),
-            getWorkspaceEntitlements(organizationId),
+            scoped(() => getWorkspaceBilling(organizationId)),
+            getWorkspaceEntitlements(organizationId, scoped),
           ]);
           const plan = workspacePlans[entitlements.plan];
           return {
@@ -164,7 +172,7 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const rows = (await listWorkspaceSkills(organizationId)).filter((skill) => skill.enabled);
+          const rows = (await scoped(() => listWorkspaceSkills(organizationId))).filter((skill) => skill.enabled);
           return {
             ok: true,
             count: rows.length,
@@ -317,6 +325,7 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
         try {
           const status = await getLiveIntegrationStatus(organizationId, {
             googleConfigured: isGoogleDriveConfigured(),
+            runDb: scoped,
           });
           return {
             ok: true,
@@ -348,7 +357,7 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
           return { ok: false, code: "permission_denied", state: "PERMISSION_DENIED", error: decision.reason };
         }
         try {
-          const overview = await getAdminOverview(organizationId);
+          const overview = await scoped(() => getAdminOverview(organizationId));
           return { ok: true, overview };
         } catch (error) {
           return failure(error);

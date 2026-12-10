@@ -100,6 +100,13 @@ test("compound credentials parse into the fields their URLs need", () => {
   assert.equal(waFields.phoneNumberId, "123456789012345");
   assert.match(whatsapp.verify.url(waFields), /\/123456789012345\?fields=/);
 
+  const templates = whatsapp.operations.find((op) => op.id === "list_templates")!;
+  assert.equal(templates.requiredCredentialField, "wabaId");
+  assert.equal(waFields.wabaId, "");
+  const withBusiness = whatsapp.parse("123|example-token|456");
+  assert.match(templates.url(withBusiness), /\/456\/message_templates\?/);
+  assert.throws(() => whatsapp.parse("123||456"));
+
   const namecheap = getConnectorSpec("namecheap")!;
   const ncFields = namecheap.parse("helmy|key-123");
   assert.equal(ncFields.user, "helmy");

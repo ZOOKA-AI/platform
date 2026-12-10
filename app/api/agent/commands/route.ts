@@ -1,5 +1,4 @@
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { commandCatalogue, runCommand } from "@/lib/agent/commands";
 import { ChatbotError } from "@/lib/errors";
@@ -11,7 +10,9 @@ import { ChatbotError } from "@/lib/errors";
  * Read this together with lib/agent/commands.ts: the catalogue is the
  * contract, and every handler enforces its own minimum role.
  */
-export const maxDuration = 60;
+// Image inference has a 120-second deadline; leave time to store the result and
+// commit its terminal job state, matching the dedicated media-engine route.
+export const maxDuration = 180;
 
 export async function GET() {
   const context = await getWorkspaceContext();
@@ -57,11 +58,10 @@ export async function POST(request: Request) {
   }
 
   const { organizationId, user, role } = context;
-  const { queuedTask, ...result } = await withCommanderScope(
-    organizationId,
-    () => runCommand({ organizationId, userId: user.id, role, text: command }),
-    user.id
-  );
+  // The command orchestrator commits its database phases before external work.
+  const { queuedTask, ...result } = await runCommand({
+    organizationId, userId: user.id, role, text: command,
+  });
 
   if (result.ok && queuedTask) {
     // Wait for the tenant transaction that inserted the task to commit before
@@ -80,11 +80,17 @@ export async function POST(request: Request) {
     ? 200
     : result.error === "forbidden_role"
       ? 403
-      : result.error === "command_not_recognized" ||
-          result.error === "missing_parameters" ||
-          result.error === "invalid_parameters"
-        ? 400
-        : 502;
+      : result.error === "paid_disabled"
+        ? 409
+        : result.error === "daily_image_limit"
+          ? 429
+          : result.error === "image_storage_not_configured"
+            ? 503
+            : result.error === "command_not_recognized" ||
+                result.error === "missing_parameters" ||
+                result.error === "invalid_parameters"
+              ? 400
+              : 502;
 
   return Response.json(result, {
     status,

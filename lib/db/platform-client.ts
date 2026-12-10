@@ -1,4 +1,6 @@
 import postgres from "postgres";
+import { assertDatabaseBinding, DatabaseBindingError, primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * A cross-tenant connection, for the one job that genuinely has no tenant: the
@@ -7,11 +9,9 @@ import postgres from "postgres";
  *
  * This is a deliberately separate credential from the runtime and tenant ones. It
  * is never used to read or write anybody's data beyond the queue selection, and
- * it refuses production hosts outright so a preview cannot reach across tenants in
- * the real database.
+ * it uses the same explicit environment binding as the other database channels,
+ * so a preview cannot select work from the production database.
  */
-
-const FORBIDDEN_HOSTS = ["krzfrsaquvmwctsajhlm", "bylfizytgayoefuyliix"];
 
 export class PlatformUnavailable extends Error {
   constructor(reason: string) {
@@ -21,22 +21,39 @@ export class PlatformUnavailable extends Error {
 }
 
 export function platformDatabaseUrl(): string | null {
-  const url = process.env.DATABASE_URL_PLATFORM;
-  if (url && url.trim()) {
-    for (const host of FORBIDDEN_HOSTS) {
-      if (url.includes(host)) {
-        throw new PlatformUnavailable("platform_connection_points_at_production");
-      }
+  try {
+    const url = process.env.DATABASE_URL_PLATFORM;
+    if (url && url.trim()) {
+      return assertDatabaseBinding(url, "platform");
     }
-    return url;
+    // A deployment without tenant enforcement may reuse its validated primary
+    // credential. With RLS on, a platform credential is required: no fallback.
+    if (process.env.TENANT_RLS_ENABLED !== "on") {
+      let primary = primaryDatabaseUrl();
+      if (!primary) return null;
+
+      const parsed = new URL(primary);
+      const deployed = process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview";
+      const sharedPooler = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(
+        parsed.hostname.toLowerCase().replace(/\.$/, ""),
+      );
+      if (deployed && sharedPooler && parsed.port === "6543") {
+        // primaryDatabaseUrl validated both raw aliases before this conversion.
+        // Supabase's shared pooler uses 5432 for session locks. Change only the
+        // authority port; preserve the credential, host, path and query verbatim.
+        const authorityEnd = primary.indexOf("/", primary.indexOf("://") + 3);
+        const portStart = primary.lastIndexOf(":", authorityEnd);
+        primary = `${primary.slice(0, portStart)}:5432${primary.slice(authorityEnd)}`;
+      }
+      return assertDatabaseBinding(primary, "platform");
+    }
+    return null;
+  } catch (error) {
+    if (error instanceof DatabaseBindingError) {
+      throw new PlatformUnavailable(error.message);
+    }
+    throw error;
   }
-  // A development deployment without row-level security may reuse the main
-  // connection: nothing is being bypassed because nothing is enforced. With RLS
-  // on, a platform credential is required and no fallback is offered.
-  if (process.env.TENANT_RLS_ENABLED !== "on") {
-    return process.env.DATABASE_URL ?? null;
-  }
-  return null;
 }
 
 /**
@@ -49,7 +66,7 @@ export async function withPlatformClient<T>(
 ): Promise<T> {
   const url = platformDatabaseUrl();
   if (!url) throw new PlatformUnavailable("platform_connection_required");
-  const client = postgres(url, { max: 1, idle_timeout: 5 });
+  const client = postgres(url, { max: 1, idle_timeout: 5, ...postgresTlsOptions(url) });
   try {
     return await fn(client);
   } finally {
