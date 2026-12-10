@@ -57,13 +57,26 @@ async function main() {
 
 async function runRealtimeDeadlines() {
   const apiKey = process.env.OPENAI_REALTIME_API_KEY;
-  if (!apiKey || !process.env.DATABASE_URL_INTERNAL_BUDGET) return;
+  const budgetUrl = process.env.DATABASE_URL_INTERNAL_BUDGET;
+  if (!apiKey || !budgetUrl) return;
 
   const { internalBudgetConnection } = await import("../../lib/db/internal-budget-client");
   const { closeDueRealtimeCall, drainDueRealtimeCalls } = await import("../../lib/live/realtime-deadline-worker");
+  const { holdStopWorkerLease } = await import("../../lib/live/realtime-stop-worker");
+  // The lease is what lets the live route see this worker; it needs a session connection.
+  const leaseUrl = process.env.DATABASE_URL_REALTIME_STOP_WORKER || budgetUrl;
+  let lease: Awaited<ReturnType<typeof holdStopWorkerLease>> = null;
   const intervalMs = 1000;
   while (!stopping) {
     const started = Date.now();
+    try {
+      lease ??= await holdStopWorkerLease(leaseUrl);
+      await lease?.beat();
+    } catch {
+      await lease?.release().catch(() => undefined);
+      lease = null;
+      log("realtime_stop_lease_failed");
+    }
     try {
       const sql = await internalBudgetConnection();
       const closed = await drainDueRealtimeCalls(() =>
@@ -76,6 +89,7 @@ async function runRealtimeDeadlines() {
     }
     await new Promise((resolve) => setTimeout(resolve, Math.max(250, intervalMs - (Date.now() - started))));
   }
+  await lease?.release().catch(() => undefined);
 }
 
 void Promise.all([main(), runRealtimeDeadlines()]);

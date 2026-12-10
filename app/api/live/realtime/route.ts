@@ -7,6 +7,7 @@ import { isInternalWorkspace } from "@/lib/computer/metering";
 import { internalBudgetConnection } from "@/lib/db/internal-budget-client";
 import { realtimeLedgerCanTrackCalls } from "@/lib/live/realtime-deadline-worker";
 import { openInternalRealtimeCall } from "@/lib/live/realtime-internal-call";
+import { stopWorkerAlive } from "@/lib/live/realtime-stop-worker";
 
 export const maxDuration = 240;
 
@@ -63,12 +64,24 @@ async function financeReady() {
   }
 }
 
+/** The independent stop must be running before any call starts. Unknown reads as down. */
+async function stopReady() {
+  try {
+    return await stopWorkerAlive(await internalBudgetConnection());
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
   if (!settings() || !await actor()) {
     return Response.json({ available: false }, { headers });
   }
   if (!await financeReady()) {
     return Response.json({ available: false, reason: "finance_unavailable" }, { headers });
+  }
+  if (!await stopReady()) {
+    return Response.json({ available: false, reason: "stop_worker_unavailable" }, { headers });
   }
   return Response.json({ available: true }, { headers });
 }
@@ -82,6 +95,8 @@ export async function POST(request: Request) {
   const parsed = openRequest.safeParse(await payload(request).catch(() => null));
   if (!parsed.success) return failure(400, "invalid_request");
   if (!await financeReady()) return failure(503, "finance_unavailable");
+  // Checked after the request is validated and before any reservation or provider contact.
+  if (!await stopReady()) return failure(503, "stop_worker_unavailable");
 
   const operationId = scopedOperation(principal, parsed.data.operationId);
   const startedAt = Date.now();

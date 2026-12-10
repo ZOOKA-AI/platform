@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   after: vi.fn(), workspace: vi.fn(), open: vi.fn(), connect: vi.fn(), close: vi.fn(),
+  alive: vi.fn(),
 }));
+vi.mock("@/lib/live/realtime-stop-worker", () => ({ stopWorkerAlive: mocks.alive }));
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole: mocks.workspace }));
 vi.mock("@/lib/computer/metering", () => ({
@@ -31,6 +33,7 @@ beforeEach(() => {
   mocks.connect.mockResolvedValue(vi.fn().mockResolvedValue([{ ready: true }]));
   mocks.open.mockResolvedValue({ answer: "v=0", close: mocks.close });
   mocks.close.mockResolvedValue({ ended: true, settled: true });
+  mocks.alive.mockResolvedValue(true);
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -109,5 +112,21 @@ test("rejects incomplete finance grants before opening a provider call", async (
   const response = await POST(request("POST", { operationId, offer }));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: "finance_unavailable" });
+  expect(mocks.open).not.toHaveBeenCalled();
+});
+
+test("no call starts while the independent stop worker is not visibly running", async () => {
+  mocks.alive.mockResolvedValue(false);
+  expect(await (await GET()).json()).toEqual({ available: false, reason: "stop_worker_unavailable" });
+  const response = await POST(request("POST", { operationId, offer }));
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: "stop_worker_unavailable" });
+  expect(mocks.open).not.toHaveBeenCalled();
+});
+
+test("an error while checking the stop worker reads as down", async () => {
+  mocks.alive.mockRejectedValue(new Error("pg_locks unreadable"));
+  const response = await POST(request("POST", { operationId, offer }));
+  expect(response.status).toBe(503);
   expect(mocks.open).not.toHaveBeenCalled();
 });
