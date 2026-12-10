@@ -29,6 +29,37 @@ jobs:
           p.pnpm.overrides["exceljs>archiver"] = "7.0.1";
           writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
           JS
+      - name: Prepare narrow ExcelJS stream compatibility patch
+        run: |
+          cat > patches/exceljs@4.4.0.patch <<'PATCH'
+          diff --git a/lib/stream/xlsx/workbook-writer.js b/lib/stream/xlsx/workbook-writer.js
+          --- a/lib/stream/xlsx/workbook-writer.js
+          +++ b/lib/stream/xlsx/workbook-writer.js
+          @@ -1,5 +1,6 @@
+           const fs = require('fs');
+          +const {PassThrough} = require('stream');
+           const Archiver = require('archiver');
+           
+           const StreamBuf = require('../../utils/stream-buf');
+           
+          @@ -62,6 +63,9 @@
+             _openStream(path) {
+               const stream = new StreamBuf({bufSize: 65536, batch: true});
+          -    this.zip.append(stream, {name: path});
+          +    const archiveInput = new PassThrough({highWaterMark: 65536});
+          +    stream.on('error', error => archiveInput.destroy(error));
+          +    stream.pipe(archiveInput);
+          +    this.zip.append(archiveInput, {name: path});
+               stream.on('finish', () => {
+                 stream.emit('zipped');
+               });
+          PATCH
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const p = JSON.parse(readFileSync("package.json", "utf8"));
+          p.pnpm.patchedDependencies["exceljs@4.4.0"] = "patches/exceljs@4.4.0.patch";
+          writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+          JS
       - name: Resolve lockfile without dependency scripts
         run: pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile
       - name: Verify frozen candidate lockfile
@@ -65,12 +96,17 @@ jobs:
             const stream = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: file, useStyles: true, useSharedStrings: true });
             const ws = stream.addWorksheet("Streaming");
             ws.addRow(["العين", 42]).commit();
+            for (let i = 0; i < 5000; i++) ws.addRow(["بيانات " + i + " ".repeat(128), i]).commit();
             ws.commit();
+            const other = stream.addWorksheet("Second");
+            other.addRow(["أبوظبي", 7]).commit();
             await stream.commit();
             const check = new ExcelJS.Workbook();
             await check.xlsx.readFile(file);
             assert.equal(check.getWorksheet("Streaming").getCell("A1").value, "العين");
             assert.equal(check.getWorksheet("Streaming").getCell("B1").value, 42);
+            assert.equal(check.getWorksheet("Streaming").getCell("B5001").value, 4999);
+            assert.equal(check.getWorksheet("Second").getCell("A1").value, "أبوظبي");
           } finally {
             await rm(dir, { recursive: true, force: true });
           }
@@ -87,6 +123,7 @@ jobs:
             package.json
             pnpm-lock.yaml
             dependency-candidate.patch
+            patches/exceljs@4.4.0.patch
             dependency-audit.json
           retention-days: 3
           if-no-files-found: error
