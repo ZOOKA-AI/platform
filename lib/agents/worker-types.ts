@@ -22,6 +22,12 @@ export type WorkerToolContext = {
   payload: Record<string, unknown>;
   signal: AbortSignal;
   fetchImpl: typeof fetch;
+  /**
+   * The running agent's stored tool assignment, passed through unchanged. A tool that runs other
+   * tools (skill_run) checks every step against it, so composing tools never widens what the agent
+   * was assigned. Absent means unreadable, which permits nothing.
+   */
+  allowedTools?: unknown;
 };
 
 export type WorkerTool = {

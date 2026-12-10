@@ -77,6 +77,7 @@ interface WorkerAgent {
 }
 
 import { browserTaskRun } from "./worker-tools/browser-task";
+import { skillRun } from "./worker-tools/skill-run";
 import {
   connectorCatalog,
   connectorLink,
@@ -116,6 +117,9 @@ export const WORKER_TOOLS: Record<string, WorkerTool> = {
   [connectorStatus.name]: connectorStatus,
   [connectorRead.name]: connectorRead,
   [connectorLink.name]: connectorLink,
+  // Runs a catalog skill by executing its declared read-only tools (lib/skills/ops-catalog.ts).
+  // Every step is checked against the agent's own assignment: it composes, it never widens.
+  [skillRun.name]: skillRun,
 };
 
 export class WorkerRefusal extends Error {
@@ -493,6 +497,8 @@ export async function runTask(
       payload: effectivePayload,
       signal: controller.signal,
       fetchImpl: input.fetchImpl ?? fetch,
+      // skill_run checks every step against this assignment (#554).
+      allowedTools: agent.allowedTools,
     });
     const result = await (personal ? executeTool() : step(executeTool));
     const durationMs = Date.now() - beganAt;

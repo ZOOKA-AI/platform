@@ -606,16 +606,48 @@ export type InspectorAgent =
   | { ok: false; reason: "inspector_disabled" | "inspector_tool_removed" };
 
 /**
- * The workspace's internal inspection agent, created on first use.
- *
- * It is created once, active, and assigned only the readiness tool. If the owner later
- * disables it or removes the tool, that choice stands: this never reactivates it or
- * restores its tools, and it never changes any other agent.
+ * The full platform audit runs as its own internal agent, separate from the inspector, so the
+ * inspector keeps its single tool. Its slug shares the inspector prefix on purpose: every rule
+ * that keeps internal agents out of ordinary work (scheduler fallback, tool-aware selection,
+ * last-active-agent guard, retry ownership) already matches that prefix.
  */
-export async function ensureInspectorAgent(
-  organizationId: string
-): Promise<InspectorAgent> {
-  const slug = inspectorSlug(organizationId);
+export const AUDIT_AGENT_SLUG_PREFIX = `${INSPECTOR_SLUG_PREFIX}full-`;
+/** Exactly the tools of the platform-audit skill plus skill_run. All read-only. */
+export const AUDIT_AGENT_TOOLS = [
+  "skill_run",
+  "workspace_readiness_inspect",
+  "vercel_deployment_inspect",
+  "github_repo_inspect",
+  "connector_status",
+] as const;
+
+export function auditAgentSlug(organizationId: string) {
+  const digest = createHash("sha256")
+    .update(organizationId)
+    .digest("hex")
+    .slice(0, 40);
+  return `${AUDIT_AGENT_SLUG_PREFIX}${digest}`;
+}
+
+type InternalAgent =
+  | { ok: true; agentId: string; created: boolean }
+  | { ok: false; reason: "disabled" | "tool_removed" };
+
+/**
+ * Creates an internal agent once, active, with exactly `tools`. If the owner later disables it
+ * or removes a tool, that choice stands: this never reactivates it, never restores its tools,
+ * and never changes any other agent.
+ */
+async function ensureInternalAgent(
+  organizationId: string,
+  spec: {
+    slug: string;
+    displayName: string;
+    role: string;
+    tools: readonly string[];
+    instructions: string;
+  }
+): Promise<InternalAgent> {
   const fields = {
     id: agentIdentity.id,
     status: agentIdentity.status,
@@ -627,7 +659,7 @@ export async function ensureInspectorAgent(
       .from(agentIdentity)
       .where(
         and(
-          eq(agentIdentity.slug, slug),
+          eq(agentIdentity.slug, spec.slug),
           eq(agentIdentity.organizationId, organizationId)
         )
       )
@@ -640,18 +672,17 @@ export async function ensureInspectorAgent(
       .insert(agentIdentity)
       .values({
         organizationId,
-        slug,
-        displayName: "وكيل الفحص الداخلي",
-        role: "inspector",
+        slug: spec.slug,
+        displayName: spec.displayName,
+        role: spec.role,
         // The key is never shown or stored anywhere: this identity cannot be used from outside.
         keyHash: hashKey(generateAgentKey()),
         scopes: ["task:read", "task:claim", "task:report"],
         updateWithoutApproval: false,
         deleteWithoutApproval: false,
         sendMessagesWithoutApproval: false,
-        allowedTools: Array.of(INSPECTOR_TOOL),
-        instructions:
-          "Internal read-only readiness inspection of this workspace. Runs only when an owner or admin asks. No external services, no credits.",
+        allowedTools: [...spec.tools],
+        instructions: spec.instructions,
       })
       .onConflictDoNothing({ target: agentIdentity.slug })
       .returning(fields);
@@ -659,12 +690,73 @@ export async function ensureInspectorAgent(
     [row] = created ? inserted : await read();
   }
   if (!row || row.status !== "active") {
-    return { ok: false, reason: "inspector_disabled" };
+    return { ok: false, reason: "disabled" };
   }
-  if (!agentAllowsTool(row, INSPECTOR_TOOL)) {
-    return { ok: false, reason: "inspector_tool_removed" };
+  if (!spec.tools.every((tool) => agentAllowsTool(row, tool))) {
+    return { ok: false, reason: "tool_removed" };
   }
   return { ok: true, agentId: row.id, created };
+}
+
+/**
+ * The workspace's internal inspection agent, created on first use.
+ *
+ * It is created once, active, and assigned only the readiness tool. If the owner later
+ * disables it or removes the tool, that choice stands: this never reactivates it or
+ * restores its tools, and it never changes any other agent.
+ */
+export async function ensureInspectorAgent(
+  organizationId: string
+): Promise<InspectorAgent> {
+  const result = await ensureInternalAgent(organizationId, {
+    slug: inspectorSlug(organizationId),
+    displayName: "وكيل الفحص الداخلي",
+    role: "inspector",
+    tools: Array.of(INSPECTOR_TOOL),
+    instructions:
+      "Internal read-only readiness inspection of this workspace. Runs only when an owner or admin asks. No external services, no credits.",
+  });
+  if (result.ok) {
+    return result;
+  }
+  return {
+    ok: false,
+    reason:
+      result.reason === "disabled"
+        ? "inspector_disabled"
+        : "inspector_tool_removed",
+  };
+}
+
+export type AuditAgent =
+  | { ok: true; agentId: string; created: boolean }
+  | { ok: false; reason: "audit_agent_disabled" | "audit_agent_tool_removed" };
+
+/**
+ * The workspace's full platform audit agent, created on first use with exactly
+ * AUDIT_AGENT_TOOLS. Read and report only: no writes, deploys, merges or spend.
+ */
+export async function ensureAuditAgent(
+  organizationId: string
+): Promise<AuditAgent> {
+  const result = await ensureInternalAgent(organizationId, {
+    slug: auditAgentSlug(organizationId),
+    displayName: "وكيل فحص المنصة الشامل",
+    role: "inspector",
+    tools: AUDIT_AGENT_TOOLS,
+    instructions:
+      "Internal read-only full platform audit of this workspace (readiness, deployment, repository, connectors). Runs only when an owner or admin asks. Reads and reports only: no writes, deploys, merges or spend.",
+  });
+  if (result.ok) {
+    return result;
+  }
+  return {
+    ok: false,
+    reason:
+      result.reason === "disabled"
+        ? "audit_agent_disabled"
+        : "audit_agent_tool_removed",
+  };
 }
 
 /**

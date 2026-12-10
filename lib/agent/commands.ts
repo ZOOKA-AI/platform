@@ -6,7 +6,11 @@ import type { OrganizationRole } from "@/app/(auth)/auth";
 import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
 import { requirePlatformRole } from "@/lib/auth/platform-role";
 import { publishPost } from "@/lib/blog/store";
-import { createTask, ensureInspectorAgent } from "@/lib/agents/command-center";
+import {
+  createTask,
+  ensureAuditAgent,
+  ensureInspectorAgent,
+} from "@/lib/agents/command-center";
 import { EMERGENCY_RESUME, EMERGENCY_STOP, isEmergencyStopped, recordEmergency } from "@/lib/agents/emergency";
 import { EVOLUTION_TOOL, dubaiDate, evolutionTaskTitle } from "@/lib/evolution/daily-cycle";
 import { ensureEvolutionProject } from "@/lib/evolution/project";
@@ -48,6 +52,7 @@ import { integrationDbPhases } from "@/lib/integrations/db-phase";
 export type CommandId =
   | "agents.evolve"
   | "agents.inspect"
+  | "agents.audit"
   | "agents.stop"
   | "agents.resume"
   | "integrations.status"
@@ -102,6 +107,18 @@ export const COMMANDS: CommandSpec[] = [
     schema: emptyParams,
     patterns: [/\bevolve\b/i, /evolution/i, /طو+ّ?ر نفسك/, /طوري نفسك/, /دورة التطوير/],
     example: "طوّر نفسك",
+    requiresConfiguration: [],
+  },
+  {
+    // Before agents.inspect: "افحص المنصة بالكامل" also contains "افحص المنصة", and the
+    // full audit must never fall through to (or widen) the single-tool inspector.
+    id: "agents.audit",
+    titleAr: "فحص المنصة الشامل",
+    descriptionAr: "يجدول فحصًا شاملًا للقراءة فقط (جاهزية مساحة العمل، النشر، المستودع، الموصّلات) على وكيل فحص مستقل ويرجع تقريرًا بالأدلة.",
+    minimumRole: "admin",
+    schema: emptyParams,
+    patterns: [/افحص المنصة (بالكامل|كاملة|كلها)/, /فحص المنصة (الشامل|بالكامل|الكامل)/, /full platform audit/i, /audit the (whole|full|entire) platform/i],
+    example: "افحص المنصة بالكامل",
     requiresConfiguration: [],
   },
   {
@@ -287,7 +304,8 @@ export type CommandResult = {
     | "image_storage_not_configured"
     | "handler_failed"
     | "emergency_stop"
-    | "inspector_unavailable";
+    | "inspector_unavailable"
+    | "audit_agent_unavailable";
 };
 
 export type RunCommandInput = {
@@ -472,6 +490,55 @@ async function execute(
         ? "تم إيقاف الطوارئ: مفيش وكيل ولا عامل دائم هيستلم مهمة جديدة في مساحة العمل دي لحد ما تستأنف."
         : "تم الاستئناف: الوكلاء والعمال الدائمون رجعوا يستلموا المهام.",
       data: { stopped: stop },
+    };
+  }
+
+  if (spec.id === "agents.audit") {
+    if (await isEmergencyStopped(input.organizationId)) {
+      return {
+        command: spec.id,
+        ok: false,
+        error: "emergency_stop",
+        message: "إيقاف الطوارئ شغّال، فما اتجدولش أي شيء. استأنف الأول.",
+      };
+    }
+    // Its own internal agent with exactly the platform-audit tools. The inspector is not
+    // touched, and a disabled audit agent stays disabled.
+    const auditor = await ensureAuditAgent(input.organizationId);
+    if (!auditor.ok) {
+      return {
+        command: spec.id,
+        ok: false,
+        error: "audit_agent_unavailable",
+        message:
+          auditor.reason === "audit_agent_disabled"
+            ? "وكيل فحص المنصة الشامل متعطّل في مساحة العمل، فما اتجدولش أي فحص. فعّله من مركز الوكلاء لو عايز تشغّله."
+            : "وكيل فحص المنصة الشامل اتشالت منه أداة من أدوات الفحص، فما اتجدولش أي فحص. رجّعها له من مركز الوكلاء لو عايز تشغّله.",
+        data: { reason: auditor.reason },
+      };
+    }
+    const task = await createTask({
+      ownerAgentId: auditor.agentId,
+      organizationId: input.organizationId,
+      title: "Full platform audit",
+      instruction:
+        "Run the platform-audit skill: workspace readiness, latest deployment, repository and connector status. Read-only.",
+      createdBy: `owner-command:${input.userId}`.slice(0, 64),
+      projectId: null,
+      payload: {
+        tool: "skill_run",
+        skillId: "platform-audit",
+        mode: "read_only",
+        toolPayloads: {
+          workspace_readiness_inspect: { label: "Full platform audit" },
+        },
+      },
+    });
+    return {
+      command: spec.id,
+      ok: true,
+      queuedTask: { taskId: task.id, projectId: null },
+      message: `اتجدول فحص المنصة الشامل على وكيل الفحص الشامل (مهمة ${task.id}). كل جزء هيظهر بنتيجته ودليله، وأي جزء يفشل هيظهر فاشل.`,
     };
   }
 
