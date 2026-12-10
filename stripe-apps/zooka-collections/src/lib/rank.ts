@@ -69,7 +69,8 @@ function reasonFor(days: number, amount: number, currency: string) {
   };
 }
 
-export function draftFollowUp(inv: RankedInvoice, lang: Lang, business = "our team"): string {
+export function draftFollowUp(inv: RankedInvoice, lang: Lang, business?: string): string {
+  business = business || signature(lang);
   const name = inv.customer_name?.trim() || (lang === "ar" ? "عميلنا العزيز" : "there");
   const amount = formatAmount(inv.amount_remaining, inv.currency, lang);
   const ref = inv.number || inv.id;
@@ -89,18 +90,33 @@ export function draftFollowUp(inv: RankedInvoice, lang: Lang, business = "our te
 export type UpcomingInvoice = InvoiceLike & { daysUntilDue: number };
 
 /** Open invoices due within `withinDays`, soonest first, then the larger amount. */
-export function rankDueSoon(invoices: InvoiceLike[], nowSeconds: number, withinDays = 7, limit = 20): UpcomingInvoice[] {
+export function rankDueSoon(invoices: InvoiceLike[], nowSeconds: number, withinDays = 7, limit = 20, timeZone?: string): UpcomingInvoice[] {
   return invoices
     .filter((inv) => inv.status === "open" && inv.amount_remaining > 0 && inv.due_date && inv.due_date > nowSeconds &&
       inv.due_date - nowSeconds <= withinDays * DAY)
-    .map((inv) => ({ ...inv, daysUntilDue: Math.max(1, Math.round(((inv.due_date as number) - nowSeconds) / DAY)) }))
+    .map((inv) => ({ ...inv, daysUntilDue: calendarDaysBetween(nowSeconds, inv.due_date as number, timeZone) }))
     .sort((a, b) => (a.due_date ?? 0) - (b.due_date ?? 0) || b.amount_remaining - a.amount_remaining)
     .slice(0, limit);
 }
 
+export function signature(lang: Lang): string {
+  return lang === "ar" ? "فريقنا" : "Our team";
+}
+
+/** Local calendar-date key (YYYY-MM-DD) in the merchant's time zone (browser default when omitted). */
+function dayKey(seconds: number, timeZone?: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(seconds * 1000));
+}
+
+/** Whole calendar days from now until the due date, in the merchant's local time: 0 = today, 1 = tomorrow. */
+export function calendarDaysBetween(nowSeconds: number, dueSeconds: number, timeZone?: string): number {
+  const toUtc = (key: string) => Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10));
+  return Math.round((toUtc(dayKey(dueSeconds, timeZone)) - toUtc(dayKey(nowSeconds, timeZone))) / (DAY * 1000));
+}
+
 export function whenDue(days: number, lang: Lang): string {
-  if (lang === "ar") return days <= 1 ? "بكرة" : days === 2 ? "بعد يومين" : `بعد ${days} أيام`;
-  return days <= 1 ? "tomorrow" : `in ${days} days`;
+  if (lang === "ar") return days <= 0 ? "النهارده" : days === 1 ? "بكرة" : days === 2 ? "بعد يومين" : `بعد ${days} أيام`;
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
 export function dueSoonReason(inv: UpcomingInvoice, lang: Lang): string {
@@ -109,7 +125,8 @@ export function dueSoonReason(inv: UpcomingInvoice, lang: Lang): string {
 }
 
 /** A gentle pre-due reminder: keeps the relationship warm and avoids the invoice going late. */
-export function draftReminder(inv: UpcomingInvoice, lang: Lang, business = "our team"): string {
+export function draftReminder(inv: UpcomingInvoice, lang: Lang, business?: string): string {
+  business = business || signature(lang);
   const name = inv.customer_name?.trim() || (lang === "ar" ? "عميلنا العزيز" : "there");
   const amount = formatAmount(inv.amount_remaining, inv.currency, lang);
   const ref = inv.number || inv.id;

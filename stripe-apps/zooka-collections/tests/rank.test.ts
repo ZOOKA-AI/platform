@@ -62,3 +62,25 @@ describe("the first day after the due date", () => {
     expect(draftFollowUp(over[0], "en")).toContain("overdue by less than a day");
   });
 });
+
+import { calendarDaysBetween, whenDue } from "../src/lib/rank";
+describe("calendar wording in the merchant's time zone", () => {
+  // 2026-12-10 23:50 Dubai = 19:50 UTC; due 2026-12-11 00:01 Dubai = 20:01 UTC.
+  const before = Date.UTC(2026, 11, 10, 19, 50) / 1000;
+  const due = Date.UTC(2026, 11, 10, 20, 1) / 1000;
+  const after = Date.UTC(2026, 11, 10, 20, 0, 30) / 1000;
+  it("says tomorrow before local midnight and today after it", () => {
+    expect(whenDue(calendarDaysBetween(before, due, "Asia/Dubai"), "ar")).toBe("بكرة");
+    expect(whenDue(calendarDaysBetween(after, due, "Asia/Dubai"), "ar")).toBe("النهارده");
+    expect(whenDue(calendarDaysBetween(after, due, "Asia/Dubai"), "en")).toBe("today");
+  });
+  it("uses the local date, not UTC", () => {
+    expect(calendarDaysBetween(before, due, "UTC")).toBe(0);
+    expect(calendarDaysBetween(before, due, "America/New_York")).toBe(0);
+  });
+  it("signs Arabic drafts in Arabic by default", () => {
+    const [u] = rankDueSoon([{ id: "x", status: "open", amount_remaining: 100, currency: "usd", due_date: NOW + 3 * DAY }], NOW, 7, 20, "UTC");
+    expect(draftReminder(u, "ar").trim().endsWith("فريقنا")).toBe(true);
+    expect(draftReminder(u, "en").trim().endsWith("Our team")).toBe(true);
+  });
+});
