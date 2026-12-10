@@ -55,6 +55,17 @@ describe("chat secret detection", () => {
     expect(JSON.stringify(input)).toContain(secret);
   });
 
+  it("recognizes and redacts exposed internal MCP credentials without importing them", async () => {
+    const secret = ["zk", "_mcp_", "m".repeat(32)].join("");
+    expect(detectChatSecrets(secret)).toEqual([{ kind: "ZOOKA_MCP_KEY", value: secret, start: 0, end: secret.length }]);
+    const save = vi.fn(async () => "NAME");
+    const messages = [{ parts: [{ type: "text", text: secret.slice(0, 10) }, { type: "text", text: secret.slice(10) }, { type: "tool", input: { token: secret } }] }];
+    const safe = await redactChatMessages(messages, save);
+    expect(save).not.toHaveBeenCalled();
+    expect(JSON.stringify(safe)).not.toContain(secret);
+    expect(JSON.stringify(safe)).toContain("[ZOOKA_MCP_KEY_REDACTED_ROTATE]");
+  });
+
   it("fails closed on vault errors and hidden credentials inside data URLs", async () => {
     const secret = fixtures[0][1];
     await expect(redactChatMessages([{ parts: [{ type: "text", text: secret }] }], async () => { throw new Error(secret); })).rejects.toThrow();
