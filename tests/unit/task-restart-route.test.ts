@@ -49,7 +49,19 @@ vi.mock("@/lib/agents/command-center", () => ({
   },
 }));
 vi.mock("@/lib/agents/commander-scope", () => ({
-  withCommanderScope: (_org: string, work: () => unknown) => work(),
+  withCommanderTenant:
+    (handler: (...args: unknown[]) => Promise<Response>) =>
+    (...args: unknown[]) =>
+      handler(...args),
+}));
+// after() runs the queued work once the response is sent; here it is collected and run on demand.
+const pending = vi.hoisted(() => ({
+  work: [] as Array<() => Promise<unknown>>,
+}));
+vi.mock("next/server", () => ({
+  after: (work: () => Promise<unknown>) => {
+    pending.work.push(work);
+  },
 }));
 vi.mock("@/lib/agents/run-owned-task", () => ({
   runOwnedTask: async (_org: string, taskId: string) => {
@@ -84,6 +96,7 @@ describe("starting a new run of a finished task", () => {
     state.runCalls = [];
     state.restartResult = { ok: true, task: { id: "new-task" } };
     state.taskStatus = "completed";
+    pending.work = [];
   });
 
   test("no session, an agent key or a member cannot start one, and nothing is written", async () => {
@@ -97,16 +110,21 @@ describe("starting a new run of a finished task", () => {
     assert.equal(state.runCalls.length, 0);
   });
 
-  test("an owner gets a new task that runs at once and reports its real state", async () => {
+  test("an owner gets a new task, and it runs only after the response (after commit)", async () => {
     state.caller = owner();
     const response = await call();
-    assert.equal(response.status, 201);
+    assert.equal(response.status, 202);
     const body = await response.json();
     assert.equal(state.restartCalls[0].organizationId, ORG_A);
-    assert.deepEqual(state.runCalls, ["new-task"]);
     assert.equal(body.restartedFrom, TASK);
-    assert.equal(body.execution.phase, "completed");
+    assert.equal(body.task.id, "new-task");
+    assert.equal(body.execution.phase, "queued");
     assert.match(body.message, /new-task/);
+    // Nothing ran inside the request's own transaction.
+    assert.deepEqual(state.runCalls, []);
+    assert.equal(pending.work.length, 1);
+    await pending.work[0]();
+    assert.deepEqual(state.runCalls, ["new-task"]);
   });
 
   test("a refusal from the domain is reported and nothing runs", async () => {
@@ -116,6 +134,7 @@ describe("starting a new run of a finished task", () => {
     assert.equal(response.status, 409);
     assert.equal((await response.json()).reason, "not_restartable");
     assert.equal(state.runCalls.length, 0);
+    assert.equal(pending.work.length, 0, "nothing is scheduled to run");
   });
 
   test("an unexpected field is rejected", async () => {

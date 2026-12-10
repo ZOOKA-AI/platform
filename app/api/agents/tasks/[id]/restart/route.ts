@@ -1,9 +1,7 @@
+import { after } from "next/server";
 import { z } from "zod";
 
-import {
-  commandExecutionState,
-  describeCommandState,
-} from "@/lib/agent/command-outcome";
+import { commandExecutionState } from "@/lib/agent/command-outcome";
 import {
   badRequest,
   callerOrganizationId,
@@ -14,20 +12,21 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { restartTask } from "@/lib/agents/command-center";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { fields, validateJson } from "@/lib/validation/api";
 
 /**
  * Starts the work of a failed or cancelled task again, as a new task with a fresh attempt budget.
  *
  * Retry re-queues the same task, which the worker stops at its attempt limit once that is spent
- * (a platform check allows one attempt). This keeps the old task and its history untouched and
- * runs the new one at once, reporting its real state.
+ * (a platform check allows one attempt). This keeps the old task and its history untouched.
  *
- * Deliberately not wrapped in withCommanderTenant: the new task must be committed before the
- * worker opens its own tenant transaction, or the worker cannot see the row.
+ * The new task is written inside the caller's tenant transaction like every Commander route. It
+ * is run with after(): once this transaction has committed and the response is sent, the worker
+ * opens its own tenant transaction and can see the new row. The task panel then follows the new
+ * task's real state.
  */
-export async function POST(
+async function POSTHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -47,17 +46,13 @@ export async function POST(
   if (!parsed.ok) return badRequest(parsed.reason);
 
   const organizationId = callerOrganizationId(caller);
-  const result = await withCommanderScope(
+  const result = await restartTask({
     organizationId,
-    () =>
-      restartTask({
-        organizationId,
-        taskId: parsedId.data,
-        by: caller.userId,
-        reason: parsed.data.reason,
-      }),
-    caller.userId
-  );
+    taskId: parsedId.data,
+    // canManage above narrows the caller to an owner, so this is a signed-in human.
+    by: caller.kind === "owner" ? caller.userId : "unknown",
+    reason: parsed.data.reason,
+  });
   if (!result.ok) {
     return json(
       { reason: result.error },
@@ -65,33 +60,33 @@ export async function POST(
     );
   }
 
-  let ranNow: unknown;
-  let taskStatus: string | null = null;
-  try {
+  const newTaskId = result.task.id;
+  after(async () => {
     const { runOwnedTask, taskStatusAfterRun } = await import(
       "@/lib/agents/run-owned-task"
     );
+    let ranNow: unknown;
     try {
-      ranNow = await runOwnedTask(organizationId, result.task.id);
+      ranNow = await runOwnedTask(organizationId, newTaskId);
     } catch {
       ranNow = { ok: false, error: "run_unavailable" };
     }
-    taskStatus = await taskStatusAfterRun(
-      organizationId,
-      result.task.id,
-      ranNow
-    ).catch(() => null);
-  } catch {
-    ranNow = { ok: false, error: "run_unavailable" };
-  }
-  const execution = commandExecutionState(result.task.id, ranNow, taskStatus);
+    // Settles a refusal that waiting cannot fix, so the task list shows the same truth.
+    await taskStatusAfterRun(organizationId, newTaskId, ranNow).catch(
+      () => null
+    );
+  });
+
   return json(
     {
       task: result.task,
       restartedFrom: parsedId.data,
-      execution,
-      message: describeCommandState(execution),
+      execution: commandExecutionState(newTaskId, undefined),
+      message: `اتعملت مهمة جديدة ${newTaskId} وبتشتغل دلوقتي. تابع حالتها النهائية وتقريرها في القائد؛ المهمة القديمة فاضلة بسجلها زي ما هي.`,
     },
-    201
+    202
   );
 }
+
+// Runs inside the caller's tenant transaction when TENANT_RLS_ENABLED is on.
+export const POST = withCommanderTenant(POSTHandler);

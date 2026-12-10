@@ -35,6 +35,8 @@ vi.mock("@/lib/agents/command-center", () => ({
   }),
   createTask: async () => null,
   cancelTask: async () => null,
+  // The task page reads the attempt count to show the tool's real budget.
+  countExecutions: async () => 0,
 }));
 vi.mock("@/lib/agents/worker", () => ({
   executionReport: async () => state.execution,
