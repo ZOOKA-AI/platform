@@ -29,6 +29,18 @@ test("with only a Groq key configured, chat resolves through Groq", async () => 
   const model = provider.getLanguageModel("openai/gpt-4.1-mini");
   assert.equal(model.modelId, provider.GROQ_DEFAULT_MODEL);
   assert.equal(model.provider, "groq.chat");
+  assert.equal(provider.canServeExactModel("openai/gpt-4.1-mini"), false);
+  assert.throws(() => provider.getLanguageModel("openai/gpt-4.1-mini", {
+    admittedModels: ["openai/gpt-4.1-mini"],
+  }), /not admitted/);
+});
+
+test("a routed direct Google request executes the priced model rather than the floating manual alias", async () => {
+  const provider = await loadProvider({ AI_GATEWAY_API_KEY: "", GEMINI_API_KEY: "test", GROQ_API_KEY: "" });
+  const id = "google/gemini-2.5-flash-lite";
+  assert.equal(provider.canServeExactModel("openai/gpt-4.1-mini"), false);
+  assert.equal(provider.getLanguageModel(id, { admittedModels: [id] }).modelId, "gemini-2.5-flash-lite");
+  assert.equal(provider.describeModelRoute(id, [id]).expected, id);
 });
 
 test("an explicit groq model id is mapped to Groq's own catalogue id", async () => {

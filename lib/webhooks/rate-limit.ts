@@ -41,6 +41,7 @@ const DDL = [
   // it only as the owning server role, which RLS without FORCE does not restrict.
   `ALTER TABLE "WebhookRateBucket" ENABLE ROW LEVEL SECURITY`,
   `DO $$ BEGIN
+    REVOKE ALL ON "WebhookRateBucket" FROM PUBLIC;
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
       REVOKE ALL ON "WebhookRateBucket" FROM anon;
     END IF;
@@ -52,12 +53,33 @@ const DDL = [
 
 let ensured: Promise<boolean> | null = null;
 
-/** Creates the counter table once per instance; never throws. */
+/** Uses the provisioned counter table, or creates it on legacy installs. */
 function ensureTable(): Promise<boolean> {
   ensured ??= (async () => {
     try {
+      const bootstrap = adminDb();
+      // A provisioned service role has DML rights, not table ownership. Avoid
+      // ALTER/REVOKE on that path, while preserving hardening for legacy tables.
+      const rows = (await bootstrap.execute(sql`
+        SELECT c.relrowsecurity
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_roles r
+            WHERE r.rolname IN ('anon', 'authenticated')
+              AND has_table_privilege(r.oid, c.oid,
+                'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+            WHERE a.grantee = 0
+          ) AS ready
+        FROM pg_class c
+        WHERE c.oid = to_regclass('public."WebhookRateBucket"')
+      `)) as unknown as { ready: boolean }[];
+      if (rows[0]?.ready) {
+        return true;
+      }
       for (const statement of DDL) {
-        await adminDb().execute(sql.raw(statement));
+        await bootstrap.execute(sql.raw(statement));
       }
       return true;
     } catch {

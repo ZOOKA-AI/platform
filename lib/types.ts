@@ -57,6 +57,7 @@ export type CustomUIDataTypes = {
   kind: ArtifactKind;
   clear: null;
   finish: null;
+  "document-error": string;
   "chat-title": string;
   "redacted-messages": Array<{ id: string; parts: unknown[] }>;
   "run-report": RunReport;

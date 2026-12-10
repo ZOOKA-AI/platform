@@ -26,21 +26,43 @@ export const fetcher = async (url: string) => {
   return response.json();
 };
 
+function getSourceRequest(input: RequestInfo | URL) {
+  if (typeof input === "string") return;
+  try {
+    // Native getters recognize Requests from other windows without consuming
+    // their bodies. URL objects have no Request method or signal.
+    return {
+      method: Reflect.get(Request.prototype, "method", input) as string,
+      signal: Reflect.get(Request.prototype, "signal", input) as AbortSignal,
+    };
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+  }
+}
+
 export async function fetchWithErrorHandlers(
   input: RequestInfo | URL,
   init?: RequestInit,
 ) {
+  const request = getSourceRequest(input);
+  const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+  // A lost response may follow an accepted request. Replaying a chat POST can
+  // generate and charge twice, so automatic retries are limited to safe reads.
+  const canRetry = method === "GET" || method === "HEAD";
+  const requestSignal =
+    init?.signal === undefined ? request?.signal : init.signal;
   const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(new DOMException("Chat request timed out", "TimeoutError")),
     58_000,
   );
-  const signal = init?.signal
-    ? AbortSignal.any([controller.signal, init.signal])
+  const signal = requestSignal
+    ? AbortSignal.any([controller.signal, requestSignal])
     : controller.signal;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
+      signal.throwIfAborted();
       const response = await fetch(input, { ...init, signal });
 
       if (!response.ok) {
@@ -91,14 +113,14 @@ export async function fetchWithErrorHandlers(
       });
     } catch (error: unknown) {
       if (
+        !canRetry ||
         error instanceof ChatbotError ||
-        controller.signal.aborted ||
-        init?.signal?.aborted ||
+        signal.aborted ||
         !(error instanceof TypeError) ||
         attempt === 2
       ) {
         clearTimeout(timeout);
-        if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (!signal.aborted && typeof navigator !== "undefined" && !navigator.onLine) {
           throw new ChatbotError("offline:chat");
         }
         throw error;

@@ -33,6 +33,9 @@ const runtime = {
 };
 
 vi.mock("@/lib/browser/runtime", () => ({ browserRuntime: () => runtime }));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: (_context: unknown, work: () => Promise<unknown>) => work(),
+}));
 vi.mock("@/lib/browser/sessions", async () => {
   const actual = await vi.importActual<typeof import("@/lib/browser/sessions")>("@/lib/browser/sessions");
   return {

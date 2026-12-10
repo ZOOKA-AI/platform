@@ -33,6 +33,35 @@ beforeEach(() => {
 });
 
 describe("integration probe", () => {
+  it("tests the X OAuth grant before the pasted-key connector when both can be used", async () => {
+    getConnectorSpec.mockReturnValue({ providerId: "x" });
+    getOAuthAccessToken.mockResolvedValue("local-test-oauth-grant");
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ data: { id: "test-account", name: "OAuth account" } })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
+
+      expect(result).toMatchObject({ ok: true, account: "OAuth account", detail: { credentialSource: "oauth" } });
+      expect(getOAuthAccessToken).toHaveBeenCalledWith("ws", "x");
+      expect(verifyConnectorConnection).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps existing X pasted keys on the metered connector", async () => {
+    getConnectorSpec.mockReturnValue({ providerId: "x" });
+    getOAuthAccessToken.mockResolvedValue(null);
+    verifyConnectorConnection.mockResolvedValue({ ok: true, summary: { accountName: "Key account" }, status: 200 });
+
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
+
+    expect(result).toMatchObject({ ok: true, account: "Key account" });
+    expect(verifyConnectorConnection).toHaveBeenCalledWith({ workspaceId: "ws", providerId: "x", userId: null, signal: expect.any(AbortSignal), runDb: expect.any(Function) });
+  });
+
   it("tests the credential the card shows when the OAuth store holds none", async () => {
     // LinkedIn keeps a pasted token in the workspace store; the OAuth store is empty.
     // The card said "connected" while this check said "not connected", about the same
@@ -87,7 +116,21 @@ describe("integration probe", () => {
     vi.unstubAllGlobals();
   });
 
-  it("labels the platform Stripe account when the workspace has no key of its own", async () => {
+  it("never shows a workspace without its own Stripe key as verified, or reveals the platform account", async () => {
+    getIntegrationTokens.mockResolvedValue(null);
+    process.env.STRIPE_SECRET_KEY = "sk_test_platform";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "stripe" });
+    expect(result.ok).toBe(false);
+    expect(result.state).toBe("NOT_CONNECTED");
+    expect(result.account).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    delete process.env.STRIPE_SECRET_KEY;
+  });
+
+  it("labels the platform Stripe account for an operator who asks for it", async () => {
     getIntegrationTokens.mockResolvedValue(null);
     process.env.STRIPE_SECRET_KEY = "sk_test_platform";
     vi.stubGlobal(
@@ -99,7 +142,7 @@ describe("integration probe", () => {
         })
       )
     );
-    const result = await probeIntegration({ workspaceId: "ws", providerId: "stripe" });
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "stripe", allowPlatform: true });
     expect(result.ok).toBe(true);
     // The caller can tell the tenant's account from the platform's.
     expect(result.detail.credential).toBe("platform");
@@ -180,6 +223,46 @@ describe("integration probe", () => {
       workspaceId: "ws",
       providerId: "slack",
       userId: null,
+      signal: expect.any(AbortSignal),
+      runDb: expect.any(Function),
+    });
+  });
+
+  it("finishes a stalled declarative check at its own deadline, even when the dependency ignores cancellation", async () => {
+    vi.useFakeTimers();
+    getConnectorSpec.mockReturnValue({ providerId: "slack" });
+    let finish: ((value: unknown) => void) | undefined;
+    verifyConnectorConnection.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    let outcome: Awaited<ReturnType<typeof probeIntegration>> | undefined;
+    const pending = probeIntegration({ workspaceId: "ws", providerId: "slack" }).then((value) => { outcome = value; });
+    try {
+      await vi.advanceTimersByTimeAsync(8_001);
+      expect(outcome).toMatchObject({ ok: false, code: "timeout", state: "PROVIDER_UNAVAILABLE" });
+      finish?.({ ok: true, status: 200, summary: { accountName: "Late answer" } });
+      await pending;
+      expect(outcome?.ok).toBe(false);
+    } finally {
+      finish?.({ ok: false, code: "network_error", error: "cancelled" });
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports an invalid stored credential format as a correction required, not a network failure", async () => {
+    getConnectorSpec.mockReturnValue({ providerId: "whatsapp" });
+    verifyConnectorConnection.mockResolvedValue({
+      ok: false,
+      providerId: "whatsapp",
+      operationId: null,
+      code: "invalid_credentials",
+      error: "Reconnect using PHONE_NUMBER_ID|TOKEN, optionally followed by |WABA_ID.",
+    });
+    const result = await probeIntegration({ workspaceId: "ws", providerId: "whatsapp" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "invalid_credentials",
+      state: "INVALID_CREDENTIAL",
+      httpStatus: null,
+      account: null,
     });
   });
 

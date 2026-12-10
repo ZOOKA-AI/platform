@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -10,14 +11,15 @@ import {
  * Publishing needs an explicit approval flag and never claims success unless
  * LinkedIn returns a post id.
  */
-export function createLinkedInTools(organizationId: string) {
+export function createLinkedInTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     readLinkedInProfile: tool({
       description:
         "Read the connected LinkedIn member profile: name, email and member id.",
       inputSchema: z.object({}),
       execute: async () => {
-        const result = await getLinkedInProfile(organizationId);
+        const result = await getLinkedInProfile(organizationId, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -41,7 +43,7 @@ export function createLinkedInTools(organizationId: string) {
               "The user has not approved this post yet. Show the exact text and ask for approval first.",
           };
         }
-        const result = await publishLinkedInPost(organizationId, { text });
+        const result = await publishLinkedInPost(organizationId, { text }, runDb);
         if (!result.ok) {
           return { error: result.error };
         }

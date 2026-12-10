@@ -233,7 +233,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
       // A schedule that cannot be materialised must not stop execution of the tasks that
       // already exist; it is reported in the run row instead.
       materialiseError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-      console.error(JSON.stringify({ event: "schedule_materialisation_failed", error: materialiseError }));
+      console.error(JSON.stringify({ event: "schedule_materialisation_failed" }));
     }
 
     const repaired = await reclaimExpiredLeases(

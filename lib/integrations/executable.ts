@@ -14,6 +14,18 @@ export const TOOL_SUCCESS_ACTION = "tool.success";
 /** Every real tool call, once per call. Separate from TOOL_SUCCESS_ACTION, which is a badge. */
 export const TOOL_EXECUTED_ACTION = "tool.executed";
 
+// Discovery and authentication checks belong in the execution history. They do
+// not prove that an operation against the connected provider worked.
+const CONNECTOR_CHECK_TOOLS = [
+  "describeConnector",
+  "getIntegrationConnectLink",
+  "getIntegrationPlaybook",
+  "listConnectorMatrix",
+  "listIntegrationCatalog",
+  "testConnectorConnection",
+  "verifyIntegration",
+];
+
 /**
  * Execution ids already written, so a retried or replayed call cannot be counted twice.
  * Bounded: the oldest entries fall out, which only risks a duplicate after 5,000 calls in one
@@ -39,7 +51,14 @@ export function recordToolSuccess(input: {
   tool: string;
   executionId?: string;
 }): void {
-  if (!input.providerId || !shouldRecordToolSuccess(input.workspaceId, input.providerId)) return;
+  if (
+    !input.providerId ||
+    !input.tool ||
+    CONNECTOR_CHECK_TOOLS.includes(input.tool) ||
+    !shouldRecordToolSuccess(input.workspaceId, input.providerId)
+  ) {
+    return;
+  }
   void appendAudit({
     workspaceId: input.workspaceId,
     providerId: input.providerId,
@@ -57,6 +76,12 @@ export async function executableProviders(workspaceId: string): Promise<Record<s
       from integration_audit
       where workspace_id = ${workspaceId}
         and action = ${TOOL_SUCCESS_ACTION}
+        and jsonb_typeof(detail -> 'tool') = 'string'
+        and detail ->> 'tool' <> ''
+        and detail ->> 'tool' not in (${sql.join(
+          CONNECTOR_CHECK_TOOLS.map((tool) => sql`${tool}`),
+          sql`, `
+        )})
         and created_at >= now() - interval '7 days'
       group by provider
     `;
