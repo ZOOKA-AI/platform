@@ -11,8 +11,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const execute = vi.fn();
+const auditExecute = vi.fn();
 
-vi.mock("@/lib/db/queries", () => ({ db: { execute } }));
+vi.mock("@/lib/db/queries", () => ({
+  db: { execute },
+  adminDb: () => ({ execute: auditExecute }),
+}));
 
 // Keep the real implementation but record the raw values it is handed, so a
 // write path that forgets to normalize fails this suite.
@@ -36,6 +40,7 @@ function boundStrings(query: unknown): string[] {
 
 beforeEach(() => {
   execute.mockReset();
+  auditExecute.mockReset().mockResolvedValue([]);
   vi.stubEnv("TOKEN_ENCRYPTION_KEY", KEY);
 });
 
@@ -85,6 +90,11 @@ describe("saveIntegrationConnection", () => {
       scopes: "read:user read:org",
     });
 
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(auditExecute).toHaveBeenCalledTimes(1);
+    expect(boundStrings(auditExecute.mock.calls[0][0])).toEqual(
+      expect.arrayContaining(["ws_1", "x", "connected"])
+    );
     expect(normalizeScopes).toHaveBeenCalledWith("read:user read:org");
     const bound = boundStrings(execute.mock.calls[0][0]);
     expect(bound).toContain(JSON.stringify(["read:user", "read:org"]));

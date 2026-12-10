@@ -28,6 +28,9 @@ export type WorkspaceEntitlements = {
   messagesLimit: number;
 };
 
+/** Internal DB-only boundary for callers that also perform external work. */
+export type EntitlementDbPhase = <T>(work: () => Promise<T>) => Promise<T>;
+
 const freeEntitlements: WorkspaceEntitlements = {
   plan: "free",
   grant: "none",
@@ -44,7 +47,8 @@ const freeEntitlements: WorkspaceEntitlements = {
  * without duplicating billing rules in each screen.
  */
 export async function getWorkspaceEntitlements(
-  organizationId: string | null | undefined
+  organizationId: string | null | undefined,
+  runDb: EntitlementDbPhase = (work) => work(),
 ): Promise<WorkspaceEntitlements> {
   if (!organizationId) {
     return freeEntitlements;
@@ -58,35 +62,41 @@ export async function getWorkspaceEntitlements(
   const ownerTestingOn = ownerTestingEmails().size > 0;
   // Every path below needs the billing row, so it is read alongside the grant
   // checks instead of after them (up to four sequential round trips before).
-  const billingRead = getWorkspaceBilling(organizationId);
-  billingRead.catch(() => undefined);
-  if (launchOpen || ownerTestingOn) {
-    const ownerId = await getWorkspaceOwnerId(organizationId).catch(() => null);
-    const [ownerEmail, launchSlot] = await Promise.all([
-      ownerTestingOn && ownerId
-        ? getUserEmailById(ownerId).catch(() => null)
-        : Promise.resolve(null),
-      launchOpen ? hasLaunchSlot(ownerId) : Promise.resolve(false),
-    ]);
-    const ownerTesting = isOwnerTestingEmail(ownerEmail);
-    if (ownerTesting || (launchOpen && launchSlot)) {
-      const launchPlan = workspacePlans.business;
-      const used = await billingRead
-        .then((b) => b?.usage.agentRuns ?? 0)
-        .catch(() => 0);
-      return {
-        plan: "business",
-        grant: ownerTesting ? "owner_testing" : "launch_program",
-        isPaid: true,
-        canConnectIntegrations: true,
-        canUseAgentMode: true,
-        agentRunsRemaining: Math.max(0, launchPlan.monthlyAgentRuns - used),
-        messagesLimit: launchPlan.monthlyMessages,
-      };
+  const reads = await runDb(async () => {
+    const billingRead = getWorkspaceBilling(organizationId);
+    billingRead.catch(() => undefined);
+    if (launchOpen || ownerTestingOn) {
+      const ownerId = await getWorkspaceOwnerId(organizationId).catch(() => null);
+      const [ownerEmail, launchSlot] = await Promise.all([
+        ownerTestingOn && ownerId
+          ? getUserEmailById(ownerId).catch(() => null)
+          : Promise.resolve(null),
+        launchOpen ? hasLaunchSlot(ownerId) : Promise.resolve(false),
+      ]);
+      const ownerTesting = isOwnerTestingEmail(ownerEmail);
+      if (ownerTesting || (launchOpen && launchSlot)) {
+        const used = await billingRead
+          .then((b) => b?.usage.agentRuns ?? 0)
+          .catch(() => 0);
+        return { grant: ownerTesting ? "owner_testing" as const : "launch_program" as const, used };
+      }
     }
+    return { grant: null, billing: await billingRead };
+  });
+  if (reads.grant) {
+    const launchPlan = workspacePlans.business;
+    return {
+      plan: "business",
+      grant: reads.grant,
+      isPaid: true,
+      canConnectIntegrations: true,
+      canUseAgentMode: true,
+      agentRunsRemaining: Math.max(0, launchPlan.monthlyAgentRuns - reads.used),
+      messagesLimit: launchPlan.monthlyMessages,
+    };
   }
 
-  const billing = await billingRead;
+  const billing = reads.billing;
   const subscription = billing?.subscription;
   if (!subscription) {
     return freeEntitlements;
@@ -94,7 +104,8 @@ export async function getWorkspaceEntitlements(
 
   // A row whose own period has ended is not proof of anything: no live renewal webhook
   // was configured before the /admin/billing setup, so earlier renewals never reached this row.
-  // Ask Stripe once for the live subscription before deciding, and fall back to the
+  // A caller-supplied DB phase has finished before the Stripe request.
+  // Ask Stripe once before deciding, and fall back to the
   // row plus a short grace window when Stripe cannot answer.
   const snapshot = {
     plan: subscription.plan,

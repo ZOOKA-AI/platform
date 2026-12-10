@@ -4,6 +4,7 @@ const { requireRole, publish, audit } = vi.hoisted(() => ({
   requireRole: vi.fn(), publish: vi.fn(), audit: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_context: unknown, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/auth/platform-role", () => ({ requirePlatformRole: requireRole }));
 vi.mock("@/lib/blog/store", () => ({ publishPost: publish }));
 vi.mock("@/lib/db/queries", () => ({

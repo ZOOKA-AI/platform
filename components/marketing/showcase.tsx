@@ -36,12 +36,12 @@ function posters(lang: Lang): Poster[] {
       ),
     },
     {
-      src: "/images/posters/poster-4.jpg",
-      tag: ar ? "الربط الذاتي جاهز الآن" : "SELF-SERVE, LIVE NOW",
-      title: t("كل أدواتك في مكان واحد", "Every tool in one place"),
+      src: "/images/landing-agent.webp",
+      tag: ar ? "دليل التكاملات" : "INTEGRATIONS",
+      title: t("أدوات مساحة العمل", "Workspace tools"),
       body: t(
-        "جيميل ودرايف وجيت هب وفيرسل وn8n وسوبابيس — بضغطة واحدة.",
-        "Gmail, Drive, GitHub, Vercel, n8n, Supabase and more in one click."
+        "استعرض Gmail وDrive وGitHub وغيرها في دليل التكاملات، ثم تحقّق من خيارات الربط لحسابك.",
+        "Browse Gmail, Drive, GitHub and other tools in the catalog, then check the connection options for your account."
       ),
     },
     {
@@ -54,12 +54,12 @@ function posters(lang: Lang): Poster[] {
       ),
     },
     {
-      src: "/images/posters/poster-6.jpg",
-      tag: ar ? "النشر" : "SHIP FASTER",
-      title: t("من الفكرة إلى النشر", "From idea to deployment"),
+      src: "/images/landing-hero.webp",
+      tag: ar ? "للمطورين" : "DEVELOPER TOOLS",
+      title: t("متابعة عمليات النشر", "Deployment status"),
       body: t(
-        "مراجعة كود ونشر على فيرسل من داخل المحادثة نفسها.",
-        "Review code and deploy to Vercel from inside the same conversation."
+        "استعرض مشروعات Vercel التي يسمح بها حسابك، وحالة آخر نشر للإنتاج لكل مشروع إن توفرت.",
+        "List the Vercel projects your account can access and see each project's latest production deployment status when available."
       ),
     },
   ];
@@ -80,8 +80,8 @@ export function PostersSection({ lang }: { lang: Lang }) {
             </h2>
             <p className="mt-3 max-w-2xl text-muted-foreground">
               {ar
-                ? "كل بوستر يشرح جزءًا واحدًا بوضوح: الربط، التنفيذ، التكاملات، الصوت، والنشر. اضغط أي بوستر لعرضه بالحجم الكامل."
-                : "Each poster explains one thing clearly: connecting, executing, integrations, voice and shipping. Tap any poster to open it full size."}
+                ? "كل بوستر يشرح جزءًا واحدًا بوضوح: الربط، التنفيذ، التكاملات، الصوت، وأدوات المطورين. اضغط أي بوستر لعرضه بالحجم الكامل."
+                : "Each poster explains one thing clearly: connecting, executing, integrations, voice and developer tools. Tap any poster to open it full size."}
             </p>
           </div>
           <Link
@@ -152,34 +152,13 @@ export function VideoSection({ lang }: { lang: Lang }) {
             {ar ? "فيديو تعريفي" : "Demo video"}
           </span>
           <h2 className="mt-2 font-semibold text-3xl">
-            {ar ? "28 ثانية تشوف فيها التطبيق وهو بيعمل إيه" : "28 seconds of the product doing the work"}
+            {ar ? "جولة مصوّرة في زوكا" : "An illustrated tour of ZOOKA"}
           </h2>
           <p className="mt-3 text-muted-foreground">
             {ar
-              ? "عرض سريع بالعربي: من ربط الحساب، لتنفيذ خطوة بخطوة، للتكاملات، للمحادثة الصوتية، للنشر على فيرسل. مفيش كلام مبالغ — كل شاشة موجودة فعلًا في التطبيق."
-              : "A fast Arabic walkthrough: connecting an account, multi-step execution, integrations, voice chat and shipping to Vercel. Every screen shown exists in the live product."}
+              ? "جولة صامتة في واجهة زوكا العامة ودليل التكاملات وقسم زوكا TV."
+              : "A silent tour of the Arabic homepage, integration catalog and ZOOKA TV."}
           </p>
-          <ul className="mt-5 grid gap-2 text-sm text-muted-foreground">
-            {(ar
-              ? [
-                  "بدون صوت — تقدر تشغله في أي مكان",
-                  "يشرح القدرات الستة الأساسية",
-                  "نفس البوسترات المستخدمة في الصفحة",
-                ]
-              : [
-                  "Silent, so it plays anywhere",
-                  "Covers the six core capabilities",
-                  "Built from the same posters as this page",
-                ]
-            ).map((item) => (
-              <li className="flex gap-2" key={item}>
-                <span aria-hidden="true" className="text-emerald-400">
-                  ✓
-                </span>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
 
           <Link
             className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2 font-medium text-sm hover:bg-white/5"
@@ -217,7 +196,7 @@ export function HowItWorks({ lang }: { lang: Lang }) {
         },
         {
           title: "اربط أدواتك",
-          body: "جيميل ودرايف وجيت هب وفيرسل وn8n… صفحة موافقة رسمية من المزوّد، والرموز مشفّرة.",
+          body: "من إعدادات التكاملات، اختر أداة وراجع طريقة الربط والصلاحيات التي تطلبها.",
         },
         {
           title: "اطلب المهمة بالعربي",
@@ -235,7 +214,7 @@ export function HowItWorks({ lang }: { lang: Lang }) {
         },
         {
           title: "Connect your tools",
-          body: "Gmail, Drive, GitHub, Vercel, n8n — through the provider's own consent screen, tokens encrypted.",
+          body: "Choose a tool in integration settings and review its connection method and requested permissions.",
         },
         {
           title: "Ask in plain Arabic",

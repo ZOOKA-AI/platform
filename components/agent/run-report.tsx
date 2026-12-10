@@ -19,6 +19,8 @@ export function RunReportPanel({
   const failedTools = report.executions.filter((entry) => entry.status === "FAILED");
   const unproven = unprovenCount(report.executions);
   const lastFailure = failedTools.at(-1);
+  const usageEstimate = report.routing?.usageEstimateUsd !== undefined
+    ? report.routing.usageEstimateUsd : report.routing?.actualCostUsd;
   const level = report.agentMode.level ?? (report.agentMode.active ? "full" : report.agentMode.requested ? "limited" : "off");
   return (
     <details className="w-full rounded-lg border bg-muted/30 p-3 text-xs" data-testid="run-report">
@@ -62,9 +64,9 @@ export function RunReportPanel({
             <span dir="ltr">{report.routing.reason}</span>
             {" — "}التكلفة التقديرية:{" "}
             <span dir="ltr">{report.routing.estimatedCostUsd === null ? "—" : `$${report.routing.estimatedCostUsd.toFixed(5)}`}</span>
-            {" — "}الفعلية:{" "}
+            {" — "}تقدير حسب التوكنات المسجّلة:{" "}
             <span dir="ltr" data-testid="actual-cost">
-              {report.routing.actualCostUsd === null ? "—" : `$${report.routing.actualCostUsd.toFixed(5)}`}
+              {usageEstimate == null ? "—" : `$${usageEstimate.toFixed(5)}`}
               {report.routing.inputTokens !== null ? ` (${report.routing.inputTokens}+${report.routing.outputTokens} tokens)` : ""}
             </span>
             {report.routing.switches.map((change) => (

@@ -85,13 +85,14 @@ describe("unified workspace navigation", () => {
     ).toMatchObject({ href: "/workspace/studio" });
   });
 
-  it("shows a bilingual Not ready badge only when local ffmpeg reports not ready", () => {
+  it("shows a bilingual video-processing availability badge only when local ffmpeg reports not ready", () => {
     const providers = [{ provider: "local-ffmpeg", ready: false }];
     expect(isStudioProviderNotReady(providers)).toBe(true);
     expect(
       isStudioProviderNotReady([{ provider: "local-ffmpeg", ready: true }])
     ).toBe(false);
     expect(isStudioProviderNotReady(undefined)).toBe(false);
+    expect(isStudioProviderNotReady([{ provider: "another-provider", ready: false }])).toBe(false);
 
     const english = renderToStaticMarkup(
       createElement(CapabilityGrid, { lang: "en", studioNotReady: true })
@@ -103,14 +104,23 @@ describe("unified workspace navigation", () => {
       createElement(CapabilityGrid, { lang: "en", studioNotReady: false })
     );
 
-    expect(english).toContain("Not ready");
+    const readyArabic = renderToStaticMarkup(
+      createElement(CapabilityGrid, { lang: "ar", studioNotReady: false })
+    );
+
+    expect(english).toContain("Video processing unavailable");
+    expect(english.match(/data-testid="capability-studio-not-ready"/g)).toHaveLength(1);
     expect(english).toContain('href="/studio"');
     expect(english).toContain(">Agents</h2>");
     expect(english).toContain(">Studio</h2>");
     expect(english).toContain(">Settings</h2>");
-    expect(arabic).toContain("غير جاهز");
+    expect(arabic).toContain("معالجة الفيديو غير متاحة");
+    expect(arabic.match(/data-testid="capability-studio-not-ready"/g)).toHaveLength(1);
     expect(arabic).toContain('dir="rtl"');
-    expect(ready).not.toContain("Not ready");
+    expect(ready).not.toContain("Video processing unavailable");
+    expect(readyArabic).not.toContain("معالجة الفيديو غير متاحة");
+    expect(ready).not.toContain('data-testid="capability-studio-not-ready"');
+    expect(readyArabic).not.toContain('data-testid="capability-studio-not-ready"');
   });
 
   it("keeps app navigation off marketing routes", () => {

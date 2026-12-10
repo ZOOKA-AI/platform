@@ -267,6 +267,7 @@ async function route(request: NextRequest, requestId: string) {
     // signature or shared secret, so they must never be bounced to /login.
     pathname.startsWith("/api/webhooks") ||
     pathname === "/api/stripe/webhook" ||
+    (request.method === "POST" && pathname === "/api/credits/webhook") ||
     pathname === "/api/admin/backup" ||
     // Machine-to-machine: the ingest route authenticates with x-leads-key,
     // so it must not be bounced to the login page.
