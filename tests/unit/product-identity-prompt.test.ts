@@ -22,6 +22,13 @@ describe("product identity in the system prompt", () => {
     expect(regularPrompt).toMatch(/Do not claim customers, revenue, certifications/i);
   });
 
+  test("requests direct authorized execution and truthful concise status", () => {
+    expect(regularPrompt).toContain("appropriate available direct tool now");
+    expect(regularPrompt).toContain("single next action or blocker");
+    expect(regularPrompt).toContain("A chat message is not an approval record");
+    expect(regularPrompt).toContain("never pasted raw credentials");
+  });
+
   test("the identity travels with every system prompt, reasoning models included", () => {
     const hints = { latitude: "25.2", longitude: "55.3", city: "Dubai", country: "AE" };
     for (const model of ["openai/gpt-4.1-mini", "xai/grok-code-fast-1-thinking"]) {
