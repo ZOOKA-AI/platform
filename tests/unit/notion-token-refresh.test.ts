@@ -487,3 +487,25 @@ test("connection lookup failure is a structured result with no provider call", a
   expect(guardedFetch).not.toHaveBeenCalled();
   expect(fetchReads).not.toHaveBeenCalled();
 });
+
+test.each(["", "not-a-date"])("refreshes malformed explicit expiry before sending a read: %s", async (expiresAt) => {
+  const grant = { ...original, expiresAt };
+  await seed(grant);
+  guardedFetch.mockResolvedValueOnce(Response.json(rotated));
+  const send = vi.fn().mockResolvedValue({ status: 200 });
+  expect(await readWithNotionRefresh(connectionScope, grant, send)).toEqual({ status: 200 });
+  expect(send.mock.calls).toEqual([[rotated.access_token]]);
+  expect(guardedFetch).toHaveBeenCalledTimes(1);
+});
+
+test("malformed explicit expiry without a refresh grant requires reconnection before a read", async () => {
+  const grant: IntegrationTokens = {
+    accessToken: "fixture-expired",
+    connectedVia: "oauth",
+    expiresAt: "not-a-date",
+  };
+  const send = vi.fn();
+  await expect(readWithNotionRefresh(connectionScope, grant, send)).rejects.toMatchObject({ kind: "reconnect" });
+  expect(send).not.toHaveBeenCalled();
+  expect(guardedFetch).not.toHaveBeenCalled();
+});

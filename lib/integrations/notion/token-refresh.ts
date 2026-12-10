@@ -12,6 +12,7 @@ import {
 } from "@/lib/integrations/catalog";
 import { runExclusive } from "@/lib/integrations/tiktok/single-flight";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
+import { notionExpiryRequiresRefresh } from "./token-lifetime";
 
 export const NOTION_TOKEN_ENDPOINT = "https://api.notion.com/v1/oauth/token";
 
@@ -51,10 +52,7 @@ function eligible(tokens: IntegrationTokens) {
 }
 
 function expired(tokens: IntegrationTokens) {
-  return (
-    typeof tokens.expiresAt === "string" &&
-    Date.parse(tokens.expiresAt) <= Date.now()
-  );
+  return notionExpiryRequiresRefresh(tokens.expiresAt);
 }
 
 type NotionConnectionContext = { workspaceId: string; userId?: string | null };
