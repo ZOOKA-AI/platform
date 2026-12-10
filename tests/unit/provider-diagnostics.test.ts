@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { InvalidToolInputError } from "ai";
+import { test, vi } from "vitest";
 import {
   describeModelProviderFailure,
   getMissingModelProviderMessage,
+  logModelProviderFailure,
 } from "@/lib/ai/provider-diagnostics";
 
 test("model provider readiness recognizes supported runtime credentials", () => {
@@ -40,6 +42,40 @@ test("model provider readiness recognizes supported runtime credentials", () => 
   assert.equal(
     getMissingModelProviderMessage("en", { ...missing, vercel: "1" }),
     null
+  );
+});
+
+test("invalid tool input has the same safe diagnosis in both SDK error shapes", () => {
+  const privateInput = JSON.stringify({ prompt: "Private video storyboard: 401 quota timeout" });
+  const error = new InvalidToolInputError({
+    toolName: "generateVideo",
+    toolInput: privateInput,
+    cause: new Error(`Type validation failed: Value: ${privateInput}`),
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    for (const sdkError of [error, error.message, String(error)]) {
+      const english = describeModelProviderFailure(sdkError, "en");
+      const arabic = describeModelProviderFailure(sdkError, "ar");
+      assert.match(english, /tool.*input.*format/i);
+      assert.match(arabic, /الأداة.*المدخلات/);
+      assert.doesNotMatch(english + arabic, /AI Gateway|Private video|401|quota|timeout/);
+      logModelProviderFailure(sdkError, "test-model", "chat");
+    }
+    assert.equal(log.mock.calls.length, 3);
+    for (const call of log.mock.calls) {
+      assert.equal(call[1].errorName, "AI_InvalidToolInputError");
+      assert.doesNotMatch(JSON.stringify(call), /Private video|401|quota|timeout/);
+    }
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("unrelated error text mentioning tool input is not treated as a validation rejection", () => {
+  assert.match(
+    describeModelProviderFailure({ statusCode: 401, message: "Remote response mentioned Invalid input for tool" }, "en"),
+    /AI Gateway key/
   );
 });
 

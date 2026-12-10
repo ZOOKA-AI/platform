@@ -1,35 +1,39 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { tool } from "ai";
 import { z } from "zod";
-import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
-import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
+import { resolveProviderId } from "@/lib/agent/connector-status";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
+import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import {
   getPlaybook,
   INTEGRATION_PLAYBOOKS,
 } from "@/lib/integrations/playbooks";
 import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
-
-const CONNECT_BASE = "https://zooka-ai.com/settings/integrations";
+import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
 
 /**
  * Integration onboarding for any workspace: what exists, how to create the
  * account and credential from zero, where to paste it, and a live proof that a
  * connection actually answers.
  */
-export function createIntegrationSetupTools(organizationId: string) {
+export function createIntegrationSetupTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     listIntegrationCatalog: tool({
       description:
-        "List every integration the platform knows, with its catalog status, whether this workspace has a live verified connection, and whether a tenant can connect it self-serve.",
+        "List every integration, its catalog status, the current workspace connection badge and whether it can be set up self-serve. This catalog does not verify provider reads, writes or execution; use testConnectorConnection for live read evidence.",
       inputSchema: z.object({}),
       execute: async () => {
         // Cheap status read only: the eight live verifier calls belong to
         // verifyIntegration for a single provider, not to a catalog listing.
         const status = await getLiveIntegrationStatus(organizationId, {
           googleConfigured: isGoogleDriveConfigured(),
+          runDb,
         });
         return {
           count: INTEGRATION_PROVIDERS.length,
+          liveReadChecked: false,
           integrations: INTEGRATION_PROVIDERS.map((provider) => {
             const playbook = getPlaybook(provider.id);
             return {
@@ -57,14 +61,17 @@ export function createIntegrationSetupTools(organizationId: string) {
           ),
       }),
       execute: async ({ providerId }) => {
-        const playbook = getPlaybook(providerId.trim());
+        const playbook = getPlaybook(resolveProviderId(providerId));
         if (!playbook) {
           return {
             error: `No playbook for "${providerId}".`,
             available: INTEGRATION_PLAYBOOKS.map((entry) => entry.providerId),
           };
         }
-        return { ...playbook, connectUrl: `${CONNECT_BASE}#${playbook.providerId}` };
+        return {
+          ...playbook,
+          connectUrl: connectorSettingsHref(playbook.providerId),
+        };
       },
     }),
 
@@ -75,7 +82,11 @@ export function createIntegrationSetupTools(organizationId: string) {
         providerId: z.string().describe("Integration id to verify."),
       }),
       execute: async ({ providerId }) => {
-        return checkIntegrationReadiness(organizationId, providerId.trim());
+        return checkIntegrationReadiness(
+          organizationId,
+          resolveProviderId(providerId),
+          runDb
+        );
       },
     }),
 
@@ -86,13 +97,13 @@ export function createIntegrationSetupTools(organizationId: string) {
         providerId: z.string().describe("Integration id to connect."),
       }),
       execute: async ({ providerId }) => {
-        const playbook = getPlaybook(providerId.trim());
+        const playbook = getPlaybook(resolveProviderId(providerId));
         if (!playbook) {
           return { error: `No playbook for "${providerId}".` };
         }
         return {
           providerId: playbook.providerId,
-          url: `${CONNECT_BASE}#${playbook.providerId}`,
+          url: connectorSettingsHref(playbook.providerId),
           credential: playbook.credentialAr,
           credentialEn: playbook.credentialEn,
           selfServe: playbook.selfServe,

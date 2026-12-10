@@ -81,7 +81,7 @@ async function POSTHandler(request: Request) {
   } catch (error) {
     if (error instanceof StudioError) {
       const status = error.code === "asset_not_found" ? 404 : error.code === "font_not_configured" ? 409 : 400;
-      return json({ error: error.code, detail: error.detail }, status);
+      return json({ error: error.code, detail: error.detail, jobId: error.jobId }, status);
     }
     return json({ error: "edit_failed" }, 500);
   }

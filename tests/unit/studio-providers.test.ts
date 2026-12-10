@@ -6,6 +6,13 @@ import { describe, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+// Readiness now comes from running the binaries, which a test runner may or may not have. The probe
+// is mocked so the adapter's own behaviour is what is under test, not the machine it runs on.
+vi.mock("@/lib/studio/local-engines", () => ({
+  localMediaReadiness: vi.fn(async () => ({ ready: true, blocked: null, detail: null })),
+}));
+
+import { localMediaReadiness } from "@/lib/studio/local-engines";
 import { comfyEndpoint, createComfyProvider, localProvider, providerRegistry } from "@/lib/studio/providers";
 
 /**
@@ -56,9 +63,12 @@ describe("generative is a separate claim from ready", () => {
   test("no generative provider means the caller must report a blocker, not pick the editor", () => {
     const registry = providerRegistry({ env: {} });
     const usable = registry.filter((provider) => provider.generative);
-    // With no endpoint configured, ComfyUI exists but cannot answer, so nothing may be selected.
-    assert.equal(usable.length, 1);
-    assert.equal(usable[0].id, "comfyui");
+    // With no endpoint or key configured, ComfyUI and the free cloud tiers exist but cannot answer,
+    // so nothing may be selected; the local editor is never among them.
+    assert.deepEqual(
+      usable.map((provider) => provider.id),
+      ["comfyui", "cloudflare-workers-ai", "ovhcloud-sdxl"]
+    );
   });
 });
 
@@ -69,6 +79,20 @@ describe("the local provider refuses to be sold as generation", () => {
     const result = await localProvider.generate({ organizationId: "org", prompt: "قطة", capability: "image" });
     assert.equal(result.ok, false);
     if (result.ok === false) assert.equal(result.code, "not_generative");
+  });
+
+  test("a runtime without ffmpeg is not ready, and names the missing engine", async () => {
+    vi.mocked(localMediaReadiness).mockResolvedValueOnce({
+      ready: false,
+      blocked: "engine_missing",
+      detail: "ffmpeg is not installed on this runtime",
+    });
+    const status = await localProvider.status();
+    assert.equal(status.ready, false);
+    if (status.ready === false) {
+      assert.equal(status.blocked, "engine_missing");
+      assert.match(String(status.detail), /ffmpeg/);
+    }
   });
 });
 
@@ -207,8 +231,8 @@ describe("a real job against an answering endpoint", () => {
     if (result.ok === false) assert.equal(result.code, "timeout");
   });
 
-  test("the registry lists the local provider first and the adapter second", () => {
+  test("the registry lists the local provider first, the owner's adapter second, then the free tiers", () => {
     const ids = providerRegistry({ env: {} }).map((provider) => provider.id);
-    assert.deepEqual(ids, ["local-ffmpeg", "comfyui"]);
+    assert.deepEqual(ids, ["local-ffmpeg", "comfyui", "cloudflare-workers-ai", "ovhcloud-sdxl"]);
   });
 });

@@ -1,13 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
 import { Button } from "@/components/ui/button";
 
-export function N8nConnectionControl({ lang }: { lang: "ar" | "en" }) {
+export function N8nConnectionControl({
+  canConnect,
+  canManage,
+  lang,
+}: {
+  canConnect: boolean;
+  canManage: boolean;
+  lang: "ar" | "en";
+}) {
   const isArabic = lang === "ar";
+  const formId = useId();
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [savedUrl, setSavedUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -16,19 +29,28 @@ export function N8nConnectionControl({ lang }: { lang: "ar" | "en" }) {
   useEffect(() => {
     let active = true;
     fetch("/api/integrations/n8n")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((response) => {
+        if (!response.ok) throw new Error("n8n_status_unavailable");
+        return response.json();
+      })
       .then((data) => {
         if (!active || !data) return;
         setConnected(Boolean(data.connected));
         setSavedUrl(data.baseUrl ?? null);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setLoadError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
   }, []);
 
   const save = async () => {
+    if (busy || !baseUrl.trim() || apiKey.trim().length < 20) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -44,7 +66,7 @@ export function N8nConnectionControl({ lang }: { lang: "ar" | "en" }) {
         workflowCount?: number;
         error?: string;
       };
-      if (!response.ok) {
+      if (!response.ok || !data.connected) {
         setError(
           data.error === "upgrade_required"
             ? isArabic
@@ -67,6 +89,7 @@ export function N8nConnectionControl({ lang }: { lang: "ar" | "en" }) {
       setConnected(true);
       setSavedUrl(data.baseUrl ?? baseUrl);
       setApiKey("");
+      setReplacing(false);
       setMessage(
         isArabic
           ? `تم الربط بنجاح. الوكيل يقدر يشغّل الـworkflows على سيرفرك.`
@@ -84,10 +107,22 @@ export function N8nConnectionControl({ lang }: { lang: "ar" | "en" }) {
     setError("");
     setMessage("");
     try {
-      await fetch("/api/integrations/n8n", { method: "DELETE" });
+      const response = await fetch("/api/integrations/n8n", {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        setError(
+          isArabic
+            ? "تعذّر الفصل. أعد المحاولة."
+            : "Could not disconnect. Try again."
+        );
+        return;
+      }
       setConnected(false);
       setSavedUrl(null);
       setMessage(isArabic ? "تم فصل السيرفر." : "Server disconnected.");
+    } catch {
+      setError(isArabic ? "خطأ في الشبكة." : "Network error.");
     } finally {
       setBusy(false);
     }
@@ -95,7 +130,17 @@ export function N8nConnectionControl({ lang }: { lang: "ar" | "en" }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {connected ? (
+      {loading ? (
+        <p className="text-muted-foreground text-sm" role="status">
+          {isArabic ? "جارٍ تحميل الاتصال…" : "Loading connection…"}
+        </p>
+      ) : loadError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {isArabic
+            ? "تعذّر تحميل حالة الاتصال. حدّث الصفحة للمحاولة مجددًا."
+            : "Could not load the connection status. Refresh the page to try again."}
+        </p>
+      ) : connected && !replacing ? (
         <div className="flex flex-col gap-2">
           <p className="text-sm">
             <span className="font-medium">
@@ -103,37 +148,153 @@ export function N8nConnectionControl({ lang }: { lang: "ar" | "en" }) {
             </span>{" "}
             <span className="break-all font-mono text-xs">{savedUrl}</span>
           </p>
-          <Button disabled={busy} onClick={disconnect} size="sm" variant="outline">
-            {isArabic ? "فصل" : "Disconnect"}
-          </Button>
+          {canManage && (
+            <div className="flex flex-wrap gap-2">
+              {canConnect && (
+                <Button
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={() => {
+                    setBaseUrl(savedUrl ?? "");
+                    setError("");
+                    setMessage("");
+                    setReplacing(true);
+                  }}
+                  type="button"
+                  variant="outline"
+                >
+                  {isArabic ? "إعادة ربط السيرفر" : "Reconnect server"}
+                </Button>
+              )}
+              <ConfirmDestructiveAction
+                confirmLabel={isArabic ? "فصل" : "Disconnect"}
+                description={
+                  isArabic
+                    ? "سيُزال اتصال سيرفر n8n من مساحة العمل."
+                    : "The n8n server connection will be removed from this workspace."
+                }
+                disabled={busy}
+                lang={lang}
+                onConfirm={() => void disconnect()}
+                title={isArabic ? "فصل سيرفر n8n؟" : "Disconnect n8n server?"}
+              >
+                <Button
+                  className="min-h-11"
+                  disabled={busy}
+                  variant="destructive"
+                >
+                  {isArabic ? "فصل" : "Disconnect"}
+                </Button>
+              </ConfirmDestructiveAction>
+            </div>
+          )}
         </div>
+      ) : canManage && canConnect ? (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <div className="grid gap-1.5">
+            <label className="font-medium text-sm" htmlFor={`${formId}-url`}>
+              {isArabic ? "رابط سيرفر n8n" : "n8n server URL"}
+            </label>
+            <input
+              className="min-h-11 w-full rounded-md border bg-transparent px-3 text-base"
+              dir="ltr"
+              id={`${formId}-url`}
+              inputMode="url"
+              onChange={(event) => setBaseUrl(event.target.value)}
+              placeholder="https://your-instance.n8n.cloud"
+              required
+              value={baseUrl}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <label className="font-medium text-sm" htmlFor={`${formId}-key`}>
+              {isArabic ? "مفتاح API" : "API key"}
+            </label>
+            <p className="text-muted-foreground text-xs" id={`${formId}-hint`}>
+              {isArabic
+                ? "في n8n، افتح الإعدادات ثم n8n API وأنشئ مفتاحًا."
+                : "In n8n, open Settings, then n8n API, and create a key."}
+            </p>
+            <input
+              aria-describedby={`${formId}-hint`}
+              autoComplete="off"
+              className="min-h-11 w-full rounded-md border bg-transparent px-3 font-mono text-base"
+              dir="ltr"
+              id={`${formId}-key`}
+              onChange={(event) => setApiKey(event.target.value)}
+              required
+              type="password"
+              value={apiKey}
+            />
+          </div>
+          {replacing && (
+            <p className="text-muted-foreground text-xs">
+              {isArabic
+                ? "يبقى الاتصال الحالي محفوظًا إلى أن ينجح التحقق من المفتاح الجديد."
+                : "The current connection stays saved until the new key passes verification."}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              className="min-h-11 self-start"
+              disabled={busy || !baseUrl.trim() || apiKey.trim().length < 20}
+              type="submit"
+            >
+              {busy
+                ? isArabic
+                  ? "جارٍ التحقق…"
+                  : "Verifying…"
+                : isArabic
+                  ? replacing
+                    ? "تحقق وحدّث الربط"
+                    : "تحقق واربط"
+                  : replacing
+                    ? "Verify and reconnect"
+                    : "Verify and connect"}
+            </Button>
+            {replacing && (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setReplacing(false);
+                  setApiKey("");
+                  setError("");
+                }}
+                type="button"
+                variant="ghost"
+              >
+                {isArabic ? "إلغاء" : "Cancel"}
+              </Button>
+            )}
+          </div>
+        </form>
       ) : (
-        <div className="flex flex-col gap-2">
-          <input
-            className="rounded-md border bg-transparent px-3 py-2 text-sm"
-            onChange={(event) => setBaseUrl(event.target.value)}
-            placeholder="https://your-instance.n8n.cloud"
-            value={baseUrl}
-          />
-          <input
-            className="rounded-md border bg-transparent px-3 py-2 font-mono text-sm"
-            onChange={(event) => setApiKey(event.target.value)}
-            placeholder={isArabic ? "مفتاح API الخاص بسيرفرك" : "Your n8n API key"}
-            type="password"
-            value={apiKey}
-          />
-          <Button
-            className="self-start"
-            disabled={busy || !baseUrl.trim() || apiKey.trim().length < 20}
-            onClick={save}
-            size="sm"
-          >
-            {isArabic ? "تحقق واربط" : "Verify and connect"}
-          </Button>
-        </div>
+        <p className="text-muted-foreground text-sm">
+          {canManage
+            ? isArabic
+              ? "الباقة الحالية لا تشمل ربط n8n."
+              : "The current plan does not include n8n connections."
+            : isArabic
+              ? "يمكن لمالك مساحة العمل أو أحد مديريها ربط السيرفر."
+              : "A workspace owner or admin can connect this server."}
+        </p>
       )}
-      {message ? <p className="text-green-600 text-xs">{message}</p> : null}
-      {error ? <p className="text-destructive text-xs">{error}</p> : null}
+      {message ? (
+        <p className="text-green-600 text-xs" role="status">
+          {message}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="text-destructive text-xs" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

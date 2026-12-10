@@ -1,8 +1,14 @@
 import "server-only";
 
-import { listWorkspaceIntegrations } from "@/lib/integrations/catalog";
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
+import {
+  hasIntegrationAccessToken,
+  listWorkspaceIntegrations,
+} from "@/lib/integrations/catalog";
 import { getGoogleConnectionHealth } from "@/lib/integrations/google-drive/server";
-import { isOAuthProviderId } from "@/lib/integrations/oauth/config";
+import { isN8nConnected } from "@/lib/integrations/n8n/store";
+import { isOAuthProviderId, OAUTH_PROVIDERS } from "@/lib/integrations/oauth/config";
 import { getOAuthConnection } from "@/lib/integrations/oauth/store";
 
 const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
@@ -29,14 +35,19 @@ export type LiveIntegrationStatus = {
  */
 export async function getLiveIntegrationStatus(
   organizationId: string,
-  options: { googleConfigured?: boolean } = {}
+  options: { googleConfigured?: boolean; runDb?: IntegrationDbPhase } = {}
 ): Promise<LiveIntegrationStatus> {
+  const runDb = options.runDb ?? inCurrentIntegrationScope;
   const connected = new Set<string>();
   const needsReconnect = new Set<string>();
 
+  if (await runDb(() => isN8nConnected(organizationId)).catch(() => false)) {
+    connected.add("n8n");
+  }
+
   if (options.googleConfigured !== false) {
     try {
-      const google = await getGoogleConnectionHealth(organizationId);
+      const google = await getGoogleConnectionHealth(organizationId, runDb);
       for (const provider of google.providers) {
         (google.usable ? connected : needsReconnect).add(provider);
       }
@@ -47,47 +58,62 @@ export async function getLiveIntegrationStatus(
 
   let stored: Awaited<ReturnType<typeof listWorkspaceIntegrations>> = [];
   try {
-    stored = await listWorkspaceIntegrations(organizationId);
+    stored = await runDb(() => listWorkspaceIntegrations(organizationId));
   } catch {
     stored = [];
   }
 
-  await Promise.all(
-    stored.map(async (item) => {
-      if (GOOGLE_PROVIDERS.includes(item.providerId)) {
-        return;
-      }
-      if (isOAuthProviderId(item.providerId)) {
-        // The catalog row alone is not proof: confirm the live OAuth record.
-        const connection = await getOAuthConnection(
-          organizationId,
-          item.providerId
-        );
-        if (connection) {
+  await runDb(async () => {
+    await Promise.all(
+      stored.map(async (item) => {
+        if (GOOGLE_PROVIDERS.includes(item.providerId)) {
+          return;
+        }
+        if (item.providerId === "n8n" && connected.has("n8n")) {
+          return;
+        }
+        if (isOAuthProviderId(item.providerId)) {
+          // The catalog row alone is not proof: confirm the live OAuth record.
+          const connection = await getOAuthConnection(
+            organizationId,
+            item.providerId
+          );
+          if (connection) {
+            connected.add(item.providerId);
+            return;
+          }
+          if (item.status !== "connected") {
+            return;
+          }
+          // Same rule as the "Test now" probe: without an OAuth row, a token
+          // stored on the workspace connection (pasted token, e.g. LinkedIn or
+          // Vercel) is the credential the card uses. A passing test must not sit
+          // next to a "reconnect needed" badge.
+          const hasWorkspaceToken = await hasIntegrationAccessToken(
+            organizationId,
+            item.providerId
+          ).catch(() => false);
+          (hasWorkspaceToken ? connected : needsReconnect).add(item.providerId);
+          return;
+        }
+        if (item.status === "connected") {
           connected.add(item.providerId);
-        } else if (item.status === "connected") {
+        } else if (item.status === "expired" || item.status === "revoked") {
           needsReconnect.add(item.providerId);
         }
-        return;
-      }
-      if (item.status === "connected") {
-        connected.add(item.providerId);
-      } else if (item.status === "expired" || item.status === "revoked") {
-        needsReconnect.add(item.providerId);
-      }
-    })
-  );
+      })
+    );
 
-  // An OAuth connection can exist without a catalog row (connected through
-  // the GitHub/Vercel card): include it so the badges match that card.
-  for (const provider of ["github", "vercel", "x"] as const) {
-    if (connected.has(provider) || needsReconnect.has(provider)) {
-      continue;
+    // The OAuth callback can store a grant without creating a catalog row.
+    for (const { id: provider } of Object.values(OAUTH_PROVIDERS)) {
+      if (connected.has(provider) || needsReconnect.has(provider)) {
+        continue;
+      }
+      if (await getOAuthConnection(organizationId, provider)) {
+        connected.add(provider);
+      }
     }
-    if (await getOAuthConnection(organizationId, provider)) {
-      connected.add(provider);
-    }
-  }
+  });
 
   return { connected, needsReconnect };
 }

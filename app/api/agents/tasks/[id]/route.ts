@@ -1,8 +1,4 @@
-import { cancelTask, getTask } from "@/lib/agents/command-center";
-import { buildTaskDetail } from "@/lib/agents/task-detail";
-import { executionReport } from "@/lib/agents/worker";
 import { z } from "zod";
-
 import {
   badRequest,
   callerOrganizationId,
@@ -12,14 +8,18 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { fields, validateJson } from "@/lib/validation/api";
+import { cancelTask, getTask } from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import {
+  completedSkillSnapshot,
+  parseSkillSnapshot,
+} from "@/lib/agents/skill-snapshot";
+import { taskAttemptBudget } from "@/lib/agents/task-attempts";
+import { buildTaskDetail } from "@/lib/agents/task-detail";
+import { executionReport } from "@/lib/agents/worker";
+import { fields, validateJson } from "@/lib/validation/api";
 
-/**
- * Reading a task is scoped to the caller's workspace and nothing else. A member may read
- * their own workspace's task; an agent key may not, because the detail includes the
- * evidence and error text of work it did not necessarily perform.
- */
+/** Read the task in the caller's workspace. Submitted reports in this view are for managers. */
 async function GETHandler(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -43,7 +43,33 @@ async function GETHandler(
   }
 
   const execution = await executionReport(organizationId, parsedId.data);
-  return json(buildTaskDetail(task as never, (execution as never) ?? null));
+  const agentReport =
+    !execution &&
+    canManage(caller) &&
+    task.reportedAt &&
+    task.evidence &&
+    !parseSkillSnapshot(task.evidence)
+      ? { evidence: task.evidence, reportedAt: task.reportedAt }
+      : null;
+  const budget = await taskAttemptBudget({
+    organizationId,
+    taskId: parsedId.data,
+    payload: task.payload,
+  });
+  const detail = buildTaskDetail(
+    {
+      ...task,
+      agentReport,
+      attempts: budget.attempts,
+      ...(budget.maxAttempts === null
+        ? {}
+        : { maxAttempts: budget.maxAttempts }),
+    },
+    execution
+  );
+  const skillSnapshot =
+    caller.kind === "owner" ? completedSkillSnapshot(task, execution) : null;
+  return json(skillSnapshot ? { ...detail, skillSnapshot } : detail);
 }
 
 /** Cancelling is a human action, like deciding an approval. */

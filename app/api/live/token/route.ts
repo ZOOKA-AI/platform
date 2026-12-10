@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { getChatById } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { createAccessToken, readLiveConfig, roomNameFor } from "@/lib/live/token";
 
 /**
@@ -19,13 +21,15 @@ import { createAccessToken, readLiveConfig, roomNameFor } from "@/lib/live/token
 
 export const maxDuration = 15;
 
+const chatIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 const bodySchema = z
   .object({
     slug: z.string().trim().min(1).max(40),
   })
   .strict();
 
-export async function POST(request: Request) {
+async function POSTHandler(request: Request) {
   const context = await getWorkspaceContext();
   if (!context) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -58,6 +62,21 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid_room" }, { status: 400 });
   }
 
+  if (chatIdPattern.test(parsed.data.slug)) {
+    const chat = await getChatById({
+      id: parsed.data.slug,
+      organizationId: context.organizationId,
+    });
+    if (chat?.visibility === "private" && chat.userId !== context.user.id) {
+      return Response.json({ error: "forbidden_chat" }, { status: 403 });
+    }
+    // New chats have no row until the first message. Until then the room is
+    // personal, and saving it as private keeps the same room across devices.
+    if (!chat || chat.visibility === "private") {
+      room = `${room}__user_${context.user.id}`;
+    }
+  }
+
   const { token, expiresAt } = createAccessToken({
     apiKey: config.apiKey,
     apiSecret: config.apiSecret,
@@ -79,3 +98,5 @@ export async function POST(request: Request) {
     { headers: { "cache-control": "no-store" } },
   );
 }
+
+export const POST = withRequestTenantHandler(POSTHandler);

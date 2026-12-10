@@ -17,6 +17,7 @@ vi.mock("@/lib/integrations/connectors/registry", async (importOriginal) => {
 });
 vi.mock("@/lib/integrations/connectors/execute", () => ({ verifyConnectorConnection }));
 vi.mock("@/lib/integrations/google-drive/server", () => ({ getGoogleConnectionHealth }));
+vi.mock("@/lib/integrations/github/token-refresh", () => ({ getFreshGitHubOAuthToken: async () => null }));
 vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
 vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations }));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials }));
@@ -60,7 +61,7 @@ describe("pasted-token probe renewal", () => {
     expect(result.ok).toBe(true);
     expect(result.account).toBe("Royalharoon.com");
     expect(result.detail.renewed).toBe(true);
-    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws");
+    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws", expect.any(Function));
     expect(seen).toHaveLength(2);
     vi.unstubAllGlobals();
   });
@@ -77,7 +78,7 @@ describe("pasted-token probe renewal", () => {
 
     expect(result.ok).toBe(false);
     expect(result.code).toBe("unauthorized");
-    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws");
+    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws", expect.any(Function));
     vi.unstubAllGlobals();
   });
 

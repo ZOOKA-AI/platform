@@ -3,18 +3,19 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "المدونة | Blog",
   description:
-    "مقالات Zooka AI عن تشغيل الأعمال بالذكاء الاصطناعي: ربط البريد وجوجل درايف وجيت هب وأتمتة المهام اليومية. Zooka AI blog on running a business with AI agents.",
+    "مقالات ZOOKA-AI عن تشغيل الأعمال بالذكاء الاصطناعي: ربط البريد وجوجل درايف وجيت هب وأتمتة المهام اليومية. ZOOKA-AI blog on running a business with AI agents.",
   alternates: { canonical: `${SITE_URL}/blog` },
   openGraph: {
     type: "website",
     url: `${SITE_URL}/blog`,
     title: `المدونة | ${SITE_NAME}`,
-    description: "مقالات عن أتمتة الأعمال بالذكاء الاصطناعي مع Zooka AI.",
+    description: "مقالات عن أتمتة الأعمال بالذكاء الاصطناعي مع ZOOKA-AI.",
   },
 };
 
@@ -36,7 +37,7 @@ async function BlogIndexContent() {
   const ar = lang === "ar";
   const posts = await listPublishedPosts(60);
 
-  const jsonLd = {
+  const blogLd = {
     "@context": "https://schema.org",
     "@type": "Blog",
     name: `${SITE_NAME} Blog`,
@@ -73,13 +74,13 @@ async function BlogIndexContent() {
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(blogLd) }}
       />
       {posts.length > 0 && (
         <script
           type="application/ld+json"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList) }}
+          dangerouslySetInnerHTML={{ __html: jsonLd(itemList) }}
         />
       )}
 

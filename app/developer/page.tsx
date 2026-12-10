@@ -1,81 +1,74 @@
+import { jsonLd } from "@/lib/seo/json-ld";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LanguageToggle } from "@/components/language-toggle";
+import { SiteHeader } from "@/components/marketing/site-header";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { SITE_URL } from "@/lib/site";
 
-export const metadata: Metadata = {
-  alternates: { canonical: `${SITE_URL}/developer` },
-  description:
-    "من يبني Zooka AI: مطوّر في Google Developer Program وGoogle Cloud Innovator، مع خلفية في Android والذكاء الاصطناعي والبنية السحابية والوكلاء. Meet the developer behind Zooka AI.",
-  keywords: [
-    "Zooka AI developer",
-    "Google Developer Program",
-    "Google Cloud Innovator",
-    "مطور ذكاء اصطناعي الإمارات",
-    "Android developer UAE",
-    "AI agent Arabic",
-  ],
-  openGraph: {
-    description:
-      "مطوّر في Google Developer Program وGoogle Cloud Innovator — بناء وكلاء عرب ينفّذون المهام على أدوات الشركة.",
-    title: "المطوّر وراء Zooka AI",
-    type: "profile",
-  },
-  title: "المطوّر وراء Zooka AI",
+const PAGE_URL = `${SITE_URL}/developer`;
+const pageTitle = {
+  ar: "المطوّر وراء ZOOKA-AI",
+  en: "The developer behind ZOOKA-AI",
 };
 
-const PAGE_URL = `${SITE_URL}/developer`;
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await getLang();
+  const title = pageTitle[lang];
+  return {
+    alternates: { canonical: PAGE_URL },
+    description:
+      lang === "ar"
+        ? "من يبني ZOOKA-AI: مطوّر في Google Developer Program وGoogle Cloud Innovator، مع خلفية في Android والذكاء الاصطناعي والبنية السحابية والوكلاء."
+        : "Meet the developer behind ZOOKA-AI and learn about their work in Android, artificial intelligence, cloud infrastructure and agents.",
+    keywords: [
+      "ZOOKA-AI developer",
+      "Google Developer Program",
+      "Google Cloud Innovator",
+      "مطور ذكاء اصطناعي الإمارات",
+      "Android developer UAE",
+      "AI agent Arabic",
+    ],
+    openGraph: {
+      description:
+        lang === "ar"
+          ? "مطوّر في Google Developer Program وGoogle Cloud Innovator — بناء وكلاء عرب ينفّذون المهام على أدوات الشركة."
+          : "Meet the developer building Arabic agents that work with business tools.",
+      title,
+      type: "profile",
+    },
+    title,
+  };
+}
 
 const personSchema = {
   "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": `${SITE_URL}/#organization`,
-      name: "Zooka AI",
-      url: SITE_URL,
-      logo: `${SITE_URL}/images/zooka-logo-512.png`,
-      sameAs: [
-        "https://github.com/ZOOKA-AI",
-        "https://g.dev/zooka-ai",
-        "https://developers.google.com/profile/u/zooka-ai",
-      ],
-    },
-    {
-      "@type": "Person",
-      "@id": `${PAGE_URL}#developer`,
-      name: "Haroon",
-      alternateName: ["helmyharoon8", "ZOOKA-AI"],
-      jobTitle: "Developer at AI",
-      description:
-        "أبني وكلاء عرباً ينفّذون المهام على أدوات الشركة: بريد، ملفات، نشر، وأتمتة.",
-      url: PAGE_URL,
-      image: `${SITE_URL}/images/zooka-logo-512.png`,
-      address: {
-        "@type": "PostalAddress",
-        addressLocality: "رأس الخيمة",
-        addressRegion: "إمارة رأس الخيمة",
-        addressCountry: "AE",
-      },
-      knowsAbout: [
-        "Android",
-        "Artificial Intelligence",
-        "Machine Learning",
-        "Google Cloud",
-        "Automation",
-        "Multi-agent systems",
-      ],
-      sameAs: [
-        "https://g.dev/zooka-ai",
-        "https://developers.google.com/profile/u/zooka-ai",
-        "https://github.com/ZOOKA-AI",
-        "https://github.com/ZOOKA-AI/chatbot",
-      ],
-      worksFor: { "@id": `${SITE_URL}/#organization` },
-    },
+  "@type": "Person",
+  "@id": `${PAGE_URL}#developer`,
+  name: "Haroon",
+  jobTitle: "Developer at AI",
+  description:
+    "أبني وكلاء عرباً ينفّذون المهام على أدوات الشركة: بريد، ملفات، نشر، وأتمتة.",
+  url: PAGE_URL,
+  address: {
+    "@type": "PostalAddress",
+    addressLocality: "رأس الخيمة",
+    addressRegion: "إمارة رأس الخيمة",
+    addressCountry: "AE",
+  },
+  knowsAbout: [
+    "Android",
+    "Artificial Intelligence",
+    "Machine Learning",
+    "Google Cloud",
+    "Automation",
+    "Multi-agent systems",
   ],
+  sameAs: [
+    "https://g.dev/zooka-ai",
+    "https://developers.google.com/profile/u/zooka-ai",
+  ],
+  worksFor: { "@id": `${SITE_URL}/#organization` },
 };
 
 const BADGES = [
@@ -154,17 +147,24 @@ const BUILT = [
     en: "Weighted token metering per workspace with protected margin",
   },
   {
-    ar: "نشر إلى Vercel وربط نطاقات من داخل المحادثة",
-    en: "Deploy to Vercel and attach domains from inside the chat",
+    ar: "عرض حالة النشر للمشاريع التي يسمح بها اتصال Vercel",
+    en: "View deployment status for projects your Vercel connection can access",
   },
 ] as const;
 
 export default function DeveloperPage() {
   // getLang reads a cookie, so the shell stays static and the content streams.
   return (
-    <Suspense fallback={null}>
-      <DeveloperContent />
-    </Suspense>
+    <>
+      <script
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: jsonLd escapes script-sensitive characters.
+        dangerouslySetInnerHTML={{ __html: jsonLd(personSchema) }}
+        type="application/ld+json"
+      />
+      <Suspense fallback={null}>
+        <DeveloperContent />
+      </Suspense>
+    </>
   );
 }
 
@@ -173,22 +173,18 @@ async function DeveloperContent() {
   const ar = lang === "ar";
 
   return (
-    <main
+    <>
+      <SiteHeader lang={lang} />
+      <main
       className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-12 p-6 py-16"
       dir={dirOf(lang)}
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
-      <script
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(personSchema) }}
-        type="application/ld+json"
-      />
-
       <div className="flex items-center justify-between">
         <Link className="text-muted-foreground text-sm hover:underline" href="/">
-          ← ZOOKA AI
+          ← ZOOKA-AI
         </Link>
-        <LanguageToggle lang={lang} />
       </div>
 
       <header className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-emerald-500/10 via-transparent to-sky-500/10 p-8 sm:p-12">
@@ -200,21 +196,23 @@ async function DeveloperContent() {
           {ar ? "من يبني المنتج" : "Who builds this"}
         </p>
         <h1 className="relative mt-3 font-semibold text-3xl leading-tight sm:text-5xl">
-          {ar ? "المطوّر وراء Zooka AI" : "The developer behind Zooka AI"}
+          {pageTitle[lang]}
         </h1>
         <p className="relative mt-4 max-w-2xl text-muted-foreground">
           {ar
-            ? "helmyharoon8 — مطوّر في Google Developer Program وGoogle Cloud Innovator. أبني وكلاء عرباً ينفّذون العمل فعلاً على أدوات الشركة، لا مجرد محادثة."
-            : "helmyharoon8 — a Google Developer Program member and Google Cloud Innovator, building Arabic agents that actually act on a company's tools instead of only chatting."}
+            ? "ZOOKA-AI — مطوّر في Google Developer Program وGoogle Cloud Innovator. نبني وكلاء عرباً ينفّذون العمل فعلاً على أدوات الشركة، لا مجرد محادثة. للتواصل: info@zooka-ai.com"
+            : "ZOOKA-AI — a Google Developer Program member and Google Cloud Innovator, building Arabic agents that actually act on a company's tools instead of only chatting. Work enquiries: info@zooka-ai.com"}
         </p>
         <div className="relative mt-6 flex flex-wrap gap-3">
           <a
-            className="inline-flex h-10 items-center rounded-full bg-foreground px-5 font-medium text-background text-sm"
+            className="zk-btn-primary min-h-10 rounded-full px-5 text-sm"
             href="https://g.dev/zooka-ai"
             rel="me noopener"
             target="_blank"
           >
-            {ar ? "ملف مطوّر جوجل" : "Google developer profile"}
+            {ar
+              ? "ملف مطوّر جوجل (يتطلب تسجيل الدخول بحساب Google)"
+              : "Google developer profile (requires a Google sign-in)"}
           </a>
           <a
             className="inline-flex h-10 items-center rounded-full border px-5 font-medium text-sm hover:bg-accent"
@@ -297,7 +295,7 @@ async function DeveloperContent() {
         </p>
         <div className="flex flex-wrap gap-3">
           <Link
-            className="inline-flex h-10 items-center rounded-full bg-foreground px-5 font-medium text-background text-sm"
+            className="zk-btn-primary min-h-10 rounded-full px-5 text-sm"
             href="/"
           >
             {ar ? "جرّب زوكا" : "Try Zooka"}
@@ -317,5 +315,6 @@ async function DeveloperContent() {
         </div>
       </section>
     </main>
+    </>
   );
 }

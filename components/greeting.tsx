@@ -1,9 +1,7 @@
 import { motion } from "framer-motion";
-import { AdShowcase } from "@/components/ad-showcase";
 import { BuildSection } from "@/components/build-section";
 import { Globe3D } from "@/components/globe-3d";
 import { IntegrationOrbit } from "@/components/integration-orbit";
-import { SiteFooter } from "@/components/site-footer";
 
 /**
  * Empty-chat home. Compact on top (so the conversation keeps the space), and
@@ -25,9 +23,11 @@ export const Greeting = ({
       key="overview"
     >
       <div className="flex min-h-[46dvh] w-full flex-col items-center justify-center pt-4 md:pt-10">
+        {/* The orbit's outer ring is 224px wide (globe 104 + 120); the box reserves that
+            space so its badges circle the globe instead of covering the heading below. */}
         <motion.div
           animate={{ opacity: 1, scale: 1 }}
-          className="zk-neon-orb relative mb-2 flex items-center justify-center"
+          className="zk-neon-orb relative mb-1 flex h-[236px] w-[236px] items-center justify-center"
           exit={{ opacity: 0, scale: 0.96 }}
           initial={{ opacity: 0, scale: 0.96 }}
           transition={{ delay: 0.2, duration: 0.6 }}
@@ -39,7 +39,7 @@ export const Greeting = ({
         </motion.div>
         <motion.h1
           animate={{ opacity: 1, y: 0 }}
-          className="zk-neon-text text-center font-bold text-2xl tracking-tight md:text-3xl"
+          className="zk-neon-text relative z-10 text-center font-bold text-2xl tracking-tight md:text-3xl"
           exit={{ opacity: 0, y: 10 }}
           initial={{ opacity: 0, y: 10 }}
           transition={{ delay: 0.35 }}
@@ -48,7 +48,7 @@ export const Greeting = ({
         </motion.h1>
         <motion.p
           animate={{ opacity: 1, y: 0 }}
-          className="mt-1 text-center text-base text-muted-foreground md:text-lg"
+          className="relative z-10 mt-1 text-center text-base text-muted-foreground md:text-lg"
           exit={{ opacity: 0, y: 10 }}
           initial={{ opacity: 0, y: 10 }}
           transition={{ delay: 0.45 }}
@@ -60,11 +60,6 @@ export const Greeting = ({
         {onSelectPrompt && (
           <BuildSection lang={lang} onSelectPrompt={onSelectPrompt} />
         )}
-      </div>
-
-      <div className="mt-16 w-full" data-testid="home-site-section">
-        <AdShowcase lang={lang} />
-        <SiteFooter embedded lang={lang} year={new Date().getFullYear()} />
       </div>
     </div>
   );

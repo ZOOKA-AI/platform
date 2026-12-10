@@ -9,10 +9,19 @@ import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getChatById, getMessagesByChatId } from "@/lib/db/queries";
 import { convertToUIMessages } from "@/lib/utils";
 
-async function PageImpl(props: { params: Promise<{ id: string }> }) {
+function PageImpl(props: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<div className="flex h-dvh" />}>
-      <ChatPage params={props.params} />
+    <Suspense
+      fallback={
+        <div
+          className="flex h-dvh items-center justify-center text-muted-foreground"
+          role="status"
+        >
+          <span dir="auto">جارٍ التحميل… / Loading…</span>
+        </div>
+      }
+    >
+      <TenantChatPage params={props.params} />
     </Suspense>
   );
 }
@@ -85,5 +94,7 @@ async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
   );
 }
 
-// Tenant-scoped render: data read during this page runs inside the caller's tenant.
-export default withTenantPage(PageImpl);
+// Scope the async reader itself: React renders its element after the shell returns.
+const TenantChatPage = withTenantPage(ChatPage);
+
+export default PageImpl;

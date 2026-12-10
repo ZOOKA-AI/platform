@@ -3,6 +3,8 @@ import { eq, sql } from "drizzle-orm";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 import * as queriesModule from "@/lib/db/queries";
 import { agentExecution, agentIdentity, agentProject, agentSchedule, agentTask } from "@/lib/db/schema";
+import { platformDatabaseUrl, PlatformUnavailable } from "@/lib/db/platform-client";
+import { evolutionWorkspaces } from "@/lib/evolution/daily-cycle";
 import type { WorkerTool } from "../worker-types";
 import { redact } from "../worker-types";
 
@@ -92,11 +94,47 @@ export const workspaceReadinessInspect: WorkerTool = {
     const pending = tasks.pending ?? 0;
     const failed = executions.failed ?? 0;
 
-    // What needs a human, in plain language, in the same order a person would ask.
+    const cronConfigured = Boolean(process.env.CRON_SECRET);
+    const schedulerConfigured = cronConfigured || Boolean(process.env.SCHEDULER_TOKEN);
+    let queueConnectionConfigured = false;
+    if (schedulerConfigured) {
+      try {
+        queueConnectionConfigured = Boolean(platformDatabaseUrl());
+      } catch (error) {
+        if (!(error instanceof PlatformUnavailable)) throw error;
+      }
+    }
+    const dailyEvolutionEnrolled = evolutionWorkspaces().includes(organizationId);
+    const dailyEvolutionConfigured = cronConfigured && dailyEvolutionEnrolled;
+    const queueScheduled = queueConnectionConfigured && cronConfigured;
+    const autonomy = {
+      schedulerConfigured,
+      schedulesTotal: schedules.total,
+      activeSchedules: schedules.active,
+      pendingTasks: pending,
+      trigger: queueScheduled ? "schedule" : "manual",
+      queueConnectionConfigured,
+      dailyEvolutionEnrolled,
+      dailyEvolutionConfigured,
+    } as const;
+
     const attention: string[] = [];
     if (agents.total === 0) attention.push("no agent exists yet, so nothing can be assigned work");
     else if (agents.active === 0) attention.push("every agent is disabled, so queued work will not run");
-    if (pending > 0) attention.push(`${pending} task(s) are waiting for a worker`);
+    if (pending > 0) {
+      attention.push(`${pending} task(s) are waiting for a worker`);
+      if (!schedulerConfigured) {
+        attention.push("the scheduler endpoint is closed, so ordinary queued work needs a manual run");
+      } else if (!queueConnectionConfigured) {
+        attention.push("ordinary queue scheduling has no permitted platform connection");
+      }
+    }
+    if (schedules.active === 0 && schedulerConfigured) {
+      attention.push("no schedule is active for creating recurring workspace jobs");
+    }
+    if (dailyEvolutionEnrolled && !cronConfigured) {
+      attention.push("this workspace is enrolled for daily evolution but cron authentication is not configured");
+    }
     if (failed > 0) attention.push(`${failed} execution(s) ended in an error`);
 
     const summary = redact(
@@ -107,6 +145,14 @@ export const workspaceReadinessInspect: WorkerTool = {
         `${taskTotal} task(s) (${pending} pending)`,
         `${executionTotal} execution(s) (${executions.succeeded ?? 0} succeeded, ${failed} failed)`,
         `${schedules.total} schedule(s) (${schedules.active} active)`,
+        queueScheduled
+          ? "ordinary queue cron is configured"
+          : queueConnectionConfigured
+            ? "ordinary queued work can be dispatched by an authorized scheduler call"
+            : "ordinary queued work defaults to manual runs",
+        ...(dailyEvolutionConfigured
+          ? ["tenant-scoped daily evolution cron is configured"]
+          : []),
         attention.length ? `Needs attention: ${attention.join("; ")}.` : "Nothing needs attention.",
       ].join(" · ")
     );
@@ -121,6 +167,7 @@ export const workspaceReadinessInspect: WorkerTool = {
         tasks,
         executions,
         schedules,
+        autonomy,
         attention,
         measuredAt: new Date().toISOString(),
         source: "workspace database",

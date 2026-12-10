@@ -20,7 +20,8 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 
-import { runScheduler } from "@/lib/agents/scheduler";
+import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
+import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { createTask } from "@/lib/agents/command-center";
 
@@ -33,6 +34,32 @@ const ORG_B = "22222222-2222-4222-8222-222222222222";
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const AGENT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const LOCK_KEY = 8135713;
+
+describe("skill arguments in task text", () => {
+  const task = { id: "task", organizationId: "org", createdAt: new Date(), payload: null };
+  test("accepts one explicit command and lets payload override it", () => {
+    const args = argumentsFromText("load_skill", { ...task, title: "load_skill brand-writing" });
+    assert.deepEqual(args, { name: "brand-writing" });
+    assert.deepEqual(toolPayloadFor("load_skill", { ...args, name: "other" }), { name: "other" });
+  });
+  test("does not guess names or choose between ambiguous commands", () => {
+    for (const instruction of ["load_skill", "load_skill foo--bar", "load_skill foo load_skill bar", "load_skill foo,foo", "load_skill foo,"]) {
+      assert.deepEqual(argumentsFromText("load_skill", { ...task, instruction }), {});
+    }
+  });
+  test("passes one explicit ordered bundle to the worker", () => {
+    const args = argumentsFromText("load_skill", { ...task, instruction: "Use load_skill design,writing." });
+    assert.deepEqual(toolPayloadFor("load_skill", { ...args, organizationId: "ignored" }), {
+      names: ["design", "writing"],
+    });
+  });
+  test("accepts only bounded skill bundles in declared task payloads", () => {
+    const bundle = { tool: "load_skill", names: ["design", "writing"] };
+    assert.deepEqual(declaredTaskPayload.parse(bundle), bundle);
+    assert.equal(declaredTaskPayload.safeParse({ ...bundle, organizationId: "other" }).success, false);
+    assert.equal(declaredTaskPayload.safeParse({ ...bundle, names: ["design", "design"] }).success, false);
+  });
+});
 
 let admin: ReturnType<typeof postgres>;
 
@@ -161,7 +188,7 @@ describe.skipIf(!ready)("scheduler", () => {
     assert.equal(result.attempted, 1);
   });
 
-  test("a task whose worker vanished is repaired and failed, never completed", async () => {
+  test("a task whose worker vanished is repaired and requeued (read-only tool), never completed by recovery", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
     const [taskId] = await queue(ORG_A, 1);
@@ -176,9 +203,27 @@ describe.skipIf(!ready)("scheduler", () => {
     assert.equal(execution.status, "timed_out");
     assert.equal(execution.error, "lease_expired");
 
+    // github_repo_inspect is read-only, so the task goes back to the queue rather than ending
+    // failed for good (the scheduler only dispatches pending tasks). Recovery never marks it done.
+    const [task] = await admin`select status, evidence, "ownerAgentId" from "AgentTask" where id=${taskId}`;
+    assert.equal(task.status, "pending");
+    assert.equal(task.ownerAgentId, null);
+    assert.match(task.evidence, /Lease expired.*Requeued/);
+  });
+
+  test("a task whose worker vanished mid-write is closed failed, not repeated", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentTask"`;
+    const [taskId] = await queue(ORG_A, 1);
+    await admin`insert into "AgentExecution" ("taskId","organizationId","agentId",tool,attempt,status,"leaseExpiresAt","startedAt")
+                values (${taskId}, ${ORG_A}, ${AGENT_A}, 'project_document_create', 1, 'running', now() - interval '5 minutes', now() - interval '6 minutes')`;
+    await admin`update "AgentTask" set status='in_progress', "ownerAgentId"=${AGENT_A} where id=${taskId}`;
+
+    const result = await runScheduler({ batchSize: 0, globalLimit: 5, perOrganizationLimit: 5, fetchImpl: okFetch });
+    assert.equal(result.reclaimed, 1);
     const [task] = await admin`select status, evidence from "AgentTask" where id=${taskId}`;
     assert.equal(task.status, "failed");
-    assert.match(task.evidence, /Lease expired/);
+    assert.match(task.evidence, /Lease expired.*Closed by recovery/);
   });
 
   test("every pass is recorded, so an idle queue can be explained", async () => {

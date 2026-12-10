@@ -75,6 +75,52 @@ export async function consumeVerificationToken(
   return row ? { ok: true, userId: row.userId } : { ok: false, reason: "unknown_or_used" };
 }
 
+/**
+ * Reads a token row without consuming it.
+ *
+ * Needed because a GET on a verification link is not always the account holder:
+ * mail scanners and a page refresh both spend the single-use token, and the
+ * person who clicks afterwards must not be told their link is invalid.
+ */
+export type VerificationTokenRecord = {
+  userId: string;
+  usedAt: Date | null;
+  expiresAt: Date;
+};
+
+export async function findVerificationToken(
+  rawToken: string,
+  options: { db?: AnyDb } = {}
+): Promise<VerificationTokenRecord | null> {
+  if (!isTokenShape(rawToken)) return null;
+  const db = options.db ?? (await defaultDb());
+  const rows = await db
+    .select({
+      userId: emailVerificationToken.userId,
+      usedAt: emailVerificationToken.usedAt,
+      expiresAt: emailVerificationToken.expiresAt,
+    })
+    .from(emailVerificationToken)
+    .where(eq(emailVerificationToken.tokenHash, hashToken(rawToken)))
+    .limit(1);
+  return ((rows as VerificationTokenRecord[])[0] ?? null) as VerificationTokenRecord | null;
+}
+
+/** Whether the address on this account has already been confirmed. */
+export async function isEmailVerified(
+  userId: string,
+  options: { db?: AnyDb } = {}
+): Promise<boolean> {
+  const db = options.db ?? (await defaultDb());
+  const rows = await db
+    .select({ emailVerifiedAt: user.emailVerifiedAt })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const row = (rows as Array<{ emailVerifiedAt: Date | null }>)[0];
+  return Boolean(row?.emailVerifiedAt);
+}
+
 export async function markEmailVerified(
   userId: string,
   options: { db?: AnyDb; now?: number } = {}

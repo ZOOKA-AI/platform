@@ -25,10 +25,15 @@ import { useAutoResume } from "@/hooks/use-auto-resume";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
+import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
+import { useSession } from "next-auth/react";
+import { readAgentModePreference, writeAgentModePreference } from "@/lib/agent/agent-mode-preference";
+import { checkReturningConnection, rememberLastUserMessage } from "@/lib/agent/pending-task";
 import { modelSupportsTools } from "@/lib/ai/models";
 import { templateChatPrompt } from "@/lib/studio";
 import type { Vote } from "@/lib/db/schema";
+import { WRITE_RETRY_CODE, WRITE_RETRY_MESSAGE } from "@/lib/db/write-retry-message";
 import { ChatbotError } from "@/lib/errors";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { fetcher, fetchWithErrorHandlers, generateUUID } from "@/lib/utils";
@@ -59,6 +64,8 @@ export function Chat({
   autoResume: boolean;
 }) {
   const router = useRouter();
+  const { data: session } = useSession();
+  const sessionUserId = session?.user?.id ?? null;
 
   const { visibilityType } = useChatVisibility({
     chatId: id,
@@ -111,6 +118,25 @@ export function Chat({
       setAgentMode(false);
     }
   }, [agentMode, canUseAgentMode]);
+  // Restore the user's own choice after mount (never during render: storage is browser-only).
+  // The server still decides on every request whether Agent mode may run.
+  useEffect(() => {
+    if (searchParams.get("mode") === "work") return;
+    if (!sessionUserId) return;
+    const remembered = readAgentModePreference(sessionUserId, id);
+    if (remembered && canUseAgentMode && modelSupportsTools(currentModelIdRef.current)) {
+      setAgentMode(true);
+    }
+    // Once per chat and user (the session loads after mount): later changes come from the toggle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, sessionUserId]);
+  const changeAgentMode = useCallback(
+    (next: boolean) => {
+      setAgentMode(next);
+      writeAgentModePreference(sessionUserId, id, next);
+    },
+    [id, sessionUserId],
+  );
 
   const {
     messages,
@@ -171,6 +197,15 @@ export function Chat({
       },
     }),
     onData: (dataPart) => {
+      if (dataPart.type === "data-redacted-messages") {
+        const redacted = new Map(dataPart.data.map((message) => [message.id, message.parts]));
+        setMessages((current) => current.map((message) =>
+          redacted.has(message.id)
+            ? { ...message, parts: redacted.get(message.id) as ChatMessage["parts"] }
+            : message,
+        ));
+        return;
+      }
       setDataStream((ds) => (ds ? [...ds, dataPart] : []));
     },
     onFinish: ({ isAbort, isDisconnect, isError }) => {
@@ -209,7 +244,9 @@ export function Chat({
       captureException(new Error("Chat stream failed"), {
         tags: { area: "chat-stream" },
       });
-      if (error instanceof ChatbotError && error.type === "payment_required") {
+      if (error.message === WRITE_RETRY_CODE || error.cause === WRITE_RETRY_CODE) {
+        toast({ type: "error", description: WRITE_RETRY_MESSAGE[lang] });
+      } else if (error instanceof ChatbotError && error.type === "payment_required") {
         guestQuota.markExhausted();
         setShowPaywall(true);
       } else if (
@@ -217,7 +254,10 @@ export function Chat({
       ) {
         setShowCreditCardAlert(true);
       } else if (error instanceof ChatbotError) {
-        const cause = localizeAgentModeErrorCause(error.cause, lang);
+        const cause =
+          error.cause === CHAT_TEXT_TOO_LONG
+            ? chatTextLimitMessage(lang)
+            : localizeAgentModeErrorCause(error.cause, lang);
         toast({
           type: "error",
           description:
@@ -252,10 +292,48 @@ export function Chat({
       if (!isGuest && agentModeRef.current) {
         agentRunPendingRef.current = true;
       }
+      const sent = args[0] as { parts?: Array<{ type: string; text?: string }> } | undefined;
+      const sentText = (sent?.parts ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");
+      if (sentText) rememberLastUserMessage(id, sentText);
       return rawSendMessage(...args);
     },
-    [isGuest, guestQuota, rawSendMessage],
+    [isGuest, guestQuota, rawSendMessage, id],
   );
+
+  // Back from a provider's consent screen (?connected=<provider> or ?connect_error=<provider>):
+  // check the connection live, then resume the request that needed it. A failed check keeps the
+  // request so Repair can resume it later; nothing is resent without a VERIFIED connection.
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    const connected = searchParams.get("connected");
+    const failed = searchParams.get("connect_error");
+    if (resumedRef.current || (!connected && !failed)) return;
+    resumedRef.current = true;
+    window.history.replaceState({}, "", `/chat/${id}`);
+    if (failed) {
+      toast({
+        type: "error",
+        description: lang === "ar" ? `لم يكتمل ربط ${failed}. استخدم «إصلاح الاتصال» من لوحة الموصلات.` : `Connecting ${failed} did not complete. Use Repair connection in the Connectors panel.`,
+      });
+      return;
+    }
+    void checkReturningConnection(id, connected as string).then(({ verified, provider, task, state, httpStatus }) => {
+      if (verified) {
+        toast({
+          type: "success",
+          description: lang === "ar" ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}` : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
+        });
+        if (task) {
+          sendMessage({ role: "user", parts: [{ type: "text", text: task.text }] });
+        }
+        return;
+      }
+      toast({
+        type: "error",
+        description: lang === "ar" ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.` : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
+      });
+    });
+  }, [searchParams, id, lang, sendMessage]);
 
   const urlQuery = searchParams.get("query");
   // A studio template card hands the whole template over as chat context.
@@ -369,6 +447,9 @@ export function Chat({
           isWorkAssistant={isWorkAssistant}
           lang={lang}
           messages={messages}
+          onRetryDraft={(draft) =>
+            setInput((current) => current.trim() ? `${current}\n\n${draft}` : draft)
+          }
           onSelectWorkPrompt={setInput}
           responseStopped={responseStopped}
           regenerate={regenerate}
@@ -378,7 +459,32 @@ export function Chat({
           votes={votes}
         />
 
-        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4 md:pb-4">
+        <Artifact
+          addToolApprovalResponse={addToolApprovalResponse}
+          agentMode={agentMode}
+          attachments={attachments}
+          chatId={id}
+          input={input}
+          isReadonly={isReadonly}
+          messages={messages}
+          onAgentModeChange={changeAgentMode}
+          onRetry={() => {
+            setResponseStopped(false);
+            regenerate().catch(() => undefined);
+          }}
+          regenerate={regenerate}
+          selectedModelId={currentModelId}
+          selectedVisibilityType={visibilityType}
+          sendMessage={sendMessage}
+          setAttachments={setAttachments}
+          setInput={setInput}
+          setMessages={setMessages}
+          status={status}
+          stop={stop}
+          votes={votes}
+        />
+
+        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] md:px-4 md:pb-4">
           {!isReadonly && (
             <MultimodalInput
               agentMode={agentMode}
@@ -386,7 +492,7 @@ export function Chat({
               chatId={id}
               input={input}
               messages={messages}
-              onAgentModeChange={setAgentMode}
+              onAgentModeChange={changeAgentMode}
               onModelChange={(modelId) => {
                 setCurrentModelId(modelId);
                 if (!modelSupportsTools(modelId)) {
@@ -409,31 +515,6 @@ export function Chat({
           )}
         </div>
       </div>
-
-      <Artifact
-        addToolApprovalResponse={addToolApprovalResponse}
-        agentMode={agentMode}
-        attachments={attachments}
-        chatId={id}
-        input={input}
-        isReadonly={isReadonly}
-        messages={messages}
-        onAgentModeChange={setAgentMode}
-        onRetry={() => {
-          setResponseStopped(false);
-          regenerate().catch(() => undefined);
-        }}
-        regenerate={regenerate}
-        selectedModelId={currentModelId}
-        selectedVisibilityType={visibilityType}
-        sendMessage={sendMessage}
-        setAttachments={setAttachments}
-        setInput={setInput}
-        setMessages={setMessages}
-        status={status}
-        stop={stop}
-        votes={votes}
-      />
 
       <AgentActivity lang={lang} messages={messages} status={status} />
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 const STORAGE_KEY = "zooka-voice-mode";
 const EVENT = "zooka-voice-mode-change";
+let cancelVoiceWait: (() => void) | undefined;
 
 function read(): boolean {
   if (typeof window === "undefined") {
@@ -113,7 +114,7 @@ export function speakText(text: string, lang: "ar" | "en") {
     return false;
   }
   const synth = window.speechSynthesis;
-  synth.cancel();
+  stopSpeaking();
   const chunks = chunkForSpeech(clean.slice(0, 8000));
 
   const speakChunks = () => {
@@ -131,17 +132,18 @@ export function speakText(text: string, lang: "ar" | "en") {
 
   if (synth.getVoices().length === 0) {
     // Voices load asynchronously on some browsers; wait once for them.
-    let done = false;
-    const onVoices = () => {
-      if (done) {
-        return;
-      }
-      done = true;
+    const clear = () => {
+      window.clearTimeout(timer);
       synth.removeEventListener?.("voiceschanged", onVoices);
+      cancelVoiceWait = undefined;
+    };
+    const onVoices = () => {
+      clear();
       speakChunks();
     };
+    const timer = window.setTimeout(onVoices, 400);
+    cancelVoiceWait = clear;
     synth.addEventListener?.("voiceschanged", onVoices);
-    window.setTimeout(onVoices, 400);
     return true;
   }
 
@@ -150,6 +152,7 @@ export function speakText(text: string, lang: "ar" | "en") {
 }
 
 export function stopSpeaking() {
+  cancelVoiceWait?.();
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
