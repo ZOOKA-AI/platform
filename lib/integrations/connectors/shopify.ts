@@ -57,11 +57,15 @@ export const SHOPIFY_CONNECTOR_SETTINGS: Omit<ConnectorSpec, "providerId"> = {
     const [token, shop] = splitCredential(raw);
     // #538: a pasted credential accepts a store host or its root URL only. A path, query,
     // fragment, port, userinfo or encoded separator is refused, never normalized away.
-    const host = (shop ?? "")
+    const typed = (shop ?? "")
       .trim()
       .toLowerCase()
       .replace(/^https?:\/\//, "")
       .replace(/\/$/, "");
+    // A bare store name ("mystore") was accepted before and still is: one label, nothing else.
+    const host = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(typed)
+      ? `${typed}.myshopify.com`
+      : typed;
     if (
       !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(host) ||
       normalizeShopDomain(host) !== host

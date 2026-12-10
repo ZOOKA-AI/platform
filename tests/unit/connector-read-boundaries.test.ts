@@ -341,3 +341,12 @@ describe("public connector credentials cannot choose an API action or network ho
     }
   );
 });
+
+describe("Shopify bare store names", () => {
+  it("still accepts a bare store name as its myshopify host", () => {
+    const spec = getConnectorSpec("shopify");
+    assert.ok(spec);
+    expect(spec.parse("synthetic-credential|MyStore")).toMatchObject({ shop: "mystore.myshopify.com" });
+    expect(() => spec.parse("synthetic-credential|mystore/admin")).toThrow("Invalid Shopify store domain");
+  });
+});
