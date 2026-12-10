@@ -8,7 +8,7 @@ permissions:
 jobs:
   lockfile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,13 +19,65 @@ jobs:
       - run: corepack enable
       - name: Generate candidate manifest in disposable checkout
         run: node scripts/qa/dependency-lock-preflight-368.mjs
+      - name: Test targeted ExcelJS archiver upgrade candidate
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs";
+          const p = JSON.parse(readFileSync("package.json", "utf8"));
+          if (p.dependencies.exceljs !== "^4.4.0") throw new Error("ExcelJS baseline changed");
+          if (p.pnpm.overrides["exceljs>archiver"]) throw new Error("Archiver override already present");
+          p.pnpm.overrides["exceljs>archiver"] = "7.0.1";
+          writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+          JS
       - name: Resolve lockfile without dependency scripts
         run: pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile
       - name: Verify frozen candidate lockfile
         run: pnpm install --lockfile-only --ignore-scripts --frozen-lockfile
       - name: Save reproducible candidate diff
         run: git diff -- package.json pnpm-lock.yaml > dependency-candidate.patch
+      - name: Install candidate without dependency scripts
+        run: pnpm install --ignore-scripts --frozen-lockfile
+      - name: Verify ExcelJS XLSX import and export (in-memory and streaming)
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { mkdtemp, rm } from "node:fs/promises";
+          import { tmpdir } from "node:os";
+          import { join } from "node:path";
+          import ExcelJS from "exceljs";
+          const wb = new ExcelJS.Workbook();
+          const sheet = wb.addWorksheet("بيانات");
+          sheet.addRow(["الخدمة", "القيمة"]);
+          sheet.addRow(["تنظيف", 12.5]);
+          sheet.getCell("B2").numFmt = "0.00";
+          sheet.getCell("B3").value = { formula: "B2*2", result: 25 };
+          const data = await wb.xlsx.writeBuffer();
+          const read = new ExcelJS.Workbook();
+          await read.xlsx.load(data);
+          const actual = read.getWorksheet("بيانات");
+          assert.equal(actual.getCell("A2").value, "تنظيف");
+          assert.equal(actual.getCell("B2").value, 12.5);
+          assert.equal(actual.getCell("B2").numFmt, "0.00");
+          assert.deepEqual(actual.getCell("B3").value, { formula: "B2*2", result: 25 });
+          const dir = await mkdtemp(join(tmpdir(), "excel-368-"));
+          try {
+            const file = join(dir, "stream.xlsx");
+            const stream = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: file, useStyles: true, useSharedStrings: true });
+            const ws = stream.addWorksheet("Streaming");
+            ws.addRow(["العين", 42]).commit();
+            ws.commit();
+            await stream.commit();
+            const check = new ExcelJS.Workbook();
+            await check.xlsx.readFile(file);
+            assert.equal(check.getWorksheet("Streaming").getCell("A1").value, "العين");
+            assert.equal(check.getWorksheet("Streaming").getCell("B1").value, 42);
+          } finally {
+            await rm(dir, { recursive: true, force: true });
+          }
+          console.log("ExcelJS candidate: buffer and streaming round trips passed");
+          JS
       - name: Audit production dependency candidate
+        if: always() && !cancelled()
         run: pnpm audit --prod --json > dependency-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
