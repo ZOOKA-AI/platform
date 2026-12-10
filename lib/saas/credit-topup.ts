@@ -27,12 +27,31 @@ export function creditsTopupEnabled(value = process.env.CREDITS_TOPUP_ENABLED) {
 }
 
 function testKey() {
-  const key = process.env.STRIPE_SECRET_KEY_TEST;
+  // Pasted dashboard values often carry a trailing newline or space; the key itself never does.
+  const key = process.env.STRIPE_SECRET_KEY_TEST?.trim();
   return key && /^(?:sk|rk)_test_[^\s]+$/.test(key) ? key : null;
 }
 
+function webhookSecret() {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET_TEST?.trim();
+  return secret && /^whsec_[^\s]+$/.test(secret) ? secret : null;
+}
+
 export function topupTestConfigured() {
-  return Boolean(testKey()) && /^whsec_[^\s]+$/.test(process.env.STRIPE_WEBHOOK_SECRET_TEST ?? "");
+  return Boolean(testKey()) && Boolean(webhookSecret());
+}
+
+/** Names the configuration problem without exposing any part of a secret beyond its public prefix. */
+export function topupConfigProblem(): string | null {
+  const key = process.env.STRIPE_SECRET_KEY_TEST?.trim() ?? "";
+  if (!testKey()) {
+    const prefix = /^(sk_test|rk_test|sk_live|rk_live|pk_test|pk_live|whsec)_/.exec(key)?.[1];
+    return `test_key_${prefix ?? (key ? "unrecognized" : "missing")}`;
+  }
+  if (!webhookSecret()) {
+    return (process.env.STRIPE_WEBHOOK_SECRET_TEST ?? "").trim() ? "webhook_secret_unrecognized" : "webhook_secret_missing";
+  }
+  return null;
 }
 
 /** The test-mode client. There is deliberately no fallback to the live key. */

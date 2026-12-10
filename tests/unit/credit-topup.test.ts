@@ -8,6 +8,7 @@ import {
   topupDescription,
   topupFromSession,
   topupLedgerKey,
+  topupConfigProblem,
   settleTopupSession,
 } from "../../lib/saas/credit-topup";
 
@@ -186,5 +187,25 @@ describe("Adaptive Pricing and return-page settlement", () => {
     expect((await settleTopupSession({ sessionId: base.id, organizationId: org }, { retrieve: async () => ({ ...base, id: "cs_test_otherSession01", amount_total: 500, currency: "usd" }), grant })).status).toBe("invalid");
     expect((await settleTopupSession({ sessionId: base.id, organizationId: org }, { retrieve: async () => { throw new Error("down"); }, grant })).status).toBe("unavailable");
     expect(granted).toBe(0);
+  });
+});
+
+describe("pasted test credentials", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("tolerates surrounding whitespace from a dashboard paste", () => {
+    vi.stubEnv("STRIPE_SECRET_KEY_TEST", "  sk_test_fixture\n");
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET_TEST", "whsec_fixture \n");
+    expect(topupTestConfigured()).toBe(true);
+    expect(topupConfigProblem()).toBeNull();
+  });
+  it("names the wrong key type by its public prefix only", () => {
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET_TEST", "whsec_fixture");
+    vi.stubEnv("STRIPE_SECRET_KEY_TEST", "pk_test_fixture");
+    expect(topupConfigProblem()).toBe("test_key_pk_test");
+    vi.stubEnv("STRIPE_SECRET_KEY_TEST", "sk_live_fixture");
+    expect(topupConfigProblem()).toBe("test_key_sk_live");
+    vi.stubEnv("STRIPE_SECRET_KEY_TEST", "garbage");
+    expect(topupConfigProblem()).toBe("test_key_unrecognized");
+    expect(topupConfigProblem()).not.toContain("garbage");
   });
 });

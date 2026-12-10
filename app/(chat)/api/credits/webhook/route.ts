@@ -10,7 +10,7 @@ import { getTopupStripe, topupFromSession, topupTestConfigured } from "@/lib/saa
  * key derived from the session id, so Stripe's retries and our own re-deliveries are no-ops.
  */
 export async function POST(request: Request) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET_TEST;
+  const secret = process.env.STRIPE_WEBHOOK_SECRET_TEST?.trim();
   if (process.env.VERCEL_ENV === "production" || !secret || !topupTestConfigured()) {
     return NextResponse.json({ error: "credits webhook not configured" }, { status: 503 });
   }
