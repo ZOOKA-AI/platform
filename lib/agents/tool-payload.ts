@@ -52,6 +52,8 @@ const ACCEPTED: Record<string, string[]> = {
   project_document_create: ["title", "brief", "projectId"],
   daily_evolution_cycle: ["projectId", "date"],
   browser_task_run: ["startUrl", "steps"],
+  // skill_run hands each step its own payload, filtered again per tool inside skill_run.
+  skill_run: ["skillId", "mode", "toolPayloads"],
 };
 
 export function acceptedPayloadKeys(tool: string): string[] {

@@ -1,8 +1,11 @@
 import { redirect } from "next/navigation";
 
+import { OperationalSkills } from "@/components/operational-skills";
 import { SkillsConsole } from "@/components/skills-console";
+import { WORKER_TOOLS } from "@/lib/agents/worker";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { lastSkillPasses } from "@/lib/skills/skill-runs";
 import { SKILL_PACKS } from "@/lib/skills/workspace-skill-packs";
 
 export default async function WorkspaceSkillsPage() {
@@ -12,6 +15,10 @@ export default async function WorkspaceSkillsPage() {
   }
 
   const lang = await getLang();
+  const passes = await lastSkillPasses(
+    context.organizationId,
+    context.user?.id ?? null
+  );
 
   return (
     <main
@@ -26,6 +33,11 @@ export default async function WorkspaceSkillsPage() {
         packs={Object.entries(SKILL_PACKS).map(([slug, { version, nameAr, nameEn }]) => ({
           slug, version, name: lang === "ar" ? nameAr : nameEn,
         }))}
+      />
+      <OperationalSkills
+        lang={lang}
+        lastPassedAt={passes}
+        registeredTools={new Set(Object.keys(WORKER_TOOLS))}
       />
     </main>
   );
