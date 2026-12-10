@@ -172,7 +172,7 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
         ...tokenProvider.auth(credential),
         Accept: "application/json",
         "User-Agent": "zooka-ai",
-        ...(isPost ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+        ...(isPost ? { "Content-Type": tokenProvider.validateContentType ?? "application/x-www-form-urlencoded" } : {}),
       },
       ...(isPost && tokenProvider.validateBody
         ? { body: tokenProvider.validateBody(credential) }
