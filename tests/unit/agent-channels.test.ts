@@ -186,7 +186,7 @@ it("honors opt-in Arabic replies for a Telegram channel", async () => {
   vi.stubEnv("AGENT_WEBHOOK_URL_PREVIEW", "https://qa.invalid/hook");
   vi.stubEnv("AGENT_WEBHOOK_KEY_PREVIEW", "fixture");
   try {
-    const credentials = parseChannelCredentials("telegram", '{"token":"fixture","replyLanguage":"ar"}');
+    const credentials = parseChannelCredentials("telegram", '{"token":"123:fixture","replyLanguage":"ar"}');
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ reply: "أهلًا" }));
     await askAgentForChannel({
       userId: "qa", provider: "telegram", senderId: "1234", text: "Hello",
@@ -201,11 +201,11 @@ it("honors opt-in Arabic replies for a Telegram channel", async () => {
 });
 
 it("restricts owner Telegram credentials to the exact private sender", () => {
-  const credentials = parseChannelCredentials("telegram", '{"token":"fixture","ownerTelegramUserId":"1234"}');
+  const credentials = parseChannelCredentials("telegram", '{"token":"123:fixture","ownerTelegramUserId":"1234"}');
   assert.ok(credentials);
   assert.equal(allowsTelegramSender(credentials, { type: "private", id: 1234 }, 1234), true);
   assert.equal(allowsTelegramSender(credentials, { type: "supergroup", id: 1234 }, 1234), false);
   assert.equal(allowsTelegramSender(credentials, { type: "private", id: 1234 }, 5678), false);
   assert.equal(allowsTelegramSender(credentials, { type: "private", id: 5678 }, 1234), false);
-  assert.equal(parseChannelCredentials("telegram", '{"token":"fixture","ownerTelegramUserId":1234}'), null);
+  assert.equal(parseChannelCredentials("telegram", '{"token":"123:fixture","ownerTelegramUserId":1234}'), null);
 });
