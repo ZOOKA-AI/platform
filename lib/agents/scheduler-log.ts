@@ -23,6 +23,7 @@ const RUN_ERROR_CODES = new Set([
   "emergency_stop",
   "lease_lost",
   "no_agent_identity",
+  "no_agent_with_tool",
   "retry_limit_reached",
   "stored_probe_mismatch",
   "task_has_no_tool",
