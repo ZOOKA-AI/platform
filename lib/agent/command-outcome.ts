@@ -24,6 +24,10 @@ export interface CommandExecutionState {
   summary?: string;
   evidence?: Record<string, unknown> | null;
   executionId?: string | null;
+  /** The immediate attempt did not succeed, but the task is still pending. */
+  immediateRunFailed?: boolean;
+  /** The task row's status as stored, when the caller read it. */
+  taskStatus?: string;
 }
 
 /** Another worker already holds the task: it is running, not failed. */
@@ -46,7 +50,8 @@ function state(
   extra: Omit<
     CommandExecutionState,
     "phase" | "taskId" | "labelAr" | "labelEn"
-  > = {}
+  > &
+    Partial<Pick<CommandExecutionState, "labelAr" | "labelEn">> = {}
 ): CommandExecutionState {
   return {
     phase,
@@ -74,8 +79,26 @@ function hasEvidence(value: Record<string, unknown>): boolean {
  */
 export function commandExecutionState(
   taskId: string,
-  ranNow: unknown
+  ranNow: unknown,
+  /** The task row's own status after the run, so the console never disagrees with the task list. */
+  taskStatus?: string | null
 ): CommandExecutionState {
+  const derived = deriveState(taskId, ranNow);
+  // The immediate attempt failed but the task itself is still waiting: say exactly that.
+  if (derived.phase === "failed" && taskStatus === "pending") {
+    return state("queued", taskId, {
+      reason: derived.reason,
+      executionId: derived.executionId,
+      immediateRunFailed: true,
+      taskStatus,
+      labelAr: "في الانتظار · التشغيل الفوري ما نجحش",
+      labelEn: "Waiting · immediate run failed",
+    });
+  }
+  return taskStatus ? { ...derived, taskStatus } : derived;
+}
+
+function deriveState(taskId: string, ranNow: unknown): CommandExecutionState {
   if (ranNow === undefined || ranNow === null || typeof ranNow !== "object") {
     return state("queued", taskId);
   }
@@ -119,6 +142,7 @@ const REASON_AR: Record<string, string> = {
   no_agent_with_tool:
     "مفيش وكيل نشط في مساحة العمل مسموح له بالأداة دي. فعّل وكيل أو اديله الأداة من مركز الوكلاء.",
   no_agent_identity: "الوكيل المكلّف بالمهمة مش نشط أو اتحذف.",
+  inspector_unavailable: "وكيل الفحص الداخلي متعطّل أو اتشالت منه أداة الفحص.",
   tool_not_assigned: "الوكيل اللي استلم المهمة مش مسموح له بالأداة دي.",
   emergency_stop: "إيقاف الطوارئ شغّال في مساحة العمل.",
   run_unavailable: "العامل ماقدرش يبدأ التنفيذ دلوقتي.",
@@ -143,6 +167,9 @@ export function describeCommandState(value: CommandExecutionState): string {
   }
   if (value.phase === "failed") {
     return `${head}\nالسبب: ${reasonAr(value.reason)}`;
+  }
+  if (value.immediateRunFailed) {
+    return `${head}\nالسبب: ${reasonAr(value.reason)}\nالمهمة لسه في الانتظار من غير أي محاولة تنفيذ، ومفيش تقرير لسه.`;
   }
   if (value.reason) {
     return `${head} (${value.reason})`;

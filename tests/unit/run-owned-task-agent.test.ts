@@ -7,12 +7,14 @@ const mocks = vi.hoisted(() => ({
   agentIdentityForTask: vi.fn(),
   firstAgentIdentityWithTool: vi.fn(),
   runTask: vi.fn(),
+  settleRefusedTask: vi.fn(),
 }));
 
 vi.mock("@/lib/agents/command-center", () => ({
   getTask: mocks.getTask,
   agentIdentityForTask: mocks.agentIdentityForTask,
   firstAgentIdentityWithTool: mocks.firstAgentIdentityWithTool,
+  settleRefusedTask: mocks.settleRefusedTask,
 }));
 vi.mock("@/lib/agents/commander-scope", () => ({
   withCommanderScope: (_org: string, work: () => unknown) => work(),
@@ -27,7 +29,7 @@ vi.mock("@/lib/agents/worker", () => ({
   runTask: mocks.runTask,
 }));
 
-import { runOwnedTask } from "@/lib/agents/run-owned-task";
+import { runOwnedTask, taskStatusAfterRun } from "@/lib/agents/run-owned-task";
 
 const task = (ownerAgentId: string | null) => ({
   id: "t1",
@@ -74,5 +76,41 @@ describe("runOwnedTask agent choice", () => {
     expect(mocks.agentIdentityForTask).toHaveBeenCalledWith("org-1", "agent-a");
     expect(mocks.firstAgentIdentityWithTool).not.toHaveBeenCalled();
     expect(result).toMatchObject({ ok: false, error: "no_agent_identity" });
+  });
+});
+
+describe("taskStatusAfterRun", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("closes a task refused for a reason waiting cannot fix, so screens agree", async () => {
+    mocks.settleRefusedTask.mockResolvedValue("failed");
+    const status = await taskStatusAfterRun("org-1", "t1", {
+      ok: false,
+      error: "no_agent_with_tool",
+    });
+    expect(mocks.settleRefusedTask).toHaveBeenCalledWith({
+      organizationId: "org-1",
+      taskId: "t1",
+      reason: "no_agent_with_tool",
+    });
+    expect(status).toBe("failed");
+  });
+
+  it("leaves a task pending when the refusal can clear by itself", async () => {
+    mocks.getTask.mockResolvedValue({ status: "pending" });
+    const status = await taskStatusAfterRun("org-1", "t1", {
+      ok: false,
+      error: "emergency_stop",
+    });
+    expect(mocks.settleRefusedTask).not.toHaveBeenCalled();
+    expect(status).toBe("pending");
+  });
+
+  it("never touches a task that ran", async () => {
+    mocks.getTask.mockResolvedValue({ status: "completed" });
+    expect(
+      await taskStatusAfterRun("org-1", "t1", { ok: true, status: "completed" })
+    ).toBe("completed");
+    expect(mocks.settleRefusedTask).not.toHaveBeenCalled();
   });
 });

@@ -105,4 +105,31 @@ describe("commandExecutionState", () => {
     expect(text).toContain("no_agent_with_tool");
     expect(text).toContain("مركز الوكلاء");
   });
+
+  it("says plainly when only the immediate run failed and the task is still waiting", () => {
+    const value = commandExecutionState(
+      "t1",
+      { ok: false, error: "emergency_stop" },
+      "pending"
+    );
+    expect(value.phase).toBe("queued");
+    expect(value.immediateRunFailed).toBe(true);
+    const text = describeCommandState(value);
+    expect(text).toContain("في الانتظار");
+    expect(text).toContain("emergency_stop");
+    expect(text).toContain("مفيش تقرير لسه");
+  });
+
+  it("agrees with a task that was closed as failed", () => {
+    const value = commandExecutionState(
+      "t1",
+      { ok: false, error: "tool_not_assigned" },
+      "failed"
+    );
+    expect(value).toMatchObject({
+      phase: "failed",
+      taskStatus: "failed",
+      reason: "tool_not_assigned",
+    });
+  });
 });

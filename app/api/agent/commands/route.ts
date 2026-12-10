@@ -76,15 +76,33 @@ export async function POST(request: Request) {
     // Wait for the tenant transaction that inserted the task to commit before
     // opening the worker's transaction, so the worker can see the new row.
     let ranNow: unknown;
+    let taskStatus: string | null = null;
     try {
-      const { runOwnedTask } = await import("@/lib/agents/run-owned-task");
-      ranNow = await runOwnedTask(organizationId, queuedTask.taskId);
+      const { runOwnedTask, taskStatusAfterRun } = await import(
+        "@/lib/agents/run-owned-task"
+      );
+      try {
+        ranNow = await runOwnedTask(organizationId, queuedTask.taskId);
+      } catch {
+        ranNow = { ok: false, error: "run_unavailable" };
+      }
+      // Read (and, for a final refusal, settle) the task row so this answer and the
+      // task list agree.
+      taskStatus = await taskStatusAfterRun(
+        organizationId,
+        queuedTask.taskId,
+        ranNow
+      ).catch(() => null);
     } catch {
       ranNow = { ok: false, error: "run_unavailable" };
     }
     // Recording the task is not the same as doing it: report the run's own state,
     // with the failure reason at the top level instead of buried in raw data.
-    const execution = commandExecutionState(queuedTask.taskId, ranNow);
+    const execution = commandExecutionState(
+      queuedTask.taskId,
+      ranNow,
+      taskStatus
+    );
     result.data = { ...queuedTask, ranNow, execution };
     return Response.json(
       {
@@ -93,7 +111,7 @@ export async function POST(request: Request) {
         // The command's own text promises a report; keep it only while that promise can
         // still be kept. A failed run shows its state and reason alone.
         message:
-          execution.phase === "failed"
+          execution.phase === "failed" || execution.immediateRunFailed
             ? describeCommandState(execution)
             : [describeCommandState(execution), result.message]
                 .filter(Boolean)
@@ -107,7 +125,8 @@ export async function POST(request: Request) {
     ? 200
     : result.error === "forbidden_role"
       ? 403
-      : result.error === "paid_disabled"
+      : result.error === "paid_disabled" ||
+          result.error === "inspector_unavailable"
         ? 409
         : result.error === "daily_image_limit"
           ? 429

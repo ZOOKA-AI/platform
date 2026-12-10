@@ -4,6 +4,7 @@ import {
   agentIdentityForTask,
   firstAgentIdentityWithTool,
   getTask,
+  settleRefusedTask,
 } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
@@ -66,5 +67,33 @@ export async function runOwnedTask(
       tool,
       payload: toolPayloadFor(tool, payload),
     });
+  });
+}
+
+/** Refusals that waiting cannot fix: the task is closed as failed so every screen agrees. */
+export const FINAL_REFUSALS = new Set([
+  "no_agent_with_tool",
+  "no_agent_identity",
+  "tool_not_assigned",
+  "task_has_no_tool",
+]);
+
+/**
+ * After the immediate run, the task's own status, with a final refusal recorded on the task.
+ * A refusal that can clear by itself (emergency stop, a busy worker) leaves the task pending.
+ */
+export async function taskStatusAfterRun(
+  organizationId: string,
+  taskId: string,
+  ranNow: unknown
+): Promise<string | null> {
+  return withCommanderScope(organizationId, async () => {
+    const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
+    const reason = typeof outcome.error === "string" ? outcome.error : null;
+    if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {
+      return settleRefusedTask({ organizationId, taskId, reason });
+    }
+    const task = await getTask({ organizationId, taskId });
+    return task?.status ?? null;
   });
 }
