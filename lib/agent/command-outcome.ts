@@ -7,9 +7,14 @@
  * run attempt into one of four plain states with the reason kept visible.
  */
 
-export type CommandPhase = "queued" | "running" | "awaiting_approval" | "completed" | "failed";
+export type CommandPhase =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "failed";
 
-export type CommandExecutionState = {
+export interface CommandExecutionState {
   phase: CommandPhase;
   taskId: string;
   labelAr: string;
@@ -19,10 +24,13 @@ export type CommandExecutionState = {
   summary?: string;
   evidence?: Record<string, unknown> | null;
   executionId?: string | null;
-};
+}
 
 /** Another worker already holds the task: it is running, not failed. */
-const IN_PROGRESS_ERRORS = new Set(["task_already_claimed", "duplicate_execution"]);
+const IN_PROGRESS_ERRORS = new Set([
+  "task_already_claimed",
+  "duplicate_execution",
+]);
 
 const LABELS: Record<CommandPhase, { ar: string; en: string }> = {
   queued: { ar: "اتسجّل", en: "Recorded" },
@@ -35,16 +43,27 @@ const LABELS: Record<CommandPhase, { ar: string; en: string }> = {
 function state(
   phase: CommandPhase,
   taskId: string,
-  extra: Omit<CommandExecutionState, "phase" | "taskId" | "labelAr" | "labelEn"> = {}
+  extra: Omit<
+    CommandExecutionState,
+    "phase" | "taskId" | "labelAr" | "labelEn"
+  > = {}
 ): CommandExecutionState {
-  return { phase, taskId, labelAr: LABELS[phase].ar, labelEn: LABELS[phase].en, ...extra };
+  return {
+    phase,
+    taskId,
+    labelAr: LABELS[phase].ar,
+    labelEn: LABELS[phase].en,
+    ...extra,
+  };
 }
 
 function hasEvidence(value: Record<string, unknown>): boolean {
   const evidence = value.evidence;
   const summary = value.summary;
   return (
-    (typeof evidence === "object" && evidence !== null && Object.keys(evidence).length > 0) ||
+    (typeof evidence === "object" &&
+      evidence !== null &&
+      Object.keys(evidence).length > 0) ||
     (typeof summary === "string" && summary.trim().length > 0)
   );
 }
@@ -53,20 +72,28 @@ function hasEvidence(value: Record<string, unknown>): boolean {
  * @param taskId the task the command recorded
  * @param ranNow the immediate run attempt's outcome, or undefined when none was made
  */
-export function commandExecutionState(taskId: string, ranNow: unknown): CommandExecutionState {
+export function commandExecutionState(
+  taskId: string,
+  ranNow: unknown
+): CommandExecutionState {
   if (ranNow === undefined || ranNow === null || typeof ranNow !== "object") {
     return state("queued", taskId);
   }
   const outcome = ranNow as Record<string, unknown>;
   const status = typeof outcome.status === "string" ? outcome.status : "";
   const error = typeof outcome.error === "string" ? outcome.error : undefined;
-  const summary = typeof outcome.summary === "string" ? outcome.summary : undefined;
-  const executionId = typeof outcome.executionId === "string" ? outcome.executionId : null;
+  const summary =
+    typeof outcome.summary === "string" ? outcome.summary : undefined;
+  const executionId =
+    typeof outcome.executionId === "string" ? outcome.executionId : null;
 
   if (outcome.ok === true && status === "completed") {
     // "It worked" without anything to show for it is not proof.
     if (!hasEvidence(outcome)) {
-      return state("failed", taskId, { reason: "completed_without_evidence", executionId });
+      return state("failed", taskId, {
+        reason: "completed_without_evidence",
+        executionId,
+      });
     }
     const evidence =
       typeof outcome.evidence === "object" && outcome.evidence !== null
@@ -87,11 +114,38 @@ export function commandExecutionState(taskId: string, ranNow: unknown): CommandE
   });
 }
 
+/** Plain Arabic for the reasons an owner can act on; the code stays alongside it. */
+const REASON_AR: Record<string, string> = {
+  no_agent_with_tool:
+    "مفيش وكيل نشط في مساحة العمل مسموح له بالأداة دي. فعّل وكيل أو اديله الأداة من مركز الوكلاء.",
+  no_agent_identity: "الوكيل المكلّف بالمهمة مش نشط أو اتحذف.",
+  tool_not_assigned: "الوكيل اللي استلم المهمة مش مسموح له بالأداة دي.",
+  emergency_stop: "إيقاف الطوارئ شغّال في مساحة العمل.",
+  run_unavailable: "العامل ماقدرش يبدأ التنفيذ دلوقتي.",
+  completed_without_evidence:
+    "التنفيذ قال إنه خلص من غير أي دليل، فمش هنعتبره نجاح.",
+  retry_limit_reached: "المهمة وصلت لأقصى عدد محاولات.",
+};
+
+export function reasonAr(reason: string | undefined): string {
+  if (!reason) {
+    return "غير معروف";
+  }
+  const plain = REASON_AR[reason];
+  return plain ? `${plain} (${reason})` : reason;
+}
+
 /** One line for the console, with the reason never hidden in raw data. */
 export function describeCommandState(value: CommandExecutionState): string {
   const head = `${value.labelAr} · المهمة ${value.taskId}`;
-  if (value.phase === "completed") return value.summary ? `${head}\n${value.summary}` : head;
-  if (value.phase === "failed") return `${head}\nالسبب: ${value.reason ?? "غير معروف"}`;
-  if (value.reason) return `${head} (${value.reason})`;
+  if (value.phase === "completed") {
+    return value.summary ? `${head}\n${value.summary}` : head;
+  }
+  if (value.phase === "failed") {
+    return `${head}\nالسبب: ${reasonAr(value.reason)}`;
+  }
+  if (value.reason) {
+    return `${head} (${value.reason})`;
+  }
   return head;
 }

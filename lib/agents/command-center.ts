@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { agentAllowsTool } from "@/lib/agents/agent-tools";
 import {
   agentApproval,
   agentDecision,
@@ -474,6 +475,24 @@ export async function firstAgentIdentity(organizationId: string) {
     .orderBy(agentIdentity.createdAt)
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * The oldest active agent of the workspace that is assigned `tool`.
+ *
+ * An unassigned task used to run as the oldest active agent whatever its tools, so a
+ * workspace whose first agent lacked the tool was refused with "tool_not_assigned" even
+ * when another active agent had it. This picks an agent that is already allowed to run
+ * the tool; it never widens any agent's permissions.
+ */
+export async function firstAgentIdentityWithTool(organizationId: string, tool: string) {
+  const rows = await db
+    .select(AGENT_FOR_SCHEDULER)
+    .from(agentIdentity)
+    .where(and(eq(agentIdentity.organizationId, organizationId), eq(agentIdentity.status, "active")))
+    .orderBy(agentIdentity.createdAt)
+    .limit(50);
+  return rows.find((row) => agentAllowsTool(row, tool)) ?? null;
 }
 
 /**

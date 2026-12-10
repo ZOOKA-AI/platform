@@ -1,6 +1,10 @@
 import "server-only";
 
-import { agentIdentityForTask, getTask } from "@/lib/agents/command-center";
+import {
+  agentIdentityForTask,
+  firstAgentIdentityWithTool,
+  getTask,
+} from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
@@ -23,36 +27,40 @@ export async function runOwnedTask(
 > {
   return withCommanderScope(organizationId, async () => {
     const task = await getTask({ organizationId, taskId });
-    if (!task)
+    if (!task) {
       return {
         ok: false as const,
         status: "rejected" as const,
         taskId,
         error: "task_not_found",
       };
+    }
     const payload = (task.payload ?? {}) as Record<string, unknown>;
     const tool =
       typeof payload.tool === "string" && WORKER_TOOLS[payload.tool]
         ? payload.tool
         : null;
-    if (!tool)
+    if (!tool) {
       return {
         ok: false as const,
         status: "rejected" as const,
         taskId,
         error: "task_has_no_tool",
       };
-    const agent = await agentIdentityForTask(
-      organizationId,
-      task.ownerAgentId ?? null
-    );
-    if (!agent)
+    }
+    // An assigned task runs as its agent or not at all. An unassigned one runs as an
+    // active agent that is already allowed this tool, so the worker's own gate passes.
+    const agent = task.ownerAgentId
+      ? await agentIdentityForTask(organizationId, task.ownerAgentId)
+      : await firstAgentIdentityWithTool(organizationId, tool);
+    if (!agent) {
       return {
         ok: false as const,
         status: "rejected" as const,
         taskId,
-        error: "no_agent_identity",
+        error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
       };
+    }
     return runTask(agent as never, {
       taskId,
       tool,

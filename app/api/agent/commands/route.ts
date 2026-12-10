@@ -1,7 +1,10 @@
+import {
+  commandExecutionState,
+  describeCommandState,
+} from "@/lib/agent/command-outcome";
+import { commandCatalogue, runCommand } from "@/lib/agent/commands";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
-import { commandCatalogue, runCommand } from "@/lib/agent/commands";
-import { commandExecutionState, describeCommandState } from "@/lib/agent/command-outcome";
 import { ChatbotError } from "@/lib/errors";
 
 /**
@@ -27,7 +30,8 @@ export async function GET() {
       commands: commandCatalogue(),
       configured: {
         googleIntegrations: Boolean(
-          process.env.GOOGLE_OAUTH_CLIENT_ID ?? process.env.GOOGLE_DRIVE_CLIENT_ID
+          process.env.GOOGLE_OAUTH_CLIENT_ID ??
+            process.env.GOOGLE_DRIVE_CLIENT_ID
         ),
         imageGeneration: Boolean(process.env.AI_GATEWAY_API_KEY),
         blobStorage: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
@@ -53,7 +57,8 @@ export async function POST(request: Request) {
     return new ChatbotError("bad_request:api").toResponse();
   }
 
-  const command = typeof payload.command === "string" ? payload.command.trim() : "";
+  const command =
+    typeof payload.command === "string" ? payload.command.trim() : "";
   if (!command || command.length > 2000) {
     return new ChatbotError("bad_request:api").toResponse();
   }
@@ -61,7 +66,10 @@ export async function POST(request: Request) {
   const { organizationId, user, role } = context;
   // The command orchestrator commits its database phases before external work.
   const { queuedTask, ...result } = await runCommand({
-    organizationId, userId: user.id, role, text: command,
+    organizationId,
+    userId: user.id,
+    role,
+    text: command,
   });
 
   if (result.ok && queuedTask) {
@@ -82,7 +90,14 @@ export async function POST(request: Request) {
       {
         ...result,
         execution,
-        message: [describeCommandState(execution), result.message].filter(Boolean).join("\n"),
+        // The command's own text promises a report; keep it only while that promise can
+        // still be kept. A failed run shows its state and reason alone.
+        message:
+          execution.phase === "failed"
+            ? describeCommandState(execution)
+            : [describeCommandState(execution), result.message]
+                .filter(Boolean)
+                .join("\n"),
       },
       { status: 200, headers: { "cache-control": "no-store" } }
     );
