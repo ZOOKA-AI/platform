@@ -47,6 +47,7 @@ describe("rankDueSoon", () => {
   });
   it("drafts a friendly Arabic pre-due reminder", () => {
     const [u] = rankDueSoon([inv("in_2", 9900, -1, { number: "ZK-9", customer_name: "مطعم النخيل" })], NOW);
-    expect(draftReminder(u, "ar")).toContain("تستحق خلال 1 يوم");
+    expect(draftReminder(u, "ar")).toContain("تستحق بكرة");
+    expect(draftReminder(u, "en")).toContain("is due tomorrow");
   });
 });

@@ -13,7 +13,8 @@ const T = {
 };
 
 const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
-  const initial: Lang = (userContext?.locale ?? "").toLowerCase().startsWith("ar") ? "ar" : "en";
+  // ZOOKA leads with Arabic; the toggle switches to English for the session.
+  const initial: Lang = "ar";
   const [lang, setLang] = useState<Lang>(initial);
   const [items, setItems] = useState<RankedInvoice[] | null>(null);
   const [soon, setSoon] = useState<UpcomingInvoice[]>([]);

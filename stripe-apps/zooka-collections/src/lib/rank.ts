@@ -88,14 +88,19 @@ export function rankDueSoon(invoices: InvoiceLike[], nowSeconds: number, withinD
   return invoices
     .filter((inv) => inv.status === "open" && inv.amount_remaining > 0 && inv.due_date && inv.due_date > nowSeconds &&
       inv.due_date - nowSeconds <= withinDays * DAY)
-    .map((inv) => ({ ...inv, daysUntilDue: Math.ceil(((inv.due_date as number) - nowSeconds) / DAY) }))
+    .map((inv) => ({ ...inv, daysUntilDue: Math.max(1, Math.round(((inv.due_date as number) - nowSeconds) / DAY)) }))
     .sort((a, b) => (a.due_date ?? 0) - (b.due_date ?? 0) || b.amount_remaining - a.amount_remaining)
     .slice(0, limit);
 }
 
+export function whenDue(days: number, lang: Lang): string {
+  if (lang === "ar") return days <= 1 ? "بكرة" : days === 2 ? "بعد يومين" : `بعد ${days} أيام`;
+  return days <= 1 ? "tomorrow" : `in ${days} days`;
+}
+
 export function dueSoonReason(inv: UpcomingInvoice, lang: Lang): string {
   const amount = formatAmount(inv.amount_remaining, inv.currency, lang);
-  return lang === "ar" ? `تستحق خلال ${inv.daysUntilDue} يوم، والمبلغ ${amount}` : `Due in ${inv.daysUntilDue} days, ${amount}`;
+  return lang === "ar" ? `تستحق ${whenDue(inv.daysUntilDue, "ar")}، والمبلغ ${amount}` : `Due ${whenDue(inv.daysUntilDue, "en")}, ${amount}`;
 }
 
 /** A gentle pre-due reminder: keeps the relationship warm and avoids the invoice going late. */
@@ -105,6 +110,6 @@ export function draftReminder(inv: UpcomingInvoice, lang: Lang, business = "our 
   const ref = inv.number || inv.id;
   const link = inv.hosted_invoice_url ? (lang === "ar" ? `\nرابط الدفع: ${inv.hosted_invoice_url}` : `\nPay online: ${inv.hosted_invoice_url}`) : "";
   return lang === "ar"
-    ? `مرحبًا ${name}،\n\nتذكير ودّي بأن الفاتورة رقم ${ref} بمبلغ ${amount} تستحق خلال ${inv.daysUntilDue} يوم.${link}\n\nشكرًا لتعاملك معنا.\n${business}`
-    : `Hi ${name},\n\nA friendly heads-up that invoice ${ref} for ${amount} is due in ${inv.daysUntilDue} days.${link}\n\nThank you for your business.\n${business}`;
+    ? `مرحبًا ${name}،\n\nتذكير ودّي بأن الفاتورة رقم ${ref} بمبلغ ${amount} تستحق ${whenDue(inv.daysUntilDue, "ar")}.${link}\n\nشكرًا لتعاملك معنا.\n${business}`
+    : `Hi ${name},\n\nA friendly heads-up that invoice ${ref} for ${amount} is due ${whenDue(inv.daysUntilDue, "en")}.${link}\n\nThank you for your business.\n${business}`;
 }
