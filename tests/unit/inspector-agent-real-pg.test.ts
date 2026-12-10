@@ -25,14 +25,14 @@ vi.mock("@/lib/db/queries", () => ({
 import {
   countOtherActiveAgents,
   createTask,
-  isInspectorAgent,
-  restartTask,
-  retryTask,
   ensureInspectorAgent,
   firstAgentIdentity,
   firstAgentIdentityWithTool,
   INSPECTOR_TOOL,
   inspectorSlug,
+  isInspectorAgent,
+  restartTask,
+  retryTask,
   settleRefusedTask,
 } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
@@ -69,18 +69,22 @@ async function applyMigrations() {
     );
     for (const part of body.split("--> statement-breakpoint")) {
       const statement = part.trim();
-      if (!statement) continue;
+      if (!statement) {
+        continue;
+      }
       if (
         /REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public/i.test(
           statement
         )
-      )
+      ) {
         continue;
+      }
       try {
         await admin.unsafe(statement);
       } catch (error) {
-        if (!/already exists|does not exist/i.test((error as Error).message))
+        if (!/already exists|does not exist/i.test((error as Error).message)) {
           throw error;
+        }
       }
     }
   }
@@ -104,7 +108,9 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
   }, 60_000);
 
   afterAll(async () => {
-    await admin.unsafe("select pg_advisory_unlock(727272)").catch(() => {});
+    await admin
+      .unsafe("select pg_advisory_unlock(727272)")
+      .catch(() => undefined);
     await admin?.end();
   });
 

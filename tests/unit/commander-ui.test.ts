@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 // The routes import server-only code, and next-auth does not resolve under vitest.
 vi.mock("server-only", () => ({}));
@@ -24,18 +24,25 @@ vi.mock("@/lib/agents/auth", () => {
     kind: string;
     organizationId?: string;
     agent?: { organizationId: string };
-  }) => (caller.kind === "agent" ? caller.agent!.organizationId : caller.organizationId!);
+  }) =>
+    caller.kind === "agent"
+      ? caller.agent?.organizationId
+      : caller.organizationId;
   const canManage = (caller: { kind: string; role?: string }) =>
-    caller.kind === "owner" && (caller.role === "owner" || caller.role === "admin");
+    caller.kind === "owner" &&
+    (caller.role === "owner" || caller.role === "admin");
   return {
     resolveCaller: async () => state.caller,
     callerOrganizationId,
     canManage,
     json: (data: unknown, status = 200) =>
       Response.json(data, { status, headers: { "cache-control": "no-store" } }),
-    unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
-    forbidden: (reason: string) => Response.json({ error: "forbidden", reason }, { status: 403 }),
-    badRequest: (reason: string) => Response.json({ error: "bad_request", reason }, { status: 400 }),
+    unauthorized: () =>
+      Response.json({ error: "unauthorized" }, { status: 401 }),
+    forbidden: (reason: string) =>
+      Response.json({ error: "forbidden", reason }, { status: 403 }),
+    badRequest: (reason: string) =>
+      Response.json({ error: "bad_request", reason }, { status: 400 }),
   };
 });
 
@@ -46,10 +53,15 @@ vi.mock("@/lib/agents/command-center", () => ({
     return state.retryResult;
   },
 }));
-vi.mock("@/lib/agents/task-attempts", () => ({ taskAttemptBudget: async () => state.budget }));
+vi.mock("@/lib/agents/task-attempts", () => ({
+  taskAttemptBudget: async () => state.budget,
+}));
 
 import { copyOf } from "@/components/commander/copy";
-import { canOffer, retryBlockedReason } from "@/components/commander/permissions";
+import {
+  canOffer,
+  retryBlockedReason,
+} from "@/components/commander/permissions";
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
@@ -75,7 +87,10 @@ const agentKey: Caller = {
 function request(body: unknown, id = TASK) {
   return new Request(`http://localhost/api/agents/tasks/${id}/retry`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer key" },
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer key",
+    },
     body: JSON.stringify(body),
   });
 }
@@ -96,55 +111,121 @@ afterEach(() => {
 
 describe("PHASE 4: which actions the interface may offer", () => {
   test("a member is offered no state change, whatever the status", () => {
-    for (const status of ["pending", "in_progress", "failed", "cancelled", "completed"]) {
-      assert.equal(canOffer("cancel", { canManage: false, status }), false, status);
-      assert.equal(canOffer("retry", { canManage: false, status }), false, status);
-      assert.equal(canOffer("decide", { canManage: false, status: "pending" }), false);
+    for (const status of [
+      "pending",
+      "in_progress",
+      "failed",
+      "cancelled",
+      "completed",
+    ]) {
+      assert.equal(
+        canOffer("cancel", { canManage: false, status }),
+        false,
+        status
+      );
+      assert.equal(
+        canOffer("retry", { canManage: false, status }),
+        false,
+        status
+      );
+      assert.equal(
+        canOffer("decide", { canManage: false, status: "pending" }),
+        false
+      );
     }
   });
 
   test("cancel only while the work is open", () => {
-    assert.equal(canOffer("cancel", { canManage: true, status: "pending" }), true);
-    assert.equal(canOffer("cancel", { canManage: true, status: "in_progress" }), true);
+    assert.equal(
+      canOffer("cancel", { canManage: true, status: "pending" }),
+      true
+    );
+    assert.equal(
+      canOffer("cancel", { canManage: true, status: "in_progress" }),
+      true
+    );
     for (const status of ["completed", "failed", "cancelled"]) {
-      assert.equal(canOffer("cancel", { canManage: true, status }), false, status);
+      assert.equal(
+        canOffer("cancel", { canManage: true, status }),
+        false,
+        status
+      );
     }
   });
 
   test("retry only from a settled failure, never from work that is running or done", () => {
-    assert.equal(canOffer("retry", { canManage: true, status: "failed" }), true);
-    assert.equal(canOffer("retry", { canManage: true, status: "cancelled" }), true);
+    assert.equal(
+      canOffer("retry", { canManage: true, status: "failed" }),
+      true
+    );
+    assert.equal(
+      canOffer("retry", { canManage: true, status: "cancelled" }),
+      true
+    );
     for (const status of ["pending", "in_progress", "completed"]) {
-      assert.equal(canOffer("retry", { canManage: true, status }), false, status);
+      assert.equal(
+        canOffer("retry", { canManage: true, status }),
+        false,
+        status
+      );
     }
   });
 
   test("a decision is offered only for a pending approval", () => {
-    assert.equal(canOffer("decide", { canManage: true, status: "pending" }), true);
-    assert.equal(canOffer("decide", { canManage: true, status: "approved" }), false);
-    assert.equal(canOffer("decide", { canManage: true, status: "rejected" }), false);
+    assert.equal(
+      canOffer("decide", { canManage: true, status: "pending" }),
+      true
+    );
+    assert.equal(
+      canOffer("decide", { canManage: true, status: "approved" }),
+      false
+    );
+    assert.equal(
+      canOffer("decide", { canManage: true, status: "rejected" }),
+      false
+    );
   });
 
   test("a retry that the server would refuse is explained before the click", () => {
     assert.equal(
-      retryBlockedReason({ status: "failed", approvalRequired: true }, "rejected"),
+      retryBlockedReason(
+        { status: "failed", approvalRequired: true },
+        "rejected"
+      ),
       "approval_rejected"
     );
-    assert.equal(retryBlockedReason({ status: "failed", approvalRequired: true }, "approved"), null);
-    assert.equal(retryBlockedReason({ status: "failed", approvalRequired: false }, "rejected"), null);
+    assert.equal(
+      retryBlockedReason(
+        { status: "failed", approvalRequired: true },
+        "approved"
+      ),
+      null
+    );
+    assert.equal(
+      retryBlockedReason(
+        { status: "failed", approvalRequired: false },
+        "rejected"
+      ),
+      null
+    );
   });
 });
 
 describe("PHASE 4: both languages carry the same interface", () => {
   const keyPaths = (value: unknown, prefix = ""): string[] => {
-    if (!value || typeof value !== "object") return [prefix];
+    if (!value || typeof value !== "object") {
+      return [prefix];
+    }
     return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
       keyPaths(v, prefix ? `${prefix}.${k}` : k)
     );
   };
 
   test("Arabic and English define exactly the same keys", () => {
-    assert.deepEqual(keyPaths(copyOf("ar")).sort(), keyPaths(copyOf("en")).sort());
+    assert.deepEqual(
+      keyPaths(copyOf("ar")).sort(),
+      keyPaths(copyOf("en")).sort()
+    );
   });
 
   test("every status the API can return has a label in both languages", () => {
@@ -173,8 +254,16 @@ describe("PHASE 4: both languages carry the same interface", () => {
       "approval_rejected",
       "invalid_body",
     ]) {
-      assert.notEqual(copyOf("ar").errors[code], undefined, `ar missing ${code}`);
-      assert.notEqual(copyOf("en").errors[code], undefined, `en missing ${code}`);
+      assert.notEqual(
+        copyOf("ar").errors[code],
+        undefined,
+        `ar missing ${code}`
+      );
+      assert.notEqual(
+        copyOf("en").errors[code],
+        undefined,
+        `en missing ${code}`
+      );
     }
   });
 });
@@ -194,7 +283,11 @@ describe("PHASE 5: the retry endpoint enforces authorisation itself", () => {
     const response = await POST(request({ reason: "again" }), ctx());
     assert.equal(response.status, 403);
     assert.equal((await response.json()).reason, "owner_or_admin_required");
-    assert.equal(state.retryCalls.length, 0, "the refusal happens before any write");
+    assert.equal(
+      state.retryCalls.length,
+      0,
+      "the refusal happens before any write"
+    );
   });
 
   test("a member cannot retry either", async () => {
@@ -212,12 +305,20 @@ describe("PHASE 5: the retry endpoint enforces authorisation itself", () => {
       request({ reason: "again", organizationId: ORG_B }),
       ctx()
     );
-    assert.equal(response.status, 400, "an unexpected field is rejected, not ignored");
+    assert.equal(
+      response.status,
+      400,
+      "an unexpected field is rejected, not ignored"
+    );
 
     const clean = await POST(request({ reason: "again" }), ctx());
     assert.equal(clean.status, 200);
     assert.equal(state.retryCalls.length, 1);
-    assert.equal(state.retryCalls[0].organizationId, ORG_A, "the tenant comes from the session");
+    assert.equal(
+      state.retryCalls[0].organizationId,
+      ORG_A,
+      "the tenant comes from the session"
+    );
     assert.equal(state.retryCalls[0].by, "user-1");
   });
 
@@ -238,7 +339,10 @@ describe("PHASE 5: the retry endpoint enforces authorisation itself", () => {
 
   test("a task whose tool attempts are spent is not re-queued; it points to a new run", async () => {
     state.caller = owner(ORG_A);
-    state.existingTask = { id: TASK, payload: { tool: "workspace_readiness_inspect" } };
+    state.existingTask = {
+      id: TASK,
+      payload: { tool: "workspace_readiness_inspect" },
+    };
     state.budget = { attempts: 1, maxAttempts: 1, exhausted: true };
     const { POST } = await import("@/app/api/agents/tasks/[id]/retry/route");
     const response = await POST(request({ reason: "again" }), ctx());
@@ -251,7 +355,10 @@ describe("PHASE 5: the retry endpoint enforces authorisation itself", () => {
 
   test("a malformed id or a missing reason never reaches the domain", async () => {
     const { POST } = await import("@/app/api/agents/tasks/[id]/retry/route");
-    const badId = await POST(request({ reason: "again" }, "not-a-uuid"), ctx("not-a-uuid"));
+    const badId = await POST(
+      request({ reason: "again" }, "not-a-uuid"),
+      ctx("not-a-uuid")
+    );
     assert.equal(badId.status, 400);
 
     const noReason = await POST(request({}), ctx());
