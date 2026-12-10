@@ -12,6 +12,7 @@ export type CommandPhase =
   | "running"
   | "awaiting_approval"
   | "completed"
+  | "cancelled"
   | "failed";
 
 export interface CommandExecutionState {
@@ -41,6 +42,7 @@ const LABELS: Record<CommandPhase, { ar: string; en: string }> = {
   running: { ar: "جارٍ التنفيذ", en: "Running" },
   awaiting_approval: { ar: "بانتظار الموافقة", en: "Awaiting approval" },
   completed: { ar: "اكتمل بالدليل", en: "Completed with evidence" },
+  cancelled: { ar: "اتلغت", en: "Cancelled" },
   failed: { ar: "فشل", en: "Failed" },
 };
 
@@ -123,6 +125,10 @@ function deriveState(taskId: string, ranNow: unknown): CommandExecutionState {
         ? (outcome.evidence as Record<string, unknown>)
         : null;
     return state("completed", taskId, { summary, evidence, executionId });
+  }
+  if (status === "cancelled") {
+    // Stopped on purpose (by the owner or an emergency stop): not a failure.
+    return state("cancelled", taskId, { reason: error, executionId });
   }
   if (status === "awaiting_approval") {
     return state("awaiting_approval", taskId, { reason: error, executionId });

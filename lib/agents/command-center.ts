@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, notLike, or, sql } from "drizzle-orm";
-import { agentAllowsTool } from "@/lib/agents/agent-tools";
+import { agentAllowsTool } from "@/lib/agents/tool-policy";
 import {
   agentApproval,
   agentDecision,
@@ -335,10 +335,25 @@ export async function countOtherActiveAgents(input: { organizationId: string; ag
       and(
         eq(agentIdentity.organizationId, input.organizationId),
         eq(agentIdentity.status, "active"),
-        ne(agentIdentity.id, input.agentId)
+        ne(agentIdentity.id, input.agentId),
+        // The internal inspector cannot execute ordinary work, so it does not count as
+        // the workspace's remaining way to run tasks.
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`)
       )
     );
   return rows.length;
+}
+
+/** Whether this agent is the workspace's internal inspector. */
+export async function isInspectorAgent(input: { organizationId: string; agentId: string }) {
+  const [row] = await db
+    .select({ slug: agentIdentity.slug })
+    .from(agentIdentity)
+    .where(
+      and(eq(agentIdentity.id, input.agentId), eq(agentIdentity.organizationId, input.organizationId))
+    )
+    .limit(1);
+  return Boolean(row?.slug.startsWith(INSPECTOR_SLUG_PREFIX));
 }
 
 export async function heartbeat(agent: AgentIdentity) {
@@ -1457,6 +1472,7 @@ export async function retryTask(input: {
       status: agentTask.status,
       title: agentTask.title,
       approvalRequired: agentTask.approvalRequired,
+      ownerAgentId: agentTask.ownerAgentId,
     })
     .from(agentTask)
     .where(
@@ -1480,13 +1496,19 @@ export async function retryTask(input: {
     }
   }
 
+  // A platform check stays with the workspace's internal inspector: it is the only agent
+  // meant to run it, and an unassigned retry would never reach it.
+  const keepOwner =
+    target.ownerAgentId !== null &&
+    (await isInspectorAgent({ organizationId: input.organizationId, agentId: target.ownerAgentId }));
+
   // Conditional on the status that was read, so a retry racing a late report or a
   // second retry cannot both win.
   const [row] = await db
     .update(agentTask)
     .set({
       status: "pending",
-      ownerAgentId: null,
+      ownerAgentId: keepOwner ? target.ownerAgentId : null,
       claimedAt: null,
       reportedAt: null,
       evidence: null,

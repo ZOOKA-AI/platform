@@ -13,7 +13,7 @@ type CommandInfo = {
 };
 
 type Execution = {
-  phase: "queued" | "running" | "awaiting_approval" | "completed" | "failed";
+  phase: "queued" | "running" | "awaiting_approval" | "completed" | "cancelled" | "failed";
   taskId: string;
   labelAr: string;
   reason?: string;
@@ -33,6 +33,7 @@ const PHASE_CLASS: Record<Execution["phase"], string> = {
   running: "border-amber-500/50 text-amber-700 dark:text-amber-400",
   awaiting_approval: "border-amber-500/50 text-amber-700 dark:text-amber-400",
   completed: "border-emerald-600/50 text-emerald-700 dark:text-emerald-400",
+  cancelled: "border-muted-foreground/40 text-muted-foreground",
   failed: "border-destructive/60 text-destructive",
 };
 

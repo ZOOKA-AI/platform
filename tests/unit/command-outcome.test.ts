@@ -132,4 +132,14 @@ describe("commandExecutionState", () => {
       reason: "tool_not_assigned",
     });
   });
+
+  it("shows a cancelled task as cancelled, not failed", () => {
+    const value = commandExecutionState(
+      "t1",
+      { ok: false, status: "cancelled", error: "cancelled_during_execution" },
+      "cancelled"
+    );
+    expect(value.phase).toBe("cancelled");
+    expect(value.labelAr).toBe("اتلغت");
+  });
 });

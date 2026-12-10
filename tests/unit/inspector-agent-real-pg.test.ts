@@ -23,7 +23,10 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 
 import {
+  countOtherActiveAgents,
   createTask,
+  isInspectorAgent,
+  retryTask,
   ensureInspectorAgent,
   firstAgentIdentity,
   firstAgentIdentityWithTool,
@@ -209,5 +212,102 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
     );
     assert.equal(found?.id, eligible.id);
     await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_C}`;
+  });
+
+  test("a retried platform check stays with the inspector; other retries are unassigned", async () => {
+    const ORG_D = "54444444-4444-4444-8444-444444444444";
+    await admin`delete from "AgentTask" where "organizationId" = ${ORG_D}`;
+    await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_D}`;
+    const inspector = await withCommanderScope(ORG_D, () =>
+      ensureInspectorAgent(ORG_D)
+    );
+    assert.equal(inspector.ok, true);
+    const inspectorId = inspector.ok ? inspector.agentId : "";
+    const [worker] =
+      await admin`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId", "allowedTools")
+                values ('insp-retry-worker', 'W', 'worker', 'hw', ${ORG_D}, '["daily_evolution_cycle"]'::json) returning id`;
+
+    const check = await withCommanderScope(ORG_D, () =>
+      createTask({
+        organizationId: ORG_D,
+        title: "check",
+        instruction: "x",
+        createdBy: "owner",
+        ownerAgentId: inspectorId,
+      })
+    );
+    const other = await withCommanderScope(ORG_D, () =>
+      createTask({
+        organizationId: ORG_D,
+        title: "other",
+        instruction: "x",
+        createdBy: "owner",
+        ownerAgentId: worker.id,
+      })
+    );
+    await admin`update "AgentTask" set status = 'failed' where id in (${check.id}, ${other.id})`;
+
+    const a = await withCommanderScope(ORG_D, () =>
+      retryTask({
+        organizationId: ORG_D,
+        taskId: check.id,
+        by: "owner",
+        reason: "again",
+      })
+    );
+    const b = await withCommanderScope(ORG_D, () =>
+      retryTask({
+        organizationId: ORG_D,
+        taskId: other.id,
+        by: "owner",
+        reason: "again",
+      })
+    );
+    assert.equal(a.ok && b.ok, true);
+    const [ra] =
+      await admin`select "ownerAgentId", status from "AgentTask" where id = ${check.id}`;
+    const [rb] =
+      await admin`select "ownerAgentId", status from "AgentTask" where id = ${other.id}`;
+    assert.equal(ra.ownerAgentId, inspectorId);
+    assert.equal(ra.status, "pending");
+    assert.equal(rb.ownerAgentId, null);
+  });
+
+  test("the inspector is not counted as a way to run work, and is recognised", async () => {
+    const ORG_E = "55555555-5555-4555-8555-555555555555";
+    await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_E}`;
+    const inspector = await withCommanderScope(ORG_E, () =>
+      ensureInspectorAgent(ORG_E)
+    );
+    const inspectorId = inspector.ok ? inspector.agentId : "";
+    const [worker] =
+      await admin`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId", "allowedTools")
+                values ('insp-count-worker', 'W', 'worker', 'hw', ${ORG_E}, '[]'::json) returning id`;
+    // Disabling the only ordinary agent is still guarded: the inspector does not count.
+    assert.equal(
+      await withCommanderScope(ORG_E, () =>
+        countOtherActiveAgents({ organizationId: ORG_E, agentId: worker.id })
+      ),
+      0
+    );
+    assert.equal(
+      await withCommanderScope(ORG_E, () =>
+        isInspectorAgent({ organizationId: ORG_E, agentId: inspectorId })
+      ),
+      true
+    );
+    assert.equal(
+      await withCommanderScope(ORG_E, () =>
+        isInspectorAgent({ organizationId: ORG_E, agentId: worker.id })
+      ),
+      false
+    );
+    // Another workspace cannot even learn that it is an inspector.
+    assert.equal(
+      await withCommanderScope(ORG_A, () =>
+        isInspectorAgent({ organizationId: ORG_A, agentId: inspectorId })
+      ),
+      false
+    );
   });
 });

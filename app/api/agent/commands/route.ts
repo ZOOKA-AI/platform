@@ -110,12 +110,14 @@ export async function POST(request: Request) {
         execution,
         // The command's own text promises a report; keep it only while that promise can
         // still be kept. A failed run shows its state and reason alone.
+        // The command's own text promises a report. Keep it only while the task is still
+        // on its way; once it is done, cancelled or failed, the state speaks for itself.
         message:
-          execution.phase === "failed" || execution.immediateRunFailed
-            ? describeCommandState(execution)
-            : [describeCommandState(execution), result.message]
-                .filter(Boolean)
-                .join("\n"),
+          execution.phase === "queued" && !execution.immediateRunFailed
+            ? [describeCommandState(execution), result.message].filter(Boolean).join("\n")
+            : execution.phase === "running" || execution.phase === "awaiting_approval"
+              ? [describeCommandState(execution), result.message].filter(Boolean).join("\n")
+              : describeCommandState(execution),
       },
       { status: 200, headers: { "cache-control": "no-store" } }
     );
