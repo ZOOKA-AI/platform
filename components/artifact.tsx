@@ -8,15 +8,27 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useMemo,
+  useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import useSWR, { useSWRConfig } from "swr";
-import { useDebounceCallback, useWindowSize } from "usehooks-ts";
+import { useWindowSize } from "usehooks-ts";
 import { codeArtifact } from "@/artifacts/code/client";
 import { imageArtifact } from "@/artifacts/image/client";
 import { sheetArtifact } from "@/artifacts/sheet/client";
 import { textArtifact } from "@/artifacts/text/client";
 import { useArtifact } from "@/hooks/use-artifact";
+import {
+  createDocumentEditSession,
+  DOCUMENT_TITLE_LIMIT,
+  documentDownload,
+  documentRevisionHasContentHistory,
+  draftFromDocument,
+  readDocumentVersions,
+  sameDocumentDraft,
+} from "@/lib/artifacts/document-save";
 import type { Document, Vote } from "@/lib/db/schema";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { ArtifactActions } from "./artifact-actions";
@@ -36,7 +48,7 @@ export const artifactDefinitions = [
 ];
 export type ArtifactKind = (typeof artifactDefinitions)[number]["kind"];
 
-export type UIArtifact = {
+export interface UIArtifact {
   title: string;
   documentId: string;
   kind: ArtifactKind;
@@ -50,7 +62,7 @@ export type UIArtifact = {
     width: number;
     height: number;
   };
-};
+}
 
 function PureArtifact({
   addToolApprovalResponse,
@@ -104,107 +116,103 @@ function PureArtifact({
     artifact.documentId !== "init" && artifact.status !== "streaming"
       ? `/api/document?id=${artifact.documentId}`
       : null,
-    async (url: string) => {
-      const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (!response.ok) throw new Error("document_readback_failed");
-      return response.json();
-    },
+    () => readDocumentVersions(artifact.documentId),
     { errorRetryCount: 1 }
   );
 
   const [mode, setMode] = useState<"edit" | "diff">("edit");
-  const [document, setDocument] = useState<Document | null>(null);
   const [currentVersionIndex, setCurrentVersionIndex] = useState(-1);
-
   const { open: isSidebarOpen } = useSidebar();
+  const { mutate } = useSWRConfig();
+  // Switching artifacts replaces the editor child, but must not discard this
+  // document's draft or an unresolved save. Keep sessions for this panel's life.
+  const editSessions = useRef(
+    new Map<string, ReturnType<typeof createDocumentEditSession>>()
+  );
+  const editSession = useMemo(() => {
+    const id = artifact.documentId;
+    let session = editSessions.current.get(id);
+    if (!session) {
+      session = createDocumentEditSession({
+        id,
+        onVerified: ({ versions }) => {
+          mutate(`/api/document?id=${id}`, versions, {
+            revalidate: false,
+          }).catch(() => undefined);
+        },
+      });
+      editSessions.current.set(id, session);
+    }
+    return session;
+  }, [artifact.documentId, mutate]);
+  const editState = useSyncExternalStore(
+    editSession.subscribe,
+    editSession.getSnapshot,
+    editSession.getSnapshot
+  );
+  const latestDocument = documents?.at(-1);
+  const document =
+    latestDocument?.id === artifact.documentId ? latestDocument : null;
 
   useEffect(() => {
-    if (artifact.status !== "streaming" && documents && documents.length > 0 && documents.at(-1)?.id === artifact.documentId) {
+    if (
+      artifact.status !== "streaming" &&
+      documents &&
+      documents.length > 0 &&
+      documents.at(-1)?.id === artifact.documentId
+    ) {
       const mostRecentDocument = documents.at(-1);
 
       if (mostRecentDocument) {
-        setDocument(mostRecentDocument);
         setCurrentVersionIndex(documents.length - 1);
-        setArtifact((currentArtifact) => ({
-          ...currentArtifact,
-          content: mostRecentDocument.content ?? "",
-          error: mostRecentDocument.content?.trim() ? undefined : "document_empty",
-        }));
+        editSession.hydrate(mostRecentDocument);
       }
     }
-  }, [documents, artifact.documentId, artifact.status, setArtifact]);
+  }, [documents, artifact.documentId, artifact.status, editSession]);
 
   useEffect(() => {
-    mutateDocuments();
-  }, [mutateDocuments]);
-
-  const { mutate } = useSWRConfig();
-  const [isContentDirty, setIsContentDirty] = useState(false);
-  const [failedSaveDocumentId, setFailedSaveDocumentId] = useState<string | null>(null);
-
-  const handleContentChange = useCallback(
-    (updatedContent: string) => {
-      if (!artifact) {
-        return;
+    if (!editState.draft || artifact.status === "streaming") {
+      return;
+    }
+    const draft = editState.draft;
+    setArtifact((current) => {
+      if (current.documentId !== draft.id || current.status === "streaming") {
+        return current;
       }
+      // Editing may intentionally clear a saved body. Generation failures belong
+      // to the stream; syncing a manual draft must neither invent nor erase one.
+      if (current.title === draft.title && current.content === draft.content) {
+        return current;
+      }
+      return { ...current, title: draft.title, content: draft.content };
+    });
+  }, [editState.draft, artifact.status, setArtifact]);
 
-      mutate<Document[]>(
-        `/api/document?id=${artifact.documentId}`,
-        async (currentDocuments) => {
-          const currentDocument = currentDocuments?.at(-1);
-
-          if (!currentDocuments || !currentDocument) {
-            throw new Error("document_save_not_verified");
-          }
-
-          if (currentDocument.content !== updatedContent) {
-            const response = await fetch(`/api/document?id=${artifact.documentId}`, {
-              signal: AbortSignal.timeout(15_000),
-              method: "POST",
-              body: JSON.stringify({
-                title: artifact.title,
-                content: updatedContent,
-                kind: artifact.kind,
-              }),
-            });
-
-            if (!response.ok) throw new Error("document_save_failed");
-            const rows: Document[] = await response.json();
-            const saved = Array.isArray(rows) ? rows[0] : undefined;
-            if (saved?.id !== artifact.documentId || saved.content !== updatedContent || !saved.createdAt) {
-              throw new Error("document_save_not_verified");
-            }
-
-            setFailedSaveDocumentId(null);
-            setIsContentDirty(false);
-            return [...currentDocuments, saved];
-          }
-          return currentDocuments;
-        },
-        { revalidate: false }
-      ).catch(() => setFailedSaveDocumentId(artifact.documentId));
-    },
-    [artifact, mutate]
-  );
-
-  const debouncedHandleContentChange = useDebounceCallback(
-    handleContentChange,
-    2000
-  );
+  // A switch cancels only the timer. Reopening retains the draft and offers
+  // explicit save/readback controls; it never retries an ambiguous write.
+  useEffect(() => editSession.cancelScheduledSave, [editSession]);
 
   const saveContent = useCallback(
     (updatedContent: string, debounce: boolean) => {
-      if (document && updatedContent !== document.content) {
-        setIsContentDirty(true);
-
-        if (debounce) {
-          debouncedHandleContentChange(updatedContent);
-        } else {
-          handleContentChange(updatedContent);
-        }
+      if (
+        isReadonly ||
+        artifact.status === "streaming" ||
+        !document ||
+        currentVersionIndex !== (documents?.length ?? 0) - 1
+      ) {
+        return;
       }
+      editSession.edit({ content: updatedContent });
+      editSession.scheduleSave(debounce ? 2000 : 0);
     },
-    [document, debouncedHandleContentChange, handleContentChange]
+    [
+      document,
+      documents?.length,
+      currentVersionIndex,
+      artifact.status,
+      isReadonly,
+      editSession,
+    ]
   );
 
   function getDocumentContentById(index: number) {
@@ -253,6 +261,51 @@ function PureArtifact({
       ? currentVersionIndex === documents.length - 1
       : true;
 
+  const streamedDraft = {
+    id: artifact.documentId,
+    title: artifact.title,
+    content: artifact.content,
+    kind: artifact.kind,
+  };
+  const activeDraft =
+    artifact.status === "streaming"
+      ? streamedDraft
+      : (editState.draft ?? streamedDraft);
+  const visibleDraft =
+    !isCurrentVersion && documents?.[currentVersionIndex]
+      ? draftFromDocument(documents[currentVersionIndex])
+      : activeDraft;
+  const isSaving =
+    editState.status === "saving" || editState.status === "checking";
+  const isContentDirty = Boolean(
+    editState.draft &&
+      (!editState.saved ||
+        !sameDocumentDraft(editState.draft, draftFromDocument(editState.saved)))
+  );
+  const saveUnconfirmed = editState.status === "unconfirmed";
+  const visibleSavedDocument = isCurrentVersion
+    ? editState.saved
+    : documents?.[currentVersionIndex];
+  const savedRevisionUnverified = Boolean(
+    visibleSavedDocument &&
+      !documentRevisionHasContentHistory(visibleSavedDocument, documents ?? [])
+  );
+  const downloadVerified =
+    artifact.status !== "streaming" &&
+    !artifact.error &&
+    !documentReadError &&
+    !savedRevisionUnverified &&
+    (isCurrentVersion
+      ? Boolean(
+          editState.saved && !isContentDirty && editState.status === "idle"
+        )
+      : true);
+  const canEdit =
+    !isReadonly &&
+    artifact.status !== "streaming" &&
+    isCurrentVersion &&
+    Boolean(editState.saved);
+
   const { width: windowWidth, height: windowHeight } = useWindowSize();
   // On small screens the user-opened editor is a bottom panel; chat remains reachable.
   const isMobile = !windowWidth || windowWidth < 1024;
@@ -279,39 +332,56 @@ function PureArtifact({
       {!artifact.isVisible && artifact.documentId !== "init" && (
         <section
           aria-label="حالة المستند / Document progress"
-          className="mx-auto mb-2 w-full max-w-4xl shrink-0 rounded-lg border bg-background px-3 py-2"
+          className="bg-background mx-auto mb-2 w-full max-w-4xl shrink-0 rounded-lg border px-3 py-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span role="status" className="min-w-0 break-words text-sm">
-              {artifact.title} — {artifact.status === "streaming"
+            <span className="min-w-0 text-sm break-words" role="status">
+              {activeDraft.title} —{" "}
+              {artifact.status === "streaming"
                 ? "جارٍ الكتابة / Writing"
-                : artifact.error || documentReadError
+                : artifact.error ||
+                    documentReadError ||
+                    saveUnconfirmed ||
+                    savedRevisionUnverified
                   ? "تعذّر تأكيد الحفظ / Save not confirmed"
-                  : document?.id === artifact.documentId && document.content?.trim()
-                    ? "تم الحفظ / Saved"
-                    : "جارٍ التحقق من الحفظ / Checking save"}
+                  : isSaving
+                    ? "جارٍ حفظ التغييرات / Saving changes"
+                    : isContentDirty
+                      ? "تغييرات غير محفوظة / Unsaved changes"
+                      : downloadVerified
+                        ? "تم الحفظ / Saved"
+                        : "جارٍ التحقق من الحفظ / Checking save"}
             </span>
             <button
-              type="button"
               className="rounded border px-2 py-1 text-sm"
-              onClick={() => setArtifact((current) => ({ ...current, isVisible: true }))}
+              onClick={() =>
+                setArtifact((current) => ({ ...current, isVisible: true }))
+              }
+              type="button"
             >
               فتح المستند / Open document
             </button>
           </div>
-          {artifact.status === "streaming" && artifact.kind === "text" && artifact.content.trim() && (
-            <pre dir="auto" className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words text-sm">
-              {artifact.content.slice(-1200)}
-            </pre>
-          )}
+          {artifact.status === "streaming" &&
+            artifact.kind === "text" &&
+            artifact.content.trim() && (
+              <pre
+                className="mt-2 max-h-24 overflow-auto text-sm break-words whitespace-pre-wrap"
+                dir="auto"
+              >
+                {artifact.content.slice(-1200)}
+              </pre>
+            )}
         </section>
       )}
       {artifact.isVisible && (
         <motion.div
           animate={{ opacity: 1 }}
-          className={isMobile
-            ? "mx-auto mb-2 flex w-full max-w-4xl shrink-0"
-            : "pointer-events-none fixed inset-0 z-50 flex h-dvh w-dvw bg-transparent"}
+          className={
+            isMobile
+              ? "mx-auto mb-2 flex w-full max-w-4xl shrink-0"
+              : "pointer-events-none fixed inset-0 z-50 flex h-dvh w-dvw bg-transparent"
+          }
           data-testid="artifact"
           exit={{ opacity: 0, transition: { delay: 0.4 } }}
           initial={{ opacity: 1 }}
@@ -319,7 +389,7 @@ function PureArtifact({
           {!isMobile && (
             <motion.div
               animate={{ width: windowWidth, right: 0 }}
-              className="fixed h-dvh bg-background"
+              className="bg-background fixed h-dvh"
               exit={{
                 width: isSidebarOpen ? windowWidth - 256 : windowWidth,
                 right: 0,
@@ -344,7 +414,7 @@ function PureArtifact({
                   damping: 30,
                 },
               }}
-              className="relative h-dvh w-[400px] shrink-0 bg-muted dark:bg-background"
+              className="bg-muted dark:bg-background relative h-dvh w-[400px] shrink-0"
               exit={{
                 opacity: 0,
                 x: 0,
@@ -423,9 +493,11 @@ function PureArtifact({
                     },
                   }
             }
-            className={isMobile
-              ? "flex h-[32dvh] w-full flex-col overflow-y-auto rounded-lg border bg-background"
-              : "pointer-events-auto fixed top-0 left-0 flex h-dvh flex-col overflow-y-auto border-zinc-200 bg-background md:border-l dark:border-zinc-700 dark:bg-muted"}
+            className={
+              isMobile
+                ? "bg-background flex h-[32dvh] w-full flex-col overflow-y-auto rounded-lg border"
+                : "bg-background dark:bg-muted pointer-events-auto fixed top-0 left-0 flex h-dvh flex-col overflow-y-auto border-zinc-200 md:border-l dark:border-zinc-700"
+            }
             exit={{
               opacity: 0,
               scale: 0.5,
@@ -449,39 +521,91 @@ function PureArtifact({
                   }
             }
           >
-            <div className="flex flex-row items-start justify-between p-2">
-              <div className="flex flex-row items-start gap-4">
+            <div className="flex flex-wrap items-start justify-between gap-2 p-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-start gap-3">
                 <ArtifactCloseButton />
-                <button type="button" disabled={!artifact.content.trim() || artifact.status === "streaming"}
+                <button
+                  disabled={
+                    !visibleDraft.content.trim() ||
+                    artifact.status === "streaming"
+                  }
                   onClick={() => {
                     const link = window.document.createElement("a");
-                    const url = URL.createObjectURL(new Blob([artifact.content], { type: "text/plain;charset=utf-8" }));
+                    const download = documentDownload(
+                      visibleDraft,
+                      downloadVerified
+                    );
+                    const url = URL.createObjectURL(download.blob);
                     link.href = url;
-                    link.download = `zooka-${artifact.error ? "unverified-draft" : "document"}.${artifact.kind === "sheet" ? "csv" : artifact.kind === "text" ? "md" : "txt"}`;
+                    link.download = download.filename;
                     link.click();
                     setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  }}>تنزيل / Download</button>
+                  }}
+                  type="button"
+                >
+                  {downloadVerified
+                    ? "تنزيل / Download"
+                    : "تنزيل المسودة المحلية / Download local draft"}
+                </button>
                 {artifact.status === "streaming" && (
-                  <button type="button" onClick={() => {
-                    stop();
-                    setArtifact((current) => ({ ...current, status: "idle", error: "document_cancelled_not_verified" }));
-                  }}>إلغاء / Cancel</button>
+                  <button
+                    onClick={() => {
+                      stop();
+                      setArtifact((current) => ({
+                        ...current,
+                        status: "idle",
+                        error: "document_cancelled_not_verified",
+                      }));
+                    }}
+                    type="button"
+                  >
+                    إلغاء / Cancel
+                  </button>
                 )}
 
-                <div className="flex flex-col">
-                  <div className="font-medium">{artifact.title}</div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <label className="flex flex-col gap-1 text-sm">
+                    <span>عنوان المستند / Document title</span>
+                    <input
+                      aria-label="عنوان المستند / Document title"
+                      className="bg-background min-w-0 rounded border px-2 py-1 font-medium disabled:border-transparent"
+                      dir="auto"
+                      disabled={!canEdit}
+                      maxLength={DOCUMENT_TITLE_LIMIT}
+                      onChange={(event) => {
+                        editSession.edit({ title: event.target.value });
+                        editSession.scheduleSave();
+                      }}
+                      value={visibleDraft.title}
+                    />
+                  </label>
 
-                  {failedSaveDocumentId === artifact.documentId ? (
-                    <div role="alert" className="text-muted-foreground text-sm">
-                      تعذّر تأكيد الحفظ / Save not confirmed
+                  {saveUnconfirmed ? (
+                    <div className="text-muted-foreground text-sm" role="alert">
+                      تعذّر تأكيد الحفظ؛ المسودة ما زالت هنا. / Save not
+                      confirmed; your draft is preserved.
                     </div>
-                  ) : isContentDirty ? (
-                    <div className="text-muted-foreground text-sm">
-                      Saving changes...
+                  ) : editState.status === "invalid" ? (
+                    <div className="text-destructive text-sm" role="alert">
+                      أدخل عنوانًا للمستند. / Enter a document title.
                     </div>
-                  ) : document ? (
-                    <div className="text-muted-foreground text-sm">
-                      {`Updated ${formatDistance(
+                  ) : isSaving || isContentDirty ? (
+                    <div
+                      className="text-muted-foreground text-sm"
+                      role="status"
+                    >
+                      {editState.status === "checking"
+                        ? "جارٍ التحقق من النسخة المحفوظة / Checking saved copy"
+                        : editState.status === "saving"
+                          ? "جارٍ حفظ التغييرات / Saving changes"
+                          : "تغييرات غير محفوظة / Unsaved changes"}
+                    </div>
+                  ) : document && downloadVerified ? (
+                    <div
+                      className="text-muted-foreground text-sm"
+                      role="status"
+                    >
+                      {`تم الحفظ / Saved — ${formatDistance(
                         new Date(document.createdAt),
                         new Date(),
                         {
@@ -490,8 +614,39 @@ function PureArtifact({
                       )}`}
                     </div>
                   ) : (
-                    <div role="status" className="text-muted-foreground text-sm">
-                      {artifact.status === "streaming" ? "جارٍ الإنشاء / Generating" : "NOT_VERIFIED"}
+                    <div
+                      className="text-muted-foreground text-sm"
+                      role="status"
+                    >
+                      {artifact.status === "streaming"
+                        ? "جارٍ الإنشاء / Generating"
+                        : "NOT_VERIFIED"}
+                    </div>
+                  )}
+                  {canEdit && (isContentDirty || saveUnconfirmed) && (
+                    <div className="flex flex-wrap gap-2 text-sm">
+                      <button
+                        className="rounded border px-2 py-1"
+                        disabled={isSaving}
+                        onClick={() => {
+                          editSession.verify();
+                        }}
+                        type="button"
+                      >
+                        التحقق من النسخة المحفوظة / Check saved copy
+                      </button>
+                      <button
+                        className="rounded border px-2 py-1"
+                        disabled={isSaving || !activeDraft.title.trim()}
+                        onClick={() => {
+                          editSession.save();
+                        }}
+                        type="button"
+                      >
+                        {saveUnconfirmed
+                          ? "إعادة محاولة الحفظ / Retry save"
+                          : "حفظ التغييرات / Save changes"}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -508,31 +663,37 @@ function PureArtifact({
               />
             </div>
 
-            {(artifact.error || documentReadError) && (
-              <div role="alert" className="p-3 text-sm text-destructive">
-                NOT_VERIFIED — تعذر تأكيد حفظ المستند. المحتوى الجزئي ليس مستندًا مكتملًا.
-                <button type="button" onClick={() => mutateDocuments()}>إعادة قراءة المحفوظ / Read saved copy</button>
+            {(artifact.error ||
+              documentReadError ||
+              savedRevisionUnverified) && (
+              <div className="text-destructive p-3 text-sm" role="alert">
+                NOT_VERIFIED — تعذر تأكيد حفظ المستند. المحتوى الجزئي ليس مستندًا
+                مكتملًا.
+                <button onClick={() => mutateDocuments()} type="button">
+                  إعادة قراءة المحفوظ / Read saved copy
+                </button>
               </div>
             )}
-            <div className="h-full max-w-full! items-center overflow-y-scroll bg-background dark:bg-muted">
+            <div className="bg-background dark:bg-muted h-full max-w-full! items-center overflow-y-scroll">
               <artifactDefinition.content
                 content={
                   isCurrentVersion
-                    ? artifact.content
+                    ? activeDraft.content
                     : getDocumentContentById(currentVersionIndex)
                 }
                 currentVersionIndex={currentVersionIndex}
                 getDocumentContentById={getDocumentContentById}
-                isCurrentVersion={isCurrentVersion}
+                isCurrentVersion={canEdit}
                 isInline={false}
                 isLoading={isDocumentsFetching && !artifact.content}
+                key={artifact.documentId}
                 metadata={metadata}
                 mode={mode}
                 onSaveContent={saveContent}
                 setMetadata={setMetadata}
                 status={artifact.status}
                 suggestions={[]}
-                title={artifact.title}
+                title={visibleDraft.title}
               />
 
               <AnimatePresence>
