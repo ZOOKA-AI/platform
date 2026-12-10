@@ -181,6 +181,7 @@ function ApprovalCard({
   const submitted = useRef(false);
   const [decision, setDecision] = useState<"sent" | "error" | null>(null);
   const id = part.approval?.id;
+  const expiredStatus = expired ? <ExpiredToolApproval lang={lang} /> : null;
   let title: string;
   let items: { label: string; value: string }[];
   if (name === "create_or_update_booking") {
@@ -190,7 +191,7 @@ function ApprovalCard({
       (input.data.operation === "update" &&
         (!input.data.bookingId || !input.data.previousSlotId))
     ) {
-      return (
+      return expiredStatus ?? (
         <p role="status">
           {ar ? "تفاصيل الحجز غير مكتملة." : "Booking details are incomplete."}
         </p>
@@ -213,7 +214,7 @@ function ApprovalCard({
   } else if (name === "trigger_n8n_workflow") {
     const input = workflowApproval.safeParse(part.input);
     if (!input.success) {
-      return (
+      return expiredStatus ?? (
         <p role="status">
           {ar
             ? "تفاصيل سير العمل غير مكتملة."
@@ -243,7 +244,7 @@ function ApprovalCard({
       });
     }
   } else {
-    return null;
+    return expiredStatus;
   }
   async function decide(approved: boolean) {
     if (!id || isReadonly || expired || submitted.current) return;
@@ -259,7 +260,7 @@ function ApprovalCard({
   return (
     <Card title={title}>
       <Rows items={items} />
-      {expired && <ExpiredToolApproval lang={lang} />}
+      {expiredStatus}
       {!isReadonly && !expired && id && (
         <div className="flex flex-wrap gap-2">
           <button

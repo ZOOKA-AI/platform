@@ -148,6 +148,8 @@ describe("workspace tools in chat", () => {
       expect(html).not.toContain("<button");
     }
     expect(render({ name, part })).toContain("Approve and run");
+    expect(render({ name, part: { ...part, input: {} }, approvalExpired: true }))
+      .toContain("This approval request expired");
   });
   it("reveals the workflow version to approve, redacts sensitive inputs, and distinguishes accepted from completed", () => {
     const name = "trigger_n8n_workflow";
