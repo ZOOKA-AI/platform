@@ -4,7 +4,7 @@
 
 | Signal | What it answers | Where |
 |---|---|---|
-| `GET /api/health` | is the web process serving | HTTP, no auth |
+| `GET /ping` | is the web process serving | HTTP 200 with `pong`, no auth |
 | `GET /api/agents/health` | queue depth, stalled leases, failure bursts, last scheduler pass | HTTP, owner/admin session |
 | `scripts/selfhost/healthcheck.ts` | can this container reach the database | exit code |
 | `AgentExecution` rows | what actually ran, with evidence | SQL |

@@ -345,48 +345,26 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
   },
   {
     providerId: "x",
-    selfServe: false,
-    connection: "oauth",
-    credentialEn: "X OAuth 2.0 client id + secret (platform level), then per-user token",
-    credentialAr: "Client ID وSecret لتطبيق X (على مستوى المنصة)، ثم توكن لكل مستخدم",
-    prerequisites: [
-      {
-        en: "An X developer account with an app and OAuth 2.0 enabled.",
-        ar: "حساب مطوّر على X فيه تطبيق وOAuth 2.0 مفعّل.",
-      },
-      {
-        en: "The server must hold X_CLIENT_ID and X_CLIENT_SECRET.",
-        ar: "يجب أن يحمل الخادم X_CLIENT_ID وX_CLIENT_SECRET.",
-      },
-    ],
-    steps: [
-      {
-        en: "developer.x.com → Projects & Apps → create the app and enable OAuth 2.0 with read and write.",
-        ar: "developer.x.com → المشاريع والتطبيقات → أنشئ التطبيق وفعّل OAuth 2.0 بصلاحية قراءة وكتابة.",
-      },
-      {
-        en: "Add https://zooka-ai.com/api/integrations/x/callback as a callback URL.",
-        ar: "أضف https://zooka-ai.com/api/integrations/x/callback كعنوان تحويل.",
-      },
-      {
-        en: "Put the client id and secret in the deployment environment; after that each user connects with one click.",
-        ar: "ضع client id وsecret في بيئة النشر؛ بعدها كل مستخدم يربط بضغطة واحدة.",
-      },
-    ],
-    verifyEn: "We read GET /2/users/me with the user token.",
-    verifyAr: "نقرأ GET /2/users/me بتوكن المستخدم.",
-    limitsEn:
-      "Blocked until the platform-level client id and secret exist; no per-tenant workaround.",
-    limitsAr:
-      "محجوب حتى يتوفر client id وsecret على مستوى المنصة؛ لا حل بديل لكل مساحة عمل.",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "x",
+    credentialEn: "X user access token",
+    credentialAr: "توكن مستخدم X",
+    prerequisites: [],
+    steps: [{ en: "Use an X user token with users.read and tweet.read. Paste it in the X connection form.", ar: "استخدم توكن مستخدم X بصلاحيتي users.read وtweet.read وأدخله في نموذج ربط X." }],
+    verifyEn: "GET /2/users/me returns the connected user.",
+    verifyAr: "يعيد ‎/2/users/me المستخدم المتصل.",
+    limitsEn: "Posting requires a separate supported write path.",
+    limitsAr: "يدعم هذا الموصل قراءة الحساب والمنشورات.",
     docsUrl: "https://developer.x.com/en/docs/authentication/oauth-2-0",
   },
   {
     providerId: "whatsapp",
-    selfServe: false,
-    connection: "blocked",
-    credentialEn: "WhatsApp Business: phone number id, system-user token, app secret",
-    credentialAr: "واتساب للأعمال: معرّف الرقم، توكن مستخدم نظام، سر التطبيق",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "whatsapp",
+    credentialEn: "PHONE_NUMBER_ID|TOKEN or PHONE_NUMBER_ID|TOKEN|WABA_ID for templates",
+    credentialAr: "معرّف الرقم والتوكن بصيغة PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID للقوالب",
     prerequisites: [
       {
         en: "A Meta Business account verified for the business.",
@@ -407,64 +385,38 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "اربط حساب واتساب أعمال والرقم، ثم وثّق الرقم.",
       },
       {
-        en: "Create a system-user token with whatsapp_business_messaging and copy the phone number id and app secret.",
-        ar: "أنشئ توكن مستخدم نظام بصلاحية whatsapp_business_messaging وانسخ معرّف الرقم وسر التطبيق.",
+        en: "Grant whatsapp_business_management to a system user assigned to the account. Paste the phone number ID and token in the secure connection form. Add the business account ID to read templates.",
+        ar: "امنح مستخدم النظام المعيّن للحساب صلاحية whatsapp_business_management. أدخل معرّف الرقم والتوكن في نموذج الربط الآمن، وأضف معرّف حساب الأعمال لقراءة القوالب.",
       },
     ],
-    verifyEn: "A signed webhook POST plus one test text message.",
-    verifyAr: "طلب موقّع على الويب هوك مع رسالة نصية تجريبية واحدة.",
+    verifyEn: "The Graph API returns the assigned phone number ID.",
+    verifyAr: "تعيد واجهة Graph معرّف الرقم المسند.",
     limitsEn:
-      "Needs WHATSAPP_APP_SECRET and an assigned business account; without both the webhook answers 500 and no reply is sent.",
+      "Workspace tools read the assigned phone number and templates. Messaging requires a separately configured webhook.",
     limitsAr:
-      "يحتاج WHATSAPP_APP_SECRET وحساب أعمال مسندًا؛ بدونهما يرد الويب هوك 500 ولا يُرسل أي رد.",
+      "تقرأ أدوات المساحة الرقم والقوالب. المراسلة تحتاج إعداد الويب هوك بشكل مستقل.",
     docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
   },
   {
     providerId: "tiktok",
-    selfServe: false,
-    connection: "blocked",
-    credentialEn: "TikTok Content Posting API tokens (Login Kit)",
-    credentialAr: "توكنات TikTok Content Posting API (Login Kit)",
-    prerequisites: [
-      {
-        en: "A TikTok developer app with Login Kit and Content Posting API added.",
-        ar: "تطبيق مطوّر TikTok فيه Login Kit وContent Posting API.",
-      },
-      {
-        en: "The redirect URI registered on the same domain our app runs on.",
-        ar: "تسجيل redirect URI على نفس نطاق تطبيقنا.",
-      },
-      {
-        en: "App review passed for direct posting (unaudited apps are limited to inbox drafts).",
-        ar: "اعتماد التطبيق للنشر المباشر (التطبيق غير المعتمد محصور في مسودات الصندوق).",
-      },
-    ],
-    steps: [
-      {
-        en: "developers.tiktok.com → create the app → add Login Kit and Content Posting API.",
-        ar: "developers.tiktok.com → أنشئ التطبيق → أضف Login Kit وContent Posting API.",
-      },
-      {
-        en: "Register the redirect URI, then submit the app for review with a screen-recorded publishing demo.",
-        ar: "سجّل redirect URI، ثم قدّم التطبيق للمراجعة بعرض مصوّر لدورة النشر.",
-      },
-      {
-        en: "After approval, run the OAuth flow and paste the tokens.",
-        ar: "بعد الاعتماد نفّذ تدفق OAuth والصق التوكنات.",
-      },
-    ],
-    verifyEn: "GET /v2/user/info/ with the token.",
-    verifyAr: "GET /v2/user/info/ بالتوكن.",
-    limitsEn:
-      "Until review passes, the working route is the inbox draft upload: the video lands as a draft and the owner posts it.",
-    limitsAr:
-      "قبل اجتياز المراجعة يعمل مسار رفع المسودة للصندوق: الفيديو يصل كمسودة والمالك ينشره.",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "tiktok",
+    credentialEn: "TikTok user access token from Login Kit",
+    credentialAr: "توكن وصول مستخدم تيك توك من Login Kit",
+    prerequisites: [],
+    steps: [{ en: "Authorize your TikTok account for user.info.basic in Login Kit and paste the user access token in the TikTok connection form.", ar: "فوّض حساب تيك توك لصلاحية user.info.basic عبر Login Kit ثم أدخل توكن المستخدم في نموذج الربط." }],
+    verifyEn: "GET /v2/user/info/ returns the connected user.",
+    verifyAr: "تعيد واجهة معلومات المستخدم الحساب المتصل.",
+    limitsEn: "Detailed profile statistics require user.info.profile and user.info.stats.",
+    limitsAr: "تحتاج إحصاءات الملف التفصيلية صلاحيتي user.info.profile وuser.info.stats.",
     docsUrl: "https://developers.tiktok.com/doc/content-posting-api-get-started",
   },
   {
     providerId: "slack",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
+    tokenProviderId: "slack",
     credentialEn: "Slack bot token (xoxb)",
     credentialAr: "توكن بوت سلاك (xoxb)",
     prerequisites: [
@@ -479,8 +431,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "api.slack.com/apps → تطبيق جديد → من الصفر → اختر المساحة.",
       },
       {
-        en: "OAuth & Permissions → add chat:write, channels:read, users:read → Install to Workspace.",
-        ar: "OAuth & Permissions → أضف chat:write وchannels:read وusers:read → التثبيت في المساحة.",
+        en: "OAuth & Permissions → add channels:read, team:read → Install to Workspace.",
+        ar: "OAuth & Permissions → أضف channels:read وteam:read → التثبيت في المساحة.",
       },
       {
         en: "Copy the Bot User OAuth Token (xoxb-…) into the Slack card.",
@@ -489,14 +441,15 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     verifyEn: "auth.test returns the bot name and team.",
     verifyAr: "auth.test يعيد اسم البوت والفريق.",
-    limitsEn: "Sending and reading are not built yet; the card stores the credential only.",
-    limitsAr: "الإرسال والقراءة غير مبنيين بعد؛ الكارت يخزّن الاعتماد فقط.",
+    limitsEn: "Read the team and its public channels.",
+    limitsAr: "يمكن قراءة بيانات الفريق وقنواته العامة.",
     docsUrl: "https://api.slack.com/authentication/token-types",
   },
   {
     providerId: "notion",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
+    tokenProviderId: "notion",
     credentialEn: "Notion internal integration secret",
     credentialAr: "سر تكامل نوشن الداخلي",
     prerequisites: [
@@ -521,20 +474,21 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     verifyEn: "GET /v1/users/me returns the bot and workspace name.",
     verifyAr: "GET /v1/users/me يعيد البوت واسم المساحة.",
-    limitsEn: "Read/write tools are not built yet; the card stores the credential only.",
-    limitsAr: "أدوات القراءة والكتابة غير مبنية بعد؛ الكارت يخزّن الاعتماد فقط.",
+    limitsEn: "Search pages shared with this integration.",
+    limitsAr: "يمكن البحث في الصفحات المشاركة مع التكامل.",
     docsUrl: "https://developers.notion.com/docs/authorization",
   },
   {
     providerId: "twilio",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
-    credentialEn: "Twilio Account SID + Auth Token (+ a sending number)",
-    credentialAr: "Twilio Account SID وAuth Token (ورقم للإرسال)",
+    tokenProviderId: "twilio",
+    credentialEn: "Twilio Account SID + Auth Token",
+    credentialAr: "Twilio Account SID وAuth Token",
     prerequisites: [
       {
-        en: "A Twilio account with a verified sender number (A2P registration for US traffic).",
-        ar: "حساب تويلو برقم مُرسل موثّق (وتسجيل A2P للولايات المتحدة).",
+        en: "Access to the Twilio account settings.",
+        ar: "صلاحية الوصول إلى إعدادات حساب تويلو.",
       },
     ],
     steps: [
@@ -543,24 +497,21 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "console.twilio.com → معلومات الحساب → انسخ Account SID وAuth Token.",
       },
       {
-        en: "Phone Numbers → buy or verify the sender number.",
-        ar: "الأرقام → اشترِ أو وثّق رقم الإرسال.",
-      },
-      {
         en: "Paste them into the Twilio card, separated by a colon.",
         ar: "الصقهما في كارت تويلو مفصولين بنقطتين.",
       },
     ],
     verifyEn: "GET /2010-04-01/Accounts/{sid}.json returns the account.",
     verifyAr: "GET /2010-04-01/Accounts/{sid}.json يعيد الحساب.",
-    limitsEn: "No call or SMS tool is built yet; the card stores the credential only.",
-    limitsAr: "لا أداة مكالمات أو رسائل بعد؛ الكارت يخزّن الاعتماد فقط.",
+    limitsEn: "Read the account and its phone numbers.",
+    limitsAr: "يمكن قراءة الحساب والأرقام التابعة له.",
     docsUrl: "https://www.twilio.com/docs/usage/api",
   },
   {
     providerId: "shopify",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
+    tokenProviderId: "shopify",
     credentialEn: "Shopify Admin API access token + store domain",
     credentialAr: "توكن Shopify Admin API ونطاق المتجر",
     prerequisites: [
@@ -806,10 +757,11 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
   },
   {
     providerId: "stripe",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
-    credentialEn: "Stripe restricted or secret API key",
-    credentialAr: "مفتاح سترايب المقيّد أو السري",
+    tokenProviderId: "stripe",
+    credentialEn: "Read-only restricted Stripe key",
+    credentialAr: "مفتاح سترايب مقيّد للقراءة",
     prerequisites: [
       {
         en: "A Stripe account with the account activated.",
@@ -818,8 +770,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     steps: [
       {
-        en: "dashboard.stripe.com/apikeys → create a restricted key with read access, or use the secret key.",
-        ar: "dashboard.stripe.com/apikeys → أنشئ مفتاحًا مقيّدًا للقراءة، أو استخدم المفتاح السري.",
+        en: "dashboard.stripe.com/apikeys → create a restricted key with read access.",
+        ar: "dashboard.stripe.com/apikeys → أنشئ مفتاحًا مقيّدًا للقراءة.",
       },
       {
         en: "Paste it into the Stripe card.",

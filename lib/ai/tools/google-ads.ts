@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -11,14 +12,15 @@ import {
  * developer token that only Ryze holds for us). Reads only: no mutate tools are
  * exposed here.
  */
-export function createGoogleAdsTools(organizationId: string) {
+export function createGoogleAdsTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     listGoogleAdsCustomers: tool({
       description:
         "List the Google Ads accounts this workspace can read, with their names and whether each is a manager account.",
       inputSchema: z.object({}),
       execute: async () => {
-        const result = await listGoogleAdsCustomers(organizationId);
+        const result = await listGoogleAdsCustomers(organizationId, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -41,7 +43,7 @@ export function createGoogleAdsTools(organizationId: string) {
           customerId,
           startDate,
           endDate,
-        });
+        }, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -64,7 +66,7 @@ export function createGoogleAdsTools(organizationId: string) {
         const result = await runGoogleAdsQuery(organizationId, {
           customerId,
           query,
-        });
+        }, runDb);
         if (!result.ok) {
           return { error: result.error };
         }

@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { tool } from "ai";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 const { auditRead, transaction } = vi.hoisted(() => ({ auditRead: vi.fn(), transaction: vi.fn() }));
 vi.mock("@/lib/db/queries", () => ({ db: { execute: auditRead, transaction } }));
@@ -111,7 +114,7 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     await expect(executableProviders(workspaceId)).resolves.toEqual({ github: "2026-12-04T00:00:00.000Z" });
     const query = new PgDialect().sqlToQuery(auditRead.mock.calls.at(-1)?.[0]);
     expect(query.sql).toContain("where workspace_id = $1");
-    expect(query.params).toEqual([workspaceId, TOOL_SUCCESS_ACTION]);
+    expect(query.params.slice(0, 2)).toEqual([workspaceId, TOOL_SUCCESS_ACTION]);
 
     const scopedRead = vi.fn().mockRejectedValueOnce(new Error("audit table unavailable"));
     transaction.mockImplementationOnce((work) => work({ execute: scopedRead }));
@@ -119,6 +122,100 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(scopedRead).toHaveBeenCalledTimes(1);
     expect(auditRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps successful catalogue and authentication checks in the ledger without recording operation evidence", async () => {
+    const { appendAudit } = await import("@/lib/integrations/catalog");
+    const { createExecutionLedger } = await import("@/lib/ai/execution-ledger");
+    const { recordToolSuccess } = await import("@/lib/integrations/executable");
+    const workspaceId = "ledger-workspace";
+    const ledger = createExecutionLedger({
+      log: () => undefined,
+      onSuccess: ({ provider: providerId, tool, executionId }) =>
+        recordToolSuccess({
+          workspaceId,
+          providerId: providerId ?? null,
+          tool,
+          executionId,
+        }),
+    });
+    const exampleTool = tool({
+      inputSchema: z.object({ providerId: z.string() }),
+      execute: async () => ({ ok: true }),
+    });
+    const tools = ledger.wrapTools({
+      describeConnector: exampleTool,
+      testConnectorConnection: exampleTool,
+      verifyIntegration: exampleTool,
+      listGitHubRepos: exampleTool,
+    });
+    vi.mocked(appendAudit).mockClear();
+
+    for (const [toolName, definition] of Object.entries(tools)) {
+      await definition.execute?.(
+        { providerId: "github" },
+        { toolCallId: toolName, messages: [] }
+      );
+    }
+
+    expect(ledger.entries().map(({ status }) => status)).toEqual([
+      "SUCCESS",
+      "SUCCESS",
+      "SUCCESS",
+      "SUCCESS",
+    ]);
+    expect(appendAudit).toHaveBeenCalledTimes(1);
+    expect(appendAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: "github",
+        action: "tool.success",
+        detail: expect.objectContaining({ tool: "listGitHubRepos" }),
+      })
+    );
+  });
+
+  it("reads the latest real operation independently of newer historical check events", async () => {
+    const { panelState } = await import("@/lib/agent/connector-status");
+    const { executableProviders } = await import("@/lib/integrations/executable");
+    const db = new PGlite();
+    const dialect = new PgDialect();
+    const operationTime = new Date(Date.now() - 60 * 60_000).toISOString();
+    try {
+      await db.exec(`
+        create table integration_audit (
+          workspace_id text, provider text, action text, detail jsonb, created_at timestamptz
+        );
+      `);
+      await db.query(
+        `
+        insert into integration_audit values
+          ('a','github','tool.success','{"tool":"listGitHubRepos"}',$1),
+          ('a','github','tool.success','{"tool":"describeConnector"}',now()),
+          ('a','vercel','tool.success','{"tool":"testConnectorConnection"}',now()),
+          ('a','vercel','tool.success','{"tool":"getIntegrationPlaybook"}',now()),
+          ('a','vercel','tool.executed','{"tool":"listVercelProjects"}',now()),
+          ('a','n8n','tool.success','{}',now()),
+          ('b','vercel','tool.success','{"tool":"listVercelProjects"}',now())
+        `,
+        [operationTime]
+      );
+      auditRead.mockImplementationOnce(async (sql) => {
+        const query = dialect.sqlToQuery(sql);
+        return (await db.query(query.sql, query.params)).rows;
+      });
+
+      const evidence = await executableProviders("a");
+      const probe = { stored: "connected", probe: { state: "VERIFIED" } } as const;
+      expect(evidence).toEqual({ github: operationTime });
+      expect(panelState({ ...probe, executedAt: evidence.vercel })).toBe(
+        "VERIFIED"
+      );
+      expect(panelState({ ...probe, executedAt: evidence.github })).toBe(
+        "EXECUTABLE"
+      );
+    } finally {
+      await db.close();
+    }
   });
 });
 

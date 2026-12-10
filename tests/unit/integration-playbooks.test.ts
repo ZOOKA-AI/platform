@@ -14,11 +14,17 @@ test("every playbook is complete and bilingual", () => {
   assert.ok(INTEGRATION_PLAYBOOKS.length >= 20);
   const seen = new Set<string>();
   for (const playbook of INTEGRATION_PLAYBOOKS) {
-    assert.ok(!seen.has(playbook.providerId), `duplicate ${playbook.providerId}`);
+    assert.ok(
+      !seen.has(playbook.providerId),
+      `duplicate ${playbook.providerId}`
+    );
     seen.add(playbook.providerId);
     assert.ok(playbook.credentialEn.length > 3);
     assert.ok(playbook.credentialAr.length > 3);
-    assert.ok(playbook.steps.length >= 1, `${playbook.providerId} has no steps`);
+    assert.ok(
+      playbook.steps.length >= 1,
+      `${playbook.providerId} has no steps`
+    );
     for (const step of playbook.steps) {
       assert.ok(step.en.trim().length > 10, `${playbook.providerId} step en`);
       assert.ok(step.ar.trim().length > 10, `${playbook.providerId} step ar`);
@@ -51,10 +57,13 @@ test("blocked playbooks never claim self-serve", () => {
   for (const playbook of INTEGRATION_PLAYBOOKS) {
     if (playbook.connection === "blocked") {
       assert.equal(playbook.selfServe, false, playbook.providerId);
-      assert.ok(playbook.limitsEn, `${playbook.providerId} must state its limit`);
+      assert.ok(
+        playbook.limitsEn,
+        `${playbook.providerId} must state its limit`
+      );
     }
   }
-  assert.equal(getPlaybook("tiktok")?.connection, "blocked");
+  assert.equal(getPlaybook("namecheap")?.connection, "blocked");
   assert.equal(getPlaybook("nope"), null);
 });
 
@@ -81,4 +90,19 @@ test.each([
   const guide = [...playbook.prerequisites, ...playbook.steps];
   assert.match(guide.map((step) => step.en).join(" "), en);
   assert.match(guide.map((step) => step.ar).join(" "), ar);
+});
+
+test("tenant token cards have self-serve instructions for supported connections", () => {
+  for (const id of [
+    "slack",
+    "notion",
+    "twilio",
+    "shopify",
+    "stripe",
+    "x",
+    "tiktok",
+  ]) {
+    assert.equal(getPlaybook(id)?.selfServe, true, id);
+    assert.equal(playbookTokenProvider(id), id);
+  }
 });

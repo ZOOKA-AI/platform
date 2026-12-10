@@ -1,3 +1,5 @@
+import { projectRuns, safeId, type SchedulerRunLog } from "@/lib/agents/scheduler-log";
+
 import { timingSafeEqual } from "node:crypto";
 
 import { runScheduler, schedulerConfig } from "@/lib/agents/scheduler";
@@ -39,6 +41,10 @@ function authorize(request: Request) {
  * with the scheduler token. The work is capped by three numbers from the
  * environment (per organisation, global, batch) so an invocation always finishes.
  */
+function logRun(entry: SchedulerRunLog) {
+  console.info(JSON.stringify(entry));
+}
+
 async function POSTHandler(request: Request) {
   if (!authorize(request)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -65,12 +71,35 @@ async function POSTHandler(request: Request) {
       // evolution runs above still happened.
       result = { ran: false, reason: error.message };
     }
+    logRun({
+      msg: "scheduler.run",
+      outcome: "ok",
+      evolution: evolution.map(({ organizationId, status, taskId }) => ({
+        organizationId: safeId(organizationId),
+        status,
+        taskId: safeId(taskId),
+      })),
+      recovered: evolutionRecovery.length,
+      runs: projectRuns(evolutionRuns),
+      platformPass: (result as { ran?: boolean } | null)?.ran !== false,
+    });
     return Response.json(
       { result, evolution, evolutionRecovery, evolutionRuns },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    // A fixed code only: the exception text stays out of the log.
+    logRun({
+      msg: "scheduler.run",
+      outcome: "error",
+      error:
+        message === "platform_connection_required"
+          ? "platform_connection_required"
+          : error instanceof PlatformUnavailable
+            ? "platform_unavailable"
+            : "scheduler_failed",
+    });
     if (message === "platform_connection_required") {
       return Response.json(
         { error: "platform_connection_required", detail: "DATABASE_URL_PLATFORM is not configured." },
@@ -93,10 +122,12 @@ async function dispatchEvolution(outcomes: EnqueueOutcome[]) {
       continue;
     }
     runs.push(
-      await runOwnedTask(organizationId, taskId).catch((error: unknown) => ({
+      await runOwnedTask(organizationId, taskId).catch(() => ({
         ok: false,
         taskId,
-        error: error instanceof Error ? error.message.slice(0, 120) : "run_failed",
+        status: "failed",
+        // A fixed code: the thrown message can carry database or provider details.
+        error: "run_failed",
       }))
     );
   }

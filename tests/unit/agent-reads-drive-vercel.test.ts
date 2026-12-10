@@ -67,6 +67,38 @@ describe("listVercelProjects", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "{}",
+    "null",
+    "<html>Service unavailable</html>",
+    '{"projects":[{}]}',
+    '{"projects":[null]}',
+    '{"projects":[{"name":"test","updatedAt":9000000000000000}]}',
+  ])(
+    "rejects a successful HTTP response without a valid project list: %s",
+    async (body) => {
+      resolveWorkspaceCredential.mockResolvedValue({ ok: true, token: "ws-token" });
+      const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
+      const fetchImpl = vi.fn(async () => new Response(body, { status: 200 }));
+      expect(await listVercelProjectsFor("org-1", 5, fetchImpl)).toMatchObject({
+        ok: false,
+        providerId: "vercel",
+        code: "provider_error",
+        httpStatus: 200,
+      });
+    }
+  );
+
+  it("accepts a genuine empty project list", async () => {
+    resolveWorkspaceCredential.mockResolvedValue({ ok: true, token: "ws-token" });
+    const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
+    const fetchImpl = vi.fn(async () => Response.json({ projects: [] }));
+    expect(await listVercelProjectsFor("org-1", 5, fetchImpl)).toMatchObject({
+      ok: true,
+      projects: [],
+    });
+  });
+
   it("a refused token is unauthorized with the status", async () => {
     resolveWorkspaceCredential.mockResolvedValue({ ok: true, token: "dead" });
     const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");

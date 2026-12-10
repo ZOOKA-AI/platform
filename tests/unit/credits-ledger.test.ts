@@ -110,7 +110,7 @@ describe.skipIf(!ready)("credit ledger on PostgreSQL", () => {
     const settled = await settleHold({ organizationId: ORG, holdKey: "run-1", used: 40 });
     expect(settled).toMatchObject({ ok: true, balance: 160, credits: 40 });
     const again = await settleHold({ organizationId: ORG, holdKey: "run-1", used: 0 });
-    expect(again).toMatchObject({ ok: true, duplicate: true });
+    expect(again).toMatchObject({ ok: true, duplicate: true, credits: 0, settledCredits: 40 });
     expect(await creditBalance(ORG)).toBe(160);
   });
 

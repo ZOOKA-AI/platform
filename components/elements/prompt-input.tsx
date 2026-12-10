@@ -7,7 +7,7 @@ import type {
   HTMLAttributes,
   KeyboardEventHandler,
 } from "react";
-import { Children } from "react";
+import { Children, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -40,15 +40,83 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
 
 export const PromptInputTextarea = ({
   onChange,
+  onKeyDown,
   className,
   placeholder = "What would you like to know?",
   minHeight = 48,
   maxHeight = 164,
   disableAutoResize = false,
   resizeOnNewLinesOnly = false,
+  ref: forwardedRef,
+  value,
+  defaultValue,
+  style,
   ...props
 }: PromptInputTextareaProps) => {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const setRef = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      textareaRef.current = node;
+      if (typeof forwardedRef === "function") forwardedRef(node);
+      else if (forwardedRef && typeof forwardedRef === "object") {
+        (forwardedRef as { current: HTMLTextAreaElement | null }).current = node;
+      }
+    },
+    [forwardedRef]
+  );
+
+  // Measure only this field, including after a template or saved draft replaces
+  // its value. Explicit bounds also work in browsers without field-sizing.
+  const resize = useCallback(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || disableAutoResize) return;
+    textarea.style.height = "auto";
+    const computed = window.getComputedStyle(textarea);
+    const border =
+      (Number.parseFloat(computed.borderTopWidth) || 0) +
+      (Number.parseFloat(computed.borderBottomWidth) || 0);
+    const padding =
+      (Number.parseFloat(computed.paddingTop) || 0) +
+      (Number.parseFloat(computed.paddingBottom) || 0);
+    const lineHeight =
+      Number.parseFloat(computed.lineHeight) ||
+      (Number.parseFloat(computed.fontSize) || 16) * 1.5;
+    const contentHeight = resizeOnNewLinesOnly
+      ? textarea.value.split("\n").length * lineHeight + padding + border
+      : textarea.scrollHeight + border;
+    const minimum = Number.parseFloat(computed.minHeight) || minHeight;
+    const maximum = Number.parseFloat(computed.maxHeight) || maxHeight;
+    textarea.style.height = `${Math.max(minimum, Math.min(maximum, contentHeight))}px`;
+  }, [disableAutoResize, maxHeight, minHeight, resizeOnNewLinesOnly]);
+
+  useLayoutEffect(() => {
+    resize();
+  }, [value, defaultValue, resize]);
+
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || disableAutoResize) return;
+    let width = textarea.clientWidth;
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (textarea.clientWidth !== width) {
+              width = textarea.clientWidth;
+              resize();
+            }
+          });
+    observer?.observe(textarea);
+    window.addEventListener("resize", resize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", resize);
+    };
+  }, [disableAutoResize, resize]);
+
   const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
+    onKeyDown?.(e);
+    if (e.defaultPrevented) return;
     if (e.key === "Enter") {
       if (e.nativeEvent.isComposing) {
         return;
@@ -64,7 +132,7 @@ export const PromptInputTextarea = ({
       const submitButton = form?.querySelector(
         'button[type="submit"]'
       ) as HTMLButtonElement | null;
-      if (submitButton?.disabled) {
+      if (!submitButton || submitButton.disabled) {
         return;
       }
 
@@ -75,12 +143,7 @@ export const PromptInputTextarea = ({
   return (
     <Textarea
       className={cn(
-        "w-full resize-none rounded-none border-none p-3 shadow-none outline-hidden ring-0",
-        disableAutoResize
-          ? "field-sizing-fixed"
-          : resizeOnNewLinesOnly
-            ? "field-sizing-fixed"
-            : "field-sizing-content max-h-[6lh]",
+        "w-full resize-none rounded-none border-none p-3 shadow-none outline-hidden ring-0 field-sizing-fixed",
         "bg-transparent dark:bg-transparent",
         "focus-visible:ring-0",
         className
@@ -88,9 +151,14 @@ export const PromptInputTextarea = ({
       name="message"
       onChange={(e) => {
         onChange?.(e);
+        if (value === undefined) resize();
       }}
       onKeyDown={handleKeyDown}
       placeholder={placeholder}
+      ref={setRef}
+      value={value}
+      defaultValue={defaultValue}
+      style={{ minHeight, maxHeight, ...style }}
       {...props}
     />
   );

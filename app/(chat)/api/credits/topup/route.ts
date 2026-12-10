@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -10,6 +11,7 @@ import {
   getTopupStripe,
   planTopup,
   topupDescription,
+  topupTestConfigured,
 } from "@/lib/saas/credit-topup";
 import { CREDIT_PACKS } from "@/lib/saas/credit-packs";
 
@@ -18,9 +20,17 @@ const schema = z.object({
 });
 
 function origin(request: Request) {
+  // Return the buyer to the host they are signed in on. The per-deployment VERCEL_URL has no
+  // session cookie, so a preview prefers its configured branch URL, then the stable branch alias.
   const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "");
   if (configured) {
     return configured;
+  }
+  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_BRANCH_URL) {
+    return `https://${process.env.VERCEL_BRANCH_URL}`;
+  }
+  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`;
   }
   const url = new URL(request.url);
   return `${url.protocol}//${url.host}`;
@@ -39,9 +49,9 @@ async function POSTImpl(request: Request) {
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
-  if (!process.env.STRIPE_SECRET_KEY_TEST) {
+  if (!topupTestConfigured()) {
     return NextResponse.json(
-      { error: "credits_topup_unavailable", message: "The credit purchase path has no test key configured." },
+      { error: "credits_topup_unavailable", message: "Test checkout and its credit settlement webhook must both be configured." },
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -61,11 +71,22 @@ async function POSTImpl(request: Request) {
     return NextResponse.json({ error: "Invalid pack" }, { status: 400 });
   }
 
+  // Pack-only JSON clients start a new purchase. Clients retrying a purchase send the same UUID.
+  const attempt = z.uuid().safeParse(request.headers.get("Idempotency-Key") ?? randomUUID());
+  if (!attempt.success) {
+    return NextResponse.json({ error: "Invalid Idempotency-Key" }, { status: 400 });
+  }
+  const balance = await creditBalance(context.organizationId).catch(() => null);
+  if (balance === null) {
+    return NextResponse.json(
+      { error: "credits_ledger_unavailable", message: "Test credit checkout is unavailable while the workspace balance cannot be read." },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  const headers = { "Cache-Control": "no-store", "Idempotency-Key": attempt.data };
   const base = origin(request);
   try {
     const stripe = getTopupStripe();
-    // One session per workspace, pack and hour: a double click cannot open two live payments.
-    const bucket = new Date().toISOString().slice(0, 13);
     const session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
@@ -87,12 +108,14 @@ async function POSTImpl(request: Request) {
           credits: String(plan.credits),
           testMode: "true",
         },
-        success_url: `${base}/workspace/billing?topup=success`,
-        cancel_url: `${base}/workspace/billing?topup=cancelled`,
+        success_url: `${base}/workspace/billing/credits?topup=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${base}/workspace/billing/credits?topup=cancelled`,
       },
-      { idempotencyKey: `topup:${context.organizationId}:${plan.packId}:${bucket}` }
+      { idempotencyKey: `topup:${context.organizationId}:${context.user.id}:${plan.packId}:${attempt.data}` }
     );
-    const balance = await creditBalance(context.organizationId).catch(() => null);
+    if (session.livemode !== false || !session.url) {
+      return NextResponse.json({ error: "credits_topup_unavailable" }, { status: 502, headers });
+    }
     return NextResponse.json(
       {
         url: session.url,
@@ -103,13 +126,13 @@ async function POSTImpl(request: Request) {
         currency: "usd",
         balance,
       },
-      { headers: { "Cache-Control": "no-store" } }
+      { headers }
     );
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 160);
     return NextResponse.json(
       { error: "credits_topup_failed", message },
-      { status: 502, headers: { "Cache-Control": "no-store" } }
+      { status: 502, headers }
     );
   }
 }

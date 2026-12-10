@@ -1,0 +1,114 @@
+import { Writable } from "node:stream";
+import type { ReactNode } from "react";
+import { renderToPipeableStream } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import AdminCommandPage from "@/app/(chat)/admin/command/page";
+import SovereignAgentPage from "@/app/(chat)/admin/sovereign/page";
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  billing: vi.fn(),
+  getWorkspaceContext: vi.fn(),
+  getLang: vi.fn(),
+  readPlatformRole: vi.fn(),
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/app/(auth)/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/admin/sections", () => ({ getBilling: mocks.billing }));
+vi.mock("@/lib/auth/workspace", () => ({
+  getWorkspaceContext: mocks.getWorkspaceContext,
+}));
+vi.mock("@/lib/i18n", () => ({ getLang: mocks.getLang }));
+vi.mock("@/lib/db/queries", () => ({
+  adminDb: () => ({
+    select: () => ({
+      from: () => ({ where: () => ({ limit: mocks.readPlatformRole }) }),
+    }),
+    insert: () => ({ values: () => Promise.resolve() }),
+  }),
+}));
+vi.mock("@/components/agent-console", () => ({ AgentConsole: () => "Chat" }));
+vi.mock("@/components/agent-command-console", () => ({
+  AgentCommandConsole: () => "Commands",
+}));
+vi.mock("@/components/agent-browser-dock", () => ({
+  AgentBrowserDock: () => "Browser",
+}));
+
+const userId = "00000000-0000-4000-8000-000000000001";
+
+function renderPage(page: ReactNode) {
+  return new Promise<string>((resolve, reject) => {
+    let html = "";
+    const output = new Writable({
+      write(chunk, _encoding, callback) {
+        html += chunk.toString();
+        callback();
+      },
+    });
+    output.once("finish", () => resolve(html));
+    output.once("error", reject);
+    const stream = renderToPipeableStream(page, {
+      onAllReady: () => stream.pipe(output),
+      onShellError: reject,
+      onError: reject,
+    });
+  });
+}
+
+describe("Sovereign Agent access", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.auth.mockResolvedValue({ user: { id: userId } });
+    mocks.getWorkspaceContext.mockResolvedValue({
+      user: { id: userId },
+      organizationId: "owner-workspace",
+      role: "owner",
+    });
+    mocks.getLang.mockResolvedValue("en");
+    mocks.billing.mockResolvedValue({ plan: "pro", agentRuns: 3 });
+  });
+
+  it("sends a visitor without a workspace session to login before reading billing", async () => {
+    mocks.getWorkspaceContext.mockResolvedValue(null);
+    await expect(SovereignAgentPage()).rejects.toMatchObject({
+      digest: expect.stringContaining("/login"),
+    });
+    expect(mocks.billing).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "workspace owner", rows: [] },
+    { label: "delegated platform admin", rows: [{ role: "admin" }] },
+  ])(
+    "denies direct access for a $label without a super-admin grant",
+    async ({ rows }) => {
+      mocks.readPlatformRole.mockResolvedValue(rows);
+      await expect(SovereignAgentPage()).rejects.toThrow(
+        "NEXT_HTTP_ERROR_FALLBACK;404"
+      );
+      expect(mocks.billing).not.toHaveBeenCalled();
+    }
+  );
+
+  it("uses the authenticated owner's workspace for the existing consoles", async () => {
+    mocks.readPlatformRole.mockResolvedValue([{ role: "super_admin" }]);
+    mocks.getLang.mockResolvedValue("ar");
+    const html = await renderPage(await SovereignAgentPage());
+    expect(html).toContain("وكيل زوكا السيادي");
+    expect(html).toContain("Commands");
+    expect(html).toContain("Browser");
+    expect(html).toContain('href="/workspace/commander"');
+    expect(mocks.billing).toHaveBeenCalledWith("owner-workspace");
+  });
+
+  it("preserves the existing command screen for delegated platform admins", async () => {
+    mocks.readPlatformRole.mockResolvedValue([{ role: "admin" }]);
+    const html = await renderPage(await AdminCommandPage());
+    expect(html).toContain("Super admin agent");
+    expect(html).toContain("Commands");
+    expect(html).not.toContain('href="/admin/sovereign"');
+  });
+});
