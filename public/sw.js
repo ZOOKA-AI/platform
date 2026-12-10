@@ -2,45 +2,149 @@
  * ZOOKA-AI service worker.
  *
  * Deliberately small and dependency-free (no Workbox, no build step):
- *  - navigation requests: network first, cached copy as fallback, then /offline.html
+ *  - navigation requests: network only, with a generic /offline.html fallback
  *  - static assets under /_next/static, /icons, /images and fonts: cache first
- *  - everything else (API routes, auth, admin, POST/PUT/DELETE) is never touched
+ *  - API routes, other origins and non-GET requests are never touched
  *
  * The worker is registered only in production from components/pwa-register.tsx,
  * so a stale cache can never shadow a development build.
  */
 
-const VERSION = "zooka-v1";
+const VERSION = "zooka-v3";
 const STATIC_CACHE = `${VERSION}-static`;
-const PAGE_CACHE = `${VERSION}-pages`;
 const OFFLINE_URL = "/offline.html";
+const PUBLIC_FETCH_TIMEOUT_MS = 3000;
+const CACHE_TIMEOUT_MS = 500;
+const PRECACHE_TIMEOUT_MS = 4000;
+
+// An optional public/cache operation must not hold the page or a worker update
+// open indefinitely. Abort our network attempt, never the caller's signal.
+// CacheStorage itself cannot be canceled: a public write already started may
+// finish later even though this deadline stops waiting for it.
+async function withDeadline(work, milliseconds, originalSignal) {
+  if (originalSignal?.aborted) {
+    throw originalSignal.reason;
+  }
+  const controller = new AbortController();
+  let timer;
+  let cancel;
+  const aborted = new Promise((_, reject) => {
+    const stop = (reason) => {
+      controller.abort(reason);
+      reject(reason);
+    };
+    cancel = () => stop(originalSignal.reason);
+    originalSignal?.addEventListener("abort", cancel, { once: true });
+    timer = setTimeout(
+      () =>
+        stop(
+          new DOMException(
+            "Optional service worker work timed out",
+            "TimeoutError"
+          )
+        ),
+      milliseconds
+    );
+  });
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => {
+        controller.signal.throwIfAborted();
+        return work(controller.signal);
+      }),
+      aborted,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    originalSignal?.removeEventListener("abort", cancel);
+  }
+}
+
+function fetchPublic(request, offlineShell = false) {
+  return withDeadline(
+    async (signal) => {
+      const response = await fetch(request, { credentials: "omit", signal });
+      signal.throwIfAborted();
+      if (isPublicResponse(response, offlineShell)) {
+        // fetch() resolves at headers. Include the body so a stalled stream cannot
+        // hold Cache.put or a JavaScript resource open after that point.
+        // This buffers the public body (including the original tee); the budget
+        // bounds time, not bytes, and large assets temporarily use more memory.
+        await response.clone().arrayBuffer();
+        signal.throwIfAborted();
+      }
+      return response;
+    },
+    PUBLIC_FETCH_TIMEOUT_MS,
+    request.signal
+  );
+}
+
+function fetchOriginal(request) {
+  request.signal.throwIfAborted();
+  return fetch(request, { cache: "no-store" });
+}
 
 // Assets needed for an offline shell. Kept minimal on purpose.
-const PRECACHE = [
-  OFFLINE_URL,
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-];
+const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(STATIC_CACHE);
-      await cache.addAll(PRECACHE.map((url) => new Request(url, { cache: "reload" })));
+      // Public files must not inherit a signed-in session or a redirect to a
+      // personalized page. A missing shell must not leave the old worker active.
+      try {
+        await withDeadline(async (signal) => {
+          const cache = await caches.open(STATIC_CACHE);
+          signal.throwIfAborted();
+          await Promise.allSettled(
+            PRECACHE.map(async (url) => {
+              const response = await fetchPublic(
+                new Request(url, {
+                  cache: "no-store",
+                  credentials: "omit",
+                  signal,
+                }),
+                url === OFFLINE_URL
+              );
+              signal.throwIfAborted();
+              if (isPublicResponse(response, url === OFFLINE_URL)) {
+                await cache.put(url, response);
+              }
+            })
+          );
+        }, PRECACHE_TIMEOUT_MS);
+      } catch {
+        // Offline navigation can still return an uncached generic 503.
+      }
       await self.skipWaiting();
-    })(),
+    })()
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys();
-      await Promise.all(
-        keys.filter((key) => !key.startsWith(VERSION)).map((key) => caches.delete(key)),
-      );
+      try {
+        await withDeadline(async (signal) => {
+          const keys = await caches.keys();
+          signal.throwIfAborted();
+          await Promise.all(
+            keys
+              .filter(
+                (key) =>
+                  /^zooka-v\d+-(?:pages|static)$/.test(key) &&
+                  key !== STATIC_CACHE
+              )
+              .map((key) => caches.delete(key))
+          );
+        }, CACHE_TIMEOUT_MS);
+      } catch {
+        // Take over with the safe handler even if optional cleanup cannot finish.
+        // This worker never consults old caches, including any retained pages.
+      }
       await self.clients.claim();
-    })(),
+    })()
   );
 });
 
@@ -49,15 +153,61 @@ function isCacheableStatic(url) {
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/images/") ||
-    url.pathname.startsWith("/fonts/") ||
-    /\.(?:css|js|png|jpg|jpeg|webp|avif|svg|woff2?|ico)$/.test(url.pathname)
+    url.pathname.startsWith("/fonts/")
+  );
+}
+
+function needsOriginalCredentials(response) {
+  const type = (response.headers.get("content-type") || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return (
+    response.status === 401 ||
+    response.status === 403 ||
+    (response.status >= 300 && response.status < 400) ||
+    response.redirected ||
+    response.type === "opaque" ||
+    response.type === "opaqueredirect" ||
+    type === "text/html" ||
+    type === "application/xhtml+xml"
+  );
+}
+
+function isPublicResponse(response, offlineShell = false) {
+  if (
+    !response ||
+    response.status !== 200 ||
+    response.redirected ||
+    response.type === "opaque" ||
+    response.type === "opaqueredirect"
+  ) {
+    return false;
+  }
+  const cacheControl = response.headers.get("cache-control") || "";
+  const vary = response.headers.get("vary") || "";
+  if (
+    /\b(?:private|no-store|no-cache)\b/i.test(cacheControl) ||
+    /(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)/i.test(vary)
+  ) {
+    return false;
+  }
+  const type = (response.headers.get("content-type") || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  // Only the fixed, unauthenticated offline file may be stored as HTML.
+  if (offlineShell) {
+    return type === "text/html";
+  }
+  return /^(?:image\/|font\/|text\/css$|(?:application|text)\/(?:java|ecma)script$|application\/(?:font-woff|vnd\.ms-fontobject)$)/.test(
+    type
   );
 }
 
 function isBypassed(url) {
   return (
     url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/admin") ||
     url.pathname.startsWith("/stripe") ||
     url.pathname.startsWith("/webhooks/") ||
     url.pathname.startsWith("/manifest.webmanifest")
@@ -66,46 +216,121 @@ function isBypassed(url) {
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET") return;
+  if (request.method !== "GET") {
+    return;
+  }
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  if (isBypassed(url)) return;
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+  if (isBypassed(url)) {
+    return;
+  }
 
-  // Pages: network first so signed-in content is never stale, cache as fallback.
+  // Any navigation can be personalized, including / and /login. Never retain
+  // it or consult cached pages, even during activation or an account switch.
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
         try {
-          const fresh = await fetch(request);
-          const cache = await caches.open(PAGE_CACHE);
-          cache.put(request, fresh.clone());
-          return fresh;
+          return await fetch(request, { cache: "no-store" });
         } catch {
-          const cached = await caches.match(request);
-          if (cached) return cached;
-          const offline = await caches.match(OFFLINE_URL);
-          if (offline) return offline;
-          return new Response("offline", { status: 503, statusText: "offline" });
+          try {
+            const offline = await withDeadline(
+              async (signal) => {
+                const cache = await caches.open(STATIC_CACHE);
+                signal.throwIfAborted();
+                const cached = await cache.match(OFFLINE_URL);
+                signal.throwIfAborted();
+                return cached;
+              },
+              CACHE_TIMEOUT_MS,
+              request.signal
+            );
+            if (isPublicResponse(offline, true)) {
+              return offline;
+            }
+          } catch {
+            // Cache storage may be unavailable; never fall back to a user page.
+          }
+          return new Response("offline", {
+            status: 503,
+            statusText: "offline",
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
+          });
         }
-      })(),
+      })()
     );
     return;
   }
 
-  // Static assets: cache first.
-  if (isCacheableStatic(url)) {
+  // Only known public assets are shared. Private paths with an asset extension,
+  // image optimization, and explicitly authenticated requests are not cached.
+  if (
+    isCacheableStatic(url) &&
+    request.cache !== "no-store" &&
+    request.cache !== "no-cache" &&
+    !request.headers.has("authorization")
+  ) {
     event.respondWith(
       (async () => {
-        const cached = await caches.match(request);
-        if (cached) return cached;
-        const fresh = await fetch(request);
-        if (fresh && fresh.status === 200) {
-          const cache = await caches.open(STATIC_CACHE);
-          cache.put(request, fresh.clone());
+        let cache;
+        try {
+          const result = await withDeadline(
+            async (signal) => {
+              const opened = await caches.open(STATIC_CACHE);
+              signal.throwIfAborted();
+              const cached = await opened.match(request);
+              signal.throwIfAborted();
+              if (cached && !isPublicResponse(cached)) {
+                await opened.delete(request);
+                signal.throwIfAborted();
+              }
+              return { cache: opened, cached };
+            },
+            CACHE_TIMEOUT_MS,
+            request.signal
+          );
+          cache = result.cache;
+          const cached = result.cached;
+          if (isPublicResponse(cached)) {
+            return cached;
+          }
+        } catch {
+          // Disabled or failed CacheStorage must not block an online asset.
+          cache = null;
+        }
+        let fresh;
+        try {
+          fresh = await fetchPublic(request);
+        } catch {
+          // A protection redirect may fail CORS or exhaust the public budget.
+          // The original request is still uncached, and a real offline failure
+          // continues to reject if this second network attempt also fails.
+          return fetchOriginal(request);
+        }
+        if (needsOriginalCredentials(fresh)) {
+          // Deployment protection can require the browser's session even for
+          // scripts. Keep that response out of the shared cache, regardless of
+          // its MIME type or cache headers, and preserve the original request.
+          return fetchOriginal(request);
+        }
+        if (cache && isPublicResponse(fresh)) {
+          event.waitUntil(
+            withDeadline(
+              () => cache.put(request, fresh.clone()),
+              CACHE_TIMEOUT_MS
+            ).catch(() => {
+              // Storage is optional; a usable network response returns now.
+            })
+          );
         }
         return fresh;
-      })(),
+      })()
     );
   }
 });

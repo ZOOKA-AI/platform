@@ -29,6 +29,11 @@ vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken: vi.fn(),
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials: vi.fn() }));
 vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials: vi.fn() }));
 vi.mock("@/lib/integrations/ryze/api", () => ({ listGoogleAdsCustomers: vi.fn() }));
+// #538 sends every provider check through the outbound guard. The guard itself is covered by its
+// own suites; here it hands the request to the stubbed fetch so the Ryze rules stay observable.
+vi.mock("@/lib/studio/outbound-guard", () => ({
+  guardedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}));
 
 const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
 const { POST } = await import("@/app/api/integrations/[provider]/token/route");
