@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 type KeySummary = {
@@ -182,14 +184,26 @@ export function McpKeysManager({
                         : " · never used"}
                   </span>
                 </div>
-                <button
-                  className="rounded-md border px-3 py-1.5 text-xs hover:bg-accent disabled:opacity-50"
+                <ConfirmDestructiveAction
+                  confirmLabel={ar ? "إلغاء المفتاح" : "Revoke key"}
+                  description={
+                    ar
+                      ? "سيتوقف هذا المفتاح عن منح الوصول إلى مساحة العمل."
+                      : "This key will no longer grant access to the workspace."
+                  }
                   disabled={busy}
-                  onClick={() => void revoke(key.id)}
-                  type="button"
+                  lang={lang}
+                  onConfirm={() => void revoke(key.id)}
+                  title={
+                    ar
+                      ? `إلغاء مفتاح ${key.name}؟`
+                      : `Revoke ${key.name}?`
+                  }
                 >
-                  {ar ? "إلغاء" : "Revoke"}
-                </button>
+                  <Button disabled={busy} size="sm" variant="destructive">
+                    {ar ? "إلغاء المفتاح" : "Revoke"}
+                  </Button>
+                </ConfirmDestructiveAction>
               </li>
             ))}
           </ul>

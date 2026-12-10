@@ -26,6 +26,8 @@ vi.mock("@/lib/agents/auth", () => ({
   json: (body: unknown, status = 200) => Response.json(body, { status }),
 }));
 vi.mock("@/lib/agents/worker", () => ({ executionReport: async () => null }));
+// The emergency-stop guard (#456) reads the decision log; this test is about payload propagation.
+vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
 vi.mock("@/lib/agents/worker-credentials", () => ({
   resolveNamedWorkspaceCredential: async (organizationId: string, name: string) =>
     organizationId === "org-a" && name === "GITHUB_KEY"

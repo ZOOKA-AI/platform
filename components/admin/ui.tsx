@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { formatCount } from "@/lib/admin/format";
 import type { AdminTable, Metric, MetricState } from "@/lib/admin/types";
 
 const STATE_STYLE: Record<MetricState, { ar: string; en: string; className: string }> = {
@@ -36,7 +37,7 @@ export function MetricCard({ metric, lang }: { metric: Metric; lang: "ar" | "en"
         <StatePill state={metric.state} lang={lang} />
       </div>
       <p className="mt-2 text-2xl font-semibold tabular-nums text-white">
-        {metric.value === null ? "—" : metric.value.toLocaleString(lang === "ar" ? "ar-AE" : "en-US")}
+        {formatCount(metric.value, lang)}
       </p>
       <p dir="ltr" className="mt-1 truncate font-mono text-[10px] text-white/30">
         {metric.source}

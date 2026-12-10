@@ -42,7 +42,8 @@ docker compose ps
 docker compose logs -f migrate      # should end with {"applied":[...],"failed":{}}
 ```
 
-Open `PUBLIC_URL`. A healthy install answers `GET /api/health` with 200 without a session.
+Open `PUBLIC_URL`. The web process answers `GET /ping` with 200 and the text
+`pong` without a session.
 
 ## 4. Prove it is actually working
 

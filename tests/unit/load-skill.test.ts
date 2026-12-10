@@ -84,6 +84,30 @@ describe("workspace skills", () => {
     ]);
   });
 
+  test("loads ordered skill combinations without returning a partial bundle", async () => {
+    store.skills.push({
+      organizationId: "a",
+      name: "design",
+      description: "Design",
+      instructions: "Design instructions",
+      enabled: true,
+    });
+    const execute = createLoadSkill("a", "user-a").execute!;
+    const options = { toolCallId: "fusion", messages: [] };
+    expect(await execute({ names: ["design", "shared"] }, options)).toEqual({
+      skills: [
+        { name: "design", instructions: "Design instructions" },
+        { name: "shared", instructions: "Alpha instructions" },
+      ],
+    });
+    expect(await execute({ names: ["shared", "private"] }, options)).toEqual({
+      error: "skill_not_found",
+    });
+    expect(await execute({ names: ["shared", "shared"] }, options)).toEqual({
+      error: "invalid_skill_selection",
+    });
+  });
+
   test("a skill disabled after listing is no longer loadable", async () => {
     await workspaceSkillsPrompt("a");
     store.skills[0].enabled = false;

@@ -25,3 +25,13 @@ describe("language switcher is crawlable", () => {
     expect(src).toContain("hrefLang");
   });
 });
+
+describe("app pages switch language in place", () => {
+  it("offers the other language and keeps the current page", async () => {
+    const src = (await import("node:fs")).readFileSync("components/language-toggle.tsx", "utf8");
+    // English: through the /en entry with next= the current page (never the /ar landing).
+    expect(src).toContain("`/en?next=${encodeURIComponent(path ?? \"/\")}`");
+    // Target follows the page's actual language outside the landing pair.
+    expect(src).toMatch(/lang === "ar"\s*\?\s*"en"\s*:\s*"ar"/);
+  });
+});

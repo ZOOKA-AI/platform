@@ -1,5 +1,7 @@
 import postgres from "postgres";
 import { holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
+import { primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * أرصدة التوكنز الموزونة لكل مساحة عمل.
@@ -9,7 +11,9 @@ import { holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
 
 export const PLAN_TOKEN_ALLOWANCE: Record<string, number> = {
   free: 0,
-  starter: 3_300_000,
+  // Starter sits below Pro: it used to grant 3.3M, more than Pro (1.28M), which the owner flagged.
+  // Half of Pro until the cost per weighted token is measured and the owner approves final limits.
+  starter: 640_000,
   pro: 1_280_000,
   business: 3_300_000,
 };
@@ -23,11 +27,11 @@ function sql() {
   if (client) {
     return client;
   }
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = primaryDatabaseUrl();
   if (!url) {
     throw new Error("POSTGRES_URL is not configured");
   }
-  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions() });
+  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions(), ...postgresTlsOptions(url) });
   return client;
 }
 
@@ -67,8 +71,12 @@ export async function grantTokensForBillingPeriod(
   return await q.begin(async (tx) => {
     // Serialize grants for this workspace, including concurrent invoice retries.
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${args.organizationId}, 0))`;
+    // Scope the idempotency check to this workspace: a grant key is unique per
+    // organization, never globally, so one tenant can never consume another's grant.
     const existing = await tx`
-      SELECT 1 FROM token_grants WHERE grant_key = ${args.grantKey} LIMIT 1`;
+      SELECT 1 FROM token_grants
+      WHERE organization_id = ${args.organizationId} AND grant_key = ${args.grantKey}
+      LIMIT 1`;
     if (existing.length > 0) {
       return { granted: 0, skipped: "already_granted" as const };
     }
@@ -126,7 +134,7 @@ export function currentBillingPeriod(now: Date = new Date()) {
 
 /**
  * يضمن وجود محفظة للفترة الحالية بحسب خطة المساحة.
- * آمن للتكرار: قفل استشاري على المساحة + مفتاح منحة واحد لكل (خطة، شهر).
+ * آمن للتكرار: قفل استشاري على المساحة + مفتاح منحة واحد لكل (مساحة، خطة، شهر).
  * لا يجمّد ولا يجمع: المنحة تُنشئ أو تستبدل رصيد الفترة، والتجديد الشهري
  * التالي يستبدله لا يُضيفه. الخطة المجانية لا منحة لها فتبقى بلا محفظة.
  */
@@ -140,7 +148,12 @@ export async function ensureWalletForCurrentPeriod(
   }
 
   const { periodEnd, periodStart } = currentBillingPeriod();
-  const grantKey = `plan:${plan}:${periodStart.toISOString().slice(0, 7)}`;
+  // The workspace must be part of the grant key. Without it every later workspace
+  // on the same plan/month found the first tenant's grant row, returned early, and
+  // was left with no token wallet, so every metered MCP tool refused to run.
+  const grantKey = `plan:${organizationId}:${plan}:${periodStart
+    .toISOString()
+    .slice(0, 7)}`;
   const q = sql();
 
   await q.begin(async (tx) => {
@@ -148,7 +161,9 @@ export async function ensureWalletForCurrentPeriod(
     await tx`SET LOCAL lock_timeout = '5s'`;
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}, 0))`;
     const existing = await tx`
-      SELECT 1 FROM token_grants WHERE grant_key = ${grantKey} LIMIT 1`;
+      SELECT 1 FROM token_grants
+      WHERE organization_id = ${organizationId} AND grant_key = ${grantKey}
+      LIMIT 1`;
     if (existing.length > 0) {
       return;
     }

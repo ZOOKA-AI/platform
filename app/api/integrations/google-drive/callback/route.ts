@@ -1,3 +1,4 @@
+import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import {
@@ -117,6 +118,7 @@ export async function GET(request: Request) {
     try {
       await saveGoogleDriveTokens(stateBinding.organizationId, tokens);
     } catch (error) {
+      if (await reportReadOnlyWrite(error, "google_drive")) return done("retry");
       console.error("Google Drive token storage failed", {
         reason: error instanceof Error ? error.message : "unknown",
       });

@@ -318,6 +318,7 @@ export function LiveSessionConsole({
   const [participants, setParticipants] = useState<Participant[]>([]);
 
   const clientRef = useRef<LiveSessionClient | null>(null);
+  const captureEpoch = useRef(0);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const microphoneStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
@@ -333,6 +334,8 @@ export function LiveSessionConsole({
   }, []);
 
   const stopLocalCapture = useCallback(() => {
+    captureEpoch.current++;
+    nativeBridgeRef.current?.stop();
     stopStream(cameraStreamRef.current);
     stopStream(microphoneStreamRef.current);
     stopStream(screenStreamRef.current);
@@ -500,22 +503,29 @@ export function LiveSessionConsole({
     const client = clientRef.current;
     const track = cameraStreamRef.current?.getVideoTracks()[0];
     if (cameraEnabled && track) {
+      stopStream(cameraStreamRef.current);
+      cameraStreamRef.current = null;
+      setCameraEnabled(false);
+      refreshPreview();
       try {
         if (connected && client) {
           await client.unpublishCamera(track);
         }
-        stopStream(cameraStreamRef.current);
-        cameraStreamRef.current = null;
-        setCameraEnabled(false);
-        refreshPreview();
       } catch (error) {
         setActionError(errorMessage(error));
       }
       return;
     }
 
+    const epoch = captureEpoch.current;
     try {
       const capture = await captureTrack("video");
+      if (captureEpoch.current !== epoch || !capture.track) {
+        stopStream(capture.stream);
+      }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       if (!capture.track) {
         throw new Error(
           isArabic
@@ -527,9 +537,15 @@ export function LiveSessionConsole({
       if (connected && client) {
         await client.publishCamera(capture.track);
       }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       setCameraEnabled(true);
       refreshPreview();
     } catch (error) {
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       stopStream(cameraStreamRef.current);
       cameraStreamRef.current = null;
       setCameraEnabled(false);
@@ -556,22 +572,29 @@ export function LiveSessionConsole({
     const client = clientRef.current;
     const track = microphoneStreamRef.current?.getAudioTracks()[0];
     if (micEnabled && track) {
+      stopStream(microphoneStreamRef.current);
+      microphoneStreamRef.current = null;
+      setMicEnabled(false);
+      refreshPreview();
       try {
         if (connected && client) {
           await client.unpublishMicrophone(track);
         }
-        stopStream(microphoneStreamRef.current);
-        microphoneStreamRef.current = null;
-        setMicEnabled(false);
-        refreshPreview();
       } catch (error) {
         setActionError(errorMessage(error));
       }
       return;
     }
 
+    const epoch = captureEpoch.current;
     try {
       const capture = await captureTrack("audio");
+      if (captureEpoch.current !== epoch || !capture.track) {
+        stopStream(capture.stream);
+      }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       if (!capture.track) {
         throw new Error(
           isArabic
@@ -583,9 +606,15 @@ export function LiveSessionConsole({
       if (connected && client) {
         await client.publishMicrophone(capture.track);
       }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       setMicEnabled(true);
       refreshPreview();
     } catch (error) {
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       stopStream(microphoneStreamRef.current);
       microphoneStreamRef.current = null;
       setMicEnabled(false);
@@ -611,9 +640,13 @@ export function LiveSessionConsole({
       bridge.stop();
       return;
     }
+    const epoch = captureEpoch.current;
     try {
       // A fresh token for the app's own participant; the page's connection keeps its own.
       const response = await fetchLiveToken(slug);
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       if (!response.configured) {
         setActionError(
           isArabic
@@ -633,14 +666,14 @@ export function LiveSessionConsole({
     const client = clientRef.current;
     const track = screenStreamRef.current?.getVideoTracks()[0];
     if (screenEnabled && track) {
+      stopStream(screenStreamRef.current);
+      screenStreamRef.current = null;
+      setScreenEnabled(false);
+      refreshPreview();
       try {
         if (connected && client) {
           await client.stopScreenShare(track);
         }
-        stopStream(screenStreamRef.current);
-        screenStreamRef.current = null;
-        setScreenEnabled(false);
-        refreshPreview();
       } catch (error) {
         setActionError(errorMessage(error));
       }
@@ -651,13 +684,19 @@ export function LiveSessionConsole({
       // The button is disabled and the notice explains why; nothing to try here.
       return;
     }
+    const epoch = captureEpoch.current;
     try {
       const stream = await getDisplayMediaCompat(navigator, {
         video: videoConstraint(quality),
         audio: false,
       });
+      if (captureEpoch.current !== epoch) {
+        stopStream(stream);
+        return;
+      }
       const screenTrack = stream.getVideoTracks()[0];
       if (!screenTrack) {
+        stopStream(stream);
         throw new Error(
           isArabic
             ? "لم يتم العثور على مسار شاشة."
@@ -673,9 +712,15 @@ export function LiveSessionConsole({
       if (connected && client) {
         await client.startScreenShare(screenTrack);
       }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       setScreenEnabled(true);
       refreshPreview();
     } catch (error) {
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       stopStream(screenStreamRef.current);
       screenStreamRef.current = null;
       setScreenEnabled(false);
@@ -727,6 +772,9 @@ export function LiveSessionConsole({
 
   const disconnectRoom = useCallback(async () => {
     const client = clientRef.current;
+    releaseLocalCapture();
+    setConnected(false);
+    setParticipants([]);
     if (client) {
       try {
         await client.disconnect();
@@ -735,9 +783,6 @@ export function LiveSessionConsole({
         setAvailability({ status: "error", message: errorMessage(error) });
       }
     }
-    setConnected(false);
-    setParticipants([]);
-    releaseLocalCapture();
   }, [releaseLocalCapture]);
 
   const isSessionLive = cameraEnabled || micEnabled || screenEnabled || nativeScreenEnabled;

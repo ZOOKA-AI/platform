@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Attribution } from "@/lib/growth/attribution";
 import { accountDatabaseError } from "./diagnostics";
-import { commanderActiveDb } from "./tenant-context";
+import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
 import { serviceConnectionAvailable, serviceDb } from "./service-client";
 import { tenantScopeEnabled } from "./tenant";
 
@@ -17,12 +17,14 @@ import {
 } from "./schema";
 
 import { del as deleteBlob, list as listBlobs } from "@vercel/blob";
+import { randomBytes } from "node:crypto";
 import {
   and,
   asc,
   count,
   desc,
   eq,
+  getTableName,
   gt,
   gte,
   inArray,
@@ -41,7 +43,6 @@ import postgres from "postgres";
 import type { ArtifactKind } from "@/components/artifact";
 import type { VisibilityType } from "@/components/visibility-selector";
 import { ChatbotError } from "../errors";
-import { generateUUID } from "../utils";
 import { defaultWorkspaceNameForEmail } from "../workspace-name";
 import {
   type Chat,
@@ -72,16 +73,16 @@ import { generateHashedPassword } from "./utils";
 import { claimPasswordResetToken } from "@/lib/auth/verification";
 import { mediaJobUpdateQuery, type MediaJobUpdate } from "./media-job-state";
 import { pgError } from "./errors";
+import { primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 // Optionally, if not using email/pass login, you can
 // use the Drizzle adapter for Auth.js / NextAuth
 // https://authjs.dev/reference/adapter/drizzle
 
-// biome-ignore lint: Forbidden non-null assertion.
-// CUTOVER: DATABASE_URL (Supabase pooler) يتقدم على POSTGRES_URL القديم —
-// حذف DATABASE_URL من Vercel يعيد التطبيق للقاعدة القديمة فورًا (rollback بمتغير واحد).
-const connectionString =
-  process.env.DATABASE_URL ?? (process.env.POSTGRES_URL as string);
+// Both primary names are bound to this deployment's approved Supabase project.
+// Removing DATABASE_URL must never reconnect the application to a legacy DB.
+const connectionString = primaryDatabaseUrl() as string;
 // Fluid compute serves many requests per instance; a single connection made
 // concurrent chat requests queue behind each other (seen as 300s timeouts).
 // The Supabase transaction pooler handles a small per-instance pool safely.
@@ -94,6 +95,7 @@ const client = attachPostgresPool(
     max: 5,
     connect_timeout: 10,
     ...poolLifecycleOptions(),
+    ...postgresTlsOptions(connectionString),
   }),
     "main"
 );
@@ -134,6 +136,9 @@ export function adminDb() {
  */
 export const db = new Proxy(sharedDb as unknown as object, {
   get(target, property) {
+    if (commanderContextEnded()) {
+      throw new Error("tenant_transaction_closed");
+    }
     const active = commanderActiveDb() as Record<string | symbol, unknown> | null;
     const resolved = (active ?? target) as Record<string | symbol, unknown>;
     const value = Reflect.get(resolved, property, resolved);
@@ -211,6 +216,56 @@ export function deleteAccountData(userId: string) {
       }
     }
 
+    const ownedChatRows = await tx
+      .select({ id: chat.id })
+      .from(chat)
+      .where(
+        ownedOrganizationIds.length > 0
+          ? or(
+              eq(chat.userId, userId),
+              inArray(chat.organizationId, ownedOrganizationIds)
+            )
+          : eq(chat.userId, userId)
+      );
+    const chatIds = ownedChatRows.map(({ id }) => id);
+    const ownedDocuments = await tx
+      .select({ id: document.id })
+      .from(document)
+      .where(
+        ownedOrganizationIds.length > 0
+          ? or(
+              eq(document.userId, userId),
+              inArray(document.organizationId, ownedOrganizationIds)
+            )
+          : eq(document.userId, userId)
+      );
+    const documentIds = [...new Set(ownedDocuments.map(({ id }) => id))];
+
+    // A transaction cannot restore deleted blobs. Refuse known authorization
+    // failures before any external file operation, using this transaction's
+    // actual role, including the runtime role's audit/account DELETE denials.
+    const deleteTables = [
+      suggestion, invitation, usageEvent, document, agentMessage, organizationMember, user,
+      ...(chatIds.length > 0 ? [vote, voteDeprecated, message, messageDeprecated, stream, chat] : []),
+      ...(ownedOrganizationIds.length > 0 ? [
+        subscription, agentApproval, agentExecution, agentDecision, browserSession,
+        agentSchedule, agentTask, organization,
+      ] : []),
+    ];
+    const relations = sql.join(
+      deleteTables.map((table) => sql`(${`public."${getTableName(table)}"`})`),
+      sql`, `,
+    );
+    const [permissions] = await tx.execute<{ allowed: boolean }>(sql`
+      SELECT coalesce(bool_and(coalesce(
+        has_table_privilege(current_user, to_regclass(needed.relation), 'DELETE'), false
+      )), false) AS allowed
+      FROM (VALUES ${relations}) AS needed(relation)
+    `);
+    if (permissions?.allowed !== true) {
+      return { deleted: false as const, reason: "deletion_unavailable" as const };
+    }
+
     const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
     if (!blobToken && memberships.length > 0) {
       return {
@@ -249,31 +304,6 @@ export function deleteAccountData(userId: string) {
         );
       }
     }
-
-    const ownedChatRows = await tx
-      .select({ id: chat.id })
-      .from(chat)
-      .where(
-        ownedOrganizationIds.length > 0
-          ? or(
-              eq(chat.userId, userId),
-              inArray(chat.organizationId, ownedOrganizationIds)
-            )
-          : eq(chat.userId, userId)
-      );
-    const chatIds = ownedChatRows.map(({ id }) => id);
-    const ownedDocuments = await tx
-      .select({ id: document.id })
-      .from(document)
-      .where(
-        ownedOrganizationIds.length > 0
-          ? or(
-              eq(document.userId, userId),
-              inArray(document.organizationId, ownedOrganizationIds)
-            )
-          : eq(document.userId, userId)
-      );
-    const documentIds = [...new Set(ownedDocuments.map(({ id }) => id))];
 
     if (documentIds.length > 0) {
       await tx
@@ -396,7 +426,9 @@ export async function getWorkspaceForUser(
 }
 
 export function getWorkspacesForUser(userId: string) {
-  return db
+  // Workspace selection spans this user's memberships, before choosing the
+  // tenant for the next request. The active tenant cannot see the other choices.
+  return adminDb()
     .select({
       id: organization.id,
       name: organization.name,
@@ -854,6 +886,29 @@ export async function getGuestUsage(key: string) {
   }
 }
 
+/** How much of a named usage event this workspace has recorded since a moment. */
+export async function countWorkspaceUsageSince({
+  organizationId,
+  event,
+  since,
+}: {
+  organizationId: string;
+  event: string;
+  since: Date;
+}) {
+  const [row] = await db
+    .select({ n: count() })
+    .from(usageEvent)
+    .where(
+      and(
+        eq(usageEvent.organizationId, organizationId),
+        eq(usageEvent.event, event),
+        gte(usageEvent.createdAt, since)
+      )
+    );
+  return Number(row?.n ?? 0);
+}
+
 export function trackWorkspaceUsage({
   organizationId,
   userId,
@@ -912,10 +967,12 @@ export async function createUser(
 
 export async function createGuestUser() {
   const email = `guest-${Date.now()}`;
-  const password = generateHashedPassword(generateUUID());
+  const password = generateHashedPassword(
+    randomBytes(32).toString("base64url")
+  );
 
   try {
-    return await db.insert(user).values({ email, password }).returning({
+    return await adminDb().insert(user).values({ email, password }).returning({
       id: user.id,
       email: user.email,
     });
@@ -960,7 +1017,8 @@ export async function saveChat({
       })
       .onConflictDoNothing({ target: chat.id })
       .returning({ id: chat.id });
-  } catch (_error) {
+  } catch (error) {
+    if (pgError(error).code === "25006") throw error;
     throw new ChatbotError("bad_request:database", "Failed to save chat");
   }
   if (inserted.length === 0) {
@@ -1250,6 +1308,7 @@ export async function saveMessages({
       chatIds,
       messageCount: uniqueMessages.length,
     });
+    if (details.code === "25006") throw error;
     if (details.code === "23503") {
       throw new ChatbotError("bad_request:database", "Chat not found");
     }
@@ -2097,19 +2156,22 @@ export async function consumePasswordResetToken(
   tokenHash: string,
   newPassword: string
 ): Promise<boolean> {
-  const userId = await claimPasswordResetToken(tokenHash, { db });
+  // The reset link authenticates this operation before a session exists. Keep
+  // the claim, password write and sibling-token revocation on that same handle.
+  const bootstrap = adminDb();
+  const userId = await claimPasswordResetToken(tokenHash, { db: bootstrap });
   if (!userId) {
     return false;
   }
 
-  await db
+  await bootstrap
     .update(user)
     .set({ password: generateHashedPassword(newPassword) })
     .where(eq(user.id, userId));
 
   // Any other unused link for this account dies with the password it was meant
   // to replace, so an older email cannot be replayed after a successful reset.
-  await adminDb()
+  await bootstrap
     .update(passwordResetToken)
     .set({ usedAt: new Date() })
     .where(

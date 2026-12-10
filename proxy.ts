@@ -1,14 +1,15 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { safeCallbackPath } from "@/lib/auth/safe-callback";
 import { guestRegex, isDevelopmentEnvironment } from "./lib/constants";
-import { isNavigation, requestIdFrom } from "./lib/http/request-id";
-import { verifySharedSecret } from "./lib/webhooks/security";
 import {
   ATTRIBUTION_COOKIE,
   ATTRIBUTION_MAX_AGE_SECONDS,
   parseAttribution,
   serializeAttribution,
 } from "./lib/growth/attribution";
+import { isNavigation, requestIdFrom } from "./lib/http/request-id";
+import { verifySharedSecret } from "./lib/webhooks/security";
 
 /**
  * Routes that require an authenticated session. Anything not listed here is
@@ -84,9 +85,15 @@ function templateNotFound(requestId: string) {
  * 500, a timeout or a network failure, returns `true` so the request falls
  * through to the page: a probe that cannot answer must never decide the status.
  */
-async function templateExists(request: NextRequest, token: string): Promise<boolean> {
+async function templateExists(
+  request: NextRequest,
+  token: string
+): Promise<boolean> {
   try {
-    const probe = new URL(`/api/templates/${encodeURIComponent(token)}`, request.nextUrl.origin);
+    const probe = new URL(
+      `/api/templates/${encodeURIComponent(token)}`,
+      request.nextUrl.origin
+    );
     const response = await fetch(probe, {
       cache: "no-store",
       signal: AbortSignal.timeout(TEMPLATE_PROBE_TIMEOUT_MS),
@@ -260,6 +267,7 @@ async function route(request: NextRequest, requestId: string) {
     // signature or shared secret, so they must never be bounced to /login.
     pathname.startsWith("/api/webhooks") ||
     pathname === "/api/stripe/webhook" ||
+    (request.method === "POST" && pathname === "/api/credits/webhook") ||
     pathname === "/api/admin/backup" ||
     // Machine-to-machine: the ingest route authenticates with x-leads-key,
     // so it must not be bounced to the login page.
@@ -332,8 +340,9 @@ async function route(request: NextRequest, requestId: string) {
     // endpoints authenticate that key themselves and answer 401 when it is
     // absent or invalid, so letting the request reach them is not a bypass.
     const presentsAgentKey =
-      (request.headers.get("authorization") ?? "").toLowerCase().startsWith("bearer ") ||
-      Boolean(request.headers.get("x-agent-key"));
+      (request.headers.get("authorization") ?? "")
+        .toLowerCase()
+        .startsWith("bearer ") || Boolean(request.headers.get("x-agent-key"));
     const isAgentEndpoint = AGENT_KEY_ENDPOINTS.some(
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
     );
@@ -357,14 +366,25 @@ async function route(request: NextRequest, requestId: string) {
       );
     }
 
-    // Guest auto-provisioning disabled: require real sign-up
-    return NextResponse.redirect(new URL("/login", request.url));
+    // Guest auto-provisioning disabled: require real sign-up. The destination travels with
+    // the sign-in, so a deep link (or platform.zooka-ai.com, whose /login hops to the apex
+    // auth host) lands where the person was going instead of on the home page.
+    const login = new URL("/login", request.url);
+    login.searchParams.set(
+      "callbackUrl",
+      `${pathname}${request.nextUrl.search}`
+    );
+    return NextResponse.redirect(login);
   }
 
   const isGuest = guestRegex.test(token?.email ?? "");
 
   if (token && !isGuest && ["/login", "/register"].includes(pathname)) {
-    return NextResponse.redirect(new URL("/", request.url));
+    // Already signed in: honour a same-site destination, never an absolute or protocol-relative one.
+    const destination = safeCallbackPath(
+      request.nextUrl.searchParams.get("callbackUrl")
+    );
+    return NextResponse.redirect(new URL(destination ?? "/", request.url));
   }
 
   return NextResponse.next();

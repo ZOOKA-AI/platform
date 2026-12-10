@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
 import { Button } from "@/components/ui/button";
 
 export function GoogleDriveConnectionControl({
@@ -83,31 +85,44 @@ export function GoogleDriveConnectionControl({
           {isArabic ? "متصل بمساحة العمل" : "Connected to workspace"}
         </span>
         {canManage && (
-          <Button
+          <ConfirmDestructiveAction
+            confirmLabel={isArabic ? "فصل" : "Disconnect"}
+            description={
+              isArabic
+                ? "سيُزال اتصال Google Drive من مساحة العمل."
+                : "The Google Drive connection will be removed from this workspace."
+            }
             disabled={isDisconnecting}
-            onClick={disconnect}
-            size="sm"
-            type="button"
-            variant="outline"
+            lang={lang}
+            onConfirm={() => void disconnect()}
+            title={isArabic ? "فصل Google Drive؟" : "Disconnect Google Drive?"}
           >
-            {isDisconnecting
-              ? isArabic
-                ? "جارٍ الفصل…"
-                : "Disconnecting…"
-              : isArabic
-                ? "فصل"
-                : "Disconnect"}
-          </Button>
+            <Button
+              disabled={isDisconnecting}
+              size="sm"
+              type="button"
+              variant="destructive"
+            >
+              {isDisconnecting
+                ? isArabic
+                  ? "جارٍ الفصل…"
+                  : "Disconnecting…"
+                : isArabic
+                  ? "فصل"
+                  : "Disconnect"}
+            </Button>
+          </ConfirmDestructiveAction>
         )}
         {canManage && (
-          <Link
-            className="text-xs underline"
-            href="/api/integrations/google-drive/connect"
-          >
-            {isArabic
-              ? "تحديث صلاحيات Gmail والتقويم"
-              : "Update Gmail and Calendar permissions"}
-          </Link>
+          <>
+            <GoogleWorkspaceConsentNotice ar={isArabic} access="choice" />
+            <a className="text-xs underline" href="/api/integrations/google-drive/connect?access=read">
+              {isArabic ? "تحديث الربط للقراءة فقط" : "Reconnect with read-only access"}
+            </a>
+            <a className="text-xs underline" href="/api/integrations/google-drive/connect">
+              {isArabic ? "تحديث صلاحيات الربط الكامل" : "Reconnect with full access"}
+            </a>
+          </>
         )}
         <span className="text-muted-foreground max-w-64 text-end text-xs">
           {isArabic
@@ -131,19 +146,19 @@ export function GoogleDriveConnectionControl({
 
   return (
     <div className="flex shrink-0 flex-col items-end gap-2">
+      <GoogleWorkspaceConsentNotice ar={isArabic} access="choice" />
+      <a className="text-sm underline" href="/api/integrations/google-drive/connect?access=read">
+        {isArabic ? "ربط للقراءة فقط" : "Connect with read-only access"}
+      </a>
       <Button asChild size="sm" variant="outline">
         <Link
           data-testid="google-drive-connect"
+          prefetch={false}
           href="/api/integrations/google-drive/connect"
         >
-          {isArabic ? "ربط Google Drive" : "Connect Google Drive"}
+          {isArabic ? "ربط بالصلاحيات الكاملة الموضّحة" : "Connect with the full permissions shown"}
         </Link>
       </Button>
-      <p className="text-muted-foreground max-w-64 text-end text-[11px]">
-        {isArabic
-          ? "نفس الموافقة تشمل جيميل (قراءة وإرسال) وتقويم Google (إنشاء المواعيد)."
-          : "The same consent covers Gmail (read and send) and Google Calendar (create events)."}
-      </p>
       {revocationNotice && (
         <p className="text-muted-foreground max-w-64 text-end text-xs">
           {isArabic

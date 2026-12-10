@@ -90,8 +90,8 @@ export function ChannelsSettings({
         <h2 className="font-semibold text-lg">{t("ربط مرسل بقناة", "Link a sender to a channel")}</h2>
         <p className="text-muted-foreground text-sm">
           {t(
-            "كل قناة تحتاج سرًّا محفوظًا في خزنة مساحة العمل بصيغة JSON: تلجرام {token}، واتساب {token, phoneNumberId}، سلاك {token}. الربط لا يخزّن أي توكن في قاعدة البيانات.",
-            "Each channel needs a secret in the workspace vault holding JSON: Telegram {token}, WhatsApp {token, phoneNumberId}, Slack {token}. Linking never stores a token in the database."
+            "كل قناة تحتاج سرًّا محفوظًا في خزنة مساحة العمل بصيغة JSON: تلجرام {token} (وللرد بالعربية أضف replyLanguage بقيمة ar)، واتساب {token, phoneNumberId}، سلاك {token}. الربط لا يخزّن أي توكن في قاعدة البيانات.",
+            "Each channel needs a secret in the workspace vault holding JSON: Telegram {token} (optional replyLanguage: ar), WhatsApp {token, phoneNumberId}, Slack {token}. Linking never stores a token in the database."
           )}
         </p>
       </section>

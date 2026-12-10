@@ -31,6 +31,9 @@ const apply = async (file: string) => {
 };
 
 beforeEach(async () => {
+  for (const name of ["CRON_SECRET", "SCHEDULER_TOKEN", "EVOLUTION_ORG_IDS", "DATABASE_URL_PLATFORM"]) {
+    vi.stubEnv(name, undefined);
+  }
   pg = new PGlite();
   await apply("0027_agent_command_center.sql");
   await apply("pending/0028_agent_tenant_scope.sql");
@@ -44,6 +47,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await pg.close();
 });
 
@@ -105,7 +109,7 @@ describe("workspace readiness report", () => {
       if (!closed.ok) return;
       // A closed scheduler endpoint plus no active schedule is the difference between "queued"
       // and "will run", and the report has to say it in those words.
-      assert.match(closed.summary, /only on a manual run/, closed.summary);
+      assert.match(closed.summary, /ordinary queued work defaults to manual runs/, closed.summary);
       assert.match(closed.summary, /scheduler endpoint is closed/);
       const autonomy = (closed.evidence as { autonomy: { schedulerConfigured: boolean; trigger: string } }).autonomy;
       assert.equal(autonomy.schedulerConfigured, false);
@@ -124,6 +128,54 @@ describe("workspace readiness report", () => {
       if (previous === undefined) delete process.env.SCHEDULER_TOKEN;
       else process.env.SCHEDULER_TOKEN = previous;
     }
+  });
+
+  test("reports native cron only for the enrolled workspace and preserves ordinary queue restrictions", async () => {
+    const db = await seed();
+    vi.stubEnv("CRON_SECRET", "isolated-cron-value");
+    vi.stubEnv("EVOLUTION_ORG_IDS", A);
+    vi.stubEnv("TENANT_RLS_ENABLED", "on");
+    const enrolled = await run(db, A, { label: "Daily evolution report" });
+    const outside = await run(db, B, { label: "Daily evolution report" });
+    assert.equal(enrolled.ok, true);
+    assert.equal(outside.ok, true);
+    if (!enrolled.ok || !outside.ok) return;
+    assert.deepEqual((enrolled.evidence as { autonomy: unknown }).autonomy, {
+      schedulerConfigured: true,
+      schedulesTotal: 0,
+      activeSchedules: 0,
+      pendingTasks: 1,
+      trigger: "manual",
+      queueConnectionConfigured: false,
+      dailyEvolutionEnrolled: true,
+      dailyEvolutionConfigured: true,
+    });
+    assert.match(enrolled.summary, /tenant-scoped daily evolution cron is configured/);
+    assert.doesNotMatch(enrolled.summary, /scheduler endpoint is closed|isolated-cron-value/);
+    assert.doesNotMatch(outside.summary, /daily evolution cron is configured/);
+
+    vi.stubEnv("CRON_SECRET", undefined);
+    const missingCron = await run(db, A, { label: "Daily evolution report" });
+    assert.match(missingCron.summary, /cron authentication is not configured/);
+  });
+
+  test("dispatches pending work independently of recurring schedule configuration", async () => {
+    const db = await seed();
+    vi.stubEnv("DATABASE_URL_PLATFORM", "postgresql://example.invalid/preview");
+    vi.stubEnv("SCHEDULER_TOKEN", "isolated-manual-value");
+    const onDemand = await run(db, A, { label: "Ordinary queue report" });
+    assert.match(onDemand.summary, /authorized scheduler call/);
+    assert.doesNotMatch(onDemand.summary, /queue cron is configured/);
+
+    vi.stubEnv("CRON_SECRET", "isolated-cron-value");
+    const scheduled = await run(db, A, { label: "Ordinary queue report" });
+    assert.equal(scheduled.ok, true);
+    if (!scheduled.ok) return;
+    const { autonomy } = scheduled.evidence as { autonomy: { activeSchedules: number; trigger: string } };
+    assert.equal(autonomy.activeSchedules, 0);
+    assert.equal(autonomy.trigger, "schedule");
+    assert.match(scheduled.summary, /ordinary queue cron is configured/);
+    assert.match(scheduled.summary, /no schedule is active for creating recurring workspace jobs/);
   });
 
   test("a run with no rows reports zero rather than failing", async () => {

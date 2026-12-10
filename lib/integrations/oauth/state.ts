@@ -1,18 +1,17 @@
 import "server-only";
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import type { OAuthProviderId } from "@/lib/integrations/oauth/config";
 
-export function oauthStateCookieName(provider: OAuthProviderId) {
+export function oauthStateCookieName(provider: string) {
   return `oauth_state_${provider}`;
 }
 
-export function oauthCookiePath(provider: OAuthProviderId) {
+export function oauthCookiePath(provider: string) {
   return `/api/integrations/${provider}`;
 }
 
 function signature(
-  provider: OAuthProviderId,
+  provider: string,
   organizationId: string,
   userId: string,
   nonce: string,
@@ -29,7 +28,7 @@ function signature(
 }
 
 export function createOAuthState(
-  provider: OAuthProviderId,
+  provider: string,
   organizationId: string,
   userId: string,
   secret: string,
@@ -56,7 +55,7 @@ export function createOAuthState(
  * attacker's token to somebody else's workspace.
  */
 export function readOAuthState(
-  provider: OAuthProviderId,
+  provider: string,
   cookieValue: string | undefined,
   nonce: string | null,
   secret: string

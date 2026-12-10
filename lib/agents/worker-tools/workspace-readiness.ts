@@ -3,6 +3,8 @@ import { eq, sql } from "drizzle-orm";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 import * as queriesModule from "@/lib/db/queries";
 import { agentExecution, agentIdentity, agentProject, agentSchedule, agentTask } from "@/lib/db/schema";
+import { platformDatabaseUrl, PlatformUnavailable } from "@/lib/db/platform-client";
+import { evolutionWorkspaces } from "@/lib/evolution/daily-cycle";
 import type { WorkerTool } from "../worker-types";
 import { redact } from "../worker-types";
 
@@ -92,32 +94,48 @@ export const workspaceReadinessInspect: WorkerTool = {
     const pending = tasks.pending ?? 0;
     const failed = executions.failed ?? 0;
 
-    // Whether anything can pick work up without a human. The scheduler endpoint is closed unless
-    // SCHEDULER_TOKEN is set, and a closed endpoint with no active schedule means the queue only
-    // moves when someone presses run. A report that stayed silent about that called an idle
-    // platform healthy, which is the one thing a readiness report must never do.
-    const schedulerConfigured = Boolean(process.env.SCHEDULER_TOKEN);
+    const cronConfigured = Boolean(process.env.CRON_SECRET);
+    const schedulerConfigured = cronConfigured || Boolean(process.env.SCHEDULER_TOKEN);
+    let queueConnectionConfigured = false;
+    if (schedulerConfigured) {
+      try {
+        queueConnectionConfigured = Boolean(platformDatabaseUrl());
+      } catch (error) {
+        if (!(error instanceof PlatformUnavailable)) throw error;
+      }
+    }
+    const dailyEvolutionEnrolled = evolutionWorkspaces().includes(organizationId);
+    const dailyEvolutionConfigured = cronConfigured && dailyEvolutionEnrolled;
+    const queueScheduled = queueConnectionConfigured && cronConfigured;
     const autonomy = {
       schedulerConfigured,
       schedulesTotal: schedules.total,
       activeSchedules: schedules.active,
       pendingTasks: pending,
-      trigger: schedulerConfigured && schedules.active > 0 ? "schedule" : "manual",
+      trigger: queueScheduled ? "schedule" : "manual",
+      queueConnectionConfigured,
+      dailyEvolutionEnrolled,
+      dailyEvolutionConfigured,
     } as const;
 
-    // What needs a human, in plain language, in the same order a person would ask.
     const attention: string[] = [];
     if (agents.total === 0) attention.push("no agent exists yet, so nothing can be assigned work");
     else if (agents.active === 0) attention.push("every agent is disabled, so queued work will not run");
-    if (pending > 0) attention.push(`${pending} task(s) are waiting for a worker`);
-    if (failed > 0) attention.push(`${failed} execution(s) ended in an error`);
-    if (pending > 0 && autonomy.activeSchedules === 0) {
-      attention.push(
-        schedulerConfigured
-          ? "no schedule is active, so queued work runs only when the scheduler is called"
-          : "the scheduler endpoint is closed (SCHEDULER_TOKEN is not set), so queued work runs only on a manual run"
-      );
+    if (pending > 0) {
+      attention.push(`${pending} task(s) are waiting for a worker`);
+      if (!schedulerConfigured) {
+        attention.push("the scheduler endpoint is closed, so ordinary queued work needs a manual run");
+      } else if (!queueConnectionConfigured) {
+        attention.push("ordinary queue scheduling has no permitted platform connection");
+      }
     }
+    if (schedules.active === 0 && schedulerConfigured) {
+      attention.push("no schedule is active for creating recurring workspace jobs");
+    }
+    if (dailyEvolutionEnrolled && !cronConfigured) {
+      attention.push("this workspace is enrolled for daily evolution but cron authentication is not configured");
+    }
+    if (failed > 0) attention.push(`${failed} execution(s) ended in an error`);
 
     const summary = redact(
       `${label} — ` +
@@ -127,7 +145,14 @@ export const workspaceReadinessInspect: WorkerTool = {
         `${taskTotal} task(s) (${pending} pending)`,
         `${executionTotal} execution(s) (${executions.succeeded ?? 0} succeeded, ${failed} failed)`,
         `${schedules.total} schedule(s) (${schedules.active} active)`,
-        `work runs ${autonomy.trigger === "schedule" ? "on a schedule" : "only on a manual run"}`,
+        queueScheduled
+          ? "ordinary queue cron is configured"
+          : queueConnectionConfigured
+            ? "ordinary queued work can be dispatched by an authorized scheduler call"
+            : "ordinary queued work defaults to manual runs",
+        ...(dailyEvolutionConfigured
+          ? ["tenant-scoped daily evolution cron is configured"]
+          : []),
         attention.length ? `Needs attention: ${attention.join("; ")}.` : "Nothing needs attention.",
       ].join(" · ")
     );

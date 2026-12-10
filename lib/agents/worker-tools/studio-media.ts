@@ -73,7 +73,7 @@ export async function resolveAssetRef(organizationId: string, reference: string,
 }
 
 function fail(error: unknown): { ok: false; summary: string; error: string } {
-  if (error instanceof StudioError) return { ok: false, summary: `The studio refused the operation: ${error.code}`, error: error.code };
+  if (error instanceof StudioError) return { ok: false, summary: `The studio refused the operation: ${error.code}${error.jobId ? `. Media job: ${error.jobId}` : ""}`, error: error.code };
   const message = error instanceof Error ? error.message : String(error);
   return { ok: false, summary: "The studio operation failed.", error: message.slice(0, 120) };
 }

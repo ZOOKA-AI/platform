@@ -58,7 +58,7 @@
 .skip {
   position: fixed;
   top: -100px;
-  right: 30px;
+  inset-inline-start: 30px;
   background: var(--mint);
   color: #101915 !important;
   padding: 12px;
@@ -71,7 +71,7 @@
   width: 252px;
   flex-shrink: 0;
   background: #1b1d1e;
-  border-left: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
   padding: 28px 18px;
   display: flex;
   flex-direction: column;
@@ -122,7 +122,7 @@
   color: #eef5f0;
 }
 .newTask span {
-  margin-right: auto;
+  margin-inline-start: auto;
   color: var(--muted);
 }
 .navLabel {
@@ -145,7 +145,7 @@
   gap: 12px;
   padding: 11px 14px;
   border-radius: 10px;
-  text-align: right;
+  text-align: start;
   font-size: 13px !important;
 }
 .navItem:hover {
@@ -153,7 +153,7 @@
   color: #fff;
 }
 .navItem small {
-  margin-right: auto;
+  margin-inline-start: auto;
   font-size: 10px;
   background: #343b36;
   padding: 0 6px;
@@ -201,7 +201,7 @@
   color: var(--muted);
 }
 .profileLink > svg {
-  margin-right: auto;
+  margin-inline-start: auto;
 }
 .avatar,
 .avatarButton {
@@ -272,7 +272,7 @@
   height: 5px;
   width: 5px;
   border-radius: 50%;
-  margin-left: 4px;
+  margin-inline-end: 4px;
 }
 .iconButton {
   display: inline-flex;
@@ -395,7 +395,7 @@
   align-items: center;
 }
 .commandFooter span:last-child {
-  margin-right: auto;
+  margin-inline-start: auto;
 }
 .quickGrid {
   display: grid;
@@ -405,7 +405,7 @@
 }
 .quickCard {
   position: relative;
-  text-align: right;
+  text-align: start;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -453,7 +453,7 @@
 }
 .cardArrow {
   position: absolute;
-  left: 17px;
+  inset-inline-end: 17px;
   top: 24px;
   color: #85928a;
 }
@@ -488,7 +488,7 @@
   border-radius: 15px;
   overflow: hidden;
   background: var(--surface);
-  text-align: right;
+  text-align: start;
   color: var(--ink);
   padding: 0;
   transition: transform 0.2s;
@@ -503,7 +503,7 @@
   background: transparent;
   color: inherit;
   padding: 0;
-  text-align: right;
+  text-align: start;
   cursor: pointer;
 }
 .templateActions {
@@ -543,7 +543,7 @@
   position: relative;
   overflow: hidden;
   padding: 20px 23px;
-  text-align: right;
+  text-align: start;
 }
 .templateArtwork > span:first-child {
   font: 8px system-ui;
@@ -551,7 +551,7 @@
   opacity: 0.65;
   display: block;
   direction: ltr;
-  text-align: left;
+  text-align: end;
 }
 .templateArtwork > strong {
   display: block;
@@ -566,7 +566,7 @@
 }
 .artworkLines {
   position: absolute;
-  left: -20px;
+  inset-inline-end: -20px;
   bottom: -40px;
   transform: rotate(-35deg);
   display: flex;
@@ -582,7 +582,7 @@
 }
 .artworkArrow {
   position: absolute;
-  left: 23px;
+  inset-inline-end: 23px;
   bottom: 21px;
   border: 1px solid #1c302b50;
   border-radius: 50%;
@@ -642,7 +642,7 @@
   margin-top: 3px;
 }
 .releaseNote > span {
-  margin-right: auto;
+  margin-inline-start: auto;
   font: 35px system-ui;
   color: #39463e;
 }
@@ -770,7 +770,7 @@
   margin-top: 5px;
 }
 .integrationBanner > a {
-  margin-right: auto;
+  margin-inline-start: auto;
 }
 .selectLabel {
   display: flex;
@@ -869,7 +869,7 @@
   background: none;
   padding: 12px 0 0;
   width: 100%;
-  text-align: right;
+  text-align: start;
   font-size: 11px !important;
 }
 .browserFrame,
@@ -979,7 +979,7 @@
   flex-shrink: 0;
 }
 .settingCard > svg:last-child {
-  margin-right: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
 }
 .settingCard strong {
@@ -1106,7 +1106,7 @@
   width: 280px;
   padding: 30px 22px;
   background: #1b201d;
-  border-right: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
   flex-shrink: 0;
   position: sticky;
   top: 0;
@@ -1164,14 +1164,14 @@
   color: #e0e8e2 !important;
   background: transparent;
   width: 100%;
-  text-align: right;
+  text-align: start;
 }
 .sheetAction > svg:first-child {
   color: var(--mint);
   flex-shrink: 0;
 }
 .sheetAction > svg:last-child {
-  margin-right: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
 }
 .sheetAction strong {
@@ -1194,7 +1194,7 @@
 @media (max-width: 1250px) {
   .inspector {
     position: fixed;
-    left: 0;
+    inset-inline-end: 0;
     box-shadow: 20px 0 100px #0008;
   }
   .scrim {
@@ -1252,7 +1252,7 @@
     flex-wrap: wrap;
   }
   .integrationBanner > a {
-    margin-right: 48px;
+    margin-inline-start: 48px;
   }
   .topbar {
     padding: 0 20px;
@@ -1268,7 +1268,7 @@
   .sidebar {
     display: none;
     position: fixed;
-    right: 0;
+    inset-inline-start: 0;
     width: 280px;
     box-shadow: -20px 0 80px #0008;
   }
@@ -1283,7 +1283,7 @@
     direction: rtl;
   }
   .brand > .mobileOnly {
-    margin-right: auto;
+    margin-inline-start: auto;
   }
   .topbar {
     height: 68px;
@@ -1476,7 +1476,7 @@
     font-size: 12px;
   }
   .integrationBanner > a {
-    margin-right: 0;
+    margin-inline-start: 0;
   }
   .integrationBanner p {
     font-size: 10px;
@@ -1817,7 +1817,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  text-align: right;
+  text-align: start;
   color: #aabbb1;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1854,7 +1854,7 @@
   margin: 20px 0;
 }
 .quizOptions button {
-  text-align: right;
+  text-align: start;
   padding: 14px 18px;
   color: #d2e4d8;
   background: #1b261f;
@@ -1914,7 +1914,7 @@
   cursor: default;
 }
 .challenge {
-  border-right: 3px solid var(--mint);
+  border-inline-start: 3px solid var(--mint);
   padding: 10px 20px;
   font-size: 21px;
   line-height: 2;
@@ -2087,4 +2087,10 @@
   .mediaCard > p {
     font-size: 11px;
   }
+}
+
+/* Direction-aware arrows: the icons are drawn for Arabic (RTL); mirror them for English. */
+.studio[dir="ltr"] :global(.lucide-arrow-up-left),
+.studio[dir="ltr"] :global(.lucide-chevron-left) {
+  transform: scaleX(-1);
 }

@@ -25,12 +25,13 @@ Command.displayName = CommandPrimitive.displayName
 
 const CommandDialog = ({
   children,
+  dir,
   title = "بحث",
   ...props
-}: DialogProps & { title?: string }) => {
+}: DialogProps & { dir?: "ltr" | "rtl"; title?: string }) => {
   return (
     <Dialog {...props}>
-      <DialogContent className="overflow-hidden p-0 shadow-lg">
+      <DialogContent className="overflow-hidden p-0 shadow-lg" dir={dir}>
         {/*
          * Radix warns (and screen readers lose the dialog name) when a dialog has
          * no title. The command palette is search-led, so the title is announced
@@ -50,7 +51,7 @@ const CommandInput = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
 >(({ className, ...props }, ref) => (
   <div className="flex items-center border-b px-3" cmdk-input-wrapper="">
-    <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+    <Search className="me-2 h-4 w-4 shrink-0 opacity-50" />
     <CommandPrimitive.Input
       ref={ref}
       className={cn(

@@ -186,7 +186,7 @@ export const githubRepoProbe: WorkerTool = {
   description: "Checks whether a named workspace GitHub credential can access an allowlisted repository. Does not inspect files.",
   async run({ organizationId, payload, signal, fetchImpl }) {
     const repo = payload.repo === undefined
-      ? "zooka-ai/chatbot"
+      ? "zooka-ai/platform"
       : typeof payload.repo === "string" ? payload.repo.toLowerCase() : "";
     if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repo) || !allowedRepos().includes(repo)) {
       return { ok: false, summary: "Repository is invalid or outside the authorized scope.", error: "repo_not_authorized" };

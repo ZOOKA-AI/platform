@@ -2,7 +2,7 @@ import "server-only";
 
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
-import { chargeWallet } from "@/lib/db/wallet-charge";
+import { chargeAllowanceThenCredits } from "@/lib/db/wallet-charge";
 import {
   priceForUnit,
   type CreativeKind,
@@ -66,7 +66,8 @@ export async function consumeCreativeUnit({
 
   // نفدت الحزمة: يُخصم سعر الوحدة من المحفظة بدل إيقاف العميل.
   const unit = priceForUnit(kind);
-  const charged = await chargeWallet({
+  // Allowance first, then purchased credits (owner order 2026-12-03).
+  const charged = await chargeAllowanceThenCredits({
     organizationId,
     weighted: unit.weightedTokens,
   });
@@ -74,11 +75,15 @@ export async function consumeCreativeUnit({
     await db.execute(sql`
       INSERT INTO creative_usage (organization_id, kind, source, weighted_tokens)
       VALUES (${organizationId}, ${kind}, 'wallet', ${unit.weightedTokens})`);
-    return { ok: true, remainingTokens: charged.remaining, source: "wallet" };
+    return {
+      ok: true,
+      remainingTokens: charged.source === "allowance" ? charged.remaining : null,
+      source: "wallet",
+    };
   }
   return {
     ok: false,
-    reason: charged.remaining === null ? "wallet_missing" : "insufficient",
+    reason: charged.remaining === null && charged.creditBalance === null ? "wallet_missing" : "insufficient",
   };
 }
 

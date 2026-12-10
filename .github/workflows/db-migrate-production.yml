@@ -6,6 +6,10 @@ name: db-migrate-production
 # - mode=apply: runs exactly the files named in `files` (comma-separated, e.g.
 #   0028_workspace_skills.sql,pending/0068_workspace_skills_grants.sql), each in its own
 #   transaction, then re-plans. Requires typing APPLY in `confirm`.
+# - mode=restore_drill: read-only backup drill. Dumps production's public schema from one
+#   snapshot, restores it into this job's own throwaway PostgreSQL 17, and compares every
+#   table (row count + checksum). Prints names and numbers only; nothing is uploaded and
+#   the dump is deleted. Never writes to production.
 # The connection string lives only in the repository secret PRODUCTION_DATABASE_URL.
 
 on:
@@ -16,7 +20,7 @@ on:
         required: true
         default: plan
         type: choice
-        options: [plan, apply]
+        options: [plan, apply, restore_drill]
       files:
         description: "apply only: comma-separated migration files, in order"
         required: false
@@ -35,7 +39,7 @@ permissions:
 
 jobs:
   plan:
-    if: inputs.mode != 'apply'
+    if: inputs.mode == 'plan'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -98,3 +102,55 @@ jobs:
         env:
           FILES: ${{ inputs.files }}
         run: node scripts/release/migration-plan.mjs --apply "$FILES"
+
+  restore_drill:
+    if: inputs.mode == 'restore_drill'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      drill:
+        # PostgreSQL 17 with pgvector, which production uses.
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: drill
+          POSTGRES_PASSWORD: drill
+          POSTGRES_DB: drill
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U drill"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      SOURCE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+      TARGET_URL: postgresql://drill:drill@127.0.0.1:5433/drill
+    steps:
+      - name: Require the secret
+        run: |
+          if [ -z "$SOURCE_URL" ]; then
+            echo "::error::Repository secret PRODUCTION_DATABASE_URL is not set."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      - name: PostgreSQL 17 client (matches production)
+        run: |
+          sudo apt-get install -y postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y postgresql-client-17 >/dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Dump production (read-only) → restore into the throwaway database → compare
+        run: |
+          set -o pipefail
+          pg_dump --version
+          node scripts/release/restore-drill.mjs | tee -a "$GITHUB_STEP_SUMMARY"

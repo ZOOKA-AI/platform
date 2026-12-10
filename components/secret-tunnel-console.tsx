@@ -10,7 +10,11 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Binary, Bot, Gauge, Layers, Sparkles, Waypoints } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -33,6 +37,34 @@ export function SecretTunnelConsole() {
   const { theme, resolvedTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const [compactCopy, setCompactCopy] = useState(false);
+  // Inside the signed-in app the workspace sidebar has its own search on Ctrl/⌘K.
+  // Two palettes on one shortcut (and a floating button over the sidebar footer)
+  // made the shortcut open whichever listener ran first, so the console steps
+  // aside wherever that sidebar is present and stays on the public pages.
+  const [inApp, setInApp] = useState(false);
+
+  useEffect(() => {
+    // The sidebar may stream in after this mounts: watch briefly, stop once found.
+    const found = () =>
+      Boolean(document.querySelector('[data-sidebar="sidebar"]'));
+    if (found()) {
+      setInApp(true);
+      return;
+    }
+    setInApp(false);
+    const observer = new MutationObserver(() => {
+      if (found()) {
+        setInApp(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const stop = window.setTimeout(() => observer.disconnect(), 10_000);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(stop);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const stored = localStorage.getItem(COMPACT_COPY_KEY) === "1";
@@ -42,6 +74,9 @@ export function SecretTunnelConsole() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (inApp) {
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen((prev) => !prev);
@@ -49,7 +84,7 @@ export function SecretTunnelConsole() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [inApp]);
 
   const actions = useMemo<TunnelAction[]>(
     () => [
@@ -97,7 +132,14 @@ export function SecretTunnelConsole() {
     [compactCopy, router]
   );
 
-  const themeLabel = theme === "system" ? `system (${resolvedTheme ?? "unknown"})` : (theme ?? "unknown");
+  const themeLabel =
+    theme === "system"
+      ? `system (${resolvedTheme ?? "unknown"})`
+      : (theme ?? "unknown");
+
+  if (inApp) {
+    return null;
+  }
 
   return (
     <>
@@ -118,11 +160,11 @@ export function SecretTunnelConsole() {
               <Waypoints className="h-4 w-4" />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="right">
-            Tunnel Console
-          </TooltipContent>
+          <TooltipContent side="right">Tunnel Console</TooltipContent>
         </Tooltip>
-        <p className="mt-1 text-center text-[10px] text-cyan-200/80">Ctrl/⌘+K</p>
+        <p className="mt-1 text-center text-[10px] text-cyan-200/80">
+          Ctrl/⌘+K
+        </p>
       </div>
 
       <CommandDialog onOpenChange={setOpen} open={open}>

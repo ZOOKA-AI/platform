@@ -402,9 +402,11 @@
   box-shadow: 0 0 24px -4px rgb(var(--zk-neon-a) / 0.55);
 }
 
-/* The chat is a full-height app: the site footer lives at the end of the
- * home scroll there, not under the composer. */
-body:has([data-app-shell]) [data-site-footer="global"] {
+/* The marketing footer belongs to the public site. Inside the signed-in app
+ * (any page with the workspace sidebar, and the full-height chat) it is not
+ * rendered; legal pages stay reachable from Settings → Privacy. */
+body:has([data-app-shell]) [data-site-footer="global"],
+body:has([data-sidebar="sidebar"]) [data-site-footer="global"] {
   display: none;
 }
 
@@ -663,4 +665,23 @@ body:has([data-app-shell]) [data-site-footer="global"] {
 .zk-brand form input:focus-visible {
   border-color: rgb(var(--zk-neon-a) / 0.7);
   box-shadow: 0 0 0 3px rgb(var(--zk-neon-a) / 0.18);
+}
+
+/* The working agent avatar floats gently; still for anyone who prefers reduced motion. */
+@keyframes zk-agent-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+.zk-agent-bob {
+  animation: zk-agent-bob 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .zk-agent-bob {
+    animation: none;
+  }
 }

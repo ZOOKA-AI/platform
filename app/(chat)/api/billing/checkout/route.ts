@@ -1,4 +1,4 @@
-import { publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
+import { launchDecision, publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
 import { cookies } from "next/headers";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { NextResponse } from "next/server";
@@ -8,6 +8,8 @@ import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { getWorkspaceBilling } from "@/lib/db/queries";
 import { getStripePriceId, paidWorkspacePlans } from "@/lib/saas/plans";
 import { getStripe } from "@/lib/saas/stripe";
+import { configuredStripeMode } from "@/lib/saas/stripe-mode";
+import { resolveWebhookSecret } from "@/lib/saas/stripe-setup";
 
 const checkoutSchema = z.object({
   plan: z.enum(paidWorkspacePlans),
@@ -24,6 +26,24 @@ async function POSTImpl(request: Request) {
       {
         status: 403,
       }
+    );
+  }
+
+  // Controlled rollout: the switch is on, so the allowlist decides. A refused identity is told
+  // plainly that the launch is limited; nothing about the list is echoed back.
+  const launch = launchDecision({
+    email: context.user.email,
+    organizationId: context.organizationId,
+  });
+  if (!launch.allowed) {
+    return NextResponse.json(
+      {
+        error: "launch_allowlist_only",
+        message:
+          "Paid subscriptions are open to a limited group during the launch. Your workspace is not on the list yet.",
+        pricingUrl: "/pricing",
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -54,9 +74,15 @@ async function POSTImpl(request: Request) {
     );
   }
 
-  const billing = await getWorkspaceBilling(context.organizationId);
-
   try {
+    if (!configuredStripeMode() || !(await resolveWebhookSecret())) {
+      return NextResponse.json(
+        { error: "billing_setup_required" },
+        { status: 503 }
+      );
+    }
+
+    const billing = await getWorkspaceBilling(context.organizationId);
     const stripe = getStripe();
 
     // Guard against stale subscription records left by earlier test-mode runs:
@@ -70,8 +96,8 @@ async function POSTImpl(request: Request) {
       try {
         const sub = await stripe.subscriptions.retrieve(storedSubId);
         liveSubActive = ["active", "trialing", "past_due"].includes(sub.status);
-      } catch {
-        liveSubActive = false;
+      } catch (error) {
+        if (!isMissingStripeResource(error)) throw error;
       }
       if (liveSubActive) {
         return NextResponse.json(
@@ -90,8 +116,8 @@ async function POSTImpl(request: Request) {
         if (!(customer as { deleted?: boolean }).deleted) {
           reusableCustomerId = billing.subscription.externalCustomerId;
         }
-      } catch {
-        reusableCustomerId = undefined;
+      } catch (error) {
+        if (!isMissingStripeResource(error)) throw error;
       }
     }
     const configuredOrigin =
@@ -148,12 +174,20 @@ async function POSTImpl(request: Request) {
 
     return NextResponse.json({ url: checkout.url });
   } catch (error) {
-    console.error("Failed to create Stripe Checkout session", error);
+    console.error("Failed to create Stripe Checkout session", {
+      type: error instanceof Error ? error.name : "unknown",
+    });
     return NextResponse.json(
       { error: "Unable to start checkout" },
       { status: 502 }
     );
   }
+}
+
+function isMissingStripeResource(error: unknown): boolean {
+  return typeof error === "object" && error !== null &&
+    "code" in error && error.code === "resource_missing" &&
+    "statusCode" in error && error.statusCode === 404;
 }
 
 // Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.

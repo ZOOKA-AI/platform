@@ -39,6 +39,8 @@ const EXPLICIT: Record<string, AgentAction> = {
   searchWeb: "READ",
   readUrl: "READ",
   getWeather: "READ",
+  // Creates a file in the workspace's private storage: a create, not a read.
+  exportDocument: "CREATE",
   loadSkill: "READ",
   // The registered tool name (route.ts); reads an enabled skill's instructions, changes nothing.
   load_skill: "READ",

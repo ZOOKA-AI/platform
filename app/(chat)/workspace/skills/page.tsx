@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { SkillsConsole } from "@/components/skills-console";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { SKILL_PACKS } from "@/lib/skills/workspace-skill-packs";
 
 export default async function WorkspaceSkillsPage() {
   const context = await getWorkspaceContext();
@@ -19,7 +20,13 @@ export default async function WorkspaceSkillsPage() {
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
-      <SkillsConsole canManage={["owner", "admin"].includes(String(context.role))} lang={lang} />
+      <SkillsConsole
+        canManage={["owner", "admin"].includes(String(context.role))}
+        lang={lang}
+        packs={Object.entries(SKILL_PACKS).map(([slug, { version, nameAr, nameEn }]) => ({
+          slug, version, name: lang === "ar" ? nameAr : nameEn,
+        }))}
+      />
     </main>
   );
 }

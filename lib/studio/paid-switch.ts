@@ -1,3 +1,5 @@
+import { paidGenerationDecision } from "../policy/owner-registry";
+
 /**
  * The one switch that decides whether billable engines may run.
  *
@@ -11,14 +13,26 @@ export type Env = Record<string, string | undefined>;
 
 export const DEFAULT_SPEND_CAP_USD = 0.5;
 
-/** Paid generation is off unless an operator turns it on. One switch, one meaning. */
+/** Provider spend requires both owner policy approval and an explicit deployment opt-in. */
 export function paidGenerationEnabled(env: Env = process.env): boolean {
-  return env.PAID_GENERATION_ENABLED === "true" || env.STUDIO_ALLOW_PAID_PROVIDERS === "1";
+  return (
+    paidGenerationDecision() === "approved" &&
+    (env.PAID_GENERATION_ENABLED === "true" ||
+      env.STUDIO_ALLOW_PAID_PROVIDERS === "1")
+  );
+}
+
+/** Only an absent limit uses the default. Explicit zero or invalid input closes spending. */
+function configuredSpendCap(value: string | undefined): number {
+  if (value === undefined) {
+    return DEFAULT_SPEND_CAP_USD;
+  }
+  const cap = Number(value);
+  return Number.isFinite(cap) && cap > 0 ? cap : 0;
 }
 
 export function spendCapUsd(env: Env = process.env): number {
-  const raw = Number(env.RUNCOMFY_MAX_SPEND_USD ?? DEFAULT_SPEND_CAP_USD);
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SPEND_CAP_USD;
+  return configuredSpendCap(env.RUNCOMFY_MAX_SPEND_USD);
 }
 
 /**
@@ -29,6 +43,5 @@ export function spendCapUsd(env: Env = process.env): number {
  * VIDEO_WORKSPACE_MONTHLY_CAP_USD. This never turns spending on by itself.
  */
 export function videoMonthlyCapUsd(env: Env = process.env): number {
-  const raw = Number(env.VIDEO_WORKSPACE_MONTHLY_CAP_USD ?? DEFAULT_SPEND_CAP_USD);
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SPEND_CAP_USD;
+  return configuredSpendCap(env.VIDEO_WORKSPACE_MONTHLY_CAP_USD);
 }

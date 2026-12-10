@@ -41,6 +41,12 @@ describe("connector health reaches plain chat, content and writes do not", () =>
     expect(ROUTE).toMatch(/do not say it is unavailable or impossible: say "Agent mode is off"/);
   });
 
+  it("directs Agent mode to discover and run tenant-scoped Notion and Shopify reads", () => {
+    expect(ROUTE).toMatch(/agentAccessAuthorized\s*\? createConnectorTools/);
+    expect(ROUTE).toMatch(/Notion and Shopify, use describeConnector .*?runConnectorRead/);
+    expect(ROUTE).not.toContain("Notion and Shopify are unavailable");
+  });
+
   it("the status tools are reads, never an approval card; writes still need approval on the server", () => {
     for (const name of ["listConnectorMatrix", "testConnectorConnection", "describeConnector"]) {
       expect(requiresHumanApproval(name)).toBe(false);
@@ -80,7 +86,7 @@ describe("panel states come from the server, never from the model", () => {
       "github", "gmail", "google_drive", "google_calendar", "google_ads", "n8n", "vercel", "supabase",
     ]);
     expect([...PANEL_STATES]).toEqual([
-      "CONNECTED", "VERIFIED", "EXECUTABLE", "AUTH_EXPIRED", "PERMISSION_DENIED", "UNSUPPORTED", "NOT_CONFIGURED",
+      "CONNECTED", "VERIFIED", "EXECUTABLE", "AUTH_EXPIRED", "INVALID_CREDENTIAL", "PERMISSION_DENIED", "UNSUPPORTED", "NOT_CONFIGURED",
     ]);
   });
 
@@ -92,6 +98,7 @@ describe("panel states come from the server, never from the model", () => {
   it("maps refusals, missing setup and providers without a read path", () => {
     expect(panelState({ stored: "needs_reconnect" })).toBe("AUTH_EXPIRED");
     expect(panelState({ stored: "connected", probe: { state: "AUTH_EXPIRED", code: "unauthorized" } })).toBe("AUTH_EXPIRED");
+    expect(panelState({ stored: "connected", probe: { state: "INVALID_CREDENTIAL", code: "invalid_credentials" } })).toBe("INVALID_CREDENTIAL");
     expect(panelState({ stored: "connected", probe: { state: "PERMISSION_DENIED" } })).toBe("PERMISSION_DENIED");
     expect(panelState({ stored: "none" })).toBe("NOT_CONFIGURED");
     expect(panelState({ stored: "none", probe: { state: "NOT_CONNECTED", code: "not_connected" } })).toBe("NOT_CONFIGURED");

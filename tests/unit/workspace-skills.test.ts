@@ -18,9 +18,18 @@ vi.mock("@/lib/agents/auth", () => ({
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: async () => state.caller }));
 vi.mock("@/lib/db/request-tenant", () => ({ withRequestTenantHandler: (handler: unknown) => handler }));
 
+vi.mock("@/lib/db/tenant-client", () => ({
+  runAfterResponseInTenant: async (_context: unknown, work: () => Promise<unknown>) => work(),
+}));
+
+import { createLoadSkill, workspaceSkillsPrompt } from "@/lib/ai/tools/load-skill";
+import { loadSkill } from "@/lib/agents/worker-tools/load-skill";
 import * as store from "@/lib/db/skills";
 import * as collection from "@/app/api/workspace/skills/route";
 import * as item from "@/app/api/workspace/skills/[name]/route";
+import * as skillPacks from "@/app/api/workspace/skill-packs/[pack]/route";
+import { SKILL_PACKS, skillPackDrafts } from "@/lib/skills/workspace-skill-packs";
+import { createSkillBody } from "@/lib/workspace/skills/validation";
 
 const migration = readFileSync("lib/db/migrations/0028_workspace_skills.sql", "utf8");
 const grants = readFileSync("lib/db/migrations/pending/0068_workspace_skills_grants.sql", "utf8");
@@ -146,6 +155,69 @@ describe("workspace skills", () => {
     expect((await item.DELETE(request("DELETE"), context("research"))).status).toBe(404);
     state.caller = owner(ORG_A);
     expect((await item.DELETE(request("DELETE"), context("research"))).status).toBe(200);
+  });
+
+  test("imports both versioned packs as disabled drafts, keeps existing skills, and scopes to the caller", async () => {
+    const global = { params: Promise.resolve({ pack: "global-master" }) };
+    const advanced = { params: Promise.resolve({ pack: "advanced-intelligence" }) };
+    const drafts = Object.values(SKILL_PACKS).flatMap(skillPackDrafts);
+    expect(drafts).toHaveLength(78);
+    expect(new Set(drafts.map(({ name }) => name)).size).toBe(drafts.length);
+    expect(drafts.every((draft) => createSkillBody.safeParse(draft).success)).toBe(true);
+
+    state.caller = null;
+    expect((await skillPacks.POST(request("POST", { version: "1.0.0" }), global)).status).toBe(401);
+    state.caller = owner(ORG_A, "member");
+    expect((await skillPacks.POST(request("POST", { version: "1.0.0" }), global)).status).toBe(403);
+    state.caller = owner(ORG_A, "admin");
+    expect((await skillPacks.POST(request("POST"), global)).status).toBe(415);
+    expect((await skillPacks.POST(request("POST", { version: "2.0.0" }), global)).status).toBe(409);
+    expect((await skillPacks.POST(request("POST", { version: "1.0.0", organizationId: ORG_B }), global)).status).toBe(400);
+    expect((await skillPacks.POST(request("POST", { version: "1.0.0" }), {
+      params: Promise.resolve({ pack: "constructor" }),
+    })).status).toBe(404);
+
+    const existing = { ...valid, name: "global-research", instructions: "Existing research guidance" };
+    await store.createWorkspaceSkill({ ...existing, organizationId: ORG_A, createdBy: USER });
+    const first = await skillPacks.POST(request("POST", { version: "1.0.0" }), global);
+    expect(first.status).toBe(201);
+    expect(await first.json()).toMatchObject({ version: "1.0.0", skipped: [existing.name] });
+    const [a, b] = await Promise.all([
+      skillPacks.POST(request("POST", { version: "2.0.0" }), advanced),
+      skillPacks.POST(request("POST", { version: "2.0.0" }), advanced),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    const results = await Promise.all([a.json(), b.json()]);
+    expect(results.map(({ imported }) => imported.length).sort((x, y) => x - y)).toEqual([0, 31]);
+    const installed = await store.listWorkspaceSkills(ORG_A);
+    expect(installed).toHaveLength(78);
+    expect(installed.filter(({ enabled }) => enabled)).toEqual([expect.objectContaining(existing)]);
+    expect(await store.listWorkspaceSkills(ORG_B)).toEqual([]);
+    expect(await workspaceSkillsPrompt(ORG_A)).not.toContain("deep-intent-understanding");
+
+    const selection = { names: ["deep-intent-understanding", "arabic-excellence"] };
+    const options = { toolCallId: "pack-import-check", messages: [] };
+    const chat = createLoadSkill(ORG_A, USER);
+    expect(await chat.execute?.(selection, options)).toEqual({ error: "skill_not_found" });
+    for (const name of selection.names) {
+      await item.PATCH(request("PATCH", { enabled: true }), context(name));
+    }
+    const outcome = await chat.execute?.(selection, options);
+    expect(outcome).toMatchObject({
+      skills: [
+        { name: "deep-intent-understanding", instructions: expect.stringContaining("@2.0.0/") },
+        { name: "arabic-excellence", instructions: expect.stringContaining("@1.0.0/") },
+      ],
+    });
+    expect(await createLoadSkill(ORG_B, USER).execute?.(selection, options)).toEqual({ error: "skill_not_found" });
+    expect(await loadSkill.run({
+      organizationId: ORG_A,
+      taskId: "pack-check",
+      agentId: "agent-check",
+      payload: selection,
+      signal: new AbortController().signal,
+      fetchImpl: fetch,
+    })).toMatchObject({ ok: true, evidence: outcome });
   });
 
   test("reads return empty results while the manual table migration is pending", async () => {

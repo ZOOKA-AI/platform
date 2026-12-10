@@ -79,3 +79,34 @@ export function ZookaWordmark({ size = 28, subtitle }: { size?: number; subtitle
     </span>
   );
 }
+
+
+/**
+ * The approved ZOOKA-AI mark: a Z built from a neural network with a rocket,
+ * in sky-blue to violet. This is the owner's logo, supplied 1 Dec 2026, cut out
+ * from the reference image. Raster on purpose: the glow is part of the mark and
+ * would not survive a hand-traced vector.
+ *
+ * `ZookaMark` above stays for places that need a vector or a single colour.
+ */
+export function ZookaLogoV2({
+  height = 40,
+  withWordmark = false,
+  className,
+}: {
+  height?: number;
+  withWordmark?: boolean;
+  className?: string;
+}) {
+  const markWidth = Math.round(height * (305 / 263));
+  return (
+    <span aria-label="ZOOKA-AI" className={className} role="img" style={{ alignItems: "center", display: "inline-flex", gap: Math.round(height * 0.25) }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img alt="" decoding="async" height={height} src="/brand/v2/zooka-mark.png" width={markWidth} />
+      {withWordmark ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img alt="" decoding="async" height={Math.round(height * 0.5)} src="/brand/v2/zooka-wordmark.png" width={Math.round(height * 0.5 * (342 / 66))} />
+      ) : null}
+    </span>
+  );
+}

@@ -21,7 +21,7 @@ export const sheetArtifact = new Artifact<"sheet", Metadata>({
       setArtifact((draftArtifact) => ({
         ...draftArtifact,
         content: streamPart.data,
-        isVisible: true,
+        isVisible: draftArtifact.isVisible,
         status: "streaming",
       }));
     }

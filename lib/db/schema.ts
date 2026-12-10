@@ -1396,6 +1396,26 @@ export const platformAuditLog = pgTable(
 );
 
 /**
+ * A platform-wide switch the command center can flip without a deploy.
+ *
+ * Deliberately tiny: one row per switch, the JSON value, and who changed it. `emergency_stop`
+ * is the only key today; the table exists so a second switch does not need a second table.
+ */
+export const platformFlag = pgTable(
+  "PlatformFlag",
+  {
+    key: varchar("key", { length: 64 }).primaryKey().notNull(),
+    value: jsonb("value").notNull().default({}),
+    note: text("note"),
+    updatedBy: uuid("updatedBy").references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    updatedIndex: index("PlatformFlag_updatedAt_idx").on(table.updatedAt),
+  })
+);
+
+/**
  * One external sender linked to one workspace agent.
  *
  * `secretName` points at a row in WorkspaceSecret that holds the provider

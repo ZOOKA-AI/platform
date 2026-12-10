@@ -15,7 +15,9 @@ const nextConfig: NextConfig = {
   // The browser runtime loads a Chromium driver at request time through a computed import, which
   // the bundler cannot trace. Keeping it external makes the package part of the deployed function;
   // without this the import resolves to nothing inside the lambda.
-  serverExternalPackages: ["playwright-core"],
+  // ExcelJS's Node reader loads unzipper's optional S3 adapter only when used.
+  // Native loading preserves that boundary instead of bundling the unused AWS client.
+  serverExternalPackages: ["playwright-core", "exceljs"],
   // Media under public/ is served by the CDN and never read by server code. Some routes use
   // dynamic filesystem paths, which makes tracing pull the whole project (public included) into
   // every function; excluding the videos keeps the brand clips out of the function bundles.
@@ -28,6 +30,10 @@ const nextConfig: NextConfig = {
       "./node_modules/playwright-core/browsers.json",
       "./node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/browsers.json",
     ],
+    // The PDF exporter embeds a real Arabic font read from disk at request time. Tracing cannot
+    // see a path built with path.join, so the font is listed explicitly or /api/export would fail
+    // at runtime with ENOENT while every test passes locally.
+    "/api/export": ["./assets/fonts/**"],
   },
   outputFileTracingExcludes: {
     "*": ["public/videos/**"],
@@ -69,6 +75,9 @@ const nextConfig: NextConfig = {
     return [
       { source: "/privacy-policy", destination: "/privacy", permanent: true },
       { source: "/terms-of-use", destination: "/terms", permanent: true },
+      // Google OAuth verification checks a terms-of-service URL; /terms-of-use was covered
+      // but /terms-of-service returned a hard 404 on every host.
+      { source: "/terms-of-service", destination: "/terms", permanent: true },
     ];
   },
   images: {

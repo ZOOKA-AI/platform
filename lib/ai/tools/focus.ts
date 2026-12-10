@@ -52,9 +52,12 @@ const FAMILIES: Family[] = [
  * for another.
  */
 const ALWAYS_KEEP = new Set([
+  // Code execution combines with any connector ("merge my Gmail and Drive data with Python").
+  "runCode",
   "showTaskProgress",
   "testConnectorConnection",
   "listConnectorMatrix",
+  "listIntegrationCatalog",
   "describeConnector",
   "readPlatformSections",
   "load_skill",

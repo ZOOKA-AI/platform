@@ -7,13 +7,15 @@ import {
   badRequest,
   callerOrganizationId,
   canManage,
+  forbidden,
   json,
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { parseSkillSnapshot } from "@/lib/agents/skill-snapshot";
-import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
+import { declaredTaskPayload } from "@/lib/agents/tool-payload";
 
 function visibleTasks<T extends { evidence: string | null }>(tasks: T[], isAgent: boolean): T[] {
   if (!isAgent) return tasks;
@@ -86,6 +88,9 @@ async function POSTHandler(request: Request) {
   if (!canManage(caller)) {
     return badRequest("owner_or_admin_required");
   }
+  if (await isEmergencyStopped(callerOrganizationId(caller))) {
+    return forbidden("emergency_stop_active");
+  }
 
   const parsed = await validateJson(
     request,
@@ -100,7 +105,7 @@ async function POSTHandler(request: Request) {
         environment: fields.environment,
         approvalRequired: z.boolean().optional(),
         rollbackPlan: z.string().trim().max(4000).nullish(),
-        payload: namedGithubProbePayload.optional(),
+        payload: declaredTaskPayload.optional(),
       })
       .strict()
   );

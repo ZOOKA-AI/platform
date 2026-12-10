@@ -9,6 +9,7 @@ import {
   wrapLanguageModel,
 } from "ai";
 import { isTestEnvironment } from "../constants";
+import { gatewayDeniedModelIds } from "./routing/registry";
 
 const THINKING_SUFFIX_REGEX = /-thinking$/;
 
@@ -124,7 +125,16 @@ export type ModelFallbackEvent = { from: string; to: string; reason: string };
 
 export type LanguageModelHooks = {
   onFallback?: (event: ModelFallbackEvent) => void;
+  /** Present for automatic routing only. Fallbacks must satisfy the same admission check. */
+  admittedModels?: readonly string[];
 };
+
+export function canServeExactModel(modelId: string) {
+  if (isTestEnvironment) return true;
+  if (modelId.startsWith("groq/")) return Boolean(groqWithKey && GROQ_MODELS[modelId]);
+  if (USE_GROQ) return false;
+  return !USE_DIRECT_GOOGLE || modelId.startsWith("google/");
+}
 
 /**
  * The line of the system prompt that tells the model which model it is. It is built in one place so
@@ -160,6 +170,8 @@ export function restrictedModelFallbackMiddleware(
   hooks: LanguageModelHooks = {},
   fallbackModel: () => LanguageModelV3 = () => gateway.languageModel(GATEWAY_FALLBACK_MODEL)
 ): LanguageModelMiddleware {
+  const canFallBack = modelId !== GATEWAY_FALLBACK_MODEL &&
+    (!hooks.admittedModels || hooks.admittedModels.includes(GATEWAY_FALLBACK_MODEL));
   const switchTo = (mode: string, error: unknown) => {
     const reason = fallbackReason(error);
     // Not silent any more: the swap is logged and reported to the request, which shows the
@@ -177,7 +189,7 @@ export function restrictedModelFallbackMiddleware(
       try {
         return await doStream();
       } catch (error) {
-        if (modelId === GATEWAY_FALLBACK_MODEL || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
+        if (!canFallBack || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
           throw error;
         }
         switchTo("stream", error);
@@ -191,7 +203,7 @@ export function restrictedModelFallbackMiddleware(
       try {
         return await doGenerate();
       } catch (error) {
-        if (modelId === GATEWAY_FALLBACK_MODEL || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
+        if (!canFallBack || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
           throw error;
         }
         switchTo("generate", error);
@@ -216,7 +228,7 @@ function gatewayModel(modelId: string, hooks: LanguageModelHooks = {}) {
  * `expected` is the model that will answer unless the gateway falls back at request time; the
  * request reports the fallback separately when it happens.
  */
-export function describeModelRoute(modelId: string): {
+export function describeModelRoute(modelId: string, admittedModels?: readonly string[]): {
   provider: "gateway" | "groq" | "google-direct" | "test";
   expected: string;
 } {
@@ -236,7 +248,7 @@ export function describeModelRoute(modelId: string): {
   if (USE_DIRECT_GOOGLE) {
     return {
       provider: "google-direct",
-      expected: `google/${isReasoningModel ? DIRECT_MODEL_REASONING : DIRECT_MODEL}`,
+      expected: admittedModels ? modelId : `google/${isReasoningModel ? DIRECT_MODEL_REASONING : DIRECT_MODEL}`,
     };
   }
   return {
@@ -278,6 +290,9 @@ const googleWithKey = createGoogleGenerativeAI({
 });
 
 export function getLanguageModel(modelId: string, hooks: LanguageModelHooks = {}) {
+  if (hooks.admittedModels && !(hooks.admittedModels.includes(modelId) && canServeExactModel(modelId))) {
+    throw new Error("Model is not admitted for this request");
+  }
   if (isTestEnvironment && myProvider) {
     // The mock registry only knows its own aliases, while every request names a
     // real model id (the UI default is openai/gpt-4.1-mini). Without this, every
@@ -319,6 +334,7 @@ export function getLanguageModel(modelId: string, hooks: LanguageModelHooks = {}
     (modelId.includes("reasoning") && !modelId.includes("non-reasoning"));
 
   if (USE_DIRECT_GOOGLE) {
+    if (hooks.admittedModels) return googleWithKey(modelId.slice("google/".length));
     const direct = isReasoningModel
       ? googleWithKey(DIRECT_MODEL_REASONING)
       : googleWithKey(DIRECT_MODEL);
@@ -365,5 +381,15 @@ export function getArtifactModel() {
   if (USE_DIRECT_GOOGLE) {
     return googleWithKey(DIRECT_MODEL);
   }
-  return gatewayModel("anthropic/claude-haiku-4.5");
+  return gatewayModel(ARTIFACT_GATEWAY_MODEL);
 }
+
+/**
+ * The model that writes documents, sheets and code through the gateway. It was
+ * anthropic/claude-haiku-4.5, which this account's gateway refuses (production 2026-11-29,
+ * preview 2026-12-02): the chat route already substitutes it, but every createDocument and
+ * updateDocument failed outright. A refused model is never used here.
+ */
+export const ARTIFACT_GATEWAY_MODEL = gatewayDeniedModelIds().includes("anthropic/claude-haiku-4.5")
+  ? GATEWAY_FALLBACK_MODEL
+  : "anthropic/claude-haiku-4.5";

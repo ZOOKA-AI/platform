@@ -2,6 +2,7 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ToolUIPart } from "ai";
 import { useState } from "react";
+import { formatCompletedAssistantText } from "@/lib/assistant-response-text";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
@@ -18,7 +19,7 @@ import {
   ToolInput,
   ToolOutput,
 } from "./elements/tool";
-import { SparklesIcon } from "./icons";
+import { ZookaAgentAvatar } from "./brand/zooka-agent-avatar";
 import { MessageActions } from "./message-actions";
 import { MessageEditor } from "./message-editor";
 import { MessageReasoning } from "./message-reasoning";
@@ -45,6 +46,7 @@ const PurePreviewMessage = ({
   setMessages,
   regenerate,
   isReadonly,
+  onRetryDraft,
   requiresScrollPadding: _requiresScrollPadding,
 }: {
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
@@ -55,6 +57,7 @@ const PurePreviewMessage = ({
   setMessages: UseChatHelpers<ChatMessage>["setMessages"];
   regenerate: UseChatHelpers<ChatMessage>["regenerate"];
   isReadonly: boolean;
+  onRetryDraft?: (draft: string) => void;
   requiresScrollPadding: boolean;
 }) => {
   const [mode, setMode] = useState<"view" | "edit">("view");
@@ -87,9 +90,7 @@ const PurePreviewMessage = ({
         })}
       >
         {message.role === "assistant" && (
-          <div className="-mt-1 flex size-8 shrink-0 items-center justify-center rounded-full bg-background ring-1 ring-border">
-            <SparklesIcon size={14} />
-          </div>
+          <ZookaAgentAvatar animated={false} className="-mt-1" size={32} />
         )}
 
         <div
@@ -147,6 +148,22 @@ const PurePreviewMessage = ({
 
             if (type === "text") {
               if (mode === "view") {
+                let text = part.text;
+                if (
+                  message.role === "assistant" &&
+                  !isLoading &&
+                  part.state !== "streaming"
+                ) {
+                  const previousPart = message.parts[index - 1];
+                  text = formatCompletedAssistantText(
+                    text,
+                    previousPart?.type === "text" ? previousPart.text : undefined
+                  );
+                  if (!text.trim()) {
+                    return null;
+                  }
+                }
+
                 return (
                   <div key={key}>
                     <MessageContent
@@ -163,7 +180,7 @@ const PurePreviewMessage = ({
                           : undefined
                       }
                     >
-                      <Response>{sanitizeText(part.text)}</Response>
+                      <Response>{sanitizeText(text)}</Response>
                     </MessageContent>
                   </div>
                 );
@@ -772,7 +789,7 @@ const PurePreviewMessage = ({
             return null;
           })}
 
-          {message.role === "assistant" && runReport && <RunReportPanel report={runReport.data} />}
+          {message.role === "assistant" && runReport && <RunReportPanel onRetryDraft={onRetryDraft} report={runReport.data} />}
 
           {!isReadonly && (
             <MessageActions
@@ -800,11 +817,8 @@ export const ThinkingMessage = () => {
       data-testid="message-assistant-loading"
     >
       <div className="flex items-start justify-start gap-3">
-        <div className="-mt-1 flex size-8 shrink-0 items-center justify-center rounded-full bg-background ring-1 ring-border">
-          <div className="animate-pulse">
-            <SparklesIcon size={14} />
-          </div>
-        </div>
+        {/* Larger while working, so "ZOOKA AGENT" on the sheet can be read. */}
+        <ZookaAgentAvatar className="-mt-2" size={44} />
 
         <div className="flex w-full flex-col gap-2 md:gap-4">
           <div className="flex items-center gap-1 p-0 text-muted-foreground text-sm">

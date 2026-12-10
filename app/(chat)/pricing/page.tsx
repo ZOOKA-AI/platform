@@ -123,7 +123,7 @@ export default async function PricingPage({
     <>
       <SiteHeader lang={lang} />
       <main
-      className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-10 p-6 py-16"
+      className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 p-4 py-8 sm:p-6 md:gap-8 md:py-12"
       dir={dirOf(lang)}
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
@@ -162,7 +162,7 @@ export default async function PricingPage({
                 : t.billingSetup;
           return (
             <article
-              className="flex flex-col gap-6 rounded-xl border p-6"
+              className="flex flex-col gap-6 rounded-2xl border p-6"
               key={planKey}
             >
               <div className="flex flex-col gap-2">

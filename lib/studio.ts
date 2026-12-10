@@ -2,18 +2,22 @@ import { creativeTemplates } from "./studio-play";
 
 /** Public review data only. Never put account data or integration secrets here. */
 export const studioSections = [
-  { id: "home", label: "مساحة العمل" },
-  { id: "projects", label: "المشاريع" },
-  { id: "tasks", label: "لوحة المهام" },
-  { id: "agent", label: "مخطط الوكيل" },
-  { id: "media", label: "الصوت وتسجيل الشاشة" },
-  { id: "templates", label: "قوالب المواقع" },
-  { id: "play", label: "استراحة وإبداع" },
-  { id: "code", label: "الكود والمعاينة" },
-  { id: "integrations", label: "التكاملات" },
-  { id: "browser", label: "المتصفح" },
-  { id: "profile", label: "الملف الشخصي" },
-  { id: "extensions", label: "مساحة التطوير" },
+  { id: "home", label: "مساحة العمل", labelEn: "Workspace" },
+  { id: "projects", label: "المشاريع", labelEn: "Projects" },
+  { id: "tasks", label: "لوحة المهام", labelEn: "Task board" },
+  { id: "agent", label: "مخطط الوكيل", labelEn: "Agent planner" },
+  {
+    id: "media",
+    label: "الصوت وتسجيل الشاشة",
+    labelEn: "Voice and screen recording",
+  },
+  { id: "templates", label: "قوالب المواقع", labelEn: "Site templates" },
+  { id: "play", label: "استراحة وإبداع", labelEn: "Break and create" },
+  { id: "code", label: "الكود والمعاينة", labelEn: "Code and preview" },
+  { id: "integrations", label: "التكاملات", labelEn: "Integrations" },
+  { id: "browser", label: "المتصفح", labelEn: "Browser" },
+  { id: "profile", label: "الملف الشخصي", labelEn: "Profile" },
+  { id: "extensions", label: "مساحة التطوير", labelEn: "Developer space" },
 ] as const;
 export type StudioSection = (typeof studioSections)[number]["id"];
 export function isStudioSection(value: string): value is StudioSection {
@@ -67,7 +71,7 @@ export function parseLocalProjects(raw: string | null): LocalProject[] {
         typeof p.id === "string" &&
         typeof p.name === "string" &&
         typeof p.html === "string" &&
-        typeof p.updatedAt === "string",
+        typeof p.updatedAt === "string"
     );
   } catch {
     return [];

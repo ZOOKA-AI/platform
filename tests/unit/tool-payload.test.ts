@@ -13,7 +13,7 @@ import { acceptedPayloadKeys, defaultToolPayload, toolPayloadFor } from "@/lib/a
 
 describe("tool payloads have one source", () => {
   test("the repository inspector always gets a repo", () => {
-    assert.deepEqual(defaultToolPayload("github_repo_inspect"), { repo: "zooka-ai/chatbot" });
+    assert.deepEqual(defaultToolPayload("github_repo_inspect"), { repo: "zooka-ai/platform" });
   });
 
   test("an unknown tool gets an empty payload rather than a guessed one", () => {
@@ -33,7 +33,7 @@ describe("tool payloads have one source", () => {
 
   test("a named secret passes through without accepting a plaintext credential", () => {
     assert.deepEqual(toolPayloadFor("github_repo_probe", { secretName: "GITHUB_KEY", token: "x" }), {
-      repo: "zooka-ai/chatbot",
+      repo: "zooka-ai/platform",
       secretName: "GITHUB_KEY",
     });
   });
@@ -69,6 +69,6 @@ describe("tool payloads have one source", () => {
   test("the defaults are copied, so a caller mutating one does not poison the next", () => {
     const first = defaultToolPayload("github_repo_inspect");
     first.repo = "mutated/mutated";
-    assert.equal(defaultToolPayload("github_repo_inspect").repo, "zooka-ai/chatbot");
+    assert.equal(defaultToolPayload("github_repo_inspect").repo, "zooka-ai/platform");
   });
 });
