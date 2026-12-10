@@ -8,6 +8,7 @@ import {
   topupDescription,
   topupFromSession,
   topupLedgerKey,
+  settleTopupSession,
 } from "../../lib/saas/credit-topup";
 
 /** Buying credits runs in Stripe TEST mode only, behind its own switch (owner order 2026-12-03). */
@@ -126,5 +127,64 @@ describe("topupFromSession", () => {
     expect(topupFromSession({ ...paid, metadata: { ...paid.metadata, credits: "0" } })).toBeNull();
     expect(topupFromSession({ ...paid, metadata: { ...paid.metadata, credits: "-500" } })).toBeNull();
     expect(topupFromSession({ ...paid, metadata: { ...paid.metadata, credits: "lots" } })).toBeNull();
+  });
+});
+
+describe("Adaptive Pricing and return-page settlement", () => {
+  const org = "11111111-1111-4111-8111-111111111111";
+  const base = {
+    id: "cs_test_returnpage0001",
+    payment_status: "paid",
+    mode: "payment",
+    livemode: false,
+    client_reference_id: org,
+    metadata: { kind: TOPUP_METADATA_KIND, organizationId: org, pack: "mini", credits: "500", testMode: "true" },
+  };
+
+  it("accepts a USD pack paid in AED through currency_conversion", () => {
+    const grant = topupFromSession({
+      ...base,
+      amount_total: 1910,
+      currency: "aed",
+      currency_conversion: { amount_total: 500, source_currency: "usd" },
+    });
+    expect(grant?.credits).toBe(500);
+  });
+
+  it("refuses a local-currency payment whose USD source amount does not match the pack", () => {
+    expect(
+      topupFromSession({ ...base, amount_total: 1910, currency: "aed", currency_conversion: { amount_total: 100, source_currency: "usd" } })
+    ).toBeNull();
+    expect(topupFromSession({ ...base, amount_total: 500, currency: "aed" })).toBeNull();
+  });
+
+  it("grants once from Stripe's own session, and a second return is a duplicate", async () => {
+    const seen = new Set<string>();
+    const deps = {
+      retrieve: async () => ({ ...base, amount_total: 500, currency: "usd" }),
+      grant: async (g: { key: string; credits: number }) => {
+        const duplicate = seen.has(g.key);
+        seen.add(g.key);
+        return { ok: true, balance: 500, duplicate };
+      },
+    };
+    const first = await settleTopupSession({ sessionId: base.id, organizationId: org }, deps);
+    const second = await settleTopupSession({ sessionId: base.id, organizationId: org }, deps);
+    expect(first).toEqual({ status: "granted", credits: 500, balance: 500 });
+    expect(second.status).toBe("duplicate");
+    expect(seen.size).toBe(1);
+  });
+
+  it("never grants another workspace's session, a malformed id, an unpaid session or a live id", async () => {
+    let granted = 0;
+    const grant = async () => { granted += 1; return { ok: true, balance: 0 }; };
+    const retrieve = async () => ({ ...base, amount_total: 500, currency: "usd" });
+    expect((await settleTopupSession({ sessionId: base.id, organizationId: "22222222-2222-4222-8222-222222222222" }, { retrieve, grant })).status).toBe("invalid");
+    expect((await settleTopupSession({ sessionId: "cs_live_abcdefghijkl", organizationId: org }, { retrieve, grant })).status).toBe("invalid");
+    expect((await settleTopupSession({ sessionId: "../../x", organizationId: org }, { retrieve, grant })).status).toBe("invalid");
+    expect((await settleTopupSession({ sessionId: base.id, organizationId: org }, { retrieve: async () => ({ ...base, payment_status: "unpaid", amount_total: 500, currency: "usd" }), grant })).status).toBe("pending");
+    expect((await settleTopupSession({ sessionId: base.id, organizationId: org }, { retrieve: async () => ({ ...base, id: "cs_test_otherSession01", amount_total: 500, currency: "usd" }), grant })).status).toBe("invalid");
+    expect((await settleTopupSession({ sessionId: base.id, organizationId: org }, { retrieve: async () => { throw new Error("down"); }, grant })).status).toBe("unavailable");
+    expect(granted).toBe(0);
   });
 });

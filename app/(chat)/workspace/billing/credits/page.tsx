@@ -5,6 +5,8 @@ import { withTenantPage } from "@/lib/db/request-tenant";
 import { getLang } from "@/lib/i18n";
 import {
   creditsTopupEnabled,
+  settleTopupSession,
+  type TopupSettlement,
   topupTestConfigured,
 } from "@/lib/saas/credit-topup";
 import { creditBalance } from "@/lib/saas/credits";
@@ -13,7 +15,7 @@ import { CreditPackForm } from "./credit-pack-form";
 async function CreditPacksPage({
   searchParams,
 }: {
-  searchParams: Promise<{ topup?: string }>;
+  searchParams: Promise<{ topup?: string; session_id?: string }>;
 }) {
   const context = await getWorkspaceContext();
   if (!context) redirect("/login?callbackUrl=%2Fworkspace%2Fbilling%2Fcredits");
@@ -22,7 +24,12 @@ async function CreditPacksPage({
     context.user.type === "regular" &&
     (context.role === "owner" || context.role === "admin");
   const ready = creditsTopupEnabled() && topupTestConfigured();
-  const { topup } = await searchParams;
+  const { topup, session_id: sessionId } = await searchParams;
+  // Returning from Stripe: confirm with Stripe directly, so credits do not wait on webhook delivery.
+  const settlement: TopupSettlement | null =
+    ready && canBuy && topup === "success" && sessionId
+      ? await settleTopupSession({ sessionId, organizationId: context.organizationId })
+      : null;
   const balance =
     ready && canBuy
       ? await creditBalance(context.organizationId).catch(() => null)
@@ -44,13 +51,20 @@ async function CreditPacksPage({
       {ready ? (
         canBuy ? (
           <>
-            {topup === "success" && (
-              <p role="status">
-                {ar
-                  ? "الاعتماد على تأكيد Stripe. يمكنك مراجعة الرصيد بعد معالجة الإيصال."
-                  : "Credit settlement depends on confirmation from Stripe. Check your balance after the receipt is processed."}
-              </p>
-            )}
+            {topup === "success" &&
+              (settlement?.status === "granted" || settlement?.status === "duplicate" ? (
+                <p role="status">
+                  {ar
+                    ? `أكّد Stripe الدفع وأُضيف ${settlement.credits} رصيد اختبار.`
+                    : `Stripe confirmed the payment and ${settlement.credits} test credits were added.`}
+                </p>
+              ) : (
+                <p role="status">
+                  {ar
+                    ? "الاعتماد على تأكيد Stripe. يمكنك مراجعة الرصيد بعد معالجة الإيصال."
+                    : "Credit settlement depends on confirmation from Stripe. Check your balance after the receipt is processed."}
+                </p>
+              ))}
             {topup === "cancelled" && balance !== null && (
               <p role="status">
                 {ar

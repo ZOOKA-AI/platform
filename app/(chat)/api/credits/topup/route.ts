@@ -103,7 +103,7 @@ async function POSTImpl(request: Request) {
           credits: String(plan.credits),
           testMode: "true",
         },
-        success_url: `${base}/workspace/billing/credits?topup=success`,
+        success_url: `${base}/workspace/billing/credits?topup=success&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${base}/workspace/billing/credits?topup=cancelled`,
       },
       { idempotencyKey: `topup:${context.organizationId}:${context.user.id}:${plan.packId}:${attempt.data}` }
