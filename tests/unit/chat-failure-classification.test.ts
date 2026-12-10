@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { InvalidToolInputError } from "ai";
 import { test } from "vitest";
 import { classifyChatFailure, sanitizeFailureMessage } from "@/lib/saas/chat-failure-codes";
 
@@ -41,4 +42,24 @@ test("never stores a credential or an address in the failure message", () => {
 test("caps the stored message so one provider dump cannot fill the audit row", () => {
   const long = "x".repeat(2000);
   assert.ok(sanitizeFailureMessage(long).length <= 300);
+});
+
+test("tool input rejection cannot leak its private input or be classified by words inside it", () => {
+  const input = JSON.stringify({
+    prompt: "Private storyboard about 401 quota timeout approval database",
+    token: "short-private-value",
+  });
+  const error = new InvalidToolInputError({
+    toolName: "generateVideo",
+    toolInput: input,
+    cause: new Error(`Type validation failed: Value: ${input}`),
+  });
+
+  for (const sdkError of [error, error.message, String(error), { name: error.name, message: error.message }]) {
+    const result = classifyChatFailure(sdkError);
+    assert.equal(result.code, "TOOL_INPUT_ERROR");
+    assert.match(result.message, /validation.*before execution/i);
+    assert.doesNotMatch(result.message, /Private storyboard|short-private|401|quota|timeout|database/);
+  }
+  assert.doesNotMatch(sanitizeFailureMessage(error.message), /Private storyboard|short-private/);
 });

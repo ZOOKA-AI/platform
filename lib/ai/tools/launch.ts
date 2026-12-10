@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { createStoredPlan, getStoredPlan, listStoredPlans } from "@/lib/agents/launch-store";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * Launch plan tools for the conversation.
@@ -22,7 +23,10 @@ const briefSchema = z.object({
   existingAccounts: z.array(z.string()).optional().describe("Social platforms the customer already owns"),
 });
 
-export function createLaunchTools(input: { organizationId: string; canManage: boolean }) {
+export function createLaunchTools(input: { organizationId: string; userId: string; canManage: boolean }) {
+  const runDb = <T,>(work: () => Promise<T>) => runInTenantPhase(
+    { organizationId: input.organizationId, userId: input.userId }, work
+  );
   return {
     createBusinessLaunchPlan: tool({
       description:
@@ -32,7 +36,7 @@ export function createLaunchTools(input: { organizationId: string; canManage: bo
         if (!input.canManage) {
           return { error: "forbidden", reason: "only an owner or admin can create a launch plan" };
         }
-        const plan = await createStoredPlan({ organizationId: input.organizationId, brief });
+        const plan = await runDb(() => createStoredPlan({ organizationId: input.organizationId, brief }));
         return {
           planId: plan.id,
           status: plan.status,
@@ -54,11 +58,11 @@ export function createLaunchTools(input: { organizationId: string; canManage: bo
       inputSchema: z.object({ planId: z.string().uuid().optional() }),
       execute: async ({ planId }) => {
         if (planId) {
-          const plan = await getStoredPlan({ organizationId: input.organizationId, planId });
+          const plan = await runDb(() => getStoredPlan({ organizationId: input.organizationId, planId }));
           if (!plan) return { error: "not_found" };
           return { plan };
         }
-        const plans = await listStoredPlans({ organizationId: input.organizationId, limit: 5 });
+        const plans = await runDb(() => listStoredPlans({ organizationId: input.organizationId, limit: 5 }));
         return {
           plans: plans.map((plan) => ({ id: plan.id, title: plan.title, status: plan.status, createdAt: plan.createdAt })),
           count: plans.length,
