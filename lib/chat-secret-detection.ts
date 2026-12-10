@@ -3,6 +3,7 @@
  * The values returned by this module must never be logged.
  */
 const patterns: Array<[string, RegExp]> = [
+  ["ZOOKA_MCP_KEY", /zk_mcp_[A-Za-z0-9_-]{32,}/g],
   ["GITHUB_TOKEN", /(?:gh[posur]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})/g],
   ["VERCEL_TOKEN", /vcp_[A-Za-z0-9_-]{20,}/g],
   ["SUPABASE_TOKEN", /sbp_[A-Za-z0-9_-]{20,}/g],
@@ -94,7 +95,10 @@ export async function redactChatMessages<T extends Message>(
 
   const replacements = new Map<string, string>();
   for (const [value, kind] of found) {
-    replacements.set(value, `🔒 $${await saveSecret(kind, value)}`);
+    // A pasted internal MCP bearer credential is exposed; do not import it into the vault or reuse it.
+    replacements.set(value, kind === "ZOOKA_MCP_KEY"
+      ? "[ZOOKA_MCP_KEY_REDACTED_ROTATE]"
+      : `🔒 ${await saveSecret(kind, value)}`);
   }
 
   const replace = (value: string) => {
