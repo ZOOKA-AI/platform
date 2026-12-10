@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 695df9d7691cbba8a2b25ed0c7fa8359a3829e47
+          ref: 2f0c06b38b78978c7572f9a9deec45cc73844446
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -22,7 +22,35 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: Strict lint of all files changed by PR 552
-        run: pnpm exec ultracite check 'app/api/agent/commands/route.ts' 'app/api/agents/tasks/[id]/restart/route.ts' 'app/api/agents/tasks/[id]/retry/route.ts' 'app/api/agents/tasks/[id]/route.ts' 'components/commander/task-execution-panel.tsx' 'lib/agent/command-outcome.ts' 'lib/agents/command-center.ts' 'lib/agents/execution-progress.ts' 'lib/agents/run-owned-task.ts' 'lib/agents/task-attempts.ts' 'lib/agents/worker.ts' 'tests/e2e/inspector-restart-acceptance.test.ts' 'tests/unit/commander-ui.test.ts' 'tests/unit/execution-progress.test.ts' 'tests/unit/inspector-agent-real-pg.test.ts' 'tests/unit/owner-native-commands.test.ts' 'tests/unit/skill-snapshot-access.test.ts' 'tests/unit/task-restart-route.test.ts'
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(
+            'app/api/agent/commands/route.ts'
+            'app/api/agents/tasks/[id]/restart/route.ts'
+            'app/api/agents/tasks/[id]/retry/route.ts'
+            'app/api/agents/tasks/[id]/route.ts'
+            'components/commander/task-execution-panel.tsx'
+            'lib/agent/command-outcome.ts'
+            'lib/agents/command-center.ts'
+            'lib/agents/execution-progress.ts'
+            'lib/agents/run-owned-task.ts'
+            'lib/agents/task-attempts.ts'
+            'lib/agents/worker.ts'
+            'tests/e2e/inspector-restart-acceptance.test.ts'
+            'tests/unit/commander-ui.test.ts'
+            'tests/unit/execution-progress.test.ts'
+            'tests/unit/inspector-agent-real-pg.test.ts'
+            'tests/unit/owner-native-commands.test.ts'
+            'tests/unit/skill-snapshot-access.test.ts'
+            'tests/unit/task-restart-route.test.ts'
+          )
+          for file in "${files[@]}"; do
+            test -f "$file" || { echo "::error::Missing pinned lint path: $file"; exit 1; }
+          done
+          # Ultracite's shell wrapper lost the brackets in Next.js segment names.
+          # The Biome config still extends the project's pinned Ultracite rules.
+          pnpm exec biome check --max-diagnostics=none "${files[@]}"
   actual-restart:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -53,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 695df9d7691cbba8a2b25ed0c7fa8359a3829e47
+          ref: 2f0c06b38b78978c7572f9a9deec45cc73844446
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -71,15 +99,92 @@ jobs:
           SQL
       - run: pnpm exec playwright install --with-deps chromium
       - name: Real signed-in browser restart after genuine database failure (RLS on)
+        env:
+          TENANT_RLS_ENABLED: "on"
         run: |
           set -euo pipefail
-          PASS="$(openssl rand -hex 24)"
-          echo "::add-mask::$PASS"
           export ZOOKA_TEST_USER_EMAIL="ci-inspector-552@zooka.test"
-          export ZOOKA_TEST_USER_PASSWORD="$PASS"
-          WSKEY="$(openssl rand -base64 32)"
-          echo "::add-mask::$WSKEY"
-          export WORKSPACE_SECRETS_ENCRYPTION_KEY="$WSKEY"
-          pnpm exec tsx --conditions=react-server scripts/ci/create-acceptance-user.ts
-          export TENANT_RLS_ENABLED=on
+          ZOOKA_TEST_USER_PASSWORD="$(openssl rand -hex 24)"
+          QA552_SERVICE_PASSWORD="$(openssl rand -hex 24)"
+          WORKSPACE_SECRETS_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$ZOOKA_TEST_USER_PASSWORD"
+          echo "::add-mask::$QA552_SERVICE_PASSWORD"
+          echo "::add-mask::$WORKSPACE_SECRETS_ENCRYPTION_KEY"
+          export ZOOKA_TEST_USER_PASSWORD QA552_SERVICE_PASSWORD WORKSPACE_SECRETS_ENCRYPTION_KEY
+          QA552_PASSWORD_HASH="$(node --input-type=module -e 'import { genSaltSync, hashSync } from "bcrypt-ts"; process.stdout.write(hashSync(process.env.ZOOKA_TEST_USER_PASSWORD, genSaltSync(10)))')"
+          echo "::add-mask::$QA552_PASSWORD_HASH"
+          export QA552_PASSWORD_HASH
+          # Administrative setup is limited to the localhost Postgres service for
+          # this job. The app never gets the migration credential as its service URL.
+          PGPASSWORD=ci psql -X -h 127.0.0.1 -U ci -d ci -v ON_ERROR_STOP=1 <<'SQL'
+          \getenv service_password QA552_SERVICE_PASSWORD
+          \getenv password_hash QA552_PASSWORD_HASH
+          BEGIN;
+          CREATE ROLE qa552_bootstrap LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD :'service_password';
+          GRANT CONNECT ON DATABASE ci TO qa552_bootstrap;
+          GRANT USAGE ON SCHEMA public TO qa552_bootstrap;
+          -- Existing policies still evaluate their membership guard on this role.
+          GRANT EXECUTE ON FUNCTION public.app_is_org_member(text) TO qa552_bootstrap;
+          GRANT SELECT ON "User" TO qa552_bootstrap;
+          GRANT SELECT (id, name) ON "Organization" TO qa552_bootstrap;
+          GRANT SELECT ("organizationId", "userId", "role", "createdAt") ON "OrganizationMember" TO qa552_bootstrap;
+          INSERT INTO "User" (id, email, password)
+            VALUES ('55200000-0000-4000-8000-000000000001', 'ci-inspector-552@zooka.test', :'password_hash');
+          INSERT INTO "Organization" (id, name)
+            VALUES ('55200000-0000-4000-8000-000000000002', 'CI inspector restart');
+          INSERT INTO "OrganizationMember" ("organizationId", "userId", role)
+            VALUES ('55200000-0000-4000-8000-000000000002', '55200000-0000-4000-8000-000000000001', 'owner');
+          INSERT INTO "Subscription" ("organizationId")
+            VALUES ('55200000-0000-4000-8000-000000000002');
+          -- Permissive allows the one pre-auth row; restrictive prevents any
+          -- other preexisting permissive policy from broadening this test role.
+          CREATE POLICY qa552_auth_user ON "User" FOR SELECT TO qa552_bootstrap
+            USING (id = '55200000-0000-4000-8000-000000000001');
+          CREATE POLICY qa552_auth_user_guard ON "User" AS RESTRICTIVE FOR SELECT TO qa552_bootstrap
+            USING (id = '55200000-0000-4000-8000-000000000001');
+          CREATE POLICY qa552_auth_org ON "Organization" FOR SELECT TO qa552_bootstrap
+            USING (id = '55200000-0000-4000-8000-000000000002');
+          CREATE POLICY qa552_auth_org_guard ON "Organization" AS RESTRICTIVE FOR SELECT TO qa552_bootstrap
+            USING (id = '55200000-0000-4000-8000-000000000002');
+          CREATE POLICY qa552_auth_member ON "OrganizationMember" FOR SELECT TO qa552_bootstrap
+            USING ("organizationId" = '55200000-0000-4000-8000-000000000002' AND "userId" = '55200000-0000-4000-8000-000000000001');
+          CREATE POLICY qa552_auth_member_guard ON "OrganizationMember" AS RESTRICTIVE FOR SELECT TO qa552_bootstrap
+            USING ("organizationId" = '55200000-0000-4000-8000-000000000002' AND "userId" = '55200000-0000-4000-8000-000000000001');
+          DO $$
+          BEGIN
+            IF EXISTS (
+              SELECT FROM pg_roles
+              WHERE rolname IN ('zooka_runtime', 'qa552_bootstrap')
+                AND (rolsuper OR rolbypassrls)
+            ) OR NOT EXISTS (
+              SELECT FROM pg_roles WHERE rolname = 'zooka_runtime'
+            ) OR EXISTS (
+              SELECT FROM pg_class
+              WHERE oid IN ('"User"'::regclass, '"Organization"'::regclass, '"OrganizationMember"'::regclass)
+                AND NOT relrowsecurity
+            ) OR has_table_privilege('qa552_bootstrap', '"AgentTask"', 'SELECT,INSERT,UPDATE,DELETE')
+              OR has_table_privilege('qa552_bootstrap', '"User"', 'INSERT,UPDATE,DELETE')
+            THEN
+              RAISE EXCEPTION 'fixture roles are not isolated';
+            END IF;
+          END $$;
+          -- Exercise the same three-relation mapping through the actual role
+          -- before asking Auth.js to create a browser session.
+          SET LOCAL ROLE qa552_bootstrap;
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT FROM "User" u
+              JOIN "OrganizationMember" m ON m."userId" = u.id
+              JOIN "Organization" o ON o.id = m."organizationId"
+              WHERE u.email = 'ci-inspector-552@zooka.test'
+                AND o.id = '55200000-0000-4000-8000-000000000002' AND m.role = 'owner'
+            ) THEN RAISE EXCEPTION 'fixture is not visible to the bootstrap role';
+            END IF;
+          END $$;
+          COMMIT;
+          SQL
+          export DATABASE_URL_SERVICE="postgresql://qa552_bootstrap:$QA552_SERVICE_PASSWORD@127.0.0.1:5432/ci"
+          # The pinned fixture itself requires an actual authenticated session
+          # for its generated user before it touches the designated failing table.
           pnpm exec playwright test tests/e2e/inspector-restart-acceptance.test.ts --project=e2e --workers=1 --reporter=line
