@@ -163,6 +163,10 @@ function worker() {
     hangCacheAt(method: "open" | "match" | "put" | "keys" | "delete-cache") {
       cacheHang = method;
     },
+    restoreCache() {
+      cacheHang = null;
+      cacheFailure = null;
+    },
     async lifecycle(type: "install" | "activate") {
       const work: Promise<unknown>[] = [];
       listeners.get(type)?.({ waitUntil: (promise) => work.push(promise) });
@@ -982,5 +986,23 @@ describe("service worker personal-content privacy", () => {
         await (await sw.request("/icons/icon-192.png", false, init)).text()
       ).toBe("Uncached authenticated result");
     }
+  });
+});
+
+describe("legacy page caches do not survive a failed activation cleanup", () => {
+  it("deletes them in the background on a later request", async () => {
+    const sw = worker();
+    await (await sw.open("zooka-v1-pages")).put(
+      "/workspace/home",
+      new Response("Old account A page")
+    );
+    sw.failCacheAt("delete-cache");
+    await sw.lifecycle("activate");
+    expect(sw.stores.has("zooka-v1-pages")).toBe(true);
+    sw.restoreCache();
+    sw.network.mockResolvedValue(new Response("ok"));
+    await sw.request("/workspace/home", true);
+    await vi.waitFor(() => expect(sw.stores.has("zooka-v1-pages")).toBe(false));
+    expect(sw.stores.has("zooka-v3-static")).toBe(false);
   });
 });
