@@ -6,7 +6,7 @@ import { ChevronDown, Link2, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
-import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess, googleWorkspaceProvider } from "@/components/google-workspace-consent-notice";
+import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess, googleWorkspaceProvider, isGoogleWorkspaceHandoff } from "@/components/google-workspace-consent-notice";
 import { ConnectorAccessNotice } from "@/components/connector-access-notice";
 import { ConnectorLogo } from "@/components/connector-logo";
 import { toast } from "@/components/toast";
@@ -140,6 +140,16 @@ const TONE: Record<PanelState, string> = {
  * Before a consent screen the user sees the scopes it asks for, and a read-only option when the
  * provider has one. From a chat, the request in progress is kept and resumed on return.
  */
+const googleConsentPlan = (plan: Plan, url: string) =>
+  plan.action === "consent" &&
+  (["google_drive", "gmail", "google_calendar"].includes(plan.providerId) ||
+    isGoogleWorkspaceHandoff(url));
+
+const invalidGoogleConsent = (plan: Plan, url: string) =>
+  !googleWorkspaceAccess(url) ||
+  googleWorkspaceProvider(url) !== plan.providerId ||
+  (url === plan.readOnlyConnectUrl && googleWorkspaceAccess(url) !== "read");
+
 export function SmartConnectCenter({
   canConnectIntegrations,
   chatId,
@@ -237,15 +247,23 @@ export function SmartConnectCenter({
 
   const go = useCallback(
     (plan: Plan, url: string) => {
+      if (googleConsentPlan(plan, url) && invalidGoogleConsent(plan, url)) {
+        toast({ type: "error", description: ar ? "اختيار صلاحيات Google غير صالح." : "Invalid Google permission selection." });
+        return;
+      }
       if (chatId) savePendingTask(chatId, plan.providerId);
       window.location.assign(url);
     },
-    [chatId],
+    [ar, chatId],
   );
 
   const connect = useCallback(
     (plan: Plan, opener: HTMLButtonElement) => {
-      if (plan.action === "consent" && googleWorkspaceAccess(plan.connectUrl)) {
+      if (googleConsentPlan(plan, plan.connectUrl)) {
+        if (invalidGoogleConsent(plan, plan.connectUrl)) {
+          toast({ type: "error", description: ar ? "اختيار صلاحيات Google غير صالح." : "Invalid Google permission selection." });
+          return;
+        }
         setConsent(plan);
         return;
       }
@@ -272,7 +290,7 @@ export function SmartConnectCenter({
       }
       go(plan, plan.connectUrl);
     },
-    [go, returnTo],
+    [ar, go, returnTo],
   );
 
   const copy = useCallback(

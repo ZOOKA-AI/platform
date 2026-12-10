@@ -2,6 +2,17 @@ import { googleWorkspaceHandoffProfile } from "@/lib/integrations/google-drive/c
 
 type Access = "read" | "full" | "choice";
 
+const workspaceConnectPath = "/api/integrations/google-drive/connect";
+
+/** Recognize this endpoint even when its consent selection is invalid. */
+export function isGoogleWorkspaceHandoff(href: string): boolean {
+  return (
+    href === workspaceConnectPath ||
+    href.startsWith(`${workspaceConnectPath}?`) ||
+    href.startsWith(`${workspaceConnectPath}#`)
+  );
+}
+
 /** Only valid Workspace OAuth handoffs have these scopes and data flows. */
 export function googleWorkspaceAccess(
   href: string

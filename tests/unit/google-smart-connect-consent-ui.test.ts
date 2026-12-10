@@ -230,4 +230,36 @@ describe("Google consent choices on the actual Free connector UI", () => {
     );
     expect(takePendingTask("pending-123", "google_drive")?.requestedProvider).toBe("gmail");
   });
+
+  it.each([
+    "?product=calendar&access=read",
+    "?product=gmail&product=drive",
+    "?product=drive&access=read",
+    "?product=gmail#fragment",
+  ])("blocks invalid or mismatched consent before navigation: %s", (suffix) => {
+    const data = payload("gmail");
+    data.plans[0].connectUrl = "/api/integrations/google-drive/connect" + suffix;
+    states[0] = data;
+    rememberLastUserMessage("pending-123", "Read my Gmail");
+    render();
+    button("Connect")?.onClick?.({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
+    expect(m.assign).not.toHaveBeenCalled();
+    expect(takePendingTask("pending-123", "google_drive")).toBeNull();
+    expect(render()).not.toContain('data-testid="google-workspace-disclosure"');
+  });
+
+  it("does not navigate when the read-only button points at a full grant", () => {
+    const data = payload("gmail");
+    data.plans[0].readOnlyConnectUrl = data.plans[0].connectUrl + "&access=full";
+    states[0] = data;
+    rememberLastUserMessage("pending-123", "Read my Gmail");
+    render();
+    button("Connect")?.onClick?.({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
+    render();
+    const read = button("Read only");
+    expect(read).toBeDefined();
+    read?.onClick?.({} as MouseEvent<HTMLButtonElement>);
+    expect(m.assign).not.toHaveBeenCalled();
+    expect(takePendingTask("pending-123", "google_drive")).toBeNull();
+  });
 });

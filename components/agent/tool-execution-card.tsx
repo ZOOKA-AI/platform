@@ -1,7 +1,7 @@
 "use client";
 
 import { useBilling } from "@/components/billing-provider";
-import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess } from "@/components/google-workspace-consent-notice";
+import { GoogleWorkspaceConsentNotice, isGoogleWorkspaceHandoff } from "@/components/google-workspace-consent-notice";
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { providerForTool } from "@/lib/agent/connector-status";
 import { savePendingTask } from "@/lib/agent/pending-task";
@@ -150,7 +150,7 @@ function reconnectFor(part: GenericToolPart, chatId: string) {
   const provider = providerForTool(name) ?? providerForTool("", part.input) ?? providerForTool("", part.output);
   const returnTo = safeReturnPath(`/chat/${chatId}`) ??
     safeReturnPath(new URL(raw, "https://local.invalid").searchParams.get("returnTo"));
-  const google = GOOGLE_PRODUCTS.has(provider ?? "") || googleWorkspaceAccess(raw) !== null;
+  const google = GOOGLE_PRODUCTS.has(provider ?? "") || isGoogleWorkspaceHandoff(raw);
   if (!google) return { href: raw, provider, returnTo, google: false };
 
   // A read failure must not start the shared full Google grant. Settings offers the same personal
