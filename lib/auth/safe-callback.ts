@@ -1,5 +1,5 @@
-/** A same-origin path to return to after sign-in, or null. Rejects //host and /\\host forms. */
-export function safeCallbackPath(
+/** A same-origin navigation path; callers apply destination-specific restrictions. */
+export function safeSameOriginPath(
   value: string | null | undefined
 ): string | null {
   if (typeof value !== "string" || value.length === 0 || value.length > 2048)
@@ -10,11 +10,20 @@ export function safeCallbackPath(
   if (/[\u0000-\u001f\u007f]/.test(value)) return null;
   const resolved = new URL(value, "https://zooka-ai.com");
   if (resolved.origin !== "https://zooka-ai.com") return null;
+  return value;
+}
+
+/** A same-origin path to return to after sign-in, excluding authentication loops. */
+export function safeCallbackPath(
+  value: string | null | undefined
+): string | null {
+  const path = safeSameOriginPath(value);
+  if (!path) return null;
   if (
-    value === "/login" ||
-    value.startsWith("/login?") ||
-    value === "/register"
+    path === "/login" ||
+    path.startsWith("/login?") ||
+    path === "/register"
   )
     return null;
-  return value;
+  return path;
 }

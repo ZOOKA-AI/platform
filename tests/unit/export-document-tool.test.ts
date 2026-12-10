@@ -13,6 +13,9 @@ vi.mock("@/lib/db/queries", () => ({
   countWorkspaceUsageSince: (...args: unknown[]) => usageCount(...args),
   trackWorkspaceUsage: (...args: unknown[]) => trackUsage(...args),
 }));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: (_context: unknown, work: () => Promise<unknown>) => work(),
+}));
 
 const { createExportDocument, exportDocumentInput } = await import(
   "@/lib/ai/tools/export-document"

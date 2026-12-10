@@ -13,6 +13,7 @@ const tool = vi.hoisted(() => (name: string) => ({
   },
 }));
 
+vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
 vi.mock("@/lib/agents/command-center", () => ({
   getTask: async () => ({ payload: state.payload, status: "pending" }),
   countExecutions: async () => 0,

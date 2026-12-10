@@ -58,7 +58,7 @@ function PureDocumentToolResult({
         setArtifact((currentArtifact) => ({
           documentId: result.id,
           kind: result.kind,
-          content: currentArtifact.content,
+          content: currentArtifact.documentId === result.id ? currentArtifact.content : "",
           title: result.title,
           isVisible: true,
           status: "idle",

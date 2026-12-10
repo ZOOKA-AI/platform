@@ -310,6 +310,20 @@ describe("reporting and idempotency", () => {
     assert.equal(rows[0].evidence, "the real result");
   });
 
+  test.each(["completed", "blocked"] as const)(
+    "returns the original %s report after a lost response without rewriting it",
+    async (status) => {
+      const task = await newTask();
+      await claimTask(agent(ORG_A, A_ID), task.id);
+      const input = { taskId: task.id, status, evidence: "original evidence" };
+      const first = await reportTask(agent(ORG_A, A_ID), input);
+      assert.ok(first?.reportedAt);
+      assert.deepEqual(await reportTask(agent(ORG_A, A_ID), input), first);
+      assert.equal(await reportTask(agent(ORG_A, B_ID), input), null);
+      assert.equal(await reportTask(agent(ORG_B, A_ID), input), null);
+    }
+  );
+
   test("a retry may report again from a failed state", async () => {
     const task = await newTask();
     await claimTask(agent(ORG_A, A_ID), task.id);

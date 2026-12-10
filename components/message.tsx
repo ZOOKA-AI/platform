@@ -2,6 +2,7 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ToolUIPart } from "ai";
 import { useState } from "react";
+import { formatCompletedAssistantText } from "@/lib/assistant-response-text";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
@@ -147,6 +148,22 @@ const PurePreviewMessage = ({
 
             if (type === "text") {
               if (mode === "view") {
+                let text = part.text;
+                if (
+                  message.role === "assistant" &&
+                  !isLoading &&
+                  part.state !== "streaming"
+                ) {
+                  const previousPart = message.parts[index - 1];
+                  text = formatCompletedAssistantText(
+                    text,
+                    previousPart?.type === "text" ? previousPart.text : undefined
+                  );
+                  if (!text.trim()) {
+                    return null;
+                  }
+                }
+
                 return (
                   <div key={key}>
                     <MessageContent
@@ -163,7 +180,7 @@ const PurePreviewMessage = ({
                           : undefined
                       }
                     >
-                      <Response>{sanitizeText(part.text)}</Response>
+                      <Response>{sanitizeText(text)}</Response>
                     </MessageContent>
                   </div>
                 );

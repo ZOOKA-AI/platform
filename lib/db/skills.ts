@@ -54,6 +54,26 @@ export async function createWorkspaceSkill(input: CreateWorkspaceSkill): Promise
   return skill ?? null;
 }
 
+export async function insertWorkspaceSkillDrafts(
+  organizationId: string,
+  createdBy: string,
+  drafts: readonly Pick<CreateWorkspaceSkill, "name" | "description" | "instructions">[]
+): Promise<string[]> {
+  if (drafts.length === 0) return [];
+  const inserted = await db.insert(workspaceSkill)
+    .values(drafts.map(({ name, description, instructions }) => ({
+      organizationId,
+      createdBy,
+      name,
+      description,
+      instructions,
+      enabled: false,
+    })))
+    .onConflictDoNothing({ target: [workspaceSkill.organizationId, workspaceSkill.name] })
+    .returning({ name: workspaceSkill.name });
+  return inserted.map(({ name }) => name);
+}
+
 export async function updateWorkspaceSkill(
   organizationId: string,
   name: string,

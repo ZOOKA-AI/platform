@@ -50,6 +50,7 @@ const ACCEPTED: Record<string, string[]> = {
   workspace_readiness_inspect: ["label"],
   load_skill: ["name", "names"],
   project_document_create: ["title", "brief", "projectId"],
+  daily_evolution_cycle: ["projectId", "date"],
   browser_task_run: ["startUrl", "steps"],
 };
 

@@ -13,6 +13,7 @@ vi.mock("@/lib/db/skills", () => ({
       ? { name, enabled: true, instructions: state.instructions }
       : null,
 }));
+vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
 vi.mock("@/lib/agents/command-center", () => ({
   getTask: async () => ({ status: "running", payload: {} }),
   countExecutions: async () => 0,

@@ -4,7 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { isTerminalStage, pollDelayMs, type ExecutionStage } from "@/lib/agents/execution-stage";
+import {
+  type ExecutionStage,
+  isTerminalStage,
+  pollDelayMs,
+} from "@/lib/agents/execution-stage";
 import type { TaskDetail } from "@/lib/agents/task-detail";
 
 /**
@@ -24,12 +28,16 @@ const COPY = {
     evidence: "الدليل",
     noEvidence: "لا يوجد دليل مسجَّل لهذه المهمة.",
     evidenceVerified: "الدليل مسجَّل ومُتحقَّق منه من قاعدة البيانات.",
+    agentReport: "تقرير من الوكيل بانتظار التحقق المستقل.",
     tool: "الأداة",
     reference: "مرجع الدليل",
     started: "بدأت",
     duration: "المدة",
     error: "الخطأ",
     retry: "إعادة المحاولة",
+    startNew: "ابدأ فحصًا جديدًا",
+    confirmStartNew:
+      "المحاولات المسموحة للمهمة دي خلصت. هتتعمل مهمة جديدة وتشتغل فورًا، والمهمة دي هتفضل بسجلها زي ما هي. المتابعة؟",
     cancel: "إلغاء المهمة",
     loading: "جارٍ قراءة حالة المهمة…",
     failedToLoad: "تعذّر قراءة حالة المهمة.",
@@ -44,12 +52,16 @@ const COPY = {
     evidence: "Evidence",
     noEvidence: "No evidence was recorded for this task.",
     evidenceVerified: "Evidence is recorded and read back from the database.",
+    agentReport: "Agent report pending independent verification.",
     tool: "Tool",
     reference: "Evidence reference",
     started: "Started",
     duration: "Duration",
     error: "Error",
     retry: "Retry",
+    startNew: "Start a new run",
+    confirmStartNew:
+      "This task has used its attempts. A new task will be created and run now; this one keeps its history. Continue?",
     cancel: "Cancel task",
     loading: "Reading the task state…",
     failedToLoad: "Could not read the task state.",
@@ -60,16 +72,28 @@ const COPY = {
   },
 } as const;
 
-function tone(stage: ExecutionStage): "default" | "secondary" | "destructive" | "outline" {
-  if (stage === "completed") return "default";
-  if (stage === "failed" || stage === "blocked") return "destructive";
-  if (stage === "running" || stage === "queued") return "secondary";
+function tone(
+  stage: ExecutionStage
+): "default" | "secondary" | "destructive" | "outline" {
+  if (stage === "completed") {
+    return "default";
+  }
+  if (stage === "failed" || stage === "blocked") {
+    return "destructive";
+  }
+  if (stage === "running" || stage === "queued") {
+    return "secondary";
+  }
   return "outline";
 }
 
 function formatMs(value: number | null): string | null {
-  if (value === null || !Number.isFinite(value)) return null;
-  if (value < 1000) return `${value} ms`;
+  if (value === null || !Number.isFinite(value)) {
+    return null;
+  }
+  if (value < 1000) {
+    return `${value} ms`;
+  }
   const seconds = Math.round(value / 100) / 10;
   return `${seconds} s`;
 }
@@ -88,14 +112,19 @@ export function TaskExecutionPanel({
   const copy = COPY[lang];
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [busy, setBusy] = useState<null | "retry" | "cancel">(null);
+  const [busy, setBusy] = useState<null | "retry" | "cancel" | "restart">(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch(`/api/agents/tasks/${taskId}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(String(response.status));
+      const response = await fetch(`/api/agents/tasks/${taskId}`, {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw new Error(String(response.status));
+      }
       const body = (await response.json()) as TaskDetail;
       setDetail(body);
       setState("ready");
@@ -111,39 +140,70 @@ export function TaskExecutionPanel({
 
     const tick = async () => {
       const body = await load();
-      if (cancelled) return;
+      if (cancelled) {
+        return;
+      }
       const delay = body ? pollDelayMs(body.progress.stage) : 8000;
       // A terminal stage stops the loop; a stalled one slows down but keeps asking,
       // because the scheduler is expected to reclaim it.
-      if (delay !== null) timer.current = setTimeout(tick, delay);
+      if (delay !== null) {
+        timer.current = setTimeout(tick, delay);
+      }
     };
 
-    void tick();
+    tick().catch(() => undefined);
     return () => {
       cancelled = true;
-      if (timer.current) clearTimeout(timer.current);
+      if (timer.current) {
+        clearTimeout(timer.current);
+      }
     };
   }, [load]);
 
-  const act = async (kind: "retry" | "cancel") => {
-    if (!detail) return;
-    const confirmed = window.confirm(kind === "retry" ? copy.confirmRetry : copy.confirmCancel);
-    if (!confirmed) return;
+  const act = async (kind: "retry" | "cancel" | "restart") => {
+    if (!detail) {
+      return;
+    }
+    // biome-ignore lint/suspicious/noAlert: Keep explicit confirmation before retrying or cancelling real work.
+    const confirmed = window.confirm(
+      kind === "retry"
+        ? copy.confirmRetry
+        : kind === "restart"
+          ? copy.confirmStartNew
+          : copy.confirmCancel
+    );
+    if (!confirmed) {
+      return;
+    }
 
     setBusy(kind);
     setMessage(null);
+    setNote(null);
     try {
-      const path = kind === "retry" ? `/api/agents/tasks/${taskId}/retry` : `/api/agents/tasks/${taskId}`;
+      const path =
+        kind === "retry"
+          ? `/api/agents/tasks/${taskId}/retry`
+          : kind === "restart"
+            ? `/api/agents/tasks/${taskId}/restart`
+            : `/api/agents/tasks/${taskId}`;
       const response = await fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ reason: kind === "retry" ? "retry_from_task_panel" : "cancel_from_task_panel" }),
+        body: JSON.stringify({ reason: `${kind}_from_task_panel` }),
       });
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        reason?: string;
+        message?: string;
+      };
       if (!response.ok) {
         // The API's own word for why, never a friendlier invented one.
-        setMessage(body.error ?? `HTTP ${response.status}`);
+        setMessage(body.error ?? body.reason ?? `HTTP ${response.status}`);
         return;
+      }
+      // A new run reports its own state (task id, final state, reason) in one line.
+      if (kind === "restart" && body.message) {
+        setNote(body.message);
       }
       await load();
       onChanged?.();
@@ -155,10 +215,10 @@ export function TaskExecutionPanel({
   };
 
   if (state === "loading") {
-    return <p className="text-sm text-muted-foreground">{copy.loading}</p>;
+    return <p className="text-muted-foreground text-sm">{copy.loading}</p>;
   }
   if (state === "error" || !detail) {
-    return <p className="text-sm text-destructive">{copy.failedToLoad}</p>;
+    return <p className="text-destructive text-sm">{copy.failedToLoad}</p>;
   }
 
   const { progress, evidence, timing, task } = detail;
@@ -169,10 +229,12 @@ export function TaskExecutionPanel({
     <div className="flex flex-col gap-3 rounded-md border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={tone(progress.stage)}>{progress.label}</Badge>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-muted-foreground text-xs">
           {copy.attempts}: {task.attempts}/{task.maxAttempts}
         </span>
-        {terminal ? null : <span className="text-xs text-muted-foreground">·</span>}
+        {terminal ? null : (
+          <span className="text-muted-foreground text-xs">·</span>
+        )}
       </div>
 
       <div className="text-sm">
@@ -183,7 +245,9 @@ export function TaskExecutionPanel({
       <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
         <div>
           <dt className="font-medium">{copy.started}</dt>
-          <dd className="text-muted-foreground">{timing.startedAt ? new Date(timing.startedAt).toISOString() : "—"}</dd>
+          <dd className="text-muted-foreground">
+            {timing.startedAt ? new Date(timing.startedAt).toISOString() : "—"}
+          </dd>
         </div>
         <div>
           <dt className="font-medium">{copy.duration}</dt>
@@ -195,21 +259,37 @@ export function TaskExecutionPanel({
         <p className="font-medium">{copy.evidence}</p>
         {evidence.present ? (
           <>
-            <p className="text-muted-foreground">{copy.evidenceVerified}</p>
-            <ul className="mt-1 flex flex-col gap-1 text-muted-foreground">
+            <p className="text-muted-foreground">
+              {evidence.reportedAt ? copy.agentReport : copy.evidenceVerified}
+            </p>
+            {evidence.reportedAt ? (
+              <time
+                className="text-muted-foreground text-xs"
+                dateTime={evidence.reportedAt}
+              >
+                {new Date(evidence.reportedAt).toLocaleString(lang)}
+              </time>
+            ) : null}
+            <ul className="text-muted-foreground mt-1 flex flex-col gap-1">
               {evidence.tool ? (
                 <li>
-                  {copy.tool}: <span className="font-mono text-xs">{evidence.tool}</span>
+                  {copy.tool}:{" "}
+                  <span className="font-mono text-xs">{evidence.tool}</span>
                 </li>
               ) : null}
               {evidence.reference ? (
                 <li>
-                  {copy.reference}: <span className="font-mono text-xs">{evidence.reference}</span>
+                  {copy.reference}:{" "}
+                  <span className="font-mono text-xs">
+                    {evidence.reference}
+                  </span>
                 </li>
               ) : null}
             </ul>
-            <pre className="mt-2 max-h-48 overflow-auto rounded-md bg-muted/50 p-2 text-xs">
-              {JSON.stringify(evidence.summary, null, 2)}
+            <pre className="bg-muted/50 mt-2 max-h-48 overflow-auto rounded-md p-2 text-xs">
+              {evidence.reportedAt && typeof evidence.summary === "string"
+                ? evidence.summary
+                : JSON.stringify(evidence.summary, null, 2)}
             </pre>
           </>
         ) : (
@@ -219,22 +299,50 @@ export function TaskExecutionPanel({
 
       {detail.error ? (
         <div className="text-sm">
-          <p className="font-medium text-destructive">{copy.error}</p>
-          <p className="whitespace-pre-wrap rounded-md bg-muted/50 p-2">{detail.error}</p>
+          <p className="text-destructive font-medium">{copy.error}</p>
+          <p className="bg-muted/50 rounded-md p-2 whitespace-pre-wrap">
+            {detail.error}
+          </p>
         </div>
       ) : null}
 
-      {message ? <p className="text-sm text-destructive">{message}</p> : null}
+      {message ? <p className="text-destructive text-sm">{message}</p> : null}
+      {note ? (
+        <p className="text-sm" style={{ whiteSpace: "pre-wrap" }}>
+          {note}
+        </p>
+      ) : null}
 
-      {canManage && (progress.canRetry || progress.canCancel) ? (
+      {canManage &&
+      (progress.canRetry || progress.canCancel || progress.canStartNew) ? (
         <div className="flex flex-wrap gap-2">
+          {progress.canStartNew ? (
+            <Button
+              disabled={busy !== null}
+              onClick={() => act("restart")}
+              size="sm"
+              variant="outline"
+            >
+              {copy.startNew}
+            </Button>
+          ) : null}
           {progress.canRetry ? (
-            <Button size="sm" variant="outline" onClick={() => act("retry")} disabled={busy !== null}>
+            <Button
+              disabled={busy !== null}
+              onClick={() => act("retry")}
+              size="sm"
+              variant="outline"
+            >
               {copy.retry}
             </Button>
           ) : null}
           {progress.canCancel ? (
-            <Button size="sm" variant="destructive" onClick={() => act("cancel")} disabled={busy !== null}>
+            <Button
+              disabled={busy !== null}
+              onClick={() => act("cancel")}
+              size="sm"
+              variant="destructive"
+            >
               {copy.cancel}
             </Button>
           ) : null}
@@ -242,7 +350,7 @@ export function TaskExecutionPanel({
       ) : null}
 
       {!progress.canRetry && progress.retryReason ? (
-        <p className="text-xs text-muted-foreground">{progress.retryReason}</p>
+        <p className="text-muted-foreground text-xs">{progress.retryReason}</p>
       ) : null}
     </div>
   );

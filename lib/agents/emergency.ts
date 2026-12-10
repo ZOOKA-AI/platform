@@ -2,7 +2,8 @@ import "server-only";
 
 import { and, desc, eq, inArray } from "drizzle-orm";
 
-import { db } from "@/lib/db/queries";
+import { db as baseDb } from "@/lib/db/queries";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
 import { agentDecision } from "@/lib/db/schema";
 
 /**
@@ -21,10 +22,19 @@ export const EMERGENCY_RESUME = "EMERGENCY_RESUME";
 /** Prepended to a blocked task's evidence; the original evidence follows after a newline. */
 export const EMERGENCY_EVIDENCE_PREFIX = "emergency_stop:";
 
+/**
+ * Inside a commander scope (the persistent worker's per-step tenant transaction) the read must use
+ * that transaction: under tenant RLS the bare connection would see no decision rows and report
+ * "not stopped". Outside a scope it is the request's connection, as before.
+ */
+function readDb(): typeof baseDb {
+  return (commanderActiveDb() as typeof baseDb | null) ?? baseDb;
+}
+
 export async function isEmergencyStopped(
   organizationId: string
 ): Promise<boolean> {
-  const [latest] = await db
+  const [latest] = await readDb()
     .select({ state: agentDecision.state })
     .from(agentDecision)
     .where(
@@ -44,7 +54,7 @@ export async function recordEmergency(
   state: typeof EMERGENCY_STOP | typeof EMERGENCY_RESUME,
   body: string
 ): Promise<void> {
-  await db
+  await baseDb
     .insert(agentDecision)
     .values({ title: "Emergency stop", body, state, organizationId });
 }
