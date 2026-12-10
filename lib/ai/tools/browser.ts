@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { browserRuntime } from "@/lib/browser/runtime";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { ensureLiveBrowser } from "@/lib/browser/resume";
 import {
   agentMayAct,
@@ -35,6 +36,7 @@ type BrowserToolContext = { organizationId: string; userId: string };
 
 export function createBrowserTools({ organizationId, userId }: BrowserToolContext) {
   const caller = { userId, organizationId, role: "owner" };
+  const runDb = <T,>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, work);
 
   /**
    * The session this conversation keeps browsing in. A live session owned by the same user is
@@ -42,7 +44,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
    * what turns a stored row into a real Chromium page.
    */
   async function ensureSession() {
-    const recent = await listSessions(organizationId, 5);
+    const recent = await runDb(() => listSessions(organizationId, 5));
     // A live tab may belong to another process: every tool call in production lands on a different
     // function instance. Adopting it keeps the agent in one page instead of opening a second
     // browser and losing what it just did.
@@ -58,13 +60,13 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
       if (resumed.ok) return row;
     }
 
-    const created = await createSession({
+    const created = await runDb(() => createSession({
       organizationId,
       ownerId: userId,
       ttlMinutes: SESSION_TTL_MINUTES,
-    });
-    await controlSession({ caller, sessionId: created.id, action: "start" });
-    return (await getSession(organizationId, created.id)) ?? created;
+    }));
+    await controlSession({ caller, sessionId: created.id, action: "start", runDb });
+    return (await runDb(() => getSession(organizationId, created.id))) ?? created;
   }
 
   /** Every tool answers the same way, so the model can read a refusal instead of guessing. */
@@ -86,7 +88,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
     }
 
     const result = await run(session.id);
-    await appendEvent({ organizationId, sessionId: session.id, kind, detail });
+    await runDb(() => appendEvent({ organizationId, sessionId: session.id, kind, detail }));
     return typeof result === "object" && result !== null
       ? ({ sessionId: session.id, ...result } as { ok: boolean } & Record<string, unknown>)
       : { ok: true, sessionId: session.id };
@@ -129,7 +131,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
         step("screenshot", { label: label ?? null }, async (sessionId) => {
           const shot = await browserRuntime().screenshot(sessionId, organizationId, label ?? "frame");
           if (!shot.ok) return shot;
-          const evidence = await recordEvidence({
+          const evidence = await runDb(() => recordEvidence({
             organizationId,
             sessionId,
             label: label ?? "frame",
@@ -137,7 +139,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
             title: shot.title,
             path: shot.path,
             bytes: shot.bytes,
-          });
+          }));
           return {
             ok: true,
             url: shot.url,
@@ -191,7 +193,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
       description: "Reports whether a browser is open for this workspace and which page it is on.",
       inputSchema: z.object({}),
       execute: async () => {
-        const recent = await listSessions(organizationId, 5);
+        const recent = await runDb(() => listSessions(organizationId, 5));
         const live = recent.find(
           (row) =>
             row.ownerId === userId &&

@@ -14,6 +14,8 @@ import {
   workspacePlans,
 } from "@/lib/saas/plans";
 import { getStripe, getStripeId, mapStripeStatus } from "@/lib/saas/stripe";
+import { configuredStripeMode } from "@/lib/saas/stripe-mode";
+import { resolveWebhookSecret } from "@/lib/saas/stripe-setup";
 
 function isPaidPlan(plan: WorkspacePlan): plan is "pro" | "business" {
   return plan === "pro" || plan === "business";
@@ -93,7 +95,9 @@ async function syncFromFailedInvoice(invoice: Stripe.Invoice) {
 
 export async function POST(request: Request) {
   const signature = request.headers.get("stripe-signature");
-  if (!process.env.STRIPE_SECRET_KEY || !process.env.STRIPE_WEBHOOK_SECRET) {
+  const mode = configuredStripeMode();
+  const webhookSecret = await resolveWebhookSecret();
+  if (!mode || !webhookSecret) {
     return NextResponse.json(
       { error: "Webhook is not configured" },
       {
@@ -115,7 +119,7 @@ export async function POST(request: Request) {
     event = getStripe().webhooks.constructEvent(
       await request.text(),
       signature,
-      process.env.STRIPE_WEBHOOK_SECRET
+      webhookSecret
     );
   } catch {
     return NextResponse.json(
@@ -124,6 +128,10 @@ export async function POST(request: Request) {
         status: 400,
       }
     );
+  }
+
+  if (event.livemode !== (mode === "live")) {
+    return NextResponse.json({ error: "Stripe event mode mismatch" }, { status: 400 });
   }
 
   const isFirstDelivery = await claimWebhookEvent({

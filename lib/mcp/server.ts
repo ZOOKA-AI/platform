@@ -3,8 +3,12 @@ import { z } from "zod";
 import { listAgentMemories, saveAgentMemory } from "@/lib/db/agent-memory";
 import { generateBrandDna, readBrandDna } from "@/lib/brand/dna";
 import { listLeads, updateLeadStatus } from "@/lib/db/leads";
-import { readWallet } from "@/lib/db/token-wallets";
-import { chargeWallet } from "@/lib/db/wallet-charge";
+import {
+  ensureWalletForCurrentPeriod,
+  readWallet,
+} from "@/lib/db/token-wallets";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { chargeAllowanceThenCredits } from "@/lib/db/wallet-charge";
 import { LEAD_STATUSES } from "@/lib/leads/status";
 
 /**
@@ -31,23 +35,38 @@ function textResult(payload: unknown) {
   };
 }
 
+/**
+ * يضمن وجود محفظة الشهر الحالي قبل أي خصم. المساحة التي دفعت أو التي في
+ * برنامج الإطلاق لها خطة تمنح توكنز، لكن المنحة كانت تُنشأ من فاتورة Stripe
+ * وحدها، فبقيت مساحات كثيرة بلا محفظة فتعطّلت أدوات MCP المدفوعة.
+ */
+async function ensureWallet(context: ToolContext) {
+  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  return await ensureWalletForCurrentPeriod(
+    context.organizationId,
+    entitlements.plan
+  );
+}
+
 async function charge(
   context: ToolContext,
   weighted: number,
   tool: string
 ): Promise<{ ok: true; remaining: number | null } | { ok: false; message: string }> {
-  const result = await chargeWallet({
+  await ensureWallet(context);
+  // Allowance first, then purchased credits (owner order 2026-12-03).
+  const result = await chargeAllowanceThenCredits({
     organizationId: context.organizationId,
     weighted,
   });
   if (result.ok) {
-    return { ok: true, remaining: result.remaining };
+    return { ok: true, remaining: result.source === "allowance" ? result.remaining : null };
   }
   return {
     message:
-      result.remaining === null
+      result.remaining === null && result.creditBalance === null
         ? `لا توجد محفظة توكنز لهذه المساحة، فتعذّر تنفيذ ${tool}.`
-        : `الرصيد لا يكفي لتنفيذ ${tool}: المطلوب ${weighted} والرصيد ${result.remaining}.`,
+        : `الرصيد لا يكفي لتنفيذ ${tool}: المطلوب ${weighted} والرصيد ${result.remaining ?? 0}${result.creditBalance !== null ? ` والأرصدة الإضافية ${result.creditBalance}` : ""}.`,
     ok: false,
   };
 }
@@ -237,7 +256,9 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       title: "رصيد المحفظة",
     },
     async () => {
-      const wallet = await readWallet(context.organizationId);
+      const wallet = await ensureWallet(context).catch(() =>
+        readWallet(context.organizationId)
+      );
       if (!wallet) {
         return textResult({ plan: null, wallet: null });
       }

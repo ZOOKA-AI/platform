@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
 import { Button } from "@/components/ui/button";
+import { loadIntegrationStatus } from "@/lib/integrations/status-fetch";
 
 interface Status {
   configured: boolean;
@@ -17,7 +19,7 @@ export function OAuthConnectionControl({
   lang,
   allowToken = true,
 }: {
-  provider: "github" | "vercel" | "x";
+  provider: "github" | "vercel" | "x" | "meta" | "linkedin";
   label: string;
   tokenHint: string;
   canManage: boolean;
@@ -26,6 +28,7 @@ export function OAuthConnectionControl({
 }) {
   const isArabic = lang === "ar";
   const [status, setStatus] = useState<Status | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -33,11 +36,15 @@ export function OAuthConnectionControl({
   const [token, setToken] = useState("");
 
   const load = useCallback(async () => {
-    const response = await fetch(`/api/integrations/${provider}`);
-    if (!response.ok) {
+    setStatusFailed(false);
+    // Bounded on purpose: a request that never settles has no error branch, so the card would sit on
+    // "Checking…" forever with no way to retry. A timeout is rendered as a failed read instead.
+    const outcome = await loadIntegrationStatus<Status>(provider);
+    if (!outcome.ok) {
+      setStatusFailed(true);
       return;
     }
-    setStatus((await response.json()) as Status);
+    setStatus(outcome.status);
   }, [provider]);
 
   useEffect(() => {
@@ -127,6 +134,20 @@ export function OAuthConnectionControl({
   };
 
   if (!status) {
+    if (statusFailed) {
+      return (
+        <div className="flex flex-col items-start gap-1">
+          <p className="text-destructive text-xs">
+            {isArabic
+              ? "تعذّر قراءة حالة هذا التكامل من الخادم."
+              : "Could not read this integration's status."}
+          </p>
+          <Button onClick={() => void load()} size="sm" variant="outline">
+            {isArabic ? "إعادة المحاولة" : "Retry"}
+          </Button>
+        </div>
+      );
+    }
     return (
       <p className="text-muted-foreground text-xs">
         {isArabic ? "جارٍ التحقّق…" : "Checking…"}
@@ -150,14 +171,22 @@ export function OAuthConnectionControl({
           </p>
         ) : null}
         {canManage && status.connected ? (
-          <Button
+          <ConfirmDestructiveAction
+            confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
+            description={
+              isArabic
+                ? `سيُزال اتصال ${label} من مساحة العمل.`
+                : `The ${label} connection will be removed from this workspace.`
+            }
             disabled={busy}
-            onClick={disconnect}
-            size="sm"
-            variant="outline"
+            lang={lang}
+            onConfirm={() => void disconnect()}
+            title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
-            {isArabic ? "فصل الحساب" : "Disconnect"}
-          </Button>
+            <Button disabled={busy} size="sm" variant="destructive">
+              {isArabic ? "فصل الحساب" : "Disconnect"}
+            </Button>
+          </ConfirmDestructiveAction>
         ) : null}
       </div>
     );
@@ -171,20 +200,28 @@ export function OAuthConnectionControl({
           {status.accountName ? ` · ${status.accountName}` : ""}
         </p>
         {canManage ? (
-          <Button
+          <ConfirmDestructiveAction
+            confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
+            description={
+              isArabic
+                ? `سيُزال اتصال ${label} من مساحة العمل.`
+                : `The ${label} connection will be removed from this workspace.`
+            }
             disabled={busy}
-            onClick={disconnect}
-            size="sm"
-            variant="outline"
+            lang={lang}
+            onConfirm={() => void disconnect()}
+            title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
-            {busy
-              ? isArabic
-                ? "جارٍ الفصل…"
-                : "Disconnecting…"
-              : isArabic
-                ? "فصل الحساب"
-                : "Disconnect"}
-          </Button>
+            <Button disabled={busy} size="sm" variant="destructive">
+              {busy
+                ? isArabic
+                  ? "جارٍ الفصل…"
+                  : "Disconnecting…"
+                : isArabic
+                  ? "فصل الحساب"
+                  : "Disconnect"}
+            </Button>
+          </ConfirmDestructiveAction>
         ) : null}
         {message ? (
           <p className="text-xs text-emerald-700 dark:text-emerald-400">

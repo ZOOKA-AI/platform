@@ -23,7 +23,7 @@ async function GETHandler(request: Request) {
 
   const providers = await Promise.all(
     gatewayProviders().map(async (provider) => {
-      const readiness = provider.readiness();
+      const readiness = await provider.readiness();
       let modelCount: number | null = null;
       if (readiness.ready) {
         for (const capability of provider.capabilities) {

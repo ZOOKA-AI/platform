@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { Lang } from "@/lib/i18n";
 
 type Agent = {
   id: string;
@@ -10,6 +11,10 @@ type Agent = {
   status: string;
   environment: string;
   scopes: string[];
+  updateWithoutApproval: boolean;
+  deleteWithoutApproval: boolean;
+  sendMessagesWithoutApproval: boolean;
+  spendWithoutApproval: false;
   modelProvider: string | null;
   modelId: string | null;
   allowedTools?: string[] | null;
@@ -27,7 +32,7 @@ type HistoryRow = { id: string; title: string; status: string; createdAt: string
  * not implement, or a provider this deployment holds no credential for, must not appear as a
  * choice the customer can make and then watch fail.
  */
-export function AgentManager({ canManage }: { canManage: boolean }) {
+export function AgentManager({ canManage, lang }: { canManage: boolean; lang: Lang }) {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [tools, setTools] = useState<ToolEntry[]>([]);
   const [providers, setProviders] = useState<ProviderEntry[]>([]);
@@ -42,6 +47,8 @@ export function AgentManager({ canManage }: { canManage: boolean }) {
   const [newRole, setNewRole] = useState("");
   const [issuedKey, setIssuedKey] = useState<{ slug: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [queueNote, setQueueNote] = useState<string | null>(null);
+  const [templateLinks, setTemplateLinks] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -109,6 +116,45 @@ export function AgentManager({ canManage }: { canManage: boolean }) {
     await load();
   }
 
+  async function createTemplateLink(agent: Agent) {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/agents/registry/${agent.id}/template`, { method: "POST" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || typeof body.url !== "string") {
+        setError(response.status === 404 ? "That agent is no longer available." : "Could not create the template link.");
+        return;
+      }
+      setTemplateLinks((current) => ({ ...current, [agent.id]: body.url }));
+      setError(null);
+    } catch {
+      setError("Could not create the template link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeTemplateLink(agent: Agent) {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/agents/registry/${agent.id}/template`, { method: "DELETE" });
+      if (!response.ok) {
+        setError(response.status === 404 ? "There is no active template link for this agent." : "Could not revoke the template link.");
+        return;
+      }
+      setTemplateLinks((current) => {
+        const next = { ...current };
+        delete next[agent.id];
+        return next;
+      });
+      setError(null);
+    } catch {
+      setError("Could not revoke the template link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function showHistory(agent: Agent) {
     if (openHistory === agent.id) {
       setOpenHistory(null);
@@ -121,6 +167,69 @@ export function AgentManager({ canManage }: { canManage: boolean }) {
     const body = await response.json();
     setHistory((current) => ({ ...current, [agent.id]: body.tasks ?? [] }));
   }
+
+  /**
+   * Runs this workspace's queued tasks and reports what the worker did.
+   *
+   * Without this the console could create a task and then only watch it sit in `pending`: the
+   * queue's only executor was an agent holding a key, and nothing called the scheduling pass.
+   */
+  const runQueue = useCallback(async () => {
+    setBusy(true);
+    setQueueNote(null);
+    try {
+      const response = await fetch("/api/agents/queue/run", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ limit: 3 }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setQueueNote(body?.error === "forbidden" ? "Owner or admin required." : `Could not run (${response.status}).`);
+        return;
+      }
+      const result = body.result ?? {};
+      if (result.ran === false) {
+        setQueueNote(result.reason === "overlapping_run" ? "A pass is already running." : "Nothing to run right now.");
+      } else if (!result.attempted) {
+        setQueueNote("Queue is empty.");
+      } else {
+        setQueueNote(
+          `Ran ${result.attempted}: ${result.succeeded} completed, ${result.failed} failed, ${result.skipped} skipped.`
+        );
+      }
+      await load();
+      setHistory({});
+      setOpenHistory(null);
+    } catch (cause) {
+      setQueueNote(cause instanceof Error ? cause.message : "could not run the queue");
+    } finally {
+      setBusy(false);
+    }
+  }, [load]);
+
+  /** Replaces an agent's key in place, so the identity keeps its tasks and its tools. */
+  const rotateKey = useCallback(async (agent: Agent) => {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/agents/rotate-key", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agentId: agent.id }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(body?.error === "agent_not_found" ? "That agent is not in this workspace." : `Could not rotate (${response.status}).`);
+        return;
+      }
+      setIssuedKey({ slug: `${agent.slug} (new key)`, key: typeof body.key === "string" ? body.key : "" });
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "could not rotate the key");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
 
   return (
     <div className="flex flex-col gap-6">
@@ -161,7 +270,20 @@ export function AgentManager({ canManage }: { canManage: boolean }) {
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
       <section>
-        <h2 className="mb-2 text-sm font-semibold">Agents ({agents.length})</h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Agents ({agents.length})</h2>
+          {canManage ? (
+            <button
+              type="button"
+              onClick={runQueue}
+              disabled={busy}
+              className="rounded border px-3 py-1 text-xs disabled:opacity-40"
+            >
+              Run queued work
+            </button>
+          ) : null}
+        </div>
+        {queueNote ? <p className="mb-2 text-xs opacity-80">{queueNote}</p> : null}
         {loading ? <p className="text-sm">Loading…</p> : null}
         <ul className="flex flex-col gap-2">
           {agents.map((agent) => (
@@ -201,15 +323,45 @@ export function AgentManager({ canManage }: { canManage: boolean }) {
                       </button>
                       <button
                         type="button"
+                        onClick={() => rotateKey(agent)}
+                        disabled={busy}
+                        className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+                      >
+                        New key
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setEditing(editing?.id === agent.id ? null : agent)}
                         className="rounded border px-2 py-1 text-xs"
                       >
                         Edit
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => createTemplateLink(agent)}
+                        disabled={busy}
+                        className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+                      >
+                        Create template link
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => revokeTemplateLink(agent)}
+                        disabled={busy}
+                        className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+                      >
+                        Revoke link
+                      </button>
                     </>
                   ) : null}
                 </div>
               </div>
+
+              {templateLinks[agent.id] ? (
+                <p className="mt-2 break-all border-t pt-2 text-xs">
+                  Public template: <a className="underline" href={templateLinks[agent.id]}>{templateLinks[agent.id]}</a>
+                </p>
+              ) : null}
 
               {openHistory === agent.id ? (
                 <div className="mt-2 border-t pt-2">
@@ -234,6 +386,7 @@ export function AgentManager({ canManage }: { canManage: boolean }) {
                   agent={agent}
                   tools={tools}
                   providers={providers}
+                  lang={lang}
                   onCancel={() => setEditing(null)}
                   onSave={(patch) => save(agent, patch)}
                 />
@@ -250,12 +403,14 @@ function AgentEditor({
   agent,
   tools,
   providers,
+  lang,
   onCancel,
   onSave,
 }: {
   agent: Agent;
   tools: ToolEntry[];
   providers: ProviderEntry[];
+  lang: Lang;
   onCancel: () => void;
   onSave: (patch: Record<string, unknown>) => void;
 }) {
@@ -263,6 +418,11 @@ function AgentEditor({
   const [instructions, setInstructions] = useState(agent.instructions ?? "");
   const [provider, setProvider] = useState(agent.modelProvider ?? "");
   const [modelId, setModelId] = useState(agent.modelId ?? "");
+  const [updateWithoutApproval, setUpdateWithoutApproval] = useState(agent.updateWithoutApproval ?? true);
+  const [deleteWithoutApproval, setDeleteWithoutApproval] = useState(agent.deleteWithoutApproval ?? false);
+  const [sendMessagesWithoutApproval, setSendMessagesWithoutApproval] = useState(
+    agent.sendMessagesWithoutApproval ?? false
+  );
   // An omitted or null list is the legacy state: not restricted, still reaching every tool.
   const [restricted, setRestricted] = useState(Array.isArray(agent.allowedTools));
   const [selected, setSelected] = useState<string[]>(agent.allowedTools ?? []);
@@ -341,6 +501,38 @@ function AgentEditor({
         </div>
       ) : null}
 
+      <section className="flex flex-col gap-2 rounded border p-3" dir={lang === "ar" ? "rtl" : "ltr"}>
+        <h3 className="font-semibold">{lang === "ar" ? "الصلاحيات" : "Permissions"}</h3>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={updateWithoutApproval}
+            onChange={(event) => setUpdateWithoutApproval(event.target.checked)}
+          />
+          {lang === "ar" ? "السماح بالتحديث دون موافقة" : "Allow updates without approval"}
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={deleteWithoutApproval}
+            onChange={(event) => setDeleteWithoutApproval(event.target.checked)}
+          />
+          {lang === "ar" ? "السماح بالحذف دون موافقة" : "Allow deletes without approval"}
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={sendMessagesWithoutApproval}
+            onChange={(event) => setSendMessagesWithoutApproval(event.target.checked)}
+          />
+          {lang === "ar" ? "السماح بإرسال الرسائل دون موافقة" : "Allow sending messages without approval"}
+        </label>
+        <label className="flex items-center gap-2 opacity-70">
+          <input type="checkbox" checked={false} disabled />
+          {lang === "ar" ? "السماح بالإنفاق دون موافقة (متوقف دائمًا)" : "Allow spending without approval (always off)"}
+        </label>
+      </section>
+
       <div className="flex gap-2">
         <button
           type="button"
@@ -351,6 +543,9 @@ function AgentEditor({
               modelProvider: provider === "" ? null : provider,
               modelId: provider === "" ? null : modelId,
               allowedTools: restricted ? selected : null,
+              updateWithoutApproval,
+              deleteWithoutApproval,
+              sendMessagesWithoutApproval,
             })
           }
           disabled={restricted && selected.length === 0}

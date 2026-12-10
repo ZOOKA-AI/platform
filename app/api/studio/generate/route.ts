@@ -1,10 +1,13 @@
 import { z } from "zod";
 
 import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
-import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { providerStatuses, providerRegistry } from "@/lib/studio/providers";
 import { selectEngine } from "@/lib/studio/engine-policy";
 import { assertQuota, store, StudioError } from "@/lib/studio/media";
+import { finishMediaJob, reserveFreeImage } from "@/lib/db/queries";
+import { dailyImageLimit } from "@/lib/media/free-image";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 /**
  * Generation, only through a provider that answered its health check.
@@ -25,6 +28,7 @@ async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
   if (!caller || caller.kind !== "owner") return unauthorized();
   const organizationId = callerOrganizationId(caller);
+  const phase = <T>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId: caller.userId }, work);
 
   const parsed = Body.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return json({ error: "invalid_request" }, 400);
@@ -58,6 +62,18 @@ async function POSTHandler(request: Request) {
     );
   }
 
+  // Free tiers share one allowance across every workspace, so each workspace gets a daily cap by plan.
+  let freeJobId: string | null = null;
+  if (ready.kind === "free_api") {
+    const entitlements = await getWorkspaceEntitlements(organizationId, phase);
+    const limit = dailyImageLimit(entitlements.plan);
+    const reservation = await phase(() => reserveFreeImage({ organizationId, prompt: parsed.data.prompt, dailyLimit: limit }));
+    if (!reservation.job) {
+      return json({ error: "daily_image_limit", limit, plan: entitlements.plan }, 429);
+    }
+    freeJobId = reservation.job.id;
+  }
+
   const result = await ready.generate({
     organizationId,
     prompt: parsed.data.prompt,
@@ -66,11 +82,14 @@ async function POSTHandler(request: Request) {
   });
 
   if (result.ok === false) {
+    if (freeJobId) {
+      await phase(() => finishMediaJob({ id: freeJobId as string, status: "failed", error: `${result.provider}:${result.code}` })).catch(() => null);
+    }
     return json({ error: result.code, provider: result.provider, detail: result.detail }, 502);
   }
 
   try {
-    await assertQuota(organizationId, result.bytes.length);
+    await phase(() => assertQuota(organizationId, result.bytes.length));
     const asset = await store({
       organizationId,
       projectId: null,
@@ -78,12 +97,24 @@ async function POSTHandler(request: Request) {
       mimeType: result.mimeType,
       bytes: result.bytes,
       label: `generated:${result.provider}`,
+      runDb: phase,
     });
-    return json({ asset, provider: result.provider, seconds: result.seconds, meta: result.meta }, 201);
+    if (freeJobId) {
+      const finished = await phase(() => finishMediaJob({ id: freeJobId as string, status: "succeeded", assetUrl: `/api/studio/assets/${asset.id}/file` }));
+      if (!finished) throw new Error("image_job_finalization_missing");
+    }
+    // The bytes come back too: studio files live on the instance's disk, and the picture the customer
+    // just paid nothing for should show even if the next request lands on another instance.
+    const preview = result.bytes.length <= 4 * 1024 * 1024 ? `data:${result.mimeType};base64,${result.bytes.toString("base64")}` : null;
+    return json({ asset, provider: result.provider, seconds: result.seconds, meta: result.meta, preview }, 201);
   } catch (error) {
+    if (freeJobId) {
+      await phase(() => finishMediaJob({ id: freeJobId as string, status: "failed", error: "store" })).catch(() => null);
+    }
     if (error instanceof StudioError) return json({ error: error.code, detail: error.detail }, 400);
     return json({ error: "store_failed" }, 500);
   }
 }
 
-export const POST = withCommanderTenant(POSTHandler);
+// Resolve identity once, then commit each DB phase before provider/storage I/O.
+export const POST = POSTHandler;

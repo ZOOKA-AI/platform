@@ -6,7 +6,8 @@ import GoogleProvider from "next-auth/providers/google";
 import FacebookProvider from "next-auth/providers/facebook";
 import MicrosoftEntraIDProvider from "next-auth/providers/microsoft-entra-id";
 import { randomBytes } from "node:crypto";
-import { DUMMY_PASSWORD } from "@/lib/constants";
+import { DUMMY_PASSWORD } from "@/lib/auth/dummy-password";
+import { loginAttemptAllowed, loginSucceeded } from "@/lib/auth/throttle";
 import {
   createGuestUser,
   createUser,
@@ -113,7 +114,19 @@ export const {
       : []),
     Credentials({
       credentials: {},
-      async authorize({ email, password }: any) {
+      async authorize({ email: rawEmail, password }: any, request?: Request) {
+        // Registration stores normalized addresses. Apply the same casing and
+        // whitespace rules here, including direct credentials callbacks.
+        const email = String(rawEmail ?? "").trim().toLowerCase();
+        // Bounded guessing. A throttled attempt does the same bcrypt work and
+        // gives the same neutral failure, so it reveals nothing about the account.
+        const forwarded = request?.headers?.get?.("x-forwarded-for") ?? "";
+        const ip = forwarded.split(",")[0]?.trim() ?? "";
+        if (!loginAttemptAllowed(String(email ?? ""), ip)) {
+          await compare(String(password ?? ""), DUMMY_PASSWORD);
+          return null;
+        }
+
         const users = await getUser(email);
 
         if (users.length === 0) {
@@ -134,6 +147,7 @@ export const {
           return null;
         }
 
+        loginSucceeded(String(email ?? ""));
         return { ...user, type: "regular" };
       },
     }),
@@ -212,11 +226,14 @@ export const {
           userId: token.id,
           email: user?.email ?? token.email ?? "My workspace",
         });
-        // A token can outlive its account. An empty organisation is falsy, so
-        // every workspace route answers 401 and the visitor signs in again,
-        // instead of the session pointing at a workspace nobody owns.
-        token.organizationId = workspace?.id ?? "";
-        token.organizationRole = (workspace?.role ?? "member") as OrganizationRole;
+        // A token can outlive its account. Reject it instead of publishing a
+        // user-shaped session with no workspace; the Auth.js session endpoint
+        // clears the stale cookie when it processes this null result.
+        if (workspace === null) {
+          return null;
+        }
+        token.organizationId = workspace.id;
+        token.organizationRole = workspace.role as OrganizationRole;
       }
 
       return token;

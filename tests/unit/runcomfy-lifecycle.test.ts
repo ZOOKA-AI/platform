@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
+// Exercise approved-policy spend controls without changing the deployed owner decision.
+vi.mock("@/lib/policy/owner-registry", () => ({
+  paidGenerationDecision: () => "approved",
+}));
+
+
+// The outbound guard resolves every hostname before it fetches, because a DNS answer is what an
+// operator does not control. These suites use reserved .test names that cannot resolve, so the
+// resolver is stubbed to a public address: the guard's checks still run, only DNS becomes
+// deterministic and offline.
+vi.mock("node:dns/promises", () => ({
+  lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+}));
+
+
 vi.mock("server-only", () => ({}));
 
 /** Storage is mocked so the lifecycle can be proven without a filesystem or a database. */
@@ -30,12 +45,14 @@ vi.mock("@/lib/studio/media", () => {
  * about: a paid submission names an approval id, and that id can be spent once.
  */
 const spendCalls: string[] = [];
+const approvedCosts: number[] = [];
 vi.mock("@/lib/studio/spend-approvals", () => ({
-  async consumeApproval(input: { id: string }) {
+  async consumeApproval(input: { id: string; costUsd: number }) {
     // Single-use is a property of the table, and it is proven against a real database in
     // spend-approvals.test.ts (replay, concurrency, expiry, cross-tenant). Here the stub only records
     // that the lifecycle spent an approval before submitting, which is the contract this file owns.
     spendCalls.push(input.id);
+    approvedCosts.push(input.costUsd);
     return { id: input.id };
   },
   async bindProviderJob() {
@@ -74,19 +91,38 @@ type Route = { match: (url: string) => boolean; response: () => Response };
 
 let routes: Route[] = [];
 const seen: string[] = [];
+const submittedBodies: Record<string, unknown>[] = [];
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-function stubNetwork(statuses: string[], result: Record<string, unknown>, options: { outputFetch?: number } = {}) {
+function stubNetwork(
+  statuses: string[],
+  result: Record<string, unknown>,
+  options: { outputFetch?: number; priceUsd?: number; balanceMicrodollars?: number; priceUnit?: string; inputs?: string[] } = {}
+) {
   seen.length = 0;
   let poll = 0;
   routes = [
-    { match: (url) => url.includes("/v1/models?"), response: () => json(MODEL_CATALOG) },
+    {
+      match: (url) => url.includes("/v1/models?"),
+      response: () => json({
+        ...MODEL_CATALOG,
+        models: MODEL_CATALOG.models.map((model) => ({
+          ...model,
+          base_price_usd: options.priceUsd ?? model.base_price_usd,
+          price_unit: options.priceUnit ?? model.price_unit,
+          inputs: options.inputs ?? ["prompt"],
+        })),
+      }),
+    },
     {
       match: (url) => url.includes("/v2/balance"),
-      response: () => json({ balance_microdollars: 500_000, balance_usd: 0.5, currency: "USD" }),
+      response: () => {
+        const balance = options.balanceMicrodollars ?? 500_000;
+        return json({ balance_microdollars: balance, balance_usd: balance / 1_000_000, currency: "USD" });
+      },
     },
     {
       match: (url) => url.includes("/status"),
@@ -115,9 +151,12 @@ function stubNetwork(statuses: string[], result: Record<string, unknown>, option
 
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string | URL | Request) => {
+    vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const target = String(url);
       seen.push(target);
+      if (init?.method === "POST" && target.includes("/v1/models/")) {
+        submittedBodies.push(JSON.parse(String(init.body)));
+      }
       const route = routes.find((entry) => entry.match(target));
       if (!route) throw new Error(`unexpected url ${target}`);
       return route.response();
@@ -140,6 +179,9 @@ const context = (payload: Record<string, unknown>) => ({
 
 beforeEach(() => {
   stored.length = 0;
+  spendCalls.length = 0;
+  approvedCosts.length = 0;
+  submittedBodies.length = 0;
   process.env.RUNCOMFY_API_TOKEN = "rc_test_only";
   process.env.PAID_GENERATION_ENABLED = "true";
   process.env.RUNCOMFY_POLL_INTERVAL_MS = "1";
@@ -148,10 +190,101 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   delete process.env.RUNCOMFY_API_TOKEN;
   delete process.env.PAID_GENERATION_ENABLED;
   delete process.env.RUNCOMFY_POLL_INTERVAL_MS;
   delete process.env.RUNCOMFY_POLL_BUDGET_MS;
+});
+
+describe("spending admission at the worker entry", () => {
+  test.each(["unavailable", "", null, false, {}])(
+    "rejects explicit malformed committed spend %j before spending the approval",
+    async (alreadyCommittedUsd) => {
+      stubNetwork(["completed"], { status: "succeeded" });
+      const result = await studioAiGenerate.run(context({ alreadyCommittedUsd }) as never);
+      assert.match(result.summary, /invalid_spend_budget/);
+      assert.equal(spendCalls.length, 0);
+      assert.ok(!seen.some((url) => url.includes("/v1/models/")));
+    }
+  );
+
+  const success = { status: "succeeded", output: { image: "https://output.runcomfy.net/a.png" } };
+
+  test.each([
+    { unit: "second", inputs: ["duration"], payload: { capability: "video", seconds: 2 }, field: "duration" },
+    { unit: "output", inputs: ["num_images"], payload: { outputs: 2 }, field: "num_images" },
+  ])("the provider receives the exact number of approved $unit units", async ({ unit, inputs, payload, field }) => {
+    stubNetwork(["completed"], success, { priceUnit: unit, inputs, priceUsd: 0.10 });
+    const result = await studioAiGenerate.run(context(payload) as never);
+    assert.equal(result.ok, true, result.summary);
+    assert.deepEqual(approvedCosts, [0.20]);
+    assert.equal(submittedBodies.length, 1);
+    assert.equal(submittedBodies[0][field], 2);
+  });
+
+  test("a configured single-output fal job cannot consume approval for multiple outputs", async () => {
+    vi.stubEnv("FAL_KEY", "fake-for-offline-test");
+    vi.stubEnv("FAL_MODELS_IMAGE", "test/model");
+    vi.stubEnv("FAL_PRICE_USD_TEST_MODEL", "0.10");
+    stubNetwork(["completed"], success);
+    const result = await studioAiGenerate.run(context({ modelId: "test/model", outputs: 2 }) as never);
+    assert.equal(result.ok, false);
+    assert.deepEqual(spendCalls, []);
+    assert.deepEqual(submittedBodies, []);
+  });
+
+  test("ambiguous billable duration fields refuse before approval", async () => {
+    stubNetwork(["completed"], success, { priceUnit: "second", inputs: ["duration", "duration_seconds"] });
+    const result = await studioAiGenerate.run(context({ capability: "video", seconds: 2 }) as never);
+    assert.equal(result.ok, false);
+    assert.deepEqual(spendCalls, []);
+    assert.deepEqual(submittedBodies, []);
+  });
+
+  test.each([
+    { committed: 0.0999, expected: true },
+    { committed: "0.10", expected: true },
+    { committed: 0.100001, expected: false },
+  ])("checks both run caps at the decimal boundary with $committed already committed", async ({ committed, expected }) => {
+    vi.stubEnv("RUNCOMFY_MAX_SPEND_USD", "0.30");
+    stubNetwork(["completed"], success, { priceUsd: 0.20 });
+    const result = await studioAiGenerate.run(context({ alreadyCommittedUsd: committed, maxUsd: 0.30 }) as never);
+    assert.equal(result.ok, expected, result.summary);
+    assert.equal(submittedBodies.length, expected ? 1 : 0);
+    assert.equal(spendCalls.length, expected ? 1 : 0);
+  });
+
+  test.each([{ wallet: 7_900, expected: true }, { wallet: 7_899, expected: false }])(
+    "compares the exact microdollar balance of $wallet",
+    async ({ wallet, expected }) => {
+      stubNetwork(["completed"], success, { priceUsd: 0.0079, balanceMicrodollars: wallet });
+      const result = await studioAiGenerate.run(context({}) as never);
+      assert.equal(result.ok, expected, result.summary);
+      assert.equal(submittedBodies.length, expected ? 1 : 0);
+    }
+  );
+
+  test("a failed wallet read refuses before consuming the approval", async () => {
+    stubNetwork(["completed"], { status: "succeeded" });
+    routes.unshift({ match: (url) => url.includes("/v2/balance"), response: () => json({}, 503) });
+    const result = await studioAiGenerate.run(context({}) as never);
+    assert.equal(spendCalls.length, 0);
+    assert.ok(!seen.some((url) => url.includes("/v1/models/")));
+    assert.match(result.summary, /balance_not_checked/);
+  });
+
+  test.each([
+    { cap: "0.000001", balance: 500_000, reason: /over_cap/ },
+    { cap: "0.5", balance: 0, reason: /insufficient_balance/ },
+  ])("a positive subprecision quote respects the cap and wallet ($cap, $balance)", async ({ cap, balance, reason }) => {
+    vi.stubEnv("RUNCOMFY_MAX_SPEND_USD", cap);
+    stubNetwork(["completed"], { status: "succeeded" }, { priceUsd: 0.000049, balanceMicrodollars: balance });
+    const result = await studioAiGenerate.run(context({}) as never);
+    assert.match(result.summary, reason);
+    assert.equal(spendCalls.length, 0);
+    assert.ok(!seen.some((url) => url.includes("/v1/models/")));
+  });
 });
 
 describe("success: submit, poll, fetch, persist", () => {

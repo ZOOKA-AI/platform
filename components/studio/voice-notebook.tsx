@@ -79,7 +79,7 @@ export function VoiceNotebook() {
       setMessage(
         event.error === "not-allowed" || event.error === "service-not-allowed"
           ? "لم يسمح المتصفح أو خدمة التعرف باستخدام الميكروفون."
-          : `تعذّر الإملاء (${event.error}). لا توجد خدمة تفريغ احتياطية في هذا الدفتر.`,
+          : `تعذّر الإملاء (${event.error}). لا توجد خدمة تفريغ احتياطية في هذا الدفتر.`
       );
     r.onend = () => {
       ref.current = null;
@@ -98,7 +98,7 @@ export function VoiceNotebook() {
       ref.current = null;
       setListening(false);
       setMessage(
-        "تعذّر تشغيل التعرف الصوتي. جرّب متصفحاً داعماً واسمح بالميكروفون.",
+        "تعذّر تشغيل التعرف الصوتي. جرّب متصفحاً داعماً واسمح بالميكروفون."
       );
     }
   };
@@ -112,7 +112,7 @@ export function VoiceNotebook() {
   };
   const download = () => {
     const url = URL.createObjectURL(
-      new Blob([text], { type: "text/plain;charset=utf-8" }),
+      new Blob([text], { type: "text/plain;charset=utf-8" })
     );
     const a = document.createElement("a");
     a.href = url;
@@ -191,7 +191,7 @@ export function VoiceNotebook() {
           onClick={() => {
             if (!speakText(text, lang))
               setMessage(
-                "القراءة غير متاحة أو النص فارغ. أصوات الجهاز قد لا تدعم العربية.",
+                "القراءة غير متاحة أو النص فارغ. أصوات الجهاز قد لا تدعم العربية."
               );
           }}
           type="button"

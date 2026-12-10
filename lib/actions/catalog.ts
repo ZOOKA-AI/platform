@@ -100,10 +100,10 @@ const DRAFTS: TemplateDraft[] = [
         required: true,
         label: { ar: "المستودع", en: "Repository" },
         help: {
-          ar: "بصيغة المالك/الاسم، مثل ZOOKA-AI/chatbot. يجب أن يكون ضمن المستودعات المصرّح بها للعامل.",
-          en: "Owner/name, for example ZOOKA-AI/chatbot. It must be one of the repositories the worker is authorised to read.",
+          ar: "بصيغة المالك/الاسم، مثل ZOOKA-AI/platform. يجب أن يكون ضمن المستودعات المصرّح بها للعامل.",
+          en: "Owner/name, for example ZOOKA-AI/platform. It must be one of the repositories the worker is authorised to read.",
         },
-        placeholder: "ZOOKA-AI/chatbot",
+        placeholder: "ZOOKA-AI/platform",
         pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
       },
     ],

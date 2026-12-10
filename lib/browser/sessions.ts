@@ -4,13 +4,6 @@ import { db } from "@/lib/db/queries";
 import * as schema from "@/lib/db/schema";
 import { ensureLiveBrowser } from "./resume";
 import { browserRuntime } from "@/lib/browser/runtime";
-import {
-  hasPersistentHandle,
-  persistentEngine,
-  persistentInput,
-  releasePersistentSession,
-  startPersistentSession,
-} from "./cdp-adapter";
 
 /**
  * Browser session lifecycle and control authorization.
@@ -57,6 +50,11 @@ export class BrowserControlError extends Error {
 }
 
 export type Caller = { userId: string; organizationId: string; role: string };
+
+// Streamed tools supply an authenticated transaction for each storage phase.
+// Ordinary request-owned callers keep their existing scope.
+type BrowserDbPhase = <T>(work: () => Promise<T>) => Promise<T>;
+const currentDbPhase: BrowserDbPhase = (work) => work();
 
 export function canControl(session: { ownerId: string }, caller: Caller): boolean {
   if (session.ownerId === caller.userId) return true;
@@ -237,15 +235,17 @@ export async function controlSession(input: {
   caller: Caller;
   sessionId: string;
   action: ControlAction;
+  runDb?: BrowserDbPhase;
 }): Promise<{ session: typeof schema.browserSession.$inferSelect; events: string[] }> {
-  const session = await getSession(input.caller.organizationId, input.sessionId);
+  const runDb = input.runDb ?? currentDbPhase;
+  const session = await runDb(() => getSession(input.caller.organizationId, input.sessionId));
   if (!session) throw new BrowserControlError("session_not_found");
   if (!canControl(session, input.caller)) throw new BrowserControlError("not_session_owner");
 
   const status = session.status as SessionStatus;
   if (isTerminal(status)) throw new BrowserControlError("session_ended");
   if (new Date(session.expiresAt).getTime() < Date.now() && input.action !== "stop") {
-    await expireSession(input.caller.organizationId, input.sessionId);
+    await expireSession(input.caller.organizationId, input.sessionId, runDb);
     throw new BrowserControlError("session_expired");
   }
 
@@ -255,61 +255,22 @@ export async function controlSession(input: {
   const events: string[] = [input.action];
 
   if (input.action === "start") {
-    // A configured persistent engine is preferred over an in-process Playwright browser: its context
-    // belongs to Chromium, so the tab survives the worker that opened it. Playwright remains the
-    // fallback for environments where no engine is configured.
-    if (persistentEngine()) {
-      const opened = await startPersistentSession({
-        organizationId: input.caller.organizationId,
-        startUrl: session.startUrl,
-      });
-      if (opened.ok === false) {
+    const opened = await browserRuntime().open(input.sessionId, input.caller.organizationId);
+    if (!("ok" in opened) || opened.ok !== true) {
+      await runDb(async () => {
         await update(input.caller.organizationId, input.sessionId, {
           status: "failed",
-          lastError: `${opened.code}: ${opened.message}`.trim(),
+          // Keep the engine's own words next to the code so the panel and the operator see a reason
+          // rather than a bare "unavailable".
+          lastError: "code" in opened ? `${opened.code}: ${opened.message ?? ""}`.trim() : "launch_failed",
         });
         await appendEvent({
           organizationId: input.caller.organizationId,
           sessionId: input.sessionId,
           kind: "session_failed",
           actor: "system",
-          detail: { reason: opened.code, engine: "persistent" },
+          detail: { reason: "code" in opened ? opened.code : "launch_failed" },
         });
-        throw new BrowserControlError("runtime_unavailable");
-      }
-      const started = await update(input.caller.organizationId, input.sessionId, {
-        status: target,
-        startedAt: new Date(),
-        currentUrl: opened.value.url,
-        currentTitle: opened.value.title,
-        lastError: null,
-        browserContextId: opened.value.browserContextId,
-        targetId: opened.value.targetId,
-      });
-      await appendEvent({
-        organizationId: input.caller.organizationId,
-        sessionId: input.sessionId,
-        kind: "session_started",
-        actor: "human",
-        detail: { url: opened.value.url, engine: "persistent" },
-      });
-      return { session: started ?? session, events };
-    }
-
-    const opened = await browserRuntime().open(input.sessionId, input.caller.organizationId);
-    if (!("ok" in opened) || opened.ok !== true) {
-      await update(input.caller.organizationId, input.sessionId, {
-        status: "failed",
-        // Keep the engine's own words next to the code so the panel and the operator see a reason
-        // rather than a bare "unavailable".
-        lastError: "code" in opened ? `${opened.code}: ${opened.message ?? ""}`.trim() : "launch_failed",
-      });
-      await appendEvent({
-        organizationId: input.caller.organizationId,
-        sessionId: input.sessionId,
-        kind: "session_failed",
-        actor: "system",
-        detail: { reason: "code" in opened ? opened.code : "launch_failed" },
       });
       throw new BrowserControlError("runtime_unavailable");
     }
@@ -323,13 +284,15 @@ export async function controlSession(input: {
       );
       if (!("ok" in navigated) || navigated.ok !== true) {
         const code = "code" in navigated ? navigated.code : "navigation_failed";
-        await update(input.caller.organizationId, input.sessionId, { status: "failed", lastError: code });
-        await appendEvent({
-          organizationId: input.caller.organizationId,
-          sessionId: input.sessionId,
-          kind: "navigation_refused",
-          actor: "system",
-          detail: { reason: code },
+        await runDb(async () => {
+          await update(input.caller.organizationId, input.sessionId, { status: "failed", lastError: code });
+          await appendEvent({
+            organizationId: input.caller.organizationId,
+            sessionId: input.sessionId,
+            kind: "navigation_refused",
+            actor: "system",
+            detail: { reason: code },
+          });
         });
         throw new BrowserControlError(code.startsWith("url_refused") ? "start_url_refused" : "navigation_failed");
       }
@@ -337,36 +300,41 @@ export async function controlSession(input: {
       title = navigated.title;
       events.push("navigated");
     }
-    const started = await update(input.caller.organizationId, input.sessionId, {
-      status: target,
-      startedAt: new Date(),
-      currentUrl: url,
-      currentTitle: title,
-      lastError: null,
-    });
-    await appendEvent({
-      organizationId: input.caller.organizationId,
-      sessionId: input.sessionId,
-      kind: "session_started",
-      actor: "human",
-      detail: { url },
+    const started = await runDb(async () => {
+      const row = await update(input.caller.organizationId, input.sessionId, {
+        status: target,
+        startedAt: new Date(),
+        currentUrl: url,
+        currentTitle: title,
+        lastError: null,
+      });
+      await appendEvent({
+        organizationId: input.caller.organizationId,
+        sessionId: input.sessionId,
+        kind: "session_started",
+        actor: "human",
+        detail: { url },
+      });
+      return row;
     });
     return { session: started ?? session, events };
   }
 
   if (input.action === "stop") {
     await browserRuntime().close(input.sessionId);
-    if (hasPersistentHandle(session)) await releasePersistentSession(session).catch(() => false);
-    const stopped = await update(input.caller.organizationId, input.sessionId, {
-      status: "stopped",
-      endedAt: new Date(),
-      controlHolder: "agent",
-    });
-    await appendEvent({
-      organizationId: input.caller.organizationId,
-      sessionId: input.sessionId,
-      kind: "session_stopped",
-      actor: "human",
+    const stopped = await runDb(async () => {
+      const row = await update(input.caller.organizationId, input.sessionId, {
+        status: "stopped",
+        endedAt: new Date(),
+        controlHolder: "agent",
+      });
+      await appendEvent({
+        organizationId: input.caller.organizationId,
+        sessionId: input.sessionId,
+        kind: "session_stopped",
+        actor: "human",
+      });
+      return row;
     });
     return { session: stopped ?? session, events };
   }
@@ -375,7 +343,6 @@ export async function controlSession(input: {
   if (input.action === "take_over") patch.controlHolder = "human";
   if (input.action === "return_control") patch.controlHolder = "agent";
 
-  const updated = await update(input.caller.organizationId, input.sessionId, patch);
   const KIND: Record<ControlAction, string> = {
     start: "session_started",
     pause: "session_paused",
@@ -384,11 +351,15 @@ export async function controlSession(input: {
     return_control: "control_returned",
     stop: "session_stopped",
   };
-  await appendEvent({
-    organizationId: input.caller.organizationId,
-    sessionId: input.sessionId,
-    kind: KIND[input.action],
-    actor: "human",
+  const updated = await runDb(async () => {
+    const row = await update(input.caller.organizationId, input.sessionId, patch);
+    await appendEvent({
+      organizationId: input.caller.organizationId,
+      sessionId: input.sessionId,
+      kind: KIND[input.action],
+      actor: "human",
+    });
+    return row;
   });
   return { session: updated ?? session, events };
 }
@@ -418,49 +389,6 @@ export async function applyInput(input: {
   if (isTerminal(session.status)) throw new BrowserControlError("session_ended");
   if (new Date(session.expiresAt).getTime() < Date.now()) throw new BrowserControlError("session_expired");
   if (session.controlHolder !== "human") throw new BrowserControlError("agent_has_control");
-
-  if (input.command.kind === "key") throw new BrowserControlError("unsupported_key");
-
-  // An adopted persistent tab is driven directly, with no in-process browser and no adoption step:
-  // the context is already Chromium's, so nothing here depends on this worker staying alive.
-  if (hasPersistentHandle(session) && persistentEngine()) {
-    const applied = await persistentInput({
-      row: {
-        id: session.id,
-        organizationId: session.organizationId,
-        browserContextId: session.browserContextId,
-        targetId: session.targetId,
-      },
-      command: input.command,
-    });
-    if (applied.ok === false) {
-      const code = applied.code === "forbidden_workspace" ? "not_session_owner" : applied.code;
-      throw new BrowserControlError(code);
-    }
-    const updated = await update(input.caller.organizationId, input.sessionId, {
-      currentUrl: applied.value.url || session.currentUrl,
-      currentTitle: applied.value.title || session.currentTitle,
-      status: session.status === "ready" ? "running" : session.status,
-      lastSeenAt: new Date(),
-    });
-    await appendEvent({
-      organizationId: input.caller.organizationId,
-      sessionId: input.sessionId,
-      kind: `human_${input.command.kind}`,
-      actor: "human",
-      // Never the typed text: a person may be typing a password.
-      detail:
-        input.command.kind === "type"
-          ? { characters: input.command.text.length, submit: Boolean(input.command.submit), engine: "persistent" }
-          : input.command.kind === "click"
-            ? { x: input.command.x, y: input.command.y, engine: "persistent" }
-            : input.command.kind === "navigate"
-              ? { url: applied.value.url, engine: "persistent" }
-              : { engine: "persistent" },
-    });
-    return { session: updated ?? session, executed: input.command.kind };
-  }
-
   // The browser may be alive in another process; adopt it before declaring the session dead.
   const resumed = await ensureLiveBrowser({
     sessionId: input.sessionId,
@@ -488,6 +416,10 @@ export async function applyInput(input: {
   } else if (input.command.kind === "scroll") {
     const result = await runtime.scroll(input.sessionId, input.caller.organizationId, input.command.deltaY);
     if (result.ok === false) throw new BrowserControlError(result.code);
+  } else if (input.command.kind === "key") {
+    const page = runtime as unknown as { pressKey?: unknown };
+    void page;
+    throw new BrowserControlError("unsupported_key");
   } else {
     const result = await runtime.navigate(input.sessionId, input.caller.organizationId, input.command.url);
     if (result.ok === false) throw new BrowserControlError(result.code);
@@ -628,13 +560,17 @@ export async function markBroken(organizationId: string, sessionId: string, reas
   return updated;
 }
 
-export async function expireSession(organizationId: string, sessionId: string) {
+export async function expireSession(
+  organizationId: string,
+  sessionId: string,
+  runDb: BrowserDbPhase = currentDbPhase,
+) {
   await browserRuntime().close(sessionId);
-  const row = await getSession(organizationId, sessionId);
-  if (row && hasPersistentHandle(row)) await releasePersistentSession(row).catch(() => false);
-  const expired = await update(organizationId, sessionId, { status: "expired", endedAt: new Date() });
-  await appendEvent({ organizationId, sessionId, kind: "session_expired", actor: "system" });
-  return expired;
+  return runDb(async () => {
+    const expired = await update(organizationId, sessionId, { status: "expired", endedAt: new Date() });
+    await appendEvent({ organizationId, sessionId, kind: "session_expired", actor: "system" });
+    return expired;
+  });
 }
 
 /** Sweep sessions whose time is up. Called by the worker tick and by the console load. */

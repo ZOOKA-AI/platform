@@ -1,19 +1,34 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notLike,
+  or,
+  sql,
+} from "drizzle-orm";
+import { agentAllowsTool } from "@/lib/agents/tool-policy";
+import { db as sharedDb } from "@/lib/db/queries";
 import {
   agentApproval,
   agentDecision,
   agentDeployment,
+  agentExecution,
   agentIdentity,
   agentTask,
-  agentExecution,
 } from "@/lib/db/schema";
-import * as queriesModule from "@/lib/db/queries";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 import type { Cursor } from "./pagination";
 import { encodeCursor } from "./pagination";
+import { type SkillSnapshot, skillSnapshotSchema } from "./skill-snapshot";
 
 /**
  * The handle every function below uses.
@@ -22,13 +37,14 @@ import { encodeCursor } from "./pagination";
  * Commander call made inside a tenant transaction is subject to that tenant's
  * policies. With nothing published it is the shared connection, unchanged.
  */
-const db = new Proxy({} as typeof queriesModule.db, {
+const db = new Proxy({} as typeof sharedDb, {
   get(_target, property) {
     const active = commanderActiveDb() as Record<PropertyKey, unknown> | null;
 
     // Read lazily: touching the shared connection is what an escape looks like,
     // so it must happen only if something actually uses it.
-    const source = active ?? (queriesModule.db as unknown as Record<PropertyKey, unknown>);
+    const source =
+      active ?? (sharedDb as unknown as Record<PropertyKey, unknown>);
     const value = Reflect.get(source, property, source);
 
     // Bind to the real handle. A transaction method called through the proxy
@@ -36,8 +52,13 @@ const db = new Proxy({} as typeof queriesModule.db, {
     // which is how the first atomic-decision attempt silently produced no row.
     return typeof value === "function" ? value.bind(source) : value;
   },
-}) as typeof queriesModule.db;
+}) as typeof sharedDb;
 
+const AGENT_PERMISSION_FIELDS = {
+  updateWithoutApproval: sql<boolean>`coalesce((to_jsonb(${agentIdentity})->>'updateWithoutApproval')::boolean, true)`,
+  deleteWithoutApproval: sql<boolean>`coalesce((to_jsonb(${agentIdentity})->>'deleteWithoutApproval')::boolean, false)`,
+  sendMessagesWithoutApproval: sql<boolean>`coalesce((to_jsonb(${agentIdentity})->>'sendMessagesWithoutApproval')::boolean, false)`,
+};
 
 /**
  * ZOOKA AGENT COMMAND CENTER — shared coordination state for every agent.
@@ -63,6 +84,20 @@ export const AGENT_SCOPES = [
 
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 
+/**
+ * What an agent gets when nobody chose its scopes: enough to read, claim and
+ * report tasks and to send a heartbeat. Writing decisions, requesting approvals
+ * and recording deployments must be granted explicitly (least privilege). This
+ * used to default to every scope, which is how agents ended up with
+ * deployment:write without anyone deciding it.
+ */
+export const DEFAULT_AGENT_SCOPES: AgentScope[] = [
+  "task:read",
+  "task:claim",
+  "task:report",
+  "heartbeat",
+];
+
 const LIVENESS_WINDOW_MINUTES = 10;
 
 function hashKey(key: string) {
@@ -73,13 +108,16 @@ export function generateAgentKey() {
   return `zk_${randomBytes(32).toString("base64url")}`;
 }
 
-export type AgentIdentity = {
+export interface AgentIdentity {
   id: string;
   organizationId: string;
   slug: string;
   displayName: string;
   role: string;
   scopes: string[];
+  updateWithoutApproval: boolean;
+  deleteWithoutApproval: boolean;
+  sendMessagesWithoutApproval: boolean;
   environment: string;
   status: string;
   lastSeenAt: Date | null;
@@ -90,14 +128,16 @@ export type AgentIdentity = {
    * authenticated agent look policy-free, and the policy check read that absence as "allow everything".
    */
   allowedTools: string[] | null;
-};
+}
 
 /** Resolves a bearer key to an active identity, or null. */
-export async function authenticateAgent(request: Request): Promise<AgentIdentity | null> {
+export async function authenticateAgent(
+  request: Request
+): Promise<AgentIdentity | null> {
   const header = request.headers.get("authorization") ?? "";
   const key = header.toLowerCase().startsWith("bearer ")
     ? header.slice(7).trim()
-    : request.headers.get("x-agent-key")?.trim() ?? "";
+    : (request.headers.get("x-agent-key")?.trim() ?? "");
   if (!key) {
     return null;
   }
@@ -110,13 +150,19 @@ export async function authenticateAgent(request: Request): Promise<AgentIdentity
       displayName: agentIdentity.displayName,
       role: agentIdentity.role,
       scopes: agentIdentity.scopes,
+      ...AGENT_PERMISSION_FIELDS,
       environment: agentIdentity.environment,
       status: agentIdentity.status,
       lastSeenAt: agentIdentity.lastSeenAt,
       allowedTools: agentIdentity.allowedTools,
     })
     .from(agentIdentity)
-    .where(and(eq(agentIdentity.keyHash, hashKey(key)), eq(agentIdentity.status, "active")))
+    .where(
+      and(
+        eq(agentIdentity.keyHash, hashKey(key)),
+        eq(agentIdentity.status, "active")
+      )
+    )
     .limit(1);
 
   return row ?? null;
@@ -126,19 +172,19 @@ export function hasScope(agent: AgentIdentity, scope: AgentScope) {
   return Array.isArray(agent.scopes) && agent.scopes.includes(scope);
 }
 
-export type RegisterInput = {
+export interface RegisterInput {
   organizationId: string;
   slug: string;
   displayName: string;
   role: string;
   scopes?: string[];
   environment?: "production" | "preview" | "development";
-};
+}
 
 /** Creates an identity and returns its key exactly once. */
 export async function registerAgent(input: RegisterInput) {
   const key = generateAgentKey();
-  const scopes = (input.scopes ?? [...AGENT_SCOPES]).filter((scope) =>
+  const scopes = (input.scopes ?? [...DEFAULT_AGENT_SCOPES]).filter((scope) =>
     (AGENT_SCOPES as readonly string[]).includes(scope)
   );
 
@@ -146,11 +192,14 @@ export async function registerAgent(input: RegisterInput) {
     .insert(agentIdentity)
     .values({
       organizationId: input.organizationId,
-      slug: input.slug.toLowerCase().replace(/[^a-z0-9-_]/g, "-").slice(0, 64),
+      slug: input.slug
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]/g, "-")
+        .slice(0, 64),
       displayName: input.displayName.slice(0, 120),
       role: input.role.slice(0, 64),
       keyHash: hashKey(key),
-      scopes: scopes.length > 0 ? scopes : [...AGENT_SCOPES],
+      scopes: scopes.length > 0 ? scopes : [...DEFAULT_AGENT_SCOPES],
       environment: input.environment ?? "production",
       // An agent starts with no tools. NULL means "never configured" and keeps the legacy
       // unrestricted behaviour only for identities that predate tool assignment; a new agent
@@ -164,12 +213,47 @@ export async function registerAgent(input: RegisterInput) {
       displayName: agentIdentity.displayName,
       role: agentIdentity.role,
       scopes: agentIdentity.scopes,
+      ...AGENT_PERMISSION_FIELDS,
       environment: agentIdentity.environment,
       status: agentIdentity.status,
       lastSeenAt: agentIdentity.lastSeenAt,
     });
 
   return { agent: row as AgentIdentity, key };
+}
+
+/**
+ * A new key for an agent that already exists.
+ *
+ * The key is shown once, at creation, and never again. That is right for storage and wrong for
+ * operations: a key that is not copied is lost, and until now the only recovery was to register
+ * a second identity, which splits one agent's history across two rows. Rotating replaces the
+ * hash in place, so the agent keeps its tasks, its evidence and its configuration, and the old
+ * key stops authenticating the moment this returns.
+ */
+export async function rotateAgentKey(input: {
+  organizationId: string;
+  agentId: string;
+}) {
+  const key = generateAgentKey();
+  const [row] = await db
+    .update(agentIdentity)
+    .set({ keyHash: hashKey(key) })
+    .where(
+      and(
+        eq(agentIdentity.id, input.agentId),
+        eq(agentIdentity.organizationId, input.organizationId)
+      )
+    )
+    .returning({
+      id: agentIdentity.id,
+      slug: agentIdentity.slug,
+      displayName: agentIdentity.displayName,
+    });
+  if (!row) {
+    return null;
+  }
+  return { agent: row, key };
 }
 
 export async function listAgents(organizationId: string) {
@@ -181,8 +265,16 @@ export async function listAgents(organizationId: string) {
       displayName: agentIdentity.displayName,
       role: agentIdentity.role,
       scopes: agentIdentity.scopes,
+      ...AGENT_PERMISSION_FIELDS,
       environment: agentIdentity.environment,
       status: agentIdentity.status,
+      // The console reads its own state from this list. Without the assignment here the
+      // editor always opened as "legacy, all tools" and the card could never show what an
+      // agent actually holds, so a saved restriction looked like it had been lost.
+      allowedTools: agentIdentity.allowedTools,
+      modelProvider: agentIdentity.modelProvider,
+      modelId: agentIdentity.modelId,
+      instructions: agentIdentity.instructions,
       lastSeenAt: agentIdentity.lastSeenAt,
       createdAt: agentIdentity.createdAt,
     })
@@ -204,6 +296,9 @@ export async function updateAgentConfig(input: {
     displayName?: string;
     status?: string;
     scopes?: string[];
+    updateWithoutApproval?: boolean;
+    deleteWithoutApproval?: boolean;
+    sendMessagesWithoutApproval?: boolean;
     environment?: string;
     modelProvider?: string | null;
     modelId?: string | null;
@@ -217,14 +312,42 @@ export async function updateAgentConfig(input: {
   const [row] = await db
     .update(agentIdentity)
     .set({
-      ...(input.patch.displayName === undefined ? {} : { displayName: input.patch.displayName }),
-      ...(input.patch.status === undefined ? {} : { status: input.patch.status }),
-      ...(input.patch.scopes === undefined ? {} : { scopes: input.patch.scopes }),
-      ...(input.patch.environment === undefined ? {} : { environment: input.patch.environment }),
-      ...(input.patch.modelProvider === undefined ? {} : { modelProvider: input.patch.modelProvider }),
-      ...(input.patch.modelId === undefined ? {} : { modelId: input.patch.modelId }),
-      ...(input.patch.allowedTools === undefined ? {} : { allowedTools: input.patch.allowedTools }),
-      ...(input.patch.instructions === undefined ? {} : { instructions: input.patch.instructions }),
+      ...(input.patch.displayName === undefined
+        ? {}
+        : { displayName: input.patch.displayName }),
+      ...(input.patch.status === undefined
+        ? {}
+        : { status: input.patch.status }),
+      ...(input.patch.scopes === undefined
+        ? {}
+        : { scopes: input.patch.scopes }),
+      ...(input.patch.updateWithoutApproval === undefined
+        ? {}
+        : { updateWithoutApproval: input.patch.updateWithoutApproval }),
+      ...(input.patch.deleteWithoutApproval === undefined
+        ? {}
+        : { deleteWithoutApproval: input.patch.deleteWithoutApproval }),
+      ...(input.patch.sendMessagesWithoutApproval === undefined
+        ? {}
+        : {
+            sendMessagesWithoutApproval:
+              input.patch.sendMessagesWithoutApproval,
+          }),
+      ...(input.patch.environment === undefined
+        ? {}
+        : { environment: input.patch.environment }),
+      ...(input.patch.modelProvider === undefined
+        ? {}
+        : { modelProvider: input.patch.modelProvider }),
+      ...(input.patch.modelId === undefined
+        ? {}
+        : { modelId: input.patch.modelId }),
+      ...(input.patch.allowedTools === undefined
+        ? {}
+        : { allowedTools: input.patch.allowedTools }),
+      ...(input.patch.instructions === undefined
+        ? {}
+        : { instructions: input.patch.instructions }),
     })
     .where(
       and(
@@ -238,6 +361,7 @@ export async function updateAgentConfig(input: {
       displayName: agentIdentity.displayName,
       role: agentIdentity.role,
       scopes: agentIdentity.scopes,
+      ...AGENT_PERMISSION_FIELDS,
       environment: agentIdentity.environment,
       status: agentIdentity.status,
       modelProvider: agentIdentity.modelProvider,
@@ -250,7 +374,10 @@ export async function updateAgentConfig(input: {
 }
 
 /** How many other agents in this workspace can still execute work. */
-export async function countOtherActiveAgents(input: { organizationId: string; agentId: string }) {
+export async function countOtherActiveAgents(input: {
+  organizationId: string;
+  agentId: string;
+}) {
   const rows = await db
     .select({ id: agentIdentity.id })
     .from(agentIdentity)
@@ -258,18 +385,47 @@ export async function countOtherActiveAgents(input: { organizationId: string; ag
       and(
         eq(agentIdentity.organizationId, input.organizationId),
         eq(agentIdentity.status, "active"),
-        ne(agentIdentity.id, input.agentId)
+        ne(agentIdentity.id, input.agentId),
+        // The internal inspector cannot execute ordinary work, so it does not count as
+        // the workspace's remaining way to run tasks.
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`)
       )
     );
   return rows.length;
 }
 
+/** Whether this agent is the workspace's internal inspector. */
+export async function isInspectorAgent(input: {
+  organizationId: string;
+  agentId: string;
+}) {
+  const [row] = await db
+    .select({ slug: agentIdentity.slug })
+    .from(agentIdentity)
+    .where(
+      and(
+        eq(agentIdentity.id, input.agentId),
+        eq(agentIdentity.organizationId, input.organizationId)
+      )
+    )
+    .limit(1);
+  return Boolean(row?.slug.startsWith(INSPECTOR_SLUG_PREFIX));
+}
+
 export async function heartbeat(agent: AgentIdentity) {
-  await db
+  const at = new Date();
+  const [updated] = await db
     .update(agentIdentity)
-    .set({ lastSeenAt: new Date() })
-    .where(eq(agentIdentity.id, agent.id));
-  return { ok: true, agent: agent.slug, at: new Date().toISOString() };
+    .set({ lastSeenAt: at })
+    .where(
+      and(
+        eq(agentIdentity.id, agent.id),
+        eq(agentIdentity.organizationId, agent.organizationId),
+        eq(agentIdentity.status, "active")
+      )
+    )
+    .returning({ id: agentIdentity.id });
+  return updated ? { ok: true, agent: agent.slug, at: at.toISOString() } : null;
 }
 
 export async function commandCenterStatus(organizationId: string) {
@@ -308,7 +464,9 @@ export async function commandCenterStatus(organizationId: string) {
     );
 
   const [deployments] = await db
-    .select({ last: sql<string | null>`max(${agentDeployment.createdAt})::text` })
+    .select({
+      last: sql<string | null>`max(${agentDeployment.createdAt})::text`,
+    })
     .from(agentDeployment)
     .where(eq(agentDeployment.organizationId, organizationId));
 
@@ -321,7 +479,7 @@ export async function commandCenterStatus(organizationId: string) {
   };
 }
 
-export type CreateTaskInput = {
+export interface CreateTaskInput {
   organizationId: string;
   title: string;
   instruction: string;
@@ -336,25 +494,29 @@ export type CreateTaskInput = {
   projectId?: string | null;
   /** What the worker needs to run this: the tool id and its inputs, as the catalog declared them. */
   payload?: Record<string, unknown> | null;
-};
+}
+
+function taskValues(input: CreateTaskInput) {
+  return {
+    organizationId: input.organizationId,
+    title: input.title.slice(0, 200),
+    instruction: input.instruction.slice(0, 8000),
+    ownerAgentId: input.ownerAgentId ?? null,
+    priority: input.priority ?? "normal",
+    dependencies: input.dependencies ?? [],
+    environment: input.environment ?? "production",
+    approvalRequired: input.approvalRequired ?? false,
+    rollbackPlan: input.rollbackPlan ?? null,
+    projectId: input.projectId ?? null,
+    payload: input.payload ?? null,
+    createdBy: input.createdBy ?? "owner",
+  };
+}
 
 export async function createTask(input: CreateTaskInput) {
   const [row] = await db
     .insert(agentTask)
-    .values({
-      organizationId: input.organizationId,
-      title: input.title.slice(0, 200),
-      instruction: input.instruction.slice(0, 8000),
-      ownerAgentId: input.ownerAgentId ?? null,
-      priority: input.priority ?? "normal",
-      dependencies: input.dependencies ?? [],
-      environment: input.environment ?? "production",
-      approvalRequired: input.approvalRequired ?? false,
-      rollbackPlan: input.rollbackPlan ?? null,
-      projectId: input.projectId ?? null,
-      payload: input.payload ?? null,
-      createdBy: input.createdBy ?? "owner",
-    })
+    .values(taskValues(input))
     .returning();
   return row;
 }
@@ -370,18 +532,251 @@ export async function createTask(input: CreateTaskInput) {
  * tenant handle. The scheduler runs cross-tenant selection but must not read a
  * workspace's rows on the shared connection.
  */
+const AGENT_FOR_SCHEDULER = {
+  id: agentIdentity.id,
+  organizationId: agentIdentity.organizationId,
+  // The scheduler runs tools without an HTTP request, so it needs the policy here or it has none.
+  allowedTools: agentIdentity.allowedTools,
+  ...AGENT_PERMISSION_FIELDS,
+};
+
+/**
+ * The oldest active agent of the workspace. Unordered and unfiltered, this used to
+ * return whichever row the planner met first, which could be a disabled agent.
+ */
 export async function firstAgentIdentity(organizationId: string) {
   const [row] = await db
-    .select({
-      id: agentIdentity.id,
-      organizationId: agentIdentity.organizationId,
-      // The scheduler runs tools without an HTTP request, so it needs the policy here or it has none.
-      allowedTools: agentIdentity.allowedTools,
-    })
+    .select(AGENT_FOR_SCHEDULER)
     .from(agentIdentity)
-    .where(eq(agentIdentity.organizationId, organizationId))
+    .where(
+      and(
+        eq(agentIdentity.organizationId, organizationId),
+        eq(agentIdentity.status, "active"),
+        // The internal inspector runs only tasks assigned to it by an owner or admin command.
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`)
+      )
+    )
+    .orderBy(agentIdentity.createdAt)
     .limit(1);
   return row ?? null;
+}
+
+/** Slug prefix of the per-workspace internal inspection agent. */
+export const INSPECTOR_SLUG_PREFIX = "zooka-inspector-";
+/** The only tool the internal inspector may run: read-only, in-workspace, no external calls, no credits. */
+export const INSPECTOR_TOOL = "workspace_readiness_inspect";
+
+/** One deterministic slug per workspace, so the inspector is provisioned at most once. */
+export function inspectorSlug(organizationId: string) {
+  const digest = createHash("sha256")
+    .update(organizationId)
+    .digest("hex")
+    .slice(0, 40);
+  return `${INSPECTOR_SLUG_PREFIX}${digest}`;
+}
+
+export type InspectorAgent =
+  | { ok: true; agentId: string; created: boolean }
+  | { ok: false; reason: "inspector_disabled" | "inspector_tool_removed" };
+
+/**
+ * The workspace's internal inspection agent, created on first use.
+ *
+ * It is created once, active, and assigned only the readiness tool. If the owner later
+ * disables it or removes the tool, that choice stands: this never reactivates it or
+ * restores its tools, and it never changes any other agent.
+ */
+export async function ensureInspectorAgent(
+  organizationId: string
+): Promise<InspectorAgent> {
+  const slug = inspectorSlug(organizationId);
+  const fields = {
+    id: agentIdentity.id,
+    status: agentIdentity.status,
+    allowedTools: agentIdentity.allowedTools,
+  };
+  const read = () =>
+    db
+      .select(fields)
+      .from(agentIdentity)
+      .where(
+        and(
+          eq(agentIdentity.slug, slug),
+          eq(agentIdentity.organizationId, organizationId)
+        )
+      )
+      .limit(1);
+
+  let [row] = await read();
+  let created = false;
+  if (!row) {
+    const inserted = await db
+      .insert(agentIdentity)
+      .values({
+        organizationId,
+        slug,
+        displayName: "وكيل الفحص الداخلي",
+        role: "inspector",
+        // The key is never shown or stored anywhere: this identity cannot be used from outside.
+        keyHash: hashKey(generateAgentKey()),
+        scopes: ["task:read", "task:claim", "task:report"],
+        updateWithoutApproval: false,
+        deleteWithoutApproval: false,
+        sendMessagesWithoutApproval: false,
+        allowedTools: Array.of(INSPECTOR_TOOL),
+        instructions:
+          "Internal read-only readiness inspection of this workspace. Runs only when an owner or admin asks. No external services, no credits.",
+      })
+      .onConflictDoNothing({ target: agentIdentity.slug })
+      .returning(fields);
+    created = inserted.length > 0;
+    [row] = created ? inserted : await read();
+  }
+  if (!row || row.status !== "active") {
+    return { ok: false, reason: "inspector_disabled" };
+  }
+  if (!agentAllowsTool(row, INSPECTOR_TOOL)) {
+    return { ok: false, reason: "inspector_tool_removed" };
+  }
+  return { ok: true, agentId: row.id, created };
+}
+
+/**
+ * Closes a task whose immediate run was refused for a reason that waiting cannot fix,
+ * so the task list and the console tell the same story. Only a task that never started
+ * (still pending) is touched. Returns the task's status afterwards.
+ */
+export async function settleRefusedTask(input: {
+  organizationId: string;
+  taskId: string;
+  reason: string;
+}): Promise<string | null> {
+  await db
+    .update(agentTask)
+    .set({
+      status: "failed",
+      evidence: JSON.stringify({
+        immediateRun: "refused",
+        reason: input.reason,
+      }),
+      reportedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(agentTask.id, input.taskId),
+        eq(agentTask.organizationId, input.organizationId),
+        eq(agentTask.status, "pending")
+      )
+    );
+  const task = await getTask({
+    organizationId: input.organizationId,
+    taskId: input.taskId,
+  });
+  return task?.status ?? null;
+}
+
+/**
+ * The oldest active agent of the workspace that is assigned `tool`.
+ *
+ * An unassigned task used to run as the oldest active agent whatever its tools, so a
+ * workspace whose first agent lacked the tool was refused with "tool_not_assigned" even
+ * when another active agent had it. This picks an agent that is already allowed to run
+ * the tool; it never widens any agent's permissions.
+ */
+export async function firstAgentIdentityWithTool(
+  organizationId: string,
+  tool: string
+) {
+  const rows = await db
+    .select(AGENT_FOR_SCHEDULER)
+    .from(agentIdentity)
+    .where(
+      and(
+        eq(agentIdentity.organizationId, organizationId),
+        eq(agentIdentity.status, "active"),
+        notLike(agentIdentity.slug, `${INSPECTOR_SLUG_PREFIX}%`),
+        // Filter on the tool before the limit, so an eligible agent is found however many
+        // ineligible ones were created before it. Mirrors agentAllowsTool: NULL is the legacy
+        // unrestricted policy, an array must name the tool.
+        sql`(${agentIdentity.allowedTools} is null
+             or json_typeof(${agentIdentity.allowedTools}) = 'null'
+             or (json_typeof(${agentIdentity.allowedTools}) = 'array'
+                 and ${agentIdentity.allowedTools}::jsonb ? ${tool}))`
+      )
+    )
+    .orderBy(agentIdentity.createdAt)
+    .limit(50);
+  // Second gate: the same rule as the worker applies, in code.
+  return rows.find((row) => agentAllowsTool(row, tool)) ?? null;
+}
+
+/**
+ * The agent a task runs as: the one it was assigned to, if that agent is still active
+ * in the same workspace; with no assignment, the oldest active agent. An assigned agent
+ * that is missing or disabled yields null, so the task is refused rather than quietly
+ * executed by someone else with different tools.
+ */
+export async function agentIdentityForTask(
+  organizationId: string,
+  ownerAgentId: string | null
+) {
+  if (!ownerAgentId) {
+    return firstAgentIdentity(organizationId);
+  }
+  const [row] = await db
+    .select(AGENT_FOR_SCHEDULER)
+    .from(agentIdentity)
+    .where(
+      and(
+        eq(agentIdentity.id, ownerAgentId),
+        eq(agentIdentity.organizationId, organizationId),
+        eq(agentIdentity.status, "active")
+      )
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * The workspace's OAuth connection for a provider, through the tenant handle.
+ *
+ * Connecting (OAuth or a pasted token) writes OAuthConnection; the worker used to read
+ * only the older integration_connection store, so reconnecting refreshed the card and
+ * left the dead token where the worker looked. Both are read now, OAuth first.
+ */
+export async function getWorkspaceOAuthConnection(
+  organizationId: string,
+  provider: string
+): Promise<{ encryptedTokens: string; tokenExpiresAt: Date | null } | null> {
+  // Ask before reading. A denied SELECT would abort the tenant transaction, and
+  // everything the worker does after this (opening the attempt, recording the
+  // evidence) would then fail with it. The tenant runtime role is not granted this
+  // table, so on that connection the answer is simply "no OAuth row".
+  const [access] = (await db.execute(sql`
+    select case
+      when to_regclass('public."OAuthConnection"') is null then false
+      else has_table_privilege(current_user, 'public."OAuthConnection"', 'SELECT')
+    end as ok
+  `)) as unknown as Array<{ ok?: boolean }>;
+  if (!access?.ok) {
+    return null;
+  }
+
+  const rows = (await db.execute(sql`
+    select "encryptedTokens", "tokenExpiresAt" from "OAuthConnection"
+    where "organizationId"::text = ${organizationId}
+      and provider = ${provider}
+    limit 1
+  `)) as unknown as Array<{
+    encryptedTokens?: string;
+    tokenExpiresAt?: Date | string | null;
+  }>;
+  const row = rows[0];
+  if (!row?.encryptedTokens) {
+    return null;
+  }
+  const expires = row.tokenExpiresAt ? new Date(row.tokenExpiresAt) : null;
+  return { encryptedTokens: row.encryptedTokens, tokenExpiresAt: expires };
 }
 
 /**
@@ -404,7 +799,9 @@ export async function getWorkspaceConnection(
     limit 1
   `)) as unknown as Array<{ encrypted_tokens?: string }>;
   const row = rows[0];
-  if (!row?.encrypted_tokens) return null;
+  if (!row?.encrypted_tokens) {
+    return null;
+  }
   return { encryptedTokens: row.encrypted_tokens };
 }
 
@@ -508,11 +905,37 @@ export async function finishExecution(input: {
         // The closer must still own the attempt. A worker whose lease expired has
         // been declared dead by recovery, and its late answer must not overwrite the
         // outcome that recovery already recorded.
-        or(isNull(agentExecution.leaseExpiresAt), gt(agentExecution.leaseExpiresAt, new Date()))
+        or(
+          isNull(agentExecution.leaseExpiresAt),
+          gt(agentExecution.leaseExpiresAt, new Date())
+        )
       )
     )
     .returning();
   return row ?? null;
+}
+
+/**
+ * Attempts that ended because their worker died (the lease ran out and recovery closed them).
+ * Those are infrastructure failures, not the tool failing, so a few of them do not use up the
+ * tool's own attempt budget.
+ */
+export async function countCrashRecoveries(
+  organizationId: string,
+  taskId: string
+) {
+  const rows = await db
+    .select({ id: agentExecution.id })
+    .from(agentExecution)
+    .where(
+      and(
+        eq(agentExecution.organizationId, organizationId),
+        eq(agentExecution.taskId, taskId),
+        eq(agentExecution.status, "timed_out"),
+        eq(agentExecution.error, "lease_expired")
+      )
+    );
+  return rows.length;
 }
 
 export async function countExecutions(organizationId: string, taskId: string) {
@@ -543,11 +966,19 @@ export async function latestExecution(organizationId: string, taskId: string) {
   return row ?? null;
 }
 
-export async function getTask(input: { organizationId: string; taskId: string }) {
+export async function getTask(input: {
+  organizationId: string;
+  taskId: string;
+}) {
   const [row] = await db
     .select()
     .from(agentTask)
-    .where(and(eq(agentTask.id, input.taskId), eq(agentTask.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(agentTask.id, input.taskId),
+        eq(agentTask.organizationId, input.organizationId)
+      )
+    )
     .limit(1);
   return row ?? null;
 }
@@ -570,7 +1001,9 @@ export async function listTasks(options: {
   }
   if (options.available) {
     filters.push(eq(agentTask.status, "pending"));
-    filters.push(or(isNull(agentTask.ownerAgentId), eq(agentTask.status, "pending")));
+    filters.push(
+      or(isNull(agentTask.ownerAgentId), eq(agentTask.status, "pending"))
+    );
   }
 
   return db
@@ -624,6 +1057,7 @@ export async function claimTask(agent: AgentIdentity, taskId: string) {
       and(
         eq(agentTask.id, taskId),
         eq(agentTask.organizationId, agent.organizationId),
+        eq(agentTask.approvalRequired, target.approvalRequired),
         eq(agentTask.status, "pending"),
         or(isNull(agentTask.ownerAgentId), eq(agentTask.ownerAgentId, agent.id))
       )
@@ -636,6 +1070,7 @@ export async function claimTask(agent: AgentIdentity, taskId: string) {
         status: agentTask.status,
         ownerAgentId: agentTask.ownerAgentId,
         title: agentTask.title,
+        approvalRequired: agentTask.approvalRequired,
       })
       .from(agentTask)
       .where(
@@ -648,6 +1083,16 @@ export async function claimTask(agent: AgentIdentity, taskId: string) {
 
     if (!current) {
       return { ok: false as const, error: "task_not_found" };
+    }
+    if (current.approvalRequired) {
+      const state = await approvalState(taskId, agent.organizationId);
+      if (state !== "approved") {
+        return {
+          ok: false as const,
+          error:
+            state === "rejected" ? "approval_rejected" : "approval_required",
+        };
+      }
     }
     return {
       ok: false as const,
@@ -665,7 +1110,10 @@ export async function claimTask(agent: AgentIdentity, taskId: string) {
  * is approved, and cannot be completed after it was rejected. Both checks read
  * the same organisation, so another tenant's approval can never unlock a task.
  */
-export async function latestApprovalStatus(taskId: string, organizationId: string) {
+export async function latestApprovalStatus(
+  taskId: string,
+  organizationId: string
+) {
   return approvalState(taskId, organizationId);
 }
 
@@ -685,13 +1133,45 @@ async function approvalState(taskId: string, organizationId: string) {
   return rows[0]?.status ?? null;
 }
 
-export type ReportInput = {
+export interface ReportInput {
   taskId: string;
   status: "completed" | "failed" | "blocked";
   evidence: string;
-};
+}
 
 export async function reportTask(agent: AgentIdentity, input: ReportInput) {
+  return reportTaskInternal(agent, input, input.evidence.slice(0, 8000));
+}
+
+/** Worker-only snapshot: structured, bounded, and not routed through user-supplied reports. */
+export async function reportLoadedSkill(
+  agent: AgentIdentity,
+  input: { taskId: string } & SkillSnapshot
+) {
+  const snapshot = skillSnapshotSchema.safeParse(input);
+  if (!snapshot.success) {
+    throw new Error("invalid_skill_snapshot");
+  }
+  const evidence = JSON.stringify({
+    tool: "load_skill",
+    summary:
+      "skills" in snapshot.data
+        ? "Loaded ordered workspace skill instructions."
+        : "Loaded workspace skill instructions.",
+    result: snapshot.data,
+  });
+  return reportTaskInternal(
+    agent,
+    { taskId: input.taskId, status: "completed", evidence },
+    evidence
+  );
+}
+
+async function reportTaskInternal(
+  agent: AgentIdentity,
+  input: ReportInput,
+  evidence: string
+) {
   const [target] = await db
     .select({ approvalRequired: agentTask.approvalRequired })
     .from(agentTask)
@@ -721,7 +1201,7 @@ export async function reportTask(agent: AgentIdentity, input: ReportInput) {
     .update(agentTask)
     .set({
       status: input.status,
-      evidence: input.evidence.slice(0, 8000),
+      evidence,
       reportedAt: new Date(),
     })
     .where(
@@ -734,7 +1214,27 @@ export async function reportTask(agent: AgentIdentity, input: ReportInput) {
     )
     .returning();
 
-  return row ?? null;
+  if (row || input.status === "failed") {
+    return row ?? null;
+  }
+
+  // A disconnected reporter may resend an already committed result. Return
+  // the stored report to its executor without rewriting terminal evidence.
+  const [recorded] = await db
+    .select()
+    .from(agentTask)
+    .where(
+      and(
+        eq(agentTask.id, input.taskId),
+        eq(agentTask.ownerAgentId, agent.id),
+        eq(agentTask.organizationId, agent.organizationId),
+        eq(agentTask.status, input.status),
+        eq(agentTask.evidence, evidence)
+      )
+    )
+    .limit(1);
+
+  return recorded ?? null;
 }
 
 export async function listDecisions(organizationId: string, limit = 50) {
@@ -784,6 +1284,105 @@ export async function requestApproval(
     })
     .returning();
   return row;
+}
+
+function approvalPayloadHash(payload: Record<string, unknown> | undefined) {
+  const sortKeys = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return value.map(sortKeys);
+    }
+    if (value !== null && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.keys(record)
+          .sort()
+          .map((key) => [key, sortKeys(record[key])])
+      );
+    }
+    return value;
+  };
+  const serialized = JSON.stringify(sortKeys(payload ?? {})) ?? "{}";
+  return createHash("sha256").update(serialized).digest("hex");
+}
+
+/**
+ * Persist the approval gate and request together while holding the task row lock.
+ * A concurrent worker can therefore neither claim the task between the setting
+ * and its approval request, nor create duplicate pending requests.
+ */
+export async function requestTaskApproval(
+  agent: Pick<AgentIdentity, "id">,
+  input: {
+    organizationId: string;
+    taskId: string;
+    permissions: Array<"read" | "update" | "delete" | "send" | "spend">;
+    tool: string;
+    payload?: Record<string, unknown>;
+  }
+) {
+  return db.transaction(async (tx) => {
+    const [task] = await tx
+      .select({ status: agentTask.status })
+      .from(agentTask)
+      .where(
+        and(
+          eq(agentTask.id, input.taskId),
+          eq(agentTask.organizationId, input.organizationId)
+        )
+      )
+      .for("update")
+      .limit(1);
+    if (!task) {
+      return { outcome: "not_found" as const };
+    }
+    if (task.status !== "pending") {
+      return { outcome: "not_pending" as const };
+    }
+
+    const permissions = [...input.permissions].sort().join(", ");
+    const reason = `Agent action requires approval: ${permissions} permission for ${input.tool} (payload sha256:${approvalPayloadHash(input.payload)}).`;
+    const [existing] = await tx
+      .select({ status: agentApproval.status, reason: agentApproval.reason })
+      .from(agentApproval)
+      .where(
+        and(
+          eq(agentApproval.taskId, input.taskId),
+          eq(agentApproval.organizationId, input.organizationId)
+        )
+      )
+      .orderBy(desc(agentApproval.createdAt))
+      .limit(1);
+    if (existing?.reason === reason && existing.status === "approved") {
+      return { outcome: "approved" as const };
+    }
+    if (existing?.reason === reason && existing.status === "pending") {
+      return { outcome: "pending" as const };
+    }
+    if (existing?.reason === reason && existing.status === "rejected") {
+      return { outcome: "rejected" as const };
+    }
+
+    await tx
+      .update(agentTask)
+      .set({ approvalRequired: true })
+      .where(
+        and(
+          eq(agentTask.id, input.taskId),
+          eq(agentTask.organizationId, input.organizationId),
+          eq(agentTask.status, "pending")
+        )
+      );
+    const [approval] = await tx
+      .insert(agentApproval)
+      .values({
+        organizationId: input.organizationId,
+        taskId: input.taskId,
+        requestedBy: agent.id,
+        reason,
+      })
+      .returning({ id: agentApproval.id });
+    return { outcome: "pending" as const, approvalId: approval?.id ?? null };
+  });
 }
 
 export async function listDeployments(organizationId: string, limit = 50) {
@@ -868,8 +1467,11 @@ export async function listApprovals(
  */
 /** Thrown when a decision is refused before any row is touched. */
 export class ApprovalDecisionError extends Error {
-  constructor(readonly code: "reason_required" | "reason_too_short" | "reason_too_long") {
+  readonly code: "reason_required" | "reason_too_short" | "reason_too_long";
+
+  constructor(code: ApprovalDecisionError["code"]) {
     super(code);
+    this.code = code;
     this.name = "ApprovalDecisionError";
   }
 }
@@ -898,10 +1500,16 @@ export async function decideApproval(input: {
   const reason = (input.reason ?? "").trim();
 
   if (input.decision === "rejected") {
-    if (reason.length === 0) throw new ApprovalDecisionError("reason_required");
-    if (reason.length < MIN_REJECTION_REASON) throw new ApprovalDecisionError("reason_too_short");
+    if (reason.length === 0) {
+      throw new ApprovalDecisionError("reason_required");
+    }
+    if (reason.length < MIN_REJECTION_REASON) {
+      throw new ApprovalDecisionError("reason_too_short");
+    }
   }
-  if (reason.length > MAX_REJECTION_REASON) throw new ApprovalDecisionError("reason_too_long");
+  if (reason.length > MAX_REJECTION_REASON) {
+    throw new ApprovalDecisionError("reason_too_long");
+  }
 
   // The transition and its audit row are one unit of work. If the insert fails,
   // the approval stays pending; if the transition loses a race, no audit row is
@@ -925,14 +1533,19 @@ export async function decideApproval(input: {
 
     // No row means "already decided", "not this tenant" or "does not exist".
     // All three are silent: a losing attempt leaves no trace to duplicate.
-    if (!row) return null;
+    if (!row) {
+      return null;
+    }
 
     await tx.insert(agentDecision).values({
       organizationId: input.organizationId,
       agentId: null,
       title: `Approval ${input.decision}: ${row.reason}`.slice(0, 200),
       body: reason.length > 0 ? reason : "(no reason given for approval)",
-      state: input.decision === "approved" ? "APPROVAL_APPROVED" : "APPROVAL_REJECTED",
+      state:
+        input.decision === "approved"
+          ? "APPROVAL_APPROVED"
+          : "APPROVAL_REJECTED",
       taskId: row.taskId,
       // Unique index in migration 0033 makes a second record impossible even if
       // two transactions were somehow to reach this line.
@@ -941,6 +1554,23 @@ export async function decideApproval(input: {
 
     return row;
   });
+}
+
+export async function failPendingTask(input: {
+  organizationId: string;
+  taskId: string;
+  reason: string;
+}) {
+  await db
+    .update(agentTask)
+    .set({ status: "failed", evidence: input.reason.slice(0, 8000) })
+    .where(
+      and(
+        eq(agentTask.id, input.taskId),
+        eq(agentTask.organizationId, input.organizationId),
+        eq(agentTask.status, "pending")
+      )
+    );
 }
 
 export async function cancelTask(input: {
@@ -994,13 +1624,17 @@ export async function retryTask(input: {
   reason: string;
 }): Promise<
   | { ok: true; task: typeof agentTask.$inferSelect }
-  | { ok: false; error: "task_not_found" | "not_retryable" | "approval_rejected" }
+  | {
+      ok: false;
+      error: "task_not_found" | "not_retryable" | "approval_rejected";
+    }
 > {
   const [target] = await db
     .select({
       status: agentTask.status,
       title: agentTask.title,
       approvalRequired: agentTask.approvalRequired,
+      ownerAgentId: agentTask.ownerAgentId,
     })
     .from(agentTask)
     .where(
@@ -1024,13 +1658,22 @@ export async function retryTask(input: {
     }
   }
 
+  // A platform check stays with the workspace's internal inspector: it is the only agent
+  // meant to run it, and an unassigned retry would never reach it.
+  const keepOwner =
+    target.ownerAgentId !== null &&
+    (await isInspectorAgent({
+      organizationId: input.organizationId,
+      agentId: target.ownerAgentId,
+    }));
+
   // Conditional on the status that was read, so a retry racing a late report or a
   // second retry cannot both win.
   const [row] = await db
     .update(agentTask)
     .set({
       status: "pending",
-      ownerAgentId: null,
+      ownerAgentId: keepOwner ? target.ownerAgentId : null,
       claimedAt: null,
       reportedAt: null,
       evidence: null,
@@ -1057,6 +1700,110 @@ export async function retryTask(input: {
   });
 
   return { ok: true, task: row };
+}
+
+/**
+ * A fresh task copied from a finished one, for work whose attempt budget is spent.
+ *
+ * Retrying such a task only puts it back in the queue, where the worker stops it at the
+ * attempt limit. Starting a new task keeps the old one (and its failure history) exactly as
+ * it was, and gives the work a clean budget. Only failed or cancelled tasks qualify, approval
+ * still applies, and the inspector keeps its platform checks.
+ */
+export async function restartTask(input: {
+  organizationId: string;
+  taskId: string;
+  by: string;
+  reason: string;
+}): Promise<
+  | { ok: true; task: typeof agentTask.$inferSelect; reused: boolean }
+  | {
+      ok: false;
+      error: "task_not_found" | "not_restartable" | "approval_rejected";
+    }
+> {
+  const [source] = await db
+    .select()
+    .from(agentTask)
+    .where(
+      and(
+        eq(agentTask.id, input.taskId),
+        eq(agentTask.organizationId, input.organizationId)
+      )
+    )
+    .limit(1);
+  if (!source) {
+    return { ok: false, error: "task_not_found" };
+  }
+  if (source.status !== "failed" && source.status !== "cancelled") {
+    return { ok: false, error: "not_restartable" };
+  }
+  if (source.approvalRequired) {
+    const state = await approvalState(input.taskId, input.organizationId);
+    if (state === "rejected") {
+      return { ok: false, error: "approval_rejected" };
+    }
+  }
+  const keepOwner =
+    source.ownerAgentId !== null &&
+    (await isInspectorAgent({
+      organizationId: input.organizationId,
+      agentId: source.ownerAgentId,
+    }));
+
+  // One successor per old task. A lost response or double submission returns it
+  // instead of minting another attempt. The primary key also handles a true race.
+  const hash = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "zooka:agent-task:restart:v1",
+        input.organizationId,
+        source.id,
+      ])
+    )
+    .digest("hex");
+  const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  const values = taskValues({
+    organizationId: input.organizationId,
+    title: source.title,
+    instruction: source.instruction,
+    ownerAgentId: keepOwner ? source.ownerAgentId : null,
+    priority: source.priority as CreateTaskInput["priority"],
+    dependencies: (source.dependencies ??
+      []) as CreateTaskInput["dependencies"],
+    environment: source.environment as CreateTaskInput["environment"],
+    approvalRequired: source.approvalRequired,
+    rollbackPlan: source.rollbackPlan,
+    projectId: source.projectId,
+    payload: source.payload as CreateTaskInput["payload"],
+    createdBy: `restart:${input.by}`.slice(0, 64),
+  });
+
+  const [task] = await db
+    .insert(agentTask)
+    .values({ ...values, id })
+    .onConflictDoNothing({ target: agentTask.id })
+    .returning();
+  if (!task) {
+    const existing = await getTask({
+      organizationId: input.organizationId,
+      taskId: id,
+    });
+    if (!existing) {
+      return { ok: false, error: "not_restartable" };
+    }
+    return { ok: true, task: existing, reused: true };
+  }
+
+  await recordDecision(null, {
+    organizationId: input.organizationId,
+    title: `New run: ${source.title}`.slice(0, 200),
+    body: `Was ${source.status}; attempts kept on this task. New task ${task.id}. ${input.reason} (by ${input.by})`,
+    state: "RETRY",
+    taskId: source.id,
+  });
+
+  return { ok: true, task, reused: false };
 }
 
 /** Decisions attached to one task: retries, cancellations, the audit trail. */
@@ -1098,7 +1845,10 @@ export async function listTaskPage(options: {
   status?: string;
   limit?: number;
   cursor?: Cursor | null;
-}): Promise<{ tasks: (typeof agentTask.$inferSelect)[]; nextCursor: string | null }> {
+}): Promise<{
+  tasks: (typeof agentTask.$inferSelect)[];
+  nextCursor: string | null;
+}> {
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
   const cursor = options.cursor ?? null;
 
@@ -1108,9 +1858,14 @@ export async function listTaskPage(options: {
   }
   if (cursor) {
     const boundary = sql`${cursor.stamp}::timestamp`;
-    conditions.push(
-      or(lt(agentTask.createdAt, boundary), and(eq(agentTask.createdAt, boundary), lt(agentTask.id, cursor.id)))!
+    const beforeCursor = or(
+      lt(agentTask.createdAt, boundary),
+      and(eq(agentTask.createdAt, boundary), lt(agentTask.id, cursor.id))
     );
+    if (!beforeCursor) {
+      throw new Error("Missing execution cursor predicate");
+    }
+    conditions.push(beforeCursor);
   }
 
   // One extra row answers "is there a next page" without a second query.
@@ -1132,7 +1887,9 @@ export async function listTaskPage(options: {
   // Read by primary key, so it costs one index lookup and cannot drift from the
   // page that was just returned.
   const [exact] = await db
-    .select({ stamp: sql<string>`to_char(${agentTask.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')` })
+    .select({
+      stamp: sql<string>`to_char(${agentTask.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+    })
     .from(agentTask)
     .where(eq(agentTask.id, last.id))
     .limit(1);

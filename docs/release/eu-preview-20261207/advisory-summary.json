@@ -1,0 +1,89 @@
+{
+  "checks": [
+    {
+      "type": "security",
+      "status": "complete"
+    },
+    {
+      "type": "performance",
+      "status": "complete"
+    },
+    {
+      "type": "health",
+      "status": "complete"
+    }
+  ],
+  "issues": [
+    {
+      "id": "anon_security_definer_function_executable",
+      "severity": "warning",
+      "category": "security",
+      "affected_count": 3,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable"
+    },
+    {
+      "id": "auth_leaked_password_protection",
+      "severity": "warning",
+      "category": "security",
+      "affected_count": 1,
+      "docs_url": "https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection"
+    },
+    {
+      "id": "auth_rls_initplan",
+      "severity": "warning",
+      "category": "performance",
+      "affected_count": 106,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0003_auth_rls_initplan"
+    },
+    {
+      "id": "authenticated_security_definer_function_executable",
+      "severity": "warning",
+      "category": "security",
+      "affected_count": 3,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable"
+    },
+    {
+      "id": "duplicate_index",
+      "severity": "warning",
+      "category": "performance",
+      "affected_count": 1,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0009_duplicate_index"
+    },
+    {
+      "id": "extension_in_public",
+      "severity": "warning",
+      "category": "security",
+      "affected_count": 4,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0014_extension_in_public"
+    },
+    {
+      "id": "function_search_path_mutable",
+      "severity": "warning",
+      "category": "security",
+      "affected_count": 12,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0011_function_search_path_mutable"
+    },
+    {
+      "id": "multiple_permissive_policies",
+      "severity": "warning",
+      "category": "performance",
+      "affected_count": 148,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0006_multiple_permissive_policies"
+    },
+    {
+      "id": "pg_graphql_anon_table_exposed",
+      "severity": "warning",
+      "category": "security",
+      "affected_count": 39,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0026_pg_graphql_anon_table_exposed"
+    },
+    {
+      "id": "pg_graphql_authenticated_table_exposed",
+      "severity": "warning",
+      "category": "security",
+      "affected_count": 39,
+      "docs_url": "https://supabase.com/docs/guides/database/database-linter?lint=0027_pg_graphql_authenticated_table_exposed"
+    }
+  ],
+  "criticalCount": 0
+}

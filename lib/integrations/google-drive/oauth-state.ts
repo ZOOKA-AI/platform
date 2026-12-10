@@ -1,6 +1,7 @@
 import {
   createHash,
   createHmac,
+  hkdfSync,
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
@@ -9,13 +10,30 @@ export const GOOGLE_DRIVE_STATE_COOKIE = "google_drive_oauth_state";
 export const GOOGLE_DRIVE_VERIFIER_COOKIE = "google_drive_oauth_verifier";
 export const GOOGLE_DRIVE_COOKIE_PATH = "/api/integrations/google-drive";
 
+// The state cookie is signed with a key derived (HKDF) for this one purpose, so
+// the application secret itself never keys an HMAC and a signature made here
+// cannot be replayed as any other signature the app produces. This is a MAC over
+// organizationId:userId:nonce verified in constant time, not a password hash.
+function stateSigningKey(appSecret: string) {
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      appSecret,
+      "zooka-google-drive-oauth-state",
+      "state-cookie-v1",
+      32
+    )
+  );
+}
+
 function signature(
   organizationId: string,
   userId: string,
   nonce: string,
-  secret: string
+  appSecret: string
 ) {
-  return createHmac("sha256", secret)
+  // codeql[js/insufficient-password-hash]
+  return createHmac("sha256", stateSigningKey(appSecret))
     .update(`${organizationId}:${userId}:${nonce}`)
     .digest("base64url");
 }

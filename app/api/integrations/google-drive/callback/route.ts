@@ -1,3 +1,4 @@
+import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import {
@@ -11,6 +12,7 @@ import {
   saveGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/server";
 import { parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
+import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 
 function finish(result: string, stage?: string) {
   const config = getGoogleDriveOAuthConfig();
@@ -36,6 +38,9 @@ function finish(result: string, stage?: string) {
 }
 
 export async function GET(request: Request) {
+  // Back to the chat that asked for this connection, when one did.
+  const done = (result: string, stage?: string) =>
+    applyReturnTo(finish(result, stage), request, "google_drive", result === "connected");
   const requestUrl = new URL(request.url);
   const context = await requireWorkspaceRole("admin");
   const config = getGoogleDriveOAuthConfig();
@@ -50,13 +55,13 @@ export async function GET(request: Request) {
     ?.slice(GOOGLE_DRIVE_VERIFIER_COOKIE.length + 1);
 
   if (!context || context.user.type !== "regular" || !config) {
-    return finish("unavailable");
+    return done("unavailable");
   }
   if (requestUrl.searchParams.has("error")) {
-    return finish("cancelled");
+    return done("cancelled");
   }
   if (!state || !code || !stateCookie || !verifier) {
-    return finish(
+    return done(
       "error",
       state
         ? code
@@ -76,14 +81,14 @@ export async function GET(request: Request) {
       config.authSecret
     );
   } catch {
-    return finish("error", "state_verify");
+    return done("error", "state_verify");
   }
   if (
     !stateBinding ||
     stateBinding.organizationId !== context.organizationId ||
     stateBinding.userId !== context.user.id
   ) {
-    return finish("error", "state_binding");
+    return done("error", "state_binding");
   }
 
   try {
@@ -106,24 +111,25 @@ export async function GET(request: Request) {
         status: response.status,
         body: body.slice(0, 300),
       });
-      return finish("error", `token_${response.status}`);
+      return done("error", `token_${response.status}`);
     }
     const value = await response.json();
     const tokens = parseGoogleDriveTokens(value);
     try {
       await saveGoogleDriveTokens(stateBinding.organizationId, tokens);
     } catch (error) {
+      if (await reportReadOnlyWrite(error, "google_drive")) return done("retry");
       console.error("Google Drive token storage failed", {
         reason: error instanceof Error ? error.message : "unknown",
       });
-      return finish("error", "save");
+      return done("error", "save");
     }
-    return finish("connected");
+    return done("connected");
   } catch (error) {
     console.error("Google Drive OAuth callback failed", {
       reason: error instanceof Error ? error.name : "unknown",
       message: error instanceof Error ? error.message : undefined,
     });
-    return finish("error", "exception");
+    return done("error", "exception");
   }
 }

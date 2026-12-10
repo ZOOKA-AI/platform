@@ -16,6 +16,13 @@ export function AgentConsole({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [spent, setSpent] = useState<number | null>(null);
+  const agentStatus = canUseAgent
+    ? "الوكيل مفعّل"
+    : plan === "pro" || plan === "business"
+      ? "انتهت حصة تشغيل الوكيل لهذا الشهر"
+      : plan === "free"
+        ? "الوكيل يتطلب ترقية"
+        : "الوكيل غير متاح الآن";
 
   async function send() {
     const message = input.trim();
@@ -39,7 +46,9 @@ export function AgentConsole({
           data.error === "plan_required"
             ? "الوكيل متاح في خطة Pro و Business."
             : data.error === "quota_exhausted"
-              ? "انتهت حصة الرسائل في خطتك لهذا الشهر."
+              ? data.feature === "agent_run"
+                ? "انتهت حصة تشغيل الوكيل في خطتك لهذا الشهر."
+                : "انتهت حصة الرسائل في خطتك لهذا الشهر."
               : "تعذر الوصول إلى الوكيل الآن."
         );
         return;
@@ -66,7 +75,7 @@ export function AgentConsole({
       <div className="text-muted-foreground flex items-center gap-3 text-xs">
         <span>الخطة: {plan}</span>
         {spent !== null ? <span>استهلاكك هذا الشهر: {spent} كريدت</span> : null}
-        <span>{canUseAgent ? "الوكيل مفعّل" : "الوكيل يتطلب ترقية"}</span>
+        <span>{agentStatus}</span>
       </div>
 
       <div className="border-border flex min-h-64 flex-col gap-3 rounded-lg border p-4">

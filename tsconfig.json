@@ -31,5 +31,5 @@
     "next.config.js",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "scripts/browser/continuity-gate.ts"]
+  "exclude": ["node_modules", "stripe-apps"]
 }

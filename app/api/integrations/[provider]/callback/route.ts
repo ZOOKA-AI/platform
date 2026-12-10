@@ -12,6 +12,17 @@ import {
   readOAuthState,
 } from "@/lib/integrations/oauth/state";
 import { saveOAuthConnection } from "@/lib/integrations/oauth/store";
+import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
+import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
+import { finishAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+
+// The app-connect callback stores a credential, so it runs in the signed-in
+// admin's tenant transaction like every other write.
+const finishAppConnectInTenant = withRequestTenantHandler(
+  (request: Request, context: { provider: string }) =>
+    finishAppConnect(request, context.provider as Parameters<typeof finishAppConnect>[1])
+);
 
 type TokenPayload = {
   access_token?: string;
@@ -34,55 +45,84 @@ export async function GET(
   { params }: { params: Promise<{ provider: string }> }
 ) {
   const { provider } = await params;
+  if (isAppConnectProviderId(provider)) {
+    return finishAppConnectInTenant(request, { provider });
+  }
+  // Back to the chat that asked for this connection, when one did.
+  const back = (response: NextResponse, succeeded: boolean) =>
+    applyReturnTo(response, request, provider, succeeded);
   const requestUrl = new URL(request.url);
   const origin = requestUrl.origin;
   if (!isOAuthProviderId(provider)) {
-    return bounce(origin, "oauth", "error");
+    return back(bounce(origin, "oauth", "error"), false);
   }
 
   const secret = getOAuthStateSecret();
   const config = getOAuthClientConfig(provider, origin);
   if (!secret || !config) {
-    return bounce(origin, provider, "unavailable");
+    return back(bounce(origin, provider, "unavailable"), false);
   }
 
   const code = requestUrl.searchParams.get("code");
   const state = requestUrl.searchParams.get("state");
   const denied = requestUrl.searchParams.get("error");
   if (denied || !code) {
-    return bounce(origin, provider, "error");
+    return back(bounce(origin, provider, "error"), false);
   }
 
   const cookieStore = await cookies();
   const cookieValue = cookieStore.get(oauthStateCookieName(provider))?.value;
   const verified = readOAuthState(provider, cookieValue, state, secret);
   if (!verified) {
-    return bounce(origin, provider, "error");
+    return back(bounce(origin, provider, "error"), false);
   }
 
   const definition = OAUTH_PROVIDERS[provider];
+  // A JSON body is right for GitHub, Vercel and X. Meta and LinkedIn are plain
+  // OAuth 2.0 servers: they want an urlencoded body and an explicit grant type,
+  // and answer 400 to anything else.
+  const tokenRequest =
+    definition.tokenBody === "form"
+      ? {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            code,
+            redirect_uri: config.redirectUri,
+            grant_type: "authorization_code",
+          }).toString(),
+        }
+      : {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            code,
+            redirect_uri: config.redirectUri,
+          }),
+        };
+
   let tokens: TokenPayload;
   try {
     const tokenResponse = await fetch(definition.tokenUrl, {
       method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        code,
-        redirect_uri: config.redirectUri,
-      }),
+      headers: tokenRequest.headers,
+      body: tokenRequest.body,
       cache: "no-store",
     });
     tokens = (await tokenResponse.json()) as TokenPayload;
   } catch {
-    return bounce(origin, provider, "error");
+    return back(bounce(origin, provider, "error"), false);
   }
   if (!tokens.access_token || tokens.error) {
-    return bounce(origin, provider, "token_failed");
+    return back(bounce(origin, provider, "token_failed"), false);
   }
 
   let account: {
@@ -126,7 +166,7 @@ export async function GET(
         : null,
   });
   if (!stored) {
-    return bounce(origin, provider, "storage_failed");
+    return back(bounce(origin, provider, "storage_failed"), false);
   }
 
   const response = bounce(origin, provider, "success");
@@ -137,5 +177,5 @@ export async function GET(
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
   });
-  return response;
+  return back(response, true);
 }

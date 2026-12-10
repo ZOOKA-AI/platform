@@ -20,6 +20,16 @@ const TOKEN_CAPABLE = [
   "whatsapp",
   "x",
   "cloudflare",
+  "meta_ads",
+  "tiktok_ads",
+  "snapchat_ads",
+  "linkedin_ads",
+  "pinterest_ads",
+  "reddit_ads",
+  "amazon_ads",
+  "x_ads",
+  "hubspot",
+  "airtable",
 ] as const;
 
 export type ConnectorTokenProviderId = (typeof TOKEN_CAPABLE)[number];
@@ -30,12 +40,15 @@ export const CONNECTOR_TOKEN_PROVIDERS = Object.fromEntries(
     if (!spec) {
       throw new Error(`connector spec missing for ${id}`);
     }
+    const body = spec.verify.body;
     const definition: TokenProviderDefinition = {
       id,
       label: spec.label,
       tokenHint: spec.credentialHintEn,
       validateUrl: (token) => spec.verify.url(spec.parse(token)),
       validateMethod: spec.verify.method,
+      validateBody: body ? (token) => body(spec.parse(token)) : undefined,
+      validateContentType: spec.verify.contentType,
       auth: (token) => buildHeaders(spec, spec.parse(token)),
       describe: spec.describe,
       scopes: spec.scopes,

@@ -25,6 +25,7 @@ type MessagesProps = {
   agentModeEnabled: boolean;
   lang: "ar" | "en";
   onSelectWorkPrompt: (prompt: string) => void;
+  onRetryDraft: (prompt: string) => void;
 };
 
 function PureMessages({
@@ -43,6 +44,7 @@ function PureMessages({
   agentModeEnabled,
   lang,
   onSelectWorkPrompt,
+  onRetryDraft,
 }: MessagesProps) {
   const {
     containerRef: messagesContainerRef,
@@ -94,6 +96,9 @@ function PureMessages({
               isReadonly={isReadonly}
               key={message.id}
               message={message}
+              onRetryDraft={
+                status === "ready" && !isReadonly ? onRetryDraft : undefined
+              }
               regenerate={regenerate}
               requiresScrollPadding={
                 hasSentMessage && index === messages.length - 1

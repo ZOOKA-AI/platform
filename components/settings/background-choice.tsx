@@ -1,0 +1,65 @@
+"use client";
+
+import { Check } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { readSavedScene, saveScene } from "@/components/brand/background-scene";
+import { BACKGROUND_SCENES, sceneMedia } from "@/lib/brand/background-scenes";
+
+/** Settings → Appearance: pick the workspace background. Saved in this browser only. */
+export function BackgroundChoice({ lang }: { lang: "ar" | "en" }) {
+  const [current, setCurrent] = useState<string | null>(null);
+  useEffect(() => setCurrent(readSavedScene()), []);
+  const ar = lang === "ar";
+
+  return (
+    <fieldset className="mt-4 border-0 p-0">
+      <legend className="mb-2 font-medium text-sm">
+        {ar ? "خلفية مساحة العمل" : "Workspace background"}
+      </legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+        {BACKGROUND_SCENES.map((scene) => {
+          const media = sceneMedia(scene);
+          const active = current === scene.id;
+          return (
+            <button
+              aria-pressed={active}
+              className={`group relative overflow-hidden rounded-lg border text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "border-primary ring-1 ring-primary" : "border-border hover:border-primary/60"}`}
+              data-testid={`bg-scene-${scene.id}`}
+              key={scene.id}
+              onClick={() => {
+                saveScene(scene.id);
+                setCurrent(scene.id);
+              }}
+              type="button"
+            >
+              <span className="block aspect-[4/5] w-full bg-[#0D1324]">
+                {media ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    alt=""
+                    className="size-full object-cover"
+                    decoding="async"
+                    loading="lazy"
+                    src={media.thumb}
+                  />
+                ) : null}
+              </span>
+              <span className="flex items-center gap-1 px-2 py-1.5 text-xs">
+                {active ? (
+                  <Check aria-hidden="true" className="size-3.5 text-primary" />
+                ) : null}
+                {ar ? scene.ar : scene.en}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-muted-foreground text-xs">
+        {ar
+          ? "تُحفظ في هذا المتصفح فقط. الفيديو لا يعمل عند تفعيل تقليل الحركة أو توفير البيانات، وتظهر صورة ثابتة بدلًا منه."
+          : "Saved in this browser only. Clips do not play with reduced motion or data saver on; a still image shows instead."}
+      </p>
+    </fieldset>
+  );
+}

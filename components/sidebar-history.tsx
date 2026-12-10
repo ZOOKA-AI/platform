@@ -1,7 +1,6 @@
 "use client";
 
 import { isToday, isYesterday, subMonths, subWeeks } from "date-fns";
-import { motion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
 import type { User } from "next-auth";
 import { useState } from "react";
@@ -17,12 +16,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import {
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarMenu,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { CHAT_HISTORY_PAGE_SIZE } from "@/lib/chat-history";
 import type { Chat } from "@/lib/db/schema";
 import { fetcher } from "@/lib/utils";
 import { LoaderIcon } from "./icons";
@@ -40,8 +42,6 @@ export type ChatHistory = {
   chats: Chat[];
   hasMore: boolean;
 };
-
-const PAGE_SIZE = 20;
 
 const groupChatsByDate = (chats: Chat[]): GroupedChats => {
   const now = new Date();
@@ -85,7 +85,7 @@ export function getChatHistoryPaginationKey(
   }
 
   if (pageIndex === 0) {
-    return `/api/history?limit=${PAGE_SIZE}`;
+    return `/api/history?limit=${CHAT_HISTORY_PAGE_SIZE}`;
   }
 
   const firstChatFromPage = previousPageData.chats.at(-1);
@@ -94,10 +94,16 @@ export function getChatHistoryPaginationKey(
     return null;
   }
 
-  return `/api/history?ending_before=${firstChatFromPage.id}&limit=${PAGE_SIZE}`;
+  return `/api/history?ending_before=${firstChatFromPage.id}&limit=${CHAT_HISTORY_PAGE_SIZE}`;
 }
 
-export function SidebarHistory({ user }: { user: User | undefined }) {
+export function SidebarHistory({
+  user,
+  isArabic,
+}: {
+  user: User | undefined;
+  isArabic: boolean;
+}) {
   const { setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const id = pathname?.startsWith("/chat/") ? pathname.split("/")[2] : null;
@@ -125,6 +131,11 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
   const hasEmptyChatHistory = paginatedChatHistories
     ? paginatedChatHistories.every((page) => page.chats.length === 0)
     : false;
+  const displayedChatCount =
+    paginatedChatHistories?.reduce(
+      (count, page) => count + page.chats.length,
+      0
+    ) ?? 0;
 
   const handleDelete = () => {
     const chatToDelete = deleteId;
@@ -137,7 +148,7 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
     });
 
     toast.promise(deletePromise, {
-      loading: "Deleting chat...",
+      loading: isArabic ? "جارٍ حذف المحادثة…" : "Deleting chat…",
       success: () => {
         mutate((chatHistories) => {
           if (chatHistories) {
@@ -155,9 +166,9 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
           router.refresh();
         }
 
-        return "Chat deleted successfully";
+        return isArabic ? "حُذفت المحادثة بنجاح" : "Chat deleted successfully";
       },
-      error: "Failed to delete chat",
+      error: isArabic ? "تعذّر حذف المحادثة" : "Failed to delete chat",
     });
   };
 
@@ -166,7 +177,9 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
       <SidebarGroup>
         <SidebarGroupContent>
           <div className="flex w-full flex-row items-center justify-center gap-2 px-2 text-sm text-zinc-500">
-            Login to save and revisit previous chats!
+            {isArabic
+              ? "سجّل الدخول لحفظ محادثاتك السابقة والعودة إليها."
+              : "Login to save and revisit previous chats!"}
           </div>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -177,7 +190,7 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
     return (
       <SidebarGroup>
         <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
-          Today
+          {isArabic ? "اليوم" : "Today"}
         </div>
         <SidebarGroupContent>
           <div className="flex flex-col">
@@ -207,7 +220,9 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
       <SidebarGroup>
         <SidebarGroupContent>
           <div className="flex w-full flex-row items-center justify-center gap-2 px-2 text-sm text-zinc-500">
-            Your conversations will appear here once you start chatting!
+            {isArabic
+              ? "ستظهر محادثاتك هنا بعد أن تبدأ الدردشة."
+              : "Your conversations will appear here once you start chatting!"}
           </div>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -217,6 +232,12 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
   return (
     <>
       <SidebarGroup>
+        <SidebarGroupLabel className="justify-between">
+          <span>{isArabic ? "المحادثات الأخيرة" : "Recent conversations"}</span>
+          <span className="font-normal text-sidebar-foreground/50">
+            {displayedChatCount.toLocaleString(isArabic ? "ar" : "en")}
+          </span>
+        </SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
             {paginatedChatHistories &&
@@ -232,12 +253,13 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
                     {groupedChats.today.length > 0 && (
                       <div>
                         <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
-                          Today
+                          {isArabic ? "اليوم" : "Today"}
                         </div>
                         {groupedChats.today.map((chat) => (
                           <ChatItem
                             chat={chat}
                             isActive={chat.id === id}
+                            isArabic={isArabic}
                             key={chat.id}
                             onDelete={(chatId) => {
                               setDeleteId(chatId);
@@ -252,12 +274,13 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
                     {groupedChats.yesterday.length > 0 && (
                       <div>
                         <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
-                          Yesterday
+                          {isArabic ? "أمس" : "Yesterday"}
                         </div>
                         {groupedChats.yesterday.map((chat) => (
                           <ChatItem
                             chat={chat}
                             isActive={chat.id === id}
+                            isArabic={isArabic}
                             key={chat.id}
                             onDelete={(chatId) => {
                               setDeleteId(chatId);
@@ -272,12 +295,13 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
                     {groupedChats.lastWeek.length > 0 && (
                       <div>
                         <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
-                          Last 7 days
+                          {isArabic ? "آخر ٧ أيام" : "Last 7 days"}
                         </div>
                         {groupedChats.lastWeek.map((chat) => (
                           <ChatItem
                             chat={chat}
                             isActive={chat.id === id}
+                            isArabic={isArabic}
                             key={chat.id}
                             onDelete={(chatId) => {
                               setDeleteId(chatId);
@@ -292,12 +316,13 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
                     {groupedChats.lastMonth.length > 0 && (
                       <div>
                         <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
-                          Last 30 days
+                          {isArabic ? "آخر ٣٠ يومًا" : "Last 30 days"}
                         </div>
                         {groupedChats.lastMonth.map((chat) => (
                           <ChatItem
                             chat={chat}
                             isActive={chat.id === id}
+                            isArabic={isArabic}
                             key={chat.id}
                             onDelete={(chatId) => {
                               setDeleteId(chatId);
@@ -312,12 +337,13 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
                     {groupedChats.older.length > 0 && (
                       <div>
                         <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
-                          Older than last month
+                          {isArabic ? "أقدم من الشهر الماضي" : "Older than last month"}
                         </div>
                         {groupedChats.older.map((chat) => (
                           <ChatItem
                             chat={chat}
                             isActive={chat.id === id}
+                            isArabic={isArabic}
                             key={chat.id}
                             onDelete={(chatId) => {
                               setDeleteId(chatId);
@@ -333,25 +359,29 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
               })()}
           </SidebarMenu>
 
-          <motion.div
-            onViewportEnter={() => {
-              if (!isValidating && !hasReachedEnd) {
-                setSize((size) => size + 1);
-              }
-            }}
-          />
-
           {hasReachedEnd ? (
             <div className="mt-8 flex w-full flex-row items-center justify-center gap-2 px-2 text-sm text-zinc-500">
-              You have reached the end of your chat history.
+              {isArabic
+                ? "وصلت إلى نهاية سجل المحادثات."
+                : "You have reached the end of your chat history."}
             </div>
           ) : (
-            <div className="mt-8 flex flex-row items-center gap-2 p-2 text-zinc-500 dark:text-zinc-400">
-              <div className="animate-spin">
-                <LoaderIcon />
-              </div>
-              <div>Loading Chats...</div>
-            </div>
+            <Button
+              className="mt-3 w-full"
+              disabled={isValidating}
+              onClick={() => {
+                void setSize((size) => size + 1);
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              {isValidating ? (
+                <span className="animate-spin">
+                  <LoaderIcon />
+                </span>
+              ) : null}
+              {isArabic ? "تحميل محادثات أقدم" : "Load older conversations"}
+            </Button>
           )}
         </SidebarGroupContent>
       </SidebarGroup>
@@ -359,16 +389,24 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
       <AlertDialog onOpenChange={setShowDeleteDialog} open={showDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {isArabic ? "هل تريد حذف هذه المحادثة؟" : "Delete this chat?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              This action cannot be undone. This will permanently delete your
-              chat and remove it from our servers.
+              {isArabic
+                ? "لا يمكن التراجع عن هذا الإجراء. ستُحذف المحادثة نهائيًا من خوادمنا."
+                : "This action cannot be undone. This will permanently delete your chat and remove it from our servers."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>
-              Continue
+            <AlertDialogCancel>
+              {isArabic ? "إلغاء" : "Cancel"}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={handleDelete}
+            >
+              {isArabic ? "حذف المحادثة" : "Delete chat"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

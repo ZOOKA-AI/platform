@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
+import { SiteHeader } from "@/components/marketing/site-header";
 import Link from "next/link";
 
-// The number stays inside the link only: visitors start a WhatsApp chat with
-// one tap, but the digits are never rendered on the page.
-const WHATSAPP_NUMBER = "971566047579";
+const CONTACT_EMAIL = "info@zooka-ai.com";
 
 export const metadata: Metadata = {
   title: "تواصل معنا — خدمة الشركات B2B",
   description:
-    "ZOOKA AI منصة أعمال للشركات (B2B). الاشتراكات مدفوعة وليست مجانية. اسأل عن الباقات والعروض التجارية والفوترة عبر واتساب. ZOOKA AI is a paid B2B platform.",
+    "ZOOKA-AI منصة أعمال للشركات (B2B). الاشتراكات مدفوعة وليست مجانية. اسأل عن الباقات والعروض التجارية والفوترة عبر واتساب. ZOOKA-AI is a paid B2B platform.",
 };
 
 const B2B_POINTS = [
@@ -17,8 +16,8 @@ const B2B_POINTS = [
     en: "Multiple teams and members with a defined role for every user.",
   },
   {
-    ar: "ربط أدوات الشركة: Gmail وDrive وGitHub وVercel وn8n بضغطة.",
-    en: "Company tools connected in one click: Gmail, Drive, GitHub, Vercel, n8n.",
+    ar: "استفسر عن الأدوات المناسبة لفريقك ومتطلبات ربط كل حساب والصلاحيات اللازمة له.",
+    en: "Ask which tools suit your team and what each account connection and permission requires.",
   },
   {
     ar: "سجل تدقيق لكل إجراء على التكاملات، وتشفير AES-256-GCM للرموز.",
@@ -32,7 +31,9 @@ const B2B_POINTS = [
 
 export default function ContactPage() {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 p-6 py-16">
+    <>
+      <SiteHeader lang="ar" />
+      <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 p-6 py-16">
       <header className="flex flex-col gap-3 text-center">
         <span className="mx-auto w-fit rounded-full border px-3 py-1 text-muted-foreground text-xs">
           B2B · للأعمال والشركات
@@ -68,13 +69,11 @@ export default function ContactPage() {
         </p>
         <a
           className="rounded-md bg-primary px-5 py-2.5 font-medium text-primary-foreground"
-          href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
-            "مرحبًا، عايز أعرف باقات زوكا AI للشركات (B2B) والتسعير."
-          )}`}
+          href="/wa"
           rel="noopener noreferrer"
           target="_blank"
         >
-          ابدأ محادثة واتساب
+          تواصل على واتساب
         </a>
         <p className="text-muted-foreground text-xs">
           النموذج مجاني؟ لا. الاشتراك مطلوب للاستخدام التجاري. / Is it free? No.
@@ -84,13 +83,16 @@ export default function ContactPage() {
           <Link className="underline" href="/pricing">
             اطّلع على الباقات والأسعار
           </Link>
+          <a className="underline" href={`mailto:${CONTACT_EMAIL}`}>
+            {CONTACT_EMAIL}
+          </a>
         </div>
       </section>
 
       <section className="flex flex-col gap-2 rounded-xl border p-5 text-sm">
         <h2 className="font-semibold text-base">English</h2>
         <p className="text-muted-foreground">
-          ZOOKA AI is a business platform sold to companies as a paid
+          ZOOKA-AI is a business platform sold to companies as a paid
           subscription — there is no free tier for commercial use. The short
           preview on the website exists only to show the product. Message us on
           WhatsApp for plan details, team pricing, annual agreements and company
@@ -105,5 +107,6 @@ export default function ContactPage() {
         <Link href="/">الرئيسية</Link>
       </nav>
     </main>
+    </>
   );
 }

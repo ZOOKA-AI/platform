@@ -92,14 +92,17 @@ export async function getN8nCredentials(
 
 export async function deleteN8nCredentials(
   organizationId: string
-): Promise<void> {
-  try {
-    await db
-      .delete(n8nConnection)
-      .where(eq(n8nConnection.organizationId, organizationId));
-  } catch {
-    // nothing stored yet
-  }
+): Promise<boolean> {
+  const inWorkspace = eq(n8nConnection.organizationId, organizationId);
+  return db.transaction(async (tx) => {
+    await tx.delete(n8nConnection).where(inWorkspace);
+    const remaining = await tx
+      .select({ organizationId: n8nConnection.organizationId })
+      .from(n8nConnection)
+      .where(inWorkspace)
+      .limit(1);
+    return remaining.length === 0;
+  });
 }
 
 export async function isN8nConnected(organizationId: string): Promise<boolean> {

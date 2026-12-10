@@ -29,9 +29,7 @@ export function CommandMenu({
     return () => window.removeEventListener("keydown", key);
   }, []);
   const matches = studioSections.filter((s) =>
-    `${s.id} ${s.label}`
-      .toLocaleLowerCase()
-      .includes(query.toLocaleLowerCase()),
+    `${s.id} ${s.label}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())
   );
   const navigate = (id: StudioSection) => {
     setOpen(false);

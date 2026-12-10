@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -11,14 +12,15 @@ import {
  * single image. Publishing needs an explicit approval flag from the user, and it
  * never claims success unless Instagram returns a media id.
  */
-export function createInstagramTools(organizationId: string) {
+export function createInstagramTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     readInstagramProfile: tool({
       description:
         "Read the profile (handle, followers, media count) of the connected Instagram business account.",
       inputSchema: z.object({}),
       execute: async () => {
-        const result = await getInstagramProfile(organizationId);
+        const result = await getInstagramProfile(organizationId, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -33,7 +35,7 @@ export function createInstagramTools(organizationId: string) {
         limit: z.number().int().min(1).max(25).optional(),
       }),
       execute: async ({ limit }) => {
-        const result = await listInstagramMedia(organizationId, limit ?? 10);
+        const result = await listInstagramMedia(organizationId, limit ?? 10, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -67,7 +69,7 @@ export function createInstagramTools(organizationId: string) {
           videoUrl,
           imageUrl,
           shareToFeed,
-        });
+        }, runDb);
         if (!result.ok) {
           return { error: result.error };
         }

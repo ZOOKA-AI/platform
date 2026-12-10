@@ -1,106 +1,122 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LanguageToggle } from "@/components/language-toggle";
+import { SiteHeader } from "@/components/marketing/site-header";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { CONTACT_EMAIL } from "@/lib/legal-entity";
 
 export const metadata: Metadata = {
-  title: "طلب انضمام | Join",
+  title: "طلب شراكة | Partnership request",
   description:
-    "قدّم طلب انضمام لشبكة شركاء Zooka AI: عمولة على الاشتراكات، وكالة white-label، أو امتياز منطقة. Apply to the Zooka AI partner network.",
+    "أرسل طلب شراكة إلى فريق زوكا لمناقشة برنامج الإحالة أو التعاون التجاري والتقني. Contact ZOOKA-AI about referrals or business and developer collaboration.",
 };
-
-const WHATSAPP = "971566047579";
 
 export default async function PartnerJoinPage() {
   const lang = await getLang();
   const isAr = lang === "ar";
+  const subject = isAr ? "طلب شراكة مع زوكا" : "ZOOKA AI partnership request";
+  const body = isAr
+    ? "مرحبًا، أود مناقشة شراكة مع زوكا.\r\nالاسم:\r\nالشركة أو النشاط:\r\nفكرة التعاون:"
+    : "Hello, I would like to discuss a partnership with ZOOKA AI.\r\nName:\r\nCompany or business:\r\nCollaboration idea:";
+  const emailUrl = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const hasWhatsApp = /[0-9]/.test(process.env.SUPPORT_WHATSAPP_PHONE ?? "");
 
-  const tracks = isAr
+  const topics = isAr
     ? [
-        "موزّع بالعمولة: 20% على الاشتراكات المؤهلة",
-        "وكيل / White-label: الشات باسم شركتك على نطاقك",
-        "امتياز منطقة: تشغيل كامل باسم منطقتك",
+        "برنامج الإحالة",
+        "العمل تحت علامتك التجارية أو التعاون في منطقتك",
+        "مقترح تكامل أو مهارة",
       ]
     : [
-        "Affiliate: 20% recurring on eligible subscriptions",
-        "White-label agent: the bot under your brand and domain",
-        "Franchise: full operation for your city or region",
+        "Referral program",
+        "White-label or regional collaboration",
+        "Integration or skill proposal",
       ];
 
-  const message = encodeURIComponent(
-    isAr
-      ? "طلب انضمام لشبكة شركاء ZOOKA AI\n\nالاسم:\nالشركة أو النشاط:\nالمدينة والبلد:\nالمسار المطلوب (موزّع / وكيل / امتياز):\nعدد العملاء المتوقع في أول 3 شهور:\nرقم التواصل:"
-      : "Zooka AI partner application\n\nName:\nCompany or business:\nCity and country:\nTrack (affiliate / white-label / franchise):\nExpected clients in first 3 months:\nContact number:"
-  );
-
   return (
-    <main
-      className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 p-6 py-16"
-      dir={dirOf(lang)}
-      lang={lang}
-      style={{ fontFamily: fontOf(lang) }}
-    >
-      <div className="absolute end-4 top-4 z-10">
-        <LanguageToggle lang={lang} />
-      </div>
+    <>
+      <SiteHeader lang={lang} />
+      <main
+        className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-10 sm:px-6 sm:py-16"
+        dir={dirOf(lang)}
+        lang={lang}
+        style={{ fontFamily: fontOf(lang) }}
+      >
+        <header className="text-center">
+          <h1 className="text-3xl font-bold sm:text-5xl">
+            {isAr ? "قدّم طلب شراكة" : "Request a partnership"}
+          </h1>
+          <p className="text-muted-foreground mx-auto mt-4 max-w-xl">
+            {isAr
+              ? "عرّفنا باسمك واسم نشاطك وفكرة التعاون. يراجع الفريق طلبك ويتواصل معك لمناقشة التفاصيل."
+              : "Tell us your name, business, and collaboration idea. The team will review your request and follow up to discuss the details."}
+          </p>
+        </header>
 
-      <header className="text-center">
-        <p className="font-medium text-primary text-sm">
-          {isAr ? "شبكة الشركاء" : "Partner Network"}
-        </p>
-        <h1 className="mt-2 font-bold text-4xl md:text-5xl">
-          {isAr ? "طلب انضمام" : "Apply to join"}
-        </h1>
-        <p className="mx-auto mt-4 max-w-xl text-muted-foreground">
-          {isAr
-            ? "أرسل بياناتك على واتساب بضغطة واحدة، ونرد عليك بمسار الشراكة والعمولة أو سعر الامتياز خلال يوم عمل."
-            : "Send your details on WhatsApp in one tap; we reply with the partner track, commission rate or franchise price within one business day."}
-        </p>
-      </header>
-
-      <section className="rounded-2xl border p-6">
-        <h2 className="font-semibold text-xl">
-          {isAr ? "المسارات المتاحة" : "Available tracks"}
-        </h2>
-        <ul className="mt-3 flex flex-col gap-2 text-muted-foreground">
-          {tracks.map((t) => (
-            <li key={t} className="flex gap-2">
-              <span aria-hidden>•</span>
-              <span>{t}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="flex flex-col items-center gap-4 rounded-2xl border bg-muted/30 p-6">
-        <a
-          className="w-full rounded-lg bg-primary px-6 py-3 text-center font-medium text-primary-foreground"
-          href={`https://wa.me/${WHATSAPP}?text=${message}`}
-          rel="noreferrer"
-          target="_blank"
+        <section
+          aria-labelledby="topics-heading"
+          className="rounded-2xl border p-5 sm:p-6"
         >
-          {isAr ? "أرسل الطلب على واتساب" : "Send the request on WhatsApp"}
-        </a>
-        <p className="text-xs text-muted-foreground">
-          {isAr
-            ? "الدعم عبر واتساب فقط، ولا نستقبل مكالمات على هذا الرقم."
-            : "Support is WhatsApp only; no calls are received on this number."}
-        </p>
-      </section>
+          <h2 className="text-xl font-semibold" id="topics-heading">
+            {isAr ? "موضوعات يمكنك طرحها" : "Topics you can discuss"}
+          </h2>
+          <ul className="text-muted-foreground mt-3 list-disc space-y-2 ps-5">
+            {topics.map((topic) => (
+              <li key={topic}>{topic}</li>
+            ))}
+          </ul>
 
-      <p className="text-center text-sm text-muted-foreground">
-        <Link className="underline" href="/partners">
-          {isAr ? "برنامج الشراكة" : "Partner program"}
-        </Link>
-        {" · "}
-        <Link className="underline" href="/pricing">
-          {isAr ? "الأسعار" : "Pricing"}
-        </Link>
-        {" · "}
-        <Link className="underline" href="/terms">
-          {isAr ? "شروط الاستخدام" : "Terms"}
-        </Link>
-      </p>
-    </main>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <a
+              className="bg-primary text-primary-foreground inline-flex min-h-11 items-center rounded-lg px-4 py-2 font-medium"
+              href={emailUrl}
+            >
+              {isAr ? "أرسل طلبًا بالبريد" : "Send a request by email"}
+            </a>
+            {hasWhatsApp && (
+              <a
+                className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 font-medium"
+                href={`/wa?intent=partnership&lang=${lang}`}
+                rel="noreferrer"
+                target="_blank"
+              >
+                {isAr
+                  ? "أرسل الطلب على واتساب"
+                  : "Send the request on WhatsApp"}
+              </a>
+            )}
+            <Link
+              className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 font-medium"
+              href="/contact"
+            >
+              {isAr ? "خيارات التواصل الأخرى" : "Other contact options"}
+            </Link>
+          </div>
+        </section>
+
+        <nav
+          aria-label={isAr ? "روابط الشراكة" : "Partnership links"}
+          className="text-muted-foreground flex flex-wrap justify-center gap-x-5 text-sm"
+        >
+          <Link
+            className="inline-flex min-h-11 items-center underline"
+            href="/partners"
+          >
+            {isAr ? "الشركاء والثقة" : "Partners and Trust"}
+          </Link>
+          <Link
+            className="inline-flex min-h-11 items-center underline"
+            href="/pricing"
+          >
+            {isAr ? "الأسعار" : "Pricing"}
+          </Link>
+          <Link
+            className="inline-flex min-h-11 items-center underline"
+            href="/terms"
+          >
+            {isAr ? "شروط الاستخدام" : "Terms of use"}
+          </Link>
+        </nav>
+      </main>
+    </>
   );
 }

@@ -80,42 +80,42 @@ export const readinessItems = [
   {
     ar: "الذكاء الاصطناعي والمحادثة",
     en: "AI and chat",
-    arState: "تحتاج تحققاً تشغيلياً",
-    enState: "Runtime verification needed",
+    arState: "بحسب المساحة والمزود",
+    enState: "Workspace and provider dependent",
     arDetail:
-      "تطبيق المحادثة قائم، لكن فشل حفظ الرسائل رُصد سابقاً ولم تُثبت معالجته بهذه النسخة. لا تعني جاهزية الصفحة نجاح كل طلب.",
+      "المحادثة والمستندات المحفوظة متاحة بعد تسجيل الدخول. راجع نتيجة الطلب وحالة الحفظ، وأعد فتح المستند للتأكد من التعديلات. تشغيل الأدوات يعتمد على صلاحياتك وخطتك وجاهزية المزود.",
     enDetail:
-      "Chat exists, but previously observed message-save failures have not been proven fixed by this revision. A page loading does not validate every request.",
+      "Signed-in workspaces support chat and saved documents. Check each request result and save status, then reopen a document to verify edits. Tool execution depends on permissions, plan limits and provider readiness.",
   },
   {
     ar: "الموصلات",
     en: "Connectors",
-    arState: "جاهزية متفاوتة",
-    enState: "Mixed readiness",
+    arState: "تحقق لكل حساب",
+    enState: "Verify each account",
     arDetail:
-      "مسارات إعداد لـGoogle Drive وGmail وn8n وGitHub وVercel. حالة حسابك لا تُقرأ هنا، وقد رُصدت أخطاء قاعدة بيانات في حالة اتصال GitHub وVercel. بقية البطاقات ليست موصلات مفعّلة.",
+      "تعرض إعدادات الموصلات حالة حسابك واختبار الاتصال. حفظ بيانات الاتصال وحده لا يثبت نجاحه؛ وحالة «تم التحقق» لا تثبت تنفيذ كل إجراء. الخدمات غير المعدّة والقدرات القادمة تظهر منفصلة.",
     enDetail:
-      "Setup paths exist for Google Drive, Gmail, n8n, GitHub and Vercel. Account status is not read here; GitHub/Vercel status endpoints showed database errors. Other catalog entries are not activated connectors.",
+      "Connection settings show your account status and offer a connection test. Saved credentials alone do not prove a connection works; Verified does not prove every action has run. Unconfigured services and coming-soon capabilities are listed separately.",
   },
   {
     ar: "المتصفح البعيد",
     en: "Remote browser",
-    arState: "غير متصل",
-    enState: "Not connected",
+    arState: "يتطلب فحص خدمة التنفيذ",
+    enState: "Execution service check required",
     arDetail:
-      "المتاح معاينة HTML معزولة فقط. الجلسات البعيدة تحتاج خدمة تنفيذ مستقلة وتفويضاً وعزل المستخدمين.",
+      "معاينة HTML المعزولة تختلف عن جلسة المتصفح البعيد. راجع جاهزية خدمة التنفيذ في مساحة المتصفح قبل بدء جلسة؛ وتظل صلاحيات الحساب وعزل مساحة العمل مطلوبة.",
     enDetail:
-      "Only an isolated HTML preview is available. Remote sessions require an execution service, authorization and user isolation.",
+      "An isolated HTML preview is separate from a remote browser session. Check the execution service in the browser workspace before starting a session; account authorization and workspace isolation still apply.",
   },
   {
     ar: "الاستضافة والنطاق",
     en: "Hosting and domain",
-    arState: "ملاحظة بتاريخ محدد",
-    enState: "Dated observation",
+    arState: "حالة النشر منفصلة",
+    enState: "Check the deployment separately",
     arDetail:
-      "فحص 31 أكتوبر 2026 أظهر zooka-ai.com على Vercel مع HTTPS 200. لا توجد مراقبة حية في هذه الصفحة، ولم يُتحقق من موارد AWS المرسلة.",
+      "هذه الصفحة ليست مراقبة حية. تحقق من حالة النشر وسجلات التشغيل عند حدوث مشكلة؛ استجابة النطاق عبر HTTPS وحدها لا تثبت سلامة الدخول أو الحفظ أو الموصلات.",
     enDetail:
-      "The October 31, 2026 check showed zooka-ai.com on Vercel with HTTPS 200. This page is not a live monitor; reported AWS resources were not verified.",
+      "This page is not a live monitor. Check deployment status and runtime logs when investigating a problem; an HTTPS response alone does not validate sign-in, saving or connectors.",
   },
   {
     ar: "النشر والتخزين السحابي",
@@ -123,8 +123,8 @@ export const readinessItems = [
     arState: "غير مفعّلة في الاستوديو",
     enState: "Not enabled in Studio",
     arDetail:
-      "الحفظ محلي والنسخ الاحتياطية غير مشفّرة. لا مزامنة سحابية أو نشر تلقائي، ولا محفظة مالية أو اتصالات فضائية ضمن هذه النسخة.",
+      "محرر HTML في الاستوديو يحفظ المشاريع والنسخ الاحتياطية غير المشفّرة في المتصفح، ولا ينشرها أو يزامنها سحابياً تلقائياً. مستندات مساحة العمل لها مسار حفظ مستقل.",
     enDetail:
-      "Storage is local and backups unencrypted. No cloud sync, automatic deployment, financial wallet or satellite service is included.",
+      "The Studio HTML editor saves local projects and unencrypted backups in this browser, without automatic publishing or cloud sync. Workspace documents use a separate save flow.",
   },
 ] as const;

@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 import {
-  bigint,
   boolean,
   foreignKey,
   index,
@@ -25,6 +24,19 @@ export const user = pgTable("User", {
   password: varchar("password", { length: 64 }),
   // Set only by the verification flow (pending migration 0029).
   emailVerifiedAt: timestamp("emailVerifiedAt"),
+  /*
+   * Signup time and first-touch channel (migration 0067). Both were absent, so
+   * the funnel could not be joined to acquisition at all. Rows created before
+   * 0067 carry the migration timestamp, not their real signup time.
+   */
+  // Nullable on purpose: accounts that predate 0067 have no trustworthy signup
+  // date, so they stay NULL instead of inheriting the migration timestamp. New
+  // rows get now() from the column default attached after the column was added.
+  createdAt: timestamp("createdAt").defaultNow(),
+  signupSource: varchar("signupSource", { length: 64 }),
+  signupMedium: varchar("signupMedium", { length: 64 }),
+  signupCampaign: varchar("signupCampaign", { length: 64 }),
+  signupReferrer: varchar("signupReferrer", { length: 190 }),
 });
 
 /**
@@ -627,6 +639,48 @@ export const agentProject = pgTable(
 
 export type AgentProject = InferSelectModel<typeof agentProject>;
 
+export const workspaceSkill = pgTable(
+  "WorkspaceSkill",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 64 }).notNull(),
+    description: text("description").notNull(),
+    instructions: text("instructions").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    nameUnique: unique("WorkspaceSkill_organizationId_name_key").on(table.organizationId, table.name),
+  })
+);
+
+export type WorkspaceSkill = InferSelectModel<typeof workspaceSkill>;
+
+export const workspaceSecret = pgTable(
+  "WorkspaceSecret",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 64 }).notNull(),
+    encryptedValue: text("encryptedValue").notNull(),
+    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
+  },
+  (table) => ({
+    nameUnique: unique("WorkspaceSecret_organizationId_name_key").on(table.organizationId, table.name),
+  })
+);
+
+export const workspaceSecretSettings = pgTable("WorkspaceSecretSettings", {
+  organizationId: uuid("organizationId").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  detectionEnabled: boolean("detectionEnabled").notNull().default(true),
+});
+
 /**
  * A document an agent produced for one project, kept with the task that made it.
  *
@@ -660,58 +714,9 @@ export const browserSession = pgTable(
     lastSeenAt: timestamp("lastSeenAt", { withTimezone: true }),
     expiresAt: timestamp("expiresAt", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("endedAt", { withTimezone: true }),
-    /**
-     * Ids of a Chromium-owned browser context and its tab (migration 0058). NULL means the session is
-     * not resumable across workers, which is the honest state for every row created before this.
-     * The engine endpoint is deliberately absent: BROWSER_CDP_URL can carry a token.
-     */
-    browserContextId: text("browserContextId"),
-    targetId: text("targetId"),
   },
   (table) => ({
     orgStatusIdx: index("BrowserSession_org_status_idx").on(table.organizationId, table.status, table.createdAt),
-    targetIdx: index("BrowserSession_target_idx")
-      .on(table.targetId)
-      .where(sql`"targetId" IS NOT NULL`),
-  })
-);
-
-/**
- * The spend book (migration 0059). Append-only: a reservation, its settlement and any correction are
- * separate rows, so history is never rewritten. Money is numeric(18,9) and handled as integer
- * micro-dollars in code; no float ever touches a bill.
- *
- * Deliberately absent: prompt text, raw cache keys, credentials, payloads. An identifier, a version
- * and a hash are enough to reproduce a decision without putting customer content in accounting.
- */
-export const usageLedger = pgTable(
-  "UsageLedger",
-  {
-    id: uuid("id").primaryKey().notNull().defaultRandom(),
-    organizationId: varchar("organizationId", { length: 64 }).notNull(),
-    userId: varchar("userId", { length: 64 }),
-    taskId: uuid("taskId"),
-    stepId: uuid("stepId"),
-    kind: varchar("kind", { length: 16 }).notNull(),
-    status: varchar("status", { length: 24 }).notNull().default("pending"),
-    provider: varchar("provider", { length: 64 }).notNull(),
-    model: varchar("model", { length: 128 }).notNull(),
-    promptId: varchar("promptId", { length: 128 }),
-    promptVersion: varchar("promptVersion", { length: 32 }),
-    promptHash: varchar("promptHash", { length: 64 }),
-    inputTokens: bigint("inputTokens", { mode: "number" }).notNull().default(0),
-    outputTokens: bigint("outputTokens", { mode: "number" }).notNull().default(0),
-    cached: boolean("cached").notNull().default(false),
-    cacheKeyHash: varchar("cacheKeyHash", { length: 64 }),
-    costUsd: numeric("costUsd", { precision: 18, scale: 9 }).notNull().default("0"),
-    latencyMs: integer("latencyMs"),
-    requestId: varchar("requestId", { length: 128 }).notNull(),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    orgTimeIdx: index("UsageLedger_org_time_idx").on(table.organizationId, table.createdAt),
-    taskIdx: index("UsageLedger_task_idx").on(table.taskId),
-    requestUnique: unique("UsageLedger_request_unique").on(table.organizationId, table.requestId, table.kind),
   })
 );
 
@@ -827,6 +832,9 @@ export const agentIdentity = pgTable(
       .notNull()
       .default("unclaimed"),
     scopes: json("scopes").$type<string[]>().notNull().default([]),
+    updateWithoutApproval: boolean("updateWithoutApproval").notNull().default(true),
+    deleteWithoutApproval: boolean("deleteWithoutApproval").notNull().default(false),
+    sendMessagesWithoutApproval: boolean("sendMessagesWithoutApproval").notNull().default(false),
     environment: varchar("environment", { length: 24 }).notNull().default("production"),
     status: varchar("status", { length: 24 }).notNull().default("active"),
     // Nullable on purpose: null means "use the deployment default", which is what every
@@ -846,6 +854,24 @@ export const agentIdentity = pgTable(
     orgIdx: index("AgentIdentity_organizationId_idx").on(table.organizationId),
     slugIdx: unique("AgentIdentity_slug_key").on(table.slug),
     keyIdx: index("AgentIdentity_keyHash_idx").on(table.keyHash),
+  })
+);
+
+export const agentTemplateLink = pgTable(
+  "AgentTemplateLink",
+  {
+    agentId: uuid("agentId")
+      .primaryKey()
+      .notNull()
+      .references(() => agentIdentity.id, { onDelete: "cascade" }),
+    organizationId: varchar("organizationId", { length: 64 }).notNull(),
+    tokenHash: varchar("tokenHash", { length: 64 }).notNull().unique(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revokedAt", { withTimezone: true }),
+  },
+  (table) => ({
+    organizationIdx: index("AgentTemplateLink_organizationId_idx").on(table.organizationId),
   })
 );
 
@@ -1060,3 +1086,366 @@ export const agentDeployment = pgTable(
     envIdx: index("AgentDeployment_environment_idx").on(table.environment),
   })
 );
+
+/**
+ * ZOOKA Mail (migration 0060).
+ *
+ * These definitions mirror lib/db/migrations/pending/0060_zooka_mail.sql, which
+ * is the authority: the SQL is what runs, and tests/unit/mail-migration.test.ts
+ * keeps the two in step. RLS is enabled with no policies on every table, so the
+ * restricted runtime role cannot read them; all access goes through
+ * lib/mail/repository.ts with an organizationId in every statement.
+ */
+export const mailAddress = pgTable(
+  "MailAddress",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    localPart: varchar("localPart", { length: 64 }).notNull(),
+    address: varchar("address", { length: 254 }).notNull(),
+    status: varchar("status", { length: 16 }).notNull().default("reserved"),
+    provider: varchar("provider", { length: 16 }).notNull().default("hosted"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    localPartKey: unique("MailAddress_localPart_key").on(table.localPart),
+    addressKey: unique("MailAddress_address_key").on(table.address),
+    organizationIndex: index("MailAddress_organizationId_idx").on(table.organizationId),
+    userIndex: index("MailAddress_userId_idx").on(table.userId),
+  })
+);
+
+export const mailMessage = pgTable(
+  "MailMessage",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    mailAddressId: uuid("mailAddressId")
+      .notNull()
+      .references(() => mailAddress.id, { onDelete: "cascade" }),
+    provider: varchar("provider", { length: 16 }).notNull().default("hosted"),
+    providerMessageId: text("providerMessageId"),
+    threadId: text("threadId"),
+    direction: varchar("direction", { length: 8 }).notNull().default("inbound"),
+    folder: varchar("folder", { length: 12 }).notNull().default("inbox"),
+    fromAddress: varchar("fromAddress", { length: 254 }).notNull(),
+    fromName: text("fromName"),
+    toAddresses: jsonb("toAddresses").notNull().default([]),
+    subject: text("subject"),
+    snippet: text("snippet"),
+    bodyHtml: text("bodyHtml"),
+    bodyText: text("bodyText"),
+    receivedAt: timestamp("receivedAt").notNull().defaultNow(),
+    isRead: boolean("isRead").notNull().default(false),
+    hasAttachments: boolean("hasAttachments").notNull().default(false),
+    aiSummary: text("aiSummary"),
+    aiSummaryAt: timestamp("aiSummaryAt"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    folderIndex: index("MailMessage_folder_idx").on(
+      table.organizationId,
+      table.mailAddressId,
+      table.folder,
+      table.receivedAt
+    ),
+  })
+);
+
+export const mailDraft = pgTable(
+  "MailDraft",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    mailAddressId: uuid("mailAddressId")
+      .notNull()
+      .references(() => mailAddress.id, { onDelete: "cascade" }),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    toAddresses: jsonb("toAddresses").notNull().default([]),
+    subject: text("subject"),
+    bodyText: text("bodyText"),
+    aiGenerated: boolean("aiGenerated").notNull().default(false),
+    status: varchar("status", { length: 12 }).notNull().default("draft"),
+    sentMessageId: uuid("sentMessageId"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    ownerIndex: index("MailDraft_owner_idx").on(table.organizationId, table.userId, table.status),
+  })
+);
+
+export const mailAttachment = pgTable(
+  "MailAttachment",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    messageId: uuid("messageId")
+      .notNull()
+      .references(() => mailMessage.id, { onDelete: "cascade" }),
+    filename: varchar("filename", { length: 255 }).notNull(),
+    contentType: varchar("contentType", { length: 128 }).notNull(),
+    sizeBytes: integer("sizeBytes").notNull(),
+    storageKey: text("storageKey"),
+    status: varchar("status", { length: 12 }).notNull().default("pending"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    messageIndex: index("MailAttachment_message_idx").on(table.messageId),
+  })
+);
+
+export const mailAudit = pgTable(
+  "MailAudit",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("userId"),
+    action: varchar("action", { length: 48 }).notNull(),
+    targetId: uuid("targetId"),
+    metadata: jsonb("metadata").notNull().default({}),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    organizationIndex: index("MailAudit_organization_created_idx").on(
+      table.organizationId,
+      table.createdAt
+    ),
+  })
+);
+
+/**
+ * TikTok connection, scoped to the person who authorized it.
+ *
+ * The workspace-scoped OAuthConnection table cannot carry this: TikTok tokens
+ * belong to a human creator, and one workspace may hold several creators. The
+ * unique key is therefore (organizationId, userId), so two users in the same
+ * workspace can never overwrite each other's authorization.
+ */
+export const tiktokConnection = pgTable(
+  "TikTokConnection",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("userId").notNull(),
+    openId: varchar("openId", { length: 128 }).notNull(),
+    displayName: varchar("displayName", { length: 200 }),
+    avatarUrl: text("avatarUrl"),
+    scopes: varchar("scopes", { length: 300 }),
+    encryptedTokens: text("encryptedTokens").notNull(),
+    accessExpiresAt: timestamp("accessExpiresAt"),
+    refreshExpiresAt: timestamp("refreshExpiresAt"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    userUnique: unique("TikTokConnection_organization_user_key").on(
+      table.organizationId,
+      table.userId
+    ),
+    organizationIndex: index("TikTokConnection_organization_idx").on(
+      table.organizationId
+    ),
+  })
+);
+
+/** One row per upload attempt, so status is a fact we recorded, not a guess. */
+export const tiktokUpload = pgTable(
+  "TikTokUpload",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("userId").notNull(),
+    publishId: varchar("publishId", { length: 128 }).notNull(),
+    fileName: varchar("fileName", { length: 255 }).notNull(),
+    fileSize: integer("fileSize").notNull(),
+    mimeType: varchar("mimeType", { length: 64 }).notNull(),
+    status: varchar("status", { length: 32 }).notNull().default("INIT"),
+    failReason: varchar("failReason", { length: 200 }),
+    uploadedBytes: integer("uploadedBytes"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    publishUnique: unique("TikTokUpload_publish_key").on(table.publishId),
+    ownerIndex: index("TikTokUpload_owner_created_idx").on(
+      table.organizationId,
+      table.userId,
+      table.createdAt
+    ),
+  })
+);
+
+/**
+ * The publish queue n8n drains. Kept separate from TikTokUpload on purpose:
+ * TikTokUpload records what TikTok said about an upload, while this table
+ * records what was asked for, by whom, and how many times it was tried.
+ */
+export const tiktokPublishJob = pgTable(
+  "TikTokPublishJob",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    jobKey: varchar("jobKey", { length: 128 }).notNull(),
+    mediaUrl: varchar("mediaUrl", { length: 2048 }).notNull(),
+    caption: varchar("caption", { length: 2200 }),
+    status: varchar("status", { length: 24 }).notNull().default("PENDING"),
+    attempts: integer("attempts").notNull().default(0),
+    claimedAt: timestamp("claimedAt"),
+    publishId: varchar("publishId", { length: 128 }),
+    lastError: varchar("lastError", { length: 300 }),
+    nextAttemptAt: timestamp("nextAttemptAt"),
+    lastAttemptAt: timestamp("lastAttemptAt"),
+    deadAt: timestamp("deadAt"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    jobUnique: unique("TikTokPublishJob_org_jobkey_key").on(
+      table.organizationId,
+      table.jobKey
+    ),
+    dueIndex: index("TikTokPublishJob_due_idx").on(
+      table.organizationId,
+      table.status,
+      table.createdAt
+    ),
+  })
+);
+
+/** Append-only: every job state change, so the history is auditable. */
+export const tiktokPublishEvent = pgTable(
+  "TikTokPublishEvent",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    jobId: uuid("jobId")
+      .notNull()
+      .references(() => tiktokPublishJob.id, { onDelete: "cascade" }),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: varchar("type", { length: 32 }).notNull(),
+    detail: varchar("detail", { length: 300 }),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    jobIndex: index("TikTokPublishEvent_job_idx").on(table.jobId, table.createdAt),
+  })
+);
+
+/**
+ * Platform roles, independent of any workspace (pending migration 0063).
+ *
+ * A row here is the only thing that grants platform administration: workspace
+ * ownership, an email address or a session claim never does. Rows are written
+ * by scripts/admin/platform-role.mjs, which records who granted what and why.
+ */
+export const platformRole = pgTable("PlatformRole", {
+  userId: uuid("userId")
+    .primaryKey()
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  role: varchar("role", { enum: ["super_admin", "admin"] }).notNull(),
+  grantedBy: varchar("grantedBy", { length: 128 }).notNull(),
+  reason: text("reason").notNull(),
+  grantedAt: timestamp("grantedAt").notNull().defaultNow(),
+});
+
+export const platformAuditLog = pgTable(
+  "PlatformAuditLog",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    actorUserId: uuid("actorUserId"),
+    action: varchar("action", { length: 64 }).notNull(),
+    target: varchar("target", { length: 256 }),
+    outcome: varchar("outcome", { length: 16 }).notNull(),
+    metadata: jsonb("metadata").notNull().default({}),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    createdIndex: index("PlatformAuditLog_created_idx").on(table.createdAt),
+  })
+);
+
+/**
+ * A platform-wide switch the command center can flip without a deploy.
+ *
+ * Deliberately tiny: one row per switch, the JSON value, and who changed it. `emergency_stop`
+ * is the only key today; the table exists so a second switch does not need a second table.
+ */
+export const platformFlag = pgTable(
+  "PlatformFlag",
+  {
+    key: varchar("key", { length: 64 }).primaryKey().notNull(),
+    value: jsonb("value").notNull().default({}),
+    note: text("note"),
+    updatedBy: uuid("updatedBy").references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    updatedIndex: index("PlatformFlag_updatedAt_idx").on(table.updatedAt),
+  })
+);
+
+/**
+ * One external sender linked to one workspace agent.
+ *
+ * `secretName` points at a row in WorkspaceSecret that holds the provider
+ * credential as JSON, so a token rotation never touches this table and no
+ * credential is ever stored next to the conversation it belongs to.
+ */
+export const agentChannel = pgTable(
+  "AgentChannel",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    provider: varchar("provider", { length: 16 }).notNull(),
+    externalId: varchar("externalId", { length: 64 }).notNull(),
+    displayName: varchar("displayName", { length: 120 }),
+    secretName: varchar("secretName", { length: 64 }).notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    messageCount: integer("messageCount").notNull().default(0),
+    lastSeenAt: timestamp("lastSeenAt", { withTimezone: true }),
+    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    senderUnique: unique("AgentChannel_organizationId_provider_externalId_key").on(
+      table.organizationId,
+      table.provider,
+      table.externalId
+    ),
+    senderLookup: index("AgentChannel_provider_externalId_idx").on(table.provider, table.externalId),
+  })
+);
+
+export type AgentChannel = InferSelectModel<typeof agentChannel>;

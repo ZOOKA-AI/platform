@@ -1,3 +1,8 @@
+import { operationalRequestWithoutDocument } from "@/lib/artifacts/request-intent";
+import {
+  documentAttemptCache,
+  documentSignal,
+} from "@/lib/artifacts/document-lifecycle";
 import { tool, type UIMessageStreamWriter } from "ai";
 import type { Session } from "next-auth";
 import { z } from "zod";
@@ -10,67 +15,110 @@ import { generateUUID } from "@/lib/utils";
 
 type CreateDocumentProps = {
   session: Session;
+  requestSignal?: AbortSignal;
+  requestText?: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
 };
 
-export const createDocument = ({ session, dataStream }: CreateDocumentProps) =>
-  tool({
+export const createDocument = ({
+  session,
+  dataStream,
+  requestSignal,
+  requestText,
+}: CreateDocumentProps) => {
+  const once = documentAttemptCache();
+  return tool({
     description:
       "Create a document for a writing or content creation activities. This tool will call other functions that will generate the contents of the document based on the title and kind.",
     inputSchema: z.object({
       title: z.string(),
       kind: z.enum(artifactKinds),
     }),
-    execute: async ({ title, kind }) => {
-      const id = generateUUID();
+    execute: async ({ title, kind }, { abortSignal, toolCallId }) =>
+      once(toolCallId, async () => {
+        if (requestText && operationalRequestWithoutDocument(requestText)) {
+          return {
+            state: "BLOCKED" as const,
+            error: "document_not_requested",
+            content:
+              "NOT_EXECUTED — طلب إصلاح أو فحص لا يُستبدل بمستند / Operational work was not executed by creating a document.",
+          };
+        }
+        const signal = documentSignal(
+          requestSignal && abortSignal
+            ? AbortSignal.any([requestSignal, abortSignal])
+            : (requestSignal ?? abortSignal)
+        );
+        const id = generateUUID();
 
-      dataStream.write({
-        type: "data-kind",
-        data: kind,
-        transient: true,
-      });
+        dataStream.write({
+          type: "data-kind",
+          data: kind,
+          transient: true,
+        });
 
-      dataStream.write({
-        type: "data-id",
-        data: id,
-        transient: true,
-      });
+        dataStream.write({
+          type: "data-id",
+          data: id,
+          transient: true,
+        });
 
-      dataStream.write({
-        type: "data-title",
-        data: title,
-        transient: true,
-      });
+        dataStream.write({
+          type: "data-title",
+          data: title,
+          transient: true,
+        });
 
-      dataStream.write({
-        type: "data-clear",
-        data: null,
-        transient: true,
-      });
+        dataStream.write({
+          type: "data-clear",
+          data: null,
+          transient: true,
+        });
 
-      const documentHandler = documentHandlersByArtifactKind.find(
-        (documentHandlerByArtifactKind) =>
-          documentHandlerByArtifactKind.kind === kind
-      );
+        const documentHandler = documentHandlersByArtifactKind.find(
+          (documentHandlerByArtifactKind) =>
+            documentHandlerByArtifactKind.kind === kind
+        );
 
-      if (!documentHandler) {
-        throw new Error(`No document handler found for kind: ${kind}`);
-      }
+        if (!documentHandler) {
+          throw new Error(`No document handler found for kind: ${kind}`);
+        }
 
-      await documentHandler.onCreateDocument({
-        id,
-        title,
-        dataStream,
-        session,
-      });
+        try {
+          await documentHandler.onCreateDocument({
+            id,
+            title,
+            dataStream,
+            session,
+            requestText,
+            abortSignal: signal,
+          });
 
-      dataStream.write({ type: "data-finish", data: null, transient: true });
-
-      return {
-        id,
-        title,
-        kind,
-        content: "A document was created and is now visible to the user.",
-      };
-    },
+          return {
+            id,
+            title,
+            kind,
+            content:
+              "Document content was saved and read back. This is not proof of any repository repair or deployment.",
+            persisted: true,
+          };
+        } catch {
+          const error = signal.aborted
+            ? "document_cancelled_or_timed_out"
+            : "document_generation_or_save_failed";
+          dataStream.write({
+            type: "data-document-error",
+            data: error,
+            transient: true,
+          });
+          return { error, state: "NOT_VERIFIED" as const };
+        } finally {
+          dataStream.write({
+            type: "data-finish",
+            data: null,
+            transient: true,
+          });
+        }
+      }),
   });
+};

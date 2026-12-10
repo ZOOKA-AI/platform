@@ -11,9 +11,15 @@ operation that produced it, and `parentAssetId` for lineage. RLS plus a tenant p
 `(projectId, organizationId)` to `AgentProject` means a row cannot name one workspace and belong to
 another.
 
-Bytes live under `STUDIO_MEDIA_DIR/<organizationId>/<assetId>.<ext>`. The path is never taken from a
-request, so another workspace's id resolves to nothing. Quota: `STUDIO_QUOTA_BYTES` (2 GB default),
-checked before the write.
+Bytes live in private Vercel Blob under `<organizationId>/studio-media/<assetId>-<suffix>.<ext>`, the
+same store chat images use; the row records `blob:<pathname>` (`lib/studio/storage.ts`). A serverless
+filesystem does not survive a redeploy or a cold start, so nothing is persisted locally: ffmpeg, Piper
+and rembg work on scratch copies that are deleted when the operation ends, and
+`assertDurableStoragePath` refuses to record any path that is not a Blob pathname. Without
+`BLOB_READ_WRITE_TOKEN` a write is refused with `storage_not_configured`. Rows written before this
+change still carry a local path; reading one whose file is gone answers 410 `asset_bytes_missing`.
+The path is never taken from a request, so another workspace's id resolves to nothing. Quota: `STUDIO_QUOTA_BYTES` (2 GB default),
+reserved atomically when an upload row is inserted, including outstanding direct uploads.
 
 ## Image
 
@@ -48,12 +54,23 @@ Aspects: 9:16 (1080×1920), 1:1 (1080×1080), 16:9 (1920×1080).
 
 ## Audio
 
-Upload mp3/wav/m4a, then `trim` (`-ss`, `-t`, `loudnorm`), `gain` (`volume=±NdB`), or `mix` (music
-ducked by `gainDb`, voice at unity, `amix`, `alimiter`). All through ffmpeg; the result is a real AAC
-`.m4a` with a measured duration.
+In `/workspace/studio`, **الصوت → إضافة صوت** accepts MP3, WAV or M4A. The file is selected after
+upload so you can listen to it or switch to **الفيديو** and use it as the soundtrack. Choose **بدون
+صوت** for a silent render. Playback uses the original private bytes, with byte-range requests
+for seeking. An old failed upload offers **إعادة فحص الصوت**: the server checks its stored bytes
+again without asking you to upload a duplicate.
 
-Text-to-speech and AI voice are **not implemented**: they need a provider with rights-cleared voices,
-and the studio does not pretend otherwise.
+Audio above 4 MiB goes directly from the browser to the existing private Blob store, up to the
+40 MiB audio limit. The server reserves space and issues a ten-minute, non-overwrite grant for
+one server-chosen pathname and content type; it marks the row ready only after checking the
+stored length and inspecting the track. An interrupted upload stays visible for retry or removal.
+Its quota reservation cannot be removed while the write grant remains valid.
+
+Uploads recognise common browser MIME aliases and use an audio extension only when the browser
+omits the type or sends `application/octet-stream`. A server-side media reader checks the declared
+container for an audio packet and measures the track; neither playback nor inspection requires
+ffmpeg. Editing (`trim`, `gain`, `mix`) and video export still require the local ffmpeg/ffprobe
+engine. An audio edit creates a new AAC `.m4a`; Arabic narration also requires Piper (below).
 
 ## Background removal
 
@@ -130,22 +147,29 @@ cycle, a workflow error, and a deadline that expires instead of hanging.
 
 | Variable | Purpose |
 |---|---|
-| `STUDIO_MEDIA_DIR` | where bytes live, per workspace |
+| `BLOB_READ_WRITE_TOKEN` | the private Blob store the bytes live in (shared with chat images) |
 | `STUDIO_QUOTA_BYTES` | workspace storage ceiling |
 | `STUDIO_FONT_FILE` | a TTF that can shape the scripts you need; without it, text is refused |
 | `COMFYUI_ENDPOINT`, `COMFYUI_API_TOKEN`, `COMFYUI_WORKFLOW_FILE` | optional generation |
 | `COMFYUI_POLL_MS`, `COMFYUI_TIMEOUT_MS` | polling cadence and deadline |
 
 ffmpeg must exist on the host. Serverless functions are a poor fit for video: no persistent disk, short
-duration limits, and `ffprobe` on every upload. A worker host with a volume is the honest requirement.
+duration limits, and `ffprobe` for video inspection.
 
 ## What is verified, and what is not
 
-Verified by `scripts/acceptance/studio-acceptance.mjs` (40/40 on real files): upload with server-side
+An earlier run of `scripts/acceptance/studio-acceptance.mjs` verified (40/40 on real files): upload with server-side
 measurement, resize to 1080×1920, crop to 600×600, PNG download of 103,989 bytes, 9:16 render
 (45,894-byte MP4, H.264 1080×1920, 4.00 s, audio muxed), audio gain (AAC, 2.02 s), voiceover mix, 1:1
 render with title and fades (1080×1080 H.264), provider status telling the truth, generation refused
 with blockers, cross-tenant 404 on file/list/edit, and persistence across logout/login.
+
+For audio alone, set `ACCEPT_BASE_URL`, `ACCEPT_EMAIL` and `ACCEPT_PASSWORD` for an authorised
+disposable workspace, then run `pnpm exec tsx scripts/acceptance/studio-audio.ts` (optionally
+`ACCEPT_BROWSER=webkit`). It uploads two test assets through the picker: an M4A and a WAV above
+the Function body limit. It checks playback, seeking, exact private range bytes and selecting or
+removing each soundtrack in the video tab, without rendering or invoking a provider. The earlier
+run does not establish these results on the current deployment.
 
 Also verified: a real cutout whose downloaded corner alpha is 0 and centre is opaque, a non-commercial
 model refused with 403, 6.84 s of Arabic narration downloaded as AAC, and Latin text refused by the
