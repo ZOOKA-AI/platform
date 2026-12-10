@@ -152,6 +152,8 @@ const REASON_AR: Record<string, string> = {
   tool_not_assigned: "الوكيل اللي استلم المهمة مش مسموح له بالأداة دي.",
   emergency_stop: "إيقاف الطوارئ شغّال في مساحة العمل.",
   run_unavailable: "العامل ماقدرش يبدأ التنفيذ دلوقتي.",
+  workspace_readiness_unavailable:
+    "الفحص بدأ، لكن قاعدة البيانات ما ردّتش على خطوة من خطواته. ابدأ فحصًا جديدًا بعد عودة الخدمة.",
   completed_without_evidence:
     "التنفيذ قال إنه خلص من غير أي دليل، فمش هنعتبره نجاح.",
   retry_limit_reached: "المهمة وصلت لأقصى عدد محاولات.",

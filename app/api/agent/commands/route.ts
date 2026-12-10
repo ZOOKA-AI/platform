@@ -82,7 +82,7 @@ export async function POST(request: Request) {
         "@/lib/agents/run-owned-task"
       );
       try {
-        ranNow = await runOwnedTask(organizationId, queuedTask.taskId);
+        ranNow = await runOwnedTask(organizationId, queuedTask.taskId, user.id);
       } catch {
         ranNow = { ok: false, error: "run_unavailable" };
       }
@@ -114,9 +114,14 @@ export async function POST(request: Request) {
         // on its way; once it is done, cancelled or failed, the state speaks for itself.
         message:
           execution.phase === "queued" && !execution.immediateRunFailed
-            ? [describeCommandState(execution), result.message].filter(Boolean).join("\n")
-            : execution.phase === "running" || execution.phase === "awaiting_approval"
-              ? [describeCommandState(execution), result.message].filter(Boolean).join("\n")
+            ? [describeCommandState(execution), result.message]
+                .filter(Boolean)
+                .join("\n")
+            : execution.phase === "running" ||
+                execution.phase === "awaiting_approval"
+              ? [describeCommandState(execution), result.message]
+                  .filter(Boolean)
+                  .join("\n")
               : describeCommandState(execution),
       },
       { status: 200, headers: { "cache-control": "no-store" } }

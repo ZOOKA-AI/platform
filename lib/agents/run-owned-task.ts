@@ -11,7 +11,7 @@ import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
 /**
- * Runs one known task of one workspace, entirely inside that workspace's tenant transaction.
+ * Runs one known task of one workspace, always within that workspace's tenant scope.
  *
  * The cross-tenant scheduler deliberately refuses the production database (its platform connection
  * must never point at it), so production work that a workspace owner starts, or that the daily cron
@@ -21,52 +21,77 @@ import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
  */
 export async function runOwnedTask(
   organizationId: string,
-  taskId: string
+  taskId: string,
+  userId: string | null = null
 ): Promise<
   | WorkerOutcome
   | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
-  return withCommanderScope(organizationId, async () => {
-    const task = await getTask({ organizationId, taskId });
-    if (!task) {
-      return {
-        ok: false as const,
-        status: "rejected" as const,
+  const work = await withCommanderScope(
+    organizationId,
+    async () => {
+      const task = await getTask({ organizationId, taskId });
+      if (!task) {
+        return {
+          ok: false as const,
+          status: "rejected" as const,
+          taskId,
+          error: "task_not_found",
+        };
+      }
+      const payload = (task.payload ?? {}) as Record<string, unknown>;
+      const tool =
+        typeof payload.tool === "string" && WORKER_TOOLS[payload.tool]
+          ? payload.tool
+          : null;
+      if (!tool) {
+        return {
+          ok: false as const,
+          status: "rejected" as const,
+          taskId,
+          error: "task_has_no_tool",
+        };
+      }
+      // An assigned task runs as its agent or not at all. An unassigned one runs as an
+      // active agent that is already allowed this tool, so the worker's own gate passes.
+      const agent = task.ownerAgentId
+        ? await agentIdentityForTask(organizationId, task.ownerAgentId)
+        : await firstAgentIdentityWithTool(organizationId, tool);
+      if (!agent) {
+        return {
+          ok: false as const,
+          status: "rejected" as const,
+          taskId,
+          error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
+        };
+      }
+      const toolInput = {
         taskId,
-        error: "task_not_found",
+        tool,
+        payload: toolPayloadFor(tool, payload),
       };
-    }
-    const payload = (task.payload ?? {}) as Record<string, unknown>;
-    const tool =
-      typeof payload.tool === "string" && WORKER_TOOLS[payload.tool]
-        ? payload.tool
-        : null;
-    if (!tool) {
-      return {
-        ok: false as const,
-        status: "rejected" as const,
-        taskId,
-        error: "task_has_no_tool",
-      };
-    }
-    // An assigned task runs as its agent or not at all. An unassigned one runs as an
-    // active agent that is already allowed this tool, so the worker's own gate passes.
-    const agent = task.ownerAgentId
-      ? await agentIdentityForTask(organizationId, task.ownerAgentId)
-      : await firstAgentIdentityWithTool(organizationId, tool);
-    if (!agent) {
-      return {
-        ok: false as const,
-        status: "rejected" as const,
-        taskId,
-        error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
-      };
-    }
-    return runTask(agent as never, {
-      taskId,
-      tool,
-      payload: toolPayloadFor(tool, payload),
-    });
+      if (tool !== "workspace_readiness_inspect") {
+        return {
+          kind: "inline" as const,
+          outcome: await runTask(agent as never, toolInput),
+        };
+      }
+      return { kind: "inspection" as const, agent, toolInput };
+    },
+    userId
+  );
+
+  if (work.kind !== "inline" && work.kind !== "inspection") {
+    return work;
+  }
+  if (work.kind === "inline") {
+    return work.outcome;
+  }
+  // Commit an inspector attempt before its independent read. If PostgreSQL
+  // aborts that read, record the failure in a fresh tenant-scoped transaction.
+  return runTask(work.agent as never, {
+    ...work.toolInput,
+    step: (perform) => withCommanderScope(organizationId, perform, userId),
   });
 }
 
