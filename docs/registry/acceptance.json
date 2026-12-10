@@ -232,6 +232,18 @@
       "title": "ZOOKA_ONE_CLICK_CONNECT",
       "date": "2026-12-05",
       "source": "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7427334049"
+    },
+    {
+      "id": "ORD-035",
+      "title": "ZOOKA_DIRECT_SERVER_PURCHASE / ZOOKA_HETZNER_CLOUD_001 / ZOOKA_CLOUD_ACCOUNT_CREATION / ZOOKA_HETZNER_COMPLETE_REGISTRATION: first owned server ZOOKA-CLOUD-001, stop before payment",
+      "date": "2026-12-05",
+      "source": "owner chat 2026-12-05 06:18–06:32 Dubai (Claude session); checkpoint in #344"
+    },
+    {
+      "id": "ORD-036",
+      "title": "ZOOKA_CONTINUE_MASTER_EXECUTION: new visions (ZOOKA Egypt, government integrations, Egyptian innovation, ZOOKA Cloud Provider, gradual provider independence, server management, Hostinger/Hetzner connectors, independent voice/video engines, grants and funding)",
+      "date": "2026-12-05",
+      "source": "owner chat 2026-12-05 06:41 Dubai (Claude session); checkpoint in #344"
     }
   ],
   "requirements": [
@@ -1378,7 +1390,8 @@
         "https://github.com/ZOOKA-AI/platform/pull/505"
       ],
       "orders": [
-        "ORD-026"
+        "ORD-026",
+        "ORD-036"
       ]
     },
     {
@@ -2807,7 +2820,8 @@
       "orders": [
         "ORD-001",
         "ORD-003",
-        "ORD-004"
+        "ORD-004",
+        "ORD-036"
       ]
     },
     {
@@ -2838,6 +2852,97 @@
       "orders": [
         "ORD-002",
         "ORD-014"
+      ]
+    },
+    {
+      "id": "VIS-ZOOKA-EGYPT",
+      "source": "ORD-036",
+      "requirement": "ZOOKA Egypt: نسخة مخصصة للسوق المصري (اللغة واللهجة المصرية، الدفع والأسعار المحلية، المحتوى والخدمات المحلية) فوق نفس المنصة ودون فصل البيانات عن العزل القائم.",
+      "owner": "claude",
+      "status": "OPEN",
+      "acceptance": "مساحة عمل مصرية تعمل بالعربية المصرية مع أسعار وطرق دفع محلية معتمدة، واختبار مستخدم من مصر على الإنتاج.",
+      "evidence": [],
+      "orders": [
+        "ORD-036"
+      ]
+    },
+    {
+      "id": "VIS-GOV-INTEGRATIONS",
+      "source": "ORD-036",
+      "requirement": "تكاملات حكومية مصرح بها فقط عبر واجهات رسمية واتفاقيات معتمدة، دون انتحال جهة أو جمع بيانات غير مصرح.",
+      "owner": "owner",
+      "status": "BLOCKED",
+      "acceptance": "قائمة الجهات والواجهات الرسمية المتاحة، وموافقة مكتوبة أو شروط استخدام لكل جهة، ثم موصل واحد مختبر.",
+      "evidence": [],
+      "orders": [
+        "ORD-036"
+      ],
+      "blocker": "يتطلب اتفاقيات وصلاحيات رسمية من الجهات الحكومية عبر المالك"
+    },
+    {
+      "id": "VIS-EGYPT-INNOVATION",
+      "source": "ORD-036/ORD-026",
+      "requirement": "المشاركة في برامج الابتكار الوطني المصري (حاضنات، مسابقات، برامج دعم) بملفات صحيحة دون ادعاء اعتماد غير صادر.",
+      "owner": "codex",
+      "status": "OPEN",
+      "acceptance": "سجل فرص مصرية بالمصدر والأهلية والموعد، وتقديم واحد على الأقل بموافقة المالك.",
+      "evidence": [],
+      "orders": [
+        "ORD-036",
+        "ORD-026"
+      ]
+    },
+    {
+      "id": "VIS-ZOOKA-CLOUD-PROVIDER",
+      "source": "ORD-036/ORD-035",
+      "requirement": "ZOOKA Cloud Provider: تقديم موارد حوسبة وتخزين ونشر للعملاء على خوادم زوكا، مع عزل المستأجرين والفوترة بالحجز والتسوية وحدود الاستخدام.",
+      "owner": "claude",
+      "status": "OPEN",
+      "acceptance": "مستأجران معزولان على خادم زوكا ينشر كل منهما تطبيقًا ويُحاسب بحجز وتسوية، مع إثبات منع الوصول المتبادل.",
+      "evidence": [],
+      "orders": [
+        "ORD-036",
+        "ORD-035"
+      ]
+    },
+    {
+      "id": "VIS-PROVIDER-INDEPENDENCE",
+      "source": "ORD-036",
+      "requirement": "الاستقلال التدريجي عن المزودين: نقل الأحمال المناسبة إلى خوادم زوكا بعد مقارنة التكلفة والأداء، مع الإبقاء على الإنتاج حتى نجاح الاختبار.",
+      "owner": "claude",
+      "status": "OPEN",
+      "acceptance": "خطة نقل لكل حمل بمقارنة تكلفة وأداء، ونقل حمل واحد غير حرج مع تراجع مجرب.",
+      "evidence": [],
+      "orders": [
+        "ORD-036"
+      ]
+    },
+    {
+      "id": "VIS-SERVER-MANAGEMENT",
+      "source": "ORD-035/ORD-036",
+      "requirement": "إدارة الخوادم والموارد: ZOOKA-CLOUD-001 (Hetzner CX43 ألمانيا، Ubuntu 24.04، نسخ احتياطي) كنواة أولى للوكيل السيادي وDocker وFFmpeg وPiper وPostgreSQL التجريبي وGit وDeploy، مع جدار حماية وعزل خدمات ونسخ احتياطي قبل نقل أي بيانات.",
+      "owner": "claude",
+      "status": "BLOCKED",
+      "acceptance": "خادم قائم بتكلفة شهرية مسجلة ضمن الموافقة، وصول SSH بمفتاح فقط، جدار حماية، نسخ احتياطي مستعاد بنجاح، ومراقبة.",
+      "evidence": [
+        "Hetzner sign-up started with info@zooka-ai.com (contact page: name filled)"
+      ],
+      "orders": [
+        "ORD-035",
+        "ORD-036"
+      ],
+      "blocker": "عنوان المالك وهاتفه ودولة إقامته، الدفع، تفعيل البريد، التحقق من الهوية و2FA بيد المالك؛ والتكلفة تحتاج موافقته الصريحة"
+    },
+    {
+      "id": "VIS-HOSTING-CONNECTORS",
+      "source": "ORD-036",
+      "requirement": "موصلات Hostinger وHetzner لإدارة الخوادم والنطاقات من زوكا عبر API الرسمي برموز المستأجر المشفرة وصلاحيات أدنى، دون شراء آلي.",
+      "owner": "claude",
+      "status": "OPEN",
+      "acceptance": "ربط حساب حقيقي وقراءة الخوادم والفواتير، وإجراء إداري مصرح (إعادة تشغيل) بموافقة، مع منع الشراء دون تأكيد المالك.",
+      "evidence": [],
+      "orders": [
+        "ORD-036"
       ]
     }
   ],
