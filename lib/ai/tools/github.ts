@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import { getIntegrationTokens } from "@/lib/integrations/catalog";
@@ -68,26 +69,27 @@ type GhResult = { ok: true; data: unknown; status: number; hasNextPage: boolean 
  * the workspace connection. The tools read only the OAuth store before, so a workspace that
  * pasted a token saw "connected" on the card and "not connected" here.
  */
-async function githubToken(organizationId: string) {
+async function githubToken(organizationId: string, runDb: IntegrationDbPhase) {
   // An expired OAuth token was preferred over a working one: production 2026-11-29, the OAuth row
   // expired on 2026-11-19 and every GitHub read answered "GitHub rejected the stored token" while
   // a valid token sat in integration_connection. The OAuth token is used only while it is current.
   // The OAuth token expires every 8 hours; it is refreshed with its stored refresh token first.
-  const fresh = await getFreshGitHubOAuthToken(organizationId).catch(() => null);
+  const fresh = await getFreshGitHubOAuthToken(organizationId, runDb).catch(() => null);
   if (fresh) return fresh;
-  const bundle = await getStoredOAuthTokenBundle(organizationId, "github").catch(() => null);
-  const stored = await getIntegrationTokens(organizationId, "github").catch(() => null);
+  const bundle = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github")).catch(() => null);
+  const stored = await runDb(() => getIntegrationTokens(organizationId, "github")).catch(() => null);
   if (typeof stored?.accessToken === "string" && stored.accessToken) return stored.accessToken;
   // Nothing else stored: the expired token still yields an honest AUTH_EXPIRED from GitHub.
-  return (bundle?.tokens.accessToken as string | undefined) ?? (await getOAuthAccessToken(organizationId, "github"));
+  return (bundle?.tokens.accessToken as string | undefined) ?? (await runDb(() => getOAuthAccessToken(organizationId, "github")));
 }
 
-async function gh(
+async function githubRequest(
   organizationId: string,
   path: string,
-  init?: { method: string; body?: unknown }
+  init?: { method: string; body?: unknown },
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<GhResult> {
-  const token = await githubToken(organizationId);
+  const token = await githubToken(organizationId, runDb);
   if (!token) {
     return { ok: false, error: NOT_CONNECTED, status: null, code: "not_connected", state: "NOT_CONNECTED" };
   }
@@ -217,9 +219,10 @@ function encodePath(path: string) {
 async function defaultBranch(
   organizationId: string,
   owner: string,
-  repo: string
+  repo: string,
+  runDb: IntegrationDbPhase
 ): Promise<{ ok: true; name: string } | GhFailure> {
-  const result = await gh(organizationId, `/repos/${owner}/${repo}`);
+  const result = await githubRequest(organizationId, `/repos/${owner}/${repo}`, undefined, runDb);
   if (!result.ok) {
     return result;
   }
@@ -243,9 +246,11 @@ export async function githubCommitExists(
   organizationId: string,
   owner: string,
   repo: string,
-  sha: string
+  sha: string,
+  userId?: string | null
 ): Promise<{ exists: true; date?: string } | { exists: false } | null> {
-  const result = await gh(organizationId, `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`);
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+  const result = await githubRequest(organizationId, `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`, undefined, runDb);
   if (result.ok) {
     const date = str(asRecord(asRecord(asRecord(result.data).commit).committer).date);
     return { exists: true, ...(date ? { date } : {}) };
@@ -253,7 +258,12 @@ export async function githubCommitExists(
   return result.status === 404 || result.status === 422 ? { exists: false } : null;
 }
 
-export function createGitHubTools(organizationId: string, options: { chatId?: string } = {}) {
+export function createGitHubTools(organizationId: string, options: { chatId?: string; userId?: string | null } = {}) {
+  const runDb = options.userId
+    ? integrationDbPhases({ organizationId, userId: options.userId })
+    : inCurrentIntegrationScope;
+  const gh = (org: string, path: string, init?: { method: string; body?: unknown }) =>
+    githubRequest(org, path, init, runDb);
   const returnTo = options.chatId ? `/chat/${options.chatId}` : null;
   return {
     listGitHubRepos: tool({
@@ -668,7 +678,7 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
         if (!isSafeBranch(branch) || !isSafeFilePath(path)) {
           return { error: "Invalid branch or file path. No write attempted." };
         }
-        const base = await defaultBranch(organizationId, owner, repo);
+        const base = await defaultBranch(organizationId, owner, repo, runDb);
         if (!base.ok) {
           return failed(base, returnTo);
         }
@@ -792,7 +802,7 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
               "Combined file content exceeds 200000 bytes. No write attempted.",
           };
         }
-        const base = await defaultBranch(organizationId, owner, repo);
+        const base = await defaultBranch(organizationId, owner, repo, runDb);
         if (!base.ok) {
           return failed(base, returnTo);
         }
@@ -908,7 +918,7 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
       }),
       needsApproval: true,
       execute: async ({ owner, repo, head, title, body }) => {
-        const base = await defaultBranch(organizationId, owner, repo);
+        const base = await defaultBranch(organizationId, owner, repo, runDb);
         if (!base.ok) {
           return failed(base, returnTo);
         }

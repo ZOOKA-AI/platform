@@ -6,6 +6,7 @@ import { firstImageUrl, renderMarkdown } from "@/lib/blog/markdown";
 import { selectRelatedPosts } from "@/lib/blog/related";
 import { getPublishedPost, listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 type PageProps = { params: Promise<{ slug: string }> };
@@ -92,12 +93,12 @@ async function BlogPostContent({ params }: PageProps) {
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(articleLd) }}
       />
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbs) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbs) }}
       />
 
       <nav className="text-muted-foreground text-sm">

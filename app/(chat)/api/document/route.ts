@@ -1,18 +1,27 @@
 import type { ArtifactKind } from "@/components/artifact";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   deleteDocumentsByIdAfterTimestamp,
   getDocumentsById,
   saveDocument,
 } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
-import { optionalIntIsValid, queryParamIsValid, uuidSchema } from "@/lib/validation/chat";
+import {
+  optionalIntIsValid,
+  queryParamIsValid,
+  uuidSchema,
+} from "@/lib/validation/chat";
 
 async function GETImpl(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
-  const idValid = queryParamIsValid(id, uuidSchema, "id", "must be a valid document id");
+  const idValid = queryParamIsValid(
+    id,
+    uuidSchema,
+    "id",
+    "must be a valid document id"
+  );
   if (!idValid.ok) {
     return idValid.response;
   }
@@ -41,13 +50,21 @@ async function GETImpl(request: Request) {
     return new ChatbotError("not_found:document").toResponse();
   }
 
-  return Response.json(documents, { status: 200 });
+  return Response.json(documents, {
+    status: 200,
+    headers: { "cache-control": "private, no-store" },
+  });
 }
 
 async function POSTImpl(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
-  const idValid = queryParamIsValid(id, uuidSchema, "id", "must be a valid document id");
+  const idValid = queryParamIsValid(
+    id,
+    uuidSchema,
+    "id",
+    "must be a valid document id"
+  );
   if (!idValid.ok) {
     return idValid.response;
   }
@@ -81,13 +98,21 @@ async function POSTImpl(request: Request) {
     organizationId: context.organizationId,
   });
 
-  return Response.json(document, { status: 200 });
+  return Response.json(document, {
+    status: 200,
+    headers: { "cache-control": "private, no-store" },
+  });
 }
 
 async function DELETEImpl(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
-  const idValid = queryParamIsValid(id, uuidSchema, "id", "must be a valid document id");
+  const idValid = queryParamIsValid(
+    id,
+    uuidSchema,
+    "id",
+    "must be a valid document id"
+  );
   if (!idValid.ok) {
     return idValid.response;
   }

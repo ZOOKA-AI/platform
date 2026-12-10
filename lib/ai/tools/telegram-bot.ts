@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -11,14 +12,15 @@ import {
  * message. Sending is the only write here, and the tool description tells the
  * model to confirm the chat and the text with the user first.
  */
-export function createTelegramBotTools(organizationId: string) {
+export function createTelegramBotTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     readTelegramBot: tool({
       description:
         "Read the connected Telegram bot: username, display name, whether it can join groups, its webhook URL and pending update count.",
       inputSchema: z.object({}),
       execute: async () => {
-        const result = await getTelegramBot(organizationId);
+        const result = await getTelegramBot(organizationId, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -33,7 +35,7 @@ export function createTelegramBotTools(organizationId: string) {
         chatId: z.string().describe("Numeric Telegram chat id."),
       }),
       execute: async ({ chatId }) => {
-        const result = await getTelegramChat(organizationId, chatId.trim());
+        const result = await getTelegramChat(organizationId, chatId.trim(), runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -52,7 +54,8 @@ export function createTelegramBotTools(organizationId: string) {
         const result = await sendTelegramMessage(
           organizationId,
           chatId.trim(),
-          text
+          text,
+          runDb
         );
         if (!result.ok) {
           return { error: result.error };

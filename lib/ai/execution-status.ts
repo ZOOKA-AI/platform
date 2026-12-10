@@ -112,6 +112,8 @@ export type RunReport = {
     selected: string;
     reason: string;
     estimatedCostUsd: number | null;
+    /** Catalog estimate from recorded usage. Older reports used actualCostUsd for this estimate. */
+    usageEstimateUsd?: number | null;
     actualCostUsd: number | null;
     inputTokens: number | null;
     outputTokens: number | null;

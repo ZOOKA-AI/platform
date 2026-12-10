@@ -16,7 +16,7 @@ import {
   type TenantRunner,
   type TenantTx,
 } from "./tenant";
-import { runWithCommanderDb } from "./tenant-context";
+import { commanderActiveDb, runWithCommanderDb } from "./tenant-context";
 import { assertDatabaseBinding, primaryDatabaseUrl } from "./connection-policy";
 import { postgresTlsOptions } from "./tls-options.mjs";
 
@@ -137,53 +137,60 @@ export async function runInTenantTransaction<T>(
 
   // drizzle's own transaction, so the handle published below is a real query
   // builder over one pinned connection rather than a foreign object.
-  return base.transaction(async (tx) => {
-    await tx.execute(sql`select set_config(${TENANT_SETTING}, ${context.organizationId}, true)`);
+  const lifetime = { active: true };
+  try {
+    return await base.transaction(async (tx) => {
+      await tx.execute(sql`select set_config(${TENANT_SETTING}, ${context.organizationId}, true)`);
 
-    // Membership rows and other user-owned data are looked up by user id before
-    // any organisation is known (workspace resolution at login). Without this the
-    // user-owned policies would see no user and fail closed on a valid session.
-    if (context.userId) {
-      await tx.execute(sql`select set_config(${TENANT_USER_SETTING}, ${context.userId}, true)`);
+      // Membership rows and other user-owned data are looked up by user id before
+      // any organisation is known (workspace resolution at login). Without this the
+      // user-owned policies would see no user and fail closed on a valid session.
+      if (context.userId) {
+        await tx.execute(sql`select set_config(${TENANT_USER_SETTING}, ${context.userId}, true)`);
 
-      // app_is_member() reads auth.uid(), which resolves the JWT claim and not
-      // app.user_id. Without the claim every member-scoped policy evaluates to
-      // false and the tables only stay readable because a parallel
-      // app.organization_id policy happens to exist. Publishing the claim is what
-      // makes those five policies mean what their names say.
-      await tx.execute(
-        sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: context.userId, role: "authenticated" })}, true)`
+        // app_is_member() reads auth.uid(), which resolves the JWT claim and not
+        // app.user_id. Without the claim every member-scoped policy evaluates to
+        // false and the tables only stay readable because a parallel
+        // app.organization_id policy happens to exist. Publishing the claim is what
+        // makes those five policies mean what their names say.
+        await tx.execute(
+          sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: context.userId, role: "authenticated" })}, true)`
+        );
+        await tx.execute(
+          sql`select set_config('request.jwt.claim.sub', ${context.userId}, true)`
+        );
+      }
+
+      // drizzle's postgres-js driver returns the row list itself, not a { rows } envelope.
+      const applied = await tx.execute<{ current: string | null }>(
+        sql`select current_setting(${TENANT_SETTING}, true) as current`
       );
-      await tx.execute(
-        sql`select set_config('request.jwt.claim.sub', ${context.userId}, true)`
+      if (applied[0]?.current !== context.organizationId) {
+        throw new TenantScopeError("invalid_context", "tenant context did not take effect");
+      }
+
+      // Refuses a superuser or BYPASSRLS connection before any Commander work runs.
+      const role = await tx.execute<{ rolsuper: boolean; rolbypassrls: boolean }>(
+        sql`select rolsuper, rolbypassrls from pg_roles where rolname = current_user`
       );
-    }
+      const current = role[0];
+      if (!current) {
+        throw new TenantScopeError("privileged_role", "cannot determine the current role");
+      }
+      if (current.rolsuper || current.rolbypassrls) {
+        throw new TenantScopeError(
+          "privileged_role",
+          "tenant-scoped work refused: the connection role bypasses row level security"
+        );
+      }
 
-    // drizzle's postgres-js driver returns the row list itself, not a { rows } envelope.
-    const applied = await tx.execute<{ current: string | null }>(
-      sql`select current_setting(${TENANT_SETTING}, true) as current`
-    );
-    if (applied[0]?.current !== context.organizationId) {
-      throw new TenantScopeError("invalid_context", "tenant context did not take effect");
-    }
-
-    // Refuses a superuser or BYPASSRLS connection before any Commander work runs.
-    const role = await tx.execute<{ rolsuper: boolean; rolbypassrls: boolean }>(
-      sql`select rolsuper, rolbypassrls from pg_roles where rolname = current_user`
-    );
-    const current = role[0];
-    if (!current) {
-      throw new TenantScopeError("privileged_role", "cannot determine the current role");
-    }
-    if (current.rolsuper || current.rolbypassrls) {
-      throw new TenantScopeError(
-        "privileged_role",
-        "tenant-scoped work refused: the connection role bypasses row level security"
-      );
-    }
-
-    return runWithCommanderDb(tx, () => work());
-  }) as Promise<T>;
+      return runWithCommanderDb(tx, () => work(), lifetime);
+    }) as Promise<T>;
+  } finally {
+    // Captured stream callbacks must not reuse this handle, but it stays active
+    // until COMMIT/ROLLBACK has actually completed, not just until work returns.
+    lifetime.active = false;
+  }
 }
 
 /**
@@ -203,4 +210,32 @@ export function runAfterResponseInTenant<T>(
     return work();
   }
   return runInTenantTransaction(context, work);
+}
+
+/**
+ * One committed database phase around work that also calls an external service.
+ * Admission must return from this phase before sending a provider request, and
+ * settlement must use a later phase. Refuse an ambient transaction: nesting here
+ * would either retain a savepoint or pin another pool connection during I/O.
+ */
+export async function runInTenantPhase<T>(
+  context: TenantContext,
+  work: () => Promise<T>
+): Promise<T> {
+  if (commanderActiveDb()) {
+    throw new Error("tenant_phase_requires_unscoped_call");
+  }
+  if (tenantScopeEnabled()) return runInTenantTransaction(context, work);
+
+  // A DB phase is atomic even before the tenant rollout. Clear only an absent
+  // or completed context (the active guard above has already refused nesting).
+  return runWithCommanderDb(null, async () => {
+    const { db } = await import("./queries");
+    const lifetime = { active: true };
+    try {
+      return await db.transaction((tx) => runWithCommanderDb(tx, work, lifetime));
+    } finally {
+      lifetime.active = false;
+    }
+  });
 }

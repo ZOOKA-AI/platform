@@ -1,3 +1,5 @@
+// DB boundaries are exercised with a real database in streamed-provider-phases.test.ts.
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_: unknown, work: () => unknown) => work() }));
 import { asSchema, simulateReadableStream, streamText } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -135,7 +137,7 @@ describe("generateVideo tool input", () => {
   it.each([1219, 50_000])("preserves a supported %i-character prompt", async (length) => {
     const prompt = "  A quiet coastal scene.\nلقطة واسعة، دون نص.  ".padEnd(length, "x");
     const input = { prompt, seconds: 8, mode: "text" as const };
-    const schema = asSchema(createGenerateVideo({ organizationId: "org-a" }).inputSchema);
+    const schema = asSchema(createGenerateVideo({ organizationId: "org-a", userId: "user-a" }).inputSchema);
 
     const parsed = await schema.validate!(input);
 
@@ -144,7 +146,7 @@ describe("generateVideo tool input", () => {
   });
 
   it("rejects a prompt beyond the documented 50,000-character bound", async () => {
-    const schema = asSchema(createGenerateVideo({ organizationId: "org-a" }).inputSchema);
+    const schema = asSchema(createGenerateVideo({ organizationId: "org-a", userId: "user-a" }).inputSchema);
     const parsed = await schema.validate!({ prompt: "x".repeat(50_001), seconds: 8, mode: "text" });
 
     expect(parsed.success).toBe(false);
@@ -177,7 +179,7 @@ describe("generateVideo tool input", () => {
     const result = streamText({
       model,
       prompt: "Generate the requested video.",
-      tools: { generateVideo: createGenerateVideo({ organizationId: "org-a" }) },
+      tools: { generateVideo: createGenerateVideo({ organizationId: "org-a", userId: "user-a" }) },
       maxRetries: 0,
     });
     await result.consumeStream();
@@ -217,7 +219,7 @@ describe("generateVideoForAgent gates", () => {
   it("queues nothing when no provider is configured", async () => {
     vi.stubEnv("FAL_KEY", "");
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "a villa",
     });
     expect(result.state).toBe("NOT_CONFIGURED");
@@ -229,7 +231,7 @@ describe("generateVideoForAgent gates", () => {
     vi.stubEnv("FAL_KEY", "k");
     state.paid = false;
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "a villa",
     });
     expect(result.state).toBe("BLOCKED");
@@ -241,7 +243,7 @@ describe("generateVideoForAgent gates", () => {
     vi.stubEnv("FAL_KEY", "k");
     state.cap = 0.01;
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "a villa",
       seconds: 10,
     });
@@ -257,7 +259,7 @@ describe("generateVideoForAgent gates", () => {
     vi.stubEnv("FAL_KEY", "test-key");
     state.cap = 0.25;
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "a coastal scene",
       seconds: 8,
     });
@@ -278,7 +280,7 @@ describe("generateVideoForAgent gates", () => {
         VIDEO_WORKSPACE_MONTHLY_CAP_USD: value,
       });
       const result = await generateVideoForAgent({
-        organizationId: "org-a",
+        organizationId: "org-a", userId: "user-a",
         prompt: "a villa",
       });
       expect(result).toMatchObject({
@@ -300,7 +302,7 @@ describe("generateVideoForAgent gates", () => {
       >("@/lib/studio/paid-switch");
       state.cap = actual.spendCapUsd({ RUNCOMFY_MAX_SPEND_USD: value });
       const result = await generateVideoForAgent({
-        organizationId: "org-a",
+        organizationId: "org-a", userId: "user-a",
         prompt: "a villa",
       });
       expect(result).toMatchObject({
@@ -317,7 +319,7 @@ describe("generateVideoForAgent gates", () => {
     vi.stubEnv("FAL_KEY", "k");
     fal.submitFal.mockResolvedValue(receipt);
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "a villa",
       seconds: 5,
     });
@@ -346,7 +348,7 @@ describe("generateVideoForAgent gates", () => {
     vi.stubEnv("FAL_KEY", "k");
     fal.submitFal.mockRejectedValue(new Error("401 unauthorized: invalid key"));
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "a villa",
     });
     // #326 classifies an invalid key as BLOCKED; the reserved job is still closed at zero cost.
@@ -370,7 +372,7 @@ describe("generateVideoForAgent gates", () => {
     vi.stubEnv("FAL_KEY", "k");
     fal.submitFal.mockRejectedValue(new Error(message));
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "private prompt",
     });
     expect(result).toMatchObject({ jobId: "job-1" });
@@ -389,7 +391,7 @@ describe("generateVideoForAgent gates", () => {
     fal.submitFal.mockRejectedValue(
       Object.assign(new Error("provider failure"), fields)
     );
-    await generateVideoForAgent({ organizationId: "org-a", prompt: "private" });
+    await generateVideoForAgent({ organizationId: "org-a", userId: "user-a", prompt: "private" });
     expect(JSON.parse(db.settleVideoJob.mock.calls[0][0].error).code).toBe(
       code
     );
@@ -399,7 +401,7 @@ describe("generateVideoForAgent gates", () => {
     vi.stubEnv("FAL_KEY", "k");
     db.reserveVideoJob.mockResolvedValue({ id: null, spentUsd: 0.45 });
     const result = await generateVideoForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       prompt: "a villa",
       seconds: 5,
     });
@@ -423,7 +425,7 @@ describe("generateVideoForAgent gates", () => {
       order.push("submit");
       return receipt;
     });
-    await generateVideoForAgent({ organizationId: "org-a", prompt: "a villa" });
+    await generateVideoForAgent({ organizationId: "org-a", userId: "user-a", prompt: "a villa" });
     expect(order).toEqual(["reserve", "submit"]);
   });
 });
@@ -441,7 +443,7 @@ describe("status and cancellation", () => {
       costUsd: null,
     });
     const result = await readMediaJobForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       jobId: "job-1",
     });
     expect(result).toMatchObject({
@@ -456,7 +458,7 @@ describe("status and cancellation", () => {
   it("refuses a job that belongs to another workspace", async () => {
     db.getVideoJobState.mockResolvedValue(null);
     const result = await readMediaJobForAgent({
-      organizationId: "org-b",
+      organizationId: "org-b", userId: "user-b",
       jobId: "job-9",
     });
     expect(result.state).toBe("NOT_FOUND");
@@ -483,7 +485,7 @@ describe("status and cancellation", () => {
       video: { url: "https://cdn.fal/v.mp4" },
     });
     const result = await readMediaJobForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       jobId: "job-1",
     });
     expect(result).toMatchObject({
@@ -511,7 +513,7 @@ describe("status and cancellation", () => {
     });
     fal.falStatus.mockRejectedValue(new Error("network down"));
     const result = await readMediaJobForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       jobId: "job-1",
     });
     expect(result.state).toBe("QUEUED");
@@ -531,7 +533,7 @@ describe("status and cancellation", () => {
     });
     fal.falCancel.mockResolvedValue({ cancelled: true });
     const result = await cancelMediaJobForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       jobId: "job-1",
     });
     expect(fal.falCancel).toHaveBeenCalledTimes(1);
@@ -557,7 +559,7 @@ describe("status and cancellation", () => {
       costUsd: null,
     });
     const result = await cancelMediaJobForAgent({
-      organizationId: "org-a",
+      organizationId: "org-a", userId: "user-a",
       jobId: "job-1",
     });
     expect(fal.falCancel).not.toHaveBeenCalled();

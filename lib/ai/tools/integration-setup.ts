@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { tool } from "ai";
 import { z } from "zod";
@@ -16,7 +17,8 @@ import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
  * account and credential from zero, where to paste it, and a live proof that a
  * connection actually answers.
  */
-export function createIntegrationSetupTools(organizationId: string) {
+export function createIntegrationSetupTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     listIntegrationCatalog: tool({
       description:
@@ -27,6 +29,7 @@ export function createIntegrationSetupTools(organizationId: string) {
         // verifyIntegration for a single provider, not to a catalog listing.
         const status = await getLiveIntegrationStatus(organizationId, {
           googleConfigured: isGoogleDriveConfigured(),
+          runDb,
         });
         return {
           count: INTEGRATION_PROVIDERS.length,
@@ -81,7 +84,8 @@ export function createIntegrationSetupTools(organizationId: string) {
       execute: async ({ providerId }) => {
         return checkIntegrationReadiness(
           organizationId,
-          resolveProviderId(providerId)
+          resolveProviderId(providerId),
+          runDb
         );
       },
     }),

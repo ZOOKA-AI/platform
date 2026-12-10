@@ -41,17 +41,16 @@ import {
 } from "@/lib/ai/provider-diagnostics";
 import {
   allowedModelIds,
-  chatModels,
   modelSupportsTools,
   paidModelIds,
 } from "@/lib/ai/models";
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import { isAccessDeniedError, recordModelAccessDenied, recordModelFailure, recordModelSuccess } from "@/lib/ai/routing/health";
-import { costUsd } from "@/lib/ai/routing/registry";
-import { costCeilingFor, parseRoutingSelection, type RouteDecision, routeModel } from "@/lib/ai/routing/router";
-import { gatewayDeniedModelIds } from "@/lib/ai/routing/registry";
+import { costUsd, gatewayDeniedModelIds, MODEL_REGISTRY } from "@/lib/ai/routing/registry";
+import { costCeilingFor, NoEligibleModelError, parseRoutingSelection, type RouteDecision, routeModel } from "@/lib/ai/routing/router";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
 import {
+  canServeExactModel,
   describeModelRoute,
   GATEWAY_FALLBACK_MODEL,
   getLanguageModel,
@@ -132,7 +131,7 @@ import { chatLimitResponse } from "@/lib/ai/chat-limit-errors";
 import { workspacePlans } from "@/lib/saas/plans";
 import { checkQuota } from "@/lib/saas/quota";
 import { classifyTurn } from "@/lib/saas/turn-usage";
-import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
+import { runAfterResponseInTenant, runInTenantPhase } from "@/lib/db/tenant-client";
 import type { ChatMessage } from "@/lib/types";
 import { convertToUIMessages, generateUUID } from "@/lib/utils";
 import { rebuildApprovalHistory } from "@/lib/ai/approval-history";
@@ -172,7 +171,7 @@ function getStreamContext() {
   }
 }
 
-async function POSTImpl(request: Request) {
+async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) {
   let requestBody: PostRequestBody;
 
   // A ceiling on the whole payload, before it is parsed or sent to a model.
@@ -233,8 +232,7 @@ async function POSTImpl(request: Request) {
     let { message, messages, history } = requestBody;
 
     // Routing: "route:<mode>" asks the router to pick; a concrete id is the user's manual choice
-    // and is kept as is. The first pass runs without paid models, before the plan is known; a
-    // second pass below widens it for paid workspaces.
+    // and is kept as is. Automatic admission uses the workspace's actual entitlement below.
     const routingMode = parseRoutingSelection(selectedChatModel);
     const routingText = (message?.parts ?? messages?.at(-1)?.parts ?? [])
       .map((part) => ("text" in part && typeof part.text === "string" ? part.text : ""))
@@ -252,20 +250,6 @@ async function POSTImpl(request: Request) {
         0,
       ) + routingText.length) / 4,
     );
-    const routingUnavailable = new Set(unavailableModelIds(chatModels.map((model) => model.id), process.env));
-    let routeDecision: RouteDecision | undefined;
-    if (routingMode !== "manual") {
-      routeDecision = routeModel({
-        mode: routingMode,
-        task: routingTask,
-        inputTokens: routingInputTokens,
-        allowPaid: false,
-        unavailable: routingUnavailable,
-        costCeilingUsd: costCeilingFor("free"),
-      });
-      selectedChatModel = routeDecision.modelId;
-    }
-
     const botResult = await botVerdict;
 
     /*
@@ -292,12 +276,12 @@ async function POSTImpl(request: Request) {
       }
     }
 
-    if (!allowedModelIds.has(selectedChatModel)) {
+    if (routingMode === "manual" && !allowedModelIds.has(selectedChatModel)) {
       return new ChatbotError("bad_request:api").toResponse();
     }
     // Refuse before anything is stored or counted: a model this deployment cannot
     // serve used to fail after the message was saved and a usage event recorded.
-    if (unavailableModelIds([selectedChatModel], process.env).length > 0) {
+    if (routingMode === "manual" && unavailableModelIds([selectedChatModel], process.env).length > 0) {
       return new ChatbotError(
         "bad_request:api",
         `Model ${selectedChatModel} is not available on this deployment`,
@@ -306,7 +290,7 @@ async function POSTImpl(request: Request) {
     // A manual pick the gateway is known to refuse failed on every step of every reply before
     // falling over (production 2026-11-29: anthropic/claude-haiku-4.5, 2-3 failures per reply).
     // Substitute once, up front, and report the switch so the reply still names both models.
-    const requestedModel = selectedChatModel;
+    let requestedModel = selectedChatModel;
     let knownDeniedFallback: ModelFallbackEvent | undefined;
     if (
       routingMode === "manual" &&
@@ -321,7 +305,6 @@ async function POSTImpl(request: Request) {
       };
       selectedChatModel = GATEWAY_FALLBACK_MODEL;
     }
-    const supportsTools = modelSupportsTools(selectedChatModel);
 
     try {
       await checkIpRateLimit(ipAddress(request));
@@ -338,13 +321,6 @@ async function POSTImpl(request: Request) {
      */
     if (!agentMode && hasApprovedGoogleDriveCall(messages)) {
       return new ChatbotError("forbidden:chat").toResponse();
-    }
-    if (agentMode && !supportsTools) {
-      return agentModeErrorResponse(
-        "unsupported_model",
-        lang,
-        selectedChatModel,
-      );
     }
     const { session } = workspaceContext;
     const isToolApprovalFlow = Boolean(messages?.length);
@@ -409,20 +385,31 @@ async function POSTImpl(request: Request) {
       ? workspacePlans[entitlements.plan].monthlyAgentRuns
       : 0;
 
-    if (routingMode !== "manual" && entitlements.canUseAgentMode) {
-      // Paid workspace: the router may use paid models, within the plan's per-request ceiling.
-      // Every routable model calls tools, so `supportsTools` above still holds.
-      routeDecision = routeModel({
-        mode: routingMode,
-        task: routingTask,
-        inputTokens: routingInputTokens,
-        allowPaid: true,
-        unavailable: routingUnavailable,
-        costCeilingUsd: costCeilingFor(entitlements.plan),
-      });
+    let routeDecision: RouteDecision | undefined;
+    if (routingMode !== "manual") {
+      try {
+        routeDecision = routeModel({
+          mode: routingMode,
+          task: routingTask,
+          inputTokens: routingInputTokens,
+          allowPaid: entitlements.canUseAgentMode,
+          unavailable: new Set(MODEL_REGISTRY.filter(({ id }) => !allowedModelIds.has(id) || !canServeExactModel(id)).map(({ id }) => id)),
+          costCeilingUsd: costCeilingFor(entitlements.plan),
+        });
+      } catch (error) {
+        if (!(error instanceof NoEligibleModelError)) throw error;
+        return new ChatbotError("bad_request:api", lang === "ar"
+          ? "لا يوجد نموذج متاح يناسب هذا الطلب ضمن سقف التكلفة. لم يبدأ التنفيذ."
+          : "No available model meets this request within its cost limit. Execution did not start.").toResponse();
+      }
       selectedChatModel = routeDecision.modelId;
+      requestedModel = selectedChatModel;
     }
 
+    const supportsTools = modelSupportsTools(selectedChatModel);
+    if (agentMode && !supportsTools) {
+      return agentModeErrorResponse("unsupported_model", lang, selectedChatModel);
+    }
     if (!entitlements.canUseAgentMode && paidModelIds.has(selectedChatModel)) {
       return agentModeErrorResponse("paid_model_required", lang);
     }
@@ -467,7 +454,7 @@ async function POSTImpl(request: Request) {
     });
 
     let messagesFromDb: DBMessage[] = [];
-    let titlePromise: Promise<string | null> | null = null;
+    let titleMessage: Parameters<typeof generateChatTitle>[0] | null = null;
 
     if (chat) {
       if (chat.visibility === "private" && chat.userId !== session.user.id) {
@@ -544,12 +531,7 @@ async function POSTImpl(request: Request) {
         title: "New chat",
         visibility: selectedVisibilityType,
       });
-      titlePromise = generateChatTitle(message).catch(
-        () => {
-          console.error("Failed to generate chat title");
-          return null;
-        },
-      );
+      titleMessage = message;
     }
 
     // Full-history requests (approval answers, or a new turn in a chat that has
@@ -572,49 +554,49 @@ async function POSTImpl(request: Request) {
 
     const { longitude, latitude, city, country } = geolocation(request);
     const gmailTools = agentAccessAuthorized
-      ? createGmailTools(workspaceContext.organizationId)
+      ? createGmailTools(workspaceContext.organizationId, session.user.id)
       : {};
     const googleDriveTools = agentAccessAuthorized
-      ? createGoogleDriveTools(workspaceContext.organizationId)
+      ? createGoogleDriveTools(workspaceContext.organizationId, session.user.id)
       : {};
     const n8nTools = agentAccessAuthorized
-      ? createN8nTools(workspaceContext.organizationId)
+      ? createN8nTools(workspaceContext.organizationId, session.user.id)
       : {};
     const githubTools = agentAccessAuthorized
-      ? createGitHubTools(workspaceContext.organizationId, { chatId: id })
+      ? createGitHubTools(workspaceContext.organizationId, { chatId: id, userId: session.user.id })
       : {};
     const xTools = agentAccessAuthorized
-      ? createXTools(workspaceContext.organizationId)
+      ? createXTools(workspaceContext.organizationId, session.user.id)
       : {};
     const calendarTools = agentAccessAuthorized
-      ? createCalendarTools(workspaceContext.organizationId)
+      ? createCalendarTools(workspaceContext.organizationId, session.user.id)
       : {};
     const instagramTools = agentAccessAuthorized
-      ? createInstagramTools(workspaceContext.organizationId)
+      ? createInstagramTools(workspaceContext.organizationId, session.user.id)
       : {};
     const facebookTools = agentAccessAuthorized
-      ? createFacebookTools(workspaceContext.organizationId)
+      ? createFacebookTools(workspaceContext.organizationId, session.user.id)
       : {};
     const linkedInTools = agentAccessAuthorized
-      ? createLinkedInTools(workspaceContext.organizationId)
+      ? createLinkedInTools(workspaceContext.organizationId, session.user.id)
       : {};
     const snapchatTools = agentAccessAuthorized
-      ? createSnapchatTools(workspaceContext.organizationId)
+      ? createSnapchatTools(workspaceContext.organizationId, session.user.id)
       : {};
     const telegramAdsTools = agentAccessAuthorized
-      ? createTelegramAdsTools(workspaceContext.organizationId)
+      ? createTelegramAdsTools(workspaceContext.organizationId, session.user.id)
       : {};
     const telegramBotTools = agentAccessAuthorized
-      ? createTelegramBotTools(workspaceContext.organizationId)
+      ? createTelegramBotTools(workspaceContext.organizationId, session.user.id)
       : {};
     const emailRoutingTools = agentAccessAuthorized
-      ? createEmailRoutingTools(workspaceContext.organizationId)
+      ? createEmailRoutingTools(workspaceContext.organizationId, session.user.id)
       : {};
     const googleAdsTools = agentAccessAuthorized
-      ? createGoogleAdsTools(workspaceContext.organizationId)
+      ? createGoogleAdsTools(workspaceContext.organizationId, session.user.id)
       : {};
     const integrationSetupTools = agentAccessAuthorized
-      ? createIntegrationSetupTools(workspaceContext.organizationId)
+      ? createIntegrationSetupTools(workspaceContext.organizationId, session.user.id)
       : {};
     // Platform section reads. The platform role comes from the PlatformRole table only: agent
     // mode never grants one, and a workspace owner is not a platform admin.
@@ -712,7 +694,7 @@ async function POSTImpl(request: Request) {
 
     // What actually answers, decided by the server and reported with the reply. The selector
     // only says what was asked for; the route can change it, and the gateway can fall back.
-    const modelRoute = describeModelRoute(selectedChatModel);
+    const modelRoute = describeModelRoute(selectedChatModel, routeDecision?.candidates);
     let modelFallback: ModelFallbackEvent | undefined = knownDeniedFallback;
 
     // One handler for both layers: model errors arrive as stream chunks through
@@ -810,6 +792,15 @@ async function POSTImpl(request: Request) {
     const stream = createUIMessageStream({
       originalMessages: isToolApprovalFlow ? uiMessages : undefined,
       execute: async ({ writer: dataStream }) => {
+        // The SDK starts execute eagerly. Wait for the request transaction's
+        // actual COMMIT before starting either the reply model or title model.
+        if (!(await admissionCommitted)) return;
+        const titlePromise = titleMessage
+          ? generateChatTitle(titleMessage).catch(() => {
+              console.error("Failed to generate chat title");
+              return null;
+            })
+          : null;
         if (redactedMessages.length) {
           dataStream.write({ type: "data-redacted-messages", data: redactedMessages, transient: true });
         }
@@ -824,7 +815,7 @@ async function POSTImpl(request: Request) {
               organizationId: workspaceContext.organizationId,
               head: vercelBlobHead(),
               commit: (owner, repo, sha) =>
-                githubCommitExists(workspaceContext.organizationId, owner, repo, sha),
+                githubCommitExists(workspaceContext.organizationId, owner, repo, sha, session.user.id),
             }),
           // A successful real tool run is what makes a connector EXECUTABLE in Smart Connect.
           onSuccess: (entry) =>
@@ -870,6 +861,7 @@ async function POSTImpl(request: Request) {
           // model cannot claim a business was launched when a plan was merely written.
           ...createLaunchTools({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
             canManage: ["owner", "admin"].includes(
               String(workspaceContext.role),
             ),
@@ -905,18 +897,23 @@ async function POSTImpl(request: Request) {
           }),
           generateImage: createGenerateImage({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           generateVideo: createGenerateVideo({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           getVideoGenerationStatus: createGetVideoGenerationStatus({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           getImageGenerationStatus: createGetImageGenerationStatus({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           cancelVideoGeneration: createCancelVideoGeneration({
             organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
           }),
           saveMemory: createSaveMemory({
             userId: session.user.id,
@@ -967,6 +964,7 @@ async function POSTImpl(request: Request) {
         after(tracing.flush);
         const result = tracing.streamText({
           model: getLanguageModel(selectedChatModel, {
+            admittedModels: routeDecision?.candidates,
             onFallback: (event) => {
               modelFallback = event;
               recordModelFailure(event.from);
@@ -1040,15 +1038,21 @@ async function POSTImpl(request: Request) {
         });
 
         const titleTask = titlePromise
-          ? titlePromise.then((title) => {
+          ? titlePromise.then(async (title) => {
               if (title) {
+                await runInTenantPhase(
+                  { organizationId: workspaceContext.organizationId, userId: session.user.id },
+                  () => updateChatTitleById({
+                    chatId: id,
+                    title,
+                    organizationId: workspaceContext.organizationId,
+                  }),
+                );
                 dataStream.write({ type: "data-chat-title", data: title });
-                updateChatTitleById({
-                  chatId: id,
-                  title,
-                  organizationId: workspaceContext.organizationId,
-                });
               }
+            }).catch(() => {
+              // A title write must not lose a completed assistant reply.
+              console.error("Failed to save chat title");
             })
           : null;
 
@@ -1077,9 +1081,12 @@ async function POSTImpl(request: Request) {
           usage = undefined;
         }
         if (!modelFailed) recordModelSuccess(served);
-        const actualCostUsd =
-          usage?.inputTokens !== undefined && usage?.outputTokens !== undefined
-            ? costUsd(served, usage.inputTokens, usage.outputTokens)
+        const pricedModel = modelRoute.provider === "groq" && selectedChatModel.startsWith("groq/")
+          ? selectedChatModel : served;
+        // The aggregate cannot be attributed to one price if a step switched models.
+        const usageEstimateUsd =
+          !modelFallback && usage?.inputTokens !== undefined && usage?.outputTokens !== undefined
+            ? costUsd(pricedModel, usage.inputTokens, usage.outputTokens)
             : null;
         const report: RunReport = {
           agentBuild: {
@@ -1109,7 +1116,8 @@ async function POSTImpl(request: Request) {
             selected: selectedChatModel,
             reason: routeDecision?.reason ?? "manual: the user chose this model; the router does not replace it",
             estimatedCostUsd: routeDecision?.estimatedCostUsd ?? null,
-            actualCostUsd,
+            usageEstimateUsd,
+            actualCostUsd: null,
             inputTokens: usage?.inputTokens ?? null,
             outputTokens: usage?.outputTokens ?? null,
             switches: modelFallback
@@ -1132,7 +1140,7 @@ async function POSTImpl(request: Request) {
             fallback: Boolean(modelFallback),
             routingMode,
             taskType: routingTask.type,
-            actualCostUsd,
+            usageEstimateUsd,
             agentMode: report.agentMode,
             toolCalls: report.executions.length,
           }),
@@ -1161,8 +1169,9 @@ async function POSTImpl(request: Request) {
        * opened for the workspace resolved at the top of this handler, puts the
        * writes back inside their tenant.
        */
-      onFinish: async ({ messages: finishedMessages }) =>
-        runAfterResponseInTenant(
+      onFinish: async ({ messages: finishedMessages }) => {
+        if (!(await admissionCommitted)) return;
+        return runAfterResponseInTenant(
           {
             organizationId: workspaceContext.organizationId,
             userId: session.user.id ?? null,
@@ -1254,7 +1263,8 @@ async function POSTImpl(request: Request) {
         ).catch(async (error: unknown) => {
           if (!(await reportReadOnlyWrite(error, "chat"))) throw error;
           replySaveFailed = true;
-        }),
+        });
+      },
       onError: handleModelError,
     });
 
@@ -1267,6 +1277,7 @@ async function POSTImpl(request: Request) {
         },
       })),
       async consumeSseStream({ stream: sseStream }) {
+        if (!(await admissionCommitted)) return;
         if (!process.env.REDIS_URL) {
           return;
         }
@@ -1274,11 +1285,14 @@ async function POSTImpl(request: Request) {
           const streamContext = getStreamContext();
           if (streamContext) {
             const streamId = generateId();
-            await createStreamId({
-              streamId,
-              chatId: id,
-              organizationId: workspaceContext.organizationId,
-            });
+            await runInTenantPhase(
+              { organizationId: workspaceContext.organizationId, userId: session.user.id },
+              () => createStreamId({
+                streamId,
+                chatId: id,
+                organizationId: workspaceContext.organizationId,
+              }),
+            );
             await streamContext.createNewResumableStream(
               streamId,
               () => sseStream,
@@ -1356,9 +1370,16 @@ async function DELETEImpl(request: Request) {
 // Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.
 const postWithTenant = withRequestTenantHandler(POSTImpl);
 export async function POST(request: Request) {
+  let releaseAdmission!: (committed: boolean) => void;
+  // Resolve a boolean instead of rejecting: validation or COMMIT can fail
+  // before any stream callback exists, so there may be no promise consumer.
+  const admissionCommitted = new Promise<boolean>((resolve) => { releaseAdmission = resolve; });
   try {
-    return await postWithTenant(request);
+    const response = await postWithTenant(request, admissionCommitted);
+    releaseAdmission(response.ok);
+    return response;
   } catch (error) {
+    releaseAdmission(false);
     if (!(await reportReadOnlyWrite(error, "chat"))) throw error;
     return Response.json(
       { code: "offline:chat", message: WRITE_RETRY_MESSAGE[await getLang()], cause: WRITE_RETRY_CODE },

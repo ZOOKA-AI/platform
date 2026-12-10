@@ -1,5 +1,7 @@
 "use client";
 
+import { useBilling } from "@/components/billing-provider";
+import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess } from "@/components/google-workspace-consent-notice";
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { savePendingTask } from "@/lib/agent/pending-task";
 import {
@@ -165,7 +167,9 @@ export function ToolExecutionCard({
   const name = part.type.slice("tool-".length);
   const { status, error } = classifyToolPart(part, ledger);
   const entry = ledger?.find((line) => line.toolCallId === part.toolCallId);
+  const { lang } = useBilling();
   const reconnect = reauthorizeUrlOf(part.output);
+  const googleAccess = reconnect && googleWorkspaceAccess(reconnect);
   const download = status === "SUCCESS" ? downloadOf(part.output) : null;
   const approvalId = part.approval?.id;
 
@@ -244,6 +248,9 @@ export function ToolExecutionCard({
         >
           تنزيل {download.filename}
         </a>
+      )}
+      {googleAccess && (status === "FAILED" || status === "BLOCKED") && (
+        <GoogleWorkspaceConsentNotice ar={lang === "ar"} access={googleAccess} />
       )}
       {reconnect && (status === "FAILED" || status === "BLOCKED") && (
         <a

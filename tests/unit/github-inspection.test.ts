@@ -57,7 +57,7 @@ it("reads PR details and exact head without claiming check or file inspection", 
     inspectedLogs: false,
   });
   expect(fetcher.mock.calls[0]).toBeDefined();
-  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-a");
+  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-a", expect.any(Function));
 });
 
 it("bounds file diff excerpts and distinguishes missing/binary patches", async () => {
@@ -84,7 +84,7 @@ it("bounds file diff excerpts and distinguishes missing/binary patches", async (
     ],
   });
   expect(JSON.stringify(result).length).toBeLessThan(2500);
-  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-b");
+  expect(getFreshGitHubOAuthToken).toHaveBeenCalledWith("workspace-b", expect.any(Function));
 });
 
 it("keeps CI states verbatim; neutral/skipped/pending are not promoted to success", async () => {

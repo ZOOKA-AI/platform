@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 import { assessUrl, loopbackAllowed } from "@/lib/browser/url-policy";
 import * as schema from "@/lib/db/schema";
+import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 
 /**
  * Browser sessions: what may be reached, and who may touch them.
@@ -18,11 +19,16 @@ import * as schema from "@/lib/db/schema";
  * id from another workspace.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle>, requireScope: false }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
+    if (holder.requireScope) {
+      const active = commanderActiveDb();
+      assert.ok(active, "browser storage must use an active phase");
+      return active;
+    }
     return holder.db;
   },
 }));
@@ -35,16 +41,25 @@ const fakeRuntime = vi.hoisted(() => ({
   openFails: false,
   clicks: 0,
   types: 0,
+  requireUnscopedRuntime: false,
 }));
 
 vi.mock("@/lib/browser/runtime", () => ({
   browserRuntime: () => ({
-    open: async () => (fakeRuntime.openFails ? { ok: false, code: "launch_failed", message: "test" } : { ok: true }),
-    close: async () => undefined,
+    open: async () => {
+      if (fakeRuntime.requireUnscopedRuntime) assert.equal(commanderActiveDb(), null);
+      return fakeRuntime.openFails ? { ok: false, code: "launch_failed", message: "test" } : { ok: true };
+    },
+    close: async () => {
+      if (fakeRuntime.requireUnscopedRuntime) assert.equal(commanderActiveDb(), null);
+    },
     has: () => fakeRuntime.live,
     health: () => ({ live: fakeRuntime.live, crashed: fakeRuntime.crashed }),
     version: () => "test",
-    navigate: async (url: string) => ({ ok: true, url, title: "Example", status: 200 }),
+    navigate: async (url: string) => {
+      if (fakeRuntime.requireUnscopedRuntime) assert.equal(commanderActiveDb(), null);
+      return { ok: true, url, title: "Example", status: 200 };
+    },
     clickPoint: async () => {
       fakeRuntime.clicks += 1;
       return { ok: true, url: "https://example.com/second" };
@@ -89,6 +104,8 @@ const ownerB: Caller = { userId: "owner-b", organizationId: ORG_B, role: "owner"
 let pg: PGlite;
 
 beforeEach(async () => {
+  holder.requireScope = false;
+  fakeRuntime.requireUnscopedRuntime = false;
   pg = new PGlite();
   for (const file of [
     "0027_agent_command_center.sql",
@@ -387,4 +404,67 @@ describe("who may control a session", () => {
       createSession({ organizationId: ORG_A, ownerId: OWNER, projectId: PROJECT_B })
     );
   });
+});
+
+async function afterClosedRequest<T>(work: () => Promise<T>): Promise<T> {
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  let result!: Promise<T>;
+  await runWithCommanderDb({ closedRequest: true }, async () => {
+    result = ready.then(work);
+  });
+  release();
+  return result;
+}
+
+function storagePhases(failCommitAt = -1) {
+  let count = 0;
+  return async <T,>(work: () => Promise<T>): Promise<T> => {
+    const number = ++count;
+    assert.equal(commanderActiveDb(), null);
+    const lifetime = { active: true };
+    try {
+      return await holder.db.transaction(async (tx) => {
+        const value = await runWithCommanderDb(tx, work, lifetime);
+        if (number === failCommitAt) throw new Error("synthetic_commit_failure");
+        return value;
+      });
+    } finally {
+      lifetime.active = false;
+    }
+  };
+}
+
+test("streamed browser control commits storage phases while runtime operations remain outside them", async () => {
+  const session = await createSession({ organizationId: ORG_A, ownerId: OWNER, projectId: PROJECT_A, startUrl: "https://example.com" });
+  holder.requireScope = true;
+  fakeRuntime.requireUnscopedRuntime = true;
+  try {
+    const started = await afterClosedRequest(() => controlSession({
+      caller: ownerA, sessionId: session.id, action: "start", runDb: storagePhases(),
+    }));
+    assert.equal(started.session.status, "ready");
+    const stopped = await afterClosedRequest(() => controlSession({
+      caller: ownerA, sessionId: session.id, action: "stop", runDb: storagePhases(),
+    }));
+    assert.equal(stopped.session.status, "stopped");
+  } finally {
+    holder.requireScope = false;
+  }
+  assert.deepEqual((await listEvents(ORG_A, session.id)).map((event) => event.kind), ["session_started", "session_stopped"]);
+});
+
+test("a failed browser settlement commit returns no success and rolls back both status and event", async () => {
+  const session = await createSession({ organizationId: ORG_A, ownerId: OWNER, projectId: PROJECT_A });
+  holder.requireScope = true;
+  fakeRuntime.requireUnscopedRuntime = true;
+  try {
+    await assert.rejects(afterClosedRequest(() => controlSession({
+      caller: ownerA, sessionId: session.id, action: "start", runDb: storagePhases(2),
+    })), /synthetic_commit_failure/);
+  } finally {
+    holder.requireScope = false;
+  }
+  assert.equal((await getSession(ORG_A, session.id))?.status, "created");
+  assert.deepEqual(await listEvents(ORG_A, session.id), []);
 });
