@@ -51,3 +51,14 @@ describe("rankDueSoon", () => {
     expect(draftReminder(u, "en")).toContain("is due tomorrow");
   });
 });
+
+describe("the first day after the due date", () => {
+  it("shows a just-overdue invoice immediately, in neither list twice", () => {
+    const justLate = { id: "j", status: "open", amount_remaining: 5000, currency: "usd", due_date: NOW - 1 };
+    const over = rankOverdue([justLate], NOW);
+    expect(over.map((i) => i.id)).toEqual(["j"]);
+    expect(over[0].reason.ar).toContain("أقل من يوم");
+    expect(rankDueSoon([justLate], NOW)).toEqual([]);
+    expect(draftFollowUp(over[0], "en")).toContain("overdue by less than a day");
+  });
+});

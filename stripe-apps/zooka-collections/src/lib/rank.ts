@@ -36,7 +36,7 @@ export function daysOverdue(invoice: InvoiceLike, nowSeconds: number): number {
  */
 export function rankOverdue(invoices: InvoiceLike[], nowSeconds: number, limit = 20): RankedInvoice[] {
   return invoices
-    .filter((inv) => inv.status === "open" && inv.amount_remaining > 0 && daysOverdue(inv, nowSeconds) > 0)
+    .filter((inv) => inv.status === "open" && inv.amount_remaining > 0 && !!inv.due_date && inv.due_date <= nowSeconds)
     .map((inv) => {
       const days = daysOverdue(inv, nowSeconds);
       const attempts = Math.max(0, inv.attempt_count ?? 0);
@@ -57,10 +57,15 @@ export function formatAmount(amountMinor: number, currency: string, lang: Lang):
   }
 }
 
+export function lateFor(days: number, lang: Lang): string {
+  if (lang === "ar") return days < 1 ? "متأخرة منذ أقل من يوم" : days === 1 ? "متأخرة يوم واحد" : `متأخرة ${days} يوم`;
+  return days < 1 ? "overdue by less than a day" : days === 1 ? "1 day overdue" : `${days} days overdue`;
+}
+
 function reasonFor(days: number, amount: number, currency: string) {
   return {
-    ar: `متأخرة ${days} يوم، والمتبقي ${formatAmount(amount, currency, "ar")}`,
-    en: `${days} days overdue, ${formatAmount(amount, currency, "en")} outstanding`,
+    ar: `${lateFor(days, "ar")}، والمتبقي ${formatAmount(amount, currency, "ar")}`,
+    en: `${lateFor(days, "en")}, ${formatAmount(amount, currency, "en")} outstanding`,
   };
 }
 
@@ -73,12 +78,12 @@ export function draftFollowUp(inv: RankedInvoice, lang: Lang, business = "our te
     const tone = inv.daysOverdue > 30
       ? "نود التنبيه بلطف إلى أن الفاتورة تجاوزت موعد استحقاقها بأكثر من شهر."
       : "نذكّرك بلطف بأن موعد استحقاق الفاتورة قد مضى.";
-    return `مرحبًا ${name}،\n\n${tone} الفاتورة رقم ${ref} بمبلغ ${amount} متأخرة ${inv.daysOverdue} يوم.${link}\n\nإذا تم الدفع بالفعل فتجاهل هذه الرسالة، وإن احتجت أي توضيح يسعدنا مساعدتك.\n\nمع التحية،\n${business}`;
+    return `مرحبًا ${name}،\n\n${tone} الفاتورة رقم ${ref} بمبلغ ${amount} ${lateFor(inv.daysOverdue, "ar")}.${link}\n\nإذا تم الدفع بالفعل فتجاهل هذه الرسالة، وإن احتجت أي توضيح يسعدنا مساعدتك.\n\nمع التحية،\n${business}`;
   }
   const tone = inv.daysOverdue > 30
     ? "A quick note that this invoice is now more than a month past due."
     : "A friendly reminder that this invoice is now past due.";
-  return `Hi ${name},\n\n${tone} Invoice ${ref} for ${amount} is ${inv.daysOverdue} days overdue.${link}\n\nIf you've already paid, please ignore this note. Happy to help with any questions.\n\nBest regards,\n${business}`;
+  return `Hi ${name},\n\n${tone} Invoice ${ref} for ${amount} is ${lateFor(inv.daysOverdue, "en")}.${link}\n\nIf you've already paid, please ignore this note. Happy to help with any questions.\n\nBest regards,\n${business}`;
 }
 
 export type UpcomingInvoice = InvoiceLike & { daysUntilDue: number };
