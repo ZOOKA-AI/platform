@@ -39,6 +39,11 @@ describe("Google OAuth privacy disclosures", () => {
       calendarGrant: "بعرض الأحداث وإنشائها وتعديلها وحذفها في تقاويمك",
       calendarTools: "أدوات التقويم الحالية في زوكا",
       toolResults: "المحادثة أو الوكيل",
+      combinedRead: "ربط عدة خدمات للقراءة فقط",
+      combinedFull: "الربط الكامل لعدة خدمات",
+      individual: "عند اختيار خدمة واحدة",
+      replacement: "تستبدل الموافقة الجديدة",
+      noAutoCombine: "لا تجمع الصلاحيات تلقائيًا",
     },
     {
       lang: "en",
@@ -54,6 +59,11 @@ describe("Google OAuth privacy disclosures", () => {
       calendarGrant: "viewing, creating, editing, and deleting events across your calendars",
       calendarTools: "ZOOKA’s current Calendar tools",
       toolResults: "Chat or Agent uses",
+      combinedRead: "combined read-only connection",
+      combinedFull: "combined full connection",
+      individual: "When you select one service",
+      replacement: "New consent replaces the permissions saved",
+      noAutoCombine: "permissions are not combined automatically",
     },
   ])("renders real scopes and disconnection details in $lang", async (copy) => {
     cookies.mockResolvedValue({ get: () => ({ value: copy.lang }) });
@@ -83,6 +93,11 @@ describe("Google OAuth privacy disclosures", () => {
     expect(html).toContain(copy.calendarGrant);
     expect(html).toContain(copy.calendarTools);
     expect(html).toContain(copy.toolResults);
+    expect(html).toContain(copy.combinedRead);
+    expect(html).toContain(copy.combinedFull);
+    expect(html).toContain(copy.individual);
+    expect(html).toContain(copy.replacement);
+    expect(html).toContain(copy.noAutoCombine);
     expect(html).toContain('href="https://myaccount.google.com/connections"');
   });
 });

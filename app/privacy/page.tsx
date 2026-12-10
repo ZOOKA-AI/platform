@@ -90,13 +90,13 @@ async function PrivacyContent() {
 
             <h2 className="font-semibold text-lg">بيانات حساب Google المرتبط</h2>
             <p>
-              يطلب الربط للقراءة فقط صلاحيتَي قراءة Gmail ‏(gmail.readonly)
+              يطلب ربط عدة خدمات للقراءة فقط صلاحيتَي قراءة Gmail ‏(gmail.readonly)
               وGoogle Drive ‏(drive.readonly). يتيح ذلك للمحادثة أو الوكيل البحث في
               حساب Google الخاص بك وقراءة رسائله وعنوان بريده وعدد الرسائل وسلاسلها، وعرض بيانات ملفات Drive وقراءة نص
               مستندات Google والملفات النصية. يرتبط التفويض بالمستخدم الذي ربط الحساب داخل مساحة العمل الحالية، ولا يمنح أعضاء آخرين استخدام حسابه. الربط والقراءة في المحادثة متاحان بالخطة المجانية.
             </p>
             <p>
-              يطلب الربط الكامل أيضًا صلاحيتَي إرسال البريد (gmail.send)
+              يطلب الربط الكامل لعدة خدمات أيضًا صلاحيتَي إرسال البريد (gmail.send)
               والوصول إلى أحداث Google Calendar ‏(calendar.events). تسمح صلاحية Google هذه
               بعرض الأحداث وإنشائها وتعديلها وحذفها في تقاويمك.
               تتيح أدوات التقويم الحالية في زوكا عرض أحداث تقويمك الأساسي وإنشاء أحداث فيه.
@@ -105,6 +105,15 @@ async function PrivacyContent() {
               في محادثتك على كل إجراء ومع الصلاحيات اللازمة، يستطيع الوكيل إرسال رسالة نصية عبر Gmail أو
               إنشاء حدث في التقويم. ويتولى Google إرسال الدعوات إلى الضيوف
               المدرجين في الحدث.
+            </p>
+            <p>
+              عند اختيار خدمة واحدة، يطلب زوكا صلاحيات الخدمة المحددة فقط:
+              قراءة Drive، أو قراءة Gmail مع خيار مستقل لإرسال البريد،
+              أو صلاحية أحداث Google Calendar. تعرض شاشة الربط الصلاحيات
+              المطلوبة قبل الانتقال إلى Google. تستبدل الموافقة الجديدة
+              الصلاحيات المحفوظة لاتصال Google الشخصي في مساحة العمل الحالية؛
+              لا تجمع الصلاحيات تلقائيًا. يمكنك اختيار ربط عدة خدمات إذا أردت
+              تفويضها معًا.
             </p>
             <p>
               ربط Google Analytics وSearch Console من لوحة النمو تفويض
@@ -208,7 +217,7 @@ async function PrivacyContent() {
 
             <h2 className="font-semibold text-lg">Data from your connected Google account</h2>
             <p>
-              The read-only connection requests Gmail read access
+              The combined read-only connection requests Gmail read access
               (gmail.readonly) and Google Drive read access (drive.readonly).
               Chat or Agent can use your own connection to read the
               account email address, mailbox message and thread counts, search and read messages, list
@@ -216,7 +225,7 @@ async function PrivacyContent() {
               out your requests. Authorization belongs to the user who connected the account in the current workspace; it does not grant other members use of that account. Connecting and reading in Chat are available on Free.
             </p>
             <p>
-              The full connection also requests permission to send Gmail
+              The combined full connection also requests permission to send Gmail
               messages (gmail.send) and access Google Calendar events
               (calendar.events). This Google permission covers viewing, creating, editing, and deleting events across your calendars.
               ZOOKA’s current Calendar tools list events on your primary calendar and create events there.
@@ -226,6 +235,16 @@ async function PrivacyContent() {
               Agent can send a plain-text Gmail message or create a calendar
               event. Google sends invitations to any guests added to the
               event.
+            </p>
+            <p>
+              When you select one service, ZOOKA requests only that service’s
+              permissions: Drive read access, Gmail read access with a separate
+              option to send mail, or Google Calendar events access.
+              The connection screen describes the requested permissions before
+              sending you to Google. New consent replaces the permissions saved
+              for your personal Google connection in the current workspace;
+              permissions are not combined automatically. Choose the
+              multiple-services option if you want to authorize them together.
             </p>
             <p>
               Connecting Google Analytics and Search Console in the Growth
