@@ -30,6 +30,9 @@ async function CreditPacksPage({
     ready && canBuy && topup === "success" && sessionId
       ? await settleTopupSession({ sessionId, organizationId: context.organizationId })
       : null;
+  if (settlement) {
+    console.info(JSON.stringify({ msg: "credits.topup.return", status: settlement.status }));
+  }
   const balance =
     ready && canBuy
       ? await creditBalance(context.organizationId).catch(() => null)

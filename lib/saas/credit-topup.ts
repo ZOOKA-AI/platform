@@ -170,17 +170,26 @@ export async function settleTopupSession(
     session = deps.retrieve
       ? await deps.retrieve(input.sessionId)
       : ((await getTopupStripe().checkout.sessions.retrieve(input.sessionId)) as Parameters<typeof topupFromSession>[0]);
-  } catch {
+  } catch (error) {
+    const code = (error as { code?: unknown; type?: unknown })?.code ?? (error as { type?: unknown })?.type ?? "unknown";
+    console.info(JSON.stringify({ msg: "credits.topup.settle", reason: "retrieve_failed", code: String(code).slice(0, 60) }));
     return { status: "unavailable" };
   }
   if (session.id !== input.sessionId) {
     return { status: "invalid" };
   }
   if (session.payment_status !== "paid") {
+    console.info(JSON.stringify({ msg: "credits.topup.settle", reason: "not_paid", paymentStatus: session.payment_status ?? null }));
     return { status: "pending" };
   }
   const grant = topupFromSession(session);
   if (!grant || grant.organizationId.toLowerCase() !== input.organizationId.toLowerCase()) {
+    console.info(JSON.stringify({
+      msg: "credits.topup.settle",
+      reason: grant ? "workspace_mismatch" : "not_a_matching_topup",
+      currency: session.currency ?? null,
+      conversionSource: session.currency_conversion?.source_currency ?? null,
+    }));
     return { status: "invalid" };
   }
   const grantFn =
