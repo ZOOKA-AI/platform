@@ -18,6 +18,7 @@ import {
   TOKEN_PROVIDERS,
 } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 
 /**
@@ -72,14 +73,15 @@ async function POSTImpl(
         typeof definition.validateUrl === "function"
           ? definition.validateUrl(token)
           : definition.validateUrl;
-      const response = await fetch(url, {
+      const request = provider === "shopify" ? guardedFetch : fetch;
+      const response = await request(url, {
         method: definition.validateMethod ?? "GET",
         headers: {
           ...definition.auth(token),
           Accept: "application/json",
           "User-Agent": "zooka-ai",
           ...(definition.validateMethod === "POST"
-            ? { "Content-Type": "application/x-www-form-urlencoded" }
+            ? { "Content-Type": definition.validateContentType ?? "application/x-www-form-urlencoded" }
             : {}),
         },
         ...(definition.validateMethod === "POST" && definition.validateBody

@@ -71,9 +71,19 @@ function insertAsset(values: Record<string, unknown>) {
 
 describe("what a browser may hand the studio", () => {
   test("known types are accepted and mapped to a kind", () => {
-    assert.deepEqual(acceptUpload({ mimeType: "image/png", bytes: 1000 }), { kind: "image", ext: ".png" });
-    assert.deepEqual(acceptUpload({ mimeType: "video/mp4", bytes: 1000 }), { kind: "video", ext: ".mp4" });
-    assert.deepEqual(acceptUpload({ mimeType: "audio/mpeg; charset=binary", bytes: 1000 }), { kind: "audio", ext: ".mp3" });
+    assert.deepEqual(acceptUpload({ mimeType: "image/png", bytes: 1000 }), { kind: "image", ext: ".png", mimeType: "image/png" });
+    assert.deepEqual(acceptUpload({ mimeType: "video/mp4", bytes: 1000 }), { kind: "video", ext: ".mp4", mimeType: "video/mp4" });
+    assert.deepEqual(acceptUpload({ mimeType: "audio/mpeg; charset=binary", bytes: 1000 }), { kind: "audio", ext: ".mp3", mimeType: "audio/mpeg" });
+  });
+
+  test("only supported audio extensions fill a missing type; an explicit non-audio type wins", () => {
+    const wav = { kind: "audio", ext: ".wav", mimeType: "audio/wav" };
+    assert.deepEqual(acceptUpload({ mimeType: "Audio/X-Wav", bytes: 90 }), wav);
+    assert.deepEqual(acceptUpload({ mimeType: "", fileName: "clip.WAV", bytes: 90 }), wav);
+    for (const [mimeType, fileName] of [["text/html", "clip.wav"], ["application/octet-stream", "image.png"], ["audio/aac", "raw.m4a"]]) {
+      assert.throws(() => acceptUpload({ mimeType, fileName, bytes: 90 }), { code: "unsupported_type" });
+    }
+    assert.throws(() => acceptUpload({ mimeType: "audio/x-m4a", bytes: 40 * 1024 * 1024 + 1 }), { code: "file_too_large" });
   });
 
   test("an unknown type is refused, so a renamed file cannot pose as media", () => {
