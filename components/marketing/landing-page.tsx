@@ -379,8 +379,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </div>
             <p className="text-muted-foreground text-sm">
               {t(
-                "10 رسائل مجانية كل يوم · كتابة فقط، بدون فتح بريدك أو ملفاتك · ",
-                "10 free messages a day · writing only, we never open your mail or files · "
+                "10 رسائل مجانية كل يوم · بالكتابة أو بالإملاء الصوتي، ومن غير ما نفتح بريدك أو ملفاتك · ",
+                "10 free messages a day · type or dictate; we never open your mail or files · "
               )}
               <Link
                 className="text-[#8fb2ff] underline-offset-4 hover:underline"
