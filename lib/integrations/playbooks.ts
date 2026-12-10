@@ -132,8 +132,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن وصول عضو لينكدإن",
     prerequisites: [
       {
-        en: "A LinkedIn app at developer.linkedin.com (any page, personal profile is enough).",
-        ar: "تطبيق لينكدإن على developer.linkedin.com (صفحتك الشخصية تكفي).",
+        en: "A Developer Portal app associated with your LinkedIn Company Page.",
+        ar: "تطبيق في بوابة المطورين مرتبط بصفحة شركتك على لينكدإن.",
       },
       {
         en: "The products 'Sign In with LinkedIn using OpenID Connect' and 'Share on LinkedIn' added to it.",
@@ -142,16 +142,16 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     steps: [
       {
-        en: "Create the app, verify it against a company page, then add both products.",
-        ar: "أنشئ التطبيق، وثّقه على صفحة شركة، ثم أضف المنتجين.",
+        en: "Create the app, have a Company Page super admin verify the association, then add both products.",
+        ar: "أنشئ التطبيق، واطلب من المدير الرئيسي لصفحة الشركة توثيق الربط، ثم أضف المنتجين.",
       },
       {
-        en: "Under Auth, add the redirect https://zooka-ai.com/api/integrations/linkedin/callback and take the Client ID and Secret.",
-        ar: "في Auth أضف التحويل https://zooka-ai.com/api/integrations/linkedin/callback وخُذ Client ID وSecret.",
+        en: "In the Developer Portal Token Generator, select the app and member authorization. Use openid, profile, email and w_member_social.",
+        ar: "في أداة إنشاء توكن في بوابة المطورين، اختر التطبيق وتفويض العضو. اختر openid وprofile وemail وw_member_social.",
       },
       {
-        en: "Request scopes openid profile w_member_social, complete the OAuth flow, and paste the access token into the LinkedIn card.",
-        ar: "اطلب الصلاحيات openid profile w_member_social، أكمل تفويض OAuth، والصق توكن الوصول في كارت لينكدإن.",
+        en: "Approve access on LinkedIn and paste the access token into the LinkedIn connection settings in ZOOKA.",
+        ar: "وافق على الوصول في لينكدإن، ثم الصق توكن الوصول في إعدادات ربط لينكدإن داخل زوكا.",
       },
     ],
     verifyEn: "We call /v2/userinfo and return the member name and email.",
@@ -160,7 +160,7 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
       "Member tokens live about 60 days and are not refreshed automatically; reconnect when reads start failing. Company-page posting needs an organization URN.",
     limitsAr:
       "توكن العضو يعيش نحو 60 يومًا ولا يُجدَّد تلقائيًا؛ أعد الربط عند بدء الفشل. النشر على صفحة شركة يحتاج معرّف المؤسسة.",
-    docsUrl: "https://learn.microsoft.com/en-us/linkedin/",
+    docsUrl: "https://www.linkedin.com/help/linkedin/answer/a526048",
   },
   {
     providerId: "snapchat",
@@ -171,12 +171,12 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن وصول Snapchat Marketing API",
     prerequisites: [
       {
-        en: "A Snap Business account with an organization and an ad account.",
-        ar: "حساب Snap للأعمال فيه مؤسسة وحساب إعلاني.",
+        en: "A Snap Business organization and an ad account, with access to an Organization Admin for app setup.",
+        ar: "مؤسسة وحساب إعلاني في سناب للأعمال، ومدير للمؤسسة يتولى إعداد التطبيق.",
       },
       {
-        en: "A Snap Kit / Marketing API app (client id, secret, redirect URI).",
-        ar: "تطبيق Snap Kit / Marketing API (client id وsecret وredirect URI).",
+        en: "A Marketing API OAuth app in Snap Business Manager.",
+        ar: "تطبيق OAuth لواجهة Marketing API في مدير أعمال سناب.",
       },
     ],
     steps: [
@@ -185,21 +185,21 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "في business.snapchat.com أنشئ المؤسسة والحساب الإعلاني.",
       },
       {
-        en: "At developer.snapchat.com create an app, enable the Marketing API scope, and copy client id and secret.",
-        ar: "في developer.snapchat.com أنشئ تطبيقًا، فعّل صلاحية Marketing API، وانسخ client id وsecret.",
+        en: "As an Organization Admin, open Business Details in Snap Business Manager and create an OAuth app.",
+        ar: "بصلاحية مدير المؤسسة، افتح «تفاصيل النشاط التجاري» (Business Details) في مدير أعمال سناب وأنشئ تطبيق OAuth.",
       },
       {
-        en: "Run the OAuth2 authorization-code flow for scope snapchat-marketing-api and paste the resulting access token into the Snapchat card.",
-        ar: "نفّذ تدفق OAuth2 (authorization code) بصلاحية snapchat-marketing-api والصق توكن الوصول الناتج في كارت سناب شات.",
+        en: "Use the authorization-code flow with snapchat-marketing-api. Paste the resulting access token in ZOOKA's Snapchat connection settings.",
+        ar: "استخدم مسار رمز التفويض بصلاحية snapchat-marketing-api. الصق توكن الوصول الناتج في إعدادات ربط سناب شات داخل زوكا.",
       },
     ],
     verifyEn: "We call GET /v1/me/organizations and return the organization name.",
     verifyAr: "نستدعي GET /v1/me/organizations ونعيد اسم المؤسسة.",
     limitsEn:
-      "Access tokens expire in about an hour. Automatic refresh uses the client credentials configured for this workspace; without them, reconnect when reads fail.",
+      "Access tokens expire in about an hour. Automatic renewal requires a refresh token and a matching app configured in ZOOKA. Otherwise, reconnect with a fresh token.",
     limitsAr:
-      "توكن الوصول ينتهي بعد نحو ساعة. التجديد التلقائي يستخدم بيانات التطبيق المهيّأة لمساحة العمل؛ بدونها أعد الربط عند فشل القراءة.",
-    docsUrl: "https://developers.snap.com/api/marketing-api/",
+      "ينتهي توكن الوصول بعد نحو ساعة. يتطلب التجديد التلقائي توكن تجديد وإعداد التطبيق المطابق داخل زوكا. في غير ذلك، أعد الربط بتوكن جديد.",
+    docsUrl: "https://developers.snap.com/marketing-api/Ads-API/authentication",
   },
   {
     providerId: "telegram_ads",
@@ -345,48 +345,26 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
   },
   {
     providerId: "x",
-    selfServe: false,
-    connection: "oauth",
-    credentialEn: "X OAuth 2.0 client id + secret (platform level), then per-user token",
-    credentialAr: "Client ID وSecret لتطبيق X (على مستوى المنصة)، ثم توكن لكل مستخدم",
-    prerequisites: [
-      {
-        en: "An X developer account with an app and OAuth 2.0 enabled.",
-        ar: "حساب مطوّر على X فيه تطبيق وOAuth 2.0 مفعّل.",
-      },
-      {
-        en: "The server must hold X_CLIENT_ID and X_CLIENT_SECRET.",
-        ar: "يجب أن يحمل الخادم X_CLIENT_ID وX_CLIENT_SECRET.",
-      },
-    ],
-    steps: [
-      {
-        en: "developer.x.com → Projects & Apps → create the app and enable OAuth 2.0 with read and write.",
-        ar: "developer.x.com → المشاريع والتطبيقات → أنشئ التطبيق وفعّل OAuth 2.0 بصلاحية قراءة وكتابة.",
-      },
-      {
-        en: "Add https://zooka-ai.com/api/integrations/x/callback as a callback URL.",
-        ar: "أضف https://zooka-ai.com/api/integrations/x/callback كعنوان تحويل.",
-      },
-      {
-        en: "Put the client id and secret in the deployment environment; after that each user connects with one click.",
-        ar: "ضع client id وsecret في بيئة النشر؛ بعدها كل مستخدم يربط بضغطة واحدة.",
-      },
-    ],
-    verifyEn: "We read GET /2/users/me with the user token.",
-    verifyAr: "نقرأ GET /2/users/me بتوكن المستخدم.",
-    limitsEn:
-      "Blocked until the platform-level client id and secret exist; no per-tenant workaround.",
-    limitsAr:
-      "محجوب حتى يتوفر client id وsecret على مستوى المنصة؛ لا حل بديل لكل مساحة عمل.",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "x",
+    credentialEn: "X user access token",
+    credentialAr: "توكن مستخدم X",
+    prerequisites: [],
+    steps: [{ en: "Use an X user token with users.read and tweet.read. Paste it in the X connection form.", ar: "استخدم توكن مستخدم X بصلاحيتي users.read وtweet.read وأدخله في نموذج ربط X." }],
+    verifyEn: "GET /2/users/me returns the connected user.",
+    verifyAr: "يعيد ‎/2/users/me المستخدم المتصل.",
+    limitsEn: "Posting requires a separate supported write path.",
+    limitsAr: "يدعم هذا الموصل قراءة الحساب والمنشورات.",
     docsUrl: "https://developer.x.com/en/docs/authentication/oauth-2-0",
   },
   {
     providerId: "whatsapp",
-    selfServe: false,
-    connection: "blocked",
-    credentialEn: "WhatsApp Business: phone number id, system-user token, app secret",
-    credentialAr: "واتساب للأعمال: معرّف الرقم، توكن مستخدم نظام، سر التطبيق",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "whatsapp",
+    credentialEn: "PHONE_NUMBER_ID|TOKEN or PHONE_NUMBER_ID|TOKEN|WABA_ID for templates",
+    credentialAr: "معرّف الرقم والتوكن بصيغة PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID للقوالب",
     prerequisites: [
       {
         en: "A Meta Business account verified for the business.",
@@ -407,64 +385,38 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "اربط حساب واتساب أعمال والرقم، ثم وثّق الرقم.",
       },
       {
-        en: "Create a system-user token with whatsapp_business_messaging and copy the phone number id and app secret.",
-        ar: "أنشئ توكن مستخدم نظام بصلاحية whatsapp_business_messaging وانسخ معرّف الرقم وسر التطبيق.",
+        en: "Grant whatsapp_business_management to a system user assigned to the account. Paste the phone number ID and token in the secure connection form. Add the business account ID to read templates.",
+        ar: "امنح مستخدم النظام المعيّن للحساب صلاحية whatsapp_business_management. أدخل معرّف الرقم والتوكن في نموذج الربط الآمن، وأضف معرّف حساب الأعمال لقراءة القوالب.",
       },
     ],
-    verifyEn: "A signed webhook POST plus one test text message.",
-    verifyAr: "طلب موقّع على الويب هوك مع رسالة نصية تجريبية واحدة.",
+    verifyEn: "The Graph API returns the assigned phone number ID.",
+    verifyAr: "تعيد واجهة Graph معرّف الرقم المسند.",
     limitsEn:
-      "Needs WHATSAPP_APP_SECRET and an assigned business account; without both the webhook answers 500 and no reply is sent.",
+      "Workspace tools read the assigned phone number and templates. Messaging requires a separately configured webhook.",
     limitsAr:
-      "يحتاج WHATSAPP_APP_SECRET وحساب أعمال مسندًا؛ بدونهما يرد الويب هوك 500 ولا يُرسل أي رد.",
+      "تقرأ أدوات المساحة الرقم والقوالب. المراسلة تحتاج إعداد الويب هوك بشكل مستقل.",
     docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api",
   },
   {
     providerId: "tiktok",
-    selfServe: false,
-    connection: "blocked",
-    credentialEn: "TikTok Content Posting API tokens (Login Kit)",
-    credentialAr: "توكنات TikTok Content Posting API (Login Kit)",
-    prerequisites: [
-      {
-        en: "A TikTok developer app with Login Kit and Content Posting API added.",
-        ar: "تطبيق مطوّر TikTok فيه Login Kit وContent Posting API.",
-      },
-      {
-        en: "The redirect URI registered on the same domain our app runs on.",
-        ar: "تسجيل redirect URI على نفس نطاق تطبيقنا.",
-      },
-      {
-        en: "App review passed for direct posting (unaudited apps are limited to inbox drafts).",
-        ar: "اعتماد التطبيق للنشر المباشر (التطبيق غير المعتمد محصور في مسودات الصندوق).",
-      },
-    ],
-    steps: [
-      {
-        en: "developers.tiktok.com → create the app → add Login Kit and Content Posting API.",
-        ar: "developers.tiktok.com → أنشئ التطبيق → أضف Login Kit وContent Posting API.",
-      },
-      {
-        en: "Register the redirect URI, then submit the app for review with a screen-recorded publishing demo.",
-        ar: "سجّل redirect URI، ثم قدّم التطبيق للمراجعة بعرض مصوّر لدورة النشر.",
-      },
-      {
-        en: "After approval, run the OAuth flow and paste the tokens.",
-        ar: "بعد الاعتماد نفّذ تدفق OAuth والصق التوكنات.",
-      },
-    ],
-    verifyEn: "GET /v2/user/info/ with the token.",
-    verifyAr: "GET /v2/user/info/ بالتوكن.",
-    limitsEn:
-      "Until review passes, the working route is the inbox draft upload: the video lands as a draft and the owner posts it.",
-    limitsAr:
-      "قبل اجتياز المراجعة يعمل مسار رفع المسودة للصندوق: الفيديو يصل كمسودة والمالك ينشره.",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "tiktok",
+    credentialEn: "TikTok user access token from Login Kit",
+    credentialAr: "توكن وصول مستخدم تيك توك من Login Kit",
+    prerequisites: [],
+    steps: [{ en: "Authorize your TikTok account for user.info.basic in Login Kit and paste the user access token in the TikTok connection form.", ar: "فوّض حساب تيك توك لصلاحية user.info.basic عبر Login Kit ثم أدخل توكن المستخدم في نموذج الربط." }],
+    verifyEn: "GET /v2/user/info/ returns the connected user.",
+    verifyAr: "تعيد واجهة معلومات المستخدم الحساب المتصل.",
+    limitsEn: "Detailed profile statistics require user.info.profile and user.info.stats.",
+    limitsAr: "تحتاج إحصاءات الملف التفصيلية صلاحيتي user.info.profile وuser.info.stats.",
     docsUrl: "https://developers.tiktok.com/doc/content-posting-api-get-started",
   },
   {
     providerId: "slack",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
+    tokenProviderId: "slack",
     credentialEn: "Slack bot token (xoxb)",
     credentialAr: "توكن بوت سلاك (xoxb)",
     prerequisites: [
@@ -479,8 +431,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "api.slack.com/apps → تطبيق جديد → من الصفر → اختر المساحة.",
       },
       {
-        en: "OAuth & Permissions → add chat:write, channels:read, users:read → Install to Workspace.",
-        ar: "OAuth & Permissions → أضف chat:write وchannels:read وusers:read → التثبيت في المساحة.",
+        en: "OAuth & Permissions → add channels:read, team:read → Install to Workspace.",
+        ar: "OAuth & Permissions → أضف channels:read وteam:read → التثبيت في المساحة.",
       },
       {
         en: "Copy the Bot User OAuth Token (xoxb-…) into the Slack card.",
@@ -489,14 +441,15 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     verifyEn: "auth.test returns the bot name and team.",
     verifyAr: "auth.test يعيد اسم البوت والفريق.",
-    limitsEn: "Sending and reading are not built yet; the card stores the credential only.",
-    limitsAr: "الإرسال والقراءة غير مبنيين بعد؛ الكارت يخزّن الاعتماد فقط.",
+    limitsEn: "Read the team and its public channels.",
+    limitsAr: "يمكن قراءة بيانات الفريق وقنواته العامة.",
     docsUrl: "https://api.slack.com/authentication/token-types",
   },
   {
     providerId: "notion",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
+    tokenProviderId: "notion",
     credentialEn: "Notion internal integration secret",
     credentialAr: "سر تكامل نوشن الداخلي",
     prerequisites: [
@@ -521,20 +474,21 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     verifyEn: "GET /v1/users/me returns the bot and workspace name.",
     verifyAr: "GET /v1/users/me يعيد البوت واسم المساحة.",
-    limitsEn: "Read/write tools are not built yet; the card stores the credential only.",
-    limitsAr: "أدوات القراءة والكتابة غير مبنية بعد؛ الكارت يخزّن الاعتماد فقط.",
+    limitsEn: "Search pages shared with this integration.",
+    limitsAr: "يمكن البحث في الصفحات المشاركة مع التكامل.",
     docsUrl: "https://developers.notion.com/docs/authorization",
   },
   {
     providerId: "twilio",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
-    credentialEn: "Twilio Account SID + Auth Token (+ a sending number)",
-    credentialAr: "Twilio Account SID وAuth Token (ورقم للإرسال)",
+    tokenProviderId: "twilio",
+    credentialEn: "Twilio Account SID + Auth Token",
+    credentialAr: "Twilio Account SID وAuth Token",
     prerequisites: [
       {
-        en: "A Twilio account with a verified sender number (A2P registration for US traffic).",
-        ar: "حساب تويلو برقم مُرسل موثّق (وتسجيل A2P للولايات المتحدة).",
+        en: "Access to the Twilio account settings.",
+        ar: "صلاحية الوصول إلى إعدادات حساب تويلو.",
       },
     ],
     steps: [
@@ -543,51 +497,48 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "console.twilio.com → معلومات الحساب → انسخ Account SID وAuth Token.",
       },
       {
-        en: "Phone Numbers → buy or verify the sender number.",
-        ar: "الأرقام → اشترِ أو وثّق رقم الإرسال.",
-      },
-      {
         en: "Paste them into the Twilio card, separated by a colon.",
         ar: "الصقهما في كارت تويلو مفصولين بنقطتين.",
       },
     ],
     verifyEn: "GET /2010-04-01/Accounts/{sid}.json returns the account.",
     verifyAr: "GET /2010-04-01/Accounts/{sid}.json يعيد الحساب.",
-    limitsEn: "No call or SMS tool is built yet; the card stores the credential only.",
-    limitsAr: "لا أداة مكالمات أو رسائل بعد؛ الكارت يخزّن الاعتماد فقط.",
+    limitsEn: "Read the account and its phone numbers.",
+    limitsAr: "يمكن قراءة الحساب والأرقام التابعة له.",
     docsUrl: "https://www.twilio.com/docs/usage/api",
   },
   {
     providerId: "shopify",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
+    tokenProviderId: "shopify",
     credentialEn: "Shopify Admin API access token + store domain",
     credentialAr: "توكن Shopify Admin API ونطاق المتجر",
     prerequisites: [
       {
-        en: "A Shopify store on a plan that allows custom apps.",
-        ar: "متجر شوبيفاي على خطة تسمح بالتطبيقات المخصّصة.",
+        en: "A Shopify store and permission to manage its installed app.",
+        ar: "متجر شوبيفاي وصلاحية إدارة التطبيق المثبّت عليه.",
       },
     ],
     steps: [
       {
-        en: "Shopify admin → Settings → Apps and sales channels → Develop apps → Create app.",
-        ar: "لوحة شوبيفاي → الإعدادات → التطبيقات → تطوير التطبيقات → إنشاء تطبيق.",
+        en: "For an existing legacy app, open Shopify admin → Settings → Apps and sales channels → Develop apps. Select your installed app.",
+        ar: "إذا كان لديك تطبيق قديم، افتح لوحة شوبيفاي ← الإعدادات ← التطبيقات وقنوات البيع ← تطوير التطبيقات، ثم اختر التطبيق المثبّت.",
       },
       {
-        en: "Configure Admin API scopes (read_products, read_orders, write_products) and install.",
-        ar: "اضبط صلاحيات Admin API (read_products وread_orders وwrite_products) ثم ثبّت.",
+        en: "Under API credentials, use the Admin API token with read_products and read_orders. Enter it and the store's myshopify.com domain in ZOOKA's Shopify connection settings.",
+        ar: "من «بيانات اعتماد API»، استخدم توكن Admin API بصلاحيتي read_products وread_orders. أدخل التوكن ونطاق المتجر على myshopify.com في إعدادات ربط شوبيفاي داخل زوكا.",
       },
       {
-        en: "Copy the Admin API access token and paste it with the store domain.",
-        ar: "انسخ توكن Admin API والصقه مع نطاق المتجر.",
+        en: "For a new app, use the Shopify Dev Dashboard from your merchant or Partner account. Custom apps created on or after December 1, 2026 require expiring offline tokens. This manual connection does not renew them.",
+        ar: "للتطبيق الجديد، استخدم لوحة مطوري شوبيفاي (Dev Dashboard) من حساب التاجر أو الشريك. منذ 1 ديسمبر 2026، تحتاج التطبيقات المخصّصة الجديدة إلى توكن وصول صالح لمدة محدودة للعمل في الخلفية. الربط اليدوي لا يجدّده.",
       },
     ],
-    verifyEn: "GET /admin/api/2024-10/shop.json returns the shop.",
-    verifyAr: "GET /admin/api/2024-10/shop.json يعيد المتجر.",
-    limitsEn: "Product and order tools are not built yet; the card stores the credential only.",
-    limitsAr: "أدوات المنتجات والطلبات غير مبنية بعد؛ الكارت يخزّن الاعتماد فقط.",
-    docsUrl: "https://shopify.dev/docs/apps/auth/admin-app-access-tokens",
+    verifyEn: "Zooka verifies the store identity through Shopify's GraphQL Admin API.",
+    verifyAr: "تتحقق زوكا من هوية المتجر عبر واجهة Shopify GraphQL Admin API.",
+    limitsEn: "The connector lists products and counts orders within the permissions granted by Shopify.",
+    limitsAr: "يعرض الموصل المنتجات ويعدّ الطلبات ضمن الصلاحيات التي يمنحها شوبيفاي.",
+    docsUrl: "https://shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard",
   },
   {
     providerId: "cloudflare",
@@ -806,10 +757,11 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
   },
   {
     providerId: "stripe",
-    selfServe: false,
+    selfServe: true,
     connection: "token",
-    credentialEn: "Stripe restricted or secret API key",
-    credentialAr: "مفتاح سترايب المقيّد أو السري",
+    tokenProviderId: "stripe",
+    credentialEn: "Read-only restricted Stripe key",
+    credentialAr: "مفتاح سترايب مقيّد للقراءة",
     prerequisites: [
       {
         en: "A Stripe account with the account activated.",
@@ -818,8 +770,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     steps: [
       {
-        en: "dashboard.stripe.com/apikeys → create a restricted key with read access, or use the secret key.",
-        ar: "dashboard.stripe.com/apikeys → أنشئ مفتاحًا مقيّدًا للقراءة، أو استخدم المفتاح السري.",
+        en: "dashboard.stripe.com/apikeys → create a restricted key with read access.",
+        ar: "dashboard.stripe.com/apikeys → أنشئ مفتاحًا مقيّدًا للقراءة.",
       },
       {
         en: "Paste it into the Stripe card.",
@@ -938,7 +890,7 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
       { en: "The organization id from Ads Manager.", ar: "معرّف المؤسسة من Ads Manager." },
     ],
     steps: [
-      { en: "business.snapchat.com → Business Settings → OAuth Apps → create.", ar: "business.snapchat.com → إعدادات العمل → تطبيقات OAuth → إنشاء." },
+      { en: "As an Organization Admin, open Business Details in Snap Business Manager and create an OAuth app.", ar: "بصلاحية مدير المؤسسة، افتح «تفاصيل النشاط التجاري» (Business Details) في مدير أعمال سناب وأنشئ تطبيق OAuth." },
       { en: "Authorize and copy the access token.", ar: "فوّض وانسخ توكن الوصول." },
       { en: "Paste token and organization id as TOKEN|organization_id", ar: "الصق التوكن والمعرّف بصيغة TOKEN|organization_id" },
     ],
@@ -946,7 +898,7 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     verifyAr: "GET /v1/me/organizations يعيد المؤسسة.",
     limitsEn: "Reads only: organizations and ad accounts. Publishing is a separate allowlisted app.",
     limitsAr: "قراءة فقط: المؤسسات والحسابات الإعلانية. النشر تطبيق آخر يحتاج إدراجًا.",
-    docsUrl: "https://marketingapi.snapchat.com/docs/",
+    docsUrl: "https://developers.snap.com/marketing-api/Ads-API/authentication",
   },
   {
     providerId: "linkedin_ads",

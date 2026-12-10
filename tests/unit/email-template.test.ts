@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { PRODUCT_NAME } from "@/lib/brand";
 import { renderShell } from "@/lib/email/send";
 
 describe("mail shell", () => {
@@ -15,8 +14,8 @@ describe("mail shell", () => {
   });
 
   it("keeps the wordmark as a text fallback when images are blocked", () => {
-    expect(html).toContain(`>${PRODUCT_NAME}</div>`);
-    expect(html).toContain(`alt="${PRODUCT_NAME}"`);
+    expect(html).toContain(">ZOOKA-AI</div>");
+    expect(html).toContain('alt="ZOOKA-AI"');
   });
 
   it("stays rtl for arabic and ltr for english", () => {

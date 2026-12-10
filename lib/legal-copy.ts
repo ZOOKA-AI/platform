@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@/lib/brand";
 import type { Lang } from "@/lib/i18n";
 import { fillLegalTokens } from "@/lib/legal-entity";
 
@@ -21,7 +20,7 @@ const legalCopy: Record<Lang, Record<LegalPageId, LegalPageCopy>> = {
       title: "من نحن",
       sections: [
         {
-          title: `عن ${PRODUCT_NAME}`,
+          title: "عن ZOOKA-AI",
           body: "تقدّم [LEGAL_ENTITY_NAME] أدوات ذكاء اصطناعي ومحادثة للعمل والأفراد عبر zooka-ai.com.",
         },
         {
@@ -149,7 +148,7 @@ const legalCopy: Record<Lang, Record<LegalPageId, LegalPageCopy>> = {
       title: "About",
       sections: [
         {
-          title: `About ${PRODUCT_NAME}`,
+          title: "About ZOOKA-AI",
           body: "[LEGAL_ENTITY_NAME] provides AI and chat tools for individuals and teams at zooka-ai.com.",
         },
         {

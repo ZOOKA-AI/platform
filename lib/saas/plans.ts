@@ -1,8 +1,7 @@
-import { BRAND_PRICES } from "@/lib/brand";
 export const workspacePlans = {
   free: {
     name: "Free",
-    price: BRAND_PRICES.free,
+    price: 0,
     monthlyMessages: 1000,
     monthlyAgentRuns: 0,
     monthlyWebSearches: 0,
@@ -10,7 +9,7 @@ export const workspacePlans = {
   },
   pro: {
     name: "Pro",
-    price: BRAND_PRICES.pro,
+    price: 19,
     monthlyMessages: 10_000,
     monthlyAgentRuns: 500,
     monthlyWebSearches: 1000,
@@ -22,7 +21,7 @@ export const workspacePlans = {
   },
   business: {
     name: "Business",
-    price: BRAND_PRICES.business,
+    price: 49,
     monthlyMessages: 100_000,
     monthlyAgentRuns: 5000,
     monthlyWebSearches: 10_000,

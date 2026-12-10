@@ -1,26 +1,25 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { CookieConsent } from "@/components/cookie-consent";
-import { SiteHeader } from "@/components/marketing/site-header";
 import { SecretTunnelConsole } from "@/components/secret-tunnel-console";
 import { SiteFooter } from "@/components/site-footer";
 import type { Lang } from "@/lib/i18n";
-import { hidesPublicHeader } from "@/lib/site-nav";
 
-export function PublicSiteHeader({ lang }: { lang: Lang }) {
-  const pathname = usePathname() ?? "/";
-  return hidesPublicHeader(pathname) ? null : <SiteHeader lang={lang} />;
-}
+export function GlobalSiteComponents({ year }: { year: number }) {
+  const [lang, setLang] = useState<Lang>("ar");
 
-export function GlobalSiteComponents({
-  lang,
-  year,
-}: {
-  lang: Lang;
-  year: number;
-}) {
+  useEffect(() => {
+    const savedLang = document.cookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith("zooka_lang="))
+      ?.split("=")[1];
+    const nextLang = savedLang === "en" ? "en" : "ar";
+    setLang(nextLang);
+    document.documentElement.lang = nextLang;
+    document.documentElement.dir = nextLang === "ar" ? "rtl" : "ltr";
+  }, []);
+
   return (
     <>
       <Suspense fallback={null}>

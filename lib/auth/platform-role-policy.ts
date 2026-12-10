@@ -28,3 +28,24 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export function isUserId(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
 }
+
+/** Requires the configured founder, the intended workspace and both current roles. */
+export function isFounderAgentPrincipal(
+  principal: {
+    userId: string;
+    organizationId: string;
+    workspaceRole: string;
+    platformRole?: PlatformRoleName | null;
+  },
+  founderUserId: string | undefined,
+  founderWorkspaceId: string | undefined,
+): boolean {
+  return (
+    isUserId(founderUserId) &&
+    isUserId(founderWorkspaceId) &&
+    principal.userId === founderUserId &&
+    principal.organizationId === founderWorkspaceId &&
+    principal.workspaceRole === "owner" &&
+    principal.platformRole === "super_admin"
+  );
+}

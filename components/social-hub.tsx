@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-import { SITE_URL } from "@/lib/brand";
 import { HUB_ACCOUNTS, type HubAccount } from "@/lib/social-accounts";
 
 export type { HubAccount, HubStatus } from "@/lib/social-accounts";
@@ -140,7 +139,7 @@ export function SocialHub({ lang = "ar" }: { lang?: Lang }) {
         <ShareButton lang={lang} />
         <a
           className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm transition-colors hover:bg-muted"
-          href={SITE_URL}
+          href="https://zooka-ai.com"
         >
           {t.site}
         </a>

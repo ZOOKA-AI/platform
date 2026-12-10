@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
-import { APP_STORE_NAME, TAGLINE_AR } from "@/lib/brand";
+
+import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/site";
 
 /**
  * Installable-app manifest (PWA).
@@ -11,18 +12,18 @@ import { APP_STORE_NAME, TAGLINE_AR } from "@/lib/brand";
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    background_color: "#0b1220",
-    description: TAGLINE_AR,
-    dir: "rtl",
+    name: SITE_NAME,
+    short_name: "ZOOKA-AI",
+    description: SITE_DESCRIPTION,
     id: "/",
     start_url: "/",
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",
+    dir: "rtl",
     lang: "ar",
-    name: APP_STORE_NAME,
-    short_name: APP_STORE_NAME,
-    theme_color: "#0b1220",
+    background_color: "#0f172a",
+    theme_color: "#2E86AB",
     categories: ["productivity", "business", "utilities"],
     icons: [
       {

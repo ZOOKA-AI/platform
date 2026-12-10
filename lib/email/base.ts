@@ -10,11 +10,7 @@
  *
  * Kept free of `server-only` so the rule can be unit tested directly.
  */
-import { SITE_URL } from "@/lib/brand";
-
-export const CANONICAL_APP_ORIGIN: string = SITE_URL;
-
-const VERCEL_PREVIEW_HOST = /\.vercel\.app$/i;
+export const CANONICAL_APP_ORIGIN = "https://zooka-ai.com";
 
 export type EmailBaseEnv = {
   EMAIL_PUBLIC_BASE_URL?: string | undefined;
@@ -36,7 +32,7 @@ function originOf(value: string): string | null {
  *  1. EMAIL_PUBLIC_BASE_URL wins, so an isolated run can deliberately target
  *     itself when the token really does only exist there.
  *  2. NEXT_PUBLIC_APP_URL on a real domain is honoured (custom domain, staging).
- *  3. Anything else - no value, or a Vercel preview deployment host - falls back to
+ *  3. Anything else - no value, or a *.vercel.app deployment host - falls back to
  *     the canonical production origin.
  */
 export function resolveEmailBase(env: EmailBaseEnv = {
@@ -52,7 +48,7 @@ export function resolveEmailBase(env: EmailBaseEnv = {
   const configured = env.NEXT_PUBLIC_APP_URL?.trim();
   if (configured) {
     const origin = originOf(configured);
-    if (origin && !VERCEL_PREVIEW_HOST.test(new URL(configured).hostname)) {
+    if (origin && !new URL(configured).hostname.endsWith(".vercel.app")) {
       return origin;
     }
   }

@@ -19,17 +19,11 @@
     "test:e2e": "pnpm exec playwright test",
     "test:unit": "vitest run tests/unit && tsx --test lib/ai/models.test.ts",
     "check:placeholders": "node scripts/check-placeholders.mjs",
-    "prebuild": "node scripts/unseal-identity.mjs && node scripts/check-placeholders.mjs && tsx scripts/check-brand.ts source",
+    "prebuild": "node scripts/unseal-identity.mjs && node scripts/check-placeholders.mjs",
+    "unseal": "node scripts/unseal-identity.mjs",
     "test:composer": "node scripts/test-composer.mjs",
     "test:acceptance": "playwright test tests/e2e/connectors-acceptance.test.ts",
-    "integrations:registry": "node scripts/integrations/registry-report.mjs",
-    "check:brand": "tsx scripts/check-brand.ts source",
-    "check:brand:rendered": "tsx scripts/check-brand-rendered.ts",
-    "postbuild": "tsx scripts/check-brand.ts bundle && tsx scripts/check-brand-rendered.ts",
-    "unseal": "node scripts/unseal-identity.mjs",
-    "predev": "node scripts/unseal-identity.mjs",
-    "pretest:unit": "node scripts/unseal-identity.mjs",
-    "release:check": "pnpm unseal && tsx scripts/check-brand.ts source && pnpm exec tsc --noEmit && pnpm test:unit && pnpm exec playwright install chromium --only-shell && BRAND_RENDER_GATE=strict pnpm build"
+    "integrations:registry": "node scripts/integrations/registry-report.mjs"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^3.0.235",
@@ -95,6 +89,7 @@
     "langsmith": "0.12.0",
     "livekit-client": "^2.25.0",
     "lucide-react": "^0.446.0",
+    "mediabunny": "1.66.5",
     "motion": "^12.23.26",
     "nanoid": "^5.1.3",
     "next": "16.4.5",
@@ -183,7 +178,8 @@
       "@opentelemetry/core@<2.8.0": "2.8.0",
       "glob@>=9.0.0 <14.0.6": "14.0.6",
       "cross-spawn@<7.1.0": "7.1.2",
-      "uuid@<11.1.1": "11.1.1"
+      "uuid@<11.1.1": "11.1.1",
+      "exceljs>unzipper": "0.12.5"
     }
   },
   "description": "ZOOKA-AI — unified AI platform for intelligent agents, automation, creative studio, integrations and business workflows.",

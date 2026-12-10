@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { LiveBrowser } from "@/components/live-browser";
-import { SITE_URL } from "@/lib/brand";
 
 /**
  * The browser, one tap away from the agent chat.
@@ -16,7 +15,7 @@ import { SITE_URL } from "@/lib/brand";
 const STORAGE_KEY = "zooka.agent.browser.open";
 
 export function AgentBrowserDock({
-  initialUrl = SITE_URL,
+  initialUrl = "https://zooka-ai.com",
 }: {
   initialUrl?: string;
 }) {

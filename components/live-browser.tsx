@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SITE_URL } from "@/lib/brand";
 
 /**
  * The browser panel.
@@ -53,7 +52,7 @@ function normalise(input: string): string {
 }
 
 export function LiveBrowser({
-  initialUrl = SITE_URL,
+  initialUrl = "https://zooka-ai.com",
   onClose,
   fillHeight = false,
 }: {

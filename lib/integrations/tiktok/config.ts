@@ -1,7 +1,5 @@
 import "server-only";
 
-import { SITE_URL } from "@/lib/brand";
-
 /**
  * TikTok Content Posting API — ZOOKA-AI multi-user integration.
  *
@@ -29,7 +27,7 @@ export const TIKTOK_API_BASE = "https://open.tiktokapis.com";
 
 /** The callback lives on our own verified domain, never on a third-party host. */
 export const TIKTOK_CALLBACK_PATH = "/api/integrations/tiktok/callback";
-export const TIKTOK_DEFAULT_BASE_URL: string = SITE_URL;
+export const TIKTOK_DEFAULT_BASE_URL = "https://zooka-ai.com";
 
 export function tiktokClientKey(): string | null {
   const value = process.env.TIKTOK_CLIENT_KEY?.trim();

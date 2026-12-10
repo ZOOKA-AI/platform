@@ -1,7 +1,7 @@
-import { SITE_URL } from "@/lib/brand";
 import { tool } from "ai";
 import { z } from "zod";
 import { checkQuota, recordUsage } from "@/lib/saas/quota";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { webQuotaRefusal } from "@/lib/saas/quota-messages";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
@@ -69,7 +69,7 @@ export function htmlToText(html: string) {
 
   const titleMatch = withoutNoise.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const descriptionMatch = withoutNoise.match(
-    /<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i,
+    /<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i
   );
 
   const text = decodeEntities(
@@ -78,7 +78,7 @@ export function htmlToText(html: string) {
       .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<[^>]+>/g, " ")
       .replace(/[ \t\u00a0]+/g, " ")
-      .replace(/\n{3,}/g, "\n\n"),
+      .replace(/\n{3,}/g, "\n\n")
   ).trim();
 
   return {
@@ -96,7 +96,8 @@ async function fetchPage(url: string) {
   const response = await guardedFetch(url, {
     signal: AbortSignal.timeout(TIMEOUT_MS),
     headers: {
-      "user-agent": `Mozilla/5.0 (compatible; ZookaAI/1.0; +${SITE_URL})`,
+      "user-agent":
+        "Mozilla/5.0 (compatible; ZookaAI/1.0; +https://zooka-ai.com)",
       accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
     },
   });
@@ -105,7 +106,7 @@ async function fetchPage(url: string) {
   const buffer = await response.arrayBuffer();
   const truncatedBytes = buffer.byteLength > MAX_BYTES;
   const body = new TextDecoder("utf-8").decode(
-    truncatedBytes ? buffer.slice(0, MAX_BYTES) : buffer,
+    truncatedBytes ? buffer.slice(0, MAX_BYTES) : buffer
   );
 
   return {
@@ -133,7 +134,7 @@ export function createReadUrl({
         return { error: "هذا الرابط غير مسموح بقراءته." };
       }
 
-      const quota = await checkQuota(userId, "web_search", organizationId);
+      const quota = await checkQuota(userId, "web_search", organizationId, (work) => runInTenantPhase({ organizationId, userId }, work));
       if (!quota.allowed) {
         return webQuotaRefusal(quota, "read_url");
       }
@@ -153,7 +154,7 @@ export function createReadUrl({
           ? htmlToText(page.body)
           : { title: null, description: null, text: page.body.trim() };
 
-        await recordUsage(userId, "web_search", organizationId);
+        await runInTenantPhase({ organizationId, userId }, () => recordUsage(userId, "web_search", organizationId));
 
         return {
           url: page.finalUrl,

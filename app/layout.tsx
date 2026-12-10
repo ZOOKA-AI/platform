@@ -1,19 +1,15 @@
+import { jsonLd } from "@/lib/seo/json-ld";
 import type { Metadata, Viewport } from "next";
 import { Cairo, Geist, Geist_Mono } from "next/font/google";
-import { Suspense } from "react";
 import { Toaster } from "sonner";
-import {
-  GlobalSiteComponents,
-  PublicSiteHeader,
-} from "@/components/global-site-components";
+import { GlobalSiteComponents } from "@/components/global-site-components";
 import { PwaRegister } from "@/components/pwa-register";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { APP_STORE_NAME, PRODUCT_NAME_AR } from "@/lib/brand";
-import { dirOf, getLang } from "@/lib/i18n";
-import { jsonLd } from "@/lib/seo/json-ld";
+
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { SITE_YEAR } from "@/lib/site-year";
+import { dirOf, getLang } from "@/lib/i18n";
 
 import "./globals.css";
 import "@/styles/zooka-tokens-v2.css";
@@ -22,7 +18,7 @@ import { OFFICIAL_SAME_AS } from "@/lib/social-accounts";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: SITE_TITLE, template: `%s | ${PRODUCT_NAME_AR}` },
+  title: { default: SITE_TITLE, template: `%s | ${SITE_NAME}` },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
   alternates: { canonical: "./" },
@@ -31,13 +27,7 @@ export const metadata: Metadata = {
       "p:domain_verify": "f6cbf0cf80175d361a3df212368f409d",
     },
   },
-  icons: {
-    icon: [
-      { url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-    ],
-    apple: "/brand/apple-touch-icon-180.png",
-  },
+  icons: { icon: [{ url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" }, { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/brand/apple-touch-icon-180.png" },
   openGraph: {
     type: "website",
     url: "./",
@@ -148,7 +138,7 @@ export default async function RootLayout({
               "@type": "Organization",
               "@id": `${SITE_URL}/#organization`,
               name: SITE_NAME,
-              alternateName: [SITE_NAME, APP_STORE_NAME],
+              alternateName: ["Zooka AI", "ZOOKA AI"],
               slogan: "تقنية بإيمان، تقدّم بأخلاق",
               url: SITE_URL,
               logo: `${SITE_URL}/brand/app-icon-512.png`,
@@ -171,14 +161,9 @@ export default async function RootLayout({
         >
           <TooltipProvider>
             <Toaster position="top-center" />
-            <SessionProvider>
-              <Suspense fallback={null}>
-                <PublicSiteHeader lang={lang} />
-              </Suspense>
-              {children}
-            </SessionProvider>
+            <SessionProvider>{children}</SessionProvider>
             <PwaRegister />
-            <GlobalSiteComponents lang={lang} year={SITE_YEAR} />
+            <GlobalSiteComponents year={SITE_YEAR} />
           </TooltipProvider>
         </ThemeProvider>
       </body>

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
+
 import {
   CONNECTOR_TOKEN_PROVIDERS,
   type ConnectorTokenProviderId,
@@ -40,6 +42,9 @@ export type TokenProviderDefinition = {
   /** Defaults to GET; POST providers also supply validateBody. */
   validateMethod?: "GET" | "POST";
   validateBody?: (token: string) => string;
+  validateContentType?: string;
+  /** Server-only credential selection after successful validation; never account metadata. */
+  tokenToPersist?: (payload: Record<string, unknown>, originalToken: string) => string;
   auth: (token: string) => Record<string, string>;
   describe: (payload: Record<string, unknown>) => {
     accountId: string | null;
@@ -212,7 +217,7 @@ const BESPOKE_TOKEN_PROVIDERS: Record<
       label: "Telegram Bot",
       tokenHint: "Bot token from @BotFather",
       validateUrl: (token) =>
-        `https://api.telegram.org/bot${token.trim()}/getMe`,
+        `https://api.telegram.org/bot${parseTelegramBotToken(token)}/getMe`,
       auth: () => ({}),
       describe: (payload) => {
         const bot =
@@ -223,6 +228,9 @@ const BESPOKE_TOKEN_PROVIDERS: Record<
             : null;
         const username = asString(bot.username);
         const firstName = asString(bot.first_name);
+        if (payload.ok !== true || !id || bot.is_bot !== true) {
+          throw new Error("Telegram returned no bot identity for this token.");
+        }
         return {
           accountId: id,
           accountName: username ? `@${username}` : firstName,
@@ -276,13 +284,19 @@ const BESPOKE_TOKEN_PROVIDERS: Record<
         }).toString(),
       auth: () => ({}),
       describe: (payload) => {
-        const access = asString(payload.access_token);
+        if (!asString(payload.access_token)?.trim()) {
+          throw new Error("Ryze returned no access token");
+        }
         return {
           accountId: null,
-          accountName: access ? "Ryze Ads" : null,
+          accountName: "Ryze Ads",
           extra: {},
         };
       },
+      // Ryze stores the long-lived refresh token in accessToken. Validation can
+      // rotate it, so the submitted value may already be stale after this call.
+      tokenToPersist: (payload, originalToken) =>
+        asString(payload.refresh_token)?.trim() || originalToken,
       scopes: ["ryze-mcp"],
       docsUrl: "https://get-ryze.ai",
     },

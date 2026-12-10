@@ -1,5 +1,10 @@
 import "server-only";
 
+import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
+
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getIntegrationTokens,
   markConnectionError,
@@ -16,16 +21,22 @@ async function botToken(workspaceId: string) {
   const tokens = await getIntegrationTokens(workspaceId, "telegram_bot");
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  return token || null;
+  if (!token) return null;
+  try {
+    return parseTelegramBotToken(token);
+  } catch {
+    return null;
+  }
 }
 
 async function call<T>(
   workspaceId: string,
   method: string,
   params: Record<string, string> = {},
-  body?: Record<string, unknown>
+  body?: Record<string, unknown>,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<Result<T>> {
-  const token = await botToken(workspaceId);
+  const token = await runDb(() => botToken(workspaceId));
   if (!token) {
     return { ok: false, error: TELEGRAM_BOT_NOT_CONNECTED };
   }
@@ -36,7 +47,7 @@ async function call<T>(
         url.searchParams.set(key, value);
       }
     }
-    const response = await fetch(url, {
+    const response = await guardedFetch(url.toString(), {
       method: body ? "POST" : "GET",
       headers: body
         ? { "Content-Type": "application/json", Accept: "application/json" }
@@ -44,7 +55,7 @@ async function call<T>(
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
-    });
+    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
     const payload = (await response.json().catch(() => ({}))) as {
       ok?: boolean;
       result?: unknown;
@@ -53,7 +64,7 @@ async function call<T>(
     if (!response.ok || payload.ok === false) {
       const message = payload.description ?? `Telegram returned ${response.status}`;
       if (response.status === 401 || response.status === 403) {
-        await markConnectionError(workspaceId, "telegram_bot", message);
+        await runDb(() => markConnectionError(workspaceId, "telegram_bot", message));
       }
       return { ok: false, error: message };
     }
@@ -66,14 +77,17 @@ async function call<T>(
   }
 }
 
-export async function getTelegramBot(workspaceId: string) {
-  const bot = await call<Record<string, unknown>>(workspaceId, "getMe");
+export async function getTelegramBot(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+  const bot = await call<Record<string, unknown>>(workspaceId, "getMe", {}, undefined, runDb);
   if (!bot.ok) {
     return bot;
   }
   const webhook = await call<Record<string, unknown>>(
     workspaceId,
-    "getWebhookInfo"
+    "getWebhookInfo",
+    {},
+    undefined,
+    runDb
   );
   return {
     ok: true as const,
@@ -94,10 +108,10 @@ export async function getTelegramBot(workspaceId: string) {
   };
 }
 
-export async function getTelegramChat(workspaceId: string, chatId: string) {
+export async function getTelegramChat(workspaceId: string, chatId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
   const chat = await call<Record<string, unknown>>(workspaceId, "getChat", {
     chat_id: chatId,
-  });
+  }, undefined, runDb);
   if (!chat.ok) {
     return chat;
   }
@@ -115,7 +129,8 @@ export async function getTelegramChat(workspaceId: string, chatId: string) {
 export async function sendTelegramMessage(
   workspaceId: string,
   chatId: string,
-  text: string
+  text: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
   const trimmed = text.trim();
   if (!trimmed) {
@@ -125,7 +140,8 @@ export async function sendTelegramMessage(
     workspaceId,
     "sendMessage",
     {},
-    { chat_id: chatId, text: trimmed, disable_web_page_preview: true }
+    { chat_id: chatId, text: trimmed, disable_web_page_preview: true },
+    runDb
   );
   if (!sent.ok) {
     return sent;
