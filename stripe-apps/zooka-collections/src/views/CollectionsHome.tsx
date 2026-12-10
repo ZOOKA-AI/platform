@@ -12,7 +12,7 @@ const T = {
   en: { title: "ZOOKA Collections", sub: "Overdue invoices to follow up today", none: "No overdue invoices. Nice work!", error: "Couldn't read invoices", draft: "Follow-up draft (review before sending)", lang: "العربية", readOnly: "Read-only: this app never sends messages or changes anything.", overdue: "Overdue: follow up today", soon: "Due within 7 days: send a friendly reminder", noneSoon: "Nothing due in the next 7 days." },
 };
 
-const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
+const CollectionsInner = ({ userContext }: ExtensionContextValue) => {
   // ZOOKA leads with Arabic; the toggle switches to English for the session.
   const initial: Lang = "ar";
   const [lang, setLang] = useState<Lang>(initial);
@@ -93,5 +93,29 @@ const CollectionsHome = ({ userContext }: ExtensionContextValue) => {
     </ContextView>
   );
 };
+
+/** Shows the real error inside the drawer instead of Stripe's generic crash screen. */
+class Guard extends React.Component<{ children: React.ReactNode }, { message: string | null }> {
+  state = { message: null as string | null };
+  static getDerivedStateFromError(error: unknown) {
+    return { message: error instanceof Error ? `${error.name}: ${error.message}` : String(error) };
+  }
+  render() {
+    if (this.state.message) {
+      return (
+        <ContextView title="ZOOKA Collections">
+          <Banner type="critical" title="خطأ داخلي / Internal error" description={this.state.message.slice(0, 300)} />
+        </ContextView>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const CollectionsHome = (props: ExtensionContextValue) => (
+  <Guard>
+    <CollectionsInner {...props} />
+  </Guard>
+);
 
 export default CollectionsHome;
