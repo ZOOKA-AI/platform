@@ -1,4 +1,9 @@
-import type { ChannelCredentials, ChannelProvider } from "@/lib/agent/channels/providers";
+import {
+  type ChannelCredentials,
+  type ChannelProvider,
+  isTelegramBotToken,
+  isWhatsAppPhoneNumberId,
+} from "@/lib/agent/channels/providers";
 
 export type SendResult = { ok: boolean; status: number; error?: string };
 
@@ -18,6 +23,10 @@ export async function sendChannelMessage(args: {
 
   try {
     if (args.provider === "telegram") {
+      // Checked again here so a caller that built credentials itself cannot route around it.
+      if (!isTelegramBotToken(args.credentials.token)) {
+        return { ok: false, status: 400, error: "invalid_telegram_token" };
+      }
       const response = await doFetch(`https://api.telegram.org/bot${args.credentials.token}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -29,6 +38,9 @@ export async function sendChannelMessage(args: {
     if (args.provider === "whatsapp") {
       if (!args.credentials.phoneNumberId) {
         return { ok: false, status: 400, error: "missing_phone_number_id" };
+      }
+      if (!isWhatsAppPhoneNumberId(args.credentials.phoneNumberId)) {
+        return { ok: false, status: 400, error: "invalid_phone_number_id" };
       }
       const response = await doFetch(`https://graph.facebook.com/v21.0/${args.credentials.phoneNumberId}/messages`, {
         method: "POST",

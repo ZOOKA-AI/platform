@@ -122,26 +122,42 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// Earlier workers kept page caches that could hold one person's pages. They are never read, and
+// they are deleted: within the activate deadline, when this worker starts, and at most every 30 s
+// while it serves requests, so a large one cannot stay on disk until the next version. Retries run
+// in the background, one at a time, and never delay a response or an activation.
+const LEGACY_RETRY_MS = 30000;
+let legacyCleanup = null;
+let lastLegacyRetry = 0;
+
+async function deleteLegacyCaches(signal) {
+  const keys = await caches.keys();
+  signal?.throwIfAborted();
+  const stale = keys.filter(
+    (key) => /^zooka-v\d+-(?:pages|static)$/.test(key) && key !== STATIC_CACHE
+  );
+  await Promise.all(stale.map((key) => caches.delete(key)));
+}
+
+function retryLegacyCleanup() {
+  if (legacyCleanup) {
+    return;
+  }
+  legacyCleanup = deleteLegacyCaches()
+    .catch(() => undefined)
+    .finally(() => {
+      legacyCleanup = null;
+    });
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       try {
-        await withDeadline(async (signal) => {
-          const keys = await caches.keys();
-          signal.throwIfAborted();
-          await Promise.all(
-            keys
-              .filter(
-                (key) =>
-                  /^zooka-v\d+-(?:pages|static)$/.test(key) &&
-                  key !== STATIC_CACHE
-              )
-              .map((key) => caches.delete(key))
-          );
-        }, CACHE_TIMEOUT_MS);
+        await withDeadline(deleteLegacyCaches, CACHE_TIMEOUT_MS);
       } catch {
-        // Take over with the safe handler even if optional cleanup cannot finish.
-        // This worker never consults old caches, including any retained pages.
+        // Take over with the safe handler even if cleanup cannot finish in time; the fetch
+        // handler keeps retrying it in the background. Old caches are never consulted.
       }
       await self.clients.claim();
     })()
@@ -215,6 +231,10 @@ function isBypassed(url) {
 }
 
 self.addEventListener("fetch", (event) => {
+  if (Date.now() - lastLegacyRetry >= LEGACY_RETRY_MS) {
+    lastLegacyRetry = Date.now();
+    retryLegacyCleanup();
+  }
   const request = event.request;
   if (request.method !== "GET") {
     return;
@@ -334,3 +354,6 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// A worker that the browser restarts retries the cleanup too.
+retryLegacyCleanup();
