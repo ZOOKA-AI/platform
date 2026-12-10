@@ -101,7 +101,7 @@ export async function redactChatMessages<T extends Message>(
       value,
       kind === "ZOOKA_MCP_KEY"
         ? "[ZOOKA MCP credential redacted; rotate it in Settings → MCP]"
-        : `🔒 ${await saveSecret(kind, value)}`,
+        : `🔒 $${await saveSecret(kind, value)}`,
     );
   }
 
