@@ -18,7 +18,17 @@ export function ManageAccountButton({ className }: { className?: string }) {
     setPending(true);
     try {
       const response = await fetch("/api/billing/portal", { method: "POST" });
-      const data = (await response.json()) as { url?: string; error?: string };
+      const data = (await response.json()) as {
+        url?: string;
+        error?: string;
+        message?: string;
+      };
+      if (data.error === "stripe_customer_missing") {
+        throw new Error(
+          data.message ??
+            "This workspace has no Stripe subscription to manage yet."
+        );
+      }
       if (!response.ok || !data.url) {
         throw new Error(data.error ?? "Unable to open subscription management");
       }

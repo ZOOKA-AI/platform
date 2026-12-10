@@ -16,9 +16,12 @@ type Props = {
 export function AgentConsole({ plan, used, limit }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
+  const [exportFormat, setExportFormat] = useState("");
   const [pending, setPending] = useState(false);
   const [usedNow, setUsedNow] = useState(used);
   const [error, setError] = useState<string | null>(null);
+  const exportAttempt = useRef<{ message: string; format: string; key: string } | null>(null);
+  const sending = useRef(false);
   const scroller = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -27,19 +30,31 @@ export function AgentConsole({ plan, used, limit }: Props) {
 
   async function send() {
     const message = input.trim();
-    if (!message || pending) {
+    if (!message || sending.current) {
       return;
     }
+    sending.current = true;
+    const previous = exportAttempt.current;
+    const retrying = Boolean(exportFormat && previous?.message === message && previous.format === exportFormat);
+    const attempt = exportFormat
+      ? (retrying && previous ? previous : { message, format: exportFormat, key: crypto.randomUUID() })
+      : null;
+    exportAttempt.current = attempt;
     setError(null);
     setInput("");
-    setTurns((prev) => [...prev, { role: "user", content: message }]);
+    if (!retrying) {
+      setTurns((prev) => [...prev, { role: "user", content: message }]);
+    }
     setPending(true);
 
     try {
       const response = await fetch("/api/agent", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ message }),
+        headers: {
+          "content-type": "application/json",
+          ...(attempt ? { "idempotency-key": attempt.key } : {}),
+        },
+        body: JSON.stringify({ message, exportFormat: exportFormat || undefined }),
       });
 
       const data = (await response.json().catch(() => ({}))) as {
@@ -51,6 +66,12 @@ export function AgentConsole({ plan, used, limit }: Props) {
         plan?: string;
       };
 
+      if (attempt && (data.error === "agent_export_in_progress" || response.status >= 500 || (response.ok && !data.reply))) {
+        setInput((current) => current || message);
+        setError("الطلب لم يكتمل بعد. أعد المحاولة لاسترجاع نفس النتيجة.");
+        return;
+      }
+      exportAttempt.current = null;
       if (response.status === 429) {
         setError(
           `وصلت لحد خطتك (${data.limit ?? limit} تشغيل شهريًا). رقِّ الخطة لتكمل.`
@@ -63,7 +84,9 @@ export function AgentConsole({ plan, used, limit }: Props) {
             ? "انتهت الجلسة. سجّل الدخول من جديد."
             : data.error === "agent_not_configured"
               ? "الوكيل التنفيذي غير مفعّل بعد على هذه المنصة. استخدم «الوكيل» داخل الشات حتى يتم تفعيله."
-              : "تعذر الوصول للوكيل الآن. جرّب بعد قليل."
+              : data.error === "agent_export_failed"
+                ? "تعذّر إنشاء الملف. جرّب مرة أخرى."
+                : "تعذر الوصول للوكيل الآن. جرّب بعد قليل."
         );
         return;
       }
@@ -80,8 +103,10 @@ export function AgentConsole({ plan, used, limit }: Props) {
         setUsedNow(data.used);
       }
     } catch {
+      if (attempt) setInput((current) => current || message);
       setError("تعذر الاتصال. تحقّق من الشبكة وجرّب مرة أخرى.");
     } finally {
+      sending.current = false;
       setPending(false);
     }
   }
@@ -161,7 +186,13 @@ export function AgentConsole({ plan, used, limit }: Props) {
         </p>
       ) : null}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="صيغة الرد" className="rounded-xl border px-2 text-sm" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
+          <option value="">رد نصي</option>
+          <option value="pdf">PDF</option>
+          <option value="docx">Word</option>
+          <option value="xlsx">Excel</option>
+        </select>
         <textarea
           className="min-h-[44px] flex-1 resize-none rounded-xl border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
           onChange={(event) => setInput(event.target.value)}

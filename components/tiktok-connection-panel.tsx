@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { Button } from "@/components/ui/button";
 
 export interface TiktokUploadRow {
   publishId: string;
@@ -16,6 +18,7 @@ export interface TiktokUploadRow {
 export interface TiktokPanelProps {
   configured: boolean;
   canManage: boolean;
+  lang: "ar" | "en";
   redirectUri: string;
   connection: {
     connected: boolean;
@@ -61,6 +64,7 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
   const [uploads, setUploads] = useState<TiktokUploadRow[]>(props.uploads);
 
   const connected = props.connection.connected;
+  const isArabic = props.lang === "ar";
 
   function upload() {
     if (!file) {
@@ -205,14 +209,24 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
           </div>
           <div className="flex gap-2">
             {connected ? (
-              <button
-                className="rounded-md border border-red-500/40 px-3 py-1.5 text-sm text-red-200 disabled:opacity-50"
+              <ConfirmDestructiveAction
+                confirmLabel={isArabic ? "فصل الحساب" : "Disconnect account"}
+                description={
+                  isArabic
+                    ? "سيُزال اتصال تيك توك من مساحة العمل."
+                    : "The TikTok connection will be removed from this workspace."
+                }
                 disabled={busy}
-                onClick={disconnect}
-                type="button"
+                lang={props.lang}
+                onConfirm={() => void disconnect()}
+                title={
+                  isArabic ? "فصل حساب تيك توك؟" : "Disconnect TikTok account?"
+                }
               >
-                فصل الحساب
-              </button>
+                <Button disabled={busy} size="sm" variant="destructive">
+                  {isArabic ? "فصل الحساب" : "Disconnect"}
+                </Button>
+              </ConfirmDestructiveAction>
             ) : (
               <a
                 className="rounded-md bg-[#2E86AB] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"

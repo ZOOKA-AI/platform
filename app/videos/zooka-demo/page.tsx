@@ -1,3 +1,4 @@
+import { jsonLd as serializeJsonLd } from "@/lib/seo/json-ld";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -6,12 +7,12 @@ import { SITE_NAME, SITE_URL } from "@/lib/site";
 const VIDEO = {
   contentUrl: `${SITE_URL}/videos/zooka-demo.mp4`,
   description:
-    "عرض سريع بالعربي لزوكا AI: ربط الأدوات بعد موافقتك، تنفيذ المهام خطوة بخطوة، التكاملات، المحادثة الصوتية، والنشر على فيرسل.",
+    "جولة صامتة بالعربية في واجهة زوكا العامة، تعرض إمكانات مساحة العمل ودليل التكاملات وقسم زوكا TV.",
   duration: "PT28S",
   name: "زوكا AI — فيديو تعريفي",
   nameEn: "ZOOKA-AI demo video",
   poster: `${SITE_URL}/images/zooka-demo-poster.png`,
-  uploadDate: "2026-10-31T09:00:00+04:00",
+  uploadDate: "2026-12-09T19:07:00Z",
   url: `${SITE_URL}/videos/zooka-demo`,
 };
 
@@ -36,12 +37,6 @@ export const metadata: Metadata = {
     images: [{ url: "/images/zooka-demo-poster.png", alt: "ZOOKA-AI demo" }],
   },
 };
-
-const HIGHLIGHTS = [
-  "بدون صوت — يتشغّل في أي مكان",
-  "يشرح القدرات الستة الأساسية",
-  "كل شاشة فيه موجودة فعلًا في التطبيق",
-];
 
 export default function DemoVideoPage() {
   const jsonLd = {
@@ -84,7 +79,7 @@ export default function DemoVideoPage() {
   return (
     <main className="mx-auto w-full max-w-5xl px-5 py-14">
       <script
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
         type="application/ld+json"
       />
 
@@ -101,12 +96,10 @@ export default function DemoVideoPage() {
           فيديو تعريفي
         </span>
         <h1 className="mt-2 font-semibold text-3xl sm:text-4xl">
-          28 ثانية تشوف فيها زوكا AI وهو بيعمل الشغل
+          جولة مصوّرة في زوكا AI
         </h1>
         <p className="mt-3 max-w-2xl text-muted-foreground">
-          عرض سريع بالعربي: من ربط الحساب، لتنفيذ خطوة بخطوة، للتكاملات، للمحادثة
-          الصوتية، للنشر على فيرسل. مفيش كلام مبالغ — كل شاشة موجودة فعلًا في
-          التطبيق.
+          {VIDEO.description}
         </p>
       </header>
 
@@ -123,14 +116,6 @@ export default function DemoVideoPage() {
           src="/videos/zooka-demo.mp4"
         />
       </div>
-
-      <section className="mt-8 grid gap-4 sm:grid-cols-3">
-        {HIGHLIGHTS.map((item) => (
-          <div className="rounded-xl border p-4 text-sm" key={item}>
-            {item}
-          </div>
-        ))}
-      </section>
 
       <section className="mt-10 flex flex-wrap gap-3">
         <Link

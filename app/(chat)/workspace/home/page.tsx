@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -7,16 +8,17 @@ import {
   CalendarClock,
   Cable,
   FolderKanban,
-  Globe,
   MessageSquareText,
-  Palette,
   Plug,
   Sparkles,
   Wallet,
 } from "lucide-react";
+import { WorkspaceLauncher } from "@/components/workspace-launcher";
 import { listAgents } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { listSchedules } from "@/lib/agents/schedule";
+import { getPlatformRole } from "@/lib/auth/platform-role";
+import { platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   integrationLabel,
@@ -59,19 +61,89 @@ function Page() {
 }
 
 async function Dashboard() {
-  const context = await getWorkspaceContext();
+  const [context, lang] = await Promise.all([getWorkspaceContext(), getLang()]);
   if (!context) {
     redirect("/login");
   }
-  const lang = (await getLang()) as Lang;
+  const ar = lang === "ar";
+  const t = (arabic: string, english: string) => (ar ? arabic : english);
+  const email = context.user.email ?? "";
+  const firstName = email.includes("@") ? email.split("@")[0] : "";
+  const platformRole = context.user.type === "guest" ? null : await getPlatformRole(context.user.id);
+  const storageKey = `zooka:pinned-tools:${context.user.id}:${context.organizationId}`;
+
+  return (
+    <main
+      className="relative mx-auto flex w-full max-w-6xl flex-col gap-5 px-3 pt-3 pb-6 sm:px-4 md:gap-6 md:px-6 md:pt-6"
+      dir={dirOf(lang)}
+      lang={lang}
+      style={{ fontFamily: fontOf(lang) }}
+    >
+      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-indigo-400/30 bg-[linear-gradient(125deg,#101835_0%,#1d1944_56%,#132951_100%)] p-4 text-white shadow-lg shadow-indigo-950/15 sm:p-6 md:p-8">
+        <div aria-hidden="true" className="pointer-events-none absolute -top-20 end-0 -z-10 size-64 rounded-full bg-blue-500/25 blur-3xl" />
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-indigo-100/85 text-xs sm:text-sm" dir="auto">
+              {displayWorkspaceName(context.workspace.name, lang)}
+            </p>
+            <h1 className="mt-1 break-words font-bold text-xl tracking-tight sm:text-2xl md:text-3xl">
+              {t("أهلاً بك في زوكا", "Welcome to Zooka")}
+              {firstName && (
+                <span className="ms-2 inline-block max-w-full align-baseline font-medium text-indigo-100 text-sm md:text-base" dir="auto">
+                  {firstName}
+                </span>
+              )}
+            </h1>
+          </div>
+          <Image alt="" className="size-12 shrink-0 rounded-2xl sm:size-16" height={64} priority src="/brand/app-icon-512.png" width={64} />
+        </div>
+        <form action="/" className="mt-3 flex max-w-2xl gap-2 sm:mt-4" method="get">
+          <label className="sr-only" htmlFor="home-prompt">
+            {t("اكتب طلبك", "Type your request")}
+          </label>
+          <input
+            className="h-12 min-w-0 flex-1 rounded-xl border border-white/20 bg-white/10 px-3 text-base outline-none placeholder:text-indigo-100/80 focus-visible:ring-2 focus-visible:ring-sky-300"
+            id="home-prompt"
+            name="prompt"
+            placeholder={t("ما الذي تريد إنجازه مع زوكا؟", "What can Zooka help you with?")}
+            required
+          />
+          <button
+            className="h-12 shrink-0 rounded-xl bg-indigo-500 px-3 font-semibold text-sm text-white transition-colors hover:bg-indigo-400 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none sm:px-5"
+            type="submit"
+          >
+            {t("اسأل زوكا", "Ask Zooka")}
+          </button>
+        </form>
+      </section>
+
+      <WorkspaceLauncher
+        isPlatformAdmin={platformRoleSatisfies(platformRole, "admin")}
+        key={storageKey}
+        lang={lang}
+        role={context.role}
+        storageKey={storageKey}
+      />
+
+      <Suspense fallback={<div aria-hidden="true" className="h-28 animate-pulse rounded-2xl bg-muted/40" />}>
+        <DashboardDetails context={context} lang={lang} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function DashboardDetails({ context, lang }: {
+  context: NonNullable<Awaited<ReturnType<typeof getWorkspaceContext>>>;
+  lang: Lang;
+}) {
   const ar = lang === "ar";
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const org = context.organizationId;
 
   const [agents, projects, chats, schedules, integrations, plan, wallet] = await Promise.all([
-    section(async () => summarizeAgents(await withCommanderScope(org, () => listAgents(org), context.user.id))),
+    section(async () => summarizeAgents(await withCommanderScope(org, () => listAgents(org), context.user.id)), "agents"),
     // Same AgentProject source as /workspace/projects, which the card links to.
-    section(async () => await withCommanderScope(org, () => listProjects(org), context.user.id)),
+    section(async () => await withCommanderScope(org, () => listProjects(org), context.user.id), "projects"),
     section(
       async () =>
         (
@@ -82,97 +154,24 @@ async function Dashboard() {
             startingAfter: null,
             endingBefore: null,
           })
-        ).chats
+        ).chats,
+      "chats"
     ),
-    section(async () => summarizeSchedules(await listSchedules(org, 50))),
-    section(async () => summarizeIntegrations(await getLiveIntegrationStatus(org))),
-    section(() => getWorkspaceEntitlements(org)),
-    section(() => readWallet(org)),
+    section(async () => summarizeSchedules(await listSchedules(org, 50)), "schedules"),
+    section(async () => summarizeIntegrations(await getLiveIntegrationStatus(org)), "integrations"),
+    section(() => getWorkspaceEntitlements(org), "plan"),
+    section(() => readWallet(org), "wallet"),
   ]);
 
   // A paid or launch-program workspace is entitled to tokens for the current
   // period even before the first Stripe invoice exists. Provision idempotently
   // so the dashboard shows the real allowance instead of "no wallet".
   const fundedWallet = plan.ok
-    ? await section(() => ensureWalletForCurrentPeriod(org, plan.data.plan))
+    ? await section(() => ensureWalletForCurrentPeriod(org, plan.data.plan), "wallet_grant")
     : wallet;
 
-  const email = context.user.email ?? "";
-  const firstName = email.includes("@") ? email.split("@")[0] : "";
-
   return (
-    <main
-      className="relative mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 pt-3 pb-6 md:gap-6 md:px-6 md:pt-6"
-      dir={dirOf(lang)}
-      lang={lang}
-      style={{ fontFamily: fontOf(lang) }}
-    >
-      {/* Welcome */}
-      <section className="relative overflow-hidden rounded-3xl border border-violet-500/20 bg-gradient-to-br from-violet-600/20 via-background to-indigo-600/10 p-5 md:p-8">
-        <div
-          aria-hidden="true"
-          className="-top-24 pointer-events-none absolute end-[-6rem] size-72 rounded-full bg-violet-500/20 blur-3xl"
-        />
-        <p className="text-muted-foreground text-sm">
-          {displayWorkspaceName(context.workspace.name, lang)}
-        </p>
-        <h1 className="mt-1 font-bold text-2xl tracking-tight md:text-3xl">
-          {t("مرحباً بك في ZOOKA-AI", "Welcome to ZOOKA-AI")}
-          {firstName ? (
-            <span className="block font-medium text-base text-muted-foreground md:inline md:ps-2">
-              {firstName}
-            </span>
-          ) : null}
-        </h1>
-        <p className="mt-2 text-base text-muted-foreground">
-          {t("ما الذي تريد إنجازه اليوم؟", "What do you want to get done today?")}
-        </p>
-        <form action="/" className="mt-4 flex gap-2" method="get">
-          <label className="sr-only" htmlFor="home-prompt">
-            {t("اكتب طلبك", "Type your request")}
-          </label>
-          <input
-            className="h-12 min-w-0 flex-1 rounded-2xl border border-violet-500/30 bg-background/80 px-4 text-base shadow-sm outline-none backdrop-blur placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-violet-500"
-            id="home-prompt"
-            name="prompt"
-            placeholder={t("مثال: لخّص بريدي اليوم واقترح الردود", "e.g. Summarise today's email and draft replies")}
-            required
-          />
-          <button
-            className="h-12 shrink-0 rounded-2xl bg-gradient-to-l from-violet-600 to-indigo-600 px-5 font-semibold text-sm text-white shadow-lg shadow-violet-900/30 transition hover:opacity-90"
-            type="submit"
-          >
-            {t("ابدأ", "Start")}
-          </button>
-        </form>
-      </section>
-
-      {/* Quick actions */}
-      <nav aria-label={t("إجراءات سريعة", "Quick actions")}>
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            { href: "/", icon: MessageSquareText, ar: "محادثة ذكية", en: "Smart chat" },
-            { href: "/workspace/agents", icon: Bot, ar: "إنشاء وكيل", en: "Create agent" },
-            { href: "/workspace/live-browser", icon: Globe, ar: "متصفح الذكاء", en: "AI browser" },
-            { href: "/studio", icon: Palette, ar: "الاستوديو", en: "AI Studio" },
-            { href: "/workspace/projects", icon: FolderKanban, ar: "إنشاء مشروع", en: "New project" },
-            { href: "/workspace/schedules", icon: CalendarClock, ar: "الأتمتة", en: "Automations" },
-          ].map((action) => (
-            <li key={action.href}>
-              <Link
-                className="group flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border bg-card/60 p-3 text-center font-medium text-sm transition hover:border-violet-500/50 hover:bg-violet-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-                href={action.href}
-              >
-                <span className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500/30 to-indigo-500/20 text-violet-300 transition group-hover:scale-105">
-                  <action.icon aria-hidden="true" className="size-5" />
-                </span>
-                {ar ? action.ar : action.en}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
+    <>
       {/* Stats */}
       <section aria-label={t("نظرة سريعة", "At a glance")} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
@@ -372,7 +371,7 @@ async function Dashboard() {
           "Every number here comes from your workspace. A section that fails to load says so instead of showing an estimate."
         )}
       </p>
-    </main>
+    </>
   );
 }
 

@@ -21,9 +21,10 @@ describe("connect paths", () => {
   test("providers with their own route keep it", () => {
     expect(connectPathFor("tiktok")).toEqual({ path: "/api/integrations/tiktok/authorize", mode: "oauth" });
     expect(connectPathFor("google-drive")).toEqual({
-      path: "/api/integrations/google-drive/connect",
+      path: "/settings/integrations?advanced=google_drive#connector-settings",
       mode: "oauth",
     });
+    expect(connectPathFor("google-growth")).toEqual({ path: "/workspace/admin/growth", mode: "oauth" });
     expect(connectPathFor("x")).toEqual({ path: "/api/integrations/x/connect", mode: "oauth" });
   });
 

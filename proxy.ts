@@ -1,14 +1,15 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { safeCallbackPath } from "@/lib/auth/safe-callback";
 import { guestRegex, isDevelopmentEnvironment } from "./lib/constants";
-import { isNavigation, requestIdFrom } from "./lib/http/request-id";
-import { verifySharedSecret } from "./lib/webhooks/security";
 import {
   ATTRIBUTION_COOKIE,
   ATTRIBUTION_MAX_AGE_SECONDS,
   parseAttribution,
   serializeAttribution,
 } from "./lib/growth/attribution";
+import { isNavigation, requestIdFrom } from "./lib/http/request-id";
+import { verifySharedSecret } from "./lib/webhooks/security";
 
 /**
  * Routes that require an authenticated session. Anything not listed here is
@@ -40,8 +41,80 @@ const PROTECTED_PREFIXES = [
   "/api",
 ];
 
+/**
+ * `/templates/<token>` renders a public agent template. The page resolves the
+ * token inside a Suspense boundary (cacheComponents refuses uncached data outside
+ * one), so the shell streams before the lookup runs. That means an unknown token
+ * answers 200 with a "not found" body: a soft 404 on an unbounded URL space, and
+ * the one case the page itself cannot fix.
+ *
+ * The decision therefore happens here, before React renders:
+ *   1. A token of the wrong shape cannot exist (lib/agents/templates.ts issues
+ *      32 random bytes as base64url, always 43 characters), so it is refused
+ *      outright, with no database work at all.
+ *   2. A well-shaped token is checked against the same public endpoint the page
+ *      uses. A 404 there is a real 404 here; any other answer, including an
+ *      error or a timeout, falls through to the page so a probe failure can
+ *      never take the page down.
+ */
+const TEMPLATE_PATH = /^\/templates\/([^/]+)\/?$/;
+const TEMPLATE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const TEMPLATE_PROBE_TIMEOUT_MS = 2000;
+
+function templateTokenFrom(pathname: string): string | null {
+  const match = TEMPLATE_PATH.exec(pathname);
+  return match ? match[1] : null;
+}
+
+function templateNotFound(requestId: string) {
+  return new NextResponse(
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>404 · Page not found</title></head><body style="margin:0;background:#080D1B;color:#F8F9FA;font-family:Segoe UI,Tahoma,Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center"><div><p style="font-size:64px;margin:0;font-weight:700">404</p><p style="opacity:.7;margin:12px 0 24px">This agent template does not exist.</p><a href="/" style="color:#3978FF;text-decoration:none">zooka-ai.com</a></div></body></html>',
+    {
+      status: 404,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "x-request-id": requestId,
+        "cache-control": "no-store",
+      },
+    }
+  );
+}
+
+/**
+ * `false` only when the endpoint itself said 404. Any other outcome, including a
+ * 500, a timeout or a network failure, returns `true` so the request falls
+ * through to the page: a probe that cannot answer must never decide the status.
+ */
+async function templateExists(
+  request: NextRequest,
+  token: string
+): Promise<boolean> {
+  try {
+    const probe = new URL(
+      `/api/templates/${encodeURIComponent(token)}`,
+      request.nextUrl.origin
+    );
+    const response = await fetch(probe, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(TEMPLATE_PROBE_TIMEOUT_MS),
+    });
+    return response.status !== 404;
+  } catch {
+    return true;
+  }
+}
+
 export async function proxy(request: NextRequest) {
   const requestId = requestIdFrom(request.headers);
+  if (request.method === "GET") {
+    const templateToken = templateTokenFrom(request.nextUrl.pathname);
+    if (templateToken !== null) {
+      const impossible = !TEMPLATE_TOKEN.test(templateToken);
+      if (impossible || !(await templateExists(request, templateToken))) {
+        return templateNotFound(requestId);
+      }
+    }
+  }
   const response = await route(request, requestId);
   response.headers.set("x-request-id", requestId);
   rememberAttribution(request, response);
@@ -194,6 +267,7 @@ async function route(request: NextRequest, requestId: string) {
     // signature or shared secret, so they must never be bounced to /login.
     pathname.startsWith("/api/webhooks") ||
     pathname === "/api/stripe/webhook" ||
+    (request.method === "POST" && pathname === "/api/credits/webhook") ||
     pathname === "/api/admin/backup" ||
     // Machine-to-machine: the ingest route authenticates with x-leads-key,
     // so it must not be bounced to the login page.
@@ -206,6 +280,7 @@ async function route(request: NextRequest, requestId: string) {
     pathname === "/api/mcp" ||
     // Private publishing endpoint for n8n: bearer workspace key, not a session.
     pathname === "/api/publish" ||
+    pathname.startsWith("/api/templates/") ||
     pathname.startsWith("/r/") ||
     pathname.startsWith("/lp/") ||
     pathname === "/blog" ||
@@ -265,8 +340,9 @@ async function route(request: NextRequest, requestId: string) {
     // endpoints authenticate that key themselves and answer 401 when it is
     // absent or invalid, so letting the request reach them is not a bypass.
     const presentsAgentKey =
-      (request.headers.get("authorization") ?? "").toLowerCase().startsWith("bearer ") ||
-      Boolean(request.headers.get("x-agent-key"));
+      (request.headers.get("authorization") ?? "")
+        .toLowerCase()
+        .startsWith("bearer ") || Boolean(request.headers.get("x-agent-key"));
     const isAgentEndpoint = AGENT_KEY_ENDPOINTS.some(
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
     );
@@ -290,14 +366,25 @@ async function route(request: NextRequest, requestId: string) {
       );
     }
 
-    // Guest auto-provisioning disabled: require real sign-up
-    return NextResponse.redirect(new URL("/login", request.url));
+    // Guest auto-provisioning disabled: require real sign-up. The destination travels with
+    // the sign-in, so a deep link (or platform.zooka-ai.com, whose /login hops to the apex
+    // auth host) lands where the person was going instead of on the home page.
+    const login = new URL("/login", request.url);
+    login.searchParams.set(
+      "callbackUrl",
+      `${pathname}${request.nextUrl.search}`
+    );
+    return NextResponse.redirect(login);
   }
 
   const isGuest = guestRegex.test(token?.email ?? "");
 
   if (token && !isGuest && ["/login", "/register"].includes(pathname)) {
-    return NextResponse.redirect(new URL("/", request.url));
+    // Already signed in: honour a same-site destination, never an absolute or protocol-relative one.
+    const destination = safeCallbackPath(
+      request.nextUrl.searchParams.get("callbackUrl")
+    );
+    return NextResponse.redirect(new URL(destination ?? "/", request.url));
   }
 
   return NextResponse.next();

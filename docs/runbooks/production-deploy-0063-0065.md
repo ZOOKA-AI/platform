@@ -41,7 +41,8 @@ two collide in the one file where a duplicate exemption is least welcome.
 ## Migration window
 
 1. Take the backup (gate 2). Confirm the file downloaded and its SHA-256 matches.
-2. `POST /api/admin/migrate` with `x-migration-token`. Read the body, not the status: `200` with a
+2. `POST /api/admin/migrate` with `x-migration-token` and the body `{"apply":[<named steps>],"confirm":"APPLY"}`
+   (without that body the route only plans; see docs/runbooks/migration-release-stage.md). Read the body, not the status: `200` with a
    non-empty `failed{}` is a failure.
 3. Verify the schema, not the response:
    - six tables present: `PlatformRole`, `PlatformAuditLog`, `TikTokConnection`, `TikTokUpload`,

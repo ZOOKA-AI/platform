@@ -18,18 +18,21 @@ export function ProjectTransfer({
   ready,
   onSave,
   onNotice,
+  lang = "ar",
 }: {
+  lang?: "ar" | "en";
   projects: LocalProject[];
   ready: boolean;
   onSave: (projects: LocalProject[]) => boolean;
   onNotice: (message: string) => void;
 }) {
+  const t = (ar: string, en: string) => (lang === "en" ? en : ar);
   const htmlInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const importFile = async (
     file: File | undefined,
-    kind: "html" | "backup",
+    kind: "html" | "backup"
   ) => {
     if (!file || busy) return;
     setBusy(true);
@@ -37,8 +40,14 @@ export function ProjectTransfer({
       if (file.size > (kind === "html" ? MAX_HTML_BYTES : MAX_BACKUP_BYTES)) {
         onNotice(
           kind === "html"
-            ? "الحد الأقصى لملف HTML هو 1 ميجابايت."
-            : "الحد الأقصى للنسخة الاحتياطية هو 5 ميجابايت.",
+            ? t(
+                "الحد الأقصى لملف HTML هو 1 ميجابايت.",
+                "The HTML file limit is 1 MB."
+              )
+            : t(
+                "الحد الأقصى للنسخة الاحتياطية هو 5 ميجابايت.",
+                "The backup limit is 5 MB."
+              )
         );
         return;
       }
@@ -55,7 +64,7 @@ export function ProjectTransfer({
             id: crypto.randomUUID(),
             name:
               file.name.replace(/\.html?$/i, "").slice(0, 100) ||
-              "مشروع مستورد",
+              t("مشروع مستورد", "Imported project"),
             html: raw,
             updatedAt: new Date().toISOString(),
           },
@@ -66,28 +75,44 @@ export function ProjectTransfer({
           id: crypto.randomUUID(),
         }));
         if (!incoming.length) {
-          onNotice("النسخة الاحتياطية لا تحتوي مشاريع.");
+          onNotice(
+            t(
+              "النسخة الاحتياطية لا تحتوي مشاريع.",
+              "The backup contains no projects."
+            )
+          );
           return;
         }
         if (
           !window.confirm(
-            `استعادة ${incoming.length} مشروع كنسخ جديدة؟ لن تُستبدل مشاريعك الحالية.`,
+            lang === "en"
+              ? `Restore ${incoming.length} project(s) as new copies? Your current projects will not be replaced.`
+              : `استعادة ${incoming.length} مشروع كنسخ جديدة؟ لن تُستبدل مشاريعك الحالية.`
           )
         )
           return;
       }
       if (projects.length + incoming.length > MAX_PROJECTS) {
         onNotice(
-          "الحد الأقصى 100 مشروع محلي. احذف بعض المشاريع بعد تنزيل نسخة احتياطية.",
+          t(
+            "الحد الأقصى 100 مشروع محلي. احذف بعض المشاريع بعد تنزيل نسخة احتياطية.",
+            "The limit is 100 local projects. Delete some after downloading a backup."
+          )
         );
         return;
       }
       if (onSave([...incoming, ...projects]))
         onNotice(
-          `أُضيف ${incoming.length} مشروع محلياً. الكود المستورد لا يُنفّذ على خادم Zooka، وتبقى المعاينة معزولة.`,
+          lang === "en"
+            ? `Added ${incoming.length} project(s) locally. Imported code never runs on a Zooka server, and the preview stays isolated.`
+            : `أُضيف ${incoming.length} مشروع محلياً. الكود المستورد لا يُنفّذ على خادم Zooka، وتبقى المعاينة معزولة.`
         );
     } catch (error) {
-      onNotice(error instanceof Error ? error.message : "تعذّرت قراءة الملف.");
+      onNotice(
+        error instanceof Error
+          ? error.message
+          : t("تعذّرت قراءة الملف.", "Could not read the file.")
+      );
     } finally {
       setBusy(false);
       if (htmlInput.current) htmlInput.current.value = "";
@@ -98,29 +123,42 @@ export function ProjectTransfer({
     const raw = createProjectBackup(projects);
     if (new Blob([raw]).size > MAX_BACKUP_BYTES) {
       onNotice(
-        "مشاريعك أكبر من حد الاستعادة 5 ميجابايت. نزّل HTML لكل مشروع على حدة من المحرر.",
+        t(
+          "مشاريعك أكبر من حد الاستعادة 5 ميجابايت. نزّل HTML لكل مشروع على حدة من المحرر.",
+          "Your projects exceed the 5 MB restore limit. Download each project's HTML from the editor."
+        )
       );
       return;
     }
     const url = URL.createObjectURL(
-      new Blob([raw], { type: "application/json;charset=utf-8" }),
+      new Blob([raw], { type: "application/json;charset=utf-8" })
     );
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = `zooka-projects-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onNotice("طُلب تنزيل النسخة. الملف غير مشفّر؛ احفظه في مكان آمن.");
+    onNotice(
+      t(
+        "طُلب تنزيل النسخة. الملف غير مشفّر؛ احفظه في مكان آمن.",
+        "Backup download requested. The file is not encrypted; keep it somewhere safe."
+      )
+    );
   };
   return (
     <section
-      aria-label="استيراد ونسخ المشاريع"
+      aria-label={t("استيراد ونسخ المشاريع", "Import and back up projects")}
       className={styles.transferPanel}
     >
       <div>
-        <strong>عملك معك، أينما ذهبت.</strong>
+        <strong>
+          {t("عملك معك، أينما ذهبت.", "Your work goes where you go.")}
+        </strong>
         <p>
-          استورد HTML أو احتفظ بنسخة JSON. لا رفع إلى خادم ولا مزامنة سحابية.
+          {t(
+            "استورد HTML أو احتفظ بنسخة JSON. لا رفع إلى خادم ولا مزامنة سحابية.",
+            "Import HTML or keep a JSON backup. No server upload and no cloud sync."
+          )}
         </p>
       </div>
       <div className={styles.transferActions}>
@@ -130,7 +168,7 @@ export function ProjectTransfer({
           onClick={() => htmlInput.current?.click()}
           type="button"
         >
-          <FileUp size={16} /> استيراد HTML
+          <FileUp size={16} /> {t("استيراد HTML", "Import HTML")}
         </button>
         <button
           className={styles.secondary}
@@ -138,7 +176,7 @@ export function ProjectTransfer({
           onClick={exportBackup}
           type="button"
         >
-          <Download size={16} /> نسخة احتياطية
+          <Download size={16} /> {t("نسخة احتياطية", "Backup")}
         </button>
         <button
           className={styles.secondary}
@@ -146,12 +184,12 @@ export function ProjectTransfer({
           onClick={() => backupInput.current?.click()}
           type="button"
         >
-          <ShieldCheck size={16} /> استعادة JSON
+          <ShieldCheck size={16} /> {t("استعادة JSON", "Restore JSON")}
         </button>
       </div>
       <input
         accept=".html,.htm,text/html"
-        aria-label="ملف HTML للاستيراد"
+        aria-label={t("ملف HTML للاستيراد", "HTML file to import")}
         hidden
         onChange={(e) => void importFile(e.target.files?.[0], "html")}
         ref={htmlInput}
@@ -159,7 +197,7 @@ export function ProjectTransfer({
       />
       <input
         accept=".json,application/json"
-        aria-label="ملف النسخة الاحتياطية"
+        aria-label={t("ملف النسخة الاحتياطية", "Backup file")}
         hidden
         onChange={(e) => void importFile(e.target.files?.[0], "backup")}
         ref={backupInput}

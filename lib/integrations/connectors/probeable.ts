@@ -19,5 +19,5 @@ export function isProbeable(providerId: string): boolean {
   if ((GOOGLE_PROVIDERS as readonly string[]).includes(providerId)) return true;
   if (isOAuthProviderId(providerId)) return true;
   if (isTokenProviderId(providerId)) return true;
-  return providerId === "n8n";
+  return providerId === "n8n" || providerId === "google_ads";
 }

@@ -35,7 +35,7 @@ async function POSTHandler(request: Request) {
     });
     return json({ asset }, 201);
   } catch (error) {
-    if (error instanceof StudioError) return json({ error: error.code, detail: error.detail }, 409);
+    if (error instanceof StudioError) return json({ error: error.code, detail: error.detail, jobId: error.jobId }, 409);
     return json({ error: "tts_failed" }, 500);
   }
 }

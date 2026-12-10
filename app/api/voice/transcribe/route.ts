@@ -61,6 +61,45 @@ async function tryGateway(
   return null;
 }
 
+async function tryGroq(
+  file: File,
+  lang: string,
+  apiKey: string
+): Promise<string | null> {
+  for (const model of [
+    process.env.GROQ_TRANSCRIBE_MODEL,
+    "whisper-large-v3",
+    "whisper-large-v3-turbo",
+  ].filter((value): value is string => Boolean(value))) {
+    const form = new FormData();
+    form.append("file", file, file.name || "voice.webm");
+    form.append("model", model);
+    if (lang === "ar") {
+      form.append("language", "ar");
+    }
+    const response = await fetch(
+      "https://api.groq.com/openai/v1/audio/transcriptions",
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: form,
+        cache: "no-store",
+      }
+    ).catch(() => null);
+    if (!response?.ok) {
+      continue;
+    }
+    const payload = (await response.json().catch(() => null)) as {
+      text?: string;
+    } | null;
+    const text = (payload?.text ?? "").trim();
+    if (text) {
+      return text;
+    }
+  }
+  return null;
+}
+
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user) {
@@ -68,8 +107,9 @@ export async function POST(request: Request) {
   }
 
   const gatewayKey = process.env.AI_GATEWAY_API_KEY;
+  const groqKey = process.env.GROQ_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
-  if (!gatewayKey && !geminiKey) {
+  if (!gatewayKey && !groqKey && !geminiKey) {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
 
@@ -88,6 +128,13 @@ export async function POST(request: Request) {
     const viaGateway = await tryGateway(audio, lang, gatewayKey);
     if (viaGateway) {
       return NextResponse.json({ text: viaGateway, model: "gateway" });
+    }
+  }
+  // The AI Gateway has no audio endpoint today, so dictation must not depend on it.
+  if (groqKey) {
+    const viaGroq = await tryGroq(audio, lang, groqKey);
+    if (viaGroq) {
+      return NextResponse.json({ text: viaGroq, model: "groq" });
     }
   }
   if (!geminiKey) {

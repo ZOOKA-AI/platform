@@ -56,7 +56,7 @@ describe("platform role policy", () => {
 
   it("accepts only uuid user ids", () => {
     expect(isUserId(ID)).toBe(true);
-    expect(isUserId("zookaalmrzwq@gmail.com")).toBe(false);
+    expect(isUserId("user@example.com")).toBe(false);
     expect(isUserId("' or 1=1 --")).toBe(false);
   });
 });

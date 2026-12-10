@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   AGENT_SCOPES,
   countOtherActiveAgents,
+  isInspectorAgent,
   listAgents,
   updateAgentConfig,
   registerAgent,
@@ -34,7 +35,7 @@ async function GETHandler(request: Request) {
   // Both come from the server: a tool the worker does not implement, or a provider with no
   // credential, must not appear as a choice the customer can make and then fail at.
   return json({
-    agents,
+    agents: agents.map((agent) => ({ ...agent, spendWithoutApproval: false })),
     tools: toolCatalog(),
     providers: SELECTABLE_MODEL_PROVIDERS.map((provider) => ({
       id: provider,
@@ -106,6 +107,9 @@ async function PATCHHandler(request: Request) {
         status: z.string().optional(),
         environment: z.string().optional(),
         scopes: z.array(z.string()).optional(),
+        updateWithoutApproval: z.boolean().optional(),
+        deleteWithoutApproval: z.boolean().optional(),
+        sendMessagesWithoutApproval: z.boolean().optional(),
         // The agent console sends this alongside the other fields it edits. Without
         // it here the strict schema refused the whole save, so no agent could ever
         // be given a tool and no task could ever be planned against one.
@@ -131,9 +135,13 @@ async function PATCHHandler(request: Request) {
   if (validated.patch.status === "disabled") {
     // Read, then write, both scoped to this workspace: the guard has to reason about the
     // agents that remain, not about the one being changed.
-    const others = await countOtherActiveAgents({ organizationId, agentId });
-    const guarded = guardLastActiveAgent(validated.patch, others);
-    if (!guarded.ok) return badRequest(guarded.error);
+    // The internal inspector is never a workspace's way to execute work, so turning it off
+    // is always allowed; the rule still applies, unchanged, to every other agent.
+    if (!(await isInspectorAgent({ organizationId, agentId }))) {
+      const others = await countOtherActiveAgents({ organizationId, agentId });
+      const guarded = guardLastActiveAgent(validated.patch, others);
+      if (!guarded.ok) return badRequest(guarded.error);
+    }
   }
 
   const agent = await updateAgentConfig({ organizationId, agentId, patch: validated.patch });

@@ -95,7 +95,7 @@ export function BrandIntro({ lang }: { lang: Lang }) {
         </h2>
         <p className="max-w-md text-sm text-white/70">{copy.body}</p>
         <p className="text-xs text-white/45">
-          {failed ? `${copy.fallback} ` : ""}
+          <span data-nosnippet="">{failed ? `${copy.fallback} ` : ""}</span>
           <a
             className="underline underline-offset-4 hover:text-white/70"
             href={VIDEO_SRC}

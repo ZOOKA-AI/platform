@@ -2,6 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 
+import { withDeadline } from "@/lib/async/deadline";
 import { requirePlatformRole } from "@/lib/auth/platform-role";
 import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -24,7 +25,24 @@ export type AdminPageContext = {
  * the layout still cannot read admin data. Returns null instead of throwing, and the page renders the
  * refusal it gets.
  */
-export async function adminPageContext(): Promise<AdminPageContext | null> {
+/** The gate is two small reads; anything slower is a stuck connection, not a slow page. */
+const ADMIN_GATE_DEADLINE_MS = 10_000;
+
+export function adminPageContext(
+  requiredRole: PlatformRoleName = "admin"
+): Promise<AdminPageContext | null> {
+  // Bounded so a stuck read renders the admin error page (app/(chat)/admin/error.tsx) instead of
+  // holding every admin route blank until the 300-second function limit.
+  return withDeadline(
+    resolveAdminPageContext(requiredRole),
+    ADMIN_GATE_DEADLINE_MS,
+    "admin.page.context"
+  );
+}
+
+async function resolveAdminPageContext(
+  requiredRole: PlatformRoleName
+): Promise<AdminPageContext | null> {
   const context = await getWorkspaceContext();
   if (!context) {
     redirect("/login");
@@ -32,7 +50,7 @@ export async function adminPageContext(): Promise<AdminPageContext | null> {
   const lang = await getLang();
   // Platform administration is a grant of its own (PlatformRole), read by user id
   // on every request. Owning a workspace, which every sign-up does, is not enough.
-  const admin = await requirePlatformRole("admin", "admin.page");
+  const admin = await requirePlatformRole(requiredRole, "admin.page");
   if (!admin || admin.userId !== context.user.id) {
     return null;
   }

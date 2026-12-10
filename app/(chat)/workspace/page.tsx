@@ -54,9 +54,14 @@ async function WorkspacePageImpl() {
           </p>
           <h1 className="font-semibold text-2xl">{workspaceName}</h1>
         </div>
+        <nav className="flex flex-wrap gap-3">
         <Link className="text-sm underline" href="/workspace/billing">
           {t("الباقة والاستخدام", "Plan and usage")}
         </Link>
+        <Link className="text-sm underline" href="/workspace/billing/credits">
+          {t("شحن الرصيد", "Credit top-up")}
+        </Link>
+        </nav>
       </header>
 
       {workspaces.length > 1 && (

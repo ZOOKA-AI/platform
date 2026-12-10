@@ -25,6 +25,7 @@ vi.mock("@/lib/saas/stripe", () => ({
     webhooks: {
       constructEvent: () => ({
         id: "evt-audit",
+        livemode: false,
         type: "invoice.paid",
         data: {
           object: {
@@ -78,7 +79,8 @@ vi.mock("@/lib/saas/stripe", () => ({
 import { POST } from "@/app/api/stripe/webhook/route";
 
 test("invoice.paid grant failure returns 500 and releases claim so retry can grant", async () => {
-  vi.stubEnv("STRIPE_SECRET_KEY", "test-placeholder");
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fixture");
+  vi.stubEnv("VERCEL_ENV", "preview");
   vi.stubEnv("STRIPE_WEBHOOK_SECRET", "test-placeholder");
   claim.mockResolvedValue(true);
   grant.mockRejectedValue(new Error("simulated wallet outage"));

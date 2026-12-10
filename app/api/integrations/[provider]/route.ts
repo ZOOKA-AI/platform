@@ -1,9 +1,19 @@
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { db } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { oauthConnection } from "@/lib/db/schema";
+import { runWithCommanderDb } from "@/lib/db/tenant-context";
 import {
   disconnectIntegration,
   listWorkspaceIntegrations,
 } from "@/lib/integrations/catalog";
+import {
+  APP_CONNECT,
+  isAppConnectConfigured,
+  isAppConnectProviderId,
+} from "@/lib/integrations/oauth/app-connect";
 import {
   isOAuthProviderConfigured,
   isOAuthProviderId,
@@ -14,7 +24,6 @@ import {
 } from "@/lib/integrations/oauth/store";
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 
 async function tokenProviderState(workspaceId: string, provider: string) {
   const connections = await listWorkspaceIntegrations(workspaceId);
@@ -41,34 +50,30 @@ async function GETImpl(
   if (!context) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  if (isToken) {
-    const state = await tokenProviderState(
-      context.organizationId,
-      provider
-    );
-    return NextResponse.json({
-      provider,
-      configured: true,
-      connected: state.connected,
-      accountName: state.accountName,
-      avatarUrl: null,
-      connectedAt: state.connectedAt,
-      lastError: state.lastError,
-    });
-  }
-  const connection = await getOAuthConnection(
-    context.organizationId,
-    provider as "github" | "vercel" | "x"
-  );
+  // Match the connection used by the provider probe when both stores have a grant.
+  const connection = isOAuth
+    ? await getOAuthConnection(context.organizationId, provider)
+    : null;
+  const tokenState =
+    isToken && !connection
+      ? await tokenProviderState(context.organizationId, provider)
+      : null;
   return NextResponse.json({
     provider,
-    configured: isOAuthProviderConfigured(
-      provider as "github" | "vercel" | "x"
-    ),
-    connected: connection !== null,
-    accountName: connection?.accountName ?? null,
+    configured: !isOAuth || isOAuthProviderConfigured(provider),
+    connected: connection !== null || tokenState?.connected === true,
+    accountName: connection?.accountName ?? tokenState?.accountName ?? null,
     avatarUrl: connection?.avatarUrl ?? null,
-    connectedAt: connection?.connectedAt ?? null,
+    connectedAt: connection?.connectedAt ?? tokenState?.connectedAt ?? null,
+    ...(isToken
+      ? {
+          lastError: tokenState?.lastError ?? null,
+          oneClick:
+            isAppConnectProviderId(provider) && isAppConnectConfigured(provider)
+              ? { needsShop: APP_CONNECT[provider].needsShop }
+              : null,
+        }
+      : {}),
   });
 }
 
@@ -89,18 +94,51 @@ async function DELETEImpl(
   if (!["owner", "admin"].includes(context.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
-  if (isToken) {
+  if (isOAuth && isToken) {
+    try {
+      await db.transaction((transaction) =>
+        runWithCommanderDb(transaction, async () => {
+          await deleteOAuthConnection(context.organizationId, provider);
+          await disconnectIntegration(
+            context.organizationId,
+            provider,
+            context.user.id
+          );
+          // The legacy delete helper tolerates missing storage. Require a strict
+          // tenant-scoped read before reporting a disconnected dual-mode provider.
+          const remaining = await transaction
+            .select({ provider: oauthConnection.provider })
+            .from(oauthConnection)
+            .where(
+              and(
+                eq(oauthConnection.organizationId, context.organizationId),
+                eq(oauthConnection.provider, provider)
+              )
+            )
+            .limit(1);
+          const current = await listWorkspaceIntegrations(
+            context.organizationId
+          );
+          if (
+            remaining.length > 0 ||
+            current.some((item) => item.providerId === provider)
+          ) {
+            throw new Error("integration_connection_remains");
+          }
+        })
+      );
+    } catch {
+      return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
+    }
+  } else if (isToken) {
     await disconnectIntegration(
       context.organizationId,
       provider,
       context.user.id
     );
-    return NextResponse.json({ provider, connected: false });
+  } else if (isOAuth) {
+    await deleteOAuthConnection(context.organizationId, provider);
   }
-  await deleteOAuthConnection(
-    context.organizationId,
-    provider as "github" | "vercel" | "x"
-  );
   return NextResponse.json({ provider, connected: false });
 }
 

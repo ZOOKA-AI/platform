@@ -1,8 +1,10 @@
 import { put } from "@vercel/blob";
 import { tool } from "ai";
 import { z } from "zod";
-import { blobPathToUrl } from "@/lib/blob-path";
+import { absoluteFileUrl, blobPathToUrl } from "@/lib/blob-path";
+import { requestOrigin } from "@/lib/app-origin";
 import { finishMediaJob, reserveFreeImage } from "@/lib/db/queries";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
   anyFreeImageProvider,
   dailyImageLimit,
@@ -20,9 +22,12 @@ import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
  */
 export function createGenerateImage({
   organizationId,
+  userId,
 }: {
   organizationId: string;
+  userId: string;
 }) {
+  const phase = <T>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, work);
   return tool({
     description:
       "Generate one image from a text prompt with a free image model (FLUX.1 schnell, fallback Stable Diffusion XL) and show it in the chat. Use when the user asks to draw, create or design a picture, logo idea, illustration or social post visual. Write the prompt in English for best results, describing subject, style, colours and composition. Never claim an image was created unless this tool returns a url.",
@@ -49,13 +54,9 @@ export function createGenerateImage({
         };
       }
 
-      const entitlements = await getWorkspaceEntitlements(organizationId);
+      const entitlements = await getWorkspaceEntitlements(organizationId, phase);
       const limit = dailyImageLimit(entitlements.plan);
-      const reservation = await reserveFreeImage({
-        organizationId,
-        prompt,
-        dailyLimit: limit,
-      });
+      const reservation = await phase(() => reserveFreeImage({ organizationId, prompt, dailyLimit: limit }));
       if (!reservation.job) {
         return {
           error: `وصلت مساحة العمل إلى حد الصور اليومي (${limit} صور). يتجدد الحد منتصف الليل بتوقيت UTC.`,
@@ -70,13 +71,13 @@ export function createGenerateImage({
         const exhausted = outcome.attempts.some(
           (attempt) => attempt.code === "free_allowance_exhausted"
         );
-        await finishMediaJob({
+        await phase(() => finishMediaJob({
           id: jobId,
           status: "failed",
           error: outcome.attempts
             .map((attempt) => `${attempt.provider}:${attempt.code}`)
             .join(", "),
-        }).catch(() => null);
+        })).catch(() => null);
         return {
           error: exhausted
             ? "نفدت حصة توليد الصور المجانية لليوم لدى المزوّد. حاول بعد منتصف الليل بتوقيت UTC."
@@ -103,8 +104,12 @@ export function createGenerateImage({
             addRandomSuffix: true,
           }
         );
-        const url = blobPathToUrl(stored.pathname);
-        await finishMediaJob({ id: jobId, status: "succeeded", assetUrl: url });
+        const path = blobPathToUrl(stored.pathname);
+        const url = absoluteFileUrl(path, await requestOrigin());
+        // The job row keeps the site-relative path: it is read back by code that expects it,
+        // and a host stored in the database would outlive a domain change.
+        const finished = await phase(() => finishMediaJob({ id: jobId, status: "succeeded", assetUrl: path }));
+        if (!finished) throw new Error("image_job_finalization_missing");
         return {
           url,
           provider: outcome.provider,
@@ -116,11 +121,11 @@ export function createGenerateImage({
             "The image is already displayed to the user above your reply. Do not repeat the url or use markdown image syntax; add one short sentence at most.",
         };
       } catch {
-        await finishMediaJob({
+        await phase(() => finishMediaJob({
           id: jobId,
           status: "failed",
           error: "storage",
-        }).catch(() => null);
+        })).catch(() => null);
         return {
           error: "وُلّدت الصورة لكن تعذّر حفظها. حاول مرة أخرى.",
           modelNote:

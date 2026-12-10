@@ -2,14 +2,25 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
+import { platformAuditLog } from "@/lib/db/schema";
 import { TIKTOK_DDL } from "@/lib/integrations/tiktok/ddl";
 import { TIKTOK_QUEUE_DDL } from "@/lib/integrations/tiktok/queue-ddl";
 import { PLATFORM_ROLES_DDL } from "@/lib/platform/ddl";
 import { PLATFORM_OWNER_BOOTSTRAP_DDL } from "@/lib/platform/bootstrap-owner-ddl";
 import { MAIL_DDL } from "@/lib/mail/ddl";
 import { SIGNUP_ATTRIBUTION_DDL } from "@/lib/growth/ddl";
+import { SUPPORT_INBOX_DDL } from "@/lib/support/ddl";
+import { VIDEO_JOB_DDL } from "@/lib/media/video-job-ddl";
 
 const TABLES: Record<string, string[]> = {
+  // Video generation (migration 0071). A video job has to remember which provider
+  // request it belongs to and what it was quoted, so status polling and
+  // cancellation can reach the same request after the HTTP call is gone.
+  media_job_provider_0071: VIDEO_JOB_DDL,
+  // WhatsApp support inbox (migration 0072). Two platform-level tables, RLS on
+  // with no policy and no runtime grant, so only the bootstrap connection can
+  // touch a customer conversation.
+  support_inbox_0072: SUPPORT_INBOX_DDL,
   // Platform administration (migration 0063). Without this entry the tables that
   // decide who may open /admin were never created by the only migration path
   // production has, so every platform administrator was refused.
@@ -300,6 +311,39 @@ $$;`,
 };
 
 
+/**
+ * Every statement here is idempotent and this route is called again after deploys, so most calls
+ * change nothing, yet ALTER POLICY / ALTER TABLE still ask for an ACCESS EXCLUSIVE lock. If one
+ * session holds any lock on that table, the request waits, and every later query on the table queues
+ * behind it: in production that stalled /admin and /workspace/home for up to statement_timeout
+ * (120s). A short lock_timeout makes the statement give up instead; it is reported in `failed` and
+ * the next call retries it.
+ */
+const MIGRATE_LOCK_TIMEOUT = "3s";
+const MIGRATE_STATEMENT_TIMEOUT = "60s";
+
+async function runBounded(statement: string) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${MIGRATE_LOCK_TIMEOUT}'`));
+    await tx.execute(sql.raw(`SET LOCAL statement_timeout = '${MIGRATE_STATEMENT_TIMEOUT}'`));
+    await tx.execute(sql.raw(statement));
+  });
+}
+
+/** Every authorised call leaves a row; an audit failure never blocks the call it records. */
+async function audit(mode: string, outcome: string, metadata: Record<string, unknown>) {
+  try {
+    await db.insert(platformAuditLog).values({
+      action: `schema.migrate.${mode}`,
+      target: "/api/admin/migrate",
+      outcome,
+      metadata,
+    });
+  } catch (error) {
+    console.error("migrate audit write failed", (error as Error)?.message);
+  }
+}
+
 export async function POST(request: Request) {
   const expected = process.env.MIGRATION_TOKEN;
   const given = request.headers.get("x-migration-token");
@@ -308,21 +352,57 @@ export async function POST(request: Request) {
     Buffer.byteLength(expected as string) === Buffer.byteLength(given as string) &&
     timingSafeEqual(Buffer.from(expected as string), Buffer.from(given as string));
   if (!tokenMatches) {
+    // Logged, not written to the database: an unauthenticated caller must not be able to cause writes.
+    console.warn(JSON.stringify({ msg: "schema.migrate.unauthorized", hasToken: Boolean(given) }));
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Plan by default: a call with no explicit request (e.g. a post-deploy hook) runs no DDL. Apply
+  // only the steps named in the body, with confirm=APPLY - the approval the release stage records
+  // (.github/workflows/db-migrate-production.yml and docs/runbooks/migration-release-stage.md).
+  const body = (await request.json().catch(() => null)) as { apply?: unknown; confirm?: unknown } | null;
+  const requested = Array.isArray(body?.apply) ? body.apply.filter((s): s is string => typeof s === "string") : [];
+  const mode = requested.length > 0 && body?.confirm === "APPLY" ? "apply" : "plan";
+  const unknownSteps = requested.filter((name) => !(name in TABLES));
+  if (unknownSteps.length > 0) {
+    return NextResponse.json({ error: "unknown_steps", unknown: unknownSteps, steps: Object.keys(TABLES) }, { status: 400 });
   }
 
   const applied: string[] = [];
   const failed: Record<string, string> = {};
+  let busy = false;
 
-  for (const [name, statements] of Object.entries(TABLES)) {
-    try {
-      for (const statement of statements) {
-        await db.execute(sql.raw(statement));
+  if (mode === "apply") {
+    // One apply at a time: the advisory lock lives in its own short transaction while each step runs
+    // in its own bounded transaction, so no table lock is held longer than one step.
+    await db.transaction(async (lockTx) => {
+      const [lock] = (await lockTx.execute(
+        sql`select pg_try_advisory_xact_lock(hashtextextended('zooka.admin.migrate', 0)) as ok`
+      )) as unknown as { ok: boolean }[];
+      if (!lock?.ok) {
+        busy = true;
+        return;
       }
-      applied.push(name);
-    } catch (error) {
-      failed[name] = error instanceof Error ? error.message : String(error);
-    }
+      for (const name of requested) {
+        try {
+          for (const statement of TABLES[name]) {
+            await runBounded(statement);
+          }
+          applied.push(name);
+        } catch (error) {
+          failed[name] = error instanceof Error ? error.message : String(error);
+        }
+      }
+    });
+  }
+
+  await audit(mode, busy ? "busy" : Object.keys(failed).length > 0 ? "partial" : "ok", {
+    requested,
+    applied,
+    failed: Object.keys(failed),
+  });
+  if (busy) {
+    return NextResponse.json({ error: "migration_in_progress" }, { status: 409 });
   }
 
   const rows = (await db.execute(
@@ -337,7 +417,10 @@ export async function POST(request: Request) {
     character_maximum_length: number | null;
   }[];
 
-  const securityStats = (await db.execute(
+  // Informational only: a stats query that fails (e.g. an optional column missing) must not turn a
+  // completed apply into a 500.
+  const securityStats = (await db
+    .execute(
     sql`select
       (select count(*) from pg_tables where schemaname = 'public' and rowsecurity) as rls_on,
       (select count(*) from pg_tables where schemaname = 'public' and not rowsecurity) as rls_off,
@@ -350,9 +433,12 @@ export async function POST(request: Request) {
       (select count(distinct table_name) from information_schema.role_table_grants where grantee = 'zooka_runtime' and privilege_type = 'SELECT') as runtime_select_tables,
       (select rolbypassrls from pg_roles where rolname = 'zooka_runtime') as runtime_bypassrls,
       (select has_schema_privilege('zooka_runtime', 'public', 'CREATE') from (select 1) x) as runtime_create_on_public`
-  )) as unknown as Record<string, string>[];
+  )
+    .catch((error: Error) => [{ unavailable: error.message.split("\n")[0].slice(0, 120) }])) as unknown as Record<string, string>[];
 
   return NextResponse.json({
+    mode,
+    steps: Object.keys(TABLES),
     security_stats: securityStats,
     applied,
     failed,

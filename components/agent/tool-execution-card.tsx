@@ -1,0 +1,267 @@
+"use client";
+
+import { useBilling } from "@/components/billing-provider";
+import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess } from "@/components/google-workspace-consent-notice";
+import type { UseChatHelpers } from "@ai-sdk/react";
+import { savePendingTask } from "@/lib/agent/pending-task";
+import {
+  classifyToolPart,
+  type ExecutionLogEntry,
+  type ExecutionStatus,
+  STATUS_LABELS,
+} from "@/lib/ai/execution-status";
+import { safeCallbackPath } from "@/lib/auth/safe-callback";
+import type { ChatMessage } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const TONE: Record<ExecutionStatus, string> = {
+  AVAILABLE: "border-border text-muted-foreground",
+  CONNECTED: "border-border text-muted-foreground",
+  EXECUTING: "border-blue-500/40 text-blue-700 dark:text-blue-300",
+  SUCCESS: "border-green-600/40 text-green-700 dark:text-green-300",
+  FAILED: "border-red-600/40 text-red-700 dark:text-red-300",
+  BLOCKED: "border-orange-500/40 text-orange-700 dark:text-orange-300",
+  NEEDS_APPROVAL: "border-yellow-500/50 text-yellow-800 dark:text-yellow-300",
+  NOT_TESTED: "border-border text-muted-foreground",
+};
+
+export function ExecutionStatusBadge({ status }: { status: ExecutionStatus }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
+        TONE[status]
+      )}
+      data-status={status}
+      data-testid="tool-status"
+    >
+      {STATUS_LABELS[status].ar}
+    </span>
+  );
+}
+
+type GenericToolPart = {
+  type: string;
+  toolCallId: string;
+  state?: string;
+  output?: unknown;
+  errorText?: string;
+  input?: unknown;
+  approval?: { id: string; approved?: boolean };
+};
+
+/**
+ * What a code run will do, shown before the user approves it: the exact program, its input files,
+ * the network it may reach and its time limit. Approving a billed run blind is not consent.
+ */
+function RunCodeApprovalDetails({ input }: { input: unknown }) {
+  const value = (input ?? {}) as {
+    language?: string;
+    code?: string;
+    files?: Array<{ name?: string; content?: string }>;
+    allowedDomains?: string[];
+    timeoutSeconds?: number;
+  };
+  return (
+    <div
+      className="mt-3 space-y-2 text-xs"
+      data-testid="run-code-approval"
+      dir="ltr"
+    >
+      <p className="text-muted-foreground">
+        {value.language ?? "?"} · {value.timeoutSeconds ?? 60}s ·{" "}
+        {value.allowedDomains?.length
+          ? `network: ${value.allowedDomains.join(", ")}`
+          : "no network"}
+      </p>
+      {value.files?.length ? (
+        <p className="text-muted-foreground">
+          files:{" "}
+          {value.files
+            .map((f) => `${f.name ?? "?"} (${(f.content ?? "").length} chars)`)
+            .join(", ")}
+        </p>
+      ) : null}
+      <pre className="bg-muted max-h-64 overflow-auto rounded-md p-2 font-mono text-[11px] whitespace-pre-wrap">
+        {value.code ?? ""}
+      </pre>
+    </div>
+  );
+}
+
+/**
+ * Before leaving for a consent screen from a tool card, keep the chat's current request so it is
+ * resumed on return (see lib/agent/pending-task.ts). The chat comes from the link's returnTo.
+ */
+function keepRequestForReturn(url: string, output: unknown) {
+  try {
+    const returnTo =
+      new URL(url, window.location.origin).searchParams.get("returnTo") ??
+      window.location.pathname;
+    const chatId = /^\/chat\/([A-Za-z0-9-]{1,64})$/.exec(returnTo)?.[1];
+    const provider = (output as { providerId?: unknown } | null)?.providerId;
+    if (chatId && typeof provider === "string")
+      savePendingTask(chatId, provider);
+  } catch {
+    // resuming is a convenience; the link still works
+  }
+}
+
+/**
+ * A file the tool actually produced, as a link this site serves.
+ *
+ * The chat used to depend on the model quoting the link correctly, and production
+ * 2026-12-03 showed it inventing `platform.zoka.ai`. The button comes from the tool output,
+ * so the download works whether or not the prose mentions it.
+ */
+function downloadOf(output: unknown): { url: string; filename: string } | null {
+  if (!output || typeof output !== "object") return null;
+  const value = output as { url?: unknown; filename?: unknown; path?: unknown };
+  const raw =
+    typeof value.url === "string"
+      ? value.url
+      : typeof value.path === "string"
+        ? value.path
+        : null;
+  if (!raw) return null;
+  // Same origin only: an absolute link from a tool result may keep its path, never another host.
+  let url = raw;
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    if (parsed.origin !== window.location.origin) return null;
+    url = `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
+  if (!url.startsWith("/api/files/")) return null;
+  const filename =
+    typeof value.filename === "string" && value.filename.trim()
+      ? value.filename.trim()
+      : (url.split("/").pop() ?? "file");
+  return { url, filename };
+}
+
+function reauthorizeUrlOf(output: unknown): string | null {
+  if (!output || typeof output !== "object") return null;
+  const value = (output as { reauthorizeUrl?: unknown }).reauthorizeUrl;
+  // Only same-origin paths; a tool result must never send the user to another site.
+  return typeof value === "string" ? safeCallbackPath(value) : null;
+}
+
+/**
+ * Card for every tool without a dedicated renderer. Before this, such tools rendered nothing,
+ * so a GitHub read that failed with 401 left only the model's prose (which said PASS).
+ * The status comes from the output and the server execution ledger, never from the model.
+ */
+export function ToolExecutionCard({
+  part,
+  ledger,
+  addToolApprovalResponse,
+  isReadonly,
+}: {
+  part: GenericToolPart;
+  ledger?: ExecutionLogEntry[];
+  addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
+  isReadonly: boolean;
+}) {
+  const name = part.type.slice("tool-".length);
+  const { status, error } = classifyToolPart(part, ledger);
+  const entry = ledger?.find((line) => line.toolCallId === part.toolCallId);
+  const { lang } = useBilling();
+  const reconnect = reauthorizeUrlOf(part.output);
+  const googleAccess = reconnect && googleWorkspaceAccess(reconnect);
+  const download = status === "SUCCESS" ? downloadOf(part.output) : null;
+  const approvalId = part.approval?.id;
+
+  return (
+    <div
+      className="bg-card w-[min(100%,480px)] rounded-lg border p-3 text-sm"
+      data-testid="tool-execution-card"
+      data-tool={name}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <code className="truncate font-mono text-xs" dir="ltr">
+          {name}
+        </code>
+        <ExecutionStatusBadge status={status} />
+      </div>
+      {error && status !== "SUCCESS" && (
+        <p
+          className="text-muted-foreground mt-2 text-xs break-words"
+          dir="auto"
+        >
+          {error}
+        </p>
+      )}
+      {entry && (
+        <p
+          className="text-muted-foreground mt-2 font-mono text-[11px]"
+          dir="ltr"
+        >
+          <span title={`toolCallId ${entry.toolCallId}`}>
+            {(entry.executionId ?? entry.toolCallId).slice(0, 28)}
+          </span>{" "}
+          · {entry.durationMs}ms
+          {entry.attempts && entry.attempts > 1 ? " · أُعيدت المحاولة" : ""}
+          {entry.httpStatus ? ` · HTTP ${entry.httpStatus}` : ""}
+          {entry.connectorState ? ` · ${entry.connectorState}` : ""}
+        </p>
+      )}
+      {status === "NEEDS_APPROVAL" && name === "runCode" && (
+        <RunCodeApprovalDetails input={part.input} />
+      )}
+      {!isReadonly && status === "NEEDS_APPROVAL" && approvalId && (
+        <div className="mt-3 flex justify-end gap-2">
+          <button
+            className="hover:bg-muted rounded-md border px-3 py-1.5 text-sm"
+            data-testid="tool-deny"
+            onClick={() =>
+              addToolApprovalResponse({
+                id: approvalId,
+                approved: false,
+                reason: "User denied",
+              })
+            }
+            type="button"
+          >
+            رفض
+          </button>
+          <button
+            className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-sm"
+            data-testid="tool-approve"
+            onClick={() =>
+              addToolApprovalResponse({ id: approvalId, approved: true })
+            }
+            type="button"
+          >
+            موافقة
+          </button>
+        </div>
+      )}
+      {download && (
+        <a
+          className="bg-primary text-primary-foreground hover:bg-primary/90 mt-3 inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm"
+          data-testid="tool-download"
+          download={download.filename}
+          href={download.url}
+          rel="noopener"
+        >
+          تنزيل {download.filename}
+        </a>
+      )}
+      {googleAccess && (status === "FAILED" || status === "BLOCKED") && (
+        <GoogleWorkspaceConsentNotice ar={lang === "ar"} access={googleAccess} />
+      )}
+      {reconnect && (status === "FAILED" || status === "BLOCKED") && (
+        <a
+          className="hover:bg-muted mt-3 inline-block rounded-md border px-3 py-1.5 text-sm"
+          data-testid="tool-reconnect"
+          href={reconnect}
+          onClick={() => keepRequestForReturn(reconnect, part.output)}
+        >
+          ربط / إعادة التفويض
+        </a>
+      )}
+    </div>
+  );
+}

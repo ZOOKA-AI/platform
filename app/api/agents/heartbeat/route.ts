@@ -13,7 +13,8 @@ async function POSTHandler(request: Request) {
   if (!hasScope(caller.agent, "heartbeat")) {
     return forbidden("missing_scope:heartbeat");
   }
-  return json(await heartbeat(caller.agent));
+  const recorded = await heartbeat(caller.agent);
+  return recorded ? json(recorded) : forbidden("agent_inactive");
 }
 
 // Runs inside the caller's tenant transaction when TENANT_RLS_ENABLED is on.

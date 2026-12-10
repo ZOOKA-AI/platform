@@ -15,6 +15,9 @@
   --zk-text-display: clamp(2rem,1.2rem + 2.4vw,3.5rem);
   --zk-text-h1: clamp(1.75rem,1.2rem + 1.6vw,2.5rem);
   --zk-text-h2: clamp(1.35rem,1.1rem + .9vw,1.85rem);
+  /* reference identity (approved workspace mockups, 1 Dec 2026) */
+  --zk-violet: #6438FA; --zk-violet-bright: #7D29FE; --zk-violet-deep: #4B23D6; --zk-lavender: #A99BE2;
+  --zk-navy: #0D1324; --zk-navy-deep: #080D1B;
   --zk-motion-fast: 120ms; --zk-motion-base: 220ms; --zk-motion-slow: 420ms;
   --zk-ease: cubic-bezier(.22,.61,.36,1);
 }
@@ -23,3 +26,22 @@
 [data-theme="dark"] { --zk-canvas: var(--zk-surface-0); --zk-card: var(--zk-surface-2); --zk-text:var(--zk-text-on-dark); --zk-text-muted:var(--zk-text-on-dark-muted); --zk-border:var(--zk-border-dark); }
 /* next-themes toggles a class, not our data attribute: keep both in sync. */
 .dark { --zk-canvas: var(--zk-surface-0); --zk-card: var(--zk-surface-2); --zk-text:var(--zk-text-on-dark); --zk-text-muted:var(--zk-text-on-dark-muted); --zk-border:var(--zk-border-dark); }
+
+/*
+ * Approved workspace surface: static violet glow over deep navy.
+ * Static gradient only: no animation, no image request, identical rendering
+ * under prefers-reduced-motion and on low-end phones.
+ */
+.zk-surface-reference {
+  background-color: var(--zk-navy);
+  background-image: radial-gradient(1100px 560px at 12% -8%, rgba(100, 56, 250, 0.3), transparent 62%),
+    radial-gradient(900px 520px at 108% 4%, rgba(125, 41, 254, 0.22), transparent 58%);
+  background-repeat: no-repeat;
+  color: var(--zk-ice);
+}
+
+.zk-surface-reference-quiet {
+  background-color: var(--zk-navy-deep);
+  background-image: none;
+  color: var(--zk-ice);
+}

@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
@@ -94,12 +95,13 @@ const RECONNECT_MESSAGE =
 const SEND_SCOPE_MESSAGE =
   "Gmail send permission is not granted for this workspace yet. Reconnect Google from Settings → Integrations and keep the «إرسال بريد إلكتروني نيابة عنك» permission checked.";
 
-async function gmailFetch(
+async function fetchGmail(
   organizationId: string,
   path: string,
-  init?: { method: string; body: unknown }
+  init: { method: string; body: unknown } | undefined,
+  runDb: IntegrationDbPhase
 ): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
-  const accessToken = await getGoogleDriveAccessToken(organizationId);
+  const accessToken = await getGoogleDriveAccessToken(organizationId, runDb);
   if (!accessToken) {
     return { ok: false, error: RECONNECT_MESSAGE };
   }
@@ -123,11 +125,32 @@ async function gmailFetch(
   return { ok: true, data: await response.json() };
 }
 
-export function createGmailTools(organizationId: string) {
+export function createGmailTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+  const gmailFetch = (org: string, path: string, init?: { method: string; body: unknown }) =>
+    fetchGmail(org, path, init, runDb);
   return {
+    getGmailAccount: tool({
+      description:
+        "Return the connected Gmail account's address and mailbox totals. Reads no message (no sender, subject or body). Use this for 'which Gmail account is connected'.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const profile = await gmailFetch(organizationId, "/users/me/profile");
+        if (!profile.ok) {
+          return { ok: false, error: profile.error };
+        }
+        const data = profile.data as { emailAddress?: unknown; messagesTotal?: unknown; threadsTotal?: unknown };
+        return {
+          ok: true,
+          emailAddress: typeof data.emailAddress === "string" ? data.emailAddress : null,
+          messagesTotal: typeof data.messagesTotal === "number" ? data.messagesTotal : null,
+          threadsTotal: typeof data.threadsTotal === "number" ? data.threadsTotal : null,
+        };
+      },
+    }),
     searchGmail: tool({
       description:
-        "Search the connected Gmail mailbox with a Gmail query (for example 'from:billing newer_than:30d') and return matching message headers.",
+        "Search the connected Gmail mailbox with a Gmail query (for example 'from:billing newer_than:30d') and return matching message headers and snippets. This reads mail: use it only when the user asks about messages, never to find the account address (use getGmailAccount).",
       inputSchema: searchInputSchema,
       execute: async ({ query, maxResults }) => {
         const limit = maxResults ?? 5;

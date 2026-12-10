@@ -25,7 +25,10 @@ export type SocialAccount = {
   href?: string;
   category: SocialCategory;
   status: HubStatus;
+  /** Arabic note shown under a pending account. */
   note?: string;
+  /** English note shown under a pending account. */
+  noteEn?: string;
   path: string;
 };
 
@@ -87,10 +90,10 @@ export const SOCIAL_ACCOUNTS: SocialAccount[] = [
   {
     id: "instagram",
     label: "Instagram",
-    handle: "@zooka_ai_official",
+    handle: "@zookaai",
+    href: "https://www.instagram.com/zookaai/",
     category: "social",
-    status: "pending",
-    note: "الحساب قيد مراجعة المنصة ولا يظهر للعامة بعد.",
+    status: "live",
     path: "M12 7.4A4.6 4.6 0 1 0 12 16.6 4.6 4.6 0 0 0 12 7.4Zm0 7.6A3 3 0 1 1 12 9a3 3 0 0 1 0 6Zm5.9-7.8a1.1 1.1 0 1 1-2.2 0 1.1 1.1 0 0 1 2.2 0ZM21 8.1c-.1-1.4-.4-2.7-1.4-3.7S17.3 3.1 15.9 3c-1.5-.1-6.3-.1-7.8 0-1.4.1-2.7.4-3.7 1.4S3.1 6.7 3 8.1c-.1 1.5-.1 6.3 0 7.8.1 1.4.4 2.7 1.4 3.7s2.3 1.3 3.7 1.4c1.5.1 6.3.1 7.8 0 1.4-.1 2.7-.4 3.7-1.4s1.3-2.3 1.4-3.7c.1-1.5.1-6.3 0-7.8Z",
   },
   {
@@ -122,9 +125,9 @@ export const SOCIAL_ACCOUNTS: SocialAccount[] = [
   },
   {
     id: "repo",
-    label: "chatbot repo",
-    handle: "ZOOKA-AI/chatbot",
-    href: "https://github.com/ZOOKA-AI/chatbot",
+    label: "platform repo",
+    handle: "ZOOKA-AI/platform",
+    href: "https://github.com/ZOOKA-AI/platform",
     category: "developer",
     status: "live",
     path: "M4 4.5A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v16.5a1 1 0 0 1-1 1H6.5A2.5 2.5 0 0 0 4 23V4.5Zm2.5-.5a.5.5 0 0 0-.5.5V18h12V4H6.5Z",
@@ -144,7 +147,10 @@ export const SOCIAL_ACCOUNTS: SocialAccount[] = [
     handle: "g.dev/zooka-ai",
     category: "developer",
     status: "pending",
-    note: "الملف قيد التجهيز للنشر العام.",
+    // The profile is set to public on Google, but Google shows visitors without a Google
+    // session a sign-in page, so it does not resolve publicly and keeps no link here.
+    note: "الملف علني على Google، لكن عرضه يتطلب تسجيل الدخول بحساب Google.",
+    noteEn: "The profile is public on Google, but viewing it requires a Google sign-in.",
     path: "M21.3 10.9c0-.6-.1-1.1-.2-1.6H12v3.1h5.2c-.2 1.2-1 2.2-2.1 2.9v2.4h3.4c2-1.8 3.1-4.5 3.1-7.7ZM12 22c2.7 0 4.9-.9 6.5-2.4l-3.4-2.4c-.9.6-2 1-3.1 1-2.4 0-4.5-1.6-5.2-3.8H3.3v2.5C4.9 20 8.2 22 12 22ZM6.8 14.4c-.2-.6-.3-1.2-.3-1.9s.1-1.3.3-1.9V8.1H3.3A10 10 0 0 0 2.3 12.5c0 1.6.4 3 1 4.4l3.5-2.5ZM12 5.9c1.3 0 2.5.5 3.4 1.3l2.6-2.6C16.4 3 14.3 2 12 2 8.2 2 4.9 4 3.3 7.1l3.5 2.5C7.5 7.4 9.6 5.9 12 5.9Z",
   },
   {
@@ -161,9 +167,11 @@ export const SOCIAL_ACCOUNTS: SocialAccount[] = [
     label: "Reddit",
     handle: "u/Simple-Suggestion-26",
     category: "community",
-    // Owner has not confirmed this account yet; keep it off the live rows.
+    // Ownership is confirmed (the account is ours and named ZOOKA-AI). It stays off the live
+    // rows until the profile is complete: the bio is being fixed and nothing is posted yet.
     status: "pending",
-    note: "بانتظار تأكيد ملكية الحساب.",
+    note: "الحساب تابع لنا، ويُفعَّل رابطه بعد اكتمال الملف ونشر أول محتوى.",
+    noteEn: "The account is ours; its link goes live once the profile is complete and the first post is up.",
     path: "M22 12.2a2.2 2.2 0 0 0-3.7-1.6 10.9 10.9 0 0 0-5.7-1.8l1.2-3.7 3.2.8a1.6 1.6 0 1 0 .2-1.3l-3.8-.9c-.2 0-.4.1-.4.3l-1.4 4.5a10.9 10.9 0 0 0-5.9 1.8 2.2 2.2 0 1 0-2.4 3.6c0 .3-.1.6-.1.9 0 3.1 3.6 5.7 8 5.7s8-2.6 8-5.7c0-.3 0-.6-.1-.9A2.2 2.2 0 0 0 22 12.2ZM8 13.4a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0Zm6.9 3.8c-.9.9-2.3 1.3-3.7 1.3s-2.8-.4-3.7-1.3c-.1-.2-.1-.4.1-.5.2-.1.4-.1.5.1.7.7 1.9 1 3.1 1s2.4-.3 3.1-1c.2-.2.4-.2.5-.1.2.1.2.3.1.5Zm-.4-2.3a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z",
   },
   {
@@ -199,3 +207,13 @@ const FOOTER_ORDER = [
 export const FOOTER_ACCOUNTS: SocialAccount[] = FOOTER_ORDER.map((id) =>
   SOCIAL_ACCOUNTS.find((account) => account.id === id)
 ).filter((account): account is SocialAccount => Boolean(account));
+
+/**
+ * Every live official profile, for schema.org `sameAs`. Derived from the list
+ * above so the site-wide Organization data, the /social page and the footer
+ * can never disagree again: an account that is pending (no public link) is not
+ * claimed to search engines either.
+ */
+export const OFFICIAL_SAME_AS: string[] = SOCIAL_ACCOUNTS.filter(
+  (account) => account.status === "live" && Boolean(account.href)
+).map((account) => account.href as string);

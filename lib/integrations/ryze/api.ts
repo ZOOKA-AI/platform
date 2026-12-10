@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import {
   getIntegrationTokens,
   markConnectionError,
@@ -21,8 +23,8 @@ type RyzeSession = { accessToken: string; refreshToken: string };
  * every call trades the refresh token for a fresh access token first and saves
  * the rotated refresh token when Ryze issues a new one.
  */
-async function ryzeSession(workspaceId: string): Promise<Result<RyzeSession>> {
-  const tokens = await getIntegrationTokens(workspaceId, "ryze");
+async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Promise<Result<RyzeSession>> {
+  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "ryze"));
   const refresh =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
   if (!refresh) {
@@ -49,7 +51,7 @@ async function ryzeSession(workspaceId: string): Promise<Result<RyzeSession>> {
     });
     if (response.status === 400 || response.status === 401) {
       const message = "Ryze rejected the refresh token";
-      await markConnectionError(workspaceId, "ryze", message);
+      await runDb(() => markConnectionError(workspaceId, "ryze", message));
       return { ok: false, error: message };
     }
     if (!response.ok) {
@@ -65,7 +67,7 @@ async function ryzeSession(workspaceId: string): Promise<Result<RyzeSession>> {
     }
     const refreshToken = payload.refresh_token ?? refresh;
     if (refreshToken !== refresh) {
-      await saveIntegrationConnection({
+      await runDb(() => saveIntegrationConnection({
         workspaceId,
         providerId: "ryze",
         tokens: { accessToken: refreshToken, tokenType: "bearer" },
@@ -73,7 +75,7 @@ async function ryzeSession(workspaceId: string): Promise<Result<RyzeSession>> {
         displayName: "Ryze Ads",
         connectedBy: null,
         expiresAt: null,
-      });
+      }));
     }
     return { ok: true, data: { accessToken, refreshToken } };
   } catch (error) {
@@ -130,9 +132,10 @@ function parseRpc(body: string): Record<string, unknown> {
 
 async function ryzeTools(
   workspaceId: string,
-  calls: { name: string; args: Record<string, unknown> }[]
+  calls: { name: string; args: Record<string, unknown> }[],
+  runDb: IntegrationDbPhase
 ): Promise<Result<unknown>[]> {
-  const session = await ryzeSession(workspaceId);
+  const session = await ryzeSession(workspaceId, runDb);
   if (!session.ok) {
     return calls.map(() => ({ ok: false as const, error: session.error }));
   }
@@ -214,9 +217,10 @@ async function ryzeTools(
 async function ryzeTool(
   workspaceId: string,
   toolName: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  runDb: IntegrationDbPhase
 ): Promise<Result<unknown>> {
-  const [first] = await ryzeTools(workspaceId, [{ name: toolName, args }]);
+  const [first] = await ryzeTools(workspaceId, [{ name: toolName, args }], runDb);
   return first ?? { ok: false, error: "Ryze returned no result" };
 }
 
@@ -225,11 +229,15 @@ function customerId(value: string) {
   return match ? match[1] : value;
 }
 
-export async function listGoogleAdsCustomers(workspaceId: string) {
+export async function listGoogleAdsCustomers(
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
   const accessible = await ryzeTool(
     workspaceId,
     "google_ads__listAccessibleCustomers",
-    {}
+    {},
+    runDb
   );
   if (!accessible.ok) {
     return accessible;
@@ -243,7 +251,8 @@ export async function listGoogleAdsCustomers(workspaceId: string) {
         ids.map((id) => ({
           name: "google_ads__getAccountHierarchy",
           args: { customerId: id },
-        }))
+        })),
+        runDb
       )
     : [];
 
@@ -269,7 +278,8 @@ export async function listGoogleAdsCustomers(workspaceId: string) {
 
 export async function googleAdsAccountSummary(
   workspaceId: string,
-  options: { customerId: string; startDate: string; endDate: string }
+  options: { customerId: string; startDate: string; endDate: string },
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
   const id = customerId(options.customerId);
   if (!/^\d{6,}$/.test(id)) {
@@ -278,7 +288,7 @@ export async function googleAdsAccountSummary(
   const summary = await ryzeTool(workspaceId, "google_ads__getAccountSummary", {
     customerId: id,
     period: { startDate: options.startDate, endDate: options.endDate },
-  });
+  }, runDb);
   if (!summary.ok) {
     return summary;
   }
@@ -287,7 +297,8 @@ export async function googleAdsAccountSummary(
 
 export async function runGoogleAdsQuery(
   workspaceId: string,
-  options: { customerId: string; query: string }
+  options: { customerId: string; query: string },
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
   const id = customerId(options.customerId);
   if (!/^\d{6,}$/.test(id)) {
@@ -300,7 +311,7 @@ export async function runGoogleAdsQuery(
   const result = await ryzeTool(workspaceId, "google_ads__runRawGaql", {
     customerId: id,
     query,
-  });
+  }, runDb);
   if (!result.ok) {
     return result;
   }

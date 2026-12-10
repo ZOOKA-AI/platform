@@ -23,28 +23,30 @@ import {
   suggestionsPluginKey,
 } from "@/lib/editor/suggestions";
 
-type EditorProps = {
+interface EditorProps {
   content: string;
   onSaveContent: (updatedContent: string, debounce: boolean) => void;
   status: "streaming" | "idle";
   isCurrentVersion: boolean;
   currentVersionIndex: number;
   suggestions: Suggestion[];
-};
+}
 
 function PureEditor({
   content,
   onSaveContent,
   suggestions,
   status,
+  isCurrentVersion,
 }: EditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<EditorView | null>(null);
+  const initialContent = useRef(content);
 
   useEffect(() => {
     if (containerRef.current && !editorRef.current) {
       const state = EditorState.create({
-        doc: buildDocumentFromContent(content),
+        doc: buildDocumentFromContent(initialContent.current),
         plugins: [
           ...exampleSetup({ schema: documentSchema, menuBar: false }),
           inputRules({
@@ -72,13 +74,14 @@ function PureEditor({
         editorRef.current = null;
       }
     };
-    // NOTE: we only want to run this effect once
-    // eslint-disable-next-line
-  }, [content]);
+    // Keep one editor view per document. Incoming content is synchronized below;
+    // recreating the view on each save acknowledgement loses selection/history.
+  }, []);
 
   useEffect(() => {
     if (editorRef.current) {
       editorRef.current.setProps({
+        editable: () => status !== "streaming" && isCurrentVersion,
         dispatchTransaction: (transaction) => {
           handleTransaction({
             transaction,
@@ -88,10 +91,10 @@ function PureEditor({
         },
       });
     }
-  }, [onSaveContent]);
+  }, [onSaveContent, status, isCurrentVersion]);
 
   useEffect(() => {
-    if (editorRef.current && content) {
+    if (editorRef.current) {
       const currentContent = buildContentFromDocument(
         editorRef.current.state.doc
       );
@@ -106,6 +109,7 @@ function PureEditor({
         );
 
         transaction.setMeta("no-save", true);
+        transaction.setMeta("addToHistory", false);
         editorRef.current.dispatch(transaction);
         return;
       }
@@ -120,13 +124,15 @@ function PureEditor({
         );
 
         transaction.setMeta("no-save", true);
+        transaction.setMeta("addToHistory", false);
         editorRef.current.dispatch(transaction);
       }
     }
   }, [content, status]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Content synchronization replaces the document used to position suggestions, including an empty document.
   useEffect(() => {
-    if (editorRef.current?.state.doc && content) {
+    if (editorRef.current?.state.doc) {
       const projectedSuggestions = projectWithPositions(
         editorRef.current.state.doc,
         suggestions
@@ -155,6 +161,7 @@ function areEqual(prevProps: EditorProps, nextProps: EditorProps) {
     prevProps.suggestions === nextProps.suggestions &&
     prevProps.currentVersionIndex === nextProps.currentVersionIndex &&
     prevProps.isCurrentVersion === nextProps.isCurrentVersion &&
+    prevProps.status === nextProps.status &&
     !(prevProps.status === "streaming" && nextProps.status === "streaming") &&
     prevProps.content === nextProps.content &&
     prevProps.onSaveContent === nextProps.onSaveContent

@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { isTokenShape } from "@/lib/auth/registration";
-import { consumeVerificationToken, markEmailVerified } from "@/lib/auth/verification";
+import {
+  consumeVerificationToken,
+  findVerificationToken,
+  isEmailVerified,
+  markEmailVerified,
+} from "@/lib/auth/verification";
 import { onInviteeVerified, releasePending } from "@/lib/growth/referrals";
 
 /**
@@ -29,6 +34,14 @@ export async function GET(request: Request) {
   try {
     const consumed = await consumeVerificationToken(token);
     if (!consumed.ok) {
+      // The token is single-use, but a GET is not always the account holder: a
+      // mail scanner (Gmail, Outlook) and a page refresh both spend it. If the
+      // address is already confirmed, the honest answer is "success"; telling a
+      // verified user their link is invalid sends them to support for nothing.
+      const spent = await findVerificationToken(token);
+      if (spent?.usedAt && (await isEmailVerified(spent.userId))) {
+        return back("success");
+      }
       return back("invalid");
     }
     await markEmailVerified(consumed.userId);

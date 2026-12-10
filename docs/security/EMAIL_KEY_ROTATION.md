@@ -36,7 +36,7 @@ So rotation touches **two systems in a fixed order**, and the repository is neit
 1. PR #110 reviewed and merged (no fallback left in `main`).
 2. `ZOOKA_MAIL_KEY` confirmed present in the Vercel **production** environment (the variable
    existed only as the hardcoded fallback before PR #110, which is how the outage happened).
-3. A verification mailbox that is not a customer: `helmyharoon8@gmail.com`.
+3. A verification mailbox that is not a customer: `info@zooka-ai.com`.
 
 ## Sequence
 

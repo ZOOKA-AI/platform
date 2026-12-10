@@ -1,10 +1,14 @@
+import { agentExportKeyPattern, withAgentExportReplay } from "@/lib/db/agent-export-replay";
+import { createExportDocument, exportDocumentInput } from "@/lib/ai/tools/export-document";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { tenantScopeEnabled } from "@/lib/db/tenant";
+import { isPlatformStopped } from "@/lib/platform/emergency-stop";
 import {
   appendAgentMessage,
   getAgentHistory,
-  getWorkspaceBilling,
-  trackWorkspaceUsage,
+  reserveWorkspaceUsage,
+  settleWorkspaceUsageReservation,
 } from "@/lib/db/queries";
 import { ChatbotError } from "@/lib/errors";
 import {
@@ -58,8 +62,21 @@ type AgentResponse = {
 
 async function POSTImpl(request: Request) {
   const context = await getWorkspaceContext();
+  if (tenantScopeEnabled() && !context?.user?.organizationId) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
   if (!context) {
     return new ChatbotError("unauthorized:chat").toResponse();
+  }
+
+  // The emergency stop has to stop something, or the command center button is theatre. Checked
+  // before any model call or spend, and the reason travels to the caller so the UI can say why.
+  const stop = await isPlatformStopped();
+  if (stop.stopped) {
+    return Response.json(
+      { error: "platform_paused", reason: stop.state.reason ?? null },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
   }
 
   if (!WEBHOOK_KEY) {
@@ -69,9 +86,13 @@ async function POSTImpl(request: Request) {
     );
   }
 
-  let payload: { message?: unknown };
+  let payload: { message?: unknown; exportFormat?: unknown };
   try {
-    payload = (await request.json()) as { message?: unknown };
+    const incoming: unknown = await request.json();
+    if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming)) {
+      throw new Error("invalid_agent_request");
+    }
+    payload = incoming;
   } catch {
     return new ChatbotError("bad_request:api").toResponse();
   }
@@ -81,24 +102,95 @@ async function POSTImpl(request: Request) {
     return new ChatbotError("bad_request:api").toResponse();
   }
 
+  const { exportFormat } = payload;
+  if (exportFormat !== undefined && exportFormat !== "pdf" && exportFormat !== "docx" && exportFormat !== "xlsx") {
+    return new ChatbotError("bad_request:api").toResponse();
+  }
+
+  const key = request.headers.get("idempotency-key");
+  if (exportFormat && key !== null) {
+    if (!agentExportKeyPattern.test(key)) {
+      return new ChatbotError("bad_request:api").toResponse();
+    }
+    return withAgentExportReplay({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      key,
+      message,
+      format: exportFormat,
+    }, (markExternalWorkStarted) => executeAgent(context, message, exportFormat, markExternalWorkStarted));
+  }
+  return executeAgent(context, message, exportFormat);
+}
+
+async function executeAgent(
+  context: NonNullable<Awaited<ReturnType<typeof getWorkspaceContext>>>,
+  message: string,
+  exportFormat?: "pdf" | "docx" | "xlsx",
+  markExternalWorkStarted?: () => void,
+) {
   // Same entitlement source as the usage and billing pages.
-  const [{ usage }, entitlements] = await Promise.all([
-    getWorkspaceBilling(context.organizationId),
-    getWorkspaceEntitlements(context.organizationId),
-  ]);
+  const phase = <T>(work: () => Promise<T>) => runInTenantPhase(
+    { organizationId: context.organizationId, userId: context.user.id }, work,
+  );
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, phase);
   const plan = entitlements.plan;
   const limit = (workspacePlans[plan] ?? workspacePlans.free).monthlyAgentRuns;
+  const reservation = await phase(() => reserveWorkspaceUsage({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+    event: "agent_run",
+    limit,
+  }));
 
-  if (usage.agentRuns >= limit) {
+  // Atomic quota (#331): the monthly agent-run check and the UsageEvent it
+  // counts are written in one transaction under a per-workspace, per-feature
+  // lock, before any work (search, history, upstream call). The previous
+  // check-then-record let concurrent requests read the same total and all
+  // pass. The reserved row IS this run's recorded unit, so the success path
+  // below must never record it a second time.
+  // The admission phase has committed before search or the n8n request starts.
+
+  if (!reservation.allowed) {
     return Response.json(
       {
         error: "plan_limit_reached",
         plan,
         limit,
-        used: usage.agentRuns,
+        used: reservation.used,
         upgrade: "/workspace/billing",
       },
       { status: 429, headers: { "cache-control": "no-store" } }
+    );
+  }
+
+  const reservationId = reservation.reservationId;
+
+  // A run that fails before it delivers an answer has never been billed, so
+  // the reserved unit is voided rather than kept. The answer the caller needs
+  // still wins, but a failed void leaves a unit charged that should not be, so
+  // it is recorded instead of hidden (#331).
+  const releaseReservation = async () => {
+    try {
+      await phase(() => settleWorkspaceUsageReservation({
+        reservationId,
+        organizationId: context.organizationId,
+        outcome: "void",
+      }));
+    } catch (error) {
+      console.error("Failed to void agent-run reservation", {
+        reservationId,
+        organizationId: context.organizationId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
+  if (exportFormat && !entitlements.canUseAgentMode) {
+    await releaseReservation();
+    return Response.json(
+      { error: "export_upgrade_required" },
+      { status: 403, headers: { "cache-control": "no-store" } }
     );
   }
 
@@ -109,12 +201,14 @@ async function POSTImpl(request: Request) {
     const quota = await checkQuota(
       context.user.id,
       "web_search",
-      context.organizationId
+      context.organizationId,
+      phase,
     ).catch(() => ({ allowed: false }));
     if (quota.allowed) {
       try {
+        markExternalWorkStarted?.();
         sources = await searchTavily(searchQueryFor(message));
-        await recordUsage(context.user.id, "web_search", context.organizationId);
+        await phase(() => recordUsage(context.user.id, "web_search", context.organizationId));
       } catch {
         sources = [];
       }
@@ -125,12 +219,13 @@ async function POSTImpl(request: Request) {
   const agentUserId = `${context.organizationId}:${context.user.id}`;
 
   // Conversation memory lives in Postgres, so it survives n8n rebuilds.
-  const history = await getAgentHistory(context.organizationId, agentUserId, 10).catch(
+  const history = await phase(() => getAgentHistory(context.organizationId, agentUserId, 10)).catch(
     () => []
   );
 
   let upstream: Response;
   try {
+    markExternalWorkStarted?.();
     upstream = await fetch(WEBHOOK_URL, {
       method: "POST",
       headers: {
@@ -139,13 +234,19 @@ async function POSTImpl(request: Request) {
       },
       body: JSON.stringify({
         userId: agentUserId,
-        message: groundedMessage(message, sources),
+        message: groundedMessage(
+          exportFormat
+            ? `${message}\n\nPrepare the actual document content in the user's language. Return only a JSON object with title, optional direction (rtl or ltr), and blocks. Use blocks with types heading (text), paragraph (text), bullets (items), or table (headers and rows of strings). For spreadsheets use a table. Do not generate a download URL.`
+            : message,
+          sources
+        ),
         history,
       }),
       signal: AbortSignal.timeout(50_000),
       cache: "no-store",
     });
   } catch {
+    await releaseReservation();
     return Response.json(
       { error: "agent_unreachable" },
       { status: 502, headers: { "cache-control": "no-store" } }
@@ -153,6 +254,7 @@ async function POSTImpl(request: Request) {
   }
 
   if (!upstream.ok) {
+    await releaseReservation();
     return Response.json(
       { error: "agent_error", status: upstream.status },
       { status: 502, headers: { "cache-control": "no-store" } }
@@ -161,36 +263,71 @@ async function POSTImpl(request: Request) {
 
   let data: AgentResponse;
   try {
-    data = (await upstream.json()) as AgentResponse;
+    const incoming: unknown = await upstream.json();
+    if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming)) {
+      throw new Error("invalid_agent_response");
+    }
+    data = incoming;
   } catch {
+    await releaseReservation();
     return Response.json(
       { error: "agent_bad_response" },
       { status: 502, headers: { "cache-control": "no-store" } }
     );
   }
 
-  const reply = (data.reply ?? "").trim();
+  let reply = typeof data.reply === "string" ? data.reply.trim() : "";
   if (!reply) {
+    await releaseReservation();
     return Response.json(
       { error: "agent_empty_reply" },
       { status: 502, headers: { "cache-control": "no-store" } }
     );
   }
 
+  if (exportFormat) {
+    try {
+      const json = reply.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, "");
+      const value: unknown = JSON.parse(json);
+      const document = exportDocumentInput.parse({
+        ...(typeof value === "object" && value !== null ? value : {}),
+        format: exportFormat,
+      });
+      const result = await createExportDocument({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        authorizedAgentRun: true,
+      }).execute?.(document, { toolCallId: "agent-export", messages: [] });
+
+      if (!result || typeof result !== "object" || !("path" in result) || !result.path) {
+        throw new Error("agent_export_failed");
+      }
+      reply = `[تنزيل ${exportFormat.toUpperCase()}](${result.path})`;
+    } catch {
+      await releaseReservation();
+      return Response.json(
+        { error: "agent_export_failed" },
+        { status: 502, headers: { "cache-control": "no-store" } }
+      );
+    }
+  }
+
   try {
-    await appendAgentMessage({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      conversationKey: agentUserId,
-      role: "user",
-      content: message,
-    });
-    await appendAgentMessage({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      conversationKey: agentUserId,
-      role: "assistant",
-      content: reply,
+    await phase(async () => {
+      await appendAgentMessage({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        conversationKey: agentUserId,
+        role: "user",
+        content: message,
+      });
+      await appendAgentMessage({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        conversationKey: agentUserId,
+        role: "assistant",
+        content: reply,
+      });
     });
   } catch {
     // Memory writes must never lose an answer that was already produced.
@@ -201,15 +338,8 @@ async function POSTImpl(request: Request) {
     organizationId: context.organizationId,
   }).catch(() => undefined);
 
-  try {
-    await trackWorkspaceUsage({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      event: "agent_run",
-    });
-  } catch {
-    // Usage accounting must never break a delivered answer.
-  }
+  // The unit was already reserved before the upstream call; recording it here
+  // as well would bill the run twice.
 
   return Response.json(
     {
@@ -218,11 +348,11 @@ async function POSTImpl(request: Request) {
       sources: sources.map(({ title, url }) => ({ title, url })),
       plan,
       limit,
-      used: usage.agentRuns + 1,
+      used: reservation.used + 1,
     },
     { headers: { "cache-control": "no-store" } }
   );
 }
 
-// Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.
-export const POST = withRequestTenantHandler(POSTImpl);
+// Each DB phase commits before external work begins. Identity comes from the session above.
+export const POST = POSTImpl;

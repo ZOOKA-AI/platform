@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { AUDIO_ACCEPT, studioAudioType } from "@/lib/studio/audio-upload-type";
+import { uploadStudioFile } from "@/lib/studio/upload-file";
 
 /**
  * The creative studio, Arabic first.
@@ -26,6 +29,27 @@ type Asset = {
 };
 
 type Tab = "library" | "images" | "video" | "audio" | "ai";
+type AudioEdit =
+  | { op: "trim"; start: number; seconds: number }
+  | { op: "gain"; gainDb: number }
+  | { op: "mix"; gainDb: number; voiceoverAssetId: string };
+
+function audioName(asset: Asset) {
+  return asset.label ?? `صوت ${asset.id.slice(0, 8)}`;
+}
+
+function AudioPreview({ asset }: { asset: Asset }) {
+  const [failed, setFailed] = useState(false);
+  const url = `/api/studio/assets/${asset.id}/file`;
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <span>معاينة الصوت: {audioName(asset)}</span>
+      <audio aria-label={`معاينة ${audioName(asset)}`} className="max-w-full" controls onError={() => setFailed(true)} preload="metadata" src={url} />
+      {failed && <span role="alert">تعذّرت معاينة الملف في المتصفح. يمكنك تنزيله لفتحه بمشغّل آخر.</span>}
+      <a className="underline" href={`${url}?download=1`}>تنزيل الصوت</a>
+    </div>
+  );
+}
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "library", label: "مكتبة الوسائط" },
@@ -69,14 +93,47 @@ export function StudioConsole() {
   const [aspect, setAspect] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [sceneSeconds, setSceneSeconds] = useState(2);
   const [narration, setNarration] = useState("");
-  const fileInput = useRef<HTMLInputElement>(null);
-
+  const [track, setTrack] = useState<Asset | null>(null);
+  const [voiceoverId, setVoiceoverId] = useState<string | null>(null);
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimSeconds, setTrimSeconds] = useState(10);
+  const [gainDb, setGainDb] = useState(0);
+  // Real readiness of the local ffmpeg engine (#340): edit, render and
+  // narration all run through ffmpeg, so they are disabled when it is missing
+  // instead of failing with "spawn ffmpeg ENOENT" after a click.
+  const [localEngine, setLocalEngine] = useState<{ ready: boolean; detail: string | null } | null>(null);
+  const [ttsReady, setTtsReady] = useState(false);
+  const [readinessAttempt, setReadinessAttempt] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/studio/providers")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { providers?: { provider: string; ready: boolean; detail?: string | null }[] } | null) => {
+        if (cancelled) return;
+        const row = data?.providers?.find((p) => p.provider === "local-ffmpeg");
+        setLocalEngine(row ? { ready: row.ready === true, detail: row.detail ?? null } : { ready: false, detail: null });
+      })
+      .catch(() => { if (!cancelled) setLocalEngine({ ready: false, detail: null }); });
+    fetch("/api/studio/tts")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { tts?: { ready?: boolean } } | null) => {
+        if (!cancelled) setTtsReady(data?.tts?.ready === true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [readinessAttempt]);
+  const localBlocked = localEngine?.ready !== true;
   const load = useCallback(async () => {
-    const response = await fetch("/api/studio/assets");
-    const data = (await response.json().catch(() => ({}))) as { assets?: Asset[]; usage?: { assets: number; bytes: number } };
-    if (response.ok) {
-      setAssets(data.assets ?? []);
-      setUsage(data.usage ?? { assets: 0, bytes: 0 });
+    try {
+      const response = await fetch("/api/studio/assets");
+      if (!response.ok) throw new Error("asset_list_failed");
+      const data: { assets: Asset[]; usage: { assets: number; bytes: number } } = await response.json();
+      setAssets(data.assets);
+      setUsage(data.usage);
+    } catch {
+      setNotice("تعذّر تحديث مكتبة الوسائط. أعد تحميل الصفحة للمحاولة من جديد.");
     }
   }, []);
 
@@ -86,26 +143,53 @@ export function StudioConsole() {
 
   const images = useMemo(() => assets.filter((asset) => asset.kind === "image" && asset.status === "ready"), [assets]);
   const videos = useMemo(() => assets.filter((asset) => asset.kind === "video"), [assets]);
-  const audios = useMemo(() => assets.filter((asset) => asset.kind === "audio"), [assets]);
+  const audios = assets.filter((asset) => asset.kind === "audio");
+  if (track && !audios.some(asset => asset.id === track.id)) audios.unshift(track);
+  const readyAudios = audios.filter((asset) => asset.status === "ready");
+  const voiceover = readyAudios.find((asset) => asset.id === voiceoverId && asset.id !== track?.id);
+  const canTrim = track && trimStart >= 0 && trimStart <= 3600 &&
+    (track.durationSeconds === null || trimStart < Number(track.durationSeconds)) && trimSeconds >= 0.5 && trimSeconds <= 300;
+
+  const selectNewAudio = (asset: Asset) => {
+    setAssets((current) => [asset, ...current.filter((item) => item.id !== asset.id)]);
+    setTrack(asset);
+    setVoiceoverId(null);
+    setTab((current) => current === "video" ? "video" : "audio");
+  };
 
   const upload = async (file: File) => {
     setBusy(true);
     setNotice(null);
-    const form = new FormData();
-    form.set("file", file);
-    const response = await fetch("/api/studio/assets", { method: "POST", body: form });
-    const data = (await response.json().catch(() => ({}))) as { asset?: Asset; error?: string; detail?: string };
-    setBusy(false);
-    if (!response.ok || !data.asset) {
-      setNotice(`تعذّر الرفع: ${data.error ?? "سبب غير معروف"}${data.detail ? ` (${data.detail})` : ""}`);
-      return;
+    try {
+      const response = await uploadStudioFile(file);
+      const data = (await response.json().catch(() => ({}))) as { asset?: Asset; error?: string };
+      if (!response.ok || !data.asset) {
+        if (studioAudioType(file.type, file.name)) setTab("audio");
+        await load();
+        if (data.error === "quota_exceeded") setNotice("مساحة التخزين غير كافية لإضافة الملف.");
+        else if (data.error === "unreadable_media") setNotice("لم نجد مسارًا صوتيًا قابلًا للقراءة في الملف. جرّب نسخة MP3 أو WAV أو M4A أخرى.");
+        else if (response.status === 413) setNotice("تعذّر الرفع: حجم الملف أكبر من الحد المسموح.");
+        else setNotice(`تعذّر الرفع: ${data.error ?? response.status}`);
+        return;
+      }
+      const { asset } = data;
+      if (asset.status !== "ready") {
+        setNotice("حُفظ الملف، لكن لم ينجح فحصه ولا يمكن استخدامه في المعاينة.");
+        if (asset.kind === "audio") setTab("audio");
+      } else if (asset.kind === "audio") {
+        selectNewAudio(asset);
+        setNotice(`أُضيف الصوت: ${audioName(asset)}. يمكنك معاينته أو اختياره للفيديو.`);
+      } else {
+        setNotice(`رُفع الملف وقرأناه: ${asset.width ?? "?"}×${asset.height ?? "?"} · ${humanBytes(asset.bytes)}`);
+      }
+      await load();
+    } catch {
+      if (studioAudioType(file.type, file.name)) setTab("audio");
+      await load();
+      setNotice("لم يصل تأكيد الرفع. تحقّق من الاتصال؛ إذا ظهر الملف في المكتبة، أعد فحصه قبل رفعه مرة أخرى.");
+    } finally {
+      setBusy(false);
     }
-    setNotice(
-      data.asset.status === "ready"
-        ? `رُفع الملف وقرأناه: ${data.asset.width ?? "?"}×${data.asset.height ?? "?"} · ${humanBytes(data.asset.bytes)}`
-        : "رُفع الملف لكن ffprobe لم يستطع قراءته، فسُجّل كملف غير صالح."
-    );
-    await load();
   };
 
   const edit = async (operation: Record<string, unknown>) => {
@@ -142,18 +226,48 @@ export function StudioConsole() {
     await load();
   };
 
-  const narrate = async () => {
+  const createAudio = async (url: string, body: object, name: string) => {
     setBusy(true);
     setNotice(null);
-    const { ok, data } = await post<{ asset?: Asset; error?: string; detail?: string }>("/api/studio/tts", { text: narration });
-    setBusy(false);
-    setNotice(
-      ok
-        ? `وُلّد تعليق صوتي: ${Number(data.asset?.durationSeconds ?? 0).toFixed(1)} ثانية`
-        : `تعذّر التوليد الصوتي: ${data.error ?? "سبب غير معروف"}${data.detail ? ` (${data.detail})` : ""}`
-    );
-    await load();
-    setTab("audio");
+    try {
+      const { ok, data } = await post<{ asset?: Asset; error?: string }>(url, body);
+      if (!ok || data.asset?.kind !== "audio" || data.asset.status !== "ready") {
+        setNotice(data.error === "asset_bytes_missing"
+          ? "لم نجد الملف في التخزين. إذا كان الرفع جاريًا، انتظر وأعد الفحص. إذا انقطع، ارفع الملف من جديد."
+          : `تعذّر تجهيز ${name}: ${data.error ?? "لم يصل ملف صوتي جاهز"}`);
+        return;
+      }
+      selectNewAudio(data.asset);
+      setNotice(`${name} جاهز للمعاينة.`);
+      await load();
+    } catch {
+      setNotice(`لم يصل تأكيد إنشاء ${name}. تحقّق من الاتصال وحدّث المكتبة.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const narrate = () => createAudio("/api/studio/tts", { text: narration }, "التعليق الصوتي");
+
+  const editAudio = async (operation: AudioEdit) => {
+    if (track) await createAudio("/api/studio/edit", { kind: "audio", assetId: track.id, ...operation }, "الملف المعدّل");
+  };
+
+  const removeUnreadyAudio = async (asset: Asset) => {
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/studio/assets/${asset.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        setNotice(response.status === 409 ? "مهلة الرفع لا تزال سارية. يمكنك حذف الحجز بعد انتهائها (حتى عشر دقائق)." : "تعذّر حذف الملف.");
+        return;
+      }
+      setNotice("حُذف الملف من المكتبة.");
+      await load();
+    } catch {
+      setNotice("لم يصل تأكيد الحذف. حدّث المكتبة قبل إعادة المحاولة.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const render = async () => {
@@ -163,18 +277,24 @@ export function StudioConsole() {
     }
     setBusy(true);
     setNotice(null);
-    const { ok, data } = await post<{ asset?: Asset; error?: string; detail?: string }>("/api/studio/render", {
-      aspect,
-      scenes: images.slice(0, 6).map((asset) => ({ assetId: asset.id, seconds: sceneSeconds })),
-    });
-    setBusy(false);
-    setNotice(
-      ok
-        ? `أُنتج فيديو حقيقي: ${data.asset?.width}×${data.asset?.height} · ${Number(data.asset?.durationSeconds ?? 0).toFixed(1)} ثانية · ${humanBytes(data.asset?.bytes ?? 0)}`
-        : `تعذّر الإنتاج: ${data.error ?? "سبب غير معروف"}${data.detail ? ` (${data.detail})` : ""}`
-    );
-    await load();
-    setTab("video");
+    try {
+      const { ok, data } = await post<{ asset?: Asset; error?: string; detail?: string }>("/api/studio/render", {
+        aspect,
+        audioAssetId: track?.id ?? null,
+        scenes: images.slice(0, 6).map((asset) => ({ assetId: asset.id, seconds: sceneSeconds })),
+      });
+      if (!ok || data.asset?.status !== "ready") {
+        setNotice(`تعذّر الإنتاج: ${data.error ?? "لم يصل ملف فيديو جاهز"}`);
+        return;
+      }
+      setNotice(`أُنتج الفيديو: ${data.asset.width}×${data.asset.height} · ${Number(data.asset.durationSeconds).toFixed(1)} ثانية · ${humanBytes(data.asset.bytes)}`);
+      await load();
+      setTab("video");
+    } catch {
+      setNotice("لم يصل تأكيد إنتاج الفيديو. تحقّق من الاتصال وحدّث المكتبة.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -182,13 +302,25 @@ export function StudioConsole() {
       <header className="flex flex-col gap-1">
         <h1 className="text-lg font-semibold">الاستوديو الإبداعي</h1>
         <p className="text-xs opacity-70">
-          ملفاتك الحقيقية: نرفعها، نقيسها بـffprobe، نعدّلها بـffmpeg، ونعيدها إليك للتنزيل. لا شيء هنا
-          صورة مُختلقة.
+          ارفع صورك وصوتك وفيديوهاتك وعاينها. يحتاج تعديل الوسائط وإنتاج الفيديو إلى محرك التحرير.
         </p>
         <p className="text-xs opacity-60">
           الأصول: {usage.assets} · الحجم: {humanBytes(usage.bytes)}
         </p>
       </header>
+
+      {localBlocked || !ttsReady ? (
+        <div className="flex items-center gap-2 text-xs opacity-70" role="status">
+          <span>بعض المحركات غير متاحة أو لم يكتمل فحصها.</span>
+          <button type="button" className="underline" onClick={() => {
+            setLocalEngine(null);
+            setTtsReady(false);
+            setReadinessAttempt((attempt) => attempt + 1);
+          }}>
+            إعادة فحص المحركات
+          </button>
+        </div>
+      ) : null}
 
       <nav className="flex flex-wrap gap-2">
         {TABS.map((entry) => (
@@ -208,23 +340,25 @@ export function StudioConsole() {
       </nav>
 
       <section className="flex flex-wrap items-center gap-2 rounded border border-white/10 p-3">
-        <input
-          aria-label="Upload a file to the studio"
-          ref={fileInput}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,audio/mpeg,audio/wav,audio/mp4"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void upload(file);
-            event.target.value = "";
-          }}
-          className="text-xs"
-        />
-        <span className="text-xs opacity-60">صور · فيديو MP4/MOV · صوت</span>
+        <label className="flex flex-wrap items-center gap-2">
+          {tab === "audio" ? "إضافة صوت" : "إضافة ملف"}
+          <input
+            disabled={busy}
+            type="file"
+            accept={tab === "audio" ? AUDIO_ACCEPT : `image/png,image/jpeg,image/webp,video/mp4,video/quicktime,${AUDIO_ACCEPT}`}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void upload(file);
+              event.target.value = "";
+            }}
+            className="text-xs"
+          />
+        </label>
+        <span className="text-xs opacity-60">{tab !== "audio" && "صور · فيديو MP4/MOV · "}صوت MP3/WAV/M4A حتى 40 ميبيبايت</span>
       </section>
 
       {notice ? (
-        <p className="rounded border border-white/10 px-3 py-2 text-xs" style={{ background: "rgba(162,59,114,0.15)" }}>
+        <p role="status" className="rounded border border-white/10 px-3 py-2 text-xs" style={{ background: "rgba(162,59,114,0.15)" }}>
           {notice}
         </p>
       ) : null}
@@ -260,12 +394,13 @@ export function StudioConsole() {
       {tab === "images" && (
         <section className="flex flex-col gap-2 rounded border border-white/10 p-3">
           <h2 className="text-xs font-semibold opacity-70">تعديل الصورة المختارة</h2>
+          {localEngine?.ready === false ? <EngineMissingNotice detail={localEngine.detail} /> : null}
           <div className="flex flex-wrap gap-2">
             {SIZE_PRESETS.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
-                disabled={busy}
+                disabled={busy || localBlocked}
                 onClick={() => edit({ op: "resize", width: preset.width, height: preset.height })}
                 className="rounded border border-white/25 px-2 py-1 text-xs"
               >
@@ -274,7 +409,7 @@ export function StudioConsole() {
             ))}
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || localBlocked}
               onClick={() => edit({ op: "crop", width: 800, height: 800, x: 0, y: 0 })}
               className="rounded border border-white/25 px-2 py-1 text-xs"
             >
@@ -290,7 +425,7 @@ export function StudioConsole() {
             />
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || localBlocked}
               onClick={() => edit({ op: "text", text: caption, size: 64, color: "white", y: 40 })}
               className="rounded px-2 py-1 text-xs"
               style={{ background: "#A23B72" }}
@@ -313,7 +448,7 @@ export function StudioConsole() {
             </select>
             <button
               type="button"
-              disabled={busy || !logoId}
+              disabled={busy || !logoId || localBlocked}
               onClick={() => logoId && edit({ op: "logo", logoAssetId: logoId, scale: 0.2, corner: "br" })}
               className="rounded border border-white/25 px-2 py-1 text-xs"
             >
@@ -342,6 +477,7 @@ export function StudioConsole() {
       {tab === "video" && (
         <section className="flex flex-col gap-2 rounded border border-white/10 p-3">
           <h2 className="text-xs font-semibold opacity-70">إنتاج فيديو MP4 من صورك (ffmpeg)</h2>
+          {localEngine?.ready === false ? <EngineMissingNotice detail={localEngine.detail} /> : null}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <label className="flex items-center gap-1">
               المقاس
@@ -366,9 +502,24 @@ export function StudioConsole() {
                 className="w-16 rounded border border-white/20 bg-transparent px-2 py-1"
               />
             </label>
+            <label className="flex items-center gap-1">
+              الصوت
+              <select
+                value={track?.id ?? ""}
+                onChange={(event) => setTrack(readyAudios.find(asset => asset.id === event.target.value) ?? null)}
+                className="rounded border border-white/20 bg-transparent px-2 py-1"
+              >
+                <option value="">بدون صوت</option>
+                {readyAudios.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {audioName(asset)} · {Number(asset.durationSeconds).toFixed(1)}s
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || localBlocked}
               onClick={render}
               className="rounded px-3 py-1.5 text-xs"
               style={{ background: "#2E86AB" }}
@@ -379,6 +530,7 @@ export function StudioConsole() {
           <p className="text-[11px] opacity-60">
             يستخدم أول {Math.min(images.length, 6)} صورة من مكتبتك بالترتيب. الإنتاج حتمي ويستغرق ثوانٍ.
           </p>
+          {track && <AudioPreview key={track.id} asset={track} />}
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={narration}
@@ -388,13 +540,14 @@ export function StudioConsole() {
             />
             <button
               type="button"
-              disabled={busy || narration.trim().length < 2}
+              disabled={busy || narration.trim().length < 2 || localBlocked || !ttsReady}
               onClick={narrate}
               className="rounded border border-white/25 px-2 py-1 text-xs"
             >
               توليد التعليق الصوتي
             </button>
           </div>
+          {!ttsReady ? <p className="text-[11px] opacity-60">التعليق الصوتي غير متاح حتى ينجح فحص المحرك والصوت.</p> : null}
           <div className="flex flex-wrap gap-3">
             {videos.map((asset) => (
               <div key={asset.id} className="flex w-56 flex-col gap-1 rounded border border-white/10 p-1">
@@ -415,22 +568,72 @@ export function StudioConsole() {
       {tab === "audio" && (
         <section className="flex flex-col gap-2 rounded border border-white/10 p-3">
           <h2 className="text-xs font-semibold opacity-70">الصوت ({audios.length})</h2>
+          {track && <AudioPreview key={track.id} asset={track} />}
           <div className="flex flex-col gap-2">
             {audios.map((asset) => (
-              <div key={asset.id} className="flex flex-wrap items-center gap-2 rounded border border-white/10 p-2">
-                <audio src={`/api/studio/assets/${asset.id}/file`} controls className="h-8" />
+              <div
+                key={asset.id}
+                className="flex flex-wrap items-center gap-2 rounded border p-2"
+                style={{ borderColor: track?.id === asset.id ? "#2E86AB" : "rgba(255,255,255,0.1)" }}
+              >
+                {asset.status === "ready" ? (
+                  <button type="button" aria-pressed={track?.id === asset.id} onClick={() => setTrack(asset)} className="rounded border border-white/25 px-2 py-0.5 text-[11px]">
+                    اختيار {audioName(asset)}
+                  </button>
+                ) : (
+                  <>
+                    <span>{audioName(asset)} — غير جاهز للمعاينة</span>
+                    {asset.source === "upload" && (
+                      <>
+                        <button type="button" disabled={busy} onClick={() => createAudio(`/api/studio/assets/${asset.id}`, {}, "الملف الصوتي")} className="underline">إعادة فحص الصوت</button>
+                        <ConfirmDestructiveAction lang="ar" title="حذف الملف غير الجاهز؟" description="سيُحذف الملف أو حجز الرفع من مساحة العمل." confirmLabel="حذف" onConfirm={() => void removeUnreadyAudio(asset)} disabled={busy}>
+                          <button type="button" disabled={busy} className="underline">حذف</button>
+                        </ConfirmDestructiveAction>
+                      </>
+                    )}
+                  </>
+                )}
                 <span className="text-[11px] opacity-70">
-                  {Number(asset.durationSeconds ?? 0).toFixed(1)}s · {humanBytes(asset.bytes)}
+                  {asset.durationSeconds !== null && `${Number(asset.durationSeconds).toFixed(1)}s · `}{humanBytes(asset.bytes)}
                 </span>
-                <a href={`/api/studio/assets/${asset.id}/file?download=1`} className="text-[11px] underline">
-                  تنزيل
-                </a>
               </div>
             ))}
+            {track ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <label className="flex items-center gap-1">
+                  البداية (ث)
+                  <input type="number" min={0} max={3600} step="any" value={trimStart} onChange={(event) => setTrimStart(Number(event.target.value))} className="w-16 rounded border border-white/20 bg-transparent px-2 py-1" />
+                </label>
+                <label className="flex items-center gap-1">
+                  المدة (ث)
+                  <input type="number" min={0.5} max={300} step="any" value={trimSeconds} onChange={(event) => setTrimSeconds(Number(event.target.value))} className="w-16 rounded border border-white/20 bg-transparent px-2 py-1" />
+                </label>
+                <label className="flex items-center gap-1">
+                  مستوى (dB)
+                  <input type="number" min={-30} max={20} value={gainDb} onChange={(event) => setGainDb(Number(event.target.value) || 0)} className="w-16 rounded border border-white/20 bg-transparent px-2 py-1" />
+                </label>
+                <button type="button" disabled={busy || localBlocked || !canTrim} onClick={() => editAudio({ op: "trim", start: trimStart, seconds: trimSeconds })} className="rounded border border-white/25 px-2 py-1">
+                  قص وتطبيع
+                </button>
+                <button type="button" disabled={busy || localBlocked || gainDb < -30 || gainDb > 20} onClick={() => editAudio({ op: "gain", gainDb })} className="rounded border border-white/25 px-2 py-1">
+                  تغيير المستوى
+                </button>
+                <select aria-label="التعليق الصوتي للدمج" value={voiceover?.id ?? ""} onChange={(event) => setVoiceoverId(event.target.value || null)} className="rounded border border-white/20 bg-transparent px-2 py-1">
+                  <option value="">تعليق للدمج…</option>
+                  {readyAudios.filter((asset) => asset.id !== track.id).map((asset) => (
+                    <option key={asset.id} value={asset.id}>
+                      {audioName(asset)} · {Number(asset.durationSeconds).toFixed(1)}s
+                    </option>
+                  ))}
+                </select>
+                <button type="button" disabled={busy || localBlocked || !voiceover || gainDb < -30 || gainDb > 12} onClick={() => voiceover && editAudio({ op: "mix", voiceoverAssetId: voiceover.id, gainDb })} className="rounded border border-white/25 px-2 py-1">
+                  دمج التعليق فوق الموسيقى
+                </button>
+              </div>
+            ) : null}
             {audios.length === 0 ? (
               <p className="text-xs opacity-60">
-                ارفع ملفًا صوتيًا لتعديله (قص وتطبيع مستوى الصوت). تحويل النص إلى كلام يحتاج مزوّدًا مربوطًا
-                ولم يُفعَّل بعد.
+                ارفع ملف MP3 أو WAV أو M4A لمعاينته واستخدامه في الفيديو.
               </p>
             ) : null}
           </div>
@@ -473,6 +676,14 @@ const GENERATE_ERRORS: Record<string, string> = {
  * Prompt-to-image, shown only with the providers' real state: a ready free tier gets a button, and
  * anything else shows the exact blocker instead of a button that would fail.
  */
+function EngineMissingNotice({ detail }: { detail: string | null }) {
+  return (
+    <p className="rounded border border-amber-500/40 px-2 py-1 text-amber-300 text-xs" role="status">
+      محرك التحرير المحلي غير متاح على هذا الخادم (engine_missing){detail ? ` — ${detail}` : ""}. التعديل والفيديو والتعليق الصوتي معطّلة حتى يُثبَّت.
+    </p>
+  );
+}
+
 function AiImagePanel({ onCreated }: { onCreated: () => Promise<void> }) {
   const [providers, setProviders] = useState<ProviderRow[] | null>(null);
   const [prompt, setPrompt] = useState("");

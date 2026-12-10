@@ -21,7 +21,7 @@ async function GETHandler(request: Request) {
   if (!caller || caller.kind !== "owner") return unauthorized();
   void callerOrganizationId(caller);
 
-  const capabilities: StudioCapability[] = [...LEVEL_ONE_CAPABILITIES, "image_generate"];
+  const capabilities: StudioCapability[] = [...LEVEL_ONE_CAPABILITIES, "image_generate", "video_generate"];
   const decisions = capabilities.map((capability) => selectEngine({ capability }));
   const policy = paidPolicy();
 

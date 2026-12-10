@@ -98,7 +98,7 @@ export function getMessageByErrorCode(errorCode: ErrorCode): string {
     case "payment_required:chat":
       return `You've used your ${GUEST_FREE_MESSAGES} free messages. Sign up to keep this conversation and continue.`;
     case "rate_limit:chat":
-      return "You have exceeded your maximum number of messages for the day. Please try again later.";
+      return "You have reached a message limit. Please try again later.";
     case "not_found:chat":
       return "The requested chat was not found. Please check the chat ID and try again.";
     case "forbidden:chat":
