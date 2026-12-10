@@ -36,4 +36,17 @@ describe("rate-limited model requests fall back instead of cutting the reply", (
     const self = restrictedModelFallbackMiddleware(GATEWAY_FALLBACK_MODEL, {}, () => ({ doStream: vi.fn() }) as never);
     await expect(self.wrapStream!({ doStream: async () => { throw rateLimited; }, params: { prompt: [] } } as never)).rejects.toThrow(/Rate limit/);
   });
+
+  it("does not call or report a fallback excluded by automatic admission", async () => {
+    const id = "google/gemini-2.5-flash-lite";
+    const fallback = vi.fn();
+    const onFallback = vi.fn();
+    const middleware = restrictedModelFallbackMiddleware(id, { onFallback, admittedModels: [id] }, fallback);
+    const fail = async () => { throw rateLimited; };
+    const input = { doStream: fail, doGenerate: fail, params: { prompt: [] } };
+    await expect(middleware.wrapStream!(input as never)).rejects.toBe(rateLimited);
+    await expect(middleware.wrapGenerate!(input as never)).rejects.toBe(rateLimited);
+    expect(fallback).not.toHaveBeenCalled();
+    expect(onFallback).not.toHaveBeenCalled();
+  });
 });

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { studioFileResponse } from "@/lib/studio/asset-file";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import {
   navigationSections,
   primaryNavigationCenters,
@@ -14,6 +15,8 @@ import { studioTestWav } from "../support/studio-audio";
 const email = process.env.ZOOKA_TEST_USER_EMAIL ?? "";
 const password = process.env.ZOOKA_TEST_USER_PASSWORD ?? "";
 const hasTestAccount = Boolean(email && password);
+const PAGE_FAILURE_TEXT =
+  /404|This page could not be found|This page couldn['’]t load|Application error|لا يمكن العثور على الصفحة/i;
 
 requireAcceptanceCredentials([
   {
@@ -62,7 +65,7 @@ async function openWorkspaceSearch(page: import("@playwright/test").Page) {
     .catch(() => false);
   if (!alreadyShown) {
     const viewport = page.viewportSize();
-    if (viewport && viewport.width < 768) {
+    if (viewport && viewport.width < MOBILE_BREAKPOINT) {
       await page
         .getByRole("button", { name: /more|المزيد/i })
         .filter({ visible: true })
@@ -124,6 +127,77 @@ async function signIn(page: import("@playwright/test").Page) {
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
     timeout: 30_000,
   });
+  // A redirect alone can land on a global error page. Normal sign-in opens
+  // workspace home, so require its real content before testing navigation.
+  await expect(page).toHaveURL(/\/workspace\/home(?:\?|$)/);
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: /Welcome to Zooka|أهلاً بك في زوكا/,
+    })
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByRole("textbox", { name: /Type your request|اكتب طلبك/ })
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("body")).not.toContainText(PAGE_FAILURE_TEXT);
+}
+
+/** Check the rendered, clickable composer rather than a simplified layout fixture. */
+async function expectReachableComposer(page: import("@playwright/test").Page) {
+  const composer = page.getByTestId("message-composer");
+  await expect(composer).toBeInViewport();
+  for (const id of [
+    "multimodal-input",
+    "agent-mode-toggle",
+    "model-selector-trigger",
+    "attachments-button",
+    "voice-mode-toggle",
+    "speak-reply-button",
+    "send-button",
+  ]) {
+    await expect(composer.getByTestId(id)).toBeVisible();
+  }
+  await expect(async () => {
+    const layout = await composer.evaluate((form) => {
+      const bounds = form.getBoundingClientRect();
+      const controls = [...form.querySelectorAll<HTMLElement>("button, a, textarea")]
+        .map((element) => ({ element, rect: element.getBoundingClientRect() }))
+        .filter(({ element, rect }) =>
+          rect.width > 0 && rect.height > 0 &&
+          getComputedStyle(element).visibility !== "hidden"
+        );
+      const name = (element: HTMLElement) =>
+        element.getAttribute("data-testid") ?? element.getAttribute("aria-label") ?? element.tagName;
+      const clipped = controls.filter(({ rect }) =>
+        rect.left < Math.max(0, bounds.left) - 1 ||
+        rect.right > Math.min(innerWidth, bounds.right) + 1 ||
+        rect.top < Math.max(0, bounds.top) - 1 ||
+        rect.bottom > Math.min(innerHeight, bounds.bottom) + 1
+      ).map(({ element }) => name(element));
+      const overlaps: string[] = [];
+      for (let i = 0; i < controls.length; i++) {
+        for (let j = i + 1; j < controls.length; j++) {
+          const a = controls[i];
+          const b = controls[j];
+          if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
+          if (
+            Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left) > 1 &&
+            Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top) > 1
+          ) overlaps.push(`${name(a.element)} / ${name(b.element)}`);
+        }
+      }
+      return {
+        horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+        clipped,
+        overlaps,
+      };
+    });
+    expect(layout).toEqual({ horizontalOverflow: false, clipped: [], overlaps: [] });
+  }).toPass({ timeout: 10_000 });
+  // A trial click also catches an overlay covering the controls. It does not
+  // submit a message, open the file picker, request microphone access or infer.
+  await composer.getByTestId("send-button").click({ trial: true, timeout: 10_000 });
+  await composer.getByTestId("model-selector-trigger").click({ trial: true, timeout: 10_000 });
 }
 
 const centerDestinations = navigationSections.map((section) => {
@@ -226,10 +300,110 @@ test.describe("workspace navigation browser coverage", () => {
       expect((await sent).postDataJSON().audioAssetId).toBe(id);
     }
   });
+  for (const lang of ["ar", "en"] as const) {
+    test(`authenticated composer grows, shrinks and keeps controls reachable (${lang})`, async ({
+      page,
+      context,
+      baseURL,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await context.addCookies([
+        { name: "zooka_lang", value: lang, url: baseURL ?? "http://localhost:3000" },
+        { name: "sidebar_state", value: "false", url: baseURL ?? "http://localhost:3000" },
+      ]);
+      await signIn(page);
+      const chatSubmissions: string[] = [];
+      const pageErrors: string[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "POST" && new URL(request.url()).pathname === "/api/chat") {
+          chatSubmissions.push("unexpected chat submission");
+        }
+      });
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+      await page.goto("/");
+      await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
+      await expect(page.locator("html")).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+      const input = page.getByTestId("multimodal-input");
+      const send = page.getByTestId("send-button");
+      await expect(input).toBeVisible();
+
+      const agentToggle = page.getByTestId("agent-mode-toggle");
+      if (await agentToggle.isEnabled()) {
+        if (await agentToggle.getAttribute("aria-pressed") !== "true") await agentToggle.click();
+        const templates = page.getByTestId("agent-presets");
+        await expect(templates).not.toHaveAttribute("open");
+        await templates.locator("summary").click();
+        await templates.getByRole("button").first().click();
+        await expect(input).not.toHaveValue("");
+        await expect(input).toBeFocused();
+        await expect(templates).not.toHaveAttribute("open");
+        await expect(send).toBeEnabled();
+        expect(chatSubmissions).toEqual([]);
+      } else {
+        // Gate creates a normal Free account. Do not grant it a paid plan just
+        // to turn an unavailable Agent-template check into a claimed pass.
+        await expect(agentToggle).toBeDisabled();
+        await expect(page.getByTestId("agent-presets")).toHaveCount(0);
+        testInfo.annotations.push({
+          type: "coverage-limit",
+          description: "The authenticated account cannot enable Agent mode; paid-plan template selection is not exercised.",
+        });
+      }
+
+      const shortDraft = lang === "ar" ? "مهمة اختبار" : "Test task";
+      const longDraft = Array.from({ length: 30 }, (_, index) =>
+        lang === "ar"
+          ? `${index + 1}. راجع وصف المهمة واحفظ التفاصيل ثم أعد فتح المستند للتأكد من بقاء النص والتنسيق.`
+          : `${index + 1}. Review the task, preserve its details, then reopen the document to verify the text and formatting.`
+      ).join("\n");
+      for (const viewport of [
+        { width: 320, height: 568 },
+        { width: 390, height: 844 },
+        { width: 768, height: 1024 },
+        { width: 1280, height: 800 },
+      ]) {
+        await test.step(`${viewport.width} × ${viewport.height}`, async () => {
+          await page.setViewportSize(viewport);
+          await input.fill("");
+          await expect(send).toBeDisabled();
+          const compactHeight = await input.evaluate((element) => element.getBoundingClientRect().height);
+          await input.fill(longDraft);
+          await expect(input).toHaveValue(longDraft);
+          await expect(send).toBeEnabled();
+          await expect.poll(() => input.evaluate((element) => element.getBoundingClientRect().height))
+            .toBeGreaterThan(compactHeight + 20);
+          const expandedHeight = await input.evaluate((element) => element.getBoundingClientRect().height);
+          expect(expandedHeight).toBeLessThan(viewport.height / 2);
+          await expect.poll(() => input.evaluate((element) => element.scrollHeight > element.clientHeight))
+            .toBe(true);
+          await input.press("Control+End");
+          await expect.poll(() => input.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+          await expectReachableComposer(page);
+
+          await input.fill(shortDraft);
+          await expect.poll(() => input.evaluate((element) => element.getBoundingClientRect().height))
+            .toBeLessThan(expandedHeight);
+          await input.press("End");
+          await input.press("Shift+Enter");
+          await expect(input).toHaveValue(`${shortDraft}\n`);
+          await expectReachableComposer(page);
+          await input.fill("");
+          await expect(send).toBeDisabled();
+          await expect.poll(() => input.evaluate((element) => element.getBoundingClientRect().height))
+            .toBeLessThanOrEqual(compactHeight + 1);
+          expect(chatSubmissions).toEqual([]);
+        });
+      }
+      await expect(page.locator("body")).not.toContainText(PAGE_FAILURE_TEXT);
+      expect(pageErrors).toEqual([]);
+      expect(chatSubmissions).toEqual([]);
+    });
+  }
 
   for (const viewport of [
     { name: "desktop", width: 1440, height: 1000 },
     { name: "mobile", width: 390, height: 844 },
+    { name: "tablet", width: 884, height: 844 },
   ]) {
     for (const lang of ["en", "ar"] as const) {
       test(`${viewport.name} navigation opens one destination in every center (${lang})`, async ({
@@ -248,7 +422,7 @@ test.describe("workspace navigation browser coverage", () => {
         ]);
         await signIn(page);
 
-        const isMobile = viewport.name === "mobile";
+        const isMobile = viewport.width < MOBILE_BREAKPOINT;
         const direction = lang === "ar" ? "rtl" : "ltr";
         const pageErrors: string[] = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -327,7 +501,7 @@ test.describe("workspace navigation browser coverage", () => {
             );
           await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
           await expect(page.locator("body")).not.toContainText(
-            /404|This page could not be found|Application error|لا يمكن العثور على الصفحة/i
+            PAGE_FAILURE_TEXT
           );
           await expect(page.locator("html")).toHaveAttribute("dir", direction);
         }
@@ -369,7 +543,7 @@ test.describe("workspace navigation browser coverage", () => {
         .toBe(KNOWN_REDIRECTS[capability.href] ?? capability.href);
       await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
       await expect(page.locator("body")).not.toContainText(
-        /404|This page could not be found|Application error/i
+        PAGE_FAILURE_TEXT
       );
       await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
     }
@@ -593,7 +767,7 @@ test.describe("workspace navigation browser coverage", () => {
         .toBe(KNOWN_REDIRECTS[capability.href] ?? capability.href);
       await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
       await expect(page.locator("body")).not.toContainText(
-        /404|This page could not be found|Application error|لا يمكن العثور على الصفحة/i
+        PAGE_FAILURE_TEXT
       );
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     }

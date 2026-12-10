@@ -69,6 +69,9 @@ export async function updateGrowthSettings(formData: FormData) {
 export async function revokeReward(formData: FormData) {
   const context = await requireWorkspaceRole("owner");
   if (!context) return { ok: false as const, reason: "forbidden" as const };
+  // RewardLedger spans every workspace, so revocation needs the same platform grant as settings.
+  const platformAdmin = await requirePlatformRole("admin", "action.admin.growth.revoke");
+  if (!platformAdmin) return { ok: false as const, reason: "forbidden" as const };
 
   const id = String(formData.get("rewardId") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false as const, reason: "invalid" as const };

@@ -54,6 +54,14 @@ test("blocked playbooks never claim self-serve", () => {
       assert.ok(playbook.limitsEn, `${playbook.providerId} must state its limit`);
     }
   }
-  assert.equal(getPlaybook("tiktok")?.connection, "blocked");
+  assert.equal(getPlaybook("namecheap")?.connection, "blocked");
   assert.equal(getPlaybook("nope"), null);
+});
+
+
+test("tenant token cards have self-serve instructions for supported connections", () => {
+  for (const id of ["slack", "notion", "twilio", "shopify", "stripe", "x", "tiktok"]) {
+    assert.equal(getPlaybook(id)?.selfServe, true, id);
+    assert.equal(playbookTokenProvider(id), id);
+  }
 });

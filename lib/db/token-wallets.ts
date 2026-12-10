@@ -1,5 +1,7 @@
 import postgres from "postgres";
 import { holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
+import { primaryDatabaseUrl } from "./connection-policy";
+import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
  * أرصدة التوكنز الموزونة لكل مساحة عمل.
@@ -25,11 +27,11 @@ function sql() {
   if (client) {
     return client;
   }
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = primaryDatabaseUrl();
   if (!url) {
     throw new Error("POSTGRES_URL is not configured");
   }
-  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions() });
+  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions(), ...postgresTlsOptions(url) });
   return client;
 }
 

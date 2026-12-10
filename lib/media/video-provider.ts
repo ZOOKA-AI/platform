@@ -1,3 +1,4 @@
+import { studioQuoteUsd } from "@/lib/studio/spend-precision";
 import {
   falCancel,
   falResult,
@@ -12,11 +13,12 @@ import {
  * The single place that knows how a video job is priced, submitted, polled and
  * cancelled on fal.ai.
  *
- * Model choice is deliberate: minimax h3-max-turbo is the cheapest published
- * video endpoint on fal at 0.015 USD per output second (fal.ai/pricing, read
- * 30.11.2026), and it exists for both text-to-video and image-to-video, so one
- * price rule covers both modes. Every id and price can be overridden by env
- * without touching code, because provider catalogues and prices move.
+ * Both default H3 Max Turbo endpoints use an explicit 768P output, priced at
+ * the standard 0.04 USD per second effective 2026-11-16. Model and price can be
+ * overridden by env because provider catalogues and prices move.
+ * Source (checked 2026-12-08):
+ * https://fal.ai/models/minimax/h3-max-turbo/text-to-video
+ * https://fal.ai/models/minimax/h3-max-turbo/image-to-video
  *
  * Nothing here decides whether spending is allowed: that stays in the tools and
  * in the paid switch, so a caller cannot bypass the gate by importing this file.
@@ -24,8 +26,11 @@ import {
 
 export type VideoMode = "text" | "image";
 
-/** fal bills video by output second; this is the published rate for the default model. */
-export const VIDEO_PRICE_USD_PER_SECOND = 0.015;
+/** Standard rate for the explicit 768P default-model payload below. */
+export const VIDEO_PRICE_USD_PER_SECOND = 0.04;
+
+/** Both default endpoints publish maxLength: 50000 in their OpenAPI input schema. */
+export const VIDEO_PROMPT_MAX_LENGTH = 50_000;
 
 export const VIDEO_MODEL_FALLBACKS: Record<VideoMode, string> = {
   text: "minimax/h3-max-turbo/text-to-video",
@@ -48,13 +53,13 @@ export function videoPricePerSecond(
   return Number.isFinite(raw) && raw > 0 ? raw : VIDEO_PRICE_USD_PER_SECOND;
 }
 
-/** Rounded to the 4 decimals the MediaJob cost columns store. */
+/** Reserve at the precision of MediaJob without understating a positive quote. */
 export function estimateVideoCost(
   seconds: number,
   env: Record<string, string | undefined> = process.env
 ): number {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  return Math.round(safe * videoPricePerSecond(env) * 10000) / 10000;
+  return studioQuoteUsd(videoPricePerSecond(env), safe);
 }
 
 export type VideoReadiness = {
@@ -89,9 +94,17 @@ export async function submitVideoJob(input: {
   if (input.mode === "image" && !input.imageUrl) {
     throw new Error("image-to-video needs an imageUrl");
   }
+  const isDefaultModel = Object.values(VIDEO_MODEL_FALLBACKS).includes(
+    model.replace(/^\/+/, "")
+  );
   const payload: Record<string, unknown> = {
     prompt: input.prompt,
-    duration: String(input.seconds),
+    // H3 requires a number and prompt_expansion_mode. Keep the established
+    // string-duration payload for other configured endpoints, whose schemas differ.
+    duration: isDefaultModel ? input.seconds : String(input.seconds),
+    ...(isDefaultModel
+      ? { resolution: "768P", prompt_expansion_mode: "balanced" }
+      : {}),
   };
   if (input.mode === "image") payload.image_url = input.imageUrl;
   const receipt = await submitFal(model, payload);

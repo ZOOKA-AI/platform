@@ -9,9 +9,16 @@ import type { InferSelectModel } from "drizzle-orm";
 
 import { db } from "@/lib/db/queries";
 import * as schema from "@/lib/db/schema";
-import { AUDIO_PROXY_LIMIT, studioAudioType } from "@/lib/studio/audio-upload-type";
+import {
+  AUDIO_PROXY_LIMIT,
+  studioAudioType,
+} from "@/lib/studio/audio-upload-type";
 import { StudioError } from "@/lib/studio/errors";
-import { processFailure, recordStudioFailure, withStudioJob } from "@/lib/studio/job-diagnostics";
+import {
+  processFailure,
+  recordStudioFailure,
+  withStudioJob,
+} from "@/lib/studio/job-diagnostics";
 import { readImageSize } from "@/lib/studio/image-size";
 import {
   assertDurableStorageConfigured,
@@ -59,12 +66,20 @@ const MIME: Record<string, { kind: AssetKind; ext: string }> = {
   "audio/mp4": { kind: "audio", ext: ".m4a" },
 };
 
-export function acceptUpload(input: { mimeType: string; bytes: number; fileName?: string }) {
-  const mimeType = studioAudioType(input.mimeType, input.fileName) ?? input.mimeType.toLowerCase().split(";")[0].trim();
+export function acceptUpload(input: {
+  mimeType: string;
+  bytes: number;
+  fileName?: string;
+}) {
+  const mimeType =
+    studioAudioType(input.mimeType, input.fileName) ??
+    input.mimeType.toLowerCase().split(";")[0].trim();
   const known = Object.hasOwn(MIME, mimeType) ? MIME[mimeType] : null;
   if (!known) throw new StudioError("unsupported_type", input.mimeType);
-  if (!Number.isSafeInteger(input.bytes) || input.bytes <= 0) throw new StudioError("empty_file");
-  if (input.bytes > LIMITS[known.kind]) throw new StudioError("file_too_large", `${input.bytes}`);
+  if (!Number.isSafeInteger(input.bytes) || input.bytes <= 0)
+    throw new StudioError("empty_file");
+  if (input.bytes > LIMITS[known.kind])
+    throw new StudioError("file_too_large", `${input.bytes}`);
   return { ...known, mimeType };
 }
 
@@ -72,7 +87,15 @@ async function ffprobeJson(path: string) {
   try {
     const { stdout } = await run(
       "ffprobe",
-      ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
+      [
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        path,
+      ],
       { maxBuffer: 8 * 1024 * 1024 }
     );
     return JSON.parse(stdout) as {
@@ -87,11 +110,17 @@ async function ffprobeJson(path: string) {
 /** Dimensions and duration read from the file itself, not from the client. */
 export async function inspect(
   path: string
-): Promise<{ width: number | null; height: number | null; durationSeconds: number | null }> {
+): Promise<{
+  width: number | null;
+  height: number | null;
+  durationSeconds: number | null;
+}> {
   const probe = await ffprobeJson(path);
   if (!probe) throw new StudioError("unreadable_media");
   const video = probe.streams?.find((stream) => stream.codec_type === "video");
-  const duration = probe.format?.duration ? Number(probe.format.duration) : null;
+  const duration = probe.format?.duration
+    ? Number(probe.format.duration)
+    : null;
   return {
     width: video?.width ?? null,
     height: video?.height ?? null,
@@ -107,8 +136,15 @@ export async function store(input: {
   bytes: Buffer;
   label?: string | null;
   fileName?: string;
+  /** Server-supplied DB boundary; storage and inspection stay outside it. */
+  runDb?: <T>(work: () => Promise<T>) => Promise<T>;
 }): Promise<InferSelectModel<typeof schema.studioAsset> & { jobId?: string }> {
-  const accepted = acceptUpload({ mimeType: input.mimeType, bytes: input.bytes.length, fileName: input.fileName });
+  const runDb = input.runDb ?? (async <T>(work: () => Promise<T>) => work());
+  const accepted = acceptUpload({
+    mimeType: input.mimeType,
+    bytes: input.bytes.length,
+    fileName: input.fileName,
+  });
   const { mimeType } = accepted;
   assertDurableStorageConfigured();
   const assetId = randomUUID();
@@ -116,9 +152,14 @@ export async function store(input: {
   const measure = async () => {
     if (accepted.kind === "audio") {
       const { audioDuration } = await import("@/lib/studio/audio-metadata");
-      return { width: null, height: null, durationSeconds: await audioDuration(input.bytes, mimeType) };
+      return {
+        width: null,
+        height: null,
+        durationSeconds: await audioDuration(input.bytes, mimeType),
+      };
     }
-    const dimensions = accepted.kind === "image" ? readImageSize(input.bytes, mimeType) : null;
+    const dimensions =
+      accepted.kind === "image" ? readImageSize(input.bytes, mimeType) : null;
     if (dimensions) return { ...dimensions, durationSeconds: null };
     return withScratch(async (directory) => {
       const path = join(directory, `probe${accepted.ext}`);
@@ -130,8 +171,16 @@ export async function store(input: {
     .then((details) => ({ ...details, status: "ready", jobId: undefined }))
     .catch(async (error: unknown) => {
       if (!(error instanceof StudioError)) throw error;
-      const id = await recordStudioFailure(input.organizationId, "studio_upload", error);
-      return { width: null, height: null, durationSeconds: null, status: "failed", jobId: id };
+      const id = await runDb(() =>
+        recordStudioFailure(input.organizationId, "studio_upload", error)
+      );
+      return {
+        width: null,
+        height: null,
+        durationSeconds: null,
+        status: "failed",
+        jobId: id,
+      };
     });
 
   const storagePath = await persistBytes({
@@ -142,22 +191,27 @@ export async function store(input: {
     bytes: input.bytes,
   });
 
-  const row = await insertUploadWithinQuota({
-    id: assetId,
-    organizationId: input.organizationId,
-    projectId: input.projectId,
-    kind: accepted.kind,
-    source: "upload",
-    storagePath: assertDurableStoragePath(storagePath),
-    mimeType,
-    bytes: input.bytes.length,
-    width,
-    height,
-    durationSeconds: durationSeconds?.toFixed(3) ?? null,
-    status,
-    label: input.label ?? (accepted.kind === "audio" ? input.fileName?.slice(0, 200) : null),
-    createdBy: input.createdBy,
-  }).catch(async (error: unknown) => {
+  const row = await runDb(() =>
+    insertUploadWithinQuota({
+      id: assetId,
+      organizationId: input.organizationId,
+      projectId: input.projectId,
+      kind: accepted.kind,
+      source: "upload",
+      storagePath: assertDurableStoragePath(storagePath),
+      mimeType,
+      bytes: input.bytes.length,
+      width,
+      height,
+      durationSeconds: durationSeconds?.toFixed(3) ?? null,
+      status,
+      label:
+        input.label ??
+        (accepted.kind === "audio" ? input.fileName?.slice(0, 200) : null),
+      createdBy: input.createdBy,
+    })
+  ).catch(async (error: unknown) => {
+    // The bytes were stored before the row; a refused or failed insert must not leave them behind.
     await deleteStoredBytes(storagePath);
     throw error;
   });
@@ -186,7 +240,12 @@ export async function getAsset(organizationId: string, assetId: string) {
   const [row] = await db
     .select()
     .from(schema.studioAsset)
-    .where(and(eq(schema.studioAsset.id, assetId), eq(schema.studioAsset.organizationId, organizationId)))
+    .where(
+      and(
+        eq(schema.studioAsset.id, assetId),
+        eq(schema.studioAsset.organizationId, organizationId)
+      )
+    )
     .limit(1);
   return row ?? null;
 }
@@ -205,47 +264,83 @@ export async function readAssetBytes(organizationId: string, assetId: string) {
 }
 
 /** Quota: a workspace cannot fill the disk by uploading, whatever it claims. */
-export async function usage(organizationId: string): Promise<{ assets: number; bytes: number }> {
+export async function usage(
+  organizationId: string
+): Promise<{ assets: number; bytes: number }> {
   const rows = await db
     .select({ bytes: schema.studioAsset.bytes })
     .from(schema.studioAsset)
     .where(eq(schema.studioAsset.organizationId, organizationId));
-  return { assets: rows.length, bytes: rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0) };
+  return {
+    assets: rows.length,
+    bytes: rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0),
+  };
 }
 
-export const STUDIO_QUOTA_BYTES = Number(process.env.STUDIO_QUOTA_BYTES ?? 2_000_000_000);
+export const STUDIO_QUOTA_BYTES = Number(
+  process.env.STUDIO_QUOTA_BYTES ?? 2_000_000_000
+);
 
-async function insertUploadWithinQuota(values: typeof schema.studioAsset.$inferInsert) {
+async function insertUploadWithinQuota(
+  values: typeof schema.studioAsset.$inferInsert
+) {
   if (!Number.isSafeInteger(STUDIO_QUOTA_BYTES) || STUDIO_QUOTA_BYTES < 0) {
     throw new StudioError("invalid_storage_quota");
   }
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`studio-upload:${values.organizationId}`}))`);
-    const [used] = await tx.select({ bytes: sum(schema.studioAsset.bytes) }).from(schema.studioAsset)
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`studio-upload:${values.organizationId}`}))`
+    );
+    const [used] = await tx
+      .select({ bytes: sum(schema.studioAsset.bytes) })
+      .from(schema.studioAsset)
       .where(eq(schema.studioAsset.organizationId, values.organizationId));
-    if (Number(used.bytes ?? 0) + values.bytes > STUDIO_QUOTA_BYTES) throw new StudioError("quota_exceeded");
-    const [row] = await tx.insert(schema.studioAsset).values(values).returning();
+    if (Number(used.bytes ?? 0) + values.bytes > STUDIO_QUOTA_BYTES)
+      throw new StudioError("quota_exceeded");
+    const [row] = await tx
+      .insert(schema.studioAsset)
+      .values(values)
+      .returning();
     return row;
   });
 }
 
-export async function beginAudioUpload(organizationId: string, userId: string, file: { name: string; mimeType: string; bytes: number }) {
+export async function beginAudioUpload(
+  organizationId: string,
+  userId: string,
+  file: { name: string; mimeType: string; bytes: number }
+) {
   const accepted = acceptUpload({ ...file, fileName: file.name });
-  if (accepted.kind !== "audio" || file.bytes <= AUDIO_PROXY_LIMIT) throw new StudioError("invalid_direct_upload");
+  if (accepted.kind !== "audio" || file.bytes <= AUDIO_PROXY_LIMIT)
+    throw new StudioError("invalid_direct_upload");
   assertDurableStorageConfigured();
   const id = randomUUID();
   const pathname = studioBlobPathname(organizationId, id, accepted.ext);
   const validUntil = Date.now() + 10 * 60_000;
-  const { generateClientTokenFromReadWriteToken } = await import("@vercel/blob/client");
+  const { generateClientTokenFromReadWriteToken } = await import(
+    "@vercel/blob/client"
+  );
   const clientToken = await generateClientTokenFromReadWriteToken({
-    pathname, maximumSizeInBytes: file.bytes, allowedContentTypes: [accepted.mimeType],
-    validUntil, addRandomSuffix: false, allowOverwrite: false,
+    pathname,
+    maximumSizeInBytes: file.bytes,
+    allowedContentTypes: [accepted.mimeType],
+    validUntil,
+    addRandomSuffix: false,
+    allowOverwrite: false,
   });
   // Count the full grant before returning it. The browser cannot pick a path or overwrite the object.
   await insertUploadWithinQuota({
-    id, organizationId, createdBy: userId, kind: "audio", source: "upload", status: "processing",
-    storagePath: assertDurableStoragePath(`blob:${pathname}`), mimeType: accepted.mimeType, bytes: file.bytes,
-    label: file.name.slice(0, 200), operation: { directUploadUntil: validUntil },
+    id,
+    organizationId,
+    createdBy: userId,
+    kind: "audio",
+    source: "upload",
+    status: "processing",
+    storagePath: assertDurableStoragePath(`blob:${pathname}`),
+    mimeType: accepted.mimeType,
+    bytes: file.bytes,
+    label: file.name.slice(0, 200),
+    operation: { directUploadUntil: validUntil },
   });
   return { id, pathname, mimeType: accepted.mimeType, clientToken };
 }
@@ -254,7 +349,8 @@ export async function beginAudioUpload(organizationId: string, userId: string, f
 export async function inspectUploadedAudio(organizationId: string, id: string) {
   const asset = await getAsset(organizationId, id);
   if (!asset) throw new StudioError("asset_not_found");
-  if (asset.kind !== "audio" || asset.source !== "upload") throw new StudioError("not_audio_upload");
+  if (asset.kind !== "audio" || asset.source !== "upload")
+    throw new StudioError("not_audio_upload");
   if (asset.status === "ready") return asset;
   const mimeType = studioAudioType(asset.mimeType, asset.storagePath);
   if (!mimeType) throw new StudioError("unsupported_type");
@@ -267,25 +363,40 @@ export async function inspectUploadedAudio(organizationId: string, id: string) {
   try {
     acceptUpload({ mimeType, bytes: asset.bytes });
     const bytes = await readStoredBytes(asset.storagePath, asset.bytes);
-    if (bytes.length !== asset.bytes) throw new StudioError("upload_size_mismatch");
+    if (bytes.length !== asset.bytes)
+      throw new StudioError("upload_size_mismatch");
     const { audioDuration } = await import("@/lib/studio/audio-metadata");
     duration = await audioDuration(bytes, mimeType);
   } catch (error) {
     if (!(error instanceof StudioError)) throw error;
     if (asset.status !== "failed" && error.code !== "asset_bytes_missing") {
-      await db.update(schema.studioAsset).set({ status: "failed", updatedAt: new Date() }).where(target);
+      await db
+        .update(schema.studioAsset)
+        .set({ status: "failed", updatedAt: new Date() })
+        .where(target);
     }
     throw error;
   }
-  const [updated] = await db.update(schema.studioAsset)
-    .set({ mimeType, status: "ready", durationSeconds: duration.toFixed(3), updatedAt: new Date() }).where(target).returning();
-  return updated ?? await getReadyAsset(organizationId, id);
+  const [updated] = await db
+    .update(schema.studioAsset)
+    .set({
+      mimeType,
+      status: "ready",
+      durationSeconds: duration.toFixed(3),
+      updatedAt: new Date(),
+    })
+    .where(target)
+    .returning();
+  return updated ?? (await getReadyAsset(organizationId, id));
 }
 
 export async function assertQuota(organizationId: string, incoming: number) {
   const used = await usage(organizationId);
   if (used.bytes + incoming > STUDIO_QUOTA_BYTES) {
-    throw new StudioError("quota_exceeded", `${used.bytes}/${STUDIO_QUOTA_BYTES}`);
+    throw new StudioError(
+      "quota_exceeded",
+      `${used.bytes}/${STUDIO_QUOTA_BYTES}`
+    );
   }
 }
 
@@ -298,7 +409,10 @@ async function ffmpeg(args: string[]): Promise<void> {
   } catch (error) {
     const code = processFailure(error, "ffmpeg_failed");
     if (code === "engine_missing") {
-      throw new StudioError("engine_missing", "ffmpeg is not installed on this runtime");
+      throw new StudioError(
+        "engine_missing",
+        "ffmpeg is not installed on this runtime"
+      );
     }
     throw new StudioError(code);
   }
@@ -308,7 +422,12 @@ export type ImageOperation =
   | { op: "resize"; width: number; height: number }
   | { op: "crop"; width: number; height: number; x: number; y: number }
   | { op: "text"; text: string; size?: number; color?: string; y?: number }
-  | { op: "logo"; logoAssetId: string; scale?: number; corner?: "tl" | "tr" | "bl" | "br" };
+  | {
+      op: "logo";
+      logoAssetId: string;
+      scale?: number;
+      corner?: "tl" | "tr" | "bl" | "br";
+    };
 
 /**
  * A deterministic image edit, done with ffmpeg.
@@ -329,24 +448,49 @@ async function editImageImpl(input: {
   if (source.kind !== "image") throw new StudioError("not_an_image");
 
   const op = input.operation;
-  const logo = op.op === "logo" ? await getAsset(input.organizationId, op.logoAssetId) : null;
+  const logo =
+    op.op === "logo"
+      ? await getAsset(input.organizationId, op.logoAssetId)
+      : null;
   if (op.op === "logo" && !logo) throw new StudioError("logo_not_found");
   assertDurableStorageConfigured();
 
   const outId = randomUUID();
   const produced = await withScratch(async (directory) => {
-    const sourcePath = await materialize(source.storagePath, directory, "source");
+    const sourcePath = await materialize(
+      source.storagePath,
+      directory,
+      "source"
+    );
     const outPath = join(directory, `${outId}.png`);
     let args: string[];
 
     if (op.op === "resize") {
-      if (op.width < 16 || op.width > 4096 || op.height < 16 || op.height > 4096) {
+      if (
+        op.width < 16 ||
+        op.width > 4096 ||
+        op.height < 16 ||
+        op.height > 4096
+      ) {
         throw new StudioError("invalid_dimensions");
       }
-      args = ["-i", sourcePath, "-vf", `scale=${op.width}:${op.height}:flags=lanczos`, outPath];
+      args = [
+        "-i",
+        sourcePath,
+        "-vf",
+        `scale=${op.width}:${op.height}:flags=lanczos`,
+        outPath,
+      ];
     } else if (op.op === "crop") {
-      if (op.width < 16 || op.height < 16 || op.x < 0 || op.y < 0) throw new StudioError("invalid_dimensions");
-      args = ["-i", sourcePath, "-vf", `crop=${op.width}:${op.height}:${op.x}:${op.y}`, outPath];
+      if (op.width < 16 || op.height < 16 || op.x < 0 || op.y < 0)
+        throw new StudioError("invalid_dimensions");
+      args = [
+        "-i",
+        sourcePath,
+        "-vf",
+        `crop=${op.width}:${op.height}:${op.x}:${op.y}`,
+        outPath,
+      ];
     } else if (op.op === "text") {
       const font = process.env.STUDIO_FONT_FILE;
       if (!font) throw new StudioError("font_not_configured");
@@ -363,11 +507,21 @@ async function editImageImpl(input: {
         outPath,
       ];
     } else {
-      const logoPath = await materialize((logo as NonNullable<typeof logo>).storagePath, directory, "logo");
+      const logoPath = await materialize(
+        (logo as NonNullable<typeof logo>).storagePath,
+        directory,
+        "logo"
+      );
       const scale = Math.min(Math.max(op.scale ?? 0.2, 0.05), 0.9);
       const corner = op.corner ?? "br";
       const position =
-        corner === "tl" ? "20:20" : corner === "tr" ? "W-w-20:20" : corner === "bl" ? "20:H-h-20" : "W-w-20:H-h-20";
+        corner === "tl"
+          ? "20:20"
+          : corner === "tr"
+            ? "W-w-20:20"
+            : corner === "bl"
+              ? "20:H-h-20"
+              : "W-w-20:H-h-20";
       args = [
         "-i",
         sourcePath,
@@ -436,7 +590,12 @@ async function renderVideoImpl(input: {
   projectId?: string | null;
   createdBy?: string | null;
   aspect: Aspect;
-  scenes: Array<{ assetId: string; seconds: number; title?: string | null; transition?: "cut" | "fade" }>;
+  scenes: Array<{
+    assetId: string;
+    seconds: number;
+    title?: string | null;
+    transition?: "cut" | "fade";
+  }>;
   audioAssetId?: string | null;
   label?: string | null;
 }): Promise<InferSelectModel<typeof schema.studioAsset>> {
@@ -454,15 +613,25 @@ async function renderVideoImpl(input: {
   for (const scene of input.scenes) {
     const asset = await getAsset(input.organizationId, scene.assetId);
     if (!asset) throw new StudioError("asset_not_found");
-    if (asset.kind !== "image" && asset.kind !== "video") throw new StudioError("not_visual_media");
-    if (scene.seconds < 0.5 || scene.seconds > 30) throw new StudioError("invalid_scene_seconds");
-    sources.push({ asset, seconds: scene.seconds, title: scene.title ?? null, transition: scene.transition ?? "cut" });
+    if (asset.kind !== "image" && asset.kind !== "video")
+      throw new StudioError("not_visual_media");
+    if (scene.seconds < 0.5 || scene.seconds > 30)
+      throw new StudioError("invalid_scene_seconds");
+    sources.push({
+      asset,
+      seconds: scene.seconds,
+      title: scene.title ?? null,
+      transition: scene.transition ?? "cut",
+    });
   }
 
-  const audio = input.audioAssetId ? await getAsset(input.organizationId, input.audioAssetId) : null;
+  const audio = input.audioAssetId
+    ? await getAsset(input.organizationId, input.audioAssetId)
+    : null;
   if (input.audioAssetId && !audio) throw new StudioError("audio_not_found");
   if (audio && audio.kind !== "audio") throw new StudioError("not_audio");
-  if (audio && audio.status !== "ready") throw new StudioError("asset_not_ready");
+  if (audio && audio.status !== "ready")
+    throw new StudioError("asset_not_ready");
 
   assertDurableStorageConfigured();
   const outId = randomUUID();
@@ -471,14 +640,19 @@ async function renderVideoImpl(input: {
 
     const args: string[] = [];
     for (const [index, source] of sources.entries()) {
-      const local = await materialize(source.asset.storagePath, directory, `scene-${index}`);
+      const local = await materialize(
+        source.asset.storagePath,
+        directory,
+        `scene-${index}`
+      );
       if (source.asset.kind === "image") {
         args.push("-loop", "1", "-t", String(source.seconds), "-i", local);
       } else {
         args.push("-t", String(Math.min(source.seconds, 30)), "-i", local);
       }
     }
-    if (audio) args.push("-i", await materialize(audio.storagePath, directory, "audio"));
+    if (audio)
+      args.push("-i", await materialize(audio.storagePath, directory, "audio"));
 
     const font = process.env.STUDIO_FONT_FILE;
     const filters = sources
@@ -491,7 +665,10 @@ async function renderVideoImpl(input: {
         ];
         // A title is drawn only when a font capable of the script is configured; otherwise the scene is
         // rendered without it rather than with broken glyphs.
-        const title = scene.title?.replace(/[\\:'%]/g, " ").slice(0, 80).trim();
+        const title = scene.title
+          ?.replace(/[\\:'%]/g, " ")
+          .slice(0, 80)
+          .trim();
         if (title && font) {
           chain.push(
             `drawtext=fontfile=${font}:text='${title}':fontsize=${Math.round(target.width / 22)}:fontcolor=white:box=1:boxcolor=black@0.45:boxborderw=18:x=(w-text_w)/2:y=h-text_h-80`
@@ -511,7 +688,8 @@ async function renderVideoImpl(input: {
     // picture, which is what `-shortest` would do.
     const totalSeconds = sources.reduce((sum, scene) => sum + scene.seconds, 0);
     args.push("-filter_complex", `${filters};${concat}`, "-map", "[vout]");
-    if (audio) args.push("-map", `${sources.length}:a`, "-t", String(totalSeconds));
+    if (audio)
+      args.push("-map", `${sources.length}:a`, "-t", String(totalSeconds));
     args.push(
       "-c:v",
       "libx264",
@@ -528,7 +706,8 @@ async function renderVideoImpl(input: {
 
     await ffmpeg(args);
     const details = await inspect(outPath);
-    if (!details.width || !details.height || !details.durationSeconds) throw new StudioError("render_unreadable");
+    if (!details.width || !details.height || !details.durationSeconds)
+      throw new StudioError("render_unreadable");
     const stored = await persistFile({
       organizationId: input.organizationId,
       assetId: outId,
@@ -536,7 +715,14 @@ async function renderVideoImpl(input: {
       mimeType: "video/mp4",
       path: outPath,
     });
-    return { details: { width: details.width, height: details.height, durationSeconds: details.durationSeconds }, ...stored };
+    return {
+      details: {
+        width: details.width,
+        height: details.height,
+        durationSeconds: details.durationSeconds,
+      },
+      ...stored,
+    };
   });
   const { details, bytes } = produced;
 
@@ -588,10 +774,18 @@ async function editAudioImpl(input: {
   if (source.status !== "ready") throw new StudioError("asset_not_ready");
 
   const op = input.op ?? "trim";
-  if (op !== "mix" && input.start !== undefined && source.durationSeconds !== null && input.start >= Number(source.durationSeconds)) {
+  if (
+    op !== "mix" &&
+    input.start !== undefined &&
+    source.durationSeconds !== null &&
+    input.start >= Number(source.durationSeconds)
+  ) {
     throw new StudioError("trim_past_end");
   }
-  const voice = op === "mix" && input.voiceoverAssetId ? await getAsset(input.organizationId, input.voiceoverAssetId) : null;
+  const voice =
+    op === "mix" && input.voiceoverAssetId
+      ? await getAsset(input.organizationId, input.voiceoverAssetId)
+      : null;
   if (op === "mix") {
     if (!voice) throw new StudioError("voiceover_not_found");
     if (voice.kind !== "audio") throw new StudioError("not_audio");
@@ -602,20 +796,34 @@ async function editAudioImpl(input: {
   const outId = randomUUID();
   const produced = await withScratch(async (directory) => {
     const outPath = join(directory, `${outId}.m4a`);
-    const args = ["-i", await materialize(source.storagePath, directory, "source")];
+    const args = [
+      "-i",
+      await materialize(source.storagePath, directory, "source"),
+    ];
 
     if (op === "mix" && voice) {
       const musicDb = Math.min(Math.max(input.gainDb ?? -6, -40), 12);
       // Music sits under the voice by default; the voice is never attenuated.
-      args.push("-i", await materialize(voice.storagePath, directory, "voice"), "-filter_complex", `[0:a]volume=${musicDb}dB[music];[1:a]volume=0dB[voice];[music][voice]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.95[out]`, "-map", "[out]");
+      args.push(
+        "-i",
+        await materialize(voice.storagePath, directory, "voice"),
+        "-filter_complex",
+        `[0:a]volume=${musicDb}dB[music];[1:a]volume=0dB[voice];[music][voice]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.95[out]`,
+        "-map",
+        "[out]"
+      );
     } else if (op === "gain") {
-      if (input.start !== undefined) args.push("-ss", String(Math.max(input.start, 0)));
-      if (input.seconds !== undefined) args.push("-t", String(Math.min(Math.max(input.seconds, 0.5), 300)));
+      if (input.start !== undefined)
+        args.push("-ss", String(Math.max(input.start, 0)));
+      if (input.seconds !== undefined)
+        args.push("-t", String(Math.min(Math.max(input.seconds, 0.5), 300)));
       const gain = Math.min(Math.max(input.gainDb ?? 0, -30), 20);
       args.push("-af", `volume=${gain}dB`);
     } else {
-      if (input.start !== undefined) args.push("-ss", String(Math.max(input.start, 0)));
-      if (input.seconds !== undefined) args.push("-t", String(Math.min(Math.max(input.seconds, 0.5), 300)));
+      if (input.start !== undefined)
+        args.push("-ss", String(Math.max(input.start, 0)));
+      if (input.seconds !== undefined)
+        args.push("-t", String(Math.min(Math.max(input.seconds, 0.5), 300)));
       args.push("-af", "loudnorm=I=-16:TP=-1.5:LRA=11");
     }
     args.push("-c:a", "aac", "-b:a", "128k", outPath);
@@ -665,23 +873,40 @@ async function editAudioImpl(input: {
 
 /** Remove an asset the customer owns; the bytes go with it. */
 export const editImage = (input: Parameters<typeof editImageImpl>[0]) =>
-  withStudioJob(input.organizationId, "studio_edit", () => editImageImpl(input));
+  withStudioJob(input.organizationId, "studio_edit", () =>
+    editImageImpl(input)
+  );
 
 export const renderVideo = (input: Parameters<typeof renderVideoImpl>[0]) =>
-  withStudioJob(input.organizationId, "studio_render", () => renderVideoImpl(input));
+  withStudioJob(input.organizationId, "studio_render", () =>
+    renderVideoImpl(input)
+  );
 
 export const editAudio = (input: Parameters<typeof editAudioImpl>[0]) =>
-  withStudioJob(input.organizationId, "studio_edit", () => editAudioImpl(input));
+  withStudioJob(input.organizationId, "studio_edit", () =>
+    editAudioImpl(input)
+  );
 
 export async function deleteAsset(organizationId: string, assetId: string) {
   const asset = await getAsset(organizationId, assetId);
   if (!asset) throw new StudioError("asset_not_found");
   const op = asset.operation;
-  if (op && typeof op === "object" && "directUploadUntil" in op && typeof op.directUploadUntil === "number" && Date.now() <= op.directUploadUntil) {
+  if (
+    op &&
+    typeof op === "object" &&
+    "directUploadUntil" in op &&
+    typeof op.directUploadUntil === "number" &&
+    Date.now() <= op.directUploadUntil
+  ) {
     throw new StudioError("upload_grant_active");
   }
   await deleteStoredBytes(asset.storagePath);
   await db
     .delete(schema.studioAsset)
-    .where(and(eq(schema.studioAsset.id, assetId), eq(schema.studioAsset.organizationId, organizationId)));
+    .where(
+      and(
+        eq(schema.studioAsset.id, assetId),
+        eq(schema.studioAsset.organizationId, organizationId)
+      )
+    );
 }

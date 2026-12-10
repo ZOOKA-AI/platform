@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
@@ -57,12 +58,13 @@ const eventsSchema = z.object({
     .optional(),
 });
 
-async function calendarFetch(
+async function fetchCalendar(
   organizationId: string,
   path: string,
-  init?: { method: string; body: unknown }
+  init: { method: string; body: unknown } | undefined,
+  runDb: IntegrationDbPhase
 ): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
-  const accessToken = await getGoogleDriveAccessToken(organizationId);
+  const accessToken = await getGoogleDriveAccessToken(organizationId, runDb);
   if (!accessToken) {
     return { ok: false, error: CALENDAR_RECONNECT };
   }
@@ -95,7 +97,10 @@ async function calendarFetch(
  */
 export const GOOGLE_CALENDAR_WRITE_TOOLS = ["createCalendarEvent"] as const;
 
-export function createCalendarTools(organizationId: string) {
+export function createCalendarTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+  const calendarFetch = (org: string, path: string, init?: { method: string; body: unknown }) =>
+    fetchCalendar(org, path, init, runDb);
   return {
     listCalendarEvents: tool({
       description:

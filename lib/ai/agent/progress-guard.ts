@@ -1,83 +1,146 @@
-/**
- * Keeps a multi-connector Agent run going until its plan is done, without blocking the plan.
- *
- * Production 2026-11-29 on deployment 5464985 (gemini-2.5-flash-lite, narrowed tool set):
- *   - 0dfc54f9: showTaskProgress, then the turn ended (plan only).
- *   - d0b6b386: plan, GitHub, plan, Vercel, plan, then the turn ended with n8n still pending.
- *   - 657401a0: the turn ended with no tool call at all.
- * The same three-connector request completed 3/3 on other runs, so the model is able to do the
- * work; it sometimes ends the turn early. #318 forced a real call whenever none had run yet, which
- * also fired before the first step and removed the plan card from exactly these runs.
- *
- * Rules, decided per step from what has already run (never from text):
- *   1. First step: require some tool call, the plan included (fixes "no tool at all" without
- *      hiding the plan).
- *   2. After a step whose only call was showTaskProgress, require a real tool (progress tool
- *      removed) when no real tool has run yet, or when the latest plan still has steps pending or
- *      running (fixes "plan only" and "stopped mid-plan").
- *   3. Otherwise leave the step to the model: a real call just ran, or the plan is complete,
- *      blocked, failed or waiting for approval.
- * Bounds: at most MAX_FORCED_STEPS forced steps per run, inside the run's own step cap; a forced
- * step is always a real call, so the plan/tool cycle cannot spin on the progress tool. Writes are
- * not made more likely to repeat: they keep their approval gate and the ledger never retries them.
+import { actionForTool } from "@/lib/agent/permissions";
+import { classifyToolOutput } from "@/lib/ai/execution-status";
+
+/** Continue open plans after reads, without forcing a write or retrying a failed call.
+ * The model still owns plan updates. Tool success is not task completion.
+ * At most six continuation steps, inside the chat route's existing 16-step cap.
  */
-type StepLike = {
-  toolCalls?: ReadonlyArray<{ toolName?: string }>;
-  toolResults?: ReadonlyArray<{ toolName?: string; output?: unknown }>;
-};
+interface StepLike {
+  toolCalls?: ReadonlyArray<{ toolName?: string; toolCallId?: string }>;
+  toolResults?: ReadonlyArray<{
+    toolName?: string;
+    toolCallId?: string;
+    output?: unknown;
+  }>;
+}
 
 export const PROGRESS_TOOL = "showTaskProgress";
 export const MAX_FORCED_STEPS = 6;
 const OPEN_STATUSES = new Set(["pending", "running"]);
+const STOP_STATUSES = new Set([
+  "failed",
+  "blocked",
+  "needs_approval",
+  "awaiting_approval",
+]);
 
-type Guard = { activeTools?: string[]; toolChoice: "required" } | null;
+type Guard = { activeTools?: string[]; toolChoice: "required" | "none" } | null;
 
 function names(step: StepLike): string[] {
-  return (step.toolCalls ?? []).map((c) => c.toolName).filter((n): n is string => Boolean(n));
+  return (step.toolCalls ?? [])
+    .map((c) => c.toolName)
+    .filter((n): n is string => Boolean(n));
 }
 
-/** Open (pending/running) steps in the most recent plan the model declared. */
-export function openPlanSteps(steps: ReadonlyArray<StepLike>): number {
+function latestPlan(steps: readonly StepLike[]) {
   for (let i = steps.length - 1; i >= 0; i--) {
-    const result = [...(steps[i].toolResults ?? [])].reverse().find((r) => r.toolName === PROGRESS_TOOL);
+    const result = [...(steps[i].toolResults ?? [])]
+      .reverse()
+      .find((r) => r.toolName === PROGRESS_TOOL);
     if (result) {
-      const planSteps = (result.output as { steps?: ReadonlyArray<{ status?: string }> } | undefined)?.steps;
-      return (planSteps ?? []).filter((s) => OPEN_STATUSES.has(s.status ?? "")).length;
+      return (
+        (
+          result.output as
+            | { steps?: ReadonlyArray<{ status?: string; tool?: string }> }
+            | undefined
+        )?.steps ?? []
+      );
     }
   }
-  return 0;
+  return [];
 }
 
-/** Forced steps so far: steps after a progress-only step whose calls were all real tools. */
-function forcedSoFar(steps: ReadonlyArray<StepLike>): number {
-  let count = 0;
-  for (let i = 1; i < steps.length; i++) {
-    const before = names(steps[i - 1]);
-    const now = names(steps[i]);
-    if (before.length > 0 && before.every((n) => n === PROGRESS_TOOL) && now.length > 0 && !now.includes(PROGRESS_TOOL)) {
-      count++;
-    }
-  }
-  return count;
+export function openPlanSteps(steps: readonly StepLike[]): number {
+  return latestPlan(steps).filter((s) => OPEN_STATUSES.has(s.status ?? ""))
+    .length;
 }
 
-export function progressGuard(steps: ReadonlyArray<StepLike> | undefined, focusedToolNames: readonly string[]): Guard {
+export function progressGuard(
+  steps: readonly StepLike[] | undefined,
+  focusedToolNames: readonly string[]
+): Guard {
   const done = steps ?? [];
-  const realTools = focusedToolNames.filter((name) => name !== PROGRESS_TOOL);
-  if (realTools.length === 0) return null;
-
+  // Reuse the permission policy, never infer safety from an output's success flag.
+  const reads = focusedToolNames.filter(
+    (name) => name !== PROGRESS_TOOL && actionForTool(name) === "READ"
+  );
+  const stop: Guard = { activeTools: [], toolChoice: "none" };
   if (done.length === 0) {
-    return { toolChoice: "required" }; // rule 1: some tool, the plan included
+    return reads.length > 0 ? { toolChoice: "required" } : null;
   }
 
-  const last = names(done[done.length - 1]);
-  const lastWasProgressOnly = last.length > 0 && last.every((n) => n === PROGRESS_TOOL);
-  if (!lastWasProgressOnly) return null; // rule 3
+  const lastStep = done.at(-1);
+  if (!lastStep) {
+    return null;
+  }
+  const last = names(lastStep);
+  const results = lastStep.toolResults ?? [];
+  // A missing result can be an approval request. Do not force any subsequent call.
+  if (
+    (lastStep.toolCalls ?? []).some(
+      (call) =>
+        !results.some(
+          (result) =>
+            result.toolName === call.toolName &&
+            (!call.toolCallId || result.toolCallId === call.toolCallId)
+        )
+    )
+  ) {
+    return stop;
+  }
+  if (
+    results.some((r) => {
+      const output = r.output as { status?: unknown; state?: unknown } | null;
+      return (
+        classifyToolOutput(r.output).status !== "SUCCESS" ||
+        [output?.status, output?.state].some(
+          (state) =>
+            typeof state === "string" && STOP_STATUSES.has(state.toLowerCase())
+        )
+      );
+    })
+  ) {
+    return stop;
+  }
+  if (latestPlan(done).some((s) => STOP_STATUSES.has(s.status ?? ""))) {
+    return stop;
+  }
+  if (last.some((name) => actionForTool(name) !== "READ")) {
+    return stop;
+  }
+  // Count all continuation steps conservatively, including plan updates and text-only steps.
+  if (done.length - 1 >= MAX_FORCED_STEPS) {
+    return stop;
+  }
+  if (reads.length === 0) {
+    return null;
+  }
 
-  const anyRealTool = done.some((s) => names(s).some((n) => n !== PROGRESS_TOOL));
-  const open = openPlanSteps(done);
-  if (anyRealTool && open === 0) return null; // plan complete, blocked, failed or waiting
-  if (forcedSoFar(done) >= MAX_FORCED_STEPS) return null;
-
-  return { activeTools: realTools, toolChoice: "required" }; // rule 2
+  const progressOnly =
+    last.length > 0 && last.every((name) => name === PROGRESS_TOOL);
+  const anyRealTool = done.some((s) =>
+    names(s).some((name) => name !== PROGRESS_TOOL)
+  );
+  if (openPlanSteps(done) === 0 && (anyRealTool || !progressOnly)) {
+    return null;
+  }
+  // A declared write step must remain available through the normal approval flow,
+  // but is never forced. The model can update the plan after its prerequisite read.
+  if (
+    latestPlan(done).some(
+      (step) =>
+        OPEN_STATUSES.has(step.status ?? "") &&
+        step.tool &&
+        actionForTool(step.tool) !== "READ"
+    )
+  ) {
+    return null;
+  }
+  // After a read allow a plan update as well. After a plan require a real read,
+  // preventing progress-only loops. Writes are never in a forced continuation set.
+  const activeTools =
+    progressOnly || !focusedToolNames.includes(PROGRESS_TOOL)
+      ? reads
+      : [...reads, PROGRESS_TOOL];
+  return { activeTools, toolChoice: "required" };
 }

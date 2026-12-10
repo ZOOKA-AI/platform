@@ -24,6 +24,28 @@ function allowanceShort(remaining: number) {
 }
 
 describe("chargeAllowanceThenCredits", () => {
+  test.each([-100, NaN, Infinity, 0.5, Number.MAX_SAFE_INTEGER + 1])("invalid usage %s cannot reach either balance", async (weighted) => {
+    vi.stubEnv("CREDITS_PER_MILLION_WEIGHTED", "500");
+    await expect(chargeAllowanceThenCredits({ organizationId: "org", weighted })).resolves.toEqual({
+      ok: false,
+      remaining: null,
+      creditBalance: null,
+    });
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.spendCredits).not.toHaveBeenCalled();
+  });
+
+  test("zero usage leaves both balances alone even without an allowance", async () => {
+    vi.stubEnv("CREDITS_PER_MILLION_WEIGHTED", "500");
+    await expect(chargeAllowanceThenCredits({ organizationId: "org", weighted: 0 })).resolves.toEqual({
+      ok: true,
+      source: "allowance",
+      remaining: null,
+    });
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.spendCredits).not.toHaveBeenCalled();
+  });
+
   test("the allowance pays when it covers the charge; purchased credits are not touched", async () => {
     vi.stubEnv("CREDITS_PER_MILLION_WEIGHTED", "500");
     allowanceCovers(9000);

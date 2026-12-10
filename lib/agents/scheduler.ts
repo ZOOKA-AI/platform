@@ -1,5 +1,9 @@
 import { withPlatformClient } from "@/lib/db/platform-client";
-import { agentIdentityForTask, failPendingTask } from "@/lib/agents/command-center";
+import {
+  agentIdentityForTask,
+  failPendingTask,
+  firstAgentIdentityWithTool,
+} from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
@@ -163,6 +167,7 @@ function selectFairly(
 // for approval (approval_required) or one that lost a claim race to another
 // worker is not failed: it either proceeds after approval or is owned elsewhere.
 const PERMANENT_PRE_CLAIM_REFUSALS = new Set([
+  "no_agent_with_tool",
   "tool_not_assigned",
   "tool_not_authorized",
   "stored_probe_mismatch",
@@ -283,11 +288,17 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
       // 4. Each task runs inside its own workspace's transaction.
       const outcomes: SchedulerResult["outcomes"] = [];
       for (const task of chosen) {
+        const tool = toolForTask(task, config);
+        // An assigned task runs as its agent or not at all. An unassigned one runs as an
+        // active agent already allowed its tool (never the internal inspector), instead of
+        // the oldest agent whatever its tools.
         const agent = await withCommanderScope(task.organizationId, () =>
-          agentIdentityForTask(task.organizationId, task.ownerAgentId ?? null)
+          task.ownerAgentId
+            ? agentIdentityForTask(task.organizationId, task.ownerAgentId)
+            : firstAgentIdentityWithTool(task.organizationId, tool)
         );
         if (!agent) {
-          const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_identity";
+          const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_with_tool";
           await failPreClaimRejection(task, error);
           outcomes.push({
             taskId: task.id,
@@ -298,7 +309,6 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
           });
           continue;
         }
-        const tool = toolForTask(task, config);
         if (tool === "github_repo_inspect" && task.payload?.secretName !== undefined) {
           await failPreClaimRejection(task, "named_secret_not_supported");
           outcomes.push({

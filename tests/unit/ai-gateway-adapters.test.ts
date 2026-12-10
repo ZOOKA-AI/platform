@@ -188,6 +188,8 @@ describe("runcomfy and the local engines through the same interface", () => {
               base_price_usd: 0.06,
               price_unit: "output",
               required_inputs: ["prompt"],
+              inputs: ["prompt", "num_images"],
+              supported_batch_size: [1, 2],
             },
           ],
           total: 1,
