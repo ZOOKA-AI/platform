@@ -1,0 +1,40 @@
+name: PR 552 isolated safe lint repair
+on:
+  push:
+    branches: [qa/pr552-lint-repair-0248b41]
+permissions:
+  contents: read
+jobs:
+  lint-repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 0248b41aa70414c089240d26231e79f3c2e3d417
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Apply safe formatter and linter fixes only in PR files
+        run: |
+          set +e
+          pnpm exec biome check --write --max-diagnostics=2000 'app/api/agent/commands/route.ts' 'app/api/agents/tasks/[id]/restart/route.ts' 'app/api/agents/tasks/[id]/retry/route.ts' 'app/api/agents/tasks/[id]/route.ts' 'components/commander/task-execution-panel.tsx' 'lib/agent/command-outcome.ts' 'lib/agents/command-center.ts' 'lib/agents/execution-progress.ts' 'lib/agents/run-owned-task.ts' 'lib/agents/task-attempts.ts' 'lib/agents/worker.ts' 'tests/e2e/inspector-restart-acceptance.test.ts' 'tests/unit/commander-ui.test.ts' 'tests/unit/execution-progress.test.ts' 'tests/unit/inspector-agent-real-pg.test.ts' 'tests/unit/owner-native-commands.test.ts' 'tests/unit/skill-snapshot-access.test.ts' 'tests/unit/task-restart-route.test.ts'
+          status=$?
+          set -e
+          echo "SAFE_REPAIR_EXIT=$status"
+          git diff --stat
+          git diff --check
+          git diff --no-ext-diff --binary -- 'app/api/agent/commands/route.ts' 'app/api/agents/tasks/[id]/restart/route.ts' 'app/api/agents/tasks/[id]/retry/route.ts' 'app/api/agents/tasks/[id]/route.ts' 'components/commander/task-execution-panel.tsx' 'lib/agent/command-outcome.ts' 'lib/agents/command-center.ts' 'lib/agents/execution-progress.ts' 'lib/agents/run-owned-task.ts' 'lib/agents/task-attempts.ts' 'lib/agents/worker.ts' 'tests/e2e/inspector-restart-acceptance.test.ts' 'tests/unit/commander-ui.test.ts' 'tests/unit/execution-progress.test.ts' 'tests/unit/inspector-agent-real-pg.test.ts' 'tests/unit/owner-native-commands.test.ts' 'tests/unit/skill-snapshot-access.test.ts' 'tests/unit/task-restart-route.test.ts' > /tmp/pr552-reviewed-candidate.patch
+      - name: Record strict remaining diagnostics without suppressions
+        run: pnpm exec ultracite check --max-diagnostics=2000 'app/api/agent/commands/route.ts' 'app/api/agents/tasks/[id]/restart/route.ts' 'app/api/agents/tasks/[id]/retry/route.ts' 'app/api/agents/tasks/[id]/route.ts' 'components/commander/task-execution-panel.tsx' 'lib/agent/command-outcome.ts' 'lib/agents/command-center.ts' 'lib/agents/execution-progress.ts' 'lib/agents/run-owned-task.ts' 'lib/agents/task-attempts.ts' 'lib/agents/worker.ts' 'tests/e2e/inspector-restart-acceptance.test.ts' 'tests/unit/commander-ui.test.ts' 'tests/unit/execution-progress.test.ts' 'tests/unit/inspector-agent-real-pg.test.ts' 'tests/unit/owner-native-commands.test.ts' 'tests/unit/skill-snapshot-access.test.ts' 'tests/unit/task-restart-route.test.ts'
+      - name: Keep candidate patch for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr552-safe-lint-candidate
+          path: /tmp/pr552-reviewed-candidate.patch
+          retention-days: 3
+          if-no-files-found: error
