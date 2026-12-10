@@ -1,6 +1,6 @@
 {
   "id": "com.zooka-ai.collections",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "name": "ZOOKA Collections",
   "icon": "./zooka-icon.png",
   "permissions": [
@@ -18,10 +18,6 @@
       {
         "viewport": "stripe.dashboard.drawer.default",
         "component": "CollectionsHome"
-      },
-      {
-        "viewport": "stripe.dashboard.invoice.list",
-        "component": "InvoiceListView"
       }
     ],
     "content_security_policy": {
