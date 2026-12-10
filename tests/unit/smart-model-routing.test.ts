@@ -4,7 +4,7 @@ import { chatModels } from "@/lib/ai/models";
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import { isAccessDenied, isAccessDeniedError, isCircuitOpen, recordModelAccessDenied, recordModelFailure, resetModelHealth } from "@/lib/ai/routing/health";
 import { costUsd, delistedModelIds, MODEL_REGISTRY, registryModel } from "@/lib/ai/routing/registry";
-import { costCeilingFor, parseRoutingSelection, routeModel, type RouteInput } from "@/lib/ai/routing/router";
+import { costCeilingFor, NoEligibleModelError, parseRoutingSelection, routeModel, type RouteInput } from "@/lib/ai/routing/router";
 
 const none = new Set<string>();
 const base = (text: string, extra: Partial<RouteInput> = {}, agentMode = false): RouteInput => ({
@@ -34,6 +34,13 @@ describe("registry", () => {
   test("cost uses per-million prices", () => {
     assert.equal(costUsd("openai/gpt-4.1-mini", 1_000_000, 0), 0.4);
     assert.equal(costUsd("google/gemini-3-pro-preview", 10, 10), null);
+  });
+  test("cost stays unknown when token counts are invalid", () => {
+    for (const invalid of [-1, NaN, Infinity, 1.5]) {
+      assert.equal(costUsd("openai/gpt-4.1-mini", invalid, 100), null);
+      assert.equal(costUsd("openai/gpt-4.1-mini", 100, invalid), null);
+    }
+    assert.equal(costUsd("openai/gpt-4.1-mini", 0, 0), 0);
   });
 });
 
@@ -69,6 +76,13 @@ describe("router", () => {
     // claude-haiku-4.5 is refused by the free-tier gateway account, so the free plan gets gpt-4.1-mini.
     assert.equal(coding.modelId, "openai/gpt-4.1-mini");
   });
+  test("AUTO chooses the cheapest model that meets the task tier", () => {
+    const simple = routeModel(base("hello"));
+    assert.equal(simple.modelId, "groq/gpt-oss-20b");
+    assert.match(simple.reason, /cheapest model meeting the economy tier/);
+    const vision = routeModel({ ...base("hello"), task: classifyTask({ text: "hello", hasImage: true }) });
+    assert.equal(registryModel(vision.modelId)?.vision, true);
+  });
   test("never picks a delisted, tool-less or paid model on a free plan", () => {
     for (const mode of ["auto", "fast", "balanced", "powerful", "economy"] as const) {
       const decision = routeModel(base("design a full system architecture for a marketplace", { mode }));
@@ -92,7 +106,19 @@ describe("router", () => {
   });
   test("cost ceiling moves the choice to a cheaper model", () => {
     const decision = routeModel(base("refactor the architecture ".repeat(100), { mode: "powerful", costCeilingUsd: 0.0005 }));
-    assert.ok((decision.estimatedCostUsd ?? 1) <= 0.0005 || /cheapest/.test(decision.reason), decision.reason);
+    assert.ok((decision.estimatedCostUsd ?? 1) <= 0.0005, decision.reason);
+    for (const id of decision.candidates) {
+      assert.ok(!decision.rejected.some((entry) => entry.id === id));
+    }
+    assert.ok(!decision.candidates.includes("openai/gpt-4.1-mini"));
+  });
+  test("no automatic request is admitted on an invalid or insufficient estimate", () => {
+    for (const costCeilingUsd of [0, -1, Infinity, NaN]) {
+      assert.throws(() => routeModel(base("hello", { costCeilingUsd })), NoEligibleModelError);
+    }
+    assert.throws(() => routeModel(base("hello", { inputTokens: NaN })), NoEligibleModelError);
+    const unavailable = new Set(MODEL_REGISTRY.map((model) => model.id));
+    assert.throws(() => routeModel(base("hello", { unavailable })), NoEligibleModelError);
   });
   test("an open circuit removes a failing model until it recovers", () => {
     const first = routeModel(base("اكتب دالة TypeScript"));
