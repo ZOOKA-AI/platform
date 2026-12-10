@@ -60,15 +60,16 @@ function readOnlyStatements(role, password, exists) {
   if (!SAFE_PASSWORD.test(password)) fail("password must be 24-64 letters or digits");
   return [
     exists
-      ? `alter role ${role} with login password '${password}'`
-      : `create role ${role} with login password '${password}' nosuperuser nocreatedb nocreaterole bypassrls`,
+      ? `alter role ${role} with login password '${password}' nosuperuser nocreatedb nocreaterole nobypassrls`
+      : `create role ${role} with login password '${password}' nosuperuser nocreatedb nocreaterole nobypassrls`,
     `grant connect on database postgres to ${role}`,
     `grant usage on schema public to ${role}`,
     `grant select on all tables in schema public to ${role}`,
     `grant select on all sequences in schema public to ${role}`,
-    `alter default privileges in schema public grant select on tables to ${role}`,
     `revoke create on schema public from ${role}`,
-    `revoke insert, update, delete, truncate on all tables in schema public from ${role}`,
+    `revoke insert, update, delete, truncate, references, trigger on all tables in schema public from ${role}`,
+    // Same sensitive-table rule as migration 0074 (owner decision 2026-11-30).
+    `do $$ declare t record; begin for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and (c.relname ~* '(secret|token|credential|oauth|otp|password|session|account|apikey|api_key|key$)' or c.relname ~* '^(user|message|message_v2|chat|document|suggestion|stream|vote|vote_v2|file|upload)$' or c.relname ~* '^(mail|support|memory|agentmemory|workspacefile|lead|affiliate|referral)') loop execute format('revoke all on public.%I from ${role}', t.relname); end loop; end $$`,
   ];
 }
 
@@ -119,10 +120,20 @@ if (command === "status") {
     for (const statement of readOnlyStatements(role, password, Boolean(existing))) {
       await sql.unsafe(statement);
     }
+    // Proof from the catalog, not from the statements: no RLS bypass, no write on any table,
+    // and the sensitive tables unreadable. A partial grant is reported as a failure.
     const [proof] = await sql`
-      select has_table_privilege(${role}, 'public."User"', 'SELECT') as can_select,
-             has_table_privilege(${role}, 'public."User"', 'UPDATE') as can_update`;
-    if (!proof?.can_select || proof.can_update) fail("privileges did not land as read-only");
+      select r.rolbypassrls as bypass,
+        has_table_privilege(${role}, 'public."User"', 'SELECT') as user_select,
+        exists (
+          select 1 from information_schema.role_table_grants g
+          where g.grantee = ${role} and g.table_schema = 'public'
+            and g.privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
+        ) as any_write
+      from pg_roles r where r.rolname = ${role}`;
+    if (!proof || proof.bypass || proof.user_select || proof.any_write) {
+      fail("privileges did not land as least-privilege read-only");
+    }
     console.log(`granted ${role} read-only`);
     console.log(`password: ${password}`);
   });

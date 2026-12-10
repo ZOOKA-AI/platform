@@ -48,13 +48,16 @@ describe("engineer access rules", () => {
       false
     );
     expect(statements[0]).toContain("create role engineer_ro");
-    expect(statements[0]).toContain("bypassrls");
+    expect(statements[0]).toContain("nobypassrls");
+    expect(statements[0]).not.toMatch(/(?<!no)bypassrls/);
     expect(
       statements.some((s) => s.startsWith("grant select on all tables"))
     ).toBe(true);
     expect(statements).toContain(
-      "revoke insert, update, delete, truncate on all tables in schema public from engineer_ro"
+      "revoke insert, update, delete, truncate, references, trigger on all tables in schema public from engineer_ro"
     );
+    expect(statements.join(" ")).not.toContain("default privileges");
+    expect(statements.at(-1)).toContain("revoke all on public.%I from engineer_ro");
     expect(statements.join(" ")).not.toMatch(
       /grant (all|insert|update|delete)/
     );
@@ -67,7 +70,7 @@ describe("engineer access rules", () => {
       true
     );
     expect(statements[0]).toBe(
-      "alter role engineer_ro with login password 'A1A1A1A1A1A1A1A1A1A1A1A1'"
+      "alter role engineer_ro with login password 'A1A1A1A1A1A1A1A1A1A1A1A1' nosuperuser nocreatedb nocreaterole nobypassrls"
     );
     expect(statements.join(" ")).not.toContain("create role");
   });

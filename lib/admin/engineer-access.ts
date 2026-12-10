@@ -3,7 +3,12 @@
  * agree on the exact SQL and payloads that reach production.
  *
  * The database side is deliberately narrow: one login role, read-only, created
- * or rotated by name. Every statement is built from a name and a password that
+ * or rotated by name. It follows the owner's least-privilege rule (migration
+ * 0074): NOBYPASSRLS, so tenant policies hide customer rows; every write
+ * revoked; the sensitive tables (credentials, tokens, sessions, users,
+ * messages, chats, documents, files, mail, memory, leads) revoked entirely; and
+ * no default privileges, so a table added later is not readable until someone
+ * decides it should be. Every statement is built from a name and a password that
  * passed `validate*` first, because DDL cannot take bound parameters and a
  * password smuggled into a literal would be an injection point.
  */
@@ -43,15 +48,16 @@ export function createOrRotateReadOnlyRole(
 
   const statements = [
     exists
-      ? `alter role ${role} with login password '${password}'`
-      : `create role ${role} with login password '${password}' nosuperuser nocreatedb nocreaterole bypassrls`,
+      ? `alter role ${role} with login password '${password}' nosuperuser nocreatedb nocreaterole nobypassrls`
+      : `create role ${role} with login password '${password}' nosuperuser nocreatedb nocreaterole nobypassrls`,
     `grant connect on database postgres to ${role}`,
     `grant usage on schema public to ${role}`,
     `grant select on all tables in schema public to ${role}`,
     `grant select on all sequences in schema public to ${role}`,
-    `alter default privileges in schema public grant select on tables to ${role}`,
     `revoke create on schema public from ${role}`,
-    `revoke insert, update, delete, truncate on all tables in schema public from ${role}`,
+    `revoke insert, update, delete, truncate, references, trigger on all tables in schema public from ${role}`,
+    // Same sensitive-table rule as migration 0074 (owner decision 2026-11-30).
+    `do $$ declare t record; begin for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and (c.relname ~* '(secret|token|credential|oauth|otp|password|session|account|apikey|api_key|key$)' or c.relname ~* '^(user|message|message_v2|chat|document|suggestion|stream|vote|vote_v2|file|upload)$' or c.relname ~* '^(mail|support|memory|agentmemory|workspacefile|lead|affiliate|referral)') loop execute format('revoke all on public.%I from ${role}', t.relname); end loop; end $$`,
   ];
   return statements;
 }
