@@ -13,10 +13,19 @@
  */
 
 :root {
+  --zk-gradient-reference: radial-gradient(1100px 560px at 12% -8%, rgba(100, 56, 250, 0.3), transparent 62%),
+    radial-gradient(900px 520px at 108% 4%, rgba(125, 41, 254, 0.22), transparent 58%), #0d1324;
   /* brand */
   --zk-color-brand-blue: #2e86ab;
   --zk-color-brand-plum: #a23b72;
   --zk-color-snow: #f8f9fa;
+  /* reference identity: violet on deep navy (approved workspace mockups) */
+  --zk-color-violet: #6438fa;
+  --zk-color-violet-bright: #7d29fe;
+  --zk-color-violet-deep: #4b23d6;
+  --zk-color-lavender: #a99be2;
+  --zk-color-navy: #0d1324;
+  --zk-color-navy-deep: #080d1b;
   --zk-color-night: #0b1020;
   --zk-color-night-elevated: #131a2e;
   --zk-color-ink: #0b1020;
@@ -149,4 +158,24 @@
     padding-inline: var(--zk-space-md);
     border-radius: var(--zk-radius-md);
   }
+}
+
+
+/*
+ * The approved workspace surface: static violet glow over deep navy.
+ * No animation and no image request, so it cannot cost a frame on mobile and it
+ * is identical under prefers-reduced-motion.
+ */
+.zk-surface-reference {
+  background-color: var(--zk-color-navy);
+  background-image: var(--zk-gradient-reference);
+  background-repeat: no-repeat;
+  background-attachment: scroll;
+  color: var(--zk-color-snow);
+}
+
+.zk-surface-reference-quiet {
+  background-color: var(--zk-color-navy-deep);
+  background-image: none;
+  color: var(--zk-color-snow);
 }

@@ -10,7 +10,6 @@ vi.mock("node:dns/promises", () => ({
   lookup: async () => [{ address: "93.184.216.34", family: 4 }],
 }));
 
-
 const credentials = {
   baseUrl: "https://n8n.example.test",
   apiKey: "n8n-admin-test-key-value",
@@ -24,8 +23,12 @@ const store = await import("@/lib/integrations/n8n/store");
 const { buildN8nAdminOverview, classifyN8nStage } = await import(
   "@/lib/integrations/n8n/admin-overview"
 );
-const { decideN8nAdminAccess } = await import("@/lib/integrations/n8n/admin-access");
-const { adminNavItems, adminNavSectionLabel } = await import("@/lib/navigation/admin-nav");
+const { decideN8nAdminAccess } = await import(
+  "@/lib/integrations/n8n/admin-access"
+);
+const { adminNavItems, adminNavSectionLabel } = await import(
+  "@/lib/navigation/admin-nav"
+);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -42,16 +45,45 @@ function jsonResponse(body: unknown, status = 200) {
 
 const workflowsPayload = {
   data: [
-    { id: "wf-1", name: "Daily report", active: true, updatedAt: "2026-11-17T09:00:00.000Z" },
-    { id: "wf/2", name: "Mirror", active: false, updatedAt: "2026-11-16T09:00:00.000Z" },
+    {
+      id: "wf-1",
+      name: "Daily report",
+      active: true,
+      updatedAt: "2026-11-17T09:00:00.000Z",
+    },
+    {
+      id: "wf/2",
+      name: "Mirror",
+      active: false,
+      updatedAt: "2026-11-16T09:00:00.000Z",
+    },
   ],
 };
 
 const executionsPayload = {
   data: [
-    { id: "10", workflowId: "wf-1", status: "success", startedAt: "2026-11-18T02:00:00.000Z", stoppedAt: "2026-11-18T02:00:09.000Z", finished: true },
-    { id: "9", workflowId: "wf-1", status: "error", startedAt: "2026-11-18T01:00:00.000Z", stoppedAt: "2026-11-18T01:00:03.000Z", finished: true },
-    { id: "8", workflowId: "wf/2", finished: true, startedAt: "2026-11-17T20:00:00.000Z" },
+    {
+      id: "10",
+      workflowId: "wf-1",
+      status: "success",
+      startedAt: "2026-11-18T02:00:00.000Z",
+      stoppedAt: "2026-11-18T02:00:09.000Z",
+      finished: true,
+    },
+    {
+      id: "9",
+      workflowId: "wf-1",
+      status: "error",
+      startedAt: "2026-11-18T01:00:00.000Z",
+      stoppedAt: "2026-11-18T01:00:03.000Z",
+      finished: true,
+    },
+    {
+      id: "8",
+      workflowId: "wf/2",
+      finished: true,
+      startedAt: "2026-11-17T20:00:00.000Z",
+    },
   ],
 };
 
@@ -59,8 +91,10 @@ function stubHappyPath() {
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     calls.push(String(url));
-    if (String(url).includes("/api/v1/workflows")) return jsonResponse(workflowsPayload);
-    if (String(url).includes("/api/v1/executions")) return jsonResponse(executionsPayload);
+    if (String(url).includes("/api/v1/workflows"))
+      return jsonResponse(workflowsPayload);
+    if (String(url).includes("/api/v1/executions"))
+      return jsonResponse(executionsPayload);
     return jsonResponse({}, 404);
   });
   return calls;
@@ -71,28 +105,69 @@ describe("n8n admin stage model", () => {
 
   test("never skips a stage", () => {
     assert.equal(
-      classifyN8nStage({ configured: false, probeOk: false, activeWorkflows: 0, lastSuccessAt: null, agentWebhookConfigured: false }).stage,
+      classifyN8nStage({
+        configured: false,
+        probeOk: false,
+        activeWorkflows: 0,
+        lastSuccessAt: null,
+        agentWebhookConfigured: false,
+      }).stage,
       "not_configured"
     );
     // Stored key but a failed probe is the dangerous case: it must stay at "configured".
     assert.equal(
-      classifyN8nStage({ configured: true, probeOk: false, activeWorkflows: 12, lastSuccessAt: now.toISOString(), agentWebhookConfigured: true, now }).stage,
+      classifyN8nStage({
+        configured: true,
+        probeOk: false,
+        activeWorkflows: 12,
+        lastSuccessAt: now.toISOString(),
+        agentWebhookConfigured: true,
+        now,
+      }).stage,
       "configured"
     );
     assert.equal(
-      classifyN8nStage({ configured: true, probeOk: true, activeWorkflows: 0, lastSuccessAt: null, agentWebhookConfigured: true, now }).stage,
+      classifyN8nStage({
+        configured: true,
+        probeOk: true,
+        activeWorkflows: 0,
+        lastSuccessAt: null,
+        agentWebhookConfigured: true,
+        now,
+      }).stage,
       "connected"
     );
     assert.equal(
-      classifyN8nStage({ configured: true, probeOk: true, activeWorkflows: 3, lastSuccessAt: "2026-11-01T00:00:00.000Z", agentWebhookConfigured: true, now }).stage,
+      classifyN8nStage({
+        configured: true,
+        probeOk: true,
+        activeWorkflows: 3,
+        lastSuccessAt: "2026-11-01T00:00:00.000Z",
+        agentWebhookConfigured: true,
+        now,
+      }).stage,
       "connected"
     );
     assert.equal(
-      classifyN8nStage({ configured: true, probeOk: true, activeWorkflows: 3, lastSuccessAt: "2026-11-18T07:00:00.000Z", agentWebhookConfigured: false, now }).stage,
+      classifyN8nStage({
+        configured: true,
+        probeOk: true,
+        activeWorkflows: 3,
+        lastSuccessAt: "2026-11-18T07:00:00.000Z",
+        agentWebhookConfigured: false,
+        now,
+      }).stage,
       "operational"
     );
     assert.equal(
-      classifyN8nStage({ configured: true, probeOk: true, activeWorkflows: 3, lastSuccessAt: "2026-11-18T07:00:00.000Z", agentWebhookConfigured: true, now }).stage,
+      classifyN8nStage({
+        configured: true,
+        probeOk: true,
+        activeWorkflows: 3,
+        lastSuccessAt: "2026-11-18T07:00:00.000Z",
+        agentWebhookConfigured: true,
+        now,
+      }).stage,
       "agent_ready"
     );
   });
@@ -115,9 +190,18 @@ describe("n8n admin authorization", () => {
   test("ordinary members and non-regular sessions are refused", () => {
     assert.equal(decideN8nAdminAccess(null), "unauthorized");
     assert.equal(decideN8nAdminAccess({ role: "member" }), "forbidden");
-    assert.equal(decideN8nAdminAccess({ role: "owner", userType: "guest" }), "unauthorized");
-    assert.equal(decideN8nAdminAccess({ role: "owner", userType: "regular" }), "allowed");
-    assert.equal(decideN8nAdminAccess({ role: "admin", userType: "regular" }), "allowed");
+    assert.equal(
+      decideN8nAdminAccess({ role: "owner", userType: "guest" }),
+      "unauthorized"
+    );
+    assert.equal(
+      decideN8nAdminAccess({ role: "owner", userType: "regular" }),
+      "allowed"
+    );
+    assert.equal(
+      decideN8nAdminAccess({ role: "admin", userType: "regular" }),
+      "allowed"
+    );
   });
 });
 
@@ -131,7 +215,9 @@ describe("n8n admin overview", () => {
   });
 
   test("a rejected key stays configured and never claims a connection", async () => {
-    vi.stubGlobal("fetch", async () => jsonResponse({ message: "unauthorized" }, 401));
+    vi.stubGlobal("fetch", async () =>
+      jsonResponse({ message: "unauthorized" }, 401)
+    );
     const overview = await buildN8nAdminOverview("org-1");
     assert.equal(overview.stage, "configured");
     assert.equal(overview.probeError, "unauthorized");
@@ -145,7 +231,8 @@ describe("n8n admin overview", () => {
     vi.stubGlobal("fetch", async (url: string, init: { method?: string }) => {
       urls.push(String(url));
       methods.push(String(init?.method ?? "GET"));
-      if (String(url).includes("/api/v1/workflows")) return jsonResponse(workflowsPayload);
+      if (String(url).includes("/api/v1/workflows"))
+        return jsonResponse(workflowsPayload);
       return jsonResponse(executionsPayload);
     });
 
@@ -154,23 +241,34 @@ describe("n8n admin overview", () => {
     vi.stubEnv("AGENT_WEBHOOK_KEY", "");
     vi.stubEnv("SOLAS_AGENT_KEY", "");
 
-    const overview = await buildN8nAdminOverview("org-1", new Date("2026-11-18T08:00:00.000Z"));
+    const overview = await buildN8nAdminOverview(
+      "org-1",
+      new Date("2026-11-18T08:00:00.000Z")
+    );
 
     assert.deepEqual([...new Set(methods)], ["GET"]);
-    assert.ok(urls.every((url) => url.startsWith("https://n8n.example.test/api/v1/")));
+    assert.ok(
+      urls.every((url) => url.startsWith("https://n8n.example.test/api/v1/"))
+    );
     assert.equal(overview.workflowCount, 2);
     assert.equal(overview.activeWorkflowCount, 1);
     // A workflow is active and a success happened minutes ago, so this is operational but not
     // agent-ready while the webhook key is empty (see stubEnv above).
     assert.equal(overview.stage, "operational");
     assert.equal(overview.lastSuccessAt, "2026-11-18T02:00:09.000Z");
-    assert.deepEqual(overview.errors.map((row) => row.id), ["9"]);
+    assert.deepEqual(
+      overview.errors.map((row) => row.id),
+      ["9"]
+    );
     assert.equal(overview.executions.at(-1)?.status, "finished_unknown");
     assert.equal(
       overview.workflows.find((row) => row.id === "wf/2")?.deepLink,
       "https://n8n.example.test/workflow/wf%2F2"
     );
-    assert.ok(!JSON.stringify(overview).includes(credentials.apiKey), "the API key must never be serialized");
+    assert.ok(
+      !JSON.stringify(overview).includes(credentials.apiKey),
+      "the API key must never be serialized"
+    );
     assert.ok(!JSON.stringify(overview).includes("encryptedCredentials"));
   });
 
@@ -189,22 +287,40 @@ describe("n8n admin surface is read-only", () => {
     ];
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      for (const verb of ['"POST"', '"PUT"', '"PATCH"', '"DELETE"', "method: 'POST'", "method: 'DELETE'"]) {
+      for (const verb of [
+        '"POST"',
+        '"PUT"',
+        '"PATCH"',
+        '"DELETE"',
+        "method: 'POST'",
+        "method: 'DELETE'",
+      ]) {
         assert.ok(!source.includes(verb), `${file} must not contain ${verb}`);
       }
     }
   });
 
   test("the API route exports GET and no other HTTP handler", () => {
-    const source = readFileSync("app/api/integrations/n8n/admin/overview/route.ts", "utf8");
-    const handlers = [...source.matchAll(/export const (GET|POST|PUT|PATCH|DELETE)/g)].map((match) => match[1]);
+    const source = readFileSync(
+      "app/api/integrations/n8n/admin/overview/route.ts",
+      "utf8"
+    );
+    const handlers = [
+      ...source.matchAll(/export const (GET|POST|PUT|PATCH|DELETE)/g),
+    ].map((match) => match[1]);
     assert.deepEqual(handlers, ["GET"]);
   });
 });
 describe("n8n admin navigation", () => {
   test("the entry exists for owners and admins and for nobody else", () => {
-    assert.deepEqual(adminNavItems("owner").map((item) => item.href), ["/workspace/admin/n8n"]);
-    assert.deepEqual(adminNavItems("admin").map((item) => item.href), ["/workspace/admin/n8n"]);
+    assert.deepEqual(
+      adminNavItems("owner").map((item) => item.href),
+      ["/workspace/admin/n8n"]
+    );
+    assert.deepEqual(
+      adminNavItems("admin").map((item) => item.href),
+      ["/workspace/admin/n8n"]
+    );
     assert.deepEqual(adminNavItems("member"), []);
     assert.deepEqual(adminNavItems(null), []);
     assert.deepEqual(adminNavItems(undefined), []);
@@ -217,7 +333,10 @@ describe("n8n admin navigation", () => {
     // The only source of admin items is the tested helper, and it is used behind a length check.
     assert.match(source, /adminNavItems\(role\)/);
     assert.match(source, /if \(adminItems\.length > 0\)/);
-    assert.ok(!source.includes('"/workspace/admin/n8n"'), "the href must not be hardcoded in the component");
+    assert.ok(
+      !source.includes('"/workspace/admin/n8n"'),
+      "the href must not be hardcoded in the component"
+    );
   });
 });
 
@@ -227,38 +346,64 @@ describe("n8n workspace isolation", () => {
       "org-a": { baseUrl: "https://a.n8n.test", apiKey: "key-for-a" },
       "org-b": { baseUrl: "https://b.n8n.test", apiKey: "key-for-b" },
     };
-    vi.mocked(store.getN8nCredentials).mockImplementation(async (orgId: string) => perOrg[orgId] ?? null);
+    vi.mocked(store.getN8nCredentials).mockImplementation(
+      async (orgId: string) => perOrg[orgId] ?? null
+    );
 
     const seen: Array<{ url: string; key: string }> = [];
-    vi.stubGlobal("fetch", async (url: string, init: { headers?: Record<string, string> }) => {
-      const key = String(init?.headers?.["X-N8N-API-KEY"] ?? "");
-      seen.push({ url: String(url), key });
-      const host = new URL(String(url)).host;
-      if (String(url).includes("/workflows")) {
-        return jsonResponse({
-          data: [{ id: `wf-${host}`, name: `workflow on ${host}`, active: true, updatedAt: null }],
-        });
+    vi.stubGlobal(
+      "fetch",
+      async (url: string, init: { headers?: Record<string, string> }) => {
+        const key = String(init?.headers?.["X-N8N-API-KEY"] ?? "");
+        seen.push({ url: String(url), key });
+        const host = new URL(String(url)).host;
+        if (String(url).includes("/workflows")) {
+          return jsonResponse({
+            data: [
+              {
+                id: `wf-${host}`,
+                name: `workflow on ${host}`,
+                active: true,
+                updatedAt: null,
+              },
+            ],
+          });
+        }
+        return jsonResponse({ data: [] });
       }
-      return jsonResponse({ data: [] });
-    });
+    );
 
     const a = await buildN8nAdminOverview("org-a");
     const b = await buildN8nAdminOverview("org-b");
 
-    assert.deepEqual(a.workflows.map((row) => row.name), ["workflow on a.n8n.test"]);
-    assert.deepEqual(b.workflows.map((row) => row.name), ["workflow on b.n8n.test"]);
-    assert.ok(a.workflows.every((row) => row.deepLink.startsWith("https://a.n8n.test/")));
-    assert.ok(b.workflows.every((row) => row.deepLink.startsWith("https://b.n8n.test/")));
+    assert.deepEqual(
+      a.workflows.map((row) => row.name),
+      ["workflow on a.n8n.test"]
+    );
+    assert.deepEqual(
+      b.workflows.map((row) => row.name),
+      ["workflow on b.n8n.test"]
+    );
+    assert.ok(
+      a.workflows.every((row) => row.deepLink.startsWith("https://a.n8n.test/"))
+    );
+    assert.ok(
+      b.workflows.every((row) => row.deepLink.startsWith("https://b.n8n.test/"))
+    );
     // No request ever mixed one tenant's host with the other tenant's key.
     for (const call of seen) {
-      const expected = call.url.startsWith("https://a.n8n.test") ? "key-for-a" : "key-for-b";
+      const expected =
+        new URL(call.url).hostname === "a.n8n.test" ? "key-for-a" : "key-for-b";
       assert.equal(call.key, expected, `key/host mismatch on ${call.url}`);
     }
   });
 
   test("a workspace with no credential cannot borrow another", async () => {
-    vi.mocked(store.getN8nCredentials).mockImplementation(async (orgId: string) =>
-      orgId === "org-a" ? { baseUrl: "https://a.n8n.test", apiKey: "key-for-a" } : null
+    vi.mocked(store.getN8nCredentials).mockImplementation(
+      async (orgId: string) =>
+        orgId === "org-a"
+          ? { baseUrl: "https://a.n8n.test", apiKey: "key-for-a" }
+          : null
     );
     const calls: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => {

@@ -13,7 +13,7 @@ import { acceptedPayloadKeys, defaultToolPayload, toolPayloadFor } from "@/lib/a
 
 describe("tool payloads have one source", () => {
   test("the repository inspector always gets a repo", () => {
-    assert.deepEqual(defaultToolPayload("github_repo_inspect"), { repo: "zooka-ai/chatbot" });
+    assert.deepEqual(defaultToolPayload("github_repo_inspect"), { repo: "zooka-ai/platform" });
   });
 
   test("an unknown tool gets an empty payload rather than a guessed one", () => {
@@ -27,6 +27,14 @@ describe("tool payloads have one source", () => {
   test("an override cannot introduce keys the tool does not accept", () => {
     assert.deepEqual(toolPayloadFor("github_repo_inspect", { repo: "owner/other", token: "x" }), {
       repo: "owner/other",
+    });
+
+  });
+
+  test("a named secret passes through without accepting a plaintext credential", () => {
+    assert.deepEqual(toolPayloadFor("github_repo_probe", { secretName: "GITHUB_KEY", token: "x" }), {
+      repo: "zooka-ai/platform",
+      secretName: "GITHUB_KEY",
     });
   });
 
@@ -46,14 +54,21 @@ describe("tool payloads have one source", () => {
     );
   });
 
+  test("a scheduled skill keeps its name but not an injected workspace", () => {
+    assert.deepEqual(toolPayloadFor("load_skill", { name: "writing", organizationId: "other" }), {
+      name: "writing",
+    });
+  });
+
   test("the accepted list is the defaults plus what the tool reads", () => {
     assert.deepEqual(acceptedPayloadKeys("github_repo_inspect"), ["repo", "paths"]);
+    assert.deepEqual(acceptedPayloadKeys("github_repo_probe"), ["repo", "secretName"]);
     assert.deepEqual(acceptedPayloadKeys("workspace_readiness_inspect"), ["label"]);
   });
 
   test("the defaults are copied, so a caller mutating one does not poison the next", () => {
     const first = defaultToolPayload("github_repo_inspect");
     first.repo = "mutated/mutated";
-    assert.equal(defaultToolPayload("github_repo_inspect").repo, "zooka-ai/chatbot");
+    assert.equal(defaultToolPayload("github_repo_inspect").repo, "zooka-ai/platform");
   });
 });

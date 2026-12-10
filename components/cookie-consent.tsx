@@ -49,7 +49,7 @@ gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: true });`}
           aria-label={
             lang === "ar" ? "إعدادات ملفات الارتباط" : "Cookie preferences"
           }
-          className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-3xl flex-col gap-3 rounded-xl border bg-background p-4 shadow-xl sm:flex-row sm:items-center sm:justify-between"
+          className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-3 z-50 mx-auto flex max-w-3xl flex-col gap-3 rounded-xl border bg-background p-4 shadow-xl sm:flex-row sm:items-center sm:justify-between"
           dir={lang === "ar" ? "rtl" : "ltr"}
           lang={lang}
           role="dialog"
@@ -71,7 +71,7 @@ gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: true });`}
               {lang === "ar" ? "الضروري فقط" : "Necessary only"}
             </button>
             <button
-              className="min-h-11 rounded-md bg-primary px-4 py-2.5 text-sm text-primary-foreground"
+              className="min-h-11 rounded-md bg-foreground px-4 py-2.5 text-sm text-background"
               onClick={() => saveConsent("accepted")}
               type="button"
             >

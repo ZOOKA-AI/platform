@@ -15,8 +15,19 @@ const hasChromium = await (async () => {
   // full-Chrome binary says nothing about the headless shell the runtime actually launches: a
   // machine can have one revision without the other, and the suite then ran and failed instead of
   // skipping. The only honest probe is the launch the runtime itself performs.
-  if (process.env.BROWSER_CDP_URL || process.env.BROWSERLESS_TOKEN || process.env.BROWSERBASE_API_KEY) {
-    return true;
+  //
+  // A configured remote endpoint is not evidence either: the variable can be set and the token
+  // revoked, which produced four red tests that described the environment rather than the code.
+  // So a remote engine is probed by actually opening and closing one session, and the suite skips
+  // when that probe is refused. The probe runs first so a dead remote token is not masked by a
+  // local Chromium that happens to be installed.
+  const remoteConfigured = Boolean(
+    process.env.BROWSER_CDP_URL || process.env.BROWSERLESS_TOKEN || process.env.BROWSERBASE_API_KEY
+  );
+  if (remoteConfigured) {
+    const probe = await browserRuntime().open("live-probe", "live-probe-org");
+    await browserRuntime().close("live-probe");
+    return probe.ok;
   }
   try {
     const { chromium } = await import("playwright-core");

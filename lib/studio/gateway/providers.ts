@@ -1,6 +1,8 @@
 import "server-only";
+import { localMediaReadiness } from "../local-engines";
 
 import { estimateCostUsd } from "../cloud-cost";
+import { studioQuoteUsd } from "../spend-precision";
 import { runcomfyToken } from "../runcomfy";
 import {
   cancelRequest,
@@ -42,6 +44,8 @@ export type ModelOffer = {
   priceUnit: "output" | "second" | "job" | null;
   /** Where the price and the model id came from, so a report can say what was verified. */
   source: "live_catalog" | "configured" | "local";
+  inputs?: string[];
+  supportedBatchSize?: number[];
 };
 
 export type GatewayCost = {
@@ -58,7 +62,8 @@ export type GatewayReadiness = {
     | "credential_unverified"
     | "endpoint_missing"
     | "paid_disabled"
-    | "not_executable";
+    | "not_executable"
+    | "engine_missing";
   detail: string;
 };
 
@@ -88,14 +93,14 @@ export type SubmitInput = {
   outputs?: number | null;
 };
 
-export interface GatewayProvider {
+export interface GatewayProvider<R extends GatewayReadiness | Promise<GatewayReadiness> = GatewayReadiness | Promise<GatewayReadiness>> {
   id: string;
   tier: GatewayTier;
   paid: boolean;
   capabilities: GatewayCapability[];
   /** False when the provider has no asynchronous execution of its own and runs elsewhere. */
   executable: boolean;
-  readiness(env?: Record<string, string | undefined>): GatewayReadiness;
+  readiness(env?: Record<string, string | undefined>): R;
   listModels(capability: GatewayCapability, env?: Record<string, string | undefined>): Promise<ModelOffer[]>;
   estimate(offer: ModelOffer, units: { outputs?: number; seconds?: number }): GatewayCost;
   submit(offer: ModelOffer, input: SubmitInput): Promise<GatewayJobRef>;
@@ -131,7 +136,33 @@ const RUNCOMFY_CATEGORY: Record<string, string> = {
   video_generate: "text-to-video",
 };
 
-export const runcomfyGatewayProvider: GatewayProvider = {
+// The catalog names the accepted model inputs. A quoted quantity must have
+// one unambiguous destination in the body the provider will actually receive.
+function runComfyBillableInputs(
+  offer: ModelOffer,
+  units: { outputs?: number | null; seconds?: number | null }
+): Record<string, number> | null {
+  const count = units.outputs ?? 1;
+  if (!Number.isSafeInteger(count) || count < 1) return null;
+  if (offer.supportedBatchSize?.length && !offer.supportedBatchSize.includes(count)) return null;
+  const fields: Record<string, number> = {};
+  const outputKeys = ["num_images", "num_outputs", "batch_size", "num_videos"]
+    .filter((key) => offer.inputs?.includes(key));
+  if (outputKeys.length > 1 || (count > 1 && outputKeys.length === 0)) return null;
+  if (outputKeys.length === 1) fields[outputKeys[0]] = count;
+
+  if (offer.priceUnit === "second") {
+    const seconds = units.seconds;
+    if (count !== 1 || seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null;
+    const durationKeys = ["duration", "duration_seconds", "num_seconds", "seconds"]
+      .filter((key) => offer.inputs?.includes(key));
+    if (durationKeys.length !== 1) return null;
+    fields[durationKeys[0]] = seconds;
+  }
+  return fields;
+}
+
+export const runcomfyGatewayProvider: GatewayProvider<GatewayReadiness> = {
   id: "runcomfy-cloud",
   tier: "cloud",
   paid: true,
@@ -154,11 +185,16 @@ export const runcomfyGatewayProvider: GatewayProvider = {
         ? (["video_generate", "image_generate"] as GatewayCapability[])
         : (["image_generate"] as GatewayCapability[]),
       priceUsd: model.basePriceUsd,
+      inputs: model.inputs ?? model.requiredInputs,
+      supportedBatchSize: model.supportedBatchSize,
       priceUnit: model.priceUnit === "second" ? "second" : model.priceUnit === "output" ? "output" : null,
       source: "live_catalog" as const,
     }));
   },
   estimate(offer, units) {
+    if (!runComfyBillableInputs(offer, units)) {
+      return { usd: null, kind: "unknown", note: "the catalog does not bind the requested quantity to a supported input" };
+    }
     const usd = estimateCostUsd(
       { basePriceUsd: offer.priceUsd, priceUnit: offer.priceUnit === "second" ? "second" : offer.priceUnit === "output" ? "output" : null },
       units
@@ -168,11 +204,12 @@ export const runcomfyGatewayProvider: GatewayProvider = {
       : { usd, kind: "estimated", note: `base rate ${offer.priceUsd} USD per ${offer.priceUnit}` };
   },
   async submit(offer, input) {
-    const body: Record<string, unknown> = { prompt: input.prompt };
+    const billableInputs = runComfyBillableInputs(offer, input);
+    if (!billableInputs) throw new Error("unsupported_billing_units");
+    const body: Record<string, unknown> = { prompt: input.prompt, ...billableInputs };
     if (input.aspect) body.aspect_ratio = input.aspect;
     if (input.imageUrl) body.image_url = input.imageUrl;
     if (input.seed != null) body.seed = input.seed;
-    if (input.seconds != null && offer.priceUnit === "second") body.duration = input.seconds;
     const receipt = await submitRequest(offer.id, body);
     return { providerId: this.id, modelId: offer.id, jobId: receipt.requestId, handle: receipt };
   },
@@ -250,7 +287,7 @@ export function falConfiguredModels(
     });
 }
 
-export const falGatewayProvider: GatewayProvider = {
+export const falGatewayProvider: GatewayProvider<GatewayReadiness> = {
   id: "fal-cloud",
   tier: "cloud",
   paid: true,
@@ -266,11 +303,14 @@ export const falGatewayProvider: GatewayProvider = {
     return falConfiguredModels(capability);
   },
   estimate(offer, units) {
+    if ((units.outputs ?? 1) !== 1) {
+      return { usd: null, kind: "unknown", note: "this adapter can submit only one output per priced job" };
+    }
     if (offer.priceUsd === null) {
       return { usd: null, kind: "unknown", note: "fal publishes per-model prices on the model page; none is configured for this model" };
     }
-    const usd = offer.priceUnit === "second" ? offer.priceUsd * Math.max(1, units.seconds ?? 1) : offer.priceUsd;
-    return { usd: Number(usd.toFixed(4)), kind: "estimated", note: `configured price ${offer.priceUsd} USD per ${offer.priceUnit}` };
+    const quantity = offer.priceUnit === "second" ? Math.max(1, units.seconds ?? 1) : 1;
+    return { usd: studioQuoteUsd(offer.priceUsd, quantity), kind: "estimated", note: `configured price ${offer.priceUsd} USD per ${offer.priceUnit}` };
   },
   async submit(offer, input) {
     const body: Record<string, unknown> = { prompt: input.prompt };
@@ -312,7 +352,7 @@ export const falGatewayProvider: GatewayProvider = {
  * existing self-hosted path (`lib/studio/providers.ts`), so this entry exists for selection and honesty
  * rather than to re-implement that client here.
  */
-export const comfyGatewayProvider: GatewayProvider = {
+export const comfyGatewayProvider: GatewayProvider<GatewayReadiness> = {
   id: "comfyui",
   tier: "self_hosted",
   paid: false,
@@ -354,8 +394,11 @@ export const localGatewayProvider: GatewayProvider = {
   paid: false,
   executable: false,
   capabilities: ["image_edit", "background_remove", "video_render", "narration"],
-  readiness() {
-    return { ready: true, code: "ready", detail: "ffmpeg, rembg and Piper run on our own CPU" };
+  async readiness() {
+    const engines = await localMediaReadiness();
+    return engines.ready
+      ? { ready: true, code: "ready", detail: "ffmpeg and ffprobe answered; voice and background removal require their own engines" }
+      : { ready: false, code: "engine_missing", detail: engines.detail ?? "local media probe failed" };
   },
   async listModels(capability) {
     return [{ id: `local:${capability}`, label: `Local ${capability}`, capabilities: [capability], priceUsd: 0, priceUnit: "job", source: "local" as const }];

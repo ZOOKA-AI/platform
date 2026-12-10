@@ -67,8 +67,14 @@ type CallOptions = {
 };
 
 export function falKey(env: Record<string, string | undefined> = process.env): string | null {
-  const key = env.FAL_KEY?.trim() || env.FAL_API_KEY?.trim();
-  return key ? key : null;
+  const direct = env.FAL_KEY?.trim() || env.FAL_API_KEY?.trim();
+  if (!direct) return null;
+  // fal issues a credential as "<key id>:<secret>". Some secret stores split on the
+  // colon, so a bare key id authenticates as 401 while the joined pair works. Join
+  // them here instead of asking an operator to paste a combined value.
+  if (direct.includes(":")) return direct;
+  const secret = env.FAL_API_SECRET?.trim();
+  return secret ? `${direct}:${secret}` : direct;
 }
 
 export function isFalConfigured(env: Record<string, string | undefined> = process.env): boolean {

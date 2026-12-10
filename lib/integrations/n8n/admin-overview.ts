@@ -1,5 +1,7 @@
 import "server-only";
 
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 import { OutboundBlocked, guardedFetch } from "@/lib/studio/outbound-guard";
 import { isInScope, workflowScope } from "./scope";
 import { getN8nCredentials, type N8nCredentials } from "./store";
@@ -164,10 +166,11 @@ function normaliseStatus(row: Record<string, unknown>): string {
  */
 export async function buildN8nAdminOverview(
   organizationId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<N8nAdminOverview> {
   const probedAt = now.toISOString();
-  const credentials: N8nCredentials | null = await getN8nCredentials(organizationId);
+  const credentials: N8nCredentials | null = await runDb(() => getN8nCredentials(organizationId));
   const base = {
     baseUrl: credentials?.baseUrl ?? null,
     workflowCount: 0,

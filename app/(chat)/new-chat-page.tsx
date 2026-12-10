@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { LazyChat as Chat, LazyDataStreamHandler as DataStreamHandler } from "@/components/chat-lazy";
+import { WorkspaceCapabilities } from "@/components/workspace-capabilities";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { starterTemplates } from "@/lib/studio";
 import { generateUUID } from "@/lib/utils";
@@ -39,15 +40,18 @@ export async function NewChatPage({
 
   return (
     <>
-      <Chat
-        autoResume={false}
-        id={id}
-        initialChatModel={model}
-        initialMessages={initialMessages}
-        initialVisibilityType="private"
-        isReadonly={false}
-        key={id}
-      />
+      <div className="min-w-0">
+        <Chat
+          autoResume={false}
+          id={id}
+          initialChatModel={model}
+          initialMessages={initialMessages}
+          initialVisibilityType="private"
+          isReadonly={false}
+          key={id}
+        />
+        <WorkspaceCapabilities />
+      </div>
       <DataStreamHandler />
     </>
   );

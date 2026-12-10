@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { Button } from "@/components/ui/button";
 
 /**
  * Projects: create one, attach agents, and read back the work it produced.
@@ -47,7 +49,13 @@ async function call<T>(url: string, init?: RequestInit) {
   return { ok: response.ok, status: response.status, body };
 }
 
-export function ProjectConsole({ canManage }: { canManage: boolean }) {
+export function ProjectConsole({
+  canManage,
+  lang,
+}: {
+  canManage: boolean;
+  lang: "ar" | "en";
+}) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -201,7 +209,7 @@ export function ProjectConsole({ canManage }: { canManage: boolean }) {
         <ul className="flex flex-col gap-2">
           {projects.map((project) => (
             <li
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-black/10 p-2 dark:border-white/10"
+              className="flex flex-col gap-2 rounded-md border border-black/10 p-2 dark:border-white/10"
               key={project.id}
             >
               <button className="text-start" onClick={() => setSelected(project.id)} type="button">
@@ -212,17 +220,38 @@ export function ProjectConsole({ canManage }: { canManage: boolean }) {
                 </span>
               </button>
               {canManage ? (
-                <span className="flex flex-wrap gap-2 text-xs">
-                  <button className="underline" disabled={busy} onClick={() => rename(project)} type="button">
-                    تعديل / Rename
-                  </button>
-                  <button className="underline" disabled={busy} onClick={() => togglePause(project)} type="button">
-                    {project.status === "paused" ? "استئناف / Resume" : "إيقاف / Pause"}
-                  </button>
-                  <button className="underline text-rose-600" disabled={busy} onClick={() => remove(project)} type="button">
-                    إزالة / Remove
-                  </button>
-                </span>
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-wrap gap-3 text-xs">
+                    <button className="underline" disabled={busy} onClick={() => rename(project)} type="button">
+                      تعديل / Rename
+                    </button>
+                    <button className="underline" disabled={busy} onClick={() => togglePause(project)} type="button">
+                      {project.status === "paused" ? "استئناف / Resume" : "إيقاف / Pause"}
+                    </button>
+                  </div>
+                  <div className="border-t pt-2">
+                    <ConfirmDestructiveAction
+                      confirmLabel={lang === "ar" ? "إزالة المشروع" : "Remove project"}
+                      description={
+                        lang === "ar"
+                          ? "سيُزال المشروع من مساحة العمل. لا يمكن التراجع عن هذا الإجراء."
+                          : "This project will be removed from the workspace. This action cannot be undone."
+                      }
+                      disabled={busy}
+                      lang={lang}
+                      onConfirm={() => void remove(project)}
+                      title={
+                        lang === "ar"
+                          ? `تأكيد إزالة ${project.name}`
+                          : `Remove ${project.name}?`
+                      }
+                    >
+                      <Button disabled={busy} size="sm" variant="destructive">
+                        {lang === "ar" ? "إزالة" : "Remove"}
+                      </Button>
+                    </ConfirmDestructiveAction>
+                  </div>
+                </div>
               ) : null}
             </li>
           ))}

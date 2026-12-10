@@ -24,6 +24,25 @@ describe("live config", () => {
     ).toEqual({ configured: false, reason: "live_not_configured" });
   });
 
+  test.each([
+    "ws://media.example.invalid",
+    "wss://user:pass@media.example.invalid",
+    "wss://media.example.invalid/#fragment",
+    "not-a-provider-url",
+  ])("refuses to mint a token for invalid production endpoint %s", (url) => {
+    expect(readLiveConfig({ LIVEKIT_URL: url, LIVEKIT_API_KEY: "key", LIVEKIT_API_SECRET: "secret" }))
+      .toEqual({ configured: false, reason: "live_invalid_endpoint" });
+  });
+
+  test("allows a local plaintext LiveKit service only in development", () => {
+    expect(readLiveConfig({
+      LIVEKIT_URL: "ws://127.0.0.1:7880",
+      LIVEKIT_API_KEY: "key",
+      LIVEKIT_API_SECRET: "secret",
+      NODE_ENV: "development",
+    })).toMatchObject({ configured: true });
+  });
+
   test("is configured only with all three values", () => {
     expect(
       readLiveConfig({

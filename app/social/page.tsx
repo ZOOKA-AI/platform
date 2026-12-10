@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { SocialHub } from "@/components/social-hub";
+import { getLang } from "@/lib/i18n";
+import { OFFICIAL_SAME_AS } from "@/lib/social-accounts";
 
 const SOCIAL_URL = "https://zooka-ai.com/social";
 
@@ -19,25 +22,39 @@ export const metadata: Metadata = {
   },
 };
 
-/** Machine-readable list of the accounts we actually own. */
-const SAME_AS = [
-  "https://zooka-ai.com",
-  "https://github.com/ZOOKA-AI",
-  "https://github.com/ZOOKA-AI/chatbot",
-  "https://www.facebook.com/1356651964207575",
-  "https://x.com/zooka_ai",
-  "https://www.youtube.com/@zooka_ai_official",
-  "https://www.linkedin.com/company/zooka-ai/",
-  "https://www.tiktok.com/@zooka.ai7",
-  "https://www.pinterest.com/zookaai/",
-  "https://t.me/zooka_ai_official",
-  "https://t.me/zooka_ai_official_bot",
-  "https://discord.gg/7ynqJxMZfQ",
-  "https://bsky.app/profile/zookaai.bsky.social",
-  "https://dev.to/zoka_ai",
-];
+/** Machine-readable list of the accounts we actually own, from lib/social-accounts. */
+const SAME_AS = ["https://zooka-ai.com", ...OFFICIAL_SAME_AS];
 
+const COPY = {
+  ar: {
+    badge: "الحسابات الرسمية · Official Accounts",
+    title: "حسابات ZOOKA-AI الرسمية",
+    lead: "منظومة ذكاء اصطناعي تجمع الوكلاء الأذكياء والأتمتة وتطوير البرمجيات واستوديوهات الصور والفيديو في منصة واحدة.",
+    notice: "هذه القائمة هي المرجع الوحيد للحسابات الرسمية. أي حساب غير مذكور هنا لا يمثّل ZOOKA-AI. للتواصل:",
+    footer: "ZOOKA-AI · تقنية بإيمان، تقدّم بأخلاق ·",
+  },
+  en: {
+    badge: "Official Accounts · الحسابات الرسمية",
+    title: "Official ZOOKA-AI accounts",
+    lead: "One AI platform for intelligent agents, automation, software development, and image and video studios.",
+    notice: "This list is the only reference for official accounts. Any account not listed here does not represent ZOOKA-AI. Contact:",
+    footer: "ZOOKA-AI · Technology with faith, progress with ethics ·",
+  },
+} as const;
+
+// The language comes from a cookie (runtime data), so the content renders
+// inside Suspense, the same pattern as the other cacheComponents pages.
 export default function SocialPage() {
+  return (
+    <Suspense fallback={<div className="min-h-dvh" />}>
+      <SocialContent />
+    </Suspense>
+  );
+}
+
+async function SocialContent() {
+  const lang = (await getLang()) === "en" ? "en" : "ar";
+  const c = COPY[lang];
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Organization",
@@ -51,11 +68,11 @@ export default function SocialPage() {
 
   return (
     <>
-      <SiteHeader lang="ar" />
+      <SiteHeader lang={lang} />
       <main
-      className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-10 p-6 py-14"
-      dir="rtl"
-      lang="ar"
+      className="mx-auto flex min-h-dvh w-full min-w-0 max-w-3xl flex-col gap-10 px-4 py-10 sm:px-6 sm:py-14"
+      dir={lang === "ar" ? "rtl" : "ltr"}
+      lang={lang}
     >
       <script
         // biome-ignore lint/security/noDangerouslySetInnerHtml: static JSON-LD
@@ -65,32 +82,28 @@ export default function SocialPage() {
 
       <header className="flex flex-col gap-4 text-center">
         <span className="mx-auto w-fit rounded-full border px-3 py-1 text-muted-foreground text-xs">
-          Official Accounts · الحسابات الرسمية
+          {c.badge}
         </span>
-        <h1 className="font-semibold text-3xl">حسابات ZOOKA-AI الرسمية</h1>
+        <h1 className="font-semibold text-2xl sm:text-3xl">{c.title}</h1>
         <p className="text-muted-foreground text-sm leading-relaxed">
-          منظومة ذكاء اصطناعي تجمع الوكلاء الأذكياء والأتمتة وتطوير البرمجيات
-          واستوديوهات الصور والفيديو في منصة واحدة.
+          {c.lead}
         </p>
-        <p className="text-muted-foreground text-sm leading-relaxed" dir="ltr">
-          ZOOKA-AI | Beyond Artificial Intelligence. AI agents, smart
-          automation, software development, image and video studios, and
-          integrations.
+        <p className="text-muted-foreground text-sm leading-relaxed" dir="ltr" lang="en">
+          ZOOKA-AI | Beyond Artificial Intelligence.
         </p>
-        <p className="mx-auto max-w-xl text-muted-foreground text-xs leading-relaxed">
-          هذه القائمة هي المرجع الوحيد للحسابات الرسمية. أي حساب غير مذكور هنا
-          لا يمثّل ZOOKA-AI. للتواصل:{" "}
+        <p className="mx-auto max-w-xl text-muted-foreground text-sm leading-relaxed">
+          {c.notice}{" "}
           <a className="underline" href="mailto:info@zooka-ai.com">
             info@zooka-ai.com
           </a>
         </p>
       </header>
 
-      <SocialHub />
+      <SocialHub lang={lang} />
 
       <footer className="border-t pt-6 text-center text-muted-foreground text-xs">
         <p>
-          ZOOKA-AI · تقنية بإيمان، تقدّم بأخلاق ·{" "}
+          {c.footer}{" "}
           <a className="underline" href="https://zooka-ai.com">
             zooka-ai.com
           </a>

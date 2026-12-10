@@ -1,4 +1,5 @@
 import "server-only";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 export type N8nValidationResult = {
   ok: boolean;
@@ -16,7 +17,7 @@ export async function validateN8nCredentials(
   apiKey: string
 ): Promise<N8nValidationResult> {
   try {
-    const response = await fetch(`${baseUrl}/api/v1/workflows?limit=250`, {
+    const response = await guardedFetch(`${baseUrl}/api/v1/workflows?limit=250`, {
       headers: { "X-N8N-API-KEY": apiKey, accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(12_000),
@@ -27,10 +28,13 @@ export async function validateN8nCredentials(
     if (!response.ok) {
       return { ok: false, error: "bad_response" };
     }
-    const payload = (await response.json()) as { data?: unknown[] };
+    const payload = await response.json().catch(() => null);
+    if (!Array.isArray(payload?.data)) {
+      return { ok: false, error: "bad_response" };
+    }
     return {
       ok: true,
-      workflowCount: Array.isArray(payload.data) ? payload.data.length : 0,
+      workflowCount: payload.data.length,
     };
   } catch {
     return { ok: false, error: "unreachable" };

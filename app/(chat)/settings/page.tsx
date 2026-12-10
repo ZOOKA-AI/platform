@@ -18,6 +18,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LanguageToggle } from "@/components/language-toggle";
+import { BackgroundChoice } from "@/components/settings/background-choice";
 import { ThemeChoice } from "@/components/settings/theme-choice";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
@@ -95,8 +96,8 @@ const SECTIONS: Section[] = [
     icon: Palette,
     title: { ar: "المظهر", en: "Appearance" },
     body: {
-      ar: "اختر الوضع الداكن أو الفاتح أو حسب إعداد جهازك.",
-      en: "Choose dark, light or follow your device.",
+      ar: "اختر الوضع الداكن أو الفاتح أو حسب إعداد جهازك، وخلفية مساحة العمل.",
+      en: "Choose dark, light or follow your device, and your workspace background.",
     },
     status: "available",
     inline: "theme",
@@ -214,6 +215,8 @@ const SECTIONS: Section[] = [
     links: [
       { href: "/privacy", ar: "الخصوصية", en: "Privacy" },
       { href: "/cookies", ar: "ملفات الارتباط", en: "Cookies" },
+      { href: "/terms", ar: "الشروط", en: "Terms" },
+      { href: "/refund", ar: "الاسترداد", en: "Refund" },
     ],
   },
   {
@@ -320,7 +323,12 @@ export default async function SettingsHubPage() {
               <p className="text-muted-foreground text-sm leading-relaxed">
                 {section.body[lang]}
               </p>
-              {section.inline === "theme" ? <ThemeChoice lang={lang} /> : null}
+              {section.inline === "theme" ? (
+                <>
+                  <ThemeChoice lang={lang} />
+                  <BackgroundChoice lang={lang} />
+                </>
+              ) : null}
               {section.inline === "language" ? (
                 <LanguageToggle
                   className="border-border hover:bg-muted inline-flex min-h-11 w-fit items-center rounded-lg border px-4 text-sm transition-colors"

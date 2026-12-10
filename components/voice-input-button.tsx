@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2, Mic, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { stopSpeaking } from "@/hooks/use-voice-mode";
 
 type RecorderState = "idle" | "listening" | "recording" | "transcribing";
 
@@ -249,6 +250,7 @@ export function VoiceInputButton({
   }, [releaseStream, reset, transcribeServerSide]);
 
   const startListening = useCallback(async () => {
+    stopSpeaking();
     setError(null);
     // Ask the browser first: a denied permission must produce a clear message,
     // never a red button that keeps counting.

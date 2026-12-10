@@ -1,0 +1,145 @@
+{
+  "light-neutral": {
+    "source_file": "b6d2710d00ee35b1448edb5539221d0e_downloadfile-2.mp4",
+    "mp4_bytes": 116916,
+    "webm_bytes": 180372,
+    "poster_bytes": 14934,
+    "sha256_mp4": "a80c78669291b905",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "cool-deep": {
+    "source_file": "6b516f9757122899078c54f16ded2796_downloadfile-4.mp4",
+    "mp4_bytes": 222727,
+    "webm_bytes": 409606,
+    "poster_bytes": 39942,
+    "sha256_mp4": "aacfc59f497a9c16",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "light-warm": {
+    "source_file": "301e6feb87eec0e5c6373cb946a53213_downloadfile-5.mp4",
+    "mp4_bytes": 204077,
+    "webm_bytes": 290044,
+    "poster_bytes": 21270,
+    "sha256_mp4": "ee471fbb471535fe",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "light-cool": {
+    "source_file": "e8d780c83f7c0ec7302b0f50be1d8409_downloadfile-6.mp4",
+    "mp4_bytes": 207752,
+    "webm_bytes": 279662,
+    "poster_bytes": 13582,
+    "sha256_mp4": "1d4e821f9199f666",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "warm-deep": {
+    "source_file": "0e30098d5be87a081a7747a754682099_downloadfile-12.mp4",
+    "mp4_bytes": 209351,
+    "webm_bytes": 314671,
+    "poster_bytes": 23578,
+    "sha256_mp4": "477d3e8b3aec2fc2",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "deep-neutral": {
+    "source_file": "d3dd5758e51d5c50430c5bd91c186132_downloadfile-13.mp4",
+    "mp4_bytes": 180160,
+    "webm_bytes": 225309,
+    "poster_bytes": 24022,
+    "sha256_mp4": "a3712e4984542561",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "warm-motion": {
+    "source_file": "3ccd6c40a3edff26dbc52a5743c78594_downloadfile-19.mp4",
+    "mp4_bytes": 190120,
+    "webm_bytes": 302842,
+    "poster_bytes": 29484,
+    "sha256_mp4": "bf19229613303f81",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "warm-still": {
+    "source_file": "bd6e45ef8ecd975f21a86b2bc0d8cbac_downloadfile-23.mp4",
+    "mp4_bytes": 182472,
+    "webm_bytes": 218196,
+    "poster_bytes": 24674,
+    "sha256_mp4": "d01ddd55510199fb",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "warm-rich": {
+    "source_file": "f7c9007f8547d0f4f1383d9e659d42c8_downloadfile-27.mp4",
+    "mp4_bytes": 221926,
+    "webm_bytes": 330143,
+    "poster_bytes": 26594,
+    "sha256_mp4": "04162e001a6169ca",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.209,
+    "audio": false
+  },
+  "zooka-z-teal": {
+    "source_file": "1000412652.mp4",
+    "mp4_bytes": 124889,
+    "webm_bytes": 134840,
+    "poster_bytes": 11738,
+    "sha256_mp4": "4fc6a6d022959f5d",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.208,
+    "audio": false
+  },
+  "zooka-z-clouds": {
+    "source_file": "1000412654.mp4",
+    "mp4_bytes": 77812,
+    "webm_bytes": 74100,
+    "poster_bytes": 11928,
+    "sha256_mp4": "b859e92ca3dda56b",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.208,
+    "audio": false
+  },
+  "wallet-jungle": {
+    "source_file": "1000412653.mp4",
+    "mp4_bytes": 197592,
+    "webm_bytes": 383993,
+    "poster_bytes": 39956,
+    "sha256_mp4": "66f93a912abeaeec",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.208,
+    "audio": false
+  },
+  "pharaoh": {
+    "source_file": "1000412659.mp4",
+    "mp4_bytes": 144745,
+    "webm_bytes": 252562,
+    "poster_bytes": 33984,
+    "sha256_mp4": "05b6d46a4e64dbca",
+    "width": 464,
+    "height": 832,
+    "duration_s": 5.208,
+    "audio": false
+  }
+}

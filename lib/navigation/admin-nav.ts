@@ -1,3 +1,8 @@
+import {
+  type WorkspaceNavigationRole,
+  workspaceNavigationFor,
+} from "../navigation";
+
 /**
  * The admin-only slice of the sidebar.
  *
@@ -11,19 +16,16 @@ export type AdminNavItem = {
   labelAr: string;
 };
 
-export type AdminNavRole = "owner" | "admin" | "member" | null | undefined;
-
-// Lower-case on purpose: scripts/check-placeholders.mjs treats an ALL_CAPS identifier name as an
-// unresolved template placeholder and fails the build (the same trap that once broke a deploy).
-const n8nAdminItem: AdminNavItem = {
-  href: "/workspace/admin/n8n",
-  labelEn: "n8n automation",
-  labelAr: "أتمتة n8n",
-};
+export type AdminNavRole = WorkspaceNavigationRole;
 
 /** Owner and admin only. Members, guests and anonymous renders get nothing. */
 export function adminNavItems(role: AdminNavRole): AdminNavItem[] {
-  return role === "owner" || role === "admin" ? [n8nAdminItem] : [];
+  const item = workspaceNavigationFor(false, role).find(
+    (entry) => entry.id === "n8n-admin"
+  );
+  return item
+    ? [{ href: item.href, labelEn: item.labelEn, labelAr: item.labelAr }]
+    : [];
 }
 
 export function adminNavSectionLabel(isArabic: boolean): string {

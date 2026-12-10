@@ -234,3 +234,24 @@ describe("private images in model messages", () => {
     expect(parsed.success).toBe(true);
   });
 });
+
+describe("encoded pathnames (Arabic exports)", () => {
+  // `@vercel/blob` hands back a URL-encoded pathname; production 404'd every Arabic download
+  // because the old check refused any segment containing `%`.
+  const ENCODED = "org/exports/1700000000000-%D8%AE%D8%B7%D8%A9-%D8%AA%D8%B3%D9%88%D9%8A%D9%82.docx";
+
+  it("accepts a percent-encoded segment inside the workspace", () => {
+    expect(isWorkspaceBlobPath(ENCODED, "org")).toBe(true);
+  });
+
+  it("still refuses an encoded separator or traversal", () => {
+    expect(isWorkspaceBlobPath("org/exports/%2E%2E%2Fsecret.docx", "org")).toBe(false);
+    expect(isWorkspaceBlobPath("org/exports/%2E%2E", "org")).toBe(false);
+    expect(isWorkspaceBlobPath("org/%2E%2E/other/file.docx", "org")).toBe(false);
+    expect(isWorkspaceBlobPath("org/exports/bad%zz.docx", "org")).toBe(false);
+  });
+
+  it("another workspace stays out of reach even when encoded", () => {
+    expect(isWorkspaceBlobPath(ENCODED, "org-2")).toBe(false);
+  });
+});

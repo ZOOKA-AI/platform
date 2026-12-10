@@ -40,7 +40,7 @@ export function TaskBoard() {
       return true;
     } catch {
       setMessage(
-        "تعذّر حفظ المهام. لم تُغيَّر القائمة؛ قد تكون مساحة التخزين ممتلئة.",
+        "تعذّر حفظ المهام. لم تُغيَّر القائمة؛ قد تكون مساحة التخزين ممتلئة."
       );
       return false;
     }
@@ -83,11 +83,11 @@ export function TaskBoard() {
       "",
       ...tasks.map(
         (t) =>
-          `- [${t.stage === "done" ? "x" : " "}] ${t.title.replace(/[\r\n]/g, " ")} — ${taskStages.find((s) => s.id === t.stage)?.label}${t.priority === "high" ? " / أولوية عالية" : ""}${t.dueDate ? ` / ${t.dueDate}` : ""}`,
+          `- [${t.stage === "done" ? "x" : " "}] ${t.title.replace(/[\r\n]/g, " ")} — ${taskStages.find((s) => s.id === t.stage)?.label}${t.priority === "high" ? " / أولوية عالية" : ""}${t.dueDate ? ` / ${t.dueDate}` : ""}`
       ),
     ].join("\n");
     const url = URL.createObjectURL(
-      new Blob([text], { type: "text/markdown;charset=utf-8" }),
+      new Blob([text], { type: "text/markdown;charset=utf-8" })
     );
     const a = document.createElement("a");
     a.href = url;
@@ -97,7 +97,7 @@ export function TaskBoard() {
     setMessage("طُلب تنزيل قائمة المهام بصيغة Markdown.");
   };
   const visible = tasks.filter((t) =>
-    t.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+    t.title.toLocaleLowerCase().includes(query.toLocaleLowerCase())
   );
   return (
     <>

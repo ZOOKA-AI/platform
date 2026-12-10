@@ -50,6 +50,17 @@ async function DELETEImpl(request: Request) {
   try {
     const result = await deleteAccountData(context.user.id);
     if (!result.deleted) {
+      if (result.reason === "deletion_unavailable") {
+        return NextResponse.json(
+          {
+            error: isArabic
+              ? "حذف الحساب غير متاح حاليًا. لم تُحذف أي ملفات أو بيانات من حسابك. تواصل مع الدعم."
+              : "Account deletion is unavailable right now. No files or account data were deleted. Contact support.",
+            reason: result.reason,
+          },
+          { status: 503 }
+        );
+      }
       const error =
         result.reason === "workspace_members"
           ? isArabic

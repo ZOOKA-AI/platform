@@ -639,6 +639,48 @@ export const agentProject = pgTable(
 
 export type AgentProject = InferSelectModel<typeof agentProject>;
 
+export const workspaceSkill = pgTable(
+  "WorkspaceSkill",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 64 }).notNull(),
+    description: text("description").notNull(),
+    instructions: text("instructions").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    nameUnique: unique("WorkspaceSkill_organizationId_name_key").on(table.organizationId, table.name),
+  })
+);
+
+export type WorkspaceSkill = InferSelectModel<typeof workspaceSkill>;
+
+export const workspaceSecret = pgTable(
+  "WorkspaceSecret",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 64 }).notNull(),
+    encryptedValue: text("encryptedValue").notNull(),
+    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
+  },
+  (table) => ({
+    nameUnique: unique("WorkspaceSecret_organizationId_name_key").on(table.organizationId, table.name),
+  })
+);
+
+export const workspaceSecretSettings = pgTable("WorkspaceSecretSettings", {
+  organizationId: uuid("organizationId").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  detectionEnabled: boolean("detectionEnabled").notNull().default(true),
+});
+
 /**
  * A document an agent produced for one project, kept with the task that made it.
  *
@@ -790,6 +832,9 @@ export const agentIdentity = pgTable(
       .notNull()
       .default("unclaimed"),
     scopes: json("scopes").$type<string[]>().notNull().default([]),
+    updateWithoutApproval: boolean("updateWithoutApproval").notNull().default(true),
+    deleteWithoutApproval: boolean("deleteWithoutApproval").notNull().default(false),
+    sendMessagesWithoutApproval: boolean("sendMessagesWithoutApproval").notNull().default(false),
     environment: varchar("environment", { length: 24 }).notNull().default("production"),
     status: varchar("status", { length: 24 }).notNull().default("active"),
     // Nullable on purpose: null means "use the deployment default", which is what every
@@ -809,6 +854,24 @@ export const agentIdentity = pgTable(
     orgIdx: index("AgentIdentity_organizationId_idx").on(table.organizationId),
     slugIdx: unique("AgentIdentity_slug_key").on(table.slug),
     keyIdx: index("AgentIdentity_keyHash_idx").on(table.keyHash),
+  })
+);
+
+export const agentTemplateLink = pgTable(
+  "AgentTemplateLink",
+  {
+    agentId: uuid("agentId")
+      .primaryKey()
+      .notNull()
+      .references(() => agentIdentity.id, { onDelete: "cascade" }),
+    organizationId: varchar("organizationId", { length: 64 }).notNull(),
+    tokenHash: varchar("tokenHash", { length: 64 }).notNull().unique(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revokedAt", { withTimezone: true }),
+  },
+  (table) => ({
+    organizationIdx: index("AgentTemplateLink_organizationId_idx").on(table.organizationId),
   })
 );
 
@@ -1331,3 +1394,58 @@ export const platformAuditLog = pgTable(
     createdIndex: index("PlatformAuditLog_created_idx").on(table.createdAt),
   })
 );
+
+/**
+ * A platform-wide switch the command center can flip without a deploy.
+ *
+ * Deliberately tiny: one row per switch, the JSON value, and who changed it. `emergency_stop`
+ * is the only key today; the table exists so a second switch does not need a second table.
+ */
+export const platformFlag = pgTable(
+  "PlatformFlag",
+  {
+    key: varchar("key", { length: 64 }).primaryKey().notNull(),
+    value: jsonb("value").notNull().default({}),
+    note: text("note"),
+    updatedBy: uuid("updatedBy").references(() => user.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => ({
+    updatedIndex: index("PlatformFlag_updatedAt_idx").on(table.updatedAt),
+  })
+);
+
+/**
+ * One external sender linked to one workspace agent.
+ *
+ * `secretName` points at a row in WorkspaceSecret that holds the provider
+ * credential as JSON, so a token rotation never touches this table and no
+ * credential is ever stored next to the conversation it belongs to.
+ */
+export const agentChannel = pgTable(
+  "AgentChannel",
+  {
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    provider: varchar("provider", { length: 16 }).notNull(),
+    externalId: varchar("externalId", { length: 64 }).notNull(),
+    displayName: varchar("displayName", { length: 120 }),
+    secretName: varchar("secretName", { length: 64 }).notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    messageCount: integer("messageCount").notNull().default(0),
+    lastSeenAt: timestamp("lastSeenAt", { withTimezone: true }),
+    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    senderUnique: unique("AgentChannel_organizationId_provider_externalId_key").on(
+      table.organizationId,
+      table.provider,
+      table.externalId
+    ),
+    senderLookup: index("AgentChannel_provider_externalId_idx").on(table.provider, table.externalId),
+  })
+);
+
+export type AgentChannel = InferSelectModel<typeof agentChannel>;

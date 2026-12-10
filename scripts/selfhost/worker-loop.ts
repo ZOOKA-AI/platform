@@ -58,6 +58,7 @@ async function candidates(limit: number): Promise<Task[]> {
     select t.id, t."organizationId", t.title
       from "AgentTask" t
      where t.status = 'pending'
+       and t.payload->>'tool' = ${config.worker.tool}
        and not exists (
          select 1 from "AgentExecution" e
          where e."taskId" = t.id and e.status = 'running'
@@ -68,25 +69,53 @@ async function candidates(limit: number): Promise<Task[]> {
 
 async function execute(task: Task) {
   const { runTask } = await import("../../lib/agents/worker");
-  const { toolPayloadFor } = await import("../../lib/agents/tool-payload");
-  const identity = await sql<{ id: string }[]>`
-    select id from "AgentIdentity" where "organizationId" = ${task.organizationId} order by "createdAt" asc limit 1`;
-  const agentId = identity[0]?.id;
-
-  if (!agentId) {
-    // Refusing beats inventing an identity: an execution with no agent cannot be
-    // attributed, and attribution is what the audit trail is for.
-    await sql`update "AgentTask" set status='blocked' where id=${task.id}`;
-    log("no_agent_identity", { taskId: task.id, organizationId: task.organizationId });
+  const { withCommanderScope } = await import("../../lib/agents/commander-scope");
+  const [agent] = await sql<{ id: string; organizationId: string; allowedTools: unknown; updateWithoutApproval: boolean; deleteWithoutApproval: boolean; sendMessagesWithoutApproval: boolean }[]>`
+    select a.id, a."organizationId", a."allowedTools", a."updateWithoutApproval",
+           a."deleteWithoutApproval", a."sendMessagesWithoutApproval"
+      from "AgentTask" t
+      join "AgentIdentity" a on a."organizationId" = t."organizationId"
+       and a.environment = t.environment
+       and (t."ownerAgentId" is null or t."ownerAgentId" = a.id)
+     where t.id = ${task.id} and t."organizationId" = ${task.organizationId}
+       and t.status = 'pending' and a.status = 'active'
+       and t.payload->>'tool' = ${config.worker.tool}
+       and a.scopes::jsonb ?& array['task:claim', 'task:report']
+       and (a."allowedTools" is null or (
+         jsonb_typeof(a."allowedTools"::jsonb) = 'array'
+         and a."allowedTools"::jsonb ? ${config.worker.tool}
+       ))
+     order by a."createdAt", a.id limit 1`;
+  if (!agent) {
+    const parked = await sql`
+      update "AgentTask" t
+         set status = 'blocked', evidence = 'no_eligible_agent_identity'
+       where t.id = ${task.id} and t."organizationId" = ${task.organizationId}
+         and t.status = 'pending'
+         and t.payload->>'tool' = ${config.worker.tool}
+         and not exists (
+           select 1 from "AgentExecution" e
+            where e."taskId" = t.id and e.status = 'running'
+         )
+       returning t.id`;
+    log("no_eligible_agent_identity", {
+      taskId: task.id,
+      organizationId: task.organizationId,
+      parked: parked.length === 1,
+    });
     return;
   }
 
   const started = Date.now();
   try {
-    const outcome = await runTask(
-      { id: agentId, organizationId: task.organizationId } as never,
-      { taskId: task.id, tool: config.worker.tool, payload: toolPayloadFor(config.worker.tool) } as never
-    );
+    // One short tenant transaction per database step, not one around the whole run: the claim,
+    // the lease and each heartbeat must commit while the tool works, so a second process sees a
+    // live lease and recovery can take over a dead one.
+    const outcome = await runTask(agent, {
+      taskId: task.id,
+      tool: config.worker.tool,
+      step: (work) => withCommanderScope(task.organizationId, work),
+    });
 
     // A task that stays 'running' with no execution record is the failure this loop must
     // never produce: nothing is working on it, and the scheduler only repairs executions.
@@ -99,7 +128,7 @@ async function execute(task: Task) {
       if (!lost) {
         // tool_not_authorized and friends are configuration errors: park the task where a
         // person will see it rather than leaving it looking busy.
-        await sql`update "AgentTask" set status='blocked', evidence=${reason} where id=${task.id}`.catch(() => {});
+        await sql`update "AgentTask" set status='blocked', evidence=${reason} where id=${task.id} and "organizationId"=${task.organizationId} and status='pending' and payload->>'tool' = ${config.worker.tool}`.catch(() => {});
       }
       log("task_not_run", { taskId: task.id, reason });
       return;
@@ -114,7 +143,6 @@ async function execute(task: Task) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await sql`update "AgentTask" set status='failed', "reportedAt"=now() where id=${task.id}`.catch(() => {});
     log("task_threw", { taskId: task.id, error: message });
   }
 }
@@ -131,7 +159,11 @@ async function main() {
         const batch = await candidates(slots);
         for (const task of batch) {
           if (stopping) break;
-          const promise = execute(task).finally(() => inFlight.delete(promise));
+          const promise = execute(task)
+            .catch((error: unknown) => {
+              log("task_dispatch_failed", { taskId: task.id, error: error instanceof Error ? error.message : String(error) });
+            })
+            .finally(() => inFlight.delete(promise));
           inFlight.add(promise);
         }
       }

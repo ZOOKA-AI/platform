@@ -17,7 +17,9 @@ import {
   organizationMember,
   usageEvent,
 } from "@/lib/db/schema";
-import { probe, probeRows } from "@/lib/admin/probe";
+import { limited } from "@/lib/admin/db-limit";
+import { messageOf, probe, probeRows } from "@/lib/admin/probe";
+import { readWorkspaceCounts, type WorkspaceCounts } from "@/lib/admin/workspace-counts";
 import type { AdminSection, AdminTable, Metric } from "@/lib/admin/types";
 
 function startOfToday() {
@@ -35,131 +37,7 @@ export async function getCommandOverview(organizationId: string): Promise<AdminS
   const db = adminDb();
   const today = startOfToday();
 
-  const metrics = await Promise.all([
-    probe("members", "أعضاء مساحة العمل", "Workspace members", "OrganizationMember", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(organizationMember)
-        .where(eq(organizationMember.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("new_members_today", "أعضاء جدد اليوم", "New members today", "OrganizationMember.createdAt", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(organizationMember)
-        .where(
-          and(
-            eq(organizationMember.organizationId, organizationId),
-            gte(organizationMember.createdAt, today)
-          )
-        );
-      return row?.value ?? 0;
-    }),
-    probe("chats", "المحادثات", "Chats", "Chat", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(chat)
-        .where(eq(chat.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("messages", "الرسائل", "Messages", "Message_v2", async () => {
-      const [row] = await db
-        .select({ value: count(message.id) })
-        .from(message)
-        .innerJoin(chat, eq(message.chatId, chat.id))
-        .where(eq(chat.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("agent_messages", "رسائل الوكيل", "Agent messages", "AgentMessage", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentMessage)
-        .where(eq(agentMessage.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("agent_tasks", "مهام التطوير", "Development tasks", "AgentTask", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentTask)
-        .where(eq(agentTask.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("agent_tasks_pending", "مهام مفتوحة", "Open tasks", "AgentTask.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentTask)
-        .where(
-          and(
-            eq(agentTask.organizationId, organizationId),
-            sql`${agentTask.status} in ('pending','running','claimed')`
-          )
-        );
-      return row?.value ?? 0;
-    }),
-    probe("executions", "تنفيذات الوكيل", "Agent executions", "AgentExecution", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentExecution)
-        .where(eq(agentExecution.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("executions_failed", "تنفيذات فاشلة", "Failed executions", "AgentExecution.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentExecution)
-        .where(
-          and(
-            eq(agentExecution.organizationId, organizationId),
-            eq(agentExecution.status, "failed")
-          )
-        );
-      return row?.value ?? 0;
-    }),
-    probe("approvals_pending", "موافقات معلّقة", "Pending approvals", "AgentApproval.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentApproval)
-        .where(eq(agentApproval.status, "pending"));
-      return row?.value ?? 0;
-    }),
-    probe("media_jobs", "مهام الاستوديو", "Studio jobs", "MediaJob", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(mediaJob)
-        .where(eq(mediaJob.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("media_jobs_failed", "مهام استوديو فاشلة", "Failed studio jobs", "MediaJob.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(mediaJob)
-        .where(
-          and(eq(mediaJob.organizationId, organizationId), eq(mediaJob.status, "failed"))
-        );
-      return row?.value ?? 0;
-    }),
-    probe("browser_sessions", "جلسات المتصفح", "Browser sessions", "BrowserSession", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(browserSession)
-        .where(eq(browserSession.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("mail_messages", "رسائل البريد", "Mail messages", "MailMessage", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(mailMessage)
-        .where(eq(mailMessage.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-    probe("usage_events", "أحداث الاستخدام", "Usage events", "UsageEvent", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(usageEvent)
-        .where(eq(usageEvent.organizationId, organizationId));
-      return row?.value ?? 0;
-    }),
-  ]);
+  const metrics = await metricsFor(organizationId, today);
 
   const tables = await Promise.all([
     probeRows(
@@ -174,7 +52,8 @@ export async function getCommandOverview(organizationId: string): Promise<AdminS
           { key: "started", labelAr: "البداية", labelEn: "Started" },
         ],
       },
-      async () => {
+      async () =>
+        limited(async () => {
         const rows = await db
           .select({
             tool: agentExecution.tool,
@@ -193,7 +72,7 @@ export async function getCommandOverview(organizationId: string): Promise<AdminS
             row.durationMs === null ? null : Math.round((row.durationMs / 1000) * 10) / 10,
           started: row.startedAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
         }));
-      }
+      })
     ),
     probeRows(
       {
@@ -206,7 +85,8 @@ export async function getCommandOverview(organizationId: string): Promise<AdminS
           { key: "time", labelAr: "الوقت", labelEn: "Time" },
         ],
       },
-      async () => {
+      async () =>
+        limited(async () => {
         const rows = await db
           .select({
             event: usageEvent.event,
@@ -222,7 +102,7 @@ export async function getCommandOverview(organizationId: string): Promise<AdminS
           quantity: row.quantity,
           time: row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
         }));
-      }
+      })
     ),
   ]);
 
@@ -358,4 +238,215 @@ export function metricValue(metrics: Metric[], key: string): number | null {
 
 export function tableOf(tables: AdminTable[], key: string): AdminTable | null {
   return tables.find((table) => table.key === key) ?? null;
+}
+
+/**
+ * The fifteen counts, one query.
+ *
+ * When the single statement fails, this falls back to the original per-table probes so a genuinely
+ * missing table still reports `not_configured` on its own card instead of blanking the section.
+ */
+async function metricsFor(organizationId: string, today: Date): Promise<Metric[]> {
+  try {
+    return metricsFromCounts(await readWorkspaceCounts(organizationId, today));
+  } catch (error) {
+    const reason = messageOf(error) ?? "read failed";
+    // A timed-out statement is not going to answer any faster the second time: falling back to
+    // fifteen more probes would double the wait and add fifteen more chances to stall. The section
+    // says so once, on every card, and stops. A fast failure (a missing table, a bad predicate) does
+    // fall back, because there the per-table probes can still name which source is unconfigured.
+    if (/timed out/i.test(reason)) {
+      return metricsFromCounts(ZERO_COUNTS).map((metric) => ({
+        ...metric,
+        value: null,
+        state: "error" as const,
+        detail: reason,
+      }));
+    }
+    return probeMetrics(organizationId, today);
+  }
+}
+
+const ZERO_COUNTS: WorkspaceCounts = {
+  members: 0,
+  newMembersToday: 0,
+  chats: 0,
+  messages: 0,
+  agentMessages: 0,
+  agentTasks: 0,
+  agentTasksPending: 0,
+  executions: 0,
+  executionsFailed: 0,
+  approvalsPending: 0,
+  mediaJobs: 0,
+  mediaJobsFailed: 0,
+  browserSessions: 0,
+  mailMessages: 0,
+  usageEvents: 0,
+};
+
+function metricsFromCounts(counts: WorkspaceCounts): Metric[] {
+  const one = (
+    key: string,
+    labelAr: string,
+    labelEn: string,
+    source: string,
+    value: number
+  ): Metric => ({
+    key,
+    labelAr,
+    labelEn,
+    value,
+    state: value > 0 ? "ok" : "empty",
+    source,
+  });
+
+  return [
+    one("members", "أعضاء مساحة العمل", "Workspace members", "OrganizationMember", counts.members),
+    one("new_members_today", "أعضاء جدد اليوم", "New members today", "OrganizationMember.createdAt", counts.newMembersToday),
+    one("chats", "المحادثات", "Chats", "Chat", counts.chats),
+    one("messages", "الرسائل", "Messages", "Message_v2", counts.messages),
+    one("agent_messages", "رسائل الوكيل", "Agent messages", "AgentMessage", counts.agentMessages),
+    one("agent_tasks", "مهام التطوير", "Development tasks", "AgentTask", counts.agentTasks),
+    one("agent_tasks_pending", "مهام مفتوحة", "Open tasks", "AgentTask.status", counts.agentTasksPending),
+    one("executions", "تنفيذات الوكيل", "Agent executions", "AgentExecution", counts.executions),
+    one("executions_failed", "تنفيذات فاشلة", "Failed executions", "AgentExecution.status", counts.executionsFailed),
+    one("approvals_pending", "موافقات معلّقة", "Pending approvals", "AgentApproval.status", counts.approvalsPending),
+    one("media_jobs", "مهام الاستوديو", "Studio jobs", "MediaJob", counts.mediaJobs),
+    one("media_jobs_failed", "مهام استوديو فاشلة", "Failed studio jobs", "MediaJob.status", counts.mediaJobsFailed),
+    one("browser_sessions", "جلسات المتصفح", "Browser sessions", "BrowserSession", counts.browserSessions),
+    one("mail_messages", "رسائل البريد", "Mail messages", "MailMessage", counts.mailMessages),
+    one("usage_events", "أحداث الاستخدام", "Usage events", "UsageEvent", counts.usageEvents),
+  ];
+}
+
+/** One table at a time, used only when the batched statement fails. */
+async function probeMetrics(organizationId: string, today: Date): Promise<Metric[]> {
+  const db = adminDb();
+
+  return Promise.all([
+    probe("members", "أعضاء مساحة العمل", "Workspace members", "OrganizationMember", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(organizationMember)
+        .where(eq(organizationMember.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("new_members_today", "أعضاء جدد اليوم", "New members today", "OrganizationMember.createdAt", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(organizationMember)
+        .where(
+          and(
+            eq(organizationMember.organizationId, organizationId),
+            gte(organizationMember.createdAt, today)
+          )
+        );
+      return row?.value ?? 0;
+    }),
+    probe("chats", "المحادثات", "Chats", "Chat", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(chat)
+        .where(eq(chat.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("messages", "الرسائل", "Messages", "Message_v2", async () => {
+      const [row] = await db
+        .select({ value: count(message.id) })
+        .from(message)
+        .innerJoin(chat, eq(message.chatId, chat.id))
+        .where(eq(chat.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("agent_messages", "رسائل الوكيل", "Agent messages", "AgentMessage", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(agentMessage)
+        .where(eq(agentMessage.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("agent_tasks", "مهام التطوير", "Development tasks", "AgentTask", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(agentTask)
+        .where(eq(agentTask.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("agent_tasks_pending", "مهام مفتوحة", "Open tasks", "AgentTask.status", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(agentTask)
+        .where(
+          and(
+            eq(agentTask.organizationId, organizationId),
+            sql`${agentTask.status} in ('pending','running','claimed')`
+          )
+        );
+      return row?.value ?? 0;
+    }),
+    probe("executions", "تنفيذات الوكيل", "Agent executions", "AgentExecution", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(agentExecution)
+        .where(eq(agentExecution.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("executions_failed", "تنفيذات فاشلة", "Failed executions", "AgentExecution.status", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(agentExecution)
+        .where(
+          and(
+            eq(agentExecution.organizationId, organizationId),
+            eq(agentExecution.status, "failed")
+          )
+        );
+      return row?.value ?? 0;
+    }),
+    probe("approvals_pending", "موافقات معلّقة", "Pending approvals", "AgentApproval.status", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(agentApproval)
+        .where(eq(agentApproval.status, "pending"));
+      return row?.value ?? 0;
+    }),
+    probe("media_jobs", "مهام الاستوديو", "Studio jobs", "MediaJob", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(mediaJob)
+        .where(eq(mediaJob.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("media_jobs_failed", "مهام استوديو فاشلة", "Failed studio jobs", "MediaJob.status", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(mediaJob)
+        .where(
+          and(eq(mediaJob.organizationId, organizationId), eq(mediaJob.status, "failed"))
+        );
+      return row?.value ?? 0;
+    }),
+    probe("browser_sessions", "جلسات المتصفح", "Browser sessions", "BrowserSession", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(browserSession)
+        .where(eq(browserSession.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("mail_messages", "رسائل البريد", "Mail messages", "MailMessage", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(mailMessage)
+        .where(eq(mailMessage.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+    probe("usage_events", "أحداث الاستخدام", "Usage events", "UsageEvent", async () => {
+      const [row] = await db
+        .select({ value: count() })
+        .from(usageEvent)
+        .where(eq(usageEvent.organizationId, organizationId));
+      return row?.value ?? 0;
+    }),
+  ]);
 }

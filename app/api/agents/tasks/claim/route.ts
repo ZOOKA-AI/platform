@@ -1,4 +1,5 @@
 import { claimTask, hasScope } from "@/lib/agents/command-center";
+import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { z } from "zod";
 
 import { badRequest, forbidden, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
@@ -15,6 +16,9 @@ async function POSTHandler(request: Request) {
   }
   if (!hasScope(caller.agent, "task:claim")) {
     return forbidden("missing_scope:task:claim");
+  }
+  if (await isEmergencyStopped(caller.agent.organizationId)) {
+    return forbidden("emergency_stop_active");
   }
 
   const parsed = await validateJson(request, z.object({ taskId: fields.uuid }).strict());

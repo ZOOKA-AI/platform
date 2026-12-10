@@ -79,6 +79,10 @@ vi.mock("@/lib/agents/command-center", () => ({
   recordDeployment: mocks.recordDeployment,
 }));
 
+vi.mock("@/lib/agents/emergency", () => ({
+  isEmergencyStopped: vi.fn().mockResolvedValue(false),
+}));
+
 vi.mock("server-only", () => ({}));
 
 import { readFileSync } from "node:fs";

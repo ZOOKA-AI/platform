@@ -33,3 +33,7 @@ Without all three values, the token endpoint returns
 `503 { configured: false, reason: "live_not_configured" }` and the console stays visibly
 unavailable. Room media exchange requires those credentials and a reachable LiveKit service;
 it has not been verified without provider credentials.
+
+The endpoint must use TLS in deployed environments. Plaintext localhost is supported for
+local development only. The token's expiry limits room admission and does not end an active
+session or impose a paid-usage cap.

@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -10,10 +11,10 @@ const API = "https://api.x.com/2";
 const NOT_CONNECTED =
   "X is not connected for this workspace. Connect it from Settings → Integrations first.";
 
-async function getXAccessToken(organizationId: string) {
+async function getXAccessToken(organizationId: string, runDb: IntegrationDbPhase) {
   const clientId = process.env.X_CLIENT_ID;
   const clientSecret = process.env.X_CLIENT_SECRET;
-  const stored = await getStoredOAuthTokenBundle(organizationId, "x");
+  const stored = await runDb(() => getStoredOAuthTokenBundle(organizationId, "x"));
   if (!stored) {
     return null;
   }
@@ -33,17 +34,17 @@ async function getXAccessToken(organizationId: string) {
   if (!refreshed) {
     return null;
   }
-  const saved = await updateOAuthTokensIfUnchanged({
+  const saved = await runDb(() => updateOAuthTokensIfUnchanged({
     organizationId,
     provider: "x",
     previousEncryptedTokens: stored.encryptedTokens,
     tokens: refreshed.tokens,
     tokenExpiresAt: refreshed.expiresAt,
-  });
+  }));
   if (saved) {
     return refreshed.tokens.accessToken;
   }
-  const current = await getStoredOAuthTokenBundle(organizationId, "x");
+  const current = await runDb(() => getStoredOAuthTokenBundle(organizationId, "x"));
   return current &&
     current.tokenExpiresAt &&
     current.tokenExpiresAt.getTime() > Date.now() + 60_000
@@ -51,12 +52,13 @@ async function getXAccessToken(organizationId: string) {
     : null;
 }
 
-async function xRequest(
+async function fetchX(
   organizationId: string,
   path: string,
-  init?: { method: string; body?: unknown }
+  init: { method: string; body?: unknown } | undefined,
+  runDb: IntegrationDbPhase
 ): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
-  const token = await getXAccessToken(organizationId);
+  const token = await getXAccessToken(organizationId, runDb);
   if (!token) {
     return { ok: false, error: NOT_CONNECTED };
   }
@@ -105,7 +107,10 @@ function str(value: unknown) {
   return typeof value === "string" ? value : "";
 }
 
-export function createXTools(organizationId: string) {
+export function createXTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+  const xRequest = (org: string, path: string, init?: { method: string; body?: unknown }) =>
+    fetchX(org, path, init, runDb);
   return {
     readXProfile: tool({
       description: "Read the profile for the connected X account.",

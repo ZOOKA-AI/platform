@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { TiktokConnectionPanel } from "@/components/tiktok-connection-panel";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { getLang } from "@/lib/i18n";
 import { isTiktokConfigured, tiktokRedirectUri } from "@/lib/integrations/tiktok/config";
 import {
   getTiktokConnectionView,
@@ -26,6 +27,7 @@ export default async function TiktokIntegrationPage({
   }
   const params = await searchParams;
   const canManage = ["owner", "admin"].includes(String(context.role));
+  const lang = await getLang();
 
   const connection = await getTiktokConnectionView(
     context.organizationId,
@@ -51,6 +53,7 @@ export default async function TiktokIntegrationPage({
       <TiktokConnectionPanel
         configured={configured}
         canManage={canManage}
+        lang={lang}
         redirectUri={tiktokRedirectUri()}
         connection={connection}
         uploads={uploads}

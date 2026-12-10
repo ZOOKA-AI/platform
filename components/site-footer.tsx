@@ -3,6 +3,7 @@ import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { Lang } from "@/lib/i18n";
 import { getLegalPageCopy, type LegalPageId } from "@/lib/legal-copy";
+import { CONTACT_EMAIL } from "@/lib/legal-entity";
 /**
  * Official accounts. A network stays "coming soon" (no link) until its
  * `href` is filled in — we never link to a handle we do not own.
@@ -11,7 +12,7 @@ import { FOOTER_ACCOUNTS as SOCIALS } from "@/lib/social-accounts";
 
 /** ZOOKA-AI has been in development since late 2024. */
 const FOUNDED_YEAR = 2024;
-const SUPPORT_EMAIL = "support@zooka-ai.com";
+const SUPPORT_EMAIL = CONTACT_EMAIL;
 
 interface FooterLink {
   href: string;
@@ -44,7 +45,7 @@ const COLUMNS: { id: string; ar: string; en: string; links: FooterLink[] }[] = [
     links: [
       { href: "/settings/mcp", ar: "MCP ومفاتيح الربط", en: "MCP and keys" },
       {
-        href: "https://github.com/ZOOKA-AI/chatbot",
+        href: "https://github.com/ZOOKA-AI/platform",
         ar: "GitHub",
         en: "GitHub",
         external: true,
@@ -62,6 +63,11 @@ const COLUMNS: { id: string; ar: string; en: string; links: FooterLink[] }[] = [
       { href: "/contact", ar: "تواصل معنا", en: "Contact" },
       { href: "/social", ar: "الحسابات الرسمية", en: "Official accounts" },
       { href: "/partners", ar: "الشركاء", en: "Partners" },
+      {
+        href: "/partners#trust",
+        ar: "الثقة والأمان",
+        en: "Trust and security",
+      },
       { href: "/blog", ar: "المدونة", en: "Blog" },
       { href: "/explore", ar: "اكتشف المنصة", en: "Explore" },
       {
@@ -77,6 +83,7 @@ const COLUMNS: { id: string; ar: string; en: string; links: FooterLink[] }[] = [
     en: "Support",
     links: [
       { href: "/support", ar: "مركز المساعدة", en: "Help Center" },
+      { href: "/status", ar: "حالة الموقع", en: "Web status" },
       { href: "/support#faq", ar: "الأسئلة الشائعة", en: "FAQ" },
       {
         href: "/support#contact",

@@ -67,10 +67,6 @@ async function PATCHHandler(request: Request, context: Params) {
   const { enabled, ...patch } = parsed.data;
 
   if (Object.keys(patch).length > 0) {
-    const check = validateScheduleInput({
-      cronExpression: patch.cronExpression ?? "",
-      timezone: patch.timezone,
-    });
     // Only validate what was actually sent: a title-only edit must not be rejected because
     // the caller did not repeat the cron expression.
     if (patch.cronExpression !== undefined || patch.timezone !== undefined) {
@@ -81,8 +77,6 @@ async function PATCHHandler(request: Request, context: Params) {
         timezone: patch.timezone ?? current.timezone,
       });
       if (!validated.ok) return json({ error: validated.error }, 400);
-    } else if (!check.ok && patch.timezone !== undefined) {
-      return json({ error: check.error }, 400);
     }
 
     const updated = await updateSchedule({ organizationId, scheduleId: id, patch });

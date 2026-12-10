@@ -32,8 +32,22 @@ import {
 } from "@/components/ui/tooltip";
 import {
   createLiveSessionClient,
+  fetchLiveToken,
   type LiveSessionClient,
 } from "@/lib/live/client";
+import {
+  detectMediaSupport,
+  getDisplayMediaCompat,
+  getUserMediaCompat,
+  type MediaSupport,
+  supportNotice,
+} from "@/lib/live/media-support";
+import {
+  ANDROID_APP_URL,
+  createNativeScreenBridge,
+  getNativePort,
+  type NativeScreenBridge,
+} from "@/lib/live/native-bridge";
 import { cn } from "@/lib/utils";
 
 type QualityMode = "balanced" | "performance" | "high";
@@ -255,11 +269,56 @@ export function LiveSessionConsole({
     status: "idle",
   });
   const [actionError, setActionError] = useState<string | null>(null);
+  // Detected after mount, so the server render and the first client render agree.
+  const [support, setSupport] = useState<MediaSupport | null>(null);
+  useEffect(() => {
+    setSupport(detectMediaSupport(navigator, window.isSecureContext));
+  }, []);
+  // Inside the ZOOKA-AI Android app, the app captures the screen natively for this room.
+  const nativeBridgeRef = useRef<NativeScreenBridge | null>(null);
+  const [nativeScreen, setNativeScreen] = useState(false);
+  const [nativeScreenEnabled, setNativeScreenEnabled] = useState(false);
+  useEffect(() => {
+    const port = getNativePort(window as unknown as { ZookaNative?: unknown });
+    if (!port) {
+      return;
+    }
+    const bridge = createNativeScreenBridge(port, (message) => {
+      if (message.type === "hello") {
+        setNativeScreen(message.screen);
+        return;
+      }
+      if (message.state === "started") {
+        setNativeScreenEnabled(true);
+        return;
+      }
+      setNativeScreenEnabled(false);
+      if (message.state === "error") {
+        setActionError(message.message ?? "screen_share_failed");
+      }
+    });
+    nativeBridgeRef.current = bridge;
+    bridge.hello();
+    return () => {
+      bridge.stop();
+      bridge.dispose();
+      nativeBridgeRef.current = null;
+    };
+  }, []);
+  const useNativeScreen = nativeScreen && support !== null && !support.screen;
+  const screenUnavailable = support !== null && !support.screen && !nativeScreen;
+  const userMediaUnavailable = support !== null && (!support.camera || !support.microphone);
+  const notice = support
+    ? supportNotice(support, isArabic ? "ar" : "en", { nativeScreen })
+    : null;
+  const offerAndroidApp =
+    support !== null && support.platform === "android" && !support.screen && !nativeScreen;
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [participants, setParticipants] = useState<Participant[]>([]);
 
   const clientRef = useRef<LiveSessionClient | null>(null);
+  const captureEpoch = useRef(0);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const microphoneStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
@@ -275,6 +334,8 @@ export function LiveSessionConsole({
   }, []);
 
   const stopLocalCapture = useCallback(() => {
+    captureEpoch.current++;
+    nativeBridgeRef.current?.stop();
     stopStream(cameraStreamRef.current);
     stopStream(microphoneStreamRef.current);
     stopStream(screenStreamRef.current);
@@ -405,7 +466,7 @@ export function LiveSessionConsole({
 
   const captureTrack = useCallback(
     async (kind: "audio" | "video") => {
-      if (!navigator.mediaDevices?.getUserMedia) {
+      if (userMediaUnavailable) {
         throw new Error(
           kind === "video"
             ? isArabic
@@ -418,11 +479,11 @@ export function LiveSessionConsole({
       }
       const stream =
         kind === "video"
-          ? await navigator.mediaDevices.getUserMedia({
+          ? await getUserMediaCompat(navigator, {
               video: videoConstraint(quality),
               audio: false,
             })
-          : await navigator.mediaDevices.getUserMedia({
+          : await getUserMediaCompat(navigator, {
               audio: true,
               video: false,
             });
@@ -434,7 +495,7 @@ export function LiveSessionConsole({
             : stream.getAudioTracks()[0],
       };
     },
-    [isArabic, quality]
+    [isArabic, quality, userMediaUnavailable]
   );
 
   const toggleCamera = useCallback(async () => {
@@ -442,22 +503,29 @@ export function LiveSessionConsole({
     const client = clientRef.current;
     const track = cameraStreamRef.current?.getVideoTracks()[0];
     if (cameraEnabled && track) {
+      stopStream(cameraStreamRef.current);
+      cameraStreamRef.current = null;
+      setCameraEnabled(false);
+      refreshPreview();
       try {
         if (connected && client) {
           await client.unpublishCamera(track);
         }
-        stopStream(cameraStreamRef.current);
-        cameraStreamRef.current = null;
-        setCameraEnabled(false);
-        refreshPreview();
       } catch (error) {
         setActionError(errorMessage(error));
       }
       return;
     }
 
+    const epoch = captureEpoch.current;
     try {
       const capture = await captureTrack("video");
+      if (captureEpoch.current !== epoch || !capture.track) {
+        stopStream(capture.stream);
+      }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       if (!capture.track) {
         throw new Error(
           isArabic
@@ -469,9 +537,15 @@ export function LiveSessionConsole({
       if (connected && client) {
         await client.publishCamera(capture.track);
       }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       setCameraEnabled(true);
       refreshPreview();
     } catch (error) {
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       stopStream(cameraStreamRef.current);
       cameraStreamRef.current = null;
       setCameraEnabled(false);
@@ -498,22 +572,29 @@ export function LiveSessionConsole({
     const client = clientRef.current;
     const track = microphoneStreamRef.current?.getAudioTracks()[0];
     if (micEnabled && track) {
+      stopStream(microphoneStreamRef.current);
+      microphoneStreamRef.current = null;
+      setMicEnabled(false);
+      refreshPreview();
       try {
         if (connected && client) {
           await client.unpublishMicrophone(track);
         }
-        stopStream(microphoneStreamRef.current);
-        microphoneStreamRef.current = null;
-        setMicEnabled(false);
-        refreshPreview();
       } catch (error) {
         setActionError(errorMessage(error));
       }
       return;
     }
 
+    const epoch = captureEpoch.current;
     try {
       const capture = await captureTrack("audio");
+      if (captureEpoch.current !== epoch || !capture.track) {
+        stopStream(capture.stream);
+      }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       if (!capture.track) {
         throw new Error(
           isArabic
@@ -525,9 +606,15 @@ export function LiveSessionConsole({
       if (connected && client) {
         await client.publishMicrophone(capture.track);
       }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       setMicEnabled(true);
       refreshPreview();
     } catch (error) {
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       stopStream(microphoneStreamRef.current);
       microphoneStreamRef.current = null;
       setMicEnabled(false);
@@ -543,40 +630,73 @@ export function LiveSessionConsole({
     stopStream,
   ]);
 
+  const toggleNativeScreenShare = useCallback(async () => {
+    setActionError(null);
+    const bridge = nativeBridgeRef.current;
+    if (!bridge) {
+      return;
+    }
+    if (nativeScreenEnabled) {
+      bridge.stop();
+      return;
+    }
+    const epoch = captureEpoch.current;
+    try {
+      // A fresh token for the app's own participant; the page's connection keeps its own.
+      const response = await fetchLiveToken(slug);
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
+      if (!response.configured) {
+        setActionError(
+          isArabic
+            ? "الجلسة المباشرة غير مهيأة حاليًا."
+            : "Live sessions are not configured right now."
+        );
+        return;
+      }
+      bridge.start(response.url, response.token);
+    } catch (error) {
+      setActionError(errorMessage(error));
+    }
+  }, [isArabic, nativeScreenEnabled, slug]);
+
   const toggleScreenShare = useCallback(async () => {
     setActionError(null);
     const client = clientRef.current;
     const track = screenStreamRef.current?.getVideoTracks()[0];
     if (screenEnabled && track) {
+      stopStream(screenStreamRef.current);
+      screenStreamRef.current = null;
+      setScreenEnabled(false);
+      refreshPreview();
       try {
         if (connected && client) {
           await client.stopScreenShare(track);
         }
-        stopStream(screenStreamRef.current);
-        screenStreamRef.current = null;
-        setScreenEnabled(false);
-        refreshPreview();
       } catch (error) {
         setActionError(errorMessage(error));
       }
       return;
     }
 
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      setActionError(
-        isArabic
-          ? "هذا المتصفح لا يدعم مشاركة الشاشة. جرّب فتح الجلسة في متصفح على الكمبيوتر."
-          : "This browser does not support screen sharing. Try opening the session in a desktop browser."
-      );
+    if (screenUnavailable) {
+      // The button is disabled and the notice explains why; nothing to try here.
       return;
     }
+    const epoch = captureEpoch.current;
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
+      const stream = await getDisplayMediaCompat(navigator, {
         video: videoConstraint(quality),
         audio: false,
       });
+      if (captureEpoch.current !== epoch) {
+        stopStream(stream);
+        return;
+      }
       const screenTrack = stream.getVideoTracks()[0];
       if (!screenTrack) {
+        stopStream(stream);
         throw new Error(
           isArabic
             ? "لم يتم العثور على مسار شاشة."
@@ -592,9 +712,15 @@ export function LiveSessionConsole({
       if (connected && client) {
         await client.startScreenShare(screenTrack);
       }
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       setScreenEnabled(true);
       refreshPreview();
     } catch (error) {
+      if (captureEpoch.current !== epoch) {
+        return;
+      }
       stopStream(screenStreamRef.current);
       screenStreamRef.current = null;
       setScreenEnabled(false);
@@ -608,7 +734,7 @@ export function LiveSessionConsole({
           : errorMessage(error)
       );
     }
-  }, [connected, isArabic, quality, refreshPreview, screenEnabled, stopStream]);
+  }, [connected, isArabic, quality, refreshPreview, screenEnabled, screenUnavailable, stopStream]);
 
   const joinRoom = useCallback(async () => {
     const client = clientRef.current;
@@ -646,6 +772,9 @@ export function LiveSessionConsole({
 
   const disconnectRoom = useCallback(async () => {
     const client = clientRef.current;
+    releaseLocalCapture();
+    setConnected(false);
+    setParticipants([]);
     if (client) {
       try {
         await client.disconnect();
@@ -654,12 +783,9 @@ export function LiveSessionConsole({
         setAvailability({ status: "error", message: errorMessage(error) });
       }
     }
-    setConnected(false);
-    setParticipants([]);
-    releaseLocalCapture();
   }, [releaseLocalCapture]);
 
-  const isSessionLive = cameraEnabled || micEnabled || screenEnabled;
+  const isSessionLive = cameraEnabled || micEnabled || screenEnabled || nativeScreenEnabled;
   const summary = useMemo(() => {
     const tracks: string[] = [];
     if (micEnabled) {
@@ -668,11 +794,11 @@ export function LiveSessionConsole({
     if (cameraEnabled) {
       tracks.push(isArabic ? "كاميرا" : "Camera");
     }
-    if (screenEnabled) {
+    if (screenEnabled || nativeScreenEnabled) {
       tracks.push(isArabic ? "شاشة" : "Screen");
     }
     return tracks.join(" + ");
-  }, [cameraEnabled, isArabic, micEnabled, screenEnabled]);
+  }, [cameraEnabled, isArabic, micEnabled, nativeScreenEnabled, screenEnabled]);
 
   return (
     <>
@@ -767,7 +893,7 @@ export function LiveSessionConsole({
             <div className="grid grid-cols-3 gap-2">
               <Button
                 aria-pressed={micEnabled}
-                disabled={connecting}
+                disabled={connecting || userMediaUnavailable}
                 onClick={toggleMicrophone}
                 type="button"
                 variant={micEnabled ? "default" : "outline"}
@@ -777,7 +903,7 @@ export function LiveSessionConsole({
               </Button>
               <Button
                 aria-pressed={cameraEnabled}
-                disabled={connecting}
+                disabled={connecting || userMediaUnavailable}
                 onClick={toggleCamera}
                 type="button"
                 variant={cameraEnabled ? "default" : "outline"}
@@ -786,16 +912,47 @@ export function LiveSessionConsole({
                 {isArabic ? "كاميرا" : "Camera"}
               </Button>
               <Button
-                aria-pressed={screenEnabled}
-                disabled={connecting}
-                onClick={toggleScreenShare}
+                aria-describedby={notice ? "live-media-support" : undefined}
+                aria-pressed={useNativeScreen ? nativeScreenEnabled : screenEnabled}
+                data-testid="live-screen-button"
+                disabled={connecting || screenUnavailable}
+                onClick={useNativeScreen ? toggleNativeScreenShare : toggleScreenShare}
+                title={screenUnavailable && notice ? notice : undefined}
                 type="button"
-                variant={screenEnabled ? "default" : "outline"}
+                variant={
+                  (useNativeScreen ? nativeScreenEnabled : screenEnabled)
+                    ? "default"
+                    : "outline"
+                }
               >
                 <MonitorUp className="size-4" />
                 {isArabic ? "شاشة" : "Screen"}
               </Button>
             </div>
+
+            {notice && (
+              <p
+                className="text-muted-foreground text-xs"
+                data-testid="live-media-support"
+                id="live-media-support"
+                role="status"
+              >
+                {notice}
+              </p>
+            )}
+
+            {offerAndroidApp && (
+              <a
+                className="text-primary text-xs underline underline-offset-4"
+                data-testid="live-android-app"
+                href={ANDROID_APP_URL}
+                rel="noopener"
+              >
+                {isArabic
+                  ? "تحميل تطبيق ZOOKA-AI لأندرويد (مشاركة شاشة الجوال)"
+                  : "Download the ZOOKA-AI Android app (share your phone screen)"}
+              </a>
+            )}
 
             {actionError && (
               <p className="text-destructive text-xs" role="alert">
