@@ -1,0 +1,223 @@
+"use client";
+
+import { useState } from "react";
+
+import { HUB_ACCOUNTS, type HubAccount } from "@/lib/social-accounts";
+
+export type { HubAccount, HubStatus } from "@/lib/social-accounts";
+
+
+const CATEGORIES: { id: HubAccount["category"]; ar: string; en: string }[] = [
+  { id: "social", ar: "الشبكات الاجتماعية", en: "Social Networks" },
+  { id: "developer", ar: "منصات المطورين", en: "Developer Platforms" },
+  { id: "community", ar: "المجتمع", en: "Community" },
+  { id: "support", ar: "الدعم والتواصل", en: "Support" },
+];
+
+function PlatformIcon({ path }: { path: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-5 shrink-0"
+      fill="currentColor"
+      viewBox="0 0 24 24"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
+type Lang = "ar" | "en";
+
+const T = {
+  ar: {
+    copy: "نسخ",
+    copied: "تم النسخ ✓",
+    copyFailed: "تعذّر النسخ",
+    copyLabel: (name: string) => `نسخ رابط ${name}`,
+    share: "شارك الصفحة",
+    shared: "تم ✓",
+    shareTitle: "ZOOKA-AI — الحسابات الرسمية",
+    shareText: "كل حسابات ZOOKA-AI الرسمية في مكان واحد.",
+    site: "الموقع الرسمي ↗",
+    pending: "قيد المراجعة",
+    opensNewTab: "(يفتح في نافذة جديدة)",
+  },
+  en: {
+    copy: "Copy",
+    copied: "Copied ✓",
+    copyFailed: "Copy failed",
+    copyLabel: (name: string) => `Copy the ${name} link`,
+    share: "Share this page",
+    shared: "Done ✓",
+    shareTitle: "ZOOKA-AI — Official accounts",
+    shareText: "Every official ZOOKA-AI account in one place.",
+    site: "Official website ↗",
+    pending: "Under review",
+    opensNewTab: "(opens in a new tab)",
+  },
+} as const;
+
+function CopyButton({
+  value,
+  label,
+  lang,
+}: {
+  value: string;
+  label: string;
+  lang: Lang;
+}) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const t = T[lang];
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setState("copied");
+    } catch {
+      // Clipboard can be refused (insecure context, permissions); say so
+      // instead of looking like nothing happened.
+      setState("failed");
+    }
+    setTimeout(() => setState("idle"), 1800);
+  }
+
+  return (
+    <button
+      aria-label={label}
+      className="inline-flex min-h-10 min-w-16 shrink-0 items-center justify-center rounded-lg border px-3 text-foreground/80 text-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={copy}
+      type="button"
+    >
+      <span aria-live="polite">
+        {state === "copied" ? t.copied : state === "failed" ? t.copyFailed : t.copy}
+      </span>
+    </button>
+  );
+}
+
+function ShareButton({ lang }: { lang: Lang }) {
+  const [state, setState] = useState<"idle" | "done">("idle");
+  const t = T[lang];
+
+  async function share() {
+    const url = "https://zooka-ai.com/social";
+    const data = {
+      title: t.shareTitle,
+      text: t.shareText,
+      url,
+    };
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share(data);
+      } else {
+        await navigator.clipboard.writeText(url);
+      }
+      setState("done");
+      setTimeout(() => setState("idle"), 1800);
+    } catch {
+      setState("idle");
+    }
+  }
+
+  return (
+    <button
+      className="min-h-11 rounded-lg border px-4 py-2 text-sm transition-colors hover:bg-muted"
+      onClick={share}
+      type="button"
+    >
+      <span aria-live="polite">{state === "done" ? t.shared : t.share}</span>
+    </button>
+  );
+}
+
+export function SocialHub({ lang = "ar" }: { lang?: Lang }) {
+  const t = T[lang];
+  return (
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <ShareButton lang={lang} />
+        <a
+          className="inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm transition-colors hover:bg-muted"
+          href="https://zooka-ai.com"
+        >
+          {t.site}
+        </a>
+      </div>
+
+      {CATEGORIES.map((category) => {
+        const items = HUB_ACCOUNTS.filter((a) => a.category === category.id);
+        if (items.length === 0) return null;
+
+        return (
+          <section className="flex flex-col gap-4" key={category.id}>
+            <div className="flex items-baseline justify-between gap-3 border-b pb-2">
+              <h2 className="font-semibold text-lg">
+                {lang === "ar" ? category.ar : category.en}
+              </h2>
+              <span className="text-muted-foreground text-xs" lang={lang === "ar" ? "en" : "ar"}>
+                {lang === "ar" ? category.en : category.ar}
+              </span>
+            </div>
+
+            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {items.map((account) => {
+                const live = account.status === "live" && account.href;
+                return (
+                  <li
+                    className="flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 sm:p-4"
+                    key={account.id}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="shrink-0 text-muted-foreground">
+                        <PlatformIcon path={account.path} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium text-sm">
+                          {live ? (
+                            <a
+                              className="hover:underline focus-visible:underline"
+                              href={account.href}
+                              rel="me noopener noreferrer"
+                              target="_blank"
+                            >
+                              {account.label}
+                              <span className="sr-only"> {t.opensNewTab}</span>
+                            </a>
+                          ) : (
+                            account.label
+                          )}
+                        </p>
+                        {/* Handles are Latin: isolate them LTR so "@zooka_ai" never renders as "zooka_ai@" inside RTL. */}
+                        <p className="break-all text-muted-foreground text-xs">
+                          <bdi dir="ltr">{account.handle}</bdi>
+                        </p>
+                        {(lang === "ar" ? account.note : account.noteEn ?? account.note) ? (
+                          <p className="mt-1 text-amber-700 text-xs leading-relaxed dark:text-amber-400">
+                            {lang === "ar" ? account.note : account.noteEn ?? account.note}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {live ? (
+                      <CopyButton
+                        label={t.copyLabel(account.label)}
+                        lang={lang}
+                        value={account.href as string}
+                      />
+                    ) : (
+                      <span className="shrink-0 rounded-full border border-amber-600/50 px-2.5 py-1 text-amber-700 text-xs dark:text-amber-400">
+                        {t.pending}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

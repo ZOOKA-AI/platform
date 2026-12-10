@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
 import { Button } from "@/components/ui/button";
 import { loadIntegrationStatus } from "@/lib/integrations/status-fetch";
 
@@ -18,7 +19,7 @@ export function OAuthConnectionControl({
   lang,
   allowToken = true,
 }: {
-  provider: "github" | "vercel" | "x";
+  provider: "github" | "vercel" | "x" | "meta" | "linkedin";
   label: string;
   tokenHint: string;
   canManage: boolean;
@@ -170,14 +171,22 @@ export function OAuthConnectionControl({
           </p>
         ) : null}
         {canManage && status.connected ? (
-          <Button
+          <ConfirmDestructiveAction
+            confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
+            description={
+              isArabic
+                ? `سيُزال اتصال ${label} من مساحة العمل.`
+                : `The ${label} connection will be removed from this workspace.`
+            }
             disabled={busy}
-            onClick={disconnect}
-            size="sm"
-            variant="outline"
+            lang={lang}
+            onConfirm={() => void disconnect()}
+            title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
-            {isArabic ? "فصل الحساب" : "Disconnect"}
-          </Button>
+            <Button disabled={busy} size="sm" variant="destructive">
+              {isArabic ? "فصل الحساب" : "Disconnect"}
+            </Button>
+          </ConfirmDestructiveAction>
         ) : null}
       </div>
     );
@@ -191,20 +200,28 @@ export function OAuthConnectionControl({
           {status.accountName ? ` · ${status.accountName}` : ""}
         </p>
         {canManage ? (
-          <Button
+          <ConfirmDestructiveAction
+            confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
+            description={
+              isArabic
+                ? `سيُزال اتصال ${label} من مساحة العمل.`
+                : `The ${label} connection will be removed from this workspace.`
+            }
             disabled={busy}
-            onClick={disconnect}
-            size="sm"
-            variant="outline"
+            lang={lang}
+            onConfirm={() => void disconnect()}
+            title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
-            {busy
-              ? isArabic
-                ? "جارٍ الفصل…"
-                : "Disconnecting…"
-              : isArabic
-                ? "فصل الحساب"
-                : "Disconnect"}
-          </Button>
+            <Button disabled={busy} size="sm" variant="destructive">
+              {busy
+                ? isArabic
+                  ? "جارٍ الفصل…"
+                  : "Disconnecting…"
+                : isArabic
+                  ? "فصل الحساب"
+                  : "Disconnect"}
+            </Button>
+          </ConfirmDestructiveAction>
         ) : null}
         {message ? (
           <p className="text-xs text-emerald-700 dark:text-emerald-400">

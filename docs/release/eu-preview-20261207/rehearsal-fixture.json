@@ -1,0 +1,4650 @@
+{
+  "tables": [
+    {
+      "name": "Affiliate"
+    },
+    {
+      "name": "AgentMessage"
+    },
+    {
+      "name": "Base44AgentSession"
+    },
+    {
+      "name": "BlogPost"
+    },
+    {
+      "name": "Chat"
+    },
+    {
+      "name": "Document"
+    },
+    {
+      "name": "GoogleDriveConnection"
+    },
+    {
+      "name": "GuestUsage"
+    },
+    {
+      "name": "Invitation"
+    },
+    {
+      "name": "MediaJob"
+    },
+    {
+      "name": "Message"
+    },
+    {
+      "name": "Message_v2"
+    },
+    {
+      "name": "N8nConnection"
+    },
+    {
+      "name": "OAuthConnection"
+    },
+    {
+      "name": "Organization"
+    },
+    {
+      "name": "OrganizationMember"
+    },
+    {
+      "name": "PasswordResetToken"
+    },
+    {
+      "name": "Project"
+    },
+    {
+      "name": "ReferralEvent"
+    },
+    {
+      "name": "Stream"
+    },
+    {
+      "name": "StudioProject"
+    },
+    {
+      "name": "Subscription"
+    },
+    {
+      "name": "Suggestion"
+    },
+    {
+      "name": "UsageEvent"
+    },
+    {
+      "name": "User"
+    },
+    {
+      "name": "Vote"
+    },
+    {
+      "name": "Vote_v2"
+    },
+    {
+      "name": "WebhookEvent"
+    },
+    {
+      "name": "agents"
+    },
+    {
+      "name": "ai_jobs"
+    },
+    {
+      "name": "apps"
+    },
+    {
+      "name": "integration_provider"
+    },
+    {
+      "name": "integrations"
+    },
+    {
+      "name": "media"
+    },
+    {
+      "name": "memberships"
+    },
+    {
+      "name": "messages"
+    },
+    {
+      "name": "organizations"
+    },
+    {
+      "name": "products"
+    },
+    {
+      "name": "roles"
+    },
+    {
+      "name": "storage_buckets"
+    },
+    {
+      "name": "transactions"
+    },
+    {
+      "name": "wallets"
+    },
+    {
+      "name": "zooka_activity_logs"
+    },
+    {
+      "name": "zooka_ai_content"
+    },
+    {
+      "name": "zooka_bookings"
+    },
+    {
+      "name": "zooka_businesses"
+    },
+    {
+      "name": "zooka_contacts"
+    },
+    {
+      "name": "zooka_conversations"
+    },
+    {
+      "name": "zooka_gifts"
+    },
+    {
+      "name": "zooka_landmarks"
+    },
+    {
+      "name": "zooka_marketplace_products"
+    },
+    {
+      "name": "zooka_media_files"
+    },
+    {
+      "name": "zooka_messages"
+    },
+    {
+      "name": "zooka_notifications"
+    },
+    {
+      "name": "zooka_orders"
+    },
+    {
+      "name": "zooka_payments"
+    },
+    {
+      "name": "zooka_projects"
+    },
+    {
+      "name": "zooka_reviews"
+    },
+    {
+      "name": "zooka_settings"
+    },
+    {
+      "name": "zooka_social_accounts"
+    },
+    {
+      "name": "zooka_subscriptions"
+    },
+    {
+      "name": "zooka_tasks"
+    },
+    {
+      "name": "zooka_tickets"
+    },
+    {
+      "name": "zooka_transactions"
+    },
+    {
+      "name": "zooka_user_profiles_extended"
+    },
+    {
+      "name": "zooka_users"
+    },
+    {
+      "name": "zooka_wallets"
+    }
+  ],
+  "constraints": [
+    {
+      "table_name": "AgentMessage",
+      "type": "f",
+      "name": "AgentMessage_organizationId_fkey",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "type": "f",
+      "name": "Base44AgentSession_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "type": "f",
+      "name": "Base44AgentSession_userId_User_id_fk",
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES \"User\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Chat",
+      "type": "f",
+      "name": "Chat_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id)"
+    },
+    {
+      "table_name": "Chat",
+      "type": "f",
+      "name": "Chat_userId_User_id_fk",
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES \"User\"(id)"
+    },
+    {
+      "table_name": "Document",
+      "type": "f",
+      "name": "Document_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id)"
+    },
+    {
+      "table_name": "Document",
+      "type": "f",
+      "name": "Document_userId_User_id_fk",
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES \"User\"(id)"
+    },
+    {
+      "table_name": "GoogleDriveConnection",
+      "type": "f",
+      "name": "GoogleDriveConnection_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Invitation",
+      "type": "f",
+      "name": "Invitation_invitedBy_User_id_fk",
+      "definition": "FOREIGN KEY (\"invitedBy\") REFERENCES \"User\"(id)"
+    },
+    {
+      "table_name": "Invitation",
+      "type": "f",
+      "name": "Invitation_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "MediaJob",
+      "type": "f",
+      "name": "MediaJob_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Message",
+      "type": "f",
+      "name": "Message_chatId_Chat_id_fk",
+      "definition": "FOREIGN KEY (\"chatId\") REFERENCES \"Chat\"(id)"
+    },
+    {
+      "table_name": "Message_v2",
+      "type": "f",
+      "name": "Message_v2_chatId_Chat_id_fk",
+      "definition": "FOREIGN KEY (\"chatId\") REFERENCES \"Chat\"(id)"
+    },
+    {
+      "table_name": "N8nConnection",
+      "type": "f",
+      "name": "N8nConnection_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "OAuthConnection",
+      "type": "f",
+      "name": "OAuthConnection_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "OrganizationMember",
+      "type": "f",
+      "name": "OrganizationMember_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "OrganizationMember",
+      "type": "f",
+      "name": "OrganizationMember_userId_User_id_fk",
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES \"User\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "PasswordResetToken",
+      "type": "f",
+      "name": "PasswordResetToken_userId_User_id_fk",
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES \"User\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Stream",
+      "type": "f",
+      "name": "Stream_chatId_Chat_id_fk",
+      "definition": "FOREIGN KEY (\"chatId\") REFERENCES \"Chat\"(id)"
+    },
+    {
+      "table_name": "StudioProject",
+      "type": "f",
+      "name": "StudioProject_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Subscription",
+      "type": "f",
+      "name": "Subscription_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "Suggestion",
+      "type": "f",
+      "name": "Suggestion_documentId_documentCreatedAt_Document_id_createdAt_f",
+      "definition": "FOREIGN KEY (\"documentId\", \"documentCreatedAt\") REFERENCES \"Document\"(id, \"createdAt\")"
+    },
+    {
+      "table_name": "Suggestion",
+      "type": "f",
+      "name": "Suggestion_userId_User_id_fk",
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES \"User\"(id)"
+    },
+    {
+      "table_name": "UsageEvent",
+      "type": "f",
+      "name": "UsageEvent_organizationId_Organization_id_fk",
+      "definition": "FOREIGN KEY (\"organizationId\") REFERENCES \"Organization\"(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "UsageEvent",
+      "type": "f",
+      "name": "UsageEvent_userId_User_id_fk",
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES \"User\"(id)"
+    },
+    {
+      "table_name": "Vote",
+      "type": "f",
+      "name": "Vote_chatId_Chat_id_fk",
+      "definition": "FOREIGN KEY (\"chatId\") REFERENCES \"Chat\"(id)"
+    },
+    {
+      "table_name": "Vote",
+      "type": "f",
+      "name": "Vote_messageId_Message_id_fk",
+      "definition": "FOREIGN KEY (\"messageId\") REFERENCES \"Message\"(id)"
+    },
+    {
+      "table_name": "Vote_v2",
+      "type": "f",
+      "name": "Vote_v2_chatId_Chat_id_fk",
+      "definition": "FOREIGN KEY (\"chatId\") REFERENCES \"Chat\"(id)"
+    },
+    {
+      "table_name": "Vote_v2",
+      "type": "f",
+      "name": "Vote_v2_messageId_Message_v2_id_fk",
+      "definition": "FOREIGN KEY (\"messageId\") REFERENCES \"Message_v2\"(id)"
+    },
+    {
+      "table_name": "agents",
+      "type": "f",
+      "name": "agents_org_id_fkey",
+      "definition": "FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "integrations",
+      "type": "f",
+      "name": "integrations_app_id_fkey",
+      "definition": "FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "media",
+      "type": "f",
+      "name": "media_bucket_id_fkey",
+      "definition": "FOREIGN KEY (bucket_id) REFERENCES storage_buckets(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "memberships",
+      "type": "f",
+      "name": "memberships_org_id_fkey",
+      "definition": "FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "memberships",
+      "type": "f",
+      "name": "memberships_role_id_fkey",
+      "definition": "FOREIGN KEY (role_id) REFERENCES roles(id)"
+    },
+    {
+      "table_name": "products",
+      "type": "f",
+      "name": "products_org_id_fkey",
+      "definition": "FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "transactions",
+      "type": "f",
+      "name": "transactions_wallet_id_fkey",
+      "definition": "FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON DELETE CASCADE"
+    }
+  ],
+  "columns": [
+    {
+      "table_name": "Affiliate",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Affiliate",
+      "column_name": "code",
+      "sql_type": "character varying(64)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Affiliate",
+      "column_name": "name",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Affiliate",
+      "column_name": "platform",
+      "sql_type": "character varying(64)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Affiliate",
+      "column_name": "commissionPct",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": "20"
+    },
+    {
+      "table_name": "Affiliate",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "AgentMessage",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "AgentMessage",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "AgentMessage",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "AgentMessage",
+      "column_name": "conversationKey",
+      "sql_type": "character varying(128)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "AgentMessage",
+      "column_name": "role",
+      "sql_type": "character varying(16)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "AgentMessage",
+      "column_name": "content",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "AgentMessage",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "column_name": "conversationId",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "column_name": "turns",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "column_name": "credits",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "slug",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "lang",
+      "sql_type": "character varying(8)",
+      "not_null": true,
+      "default_expr": "'en'::character varying"
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "title",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "excerpt",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "body",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "keyword",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "status",
+      "sql_type": "character varying(16)",
+      "not_null": true,
+      "default_expr": "'draft'::character varying"
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "author",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": "'Zooka AI'::text"
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "published_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "BlogPost",
+      "column_name": "updated_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Chat",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Chat",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Chat",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Chat",
+      "column_name": "title",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Chat",
+      "column_name": "visibility",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": "'private'::character varying"
+    },
+    {
+      "table_name": "Chat",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Document",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Document",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Document",
+      "column_name": "title",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Document",
+      "column_name": "content",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Document",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Document",
+      "column_name": "text",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": "'text'::character varying"
+    },
+    {
+      "table_name": "Document",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "GoogleDriveConnection",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "GoogleDriveConnection",
+      "column_name": "encryptedTokens",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "GoogleDriveConnection",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "GoogleDriveConnection",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "GoogleDriveConnection",
+      "column_name": "connectionId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "GuestUsage",
+      "column_name": "key",
+      "sql_type": "character varying(128)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "GuestUsage",
+      "column_name": "count",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "GuestUsage",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "email",
+      "sql_type": "character varying(254)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "role",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": "'member'::character varying"
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "invitedBy",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "expiresAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Invitation",
+      "column_name": "acceptedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "actionType",
+      "sql_type": "character varying(16)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "prompt",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "status",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": "'queued'::character varying"
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "assetUrl",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "error",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "MediaJob",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Message",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Message",
+      "column_name": "chatId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message",
+      "column_name": "role",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message",
+      "column_name": "content",
+      "sql_type": "json",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message_v2",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Message_v2",
+      "column_name": "chatId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message_v2",
+      "column_name": "role",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message_v2",
+      "column_name": "parts",
+      "sql_type": "json",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message_v2",
+      "column_name": "attachments",
+      "sql_type": "json",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Message_v2",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "N8nConnection",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "N8nConnection",
+      "column_name": "encryptedCredentials",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "N8nConnection",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "N8nConnection",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "provider",
+      "sql_type": "character varying(32)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "encryptedTokens",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "accountId",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "accountName",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "avatarUrl",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "scopes",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "tokenExpiresAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "OAuthConnection",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Organization",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Organization",
+      "column_name": "name",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Organization",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "OrganizationMember",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "OrganizationMember",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "OrganizationMember",
+      "column_name": "role",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": "'member'::character varying"
+    },
+    {
+      "table_name": "OrganizationMember",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "PasswordResetToken",
+      "column_name": "tokenHash",
+      "sql_type": "character varying(64)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "PasswordResetToken",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "PasswordResetToken",
+      "column_name": "expiresAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "PasswordResetToken",
+      "column_name": "usedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "PasswordResetToken",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Project",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Project",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Project",
+      "column_name": "createdBy",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Project",
+      "column_name": "name",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Project",
+      "column_name": "subdomain",
+      "sql_type": "character varying(63)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Project",
+      "column_name": "customDomain",
+      "sql_type": "character varying(253)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Project",
+      "column_name": "status",
+      "sql_type": "character varying(16)",
+      "not_null": true,
+      "default_expr": "'CREATING'::character varying"
+    },
+    {
+      "table_name": "Project",
+      "column_name": "templateId",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Project",
+      "column_name": "templateConfig",
+      "sql_type": "json",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Project",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Project",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "code",
+      "sql_type": "character varying(64)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "event",
+      "sql_type": "character varying(16)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "plan",
+      "sql_type": "character varying(32)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "amountCents",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "externalRef",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ReferralEvent",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Stream",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Stream",
+      "column_name": "chatId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Stream",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "StudioProject",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "StudioProject",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "StudioProject",
+      "column_name": "name",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "StudioProject",
+      "column_name": "html",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "StudioProject",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "StudioProject",
+      "column_name": "updatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "plan",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": "'free'::character varying"
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "status",
+      "sql_type": "character varying",
+      "not_null": true,
+      "default_expr": "'active'::character varying"
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "externalCustomerId",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "externalSubscriptionId",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "periodEnd",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Subscription",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "documentId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "documentCreatedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "originalText",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "suggestedText",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "isResolved",
+      "sql_type": "boolean",
+      "not_null": true,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Suggestion",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "UsageEvent",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "UsageEvent",
+      "column_name": "organizationId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "UsageEvent",
+      "column_name": "userId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "UsageEvent",
+      "column_name": "event",
+      "sql_type": "character varying(64)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "UsageEvent",
+      "column_name": "quantity",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": "1"
+    },
+    {
+      "table_name": "UsageEvent",
+      "column_name": "createdAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "User",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "User",
+      "column_name": "email",
+      "sql_type": "character varying(64)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "User",
+      "column_name": "password",
+      "sql_type": "character varying(64)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "Vote",
+      "column_name": "chatId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Vote",
+      "column_name": "messageId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Vote",
+      "column_name": "isUpvoted",
+      "sql_type": "boolean",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Vote_v2",
+      "column_name": "chatId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Vote_v2",
+      "column_name": "messageId",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "Vote_v2",
+      "column_name": "isUpvoted",
+      "sql_type": "boolean",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "WebhookEvent",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "WebhookEvent",
+      "column_name": "provider",
+      "sql_type": "character varying(32)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "WebhookEvent",
+      "column_name": "externalId",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "WebhookEvent",
+      "column_name": "payload",
+      "sql_type": "json",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "WebhookEvent",
+      "column_name": "receivedAt",
+      "sql_type": "timestamp without time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "agents",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "agents",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "agents",
+      "column_name": "org_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "agents",
+      "column_name": "commission_rate",
+      "sql_type": "numeric(5,4)",
+      "not_null": false,
+      "default_expr": "0.0"
+    },
+    {
+      "table_name": "agents",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "agents",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "org_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "job_type",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "prompt",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "status",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": "'queued'::text"
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "result_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "provider",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "provider_response",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "ai_jobs",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "apps",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "apps",
+      "column_name": "owner",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "apps",
+      "column_name": "title",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "apps",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "apps",
+      "column_name": "short_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "apps",
+      "column_name": "repo_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "apps",
+      "column_name": "live_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "apps",
+      "column_name": "visibility",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": "'private'::text"
+    },
+    {
+      "table_name": "apps",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "apps",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "id",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "name",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "name_ar",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "category",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "description_ar",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "auth_type",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": "'oauth2'::text"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "scopes",
+      "sql_type": "text[]",
+      "not_null": true,
+      "default_expr": "'{}'::text[]"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "status",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": "'available'::text"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "is_managed",
+      "sql_type": "boolean",
+      "not_null": true,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "capabilities",
+      "sql_type": "text[]",
+      "not_null": true,
+      "default_expr": "'{}'::text[]"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "docs_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "sort_order",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": "100"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "integration_provider",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": true,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "app_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "provider",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "provider_user_id",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "access_token",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "refresh_token",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "meta",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "integrations",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "media",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "media",
+      "column_name": "owner_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "media",
+      "column_name": "owner_type",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "media",
+      "column_name": "bucket",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "media",
+      "column_name": "path",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "media",
+      "column_name": "type",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "media",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "media",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "media",
+      "column_name": "bucket_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "memberships",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "memberships",
+      "column_name": "org_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "memberships",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "memberships",
+      "column_name": "role_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "memberships",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "messages",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "messages",
+      "column_name": "channel",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "messages",
+      "column_name": "sender_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "messages",
+      "column_name": "payload",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "messages",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "name",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "domain",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "country",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "organizations",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "products",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "products",
+      "column_name": "org_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "products",
+      "column_name": "title",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "products",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "products",
+      "column_name": "price_cents",
+      "sql_type": "bigint",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "products",
+      "column_name": "currency",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": "'USD'::text"
+    },
+    {
+      "table_name": "products",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "products",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "roles",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "roles",
+      "column_name": "name",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "roles",
+      "column_name": "permissions",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": "'{}'::jsonb"
+    },
+    {
+      "table_name": "roles",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "storage_buckets",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "storage_buckets",
+      "column_name": "name",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "storage_buckets",
+      "column_name": "public",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "storage_buckets",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "storage_buckets",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "wallet_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "amount_cents",
+      "sql_type": "bigint",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "currency",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": "'USD'::text"
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "status",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": "'pending'::text"
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "provider",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "provider_data",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "transactions",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "wallets",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "wallets",
+      "column_name": "owner_type",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "wallets",
+      "column_name": "owner_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "wallets",
+      "column_name": "balance_cents",
+      "sql_type": "bigint",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "wallets",
+      "column_name": "currency",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": "'USD'::text"
+    },
+    {
+      "table_name": "wallets",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "wallets",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "action_type",
+      "sql_type": "character varying(100)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "entity_type",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "entity_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "details",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "ip_address",
+      "sql_type": "character varying(45)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "user_agent",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "location_data",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "content_type",
+      "sql_type": "character varying(50)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "prompt",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "result_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "result_data",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "model_used",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "generation_params",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "status",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'pending'::character varying"
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "error_message",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "processing_time_ms",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "landmark_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "booking_date",
+      "sql_type": "date",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "guests",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "1"
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "total_price",
+      "sql_type": "numeric(10,2)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "status",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": "'pending'::character varying"
+    },
+    {
+      "table_name": "zooka_bookings",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "owner_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "name",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "logo_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "industry",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "website",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "email",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "phone",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "address",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "social_links",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "employees_count",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "1"
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "is_verified",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "settings",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_businesses",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "contact_name",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "phone",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "email",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "country",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "is_verified",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_contacts",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "participants",
+      "sql_type": "uuid[]",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "type",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'direct'::character varying"
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "name",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "avatar_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "last_message_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "last_message_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "is_archived",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "settings",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_conversations",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "sender_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "recipient_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "gift_type",
+      "sql_type": "character varying(50)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "title",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "message",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "value",
+      "sql_type": "numeric(12,2)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "currency",
+      "sql_type": "character varying(10)",
+      "not_null": false,
+      "default_expr": "'USD'::character varying"
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "status",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'pending'::character varying"
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "claimed_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "expires_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_gifts",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "name",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "name_ar",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "location",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "latitude",
+      "sql_type": "numeric(10,8)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "longitude",
+      "sql_type": "numeric(11,8)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "price",
+      "sql_type": "numeric(10,2)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "rating",
+      "sql_type": "numeric(3,2)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "image_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "category",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "title",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "price",
+      "sql_type": "numeric(12,2)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "currency",
+      "sql_type": "character varying(10)",
+      "not_null": false,
+      "default_expr": "'USD'::character varying"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "category",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "images",
+      "sql_type": "text[]",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "stock_quantity",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "is_active",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "true"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "rating",
+      "sql_type": "numeric(3,2)",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "reviews_count",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "file_name",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "file_type",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "file_size",
+      "sql_type": "bigint",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "mime_type",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "storage_path",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "public_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "thumbnail_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "folder_id",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "is_public",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "download_count",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_media_files",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_messages",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_messages",
+      "column_name": "sender_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_messages",
+      "column_name": "receiver_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_messages",
+      "column_name": "content",
+      "sql_type": "text",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_messages",
+      "column_name": "is_read",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_messages",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "type",
+      "sql_type": "character varying(50)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "title",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "message",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "data",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "is_read",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "action_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "icon",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_notifications",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "product_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "quantity",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": "1"
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "unit_price",
+      "sql_type": "numeric(12,2)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "total_price",
+      "sql_type": "numeric(12,2)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "currency",
+      "sql_type": "character varying(10)",
+      "not_null": false,
+      "default_expr": "'USD'::character varying"
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "status",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": "'pending'::character varying"
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "shipping_address",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "payment_method",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "payment_id",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "notes",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_orders",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "amount",
+      "sql_type": "numeric(12,2)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "currency",
+      "sql_type": "character varying(10)",
+      "not_null": false,
+      "default_expr": "'USD'::character varying"
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "type",
+      "sql_type": "character varying(50)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "status",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'pending'::character varying"
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "payment_method",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "provider",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "provider_payment_id",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "metadata",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "refund_amount",
+      "sql_type": "numeric(12,2)",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "refunded_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_payments",
+      "column_name": "completed_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "name",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "html_content",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "css_content",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "js_content",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "is_public",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_projects",
+      "column_name": "updated_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "entity_type",
+      "sql_type": "character varying(50)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "entity_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "rating",
+      "sql_type": "integer",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "title",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "content",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "pros",
+      "sql_type": "text[]",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "cons",
+      "sql_type": "text[]",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "images",
+      "sql_type": "text[]",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "is_verified",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "helpful_count",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_reviews",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "language",
+      "sql_type": "character varying(10)",
+      "not_null": false,
+      "default_expr": "'ar'::character varying"
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "theme",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'dark'::character varying"
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "notifications_enabled",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "true"
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "prayer_times_enabled",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "true"
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "hijri_calendar_enabled",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "true"
+    },
+    {
+      "table_name": "zooka_settings",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "platform",
+      "sql_type": "character varying(50)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "account_name",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "account_id",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "access_token",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "refresh_token",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "token_expires_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "followers_count",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "following_count",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "posts_count",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "is_connected",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "true"
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "last_sync_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "plan_id",
+      "sql_type": "character varying(100)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "plan_name",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "price",
+      "sql_type": "numeric(12,2)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "currency",
+      "sql_type": "character varying(10)",
+      "not_null": false,
+      "default_expr": "'USD'::character varying"
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "billing_cycle",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'monthly'::character varying"
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "status",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'active'::character varying"
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "features",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "started_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "expires_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "cancelled_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "payment_method",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "stripe_subscription_id",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "title",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "due_date",
+      "sql_type": "date",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "priority",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'medium'::character varying"
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "status",
+      "sql_type": "character varying(20)",
+      "not_null": false,
+      "default_expr": "'pending'::character varying"
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "category",
+      "sql_type": "character varying(100)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "tags",
+      "sql_type": "text[]",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "reminder_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "completed_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "is_recurring",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "recurrence_pattern",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_tasks",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "subject",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "priority",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": "'medium'::character varying"
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "status",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": "'open'::character varying"
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "assigned_to",
+      "sql_type": "uuid",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_tickets",
+      "column_name": "updated_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "wallet_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "type",
+      "sql_type": "character varying(50)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "amount",
+      "sql_type": "numeric(15,2)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "description",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "status",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": "'completed'::character varying"
+    },
+    {
+      "table_name": "zooka_transactions",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "avatar_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "cover_image_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "bio",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "location",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "website",
+      "sql_type": "character varying(255)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "social_links",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "preferences",
+      "sql_type": "jsonb",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "subscription_tier",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": "'free'::character varying"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "subscription_expires_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "total_storage_used",
+      "sql_type": "bigint",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "storage_limit",
+      "sql_type": "bigint",
+      "not_null": false,
+      "default_expr": "104857600"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "api_calls_used",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "api_calls_limit",
+      "sql_type": "integer",
+      "not_null": false,
+      "default_expr": "1000"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "created_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "column_name": "updated_at",
+      "sql_type": "timestamp with time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "email",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "full_name",
+      "sql_type": "character varying(255)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "phone",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "avatar_url",
+      "sql_type": "text",
+      "not_null": false,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "role",
+      "sql_type": "character varying(50)",
+      "not_null": false,
+      "default_expr": "'user'::character varying"
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "is_verified",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_users",
+      "column_name": "updated_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    },
+    {
+      "table_name": "zooka_wallets",
+      "column_name": "id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": "gen_random_uuid()"
+    },
+    {
+      "table_name": "zooka_wallets",
+      "column_name": "user_id",
+      "sql_type": "uuid",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_wallets",
+      "column_name": "currency",
+      "sql_type": "character varying(10)",
+      "not_null": true,
+      "default_expr": null
+    },
+    {
+      "table_name": "zooka_wallets",
+      "column_name": "balance",
+      "sql_type": "numeric(15,2)",
+      "not_null": false,
+      "default_expr": "0"
+    },
+    {
+      "table_name": "zooka_wallets",
+      "column_name": "is_primary",
+      "sql_type": "boolean",
+      "not_null": false,
+      "default_expr": "false"
+    },
+    {
+      "table_name": "zooka_wallets",
+      "column_name": "created_at",
+      "sql_type": "timestamp without time zone",
+      "not_null": false,
+      "default_expr": "now()"
+    }
+  ],
+  "row_counts": [
+    {
+      "table_name": "Affiliate",
+      "n": 0
+    },
+    {
+      "table_name": "AgentMessage",
+      "n": 0
+    },
+    {
+      "table_name": "Base44AgentSession",
+      "n": 0
+    },
+    {
+      "table_name": "BlogPost",
+      "n": 0
+    },
+    {
+      "table_name": "Chat",
+      "n": 0
+    },
+    {
+      "table_name": "Document",
+      "n": 0
+    },
+    {
+      "table_name": "GoogleDriveConnection",
+      "n": 0
+    },
+    {
+      "table_name": "GuestUsage",
+      "n": 0
+    },
+    {
+      "table_name": "Invitation",
+      "n": 0
+    },
+    {
+      "table_name": "MediaJob",
+      "n": 0
+    },
+    {
+      "table_name": "Message",
+      "n": 0
+    },
+    {
+      "table_name": "Message_v2",
+      "n": 0
+    },
+    {
+      "table_name": "N8nConnection",
+      "n": 0
+    },
+    {
+      "table_name": "OAuthConnection",
+      "n": 0
+    },
+    {
+      "table_name": "Organization",
+      "n": 0
+    },
+    {
+      "table_name": "OrganizationMember",
+      "n": 0
+    },
+    {
+      "table_name": "PasswordResetToken",
+      "n": 0
+    },
+    {
+      "table_name": "Project",
+      "n": 0
+    },
+    {
+      "table_name": "ReferralEvent",
+      "n": 0
+    },
+    {
+      "table_name": "Stream",
+      "n": 0
+    },
+    {
+      "table_name": "StudioProject",
+      "n": 0
+    },
+    {
+      "table_name": "Subscription",
+      "n": 0
+    },
+    {
+      "table_name": "Suggestion",
+      "n": 0
+    },
+    {
+      "table_name": "UsageEvent",
+      "n": 0
+    },
+    {
+      "table_name": "User",
+      "n": 0
+    },
+    {
+      "table_name": "Vote",
+      "n": 0
+    },
+    {
+      "table_name": "Vote_v2",
+      "n": 0
+    },
+    {
+      "table_name": "WebhookEvent",
+      "n": 0
+    },
+    {
+      "table_name": "agents",
+      "n": 0
+    },
+    {
+      "table_name": "ai_jobs",
+      "n": 0
+    },
+    {
+      "table_name": "apps",
+      "n": 0
+    },
+    {
+      "table_name": "integration_provider",
+      "n": 26
+    },
+    {
+      "table_name": "integrations",
+      "n": 0
+    },
+    {
+      "table_name": "media",
+      "n": 0
+    },
+    {
+      "table_name": "memberships",
+      "n": 0
+    },
+    {
+      "table_name": "messages",
+      "n": 0
+    },
+    {
+      "table_name": "organizations",
+      "n": 0
+    },
+    {
+      "table_name": "products",
+      "n": 0
+    },
+    {
+      "table_name": "roles",
+      "n": 0
+    },
+    {
+      "table_name": "storage_buckets",
+      "n": 0
+    },
+    {
+      "table_name": "transactions",
+      "n": 0
+    },
+    {
+      "table_name": "wallets",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_activity_logs",
+      "n": 5
+    },
+    {
+      "table_name": "zooka_ai_content",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_bookings",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_businesses",
+      "n": 3
+    },
+    {
+      "table_name": "zooka_contacts",
+      "n": 5
+    },
+    {
+      "table_name": "zooka_conversations",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_gifts",
+      "n": 3
+    },
+    {
+      "table_name": "zooka_landmarks",
+      "n": 6
+    },
+    {
+      "table_name": "zooka_marketplace_products",
+      "n": 16
+    },
+    {
+      "table_name": "zooka_media_files",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_messages",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_notifications",
+      "n": 5
+    },
+    {
+      "table_name": "zooka_orders",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_payments",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_projects",
+      "n": 2
+    },
+    {
+      "table_name": "zooka_reviews",
+      "n": 4
+    },
+    {
+      "table_name": "zooka_settings",
+      "n": 1
+    },
+    {
+      "table_name": "zooka_social_accounts",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_subscriptions",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_tasks",
+      "n": 5
+    },
+    {
+      "table_name": "zooka_tickets",
+      "n": 2
+    },
+    {
+      "table_name": "zooka_transactions",
+      "n": 5
+    },
+    {
+      "table_name": "zooka_user_profiles_extended",
+      "n": 0
+    },
+    {
+      "table_name": "zooka_users",
+      "n": 1
+    },
+    {
+      "table_name": "zooka_wallets",
+      "n": 4
+    }
+  ]
+}

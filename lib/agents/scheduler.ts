@@ -1,10 +1,15 @@
 import { withPlatformClient } from "@/lib/db/platform-client";
-import { firstAgentIdentity } from "@/lib/agents/command-center";
+import {
+  agentIdentityForTask,
+  failPendingTask,
+  firstAgentIdentityWithTool,
+} from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
+import { skillBundleNames, skillName } from "@/lib/workspace/skills/validation";
 
 /**
  * The scheduler: chooses what runs next, then hands each task to its own
@@ -62,6 +67,9 @@ type Candidate = {
   organizationId: string;
   createdAt: Date;
   payload: Record<string, unknown> | null;
+  title?: string | null;
+  instruction?: string | null;
+  ownerAgentId?: string | null;
 };
 
 /**
@@ -72,9 +80,59 @@ type Candidate = {
  * the task said one thing and the worker did another. A task naming a tool the worker does not
  * implement falls back rather than silently running the wrong one.
  */
-function toolForTask(task: Candidate, config: SchedulerConfig) {
+export function toolForTask(task: Candidate, config: SchedulerConfig) {
   const declared = task.payload && typeof task.payload.tool === "string" ? task.payload.tool : null;
-  return declared && WORKER_TOOLS[declared] ? declared : config.tool;
+  if (declared && WORKER_TOOLS[declared]) return declared;
+  // A task written by a person names its tool in words, not in a payload (the task form sends
+  // none). Defaulting to the repository inspector made a readiness check fail on a GitHub token
+  // it never needed. The first tool the text names, in the order it appears, wins; a task that
+  // names none keeps the configured fallback.
+  const text = `${task.title ?? ""}\n${task.instruction ?? ""}`;
+  let best: { name: string; at: number } | null = null;
+  for (const name of Object.keys(WORKER_TOOLS)) {
+    const at = text.indexOf(name);
+    if (at >= 0 && (best === null || at < best.at)) best = { name, at };
+  }
+  return best ? best.name : config.tool;
+}
+
+/** Trims to a maximum length without cutting a surrogate pair in half. */
+function clip(value: string, max: number): string {
+  const chars = Array.from(value.trim().replace(/\s+/g, " "));
+  return chars.length > max ? chars.slice(0, max).join("").trim() : chars.join("");
+}
+
+/**
+ * Arguments for a tool chosen from the task's own words.
+ *
+ * A task created from the form carries only a title and an instruction. When its tool is
+ * inferred from that text, the tool still needs its arguments: the readiness report
+ * refused every such task with invalid_label (seen in production on 2026-11-21, task
+ * ec235d80). The title is the label the person already wrote; nothing is invented. An
+ * explicit payload value always wins over these.
+ */
+export function argumentsFromText(tool: string, task: Candidate): Record<string, unknown> {
+  if (tool === "load_skill") {
+    const text = `${task.title ?? ""}\n${task.instruction ?? ""}`;
+    const matches = [...text.matchAll(/\bload_skill[ \t]+([a-z0-9-]+(?:,[a-z0-9-]+)*)(?![a-zA-Z0-9_,-])/g)];
+    if (matches.length !== 1) return {};
+    const names = matches[0][1].split(",");
+    if (names.length === 1 && skillName.safeParse(names[0]).success) return { name: names[0] };
+    if (skillBundleNames.safeParse(names).success) return { names };
+    return {};
+  }
+  const title = clip(task.title ?? "", 120);
+  const instruction = clip(task.instruction ?? "", 2000);
+  if (tool === "workspace_readiness_inspect" && title.length >= 3) {
+    return { label: clip(title, 60) };
+  }
+  if (tool === "project_document_create") {
+    const args: Record<string, unknown> = {};
+    if (title.length >= 3) args.title = title;
+    if (instruction.length >= 20) args.brief = instruction;
+    return args;
+  }
+  return {};
 }
 
 /**
@@ -105,6 +163,40 @@ function selectFairly(
   return chosen;
 }
 
+// Only refusals that cannot clear on their own leave the queue. A task waiting
+// for approval (approval_required) or one that lost a claim race to another
+// worker is not failed: it either proceeds after approval or is owned elsewhere.
+const PERMANENT_PRE_CLAIM_REFUSALS = new Set([
+  "no_agent_with_tool",
+  "tool_not_assigned",
+  "tool_not_authorized",
+  "stored_probe_mismatch",
+  "approval_rejected",
+]);
+
+export function isPermanentPreClaimRefusal(outcome: {
+  status: string;
+  executionId: string | null;
+  error?: string;
+}) {
+  return (
+    outcome.status === "rejected" &&
+    !outcome.executionId &&
+    outcome.error !== undefined &&
+    PERMANENT_PRE_CLAIM_REFUSALS.has(outcome.error)
+  );
+}
+
+async function failPreClaimRejection(task: Candidate, error: string | undefined) {
+  await withCommanderScope(task.organizationId, () =>
+    failPendingTask({
+      organizationId: task.organizationId,
+      taskId: task.id,
+      reason: `Rejected before claim: ${error ?? "unknown_error"}`,
+    })
+  );
+}
+
 export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Promise<SchedulerResult> {
   const config = schedulerConfig(overrides);
 
@@ -130,8 +222,8 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
     try {
       // 1. Repair first: a task whose worker died must not block its workspace.
       const expired = await sql<
-        { id: string; taskId: string; organizationId: string }[]
-      >`select id, "taskId", "organizationId" from "AgentExecution"
+        { id: string; taskId: string; organizationId: string; tool: string }[]
+      >`select id, "taskId", "organizationId", tool from "AgentExecution"
         where status = 'running' and "leaseExpiresAt" is not null and "leaseExpiresAt" < now()
         limit 50`;
       // Recurring schedules become tasks before anything is dispatched, inside this pass and
@@ -139,20 +231,20 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
     // an INSERT that relies on the unique ("scheduleId", "scheduledFor") index, not on this
     // lock being the only writer.
     let materialised = { created: 0, advanced: 0, skipped: 0 };
+    let materialiseError: string | null = null;
     try {
       materialised = await materialiseDueSchedules({});
     } catch (error) {
       // A schedule that cannot be materialised must not stop execution of the tasks that
       // already exist; it is reported in the run row instead.
-      console.error(JSON.stringify({
-        event: "schedule_materialisation_failed",
-        error: error instanceof Error ? error.message : String(error),
-      }));
+      materialiseError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      console.error(JSON.stringify({ event: "schedule_materialisation_failed" }));
     }
 
     const repaired = await reclaimExpiredLeases(
         withCommanderScope,
-        expired.map((row) => ({ executionId: row.id, taskId: row.taskId, organizationId: row.organizationId }))
+        expired.map((row) => ({ executionId: row.id, taskId: row.taskId, organizationId: row.organizationId, tool: row.tool })),
+        (tool) => WORKER_TOOLS[tool]?.readOnly === true
       );
 
       // 2. Capacity, from what is actually running.
@@ -166,7 +258,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
       if (capacity === 0) {
         await sql`update "SchedulerRun" set status='idle', "finishedAt"=now(),
                   "reclaimedCount"=${repaired.length},
-                  detail=${sql.json({ reason: "global_limit_reached", totalRunning })}
+                  detail=${sql.json({ reason: "global_limit_reached", totalRunning, materialised, materialiseError })}
                   where id = ${runId}`;
         return {
           ran: true,
@@ -185,31 +277,65 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
       const candidateLimit = Math.max(20, config.batchSize * 20);
       const candidates = config.organizationId
         ? await sql<Candidate[]>`
-            select id, "organizationId", "createdAt", payload from "AgentTask"
+            select id, "organizationId", "createdAt", payload, title, instruction, "ownerAgentId" from "AgentTask"
             where status = 'pending' and "organizationId" = ${config.organizationId}
             order by "createdAt" asc limit ${candidateLimit}`
         : await sql<Candidate[]>`
-            select id, "organizationId", "createdAt", payload from "AgentTask"
+            select id, "organizationId", "createdAt", payload, title, instruction, "ownerAgentId" from "AgentTask"
             where status = 'pending' order by "createdAt" asc limit ${candidateLimit}`;
       const chosen = selectFairly(candidates, runningByOrg, config, capacity);
 
       // 4. Each task runs inside its own workspace's transaction.
       const outcomes: SchedulerResult["outcomes"] = [];
       for (const task of chosen) {
-        const agent = await withCommanderScope(task.organizationId, () => firstAgentIdentity(task.organizationId));
+        const tool = toolForTask(task, config);
+        // An assigned task runs as its agent or not at all. An unassigned one runs as an
+        // active agent already allowed its tool (never the internal inspector), instead of
+        // the oldest agent whatever its tools.
+        const agent = await withCommanderScope(task.organizationId, () =>
+          task.ownerAgentId
+            ? agentIdentityForTask(task.organizationId, task.ownerAgentId)
+            : firstAgentIdentityWithTool(task.organizationId, tool)
+        );
         if (!agent) {
-          outcomes.push({ taskId: task.id, organizationId: task.organizationId, status: "rejected", error: "no_agent_identity" });
+          const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_with_tool";
+          await failPreClaimRejection(task, error);
+          outcomes.push({
+            taskId: task.id,
+            organizationId: task.organizationId,
+            status: "rejected",
+            // An assigned agent that is gone or disabled is not silently replaced by another one.
+            error,
+          });
           continue;
         }
-        const tool = toolForTask(task, config);
+        if (tool === "github_repo_inspect" && task.payload?.secretName !== undefined) {
+          await failPreClaimRejection(task, "named_secret_not_supported");
+          outcomes.push({
+            taskId: task.id,
+            organizationId: task.organizationId,
+            status: "rejected",
+            tool,
+            error: "named_secret_not_supported",
+          });
+          continue;
+        }
         const outcome = await withCommanderScope(task.organizationId, () =>
           runTask(agent as never, {
             taskId: task.id,
             tool,
             fetchImpl: config.fetchImpl,
-            payload: toolPayloadFor(tool, task.payload),
+            payload: task.payload?.tool === "github_repo_probe"
+              ? task.payload
+              : toolPayloadFor(tool, {
+                  ...(task.payload?.tool === "load_skill" ? {} : argumentsFromText(tool, task)),
+                  ...(task.payload ?? {}),
+                }),
           })
         );
+        if (isPermanentPreClaimRefusal(outcome)) {
+          await failPreClaimRejection(task, outcome.error);
+        }
         outcomes.push({
           taskId: outcome.taskId,
           organizationId: task.organizationId,
@@ -227,7 +353,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
                 "claimedCount"=${chosen.length}, "succeededCount"=${succeeded},
                 "failedCount"=${failed}, "skippedCount"=${skipped},
                 "reclaimedCount"=${repaired.length},
-                detail=${sql.json({ config, outcomes, repaired })}
+                detail=${sql.json({ config, outcomes, repaired, materialised, materialiseError })}
                 where id = ${runId}`;
 
       return {

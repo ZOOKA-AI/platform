@@ -1,7 +1,16 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { adminPageDenial, isAdminPagePath } from "@/lib/auth/admin-page-access";
+import { safeCallbackPath } from "@/lib/auth/safe-callback";
 import { guestRegex, isDevelopmentEnvironment } from "./lib/constants";
+import {
+  ATTRIBUTION_COOKIE,
+  ATTRIBUTION_MAX_AGE_SECONDS,
+  parseAttribution,
+  serializeAttribution,
+} from "./lib/growth/attribution";
 import { isNavigation, requestIdFrom } from "./lib/http/request-id";
+import { verifySharedSecret } from "./lib/webhooks/security";
 
 /**
  * Routes that require an authenticated session. Anything not listed here is
@@ -16,22 +25,11 @@ import { isNavigation, requestIdFrom } from "./lib/http/request-id";
 const AGENT_KEY_ENDPOINTS = ["/api/agents/worker", "/api/agents/heartbeat"];
 
 /**
- * The refusal a signed-in member receives from the admin command center.
- *
- * It is a real 403 from the proxy, not a rendered page with a 200, because a streamed
- * server render commits its status before a layout can stop it: the layout's own check
- * would arrive too late to mean anything to a client, a log line or a monitor.
+ * TikTok keeps its existing route-level authentication. The growth report
+ * requires a valid machine credential at both the proxy and the handler.
  */
-const ADMIN_FORBIDDEN_HTML = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>403 — لوحة الإدارة</title>
-<style>html,body{margin:0;height:100%;background:#050a14;color:#e8eefc;font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
-main{display:grid;place-items:center;height:100%;padding:24px;text-align:center}
-h1{margin:0 0 8px;font-size:20px;font-weight:600}p{margin:4px 0;color:#93a4c4;font-size:14px}
-a{color:#2E86AB;text-decoration:none}code{color:#A23B72}</style></head>
-<body><main><div><h1>هذه اللوحة للأدمن فقط</h1>
-<p>This command center is admin-only.</p>
-<p><code>403</code></p>
-<p><a href="/workspace/home">العودة إلى مساحة العمل</a></p></div></main></body></html>`;
+const N8N_SERVICE_ENDPOINT = "/api/integrations/n8n/tiktok/run";
+const N8N_GROWTH_REPORT = "/api/integrations/n8n/growth/report";
 
 const PROTECTED_PREFIXES = [
   "/chat",
@@ -44,11 +42,121 @@ const PROTECTED_PREFIXES = [
   "/api",
 ];
 
+/**
+ * `/templates/<token>` renders a public agent template. The page resolves the
+ * token inside a Suspense boundary (cacheComponents refuses uncached data outside
+ * one), so the shell streams before the lookup runs. That means an unknown token
+ * answers 200 with a "not found" body: a soft 404 on an unbounded URL space, and
+ * the one case the page itself cannot fix.
+ *
+ * The decision therefore happens here, before React renders:
+ *   1. A token of the wrong shape cannot exist (lib/agents/templates.ts issues
+ *      32 random bytes as base64url, always 43 characters), so it is refused
+ *      outright, with no database work at all.
+ *   2. A well-shaped token is checked against the same public endpoint the page
+ *      uses. A 404 there is a real 404 here; any other answer, including an
+ *      error or a timeout, falls through to the page so a probe failure can
+ *      never take the page down.
+ */
+const TEMPLATE_PATH = /^\/templates\/([^/]+)\/?$/;
+const TEMPLATE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const TEMPLATE_PROBE_TIMEOUT_MS = 2000;
+
+function templateTokenFrom(pathname: string): string | null {
+  const match = TEMPLATE_PATH.exec(pathname);
+  return match ? match[1] : null;
+}
+
+function templateNotFound(requestId: string) {
+  return new NextResponse(
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>404 · Page not found</title></head><body style="margin:0;background:#080D1B;color:#F8F9FA;font-family:Segoe UI,Tahoma,Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center"><div><p style="font-size:64px;margin:0;font-weight:700">404</p><p style="opacity:.7;margin:12px 0 24px">This agent template does not exist.</p><a href="/" style="color:#3978FF;text-decoration:none">zooka-ai.com</a></div></body></html>',
+    {
+      status: 404,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "x-request-id": requestId,
+        "cache-control": "no-store",
+      },
+    }
+  );
+}
+
+/**
+ * `false` only when the endpoint itself said 404. Any other outcome, including a
+ * 500, a timeout or a network failure, returns `true` so the request falls
+ * through to the page: a probe that cannot answer must never decide the status.
+ */
+async function templateExists(
+  request: NextRequest,
+  token: string
+): Promise<boolean> {
+  try {
+    const probe = new URL(
+      `/api/templates/${encodeURIComponent(token)}`,
+      request.nextUrl.origin
+    );
+    const response = await fetch(probe, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(TEMPLATE_PROBE_TIMEOUT_MS),
+    });
+    return response.status !== 404;
+  } catch {
+    return true;
+  }
+}
+
 export async function proxy(request: NextRequest) {
   const requestId = requestIdFrom(request.headers);
+  if (request.method === "GET") {
+    const templateToken = templateTokenFrom(request.nextUrl.pathname);
+    if (templateToken !== null) {
+      const impossible = !TEMPLATE_TOKEN.test(templateToken);
+      if (impossible || !(await templateExists(request, templateToken))) {
+        return templateNotFound(requestId);
+      }
+    }
+  }
   const response = await route(request, requestId);
   response.headers.set("x-request-id", requestId);
+  rememberAttribution(request, response);
   return response;
+}
+
+/**
+ * Records the acquisition channel on the visitor's first landing.
+ *
+ * First touch wins, so an existing cookie is never overwritten: a visitor who
+ * arrived from an AI assistant and later returns through a direct visit must
+ * still be credited to the assistant, otherwise every channel report drifts
+ * towards "direct". Internal navigation and direct visits write nothing, so a
+ * plain page view never invents a channel.
+ *
+ * The cookie is httpOnly because only the server reads it at sign-up, and the
+ * visitor's own browser scripts have no use for it.
+ */
+function rememberAttribution(request: NextRequest, response: Response) {
+  if (request.method !== "GET" || !(response instanceof NextResponse)) {
+    return;
+  }
+  if (request.cookies.get(ATTRIBUTION_COOKIE)?.value) {
+    return;
+  }
+  const attribution = parseAttribution(
+    request.nextUrl,
+    request.headers.get("referer")
+  );
+  if (!attribution) {
+    return;
+  }
+  response.cookies.set({
+    name: ATTRIBUTION_COOKIE,
+    value: serializeAttribution(attribution),
+    maxAge: ATTRIBUTION_MAX_AGE_SECONDS,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+  });
 }
 
 async function route(request: NextRequest, requestId: string) {
@@ -85,6 +193,22 @@ async function route(request: NextRequest, requestId: string) {
    * header, so it must reach the route handler rather than a login redirect.
    */
   if (pathname === "/api/admin/migrate") {
+    return NextResponse.next();
+  }
+
+  /*
+   * Machine access is scoped to POST on exact paths. The growth route must
+   * never be added to the anonymous-route inventory.
+   */
+  if (request.method === "POST" && pathname === N8N_SERVICE_ENDPOINT) {
+    return NextResponse.next();
+  }
+
+  if (request.method === "POST" && pathname === N8N_GROWTH_REPORT) {
+    const secret = process.env.N8N_GROWTH_REPORT_SECRET;
+    if (!verifySharedSecret(request.headers.get("x-n8n-secret"), secret)) {
+      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    }
     return NextResponse.next();
   }
 
@@ -144,6 +268,7 @@ async function route(request: NextRequest, requestId: string) {
     // signature or shared secret, so they must never be bounced to /login.
     pathname.startsWith("/api/webhooks") ||
     pathname === "/api/stripe/webhook" ||
+    (request.method === "POST" && pathname === "/api/credits/webhook") ||
     pathname === "/api/admin/backup" ||
     // Machine-to-machine: the ingest route authenticates with x-leads-key,
     // so it must not be bounced to the login page.
@@ -156,6 +281,7 @@ async function route(request: NextRequest, requestId: string) {
     pathname === "/api/mcp" ||
     // Private publishing endpoint for n8n: bearer workspace key, not a session.
     pathname === "/api/publish" ||
+    pathname.startsWith("/api/templates/") ||
     pathname.startsWith("/r/") ||
     pathname.startsWith("/lp/") ||
     pathname === "/blog" ||
@@ -215,8 +341,9 @@ async function route(request: NextRequest, requestId: string) {
     // endpoints authenticate that key themselves and answer 401 when it is
     // absent or invalid, so letting the request reach them is not a bypass.
     const presentsAgentKey =
-      (request.headers.get("authorization") ?? "").toLowerCase().startsWith("bearer ") ||
-      Boolean(request.headers.get("x-agent-key"));
+      (request.headers.get("authorization") ?? "")
+        .toLowerCase()
+        .startsWith("bearer ") || Boolean(request.headers.get("x-agent-key"));
     const isAgentEndpoint = AGENT_KEY_ENDPOINTS.some(
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
     );
@@ -240,36 +367,41 @@ async function route(request: NextRequest, requestId: string) {
       );
     }
 
-    // Guest auto-provisioning disabled: require real sign-up
-    return NextResponse.redirect(new URL("/login", request.url));
+    // Guest auto-provisioning disabled: require real sign-up. The destination travels with
+    // the sign-in, so a deep link (or platform.zooka-ai.com, whose /login hops to the apex
+    // auth host) lands where the person was going instead of on the home page.
+    const login = new URL("/login", request.url);
+    login.searchParams.set(
+      "callbackUrl",
+      `${pathname}${request.nextUrl.search}`
+    );
+    return NextResponse.redirect(login);
+  }
+
+  // Only admin pages need this early HTTP status decision. A signed session
+  // identifies the actor; workspace roles or role claims in the cookie do not
+  // confer platform access. The existing layout/page/API checks remain in place.
+  if (token && isAdminPagePath(pathname)) {
+    const { getPlatformRole, recordPlatformAudit } = await import("@/lib/auth/platform-role");
+    const denied = await adminPageDenial(
+      pathname,
+      token.id,
+      getPlatformRole,
+      async (actorUserId) => {
+        await recordPlatformAudit({ actorUserId, action: "admin.page.proxy", outcome: "denied" });
+      }
+    );
+    if (denied) return denied;
   }
 
   const isGuest = guestRegex.test(token?.email ?? "");
 
-
-  // A signed-in member asking for the command center gets a real 403 here, before the
-  // render starts. The role travels inside the session token, so this costs no query;
-  // the admin layout still re-checks against the database and refuses the content.
-  // When the visitor has explicitly switched workspace the token role describes a
-  // different workspace, so the decision is left to that database check rather than
-  // guessing from a stale claim.
-  const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
-  if (token && isAdminRoute) {
-    const role = (token as { organizationRole?: string }).organizationRole;
-    const switchedWorkspace = request.cookies.get("active-workspace")?.value;
-    if (role !== "admin" && role !== "owner" && !switchedWorkspace) {
-      return new NextResponse(ADMIN_FORBIDDEN_HTML, {
-        status: 403,
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "private, no-store",
-        },
-      });
-    }
-  }
-
   if (token && !isGuest && ["/login", "/register"].includes(pathname)) {
-    return NextResponse.redirect(new URL("/", request.url));
+    // Already signed in: honour a same-site destination, never an absolute or protocol-relative one.
+    const destination = safeCallbackPath(
+      request.nextUrl.searchParams.get("callbackUrl")
+    );
+    return NextResponse.redirect(new URL(destination ?? "/", request.url));
   }
 
   return NextResponse.next();

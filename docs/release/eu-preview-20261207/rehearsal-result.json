@@ -1,0 +1,177 @@
+{
+  "ok": true,
+  "engine": "PostgreSQL 19.0 (PGlite 0.6.1) on wasm32-unknown-emscripten, compiled by emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 6.0.13 (e13ee988ce3d87a738dd8f3661d02223308c412a), 32-bit",
+  "alignmentSha256": "370f3f495b885798cee7b4b998d8bfcb46783bff425c7c927a2614d7748e0cf2",
+  "rolesSha256": "fcfc6d7276d4c6ebc487a0cad509d3b685dfacf47f016482fbb037789bc9d59a",
+  "checks": [
+    {
+      "name": "exact EU public table count restored",
+      "ok": true
+    },
+    {
+      "name": "legacy synthetic rows seeded",
+      "ok": true
+    },
+    {
+      "name": "reference synthetic rows seeded",
+      "ok": true
+    },
+    {
+      "name": "first apply preserves all legacy rows and definitions",
+      "ok": true
+    },
+    {
+      "name": "all SG application tables added alongside legacy",
+      "ok": true
+    },
+    {
+      "name": "second apply is safe and preserves all legacy rows and definitions",
+      "ok": true
+    },
+    {
+      "name": "runtime cannot own or create tables",
+      "ok": true
+    },
+    {
+      "name": "runtime denies bootstrap-only credentials",
+      "ok": true
+    },
+    {
+      "name": "runtime has no direct DELETE privilege on AgentExecution",
+      "ok": true
+    },
+    {
+      "name": "runtime cannot read preserved legacy tables",
+      "ok": true
+    },
+    {
+      "name": "no public API privileges added to app user tables",
+      "ok": true
+    },
+    {
+      "name": "new sequences have no anon or authenticated privileges despite default ACLs",
+      "ok": true
+    },
+    {
+      "name": "all four roles remain nonprivileged and non-inheriting",
+      "ok": true
+    },
+    {
+      "name": "service bootstrap creates user, two workspaces, memberships and subscription",
+      "ok": true
+    },
+    {
+      "name": "service verification/reset flow claims token exactly once",
+      "ok": true
+    },
+    {
+      "name": "service guest and phone authentication bookkeeping works",
+      "ok": true
+    },
+    {
+      "name": "service connector quota upsert and append-only audit sequence work",
+      "ok": true
+    },
+    {
+      "name": "service shared rate limiter DML works without DDL or ownership",
+      "ok": true
+    },
+    {
+      "name": "service cannot DELETE integration audit rows",
+      "ok": true
+    },
+    {
+      "name": "service cannot DELETE execution audit rows",
+      "ok": true
+    },
+    {
+      "name": "service cannot read preserved legacy table",
+      "ok": true
+    },
+    {
+      "name": "service cannot create public objects",
+      "ok": true
+    },
+    {
+      "name": "primary missing tenant context cannot see User or Chat",
+      "ok": true
+    },
+    {
+      "name": "primary cannot insert bootstrap User",
+      "ok": true
+    },
+    {
+      "name": "primary cannot read reset credentials",
+      "ok": true
+    },
+    {
+      "name": "primary cannot read preserved legacy table",
+      "ok": true
+    },
+    {
+      "name": "primary standalone blog and project operations work",
+      "ok": true
+    },
+    {
+      "name": "primary wallet/credit operations and per-org grant-key uniqueness work",
+      "ok": true
+    },
+    {
+      "name": "primary can materialize scheduled work before tenant selection",
+      "ok": true
+    },
+    {
+      "name": "primary cannot DELETE purchased credit history",
+      "ok": true
+    },
+    {
+      "name": "role acceptance leaves no synthetic users or credit rows",
+      "ok": true
+    },
+    {
+      "name": "read-only live role verification query proves the expected catalog boundaries",
+      "ok": true
+    },
+    {
+      "name": "platform role applies twice without extra data access",
+      "ok": true
+    },
+    {
+      "name": "every platform scheduler SQL operation succeeds with column-scoped rights",
+      "ok": true
+    },
+    {
+      "name": "temporary management SET permission reverts exactly after rollback",
+      "ok": true
+    },
+    {
+      "name": "live acceptance SQL passes and rolls back every synthetic account",
+      "ok": true
+    },
+    {
+      "name": "two tenants each see only their own chat",
+      "ok": true
+    },
+    {
+      "name": "forged organization with nonmember identity cannot read foreign rows",
+      "ok": true
+    },
+    {
+      "name": "foreign tenant chat insert denied",
+      "ok": true
+    },
+    {
+      "name": "missing tenant context fails closed",
+      "ok": true
+    },
+    {
+      "name": "rerun after app rows preserves both accounts and chats",
+      "ok": true
+    }
+  ],
+  "limitations": [
+    "Embedded PostgreSQL engine; no live network authentication or pooler proof.",
+    "Supabase auth.uid/auth.jwt modelled by synthetic request claims, no auth secrets or user data copied.",
+    "Role connection passwords and pooler wiring are separate provisioning."
+  ]
+}

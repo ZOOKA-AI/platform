@@ -1,21 +1,29 @@
 import { NextResponse } from "next/server";
-
 import { auth } from "@/app/(auth)/auth";
+import { requirePlatformRole } from "@/lib/auth/platform-role";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { getAdminUsers } from "@/lib/db/queries";
 
 export async function GET(request: Request) {
-  // "No session" and "session without the role" are different answers: 401 tells a client to sign
-  // in, 403 tells a signed-in member that this is not theirs. Collapsing them into 403 hid the
-  // difference from every caller.
   const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+  const userId = session?.user?.id;
+  if (!userId) {
+    return NextResponse.json(
+      { error: "unauthenticated" },
+      { status: 401, headers: { "Cache-Control": "private, no-store" } }
+    );
   }
 
-  const context = await requireWorkspaceRole("admin");
-  if (!context) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Platform grant first (PlatformRole, by user id); the workspace lookup only
+  // decides which workspace these still-workspace-scoped numbers describe.
+  const admin = await requirePlatformRole("admin", "api.admin.users");
+  const context =
+    admin?.userId === userId ? await requireWorkspaceRole("member") : null;
+  if (!(admin && context && context.user.id === admin.userId)) {
+    return NextResponse.json(
+      { error: "forbidden" },
+      { status: 403, headers: { "Cache-Control": "private, no-store" } }
+    );
   }
 
   const params = new URL(request.url).searchParams;

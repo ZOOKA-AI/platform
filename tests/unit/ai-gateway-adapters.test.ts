@@ -4,6 +4,7 @@ import { afterEach, describe, test, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { FalError, falResult, falStatus, submitFal } from "@/lib/studio/gateway/fal";
+import * as engines from "@/lib/studio/local-engines";
 import {
   comfyGatewayProvider,
   falConfiguredModels,
@@ -187,6 +188,8 @@ describe("runcomfy and the local engines through the same interface", () => {
               base_price_usd: 0.06,
               price_unit: "output",
               required_inputs: ["prompt"],
+              inputs: ["prompt", "num_images"],
+              supported_batch_size: [1, 2],
             },
           ],
           total: 1,
@@ -201,8 +204,16 @@ describe("runcomfy and the local engines through the same interface", () => {
     delete process.env.RUNCOMFY_API_TOKEN;
   });
 
-  test("the local engines are free, always ready, and have no queue to poll", () => {
-    assert.equal(localGatewayProvider.readiness({}).ready, true);
+  test("local editing remains free but requires both binaries", async () => {
+    const probe = vi.spyOn(engines, "localMediaReadiness");
+    try {
+      probe.mockResolvedValueOnce({ ready: false, blocked: "engine_missing", detail: "ffprobe missing" });
+      assert.deepEqual(await localGatewayProvider.readiness({}), { ready: false, code: "engine_missing", detail: "ffprobe missing" });
+      probe.mockResolvedValueOnce({ ready: true, blocked: null, detail: null });
+      assert.equal((await localGatewayProvider.readiness({})).ready, true);
+    } finally {
+      probe.mockRestore();
+    }
     assert.equal(localGatewayProvider.estimate({ id: "x", label: "x", capabilities: ["image_edit"], priceUsd: 0, priceUnit: "job", source: "local" }, {}).usd, 0);
     assert.equal(localGatewayProvider.paid, false);
   });

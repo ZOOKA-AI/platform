@@ -6,12 +6,33 @@
 
 export type Section<T> = { ok: true; data: T } | { ok: false };
 
-export async function section<T>(work: () => Promise<T>): Promise<Section<T>> {
+/** Longest a single dashboard card may wait before it renders as unavailable. */
+export const SECTION_TIMEOUT_MS = 8000;
+
+/**
+ * One dashboard card's data, never allowed to hold the page: a failure or a read that does not
+ * settle within SECTION_TIMEOUT_MS renders that card as unavailable and logs which card it was,
+ * instead of leaving /workspace/home blank until the function times out.
+ */
+export async function section<T>(
+  work: () => Promise<T>,
+  name = "unnamed",
+  timeoutMs = SECTION_TIMEOUT_MS
+): Promise<Section<T>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return { ok: true, data: await work() };
+    const data = await Promise.race([
+      work(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+    return { ok: true, data };
   } catch (error) {
-    console.error("dashboard section unavailable", (error as Error)?.message);
+    console.error("dashboard section unavailable", name, (error as Error)?.message);
     return { ok: false };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

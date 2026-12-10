@@ -13,12 +13,19 @@ import {
 } from "@/lib/integrations/oauth/state";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
+import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
+import { startAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
 
 async function GETImpl(
   request: Request,
   { params }: { params: Promise<{ provider: string }> }
 ) {
   const { provider } = await params;
+  if (isAppConnectProviderId(provider)) {
+    // One-click connect for apps that used to need a pasted token.
+    return startAppConnect(request, provider);
+  }
   if (!isOAuthProviderId(provider)) {
     return NextResponse.json({ error: "unknown_provider" }, { status: 404 });
   }
@@ -77,7 +84,7 @@ async function GETImpl(
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
   });
-  return response;
+  return rememberReturnTo(response, request);
 }
 
 // Tenant-scoped exports: every query runs inside the caller's tenant

@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { renderMarkdown } from "@/lib/blog/markdown";
+import { firstImageUrl, renderMarkdown } from "@/lib/blog/markdown";
+import { selectRelatedPosts } from "@/lib/blog/related";
 import { getPublishedPost, listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 type PageProps = { params: Promise<{ slug: string }> };
@@ -15,6 +17,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!post) return { title: "Article not found" };
 
   const url = `${SITE_URL}/blog/${post.slug}`;
+  // The article's own cover, so a shared link previews the same image the page opens with.
+  const cover = firstImageUrl(post.body);
   return {
     title: post.title,
     description: post.excerpt ?? undefined,
@@ -28,11 +32,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       publishedTime: post.publishedAt,
       siteName: SITE_NAME,
       locale: post.lang === "ar" ? "ar_AR" : "en_US",
+      ...(cover ? { images: [{ url: cover, alt: post.title }] } : {}),
     },
     twitter: {
       card: "summary_large_image",
       title: post.title,
       description: post.excerpt ?? undefined,
+      ...(cover ? { images: [cover] } : {}),
     },
   };
 }
@@ -45,7 +51,7 @@ async function BlogPostContent({ params }: PageProps) {
   const uiLang = await getLang();
   const ar = uiLang === "ar";
   const all = await listPublishedPosts(60);
-  const related = all.filter((item) => item.slug !== post.slug).slice(0, 3);
+  const related = selectRelatedPosts(post, all);
 
   const articleLd = {
     "@context": "https://schema.org",
@@ -56,6 +62,7 @@ async function BlogPostContent({ params }: PageProps) {
     inLanguage: post.lang,
     datePublished: post.publishedAt,
     dateModified: post.publishedAt,
+    ...(firstImageUrl(post.body) ? { image: firstImageUrl(post.body) } : {}),
     author: { "@type": "Organization", name: post.author ?? SITE_NAME, url: SITE_URL },
     publisher: {
       "@type": "Organization",
@@ -70,7 +77,7 @@ async function BlogPostContent({ params }: PageProps) {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Zooka AI", item: SITE_URL },
+      { "@type": "ListItem", position: 1, name: "ZOOKA-AI", item: SITE_URL },
       { "@type": "ListItem", position: 2, name: "Blog", item: `${SITE_URL}/blog` },
       { "@type": "ListItem", position: 3, name: post.title, item: `${SITE_URL}/blog/${post.slug}` },
     ],
@@ -86,12 +93,12 @@ async function BlogPostContent({ params }: PageProps) {
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(articleLd) }}
       />
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbs) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbs) }}
       />
 
       <nav className="text-muted-foreground text-sm">
@@ -149,7 +156,7 @@ async function BlogPostContent({ params }: PageProps) {
 
       {related.length > 0 && (
         <section className="flex flex-col gap-3 border-t pt-6">
-          <h2 className="font-semibold text-lg">{ar ? "اقرأ أيضاً" : "Read next"}</h2>
+          <h2 className="font-semibold text-lg">{post.lang === "ar" ? "اقرأ أيضاً" : "Read next"}</h2>
           <ul className="flex flex-col gap-2 text-sm">
             {related.map((item) => (
               <li key={item.slug}>

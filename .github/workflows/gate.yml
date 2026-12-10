@@ -15,6 +15,9 @@ concurrency:
   group: gate-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   NEXT_TELEMETRY_DISABLED: "1"
   AUTH_SECRET: ci-only-placeholder-not-a-real-secret
@@ -131,6 +134,22 @@ jobs:
           console.log("Migration safety: forward-only, no destructive statements.");
           '
 
+      - name: Owner policy gate
+        # Decisions live in policy/owner-policy.json, apart from the code they govern (#439).
+        env:
+          POLICY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          POLICY_PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          POLICY_PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$POLICY_BASE_SHA" ]; then git fetch --no-tags --depth=1 origin "$POLICY_BASE_SHA"; fi
+          if [ -n "$POLICY_PR_NUMBER" ]; then
+            # The PR's own changed files; a diff against a stale base.sha also counts main's changes.
+            POLICY_CHANGED_FILES="$(gh api --paginate "repos/${{ github.repository }}/pulls/$POLICY_PR_NUMBER/files" --jq '.[].filename')"
+            export POLICY_CHANGED_FILES
+          fi
+          pnpm exec tsx scripts/policy/check-owner-policy.ts
+
       - name: TypeScript
         run: pnpm exec tsc --noEmit
 
@@ -191,7 +210,60 @@ jobs:
           ZOOKA_TEST_PG_RUNTIME: postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci
           ZOOKA_TEST_PG_HEALTH_ADMIN: postgresql://ci:ci@127.0.0.1:5432/ci
           ZOOKA_TEST_PG_HEALTH_RUNTIME: postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci
+          # #331: real concurrent quota reservation (creates and drops its own database).
+          QUOTA_PG_URL: postgresql://ci:ci@127.0.0.1:5432/ci
         run: pnpm exec vitest run --reporter=dot --reporter=json --outputFile=vitest-report.json --testTimeout=20000 --hookTimeout=20000
+
+      # The app's own path after the tenant cutover (docs/security/TENANT_RUNTIME_CUTOVER_PLAN.md):
+      # the shared `db` handle must resolve to the request's tenant transaction on the restricted
+      # role. These suites skip unless both URLs and the flag are set, so they get their own step.
+      - name: Tenant runtime path - shared handle isolates tenants on the runtime role
+        timeout-minutes: 5
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+          DATABASE_URL_TENANT: postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci
+          TENANT_RLS_ENABLED: "on"
+          ZOOKA_TEST_PG_ADMIN: postgresql://ci:ci@127.0.0.1:5432/ci
+          ZOOKA_TEST_PG_RUNTIME: postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci
+        run: pnpm exec vitest run tests/unit/tenant-db-proxy.test.ts tests/unit/tenant-runtime-guard.test.ts --reporter=verbose --testTimeout=20000
+
+      - name: Navigation acceptance (Playwright, real sign-in)
+        # The ten-center navigation is only proven by a browser. Before this step the e2e
+        # suite never ran in CI, so a green gate said nothing about it. The user is created
+        # in this job's own Postgres with a per-run random password (masked); no secret,
+        # no Preview or Production data. ZOOKA_ACCEPTANCE_REQUIRED=1 turns a skip into a failure.
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$PASS"
+          export ZOOKA_TEST_USER_EMAIL="ci-acceptance@zooka.test"
+          export ZOOKA_TEST_USER_PASSWORD="$PASS"
+          PASS2="$(openssl rand -hex 24)"
+          echo "::add-mask::$PASS2"
+          export ZOOKA_TEST_USER2_EMAIL="ci-isolation-b@zooka.test"
+          export ZOOKA_TEST_USER2_PASSWORD="$PASS2"
+          # Workspace secrets are encrypted at rest; a per-run key for this job's database only.
+          WSKEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$WSKEY"
+          export WORKSPACE_SECRETS_ENCRYPTION_KEY="$WSKEY"
+          export ZOOKA_ACCEPTANCE_REQUIRED=1
+          export PLAYWRIGHT_WEB_SERVER_COMMAND="pnpm start"
+          pnpm exec tsx --conditions=react-server scripts/ci/create-acceptance-user.ts
+          pnpm exec playwright install --with-deps chromium >/dev/null
+          pnpm exec playwright test tests/e2e/unified-workspace-navigation.test.ts tests/e2e/tenant-isolation.test.ts --project=e2e --reporter=line --workers=1 --max-failures=3
+
+      - name: Keep the browser evidence of a failed acceptance run
+        # Traces and screenshots of failed tests only, so a red gate can be diagnosed
+        # instead of guessed. The account in them exists only in this job's database
+        # with a per-run random password.
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-acceptance-evidence
+          path: test-results/
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Evidence guard - critical security suites must execute and pass
         if: ${{ always() }}

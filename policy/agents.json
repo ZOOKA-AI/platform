@@ -1,0 +1,122 @@
+{
+  "$comment": "Authoritative ZOOKA AI agent registry. Owned by ZOOKA AI (this repository), not by any gateway. Status values are evidence-based: 'connected' requires a live authenticated call, 'no_inbound_api' means the vendor exposes no inbound command channel to us, 'pending_key' means the agent is approved in principle but has no AgentIdentity row yet.",
+  "version": "1.0.0",
+  "owner_policy": "policy/owner-policy.json",
+  "hub_contract": "docs/command-hub/PROTOCOL.md",
+  "agents": [
+    {
+      "id": "solas",
+      "display": "Solas (Base44 Superagent)",
+      "kind": "external",
+      "role": "operations and integration execution",
+      "channel": "base44_gateway",
+      "capabilities": ["repo_read", "repo_write_pr", "vercel", "github", "supabase_read", "browser", "publish_evidence"],
+      "scopes": ["task:read", "task:claim", "task:report", "decision:write", "approval:request", "deployment:write", "heartbeat"],
+      "status": "pending_key",
+      "evidence": "Acts today through the owner's chat and GitHub; no AgentIdentity row issued yet."
+    },
+    {
+      "id": "claude",
+      "display": "Claude",
+      "kind": "external",
+      "role": "engineering and implementation review",
+      "channel": "manual_session",
+      "capabilities": ["code_review", "migration_review", "implementation"],
+      "scopes": ["task:read", "task:report", "decision:write"],
+      "status": "no_inbound_api",
+      "evidence": "No API to push a task into a running Claude session; coordination is via repository files and issues that the session reads."
+    },
+    {
+      "id": "copilot",
+      "display": "GitHub Copilot",
+      "kind": "external",
+      "role": "independent code and security review",
+      "channel": "github",
+      "capabilities": ["code_review", "pull_request_review"],
+      "scopes": ["task:read", "task:report"],
+      "status": "connected",
+      "evidence": "GitHub Copilot account present on ZOOKA-AI/platform; seven copilot/ branches exist from editor use. Agent assignment API returns 200 but the assignee list stays empty, so assignment is not proven."
+    },
+    {
+      "id": "chatgpt",
+      "display": "ChatGPT",
+      "kind": "external",
+      "role": "analysis and architecture review",
+      "channel": "manual_session",
+      "capabilities": ["analysis", "architecture_review"],
+      "scopes": ["task:read", "task:report"],
+      "status": "no_inbound_api",
+      "evidence": "Four OpenAI credentials in n8n are empty; no inbound command channel."
+    },
+    {
+      "id": "gemini",
+      "display": "Gemini",
+      "kind": "external",
+      "role": "risk analysis",
+      "channel": "n8n",
+      "capabilities": ["risk_analysis"],
+      "scopes": ["task:read", "task:report"],
+      "status": "connected",
+      "evidence": "n8n credential lnCSWTXxCT5spZy9 answers with gemini-3.8-flash; returns 503 under load."
+    },
+    {
+      "id": "groq",
+      "display": "Groq",
+      "kind": "external",
+      "role": "fast analysis and transcription",
+      "channel": "n8n",
+      "capabilities": ["analysis", "transcription"],
+      "scopes": ["task:read", "task:report"],
+      "status": "connected",
+      "evidence": "n8n credential OjBPgwYKMJa9BHyg; transcription route returns 200 on production."
+    },
+    {
+      "id": "manus",
+      "display": "Manus",
+      "kind": "external",
+      "role": "long-running autonomous work",
+      "channel": "manual_session",
+      "capabilities": ["research", "long_running_tasks"],
+      "scopes": ["task:read", "task:report"],
+      "status": "no_inbound_api",
+      "evidence": "No verified inbound API or credential in the workspace."
+    },
+    {
+      "id": "n8n",
+      "display": "n8n Agent",
+      "kind": "internal",
+      "role": "scheduled automation and gateway",
+      "channel": "n8n",
+      "capabilities": ["schedules", "webhooks", "telegram_gateway"],
+      "scopes": ["task:read", "task:claim", "task:report", "heartbeat"],
+      "status": "connected",
+      "evidence": "Command center workflow jMPSYfbJKVdjoyKy live; API key verified 200."
+    },
+    {
+      "id": "zooka_brain",
+      "display": "ZOOKA Brain",
+      "kind": "internal",
+      "role": "platform reasoning and dispatch",
+      "channel": "app",
+      "capabilities": ["routing", "tool_selection"],
+      "scopes": ["task:read", "decision:write"],
+      "status": "connected",
+      "evidence": "lib/agents/** routes live on zooka-ai.com and answer 401 without a key."
+    }
+  ],
+  "channels": [
+    { "id": "whatsapp_group", "label": "[ZOOKA-AI] Notifications", "role": "owner channel only", "agent_membership": false,
+      "note": "Agents are not phone numbers and are never added to the group. Owner commands arrive here and are turned into Hub tasks by a gateway." },
+    { "id": "telegram", "label": "@HaroonOwnerZookaBot", "role": "owner command center", "agent_membership": false },
+    { "id": "base44_gateway", "label": "Base44 Superagent", "role": "communication and coordination gateway", "agent_membership": false },
+    { "id": "app", "label": "zooka-ai.com / admin", "role": "hub of record", "agent_membership": true },
+    { "id": "github", "label": "ZOOKA-AI/platform #344", "role": "engineering registry", "agent_membership": true }
+  ],
+  "invariants": [
+    "ZOOKA AI owns the task registry, memory, policy and evidence; gateways are replaceable.",
+    "No agent may grant itself a scope or edit the owner policy.",
+    "A message in a group is never administrative authorization; sensitive actions need an owner session or an approval record.",
+    "One task has exactly one owner agent at a time; a second claim returns 409 task_already_claimed.",
+    "A task is complete only with evidence recorded by the claiming agent."
+  ]
+}

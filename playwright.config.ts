@@ -43,6 +43,7 @@ export default defineConfig({
 
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
 
   /* Configure global timeout for each test */
@@ -61,15 +62,19 @@ export default defineConfig({
       },
     },
 
-    // {
-    //   name: 'firefox',
-    //   use: { ...devices['Desktop Firefox'] },
-    // },
-
-    // {
-    //   name: 'webkit',
-    //   use: { ...devices['Desktop Safari'] },
-    // },
+    /* Cross-browser coverage. The session, layout and error suites exercise real
+     * pages and real navigation, which is where engines actually differ; the
+     * security suites are request-level and run once on Chrome. */
+    {
+      name: "firefox",
+      testMatch: /e2e\/(session-lifecycle|i18n-layout|error-handling)\.test\.ts/,
+      use: { ...devices["Desktop Firefox"] },
+    },
+    {
+      name: "webkit",
+      testMatch: /e2e\/(session-lifecycle|i18n-layout|error-handling)\.test\.ts/,
+      use: { ...devices["Desktop Safari"] },
+    },
 
     /* Test against mobile viewports. */
     // {
@@ -94,7 +99,9 @@ export default defineConfig({
 
   /* Run your local dev server before starting the tests */
   webServer: {
-    command: "pnpm dev",
+    // CI acceptance runs against the production build (`pnpm start`): dev mode adds the error
+    // overlay and on-the-fly compilation, which made elements "unstable" and timed tests out.
+    command: process.env.PLAYWRIGHT_WEB_SERVER_COMMAND ?? "pnpm dev",
     url: `${baseURL}/ping`,
     timeout: 120 * 1000,
     reuseExistingServer: !process.env.CI,

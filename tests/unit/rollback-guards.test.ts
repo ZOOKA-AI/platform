@@ -104,7 +104,13 @@ describe("dynamic behaviour", () => {
       await pg.exec(`CREATE TABLE "${table}" (id serial primary key);`);
       await pg.exec(block);
       const { rows } = await pg.query(`SELECT to_regclass('public."${table}"') AS present`);
-      assert.ok((rows[0] as { present: string | null }).present, "the guard must not drop an empty table");
+      const { present } = rows[0] as { present: string | null };
+      if (file === "0077_credit_ledger.down.sql") {
+        // This rollback drops the empty ledger inside the same block that locks and checks it.
+        assert.equal(present, null, "the empty ledger must be dropped under the lock");
+      } else {
+        assert.ok(present, "the guard alone must not drop an empty table");
+      }
     });
 
     test(`${file}: is a no-op when "${table}" never existed`, async () => {

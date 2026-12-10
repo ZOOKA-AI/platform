@@ -63,7 +63,11 @@ test("unchanged: a browser navigating to an API link still lands on the login sc
   for (const headers of navigations) {
     const response = await call("/api/integrations/slack/connect", headers);
     assert.equal(response.status, 307);
-    assert.equal(response.headers.get("location"), `${ORIGIN}/login`);
+    assert.equal(
+      response.headers.get("location"),
+      `${ORIGIN}/login?callbackUrl=${encodeURIComponent("/api/integrations/slack/connect")}`,
+      "the login screen now remembers where the browser was going",
+    );
   }
 });
 
@@ -71,7 +75,11 @@ test("unchanged: pages redirect, whatever the client says it accepts", async () 
   for (const path of ["/workspace/usage", "/settings/integrations", "/admin", "/chat/abc"]) {
     const response = await call(path, { accept: "application/json" });
     assert.equal(response.status, 307, path);
-    assert.equal(response.headers.get("location"), `${ORIGIN}/login`);
+    assert.equal(
+      response.headers.get("location"),
+      `${ORIGIN}/login?callbackUrl=${encodeURIComponent(path)}`,
+      path,
+    );
   }
 });
 
@@ -92,6 +100,7 @@ test("unchanged: every route that authenticates itself still reaches its handler
     "/api/phone-auth",
     "/api/mcp",
     "/api/publish",
+    "/api/templates/public-template-token",
     "/api/blog/publish",
     "/api/auth/session",
     "/",

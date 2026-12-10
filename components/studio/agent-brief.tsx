@@ -30,7 +30,7 @@ export function AgentBrief() {
     try {
       sessionStorage.setItem(
         AGENT_DRAFT_KEY,
-        JSON.stringify({ text: brief, at: Date.now() }),
+        JSON.stringify({ text: brief, at: Date.now() })
       );
       window.location.assign("/");
     } catch {

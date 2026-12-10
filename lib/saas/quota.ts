@@ -5,14 +5,16 @@ import {
   getWorkspaceForUser,
   trackWorkspaceUsage,
 } from "@/lib/db/queries";
+import { getWorkspaceEntitlements, type EntitlementDbPhase } from "@/lib/saas/entitlements";
 import { getQuotaStatus, type QuotaFeature } from "@/lib/saas/quota-utils";
 
 export async function checkQuota(
   userId: string,
   feature: QuotaFeature,
-  organizationId: string
+  organizationId: string,
+  runDb: EntitlementDbPhase = (work) => work(),
 ) {
-  const workspace = await getWorkspaceForUser(userId, organizationId);
+  const workspace = await runDb(() => getWorkspaceForUser(userId, organizationId));
   if (!workspace) {
     return {
       allowed: false,
@@ -24,12 +26,13 @@ export async function checkQuota(
     };
   }
 
-  const billing = await getWorkspaceBilling(organizationId);
-  const plan =
-    billing.subscription &&
-    ["active", "trialing"].includes(billing.subscription.status)
-      ? billing.subscription.plan
-      : "free";
+  // Plan comes from the shared entitlement source so owner testing and the
+  // launch program grant the same limits here as on every screen.
+  const [billing, entitlements] = await Promise.all([
+    runDb(() => getWorkspaceBilling(organizationId)),
+    getWorkspaceEntitlements(organizationId, runDb),
+  ]);
+  const plan = entitlements.plan;
   const used =
     feature === "chat_message"
       ? billing.usage.messages

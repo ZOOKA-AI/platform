@@ -14,15 +14,20 @@ const response = (status: number) => ({ status }) as Response;
 
 describe("answers come from the registry first", () => {
   test("200 means registered", async () => {
-    const result = await checkDomain("zooka-ai.com", { fetchImpl: (async () => response(200)) as typeof fetch });
+    const result = await checkDomain("zooka-ai.com", {
+      fetchImpl: (async () => response(200)) as typeof fetch,
+    });
     assert.equal(result.status, "taken");
     assert.equal(result.source, "rdap");
   });
 
   test("404 means registrable", async () => {
-    const result = await checkDomain("definitely-not-registered-example-xyz.com", {
-      fetchImpl: (async () => response(404)) as typeof fetch,
-    });
+    const result = await checkDomain(
+      "definitely-not-registered-example-xyz.com",
+      {
+        fetchImpl: (async () => response(404)) as typeof fetch,
+      }
+    );
     assert.equal(result.status, "available");
     assert.equal(result.source, "rdap");
   });
@@ -57,7 +62,9 @@ describe("DNS is a second opinion, and is labelled as such", () => {
         throw new Error("network down");
       }) as typeof fetch,
       dnsLookup: async () => {
-        throw Object.assign(new Error("resolver failure"), { code: "ESERVFAIL" });
+        throw Object.assign(new Error("resolver failure"), {
+          code: "ESERVFAIL",
+        });
       },
     });
     assert.equal(result.status, "unknown");
@@ -65,7 +72,9 @@ describe("DNS is a second opinion, and is labelled as such", () => {
   });
 
   test("a malformed name is refused instead of sent", async () => {
-    const result = await checkDomain("not a domain", { fetchImpl: (async () => response(200)) as typeof fetch });
+    const result = await checkDomain("not a domain", {
+      fetchImpl: (async () => response(200)) as typeof fetch,
+    });
     assert.equal(result.status, "unknown");
     assert.equal(result.detail, "malformed_domain");
   });
@@ -76,11 +85,16 @@ test("one failure does not hide the others", async () => {
   const results = await checkDomains(["a.com", "b.com", "c.com"], {
     fetchImpl: (async (url: string) => {
       calls.push(String(url));
-      if (String(url).includes("b.com")) return response(200);
+      // The lookup URL ends with the domain being checked (e.g. …/domain/b.com).
+      if (new URL(String(url)).pathname.split("/").pop() === "b.com")
+        return response(200);
       return response(404);
     }) as unknown as typeof fetch,
   });
   assert.equal(results.length, 3);
-  assert.deepEqual(results.map((r) => r.status), ["available", "taken", "available"]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ["available", "taken", "available"]
+  );
   assert.ok(calls.length >= 3);
 });

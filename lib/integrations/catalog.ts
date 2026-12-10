@@ -1,11 +1,13 @@
 import "server-only";
 
+import { belongsToOtherProject } from "@/lib/integrations/project-isolation";
+
 import { sql } from "drizzle-orm";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
-import { db } from "@/lib/db/queries";
+import { adminDb, db } from "@/lib/db/queries";
 import { normalizeScopes } from "@/lib/integrations/scopes";
 
 /**
@@ -109,16 +111,21 @@ export async function listWorkspaceIntegrations(
     where workspace_id = ${workspaceId} and revoked_at is null
     order by provider asc
   `)) as unknown as Record<string, unknown>[];
-  return rows.map((row) => ({
-    providerId: row.provider as string,
-    displayName: (row.display_name as string) ?? null,
-    accountEmail: (row.account_email as string) ?? null,
-    scopes: normalizeScopes(row.scopes),
-    status: row.status as WorkspaceIntegration["status"],
-    expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
-    lastUsedAt: row.last_used_at ? new Date(row.last_used_at as string) : null,
-    lastError: (row.last_error as string) ?? null,
-  }));
+  return (
+    rows
+      .map((row) => ({
+        providerId: row.provider as string,
+        displayName: (row.display_name as string) ?? null,
+        accountEmail: (row.account_email as string) ?? null,
+        scopes: normalizeScopes(row.scopes),
+        status: row.status as WorkspaceIntegration["status"],
+        expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
+        lastUsedAt: row.last_used_at ? new Date(row.last_used_at as string) : null,
+        lastError: (row.last_error as string) ?? null,
+      }))
+      // Assets of the other business are read-boundary excluded, never deleted.
+      .filter((row) => !belongsToOtherProject(row))
+  );
 }
 
 export async function saveIntegrationConnection(input: {
@@ -161,6 +168,35 @@ export async function saveIntegrationConnection(input: {
     action: "connected",
     userId: input.connectedBy ?? null,
   });
+}
+
+/**
+ * Read-only check used by status badges: is there a decryptable access token on
+ * the workspace connection? Unlike getIntegrationTokens it does not touch
+ * last_used_at, so rendering a settings page is never recorded as usage.
+ */
+export async function hasIntegrationAccessToken(
+  workspaceId: string,
+  providerId: string
+): Promise<boolean> {
+  const rows = (await db.execute(sql`
+    select encrypted_tokens, status
+    from integration_connection
+    where workspace_id = ${workspaceId}
+      and provider = ${providerId}
+      and revoked_at is null
+    limit 1
+  `)) as unknown as Record<string, unknown>[];
+  const row = rows[0];
+  if (!row || row.status === "revoked" || typeof row.encrypted_tokens !== "string") {
+    return false;
+  }
+  try {
+    const tokens = decryptTokens(row.encrypted_tokens);
+    return typeof tokens?.accessToken === "string" && tokens.accessToken.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 export async function getIntegrationTokens(
@@ -222,7 +258,9 @@ export async function recordIntegrationUsage(
   metric: string,
   amount = 1
 ) {
-  await db.execute(sql`
+  // Usage and audit ledgers are service-only (0057/0058), even when the
+  // integration itself is accessed inside a tenant transaction.
+  await adminDb().execute(sql`
     insert into usage_counter (workspace_id, metric, period_start, used)
     values (${workspaceId}, ${metric}, date_trunc('month', now())::date, ${amount})
     on conflict (workspace_id, metric, period_start) do update set
@@ -235,7 +273,7 @@ export async function getIntegrationUsage(
   workspaceId: string,
   metric: string
 ) {
-  const rows = (await db.execute(sql`
+  const rows = (await adminDb().execute(sql`
     select used from usage_counter
     where workspace_id = ${workspaceId}
       and metric = ${metric}
@@ -253,7 +291,7 @@ export async function appendAudit(input: {
   userId?: string | null;
   detail?: unknown;
 }) {
-  await db.execute(sql`
+  await adminDb().execute(sql`
     insert into integration_audit (workspace_id, user_id, provider, action, detail)
     values (${input.workspaceId}, ${input.userId ?? null}, ${input.providerId},
             ${input.action}, ${JSON.stringify(input.detail ?? {})}::jsonb)

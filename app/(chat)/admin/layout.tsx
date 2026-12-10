@@ -1,6 +1,8 @@
-import { forbidden, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 
+import { AdminBottomNav } from "@/components/admin/admin-bottom-nav";
 import { AdminNav } from "@/components/admin/admin-nav";
+import { requirePlatformRole } from "@/lib/auth/platform-role";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getLang } from "@/lib/i18n";
 
@@ -18,28 +20,44 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }
 
   const lang = await getLang();
-  const allowed = context.role === "admin" || context.role === "owner";
+  // A platform grant, not a workspace role: every sign-up owns a workspace.
+  const admin = await requirePlatformRole("admin", "admin.layout");
+  const allowed = Boolean(admin && admin.userId === context.user.id);
 
   if (!allowed) {
-    // A real 403, not a 200 page that happens to say "no". Nothing below this
-    // line runs, so no admin query is issued for a non-admin request.
-    forbidden();
+    return (
+      <main className="mx-auto w-full max-w-2xl p-6">
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+          <p className="font-medium">
+            {lang === "ar"
+              ? "هذه اللوحة لإدارة المنصة فقط."
+              : "This command center is for platform administrators only."}
+          </p>
+          <p className="mt-1 text-xs text-rose-200/80">
+            {lang === "ar"
+              ? "ملكية مساحة عمل لا تمنح الوصول. إعدادات مساحة عملك في /workspace. لم تُقرأ أي بيانات إدارية."
+              : "Owning a workspace does not grant access. Your workspace settings are under /workspace. No admin data was read."}
+          </p>
+        </div>
+      </main>
+    );
   }
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
-      <aside className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:w-60 lg:border-b-0 lg:border-e">
+      <aside className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:overflow-y-auto lg:border-b-0 lg:border-e">
         <div className="mb-4 px-2">
           <p className="text-sm font-semibold text-white">
             {lang === "ar" ? "مركز قيادة ZOOKA-AI" : "ZOOKA-AI command center"}
           </p>
           <p dir="ltr" className="font-mono text-[10px] text-white/40">
-            /admin · {context.role}
+            /admin · {admin?.role}
           </p>
         </div>
         <AdminNav lang={lang} />
       </aside>
-      <main className="min-w-0 flex-1 bg-[#0b1220] p-4 lg:p-6">{children}</main>
+      <main className="min-w-0 flex-1 bg-[#0b1220] p-4 pb-24 lg:p-6 lg:pb-6">{children}</main>
+      <AdminBottomNav lang={lang} />
     </div>
   );
 }
