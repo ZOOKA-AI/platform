@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   AGENT_SCOPES,
   countOtherActiveAgents,
+  isInspectorAgent,
   listAgents,
   updateAgentConfig,
   registerAgent,
@@ -134,9 +135,13 @@ async function PATCHHandler(request: Request) {
   if (validated.patch.status === "disabled") {
     // Read, then write, both scoped to this workspace: the guard has to reason about the
     // agents that remain, not about the one being changed.
-    const others = await countOtherActiveAgents({ organizationId, agentId });
-    const guarded = guardLastActiveAgent(validated.patch, others);
-    if (!guarded.ok) return badRequest(guarded.error);
+    // The internal inspector is never a workspace's way to execute work, so turning it off
+    // is always allowed; the rule still applies, unchanged, to every other agent.
+    if (!(await isInspectorAgent({ organizationId, agentId }))) {
+      const others = await countOtherActiveAgents({ organizationId, agentId });
+      const guarded = guardLastActiveAgent(validated.patch, others);
+      if (!guarded.ok) return badRequest(guarded.error);
+    }
   }
 
   const agent = await updateAgentConfig({ organizationId, agentId, patch: validated.patch });
