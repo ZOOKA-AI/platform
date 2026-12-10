@@ -1,8 +1,9 @@
-# Tenant runtime cutover plan (production)
+# Historical tenant runtime cutover plan (November 2026)
 
-Status: **NOT EXECUTED**. This is the plan the owner approves or rejects before any production
-change. Nothing in this document has been applied: production still runs on the owner connection,
-`DATABASE_URL` is unchanged, and no role or grant has been touched outside an isolated local cluster.
+This document preserves the November assessment of the former database environment.
+For current environments, role requirements, approval gates and rollback, follow the
+[tenant runtime activation runbook](./TENANT_RUNTIME_ACTIVATION_RUNBOOK.md).
+The settings and procedures below belong to the historical assessment.
 
 Measured on 2026-11-18 against production (`zooka-ai.com`, commit `98a39f3`) and re-verified on an
 isolated PostgreSQL 17 cluster built from the migration files.
