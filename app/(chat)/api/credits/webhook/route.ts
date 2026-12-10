@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { grantCredits } from "@/lib/saas/credits";
-import { getTopupStripe, topupFromSession } from "@/lib/saas/credit-topup";
+import { getTopupStripe, topupFromSession, topupTestConfigured } from "@/lib/saas/credit-topup";
 
 /**
  * Stripe's word is the only thing that grants credits.
@@ -11,7 +11,7 @@ import { getTopupStripe, topupFromSession } from "@/lib/saas/credit-topup";
  */
 export async function POST(request: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET_TEST;
-  if (!secret) {
+  if (process.env.VERCEL_ENV === "production" || !secret || !topupTestConfigured()) {
     return NextResponse.json({ error: "credits webhook not configured" }, { status: 503 });
   }
   const signature = request.headers.get("stripe-signature");
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "missing signature" }, { status: 400 });
   }
   const payload = await request.text();
-  let event: { type?: string; data?: { object?: unknown } };
+  let event: { type?: string; livemode?: boolean; data?: { object?: unknown } };
   try {
     event = getTopupStripe().webhooks.constructEvent(payload, signature, secret) as typeof event;
   } catch (error) {
@@ -27,7 +27,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid signature", message }, { status: 400 });
   }
 
-  if (event.type !== "checkout.session.completed") {
+  if (event.livemode !== false) {
+    return NextResponse.json({ error: "Stripe event mode mismatch" }, { status: 400 });
+  }
+  if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") {
     return NextResponse.json({ received: true, ignored: event.type ?? null });
   }
   const grant = topupFromSession(
