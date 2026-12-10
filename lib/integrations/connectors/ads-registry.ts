@@ -4,6 +4,7 @@ import {
   type ConnectorAuth,
   type ConnectorOperation,
   type ConnectorSpec,
+  connectorPathSegment,
   requireFields,
   splitCredential,
 } from "@/lib/integrations/connectors/types";
@@ -168,7 +169,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://graph.facebook.com/v21.0/${f.accountId}/campaigns?fields=id,name,status,objective,daily_budget&limit=25`,
+          `https://graph.facebook.com/v21.0/${connectorPathSegment(f.accountId)}/campaigns?fields=id,name,status,objective,daily_budget&limit=25`,
         collectionPath: "data",
         docsUrl: "https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group",
       },
@@ -179,7 +180,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://graph.facebook.com/v21.0/${f.accountId}/insights?fields=spend,impressions,clicks,ctr,cpc&date_preset=last_7d`,
+          `https://graph.facebook.com/v21.0/${connectorPathSegment(f.accountId)}/insights?fields=spend,impressions,clicks,ctr,cpc&date_preset=last_7d`,
         collectionPath: "data",
         docsUrl: "https://developers.facebook.com/docs/marketing-api/insights",
       },
@@ -200,7 +201,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     auth: { kind: "headers", headers: { "Access-Token": "{token}" } },
     verifyUrl: (f) =>
       `https://business-api.tiktok.com/open_api/v1.3/advertiser/info/?advertiser_ids=${encodeURIComponent(
-        `["${f.advertiserId}"]`
+        JSON.stringify([f.advertiserId])
       )}`,
     describe: (payload) => {
       const data = nested(payload, "data");
@@ -227,7 +228,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         method: "GET",
         url: (f) =>
           `https://business-api.tiktok.com/open_api/v1.3/advertiser/info/?advertiser_ids=${encodeURIComponent(
-            `["${f.advertiserId}"]`
+            JSON.stringify([f.advertiserId])
           )}`,
         collectionPath: "data.list",
         docsUrl: "https://business-api.tiktok.com/portal/docs?id=1739593083610113",
@@ -239,7 +240,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://business-api.tiktok.com/open_api/v1.3/campaign/get/?advertiser_id=${f.advertiserId}&page_size=20`,
+          `https://business-api.tiktok.com/open_api/v1.3/campaign/get/?advertiser_id=${encodeURIComponent(f.advertiserId)}&page_size=20`,
         collectionPath: "data.list",
         docsUrl: "https://business-api.tiktok.com/portal/docs?id=1739314558648322",
       },
@@ -295,7 +296,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://adsapi.snapchat.com/v1/organizations/${f.organizationId}/adaccounts`,
+          `https://adsapi.snapchat.com/v1/organizations/${connectorPathSegment(f.organizationId)}/adaccounts`,
         collectionPath: "adaccounts",
         docsUrl: "https://marketingapi.snapchat.com/docs/",
       },
@@ -356,7 +357,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://api.linkedin.com/rest/adCampaigns?q=search&search.account.values[0]=urn%3Ali%3AsponsoredAccount%3A${f.accountId}`,
+          `https://api.linkedin.com/rest/adCampaigns?q=search&search.account.values[0]=urn%3Ali%3AsponsoredAccount%3A${connectorPathSegment(f.accountId)}`,
         collectionPath: "elements",
         docsUrl: "https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns",
       },
@@ -408,7 +409,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://api.pinterest.com/v5/ad_accounts/${f.accountId}/campaigns`,
+          `https://api.pinterest.com/v5/ad_accounts/${connectorPathSegment(f.accountId)}/campaigns`,
         collectionPath: "items",
         docsUrl: "https://developers.pinterest.com/docs/api/v5/#operation/campaigns/list",
       },
@@ -461,7 +462,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://ads-api.reddit.com/api/v3/accounts/${f.accountId}/campaigns`,
+          `https://ads-api.reddit.com/api/v3/accounts/${connectorPathSegment(f.accountId)}/campaigns`,
         collectionPath: "data",
         docsUrl: "https://ads-api.reddit.com/docs/v3/",
       },
@@ -579,7 +580,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://ads-api.x.com/12/accounts/${f.accountId}/campaigns?count=20`,
+          `https://ads-api.x.com/12/accounts/${connectorPathSegment(f.accountId)}/campaigns?count=20`,
         collectionPath: "data",
         docsUrl: "https://developer.x.com/en/docs/x-ads-api/campaign-management",
       },
@@ -684,7 +685,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: (f) =>
-          `https://api.airtable.com/v0/${f.baseId}/${f.tableId}?maxRecords=10`,
+          `https://api.airtable.com/v0/${connectorPathSegment(f.baseId)}/${connectorPathSegment(f.tableId)}?maxRecords=10`,
         collectionPath: "records",
         docsUrl: "https://airtable.com/developers/web/api/list-records",
       },

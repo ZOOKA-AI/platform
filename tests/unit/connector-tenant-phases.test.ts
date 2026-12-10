@@ -291,7 +291,7 @@ for (const tenantMode of ["on", "off"]) {
       stored.set(key(ORG_A, "instagram"), { accessToken: "synthetic-instagram", igUserId: "qa-ig" });
       stored.set(key(ORG_A, "meta"), { accessToken: "synthetic-facebook", pageId: "qa-page" });
       for (const provider of ["linkedin", "snapchat", "telegram_ads", "telegram_bot", "improvmx"]) {
-        stored.set(key(ORG_A, provider), { accessToken: `synthetic-${provider}` });
+        stored.set(key(ORG_A, provider), { accessToken: provider === "telegram_bot" ? "123456:synthetic_bot_credential" : `synthetic-${provider}` });
       }
       mocks.oauth.getStoredOAuthTokenBundle.mockImplementation(async (org: string, provider: string) => {
         assertDb(org);
@@ -348,7 +348,7 @@ for (const tenantMode of ["on", "off"]) {
 
     it.each(["instagram", "facebook", "linkedin", "snapchat", "telegram_ads", "telegram_bot", "improvmx"])("retains %s provider errors in a fresh authenticated phase", async (family) => {
       const provider = family === "facebook" ? "meta" : family;
-      stored.set(key(ORG_A, provider), { accessToken: "synthetic-rejected", igUserId: "qa-ig", pageId: "qa-page" });
+      stored.set(key(ORG_A, provider), { accessToken: provider === "telegram_bot" ? "123456:synthetic_rejected_credential" : "synthetic-rejected", igUserId: "qa-ig", pageId: "qa-page" });
       const selected: Record<string, unknown> = {
         instagram: createInstagramTools(ORG_A, USER_A).readInstagramProfile,
         facebook: createFacebookTools(ORG_A, USER_A).readFacebookPage,

@@ -227,3 +227,7 @@ test.each(["123456|test-only-token", "123456|test-only-token|987654"])(
     assert.ok(!JSON.stringify(result).includes("test-only-token"));
   }
 );
+
+vi.mock("@/lib/studio/outbound-guard", () => ({
+  guardedFetch: (url: string, init?: RequestInit) => fetch(url, init),
+}));
