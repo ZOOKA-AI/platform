@@ -251,7 +251,7 @@ jobs:
           export PLAYWRIGHT_WEB_SERVER_COMMAND="pnpm start"
           pnpm exec tsx --conditions=react-server scripts/ci/create-acceptance-user.ts
           pnpm exec playwright install --with-deps chromium >/dev/null
-          pnpm exec playwright test tests/e2e/unified-workspace-navigation.test.ts tests/e2e/tenant-isolation.test.ts --project=e2e --reporter=line --workers=1 --max-failures=3
+          pnpm exec playwright test tests/e2e/unified-workspace-navigation.test.ts tests/e2e/tenant-isolation.test.ts tests/e2e/full-audit-acceptance.test.ts --project=e2e --reporter=line --workers=1 --max-failures=3
 
       - name: Keep the browser evidence of a failed acceptance run
         # Traces and screenshots of failed tests only, so a red gate can be diagnosed
