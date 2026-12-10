@@ -40,6 +40,8 @@ export type TokenProviderDefinition = {
   /** Defaults to GET; POST providers also supply validateBody. */
   validateMethod?: "GET" | "POST";
   validateBody?: (token: string) => string;
+  /** Server-only credential selection after successful validation; never account metadata. */
+  tokenToPersist?: (payload: Record<string, unknown>, originalToken: string) => string;
   auth: (token: string) => Record<string, string>;
   describe: (payload: Record<string, unknown>) => {
     accountId: string | null;
@@ -276,13 +278,19 @@ const BESPOKE_TOKEN_PROVIDERS: Record<
         }).toString(),
       auth: () => ({}),
       describe: (payload) => {
-        const access = asString(payload.access_token);
+        if (!asString(payload.access_token)?.trim()) {
+          throw new Error("Ryze returned no access token");
+        }
         return {
           accountId: null,
-          accountName: access ? "Ryze Ads" : null,
+          accountName: "Ryze Ads",
           extra: {},
         };
       },
+      // Ryze stores the long-lived refresh token in accessToken. Validation can
+      // rotate it, so the submitted value may already be stale after this call.
+      tokenToPersist: (payload, originalToken) =>
+        asString(payload.refresh_token)?.trim() || originalToken,
       scopes: ["ryze-mcp"],
       docsUrl: "https://get-ryze.ai",
     },

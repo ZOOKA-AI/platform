@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { commanderActiveDb, commanderContextEnded, runWithCommanderDb } from "@/lib/db/tenant-context";
 
 const mocks = vi.hoisted(() => ({
   enabled: vi.fn(),
@@ -10,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   model: vi.fn(),
   chat: vi.fn(),
   prior: vi.fn(),
+  reserve: vi.fn(),
+  commitReached: vi.fn(),
+  commit: undefined as Promise<void> | undefined,
+  commitError: undefined as Error | undefined,
+  tenantOn: false,
   writes: [] as unknown[],
   streams: [] as unknown[],
 }));
@@ -17,10 +23,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@vercel/functions", () => ({ geolocation: () => ({}), ipAddress: () => "127.0.0.1" }));
 vi.mock("botid/server", () => ({ checkBotId: async () => ({ isBot: false }) }));
 vi.mock("next/server", async (importOriginal) => ({ ...await importOriginal<object>(), after: () => {} }));
-vi.mock("@/lib/db/request-tenant", () => ({ withRequestTenantHandler: (fn: unknown) => fn }));
+vi.mock("@/lib/db/tenant", async (original) => ({
+  ...await original<typeof import("@/lib/db/tenant")>(), tenantScopeEnabled: () => mocks.tenantOn,
+}));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => ({
-    organizationId: "org-1", role: "owner", user: { id: "user-1" },
+    organizationId: "org-1", role: "owner", user: { id: "user-1", organizationId: "org-1" },
     session: { user: { id: "user-1", type: "regular" } },
   }),
 }));
@@ -40,7 +48,7 @@ vi.mock("@/lib/db/queries", () => ({
   createStreamId: vi.fn(),
   deleteChatById: vi.fn(),
   trackWorkspaceUsage: vi.fn(),
-  reserveWorkspaceUsage: async () => ({ allowed: true, reservationId: "reservation-1", used: 0 }),
+  reserveWorkspaceUsage: mocks.reserve,
   settleWorkspaceUsageReservation: vi.fn(),
 }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: async () => ({ canUseAgentMode: false, plan: "free" }) }));
@@ -71,7 +79,22 @@ vi.mock("@/lib/ai/tracing", () => ({
   createChatTracing: () => ({ flush: () => {}, streamText: mocks.model }),
 }));
 vi.mock("@/lib/db/agent-memory", () => ({ listAgentMemories: async () => [] }));
-vi.mock("@/lib/db/tenant-client", () => ({ runAfterResponseInTenant: async (_: unknown, fn: () => unknown) => fn() }));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantTransaction: async (context: unknown, work: () => Promise<unknown>) => {
+    const lifetime = { active: true };
+    try {
+      const result = await runWithCommanderDb({ context, phase: "request" }, work, lifetime);
+      mocks.commitReached();
+      if (mocks.commit) await mocks.commit;
+      if (mocks.commitError) throw mocks.commitError;
+      return result;
+    } finally { lifetime.active = false; }
+  },
+  runAfterResponseInTenant: async (context: unknown, work: () => Promise<unknown>) =>
+    mocks.tenantOn ? runWithCommanderDb({ context, phase: "finish" }, work) : work(),
+  runInTenantPhase: async (context: unknown, work: () => Promise<unknown>) =>
+    runWithCommanderDb({ context, phase: "short" }, work),
+}));
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
   return {
@@ -104,8 +127,13 @@ const post = (body: object) => new Request("https://example.test/api/chat", {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.saveMessages.mockReset();
   mocks.writes.length = 0;
   mocks.streams.length = 0;
+  mocks.tenantOn = false;
+  mocks.commit = undefined;
+  mocks.commitError = undefined;
+  mocks.reserve.mockResolvedValue({ allowed: true, reservationId: "reservation-1", used: 0 });
   mocks.enabled.mockResolvedValue(true);
   mocks.create.mockResolvedValue({ id: "secret" });
   mocks.chat.mockResolvedValue(null);
@@ -207,5 +235,68 @@ describe("chat read-only write incident", () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('"errorText":"database_temporarily_read_only"');
     expect(mocks.saveMessages).toHaveBeenCalledTimes(2);
+  });
+});
+
+
+describe("chat provider admission ordering", () => {
+
+  it.each([false, true])("preserves the actual flag-off/on callback context (tenant=%s) without shared fallback from an ended scope", async (enabled) => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.tenantOn = enabled;
+    mocks.title.mockImplementation(async () => {
+      expect(commanderActiveDb()).toBeNull();
+      expect(commanderContextEnded()).toBe(enabled);
+      return "A synthetic title";
+    });
+    mocks.saveMessages.mockImplementation(async () => {
+      expect(commanderContextEnded()).toBe(false);
+      if (enabled) expect(commanderActiveDb()).not.toBeNull();
+      else expect(commanderActiveDb()).toBeNull();
+    });
+    const response = await POST(post({ message: message() }));
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(mocks.title).toHaveBeenCalledOnce();
+    expect(mocks.saveMessages).toHaveBeenCalledTimes(2);
+  });
+  it("waits for the outer commit before the eager reply and title providers start", async () => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.tenantOn = true;
+    let release!: () => void;
+    let reached!: () => void;
+    mocks.commit = new Promise<void>((resolve) => { release = resolve; });
+    const committing = new Promise<void>((resolve) => { reached = resolve; });
+    mocks.commitReached.mockImplementationOnce(reached);
+    const pending = POST(post({ message: message() }));
+    await committing;
+    expect(mocks.reserve).toHaveBeenCalledOnce();
+    expect(mocks.title).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
+    release();
+    const response = await pending;
+    await response.text();
+    expect(mocks.title).toHaveBeenCalledOnce();
+    expect(mocks.model).toHaveBeenCalledOnce();
+  });
+
+  it("starts neither provider when atomic admission refuses after the early quota read", async () => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.reserve.mockResolvedValueOnce({ allowed: false, used: 10 });
+    const response = await POST(post({ message: message() }));
+    expect(response.status).toBe(429);
+    expect(mocks.title).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("handles failed outer commit with early refusal=%s and no provider or unhandled rejection", async (early) => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.tenantOn = true;
+    if (early) mocks.reserve.mockResolvedValueOnce({ allowed: false, used: 10 });
+    mocks.commitError = new Error("synthetic commit failed");
+    await expect(POST(post({ message: message() }))).rejects.toThrow("synthetic commit failed");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(mocks.title).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
   });
 });

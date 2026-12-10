@@ -1,6 +1,8 @@
 import postgres from "postgres";
+import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
 
 import { holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
+import { assertDatabaseBinding, primaryDatabaseUrl } from "@/lib/db/connection-policy";
 
 /**
  * ZOOKA Credits: credits a workspace buys, kept apart from the monthly plan allowance.
@@ -33,17 +35,17 @@ function sql() {
   if (client) {
     return client;
   }
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = primaryDatabaseUrl();
   if (!url) {
     throw new Error("POSTGRES_URL is not configured");
   }
-  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions() });
+  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions(), ...postgresTlsOptions(url) });
   return client;
 }
 
 /** For tests: point the module at a disposable database. */
 export function useCreditsDatabase(url: string) {
-  client = postgres(url, { max: 4, prepare: false });
+  client = postgres(assertDatabaseBinding(url, "main"), { max: 4, prepare: false, ...postgresTlsOptions(url) });
 }
 
 type Tx = postgres.TransactionSql;

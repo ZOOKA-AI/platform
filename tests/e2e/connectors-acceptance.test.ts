@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { INTEGRATION_PROVIDERS } from "../../lib/integrations/providers";
 import { requireAcceptanceCredentials } from "./acceptance-guard";
 
 /**
@@ -48,7 +49,7 @@ test.describe("ZOOKA-AI connector acceptance (regular Pro user)", () => {
     await expect(page.locator("body")).not.toContainText(/invalid credentials/i);
   });
 
-  test("2. the integration page lists the nine connectors for this tenant", async ({
+  test("2. the integration page lists the full catalog for this tenant", async ({
     page,
   }) => {
     await page.goto("/login");
@@ -58,18 +59,13 @@ test.describe("ZOOKA-AI connector acceptance (regular Pro user)", () => {
     await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 
     await page.goto("/settings/integrations");
-    for (const provider of [
-      "slack",
-      "notion",
-      "twilio",
-      "shopify",
-      "tiktok",
-      "whatsapp",
-      "x",
-      "cloudflare",
-      "namecheap",
-    ]) {
-      await expect(page.locator(`[data-provider="${provider}"]`)).toHaveCount(1);
+    const directory = page.getByTestId("smart-connect-center");
+    for (const provider of INTEGRATION_PROVIDERS) {
+      const card = directory.locator(`[data-provider="${provider.id}"]`);
+      await expect(card).toHaveCount(1);
+      if (provider.status === "coming_soon") {
+        await expect(card.getByRole("button")).toHaveCount(0);
+      }
     }
   });
 

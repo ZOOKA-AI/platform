@@ -4,6 +4,7 @@ import { z } from "zod";
 import { absoluteFileUrl, blobPathToUrl } from "@/lib/blob-path";
 import { requestOrigin } from "@/lib/app-origin";
 import { countWorkspaceUsageSince, trackWorkspaceUsage } from "@/lib/db/queries";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { renderExport } from "@/lib/export";
 import { EXPORT_LIMITS } from "@/lib/export/types";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
@@ -87,32 +88,39 @@ export const createExportDocument = ({
       "Create a real downloadable file (Word .docx, PDF or Excel .xlsx) from finished work and give the user a link to it. Use when the user asks for a document, report, contract, plan, invoice or spreadsheet as a file, or asks to export something already written. Provide the full content yourself in blocks: heading, paragraph, bullets, table. Write the text in the user's language (Arabic is fully supported, right-to-left by default) and never describe a file as created unless this tool returns a url.",
     inputSchema: exportDocumentInput,
     execute: async ({ title, format, direction, blocks }) => {
+      const context = { organizationId, userId };
       // Server-side gates, in the order a refusal should be reported: capability
       // first, then the safety cap, then the work itself.
       // The agent route already checked access and reserved this run. Its
       // reservation can consume the final slot before the exporter runs.
-      if (!authorizedAgentRun && !(await getWorkspaceEntitlements(organizationId)).canUseAgentMode) {
+      const phase = <T>(work: () => Promise<T>) => runInTenantPhase(context, work);
+      if (!authorizedAgentRun && !(await getWorkspaceEntitlements(organizationId, phase)).canUseAgentMode) {
         return {
           error: "upgrade_required",
           message:
             "File creation needs a plan with agent mode. Tell the user plainly and do not claim a file was created.",
         };
       }
-
-      const usedToday = await countWorkspaceUsageSince({
-        organizationId,
-        event: EXPORT_USAGE_EVENT,
-        since: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      const refusal = await phase(async () => {
+        const usedToday = await countWorkspaceUsageSince({
+          organizationId,
+          event: EXPORT_USAGE_EVENT,
+          since: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        });
+        if (usedToday >= EXPORT_DAILY_CAP) {
+          return {
+            error: "quota_exhausted",
+            usedToday,
+            dailyCap: EXPORT_DAILY_CAP,
+            message: `This workspace has reached ${EXPORT_DAILY_CAP} files in 24 hours. Tell the user when it resets; do not claim a file was created.`,
+          };
+        }
+        return null;
       });
-      if (usedToday >= EXPORT_DAILY_CAP) {
-        return {
-          error: "quota_exhausted",
-          usedToday,
-          dailyCap: EXPORT_DAILY_CAP,
-          message: `This workspace has reached ${EXPORT_DAILY_CAP} files in 24 hours. Tell the user when it resets; do not claim a file was created.`,
-        };
-      }
+      if (refusal) return refusal;
 
+      // Finish admission before rendering or Blob storage, so neither keeps a
+      // database transaction open.
       const rendered = await renderExport(format, {
         title,
         direction: direction ?? "rtl",
@@ -131,12 +139,14 @@ export const createExportDocument = ({
         );
 
         // Only after the bytes exist: a failed write must not consume quota.
-        await trackWorkspaceUsage({
-          organizationId,
-          userId,
-          event: EXPORT_USAGE_EVENT,
-          quantity: 1,
-        });
+        await runInTenantPhase(context, () =>
+          trackWorkspaceUsage({
+            organizationId,
+            userId,
+            event: EXPORT_USAGE_EVENT,
+            quantity: 1,
+          })
+        );
 
         // The model quotes this link back to the person, so it must be absolute: a bare
         // path let production invent `https://platform.zoka.ai/api/files/...`.

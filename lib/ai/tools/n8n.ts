@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
@@ -9,14 +10,15 @@ import { guardedFetch } from "@/lib/studio/outbound-guard";
  * their server URL and API key in Settings, and every automation stays on their
  * infrastructure. Nothing here talks to any shared or platform-owned n8n.
  */
-export function createN8nTools(organizationId: string) {
+export function createN8nTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     listN8nWorkflows: tool({
       description:
         "List the workflows on this workspace's own n8n server: name, active flag, last update. Read-only; respects the workspace's workflow scope (another project's workflows are not shown). Never runs a workflow.",
       inputSchema: z.object({}),
       execute: async () => {
-        const overview = await buildN8nAdminOverview(organizationId);
+        const overview = await buildN8nAdminOverview(organizationId, undefined, runDb);
         if (overview.stage === "not_configured" || overview.probeError) {
           return {
             ok: false,
@@ -63,7 +65,7 @@ export function createN8nTools(organizationId: string) {
         webhookPath: string;
         payload?: Record<string, unknown>;
       }) => {
-        const credentials = await getN8nCredentials(organizationId);
+        const credentials = await runDb(() => getN8nCredentials(organizationId));
         if (!credentials) {
           return {
             ok: false,

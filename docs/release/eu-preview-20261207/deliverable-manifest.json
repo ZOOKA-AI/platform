@@ -1,0 +1,91 @@
+{
+  "files": [
+    {
+      "file": "README.md",
+      "bytes": 12228,
+      "sha256": "81fe97a3d969cfc2a043b7eb99a1ece5f15e7de8f2f6ef7fe937c70782cbb878"
+    },
+    {
+      "file": "eu-preview-alignment.sql",
+      "bytes": 397326,
+      "sha256": "370f3f495b885798cee7b4b998d8bfcb46783bff425c7c927a2614d7748e0cf2"
+    },
+    {
+      "file": "eu-preview-roles.sql",
+      "bytes": 95746,
+      "sha256": "fcfc6d7276d4c6ebc487a0cad509d3b685dfacf47f016482fbb037789bc9d59a"
+    },
+    {
+      "file": "platform-role.sql",
+      "bytes": 5072,
+      "sha256": "feba84fb0e14504b4b6191525e20b54314d448f9d3eea232b27765112d4ab202"
+    },
+    {
+      "file": "live-tenant-acceptance-rollback.sql",
+      "bytes": 5499,
+      "sha256": "702074621a2cba1caa24544af42c75f7f4fd2849d85a21b3fe0bb8833ecc73c5"
+    },
+    {
+      "file": "live-role-verification.sql",
+      "bytes": 8661,
+      "sha256": "e76b4e60facfd5b9226762d2b15915d53f9801e399fb93f517b1e2e7cc8c8536"
+    },
+    {
+      "file": "alignment-plan.json",
+      "bytes": 4747,
+      "sha256": "efb279a2e387bd61bdbbdf6864b44d55432c88a7f559c7a7c59e6f3260502b09"
+    },
+    {
+      "file": "role-manifest.json",
+      "bytes": 5528,
+      "sha256": "2f5b9b526a46fb647b8dd6d510d303b39510e937a82a2f4280cc62f638d3f39f"
+    },
+    {
+      "file": "advisory-summary.json",
+      "bytes": 2913,
+      "sha256": "f0e0bcfeebb6f2aeae5077b443606b658f7e4dfcb00b9d640b972f8e995c9a3b"
+    },
+    {
+      "file": "rehearsal-result.json",
+      "bytes": 4801,
+      "sha256": "331e8ab4eb1b13616d0c837638581b7ee94a2448baf903c88b16be5c7927dbd9"
+    },
+    {
+      "file": "rehearse.mjs",
+      "bytes": 15272,
+      "sha256": "4db73237adefd3ebdf9562cf832a8a0b6774acf07de5d5c0758fb13f62f0e79a"
+    },
+    {
+      "file": "rehearse-roles.mjs",
+      "bytes": 7730,
+      "sha256": "349ed37fe5d65176c3dc095c8a39ef8219c93c1c794bf1d31ccb0cd7d003e090"
+    },
+    {
+      "file": "eu-synthetic-baseline.sql",
+      "bytes": 150040,
+      "sha256": "776b40ac8803e31d93fe607dc7802a36a75ff2dd3483ce4ab59645cbe7d65b0b"
+    },
+    {
+      "file": "rehearsal-fixture.json",
+      "bytes": 112290,
+      "sha256": "251568153dc82a3f1cdd21b94bfd0d5d12a4232d8da2cb2773eb9f972e65b4f4"
+    },
+    {
+      "file": "rehearsal-deps/package.json",
+      "bytes": 110,
+      "sha256": "b08f7a2fa38ad04189c6aa79edd18a37dd72a7d8fdba1458c130e78e46ff464b"
+    },
+    {
+      "file": "rehearsal-deps/package-lock.json",
+      "bytes": 962,
+      "sha256": "5dc586971e2679ffa0e4bc590c0485515f7a6ed477e667fc981b1c70cb361fba"
+    }
+  ],
+  "excluded": [
+    "node_modules",
+    "rehearsal-deps/node_modules",
+    "raw connector output",
+    "private credential files"
+  ],
+  "totalBytes": 828925
+}

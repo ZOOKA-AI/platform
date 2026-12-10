@@ -60,6 +60,7 @@ export type RunComfyModel = {
   priceUnit: "output" | "second" | null;
   pricingNote: string | null;
   requiredInputs: string[];
+  inputs?: string[];
   supportedBatchSize: number[];
 };
 
@@ -230,6 +231,7 @@ function toModel(raw: Record<string, unknown>): RunComfyModel {
     basePriceUsd: typeof raw.base_price_usd === "number" ? raw.base_price_usd : null,
     priceUnit: unit,
     pricingNote: typeof raw.pricing_note === "string" ? raw.pricing_note : null,
+    inputs: Array.isArray(raw.inputs) ? raw.inputs.filter((key): key is string => typeof key === "string") : undefined,
     requiredInputs: Array.isArray(raw.required_inputs) ? raw.required_inputs.map((entry) => String(entry)) : [],
     supportedBatchSize: Array.isArray(raw.supported_batch_size)
       ? raw.supported_batch_size.filter((entry): entry is number => typeof entry === "number")

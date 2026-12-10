@@ -12,12 +12,21 @@ import { EVOLUTION_TOOL, dubaiDate, evolutionTaskTitle } from "@/lib/evolution/d
 import { ensureEvolutionProject } from "@/lib/evolution/project";
 import {
   appendAgentMessage,
+  finishMediaJob,
   getAgentHistory,
   getWorkspaceBilling,
+  reserveGatewayImage,
 } from "@/lib/db/queries";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
-import { generateStoredImage } from "@/lib/media/gateway-image";
+import {
+  generateStoredImage,
+  ImageGenerationDisabledError,
+  ImageStageError,
+  PAID_IMAGE_DISABLED_MESSAGE,
+} from "@/lib/media/gateway-image";
+import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * Command layer for the workspace agent.
@@ -272,6 +281,9 @@ export type CommandResult = {
     | "missing_parameters"
     | "invalid_parameters"
     | "forbidden_role"
+    | "paid_disabled"
+    | "daily_image_limit"
+    | "image_storage_not_configured"
     | "handler_failed"
     | "emergency_stop";
 };
@@ -309,8 +321,47 @@ async function audit(input: RunCommandInput, result: CommandResult) {
   }
 }
 
+type PendingImageCommand = {
+  pendingImage: { jobId: string; prompt: string; cartoon: boolean };
+};
+type PendingIntegrationStatusCommand = { pendingIntegrationStatus: true };
+type PreparedCommand = CommandResult | PendingImageCommand | PendingIntegrationStatusCommand;
+
+function commandPhase<T>(input: RunCommandInput, work: () => Promise<T>) {
+  return runInTenantPhase(
+    { organizationId: input.organizationId, userId: input.userId }, work
+  );
+}
+
+/** Owns the transaction phases; callers must not wrap this in a tenant transaction. */
 export async function runCommand(input: RunCommandInput): Promise<CommandResult> {
   const parsed = parseCommand(input.text);
+  let prepared: PreparedCommand;
+  try {
+    prepared = await commandPhase(input, () => prepareCommand(input, parsed));
+  } catch (error) {
+    // A failed admission COMMIT is not permission to contact the image provider.
+    if (parsed.kind === "unknown" || parsed.spec.id !== "image.generate") throw error;
+    return imageFailure(input, error, "admission");
+  }
+  let result: CommandResult;
+  if ("pendingImage" in prepared) {
+    result = await completeImageCommand(input, prepared.pendingImage);
+  } else if ("pendingIntegrationStatus" in prepared) {
+    result = await completeIntegrationStatusCommand(input);
+  } else {
+    return prepared;
+  }
+  // The result is already committed. A later audit failure must not erase it or
+  // hide a completed operation from the caller.
+  await commandPhase(input, () => audit(input, result)).catch(() => undefined);
+  return result;
+}
+
+async function prepareCommand(
+  input: RunCommandInput,
+  parsed: ReturnType<typeof parseCommand>
+): Promise<PreparedCommand> {
 
   if (parsed.kind === "unknown") {
     const listing = COMMANDS.map((command) => `${command.id} — ${command.example}`).join("\n");
@@ -378,7 +429,9 @@ export async function runCommand(input: RunCommandInput): Promise<CommandResult>
 
   try {
     const result = await execute(spec, validated.data, input);
-    await audit(input, result);
+    if (!("pendingImage" in result) && !("pendingIntegrationStatus" in result)) {
+      await audit(input, result);
+    }
     return result;
   } catch (error) {
     const result: CommandResult = {
@@ -402,7 +455,7 @@ async function execute(
   spec: CommandSpec,
   params: unknown,
   input: RunCommandInput
-): Promise<CommandResult> {
+): Promise<PreparedCommand> {
   if (spec.id === "agents.stop" || spec.id === "agents.resume") {
     const stop = spec.id === "agents.stop";
     await recordEmergency(
@@ -454,22 +507,9 @@ async function execute(
   }
 
   if (spec.id === "integrations.status") {
-    const status = await getLiveIntegrationStatus(input.organizationId, {
-      googleConfigured: isGoogleDriveConfigured(),
-    });
-    const connected = [...status.connected];
-    const needsReconnect = [...status.needsReconnect];
-    return {
-      command: spec.id,
-      ok: true,
-      message:
-        connected.length === 0 && needsReconnect.length === 0
-          ? "مفيش أي تكامل مربوط في مساحة العمل دي لحد الآن."
-          : `مربوط وشغّال: ${connected.join(", ") || "لا شيء"}. محتاج إعادة ربط: ${
-              needsReconnect.join(", ") || "لا شيء"
-            }.`,
-      data: { connected, needsReconnect },
-    };
+    // Google health may refresh credentials over HTTP. Finish this authorised
+    // preparation transaction before status checks begin their own DB phases.
+    return { pendingIntegrationStatus: true };
   }
 
   if (spec.id === "usage.status") {
@@ -522,18 +562,36 @@ async function execute(
 
   if (spec.id === "image.generate") {
     const image = params as z.infer<typeof imageParams>;
-    const url = await generateStoredImage({
-      organizationId: input.organizationId,
-      jobId: randomUUID(),
-      prompt: image.prompt,
-      cartoon: image.cartoon ?? false,
-    });
-    return {
-      command: spec.id,
-      ok: true,
-      message: "الصورة اتولّدت واتحفظت في تخزين مساحة العمل.",
-      data: { url },
-    };
+    if (!paidGenerationEnabled()) {
+      return { command: spec.id, ok: false, error: "paid_disabled", message: PAID_IMAGE_DISABLED_MESSAGE };
+    }
+    if (!process.env.BLOB_READ_WRITE_TOKEN) {
+      return {
+        command: spec.id, ok: false, error: "image_storage_not_configured",
+        message: "تخزين الصور غير مُعدّ على هذه البيئة. لم يُرسل طلب إلى مزوّد الصور.",
+      };
+    }
+
+    try {
+      // Returning from the preparation phase commits this shared allowance and
+      // releases its workspace lock before inference or storage can begin.
+      const job = await reserveGatewayImage({
+        organizationId: input.organizationId,
+        actionType: image.cartoon ? "CARTOON" : "IMAGE",
+        prompt: image.prompt,
+      });
+      if (!job) {
+        return {
+          command: spec.id, ok: false, error: "daily_image_limit",
+          message: "وصلت مساحة العمل إلى حد محاولات الصور اليومي (3). يتجدد الحد منتصف الليل بتوقيت UTC.",
+        };
+      }
+      return {
+        pendingImage: { jobId: job.id, prompt: image.prompt, cartoon: image.cartoon ?? false },
+      };
+    } catch (error) {
+      return imageFailure(input, error, "admission");
+    }
   }
 
   return {
@@ -541,6 +599,99 @@ async function execute(
     ok: false,
     error: "handler_failed",
     message: `الأمر ${spec.id} مش موصول بأي تنفيذ.`,
+  };
+}
+
+async function completeIntegrationStatusCommand(input: RunCommandInput): Promise<CommandResult> {
+  try {
+    const status = await getLiveIntegrationStatus(input.organizationId, {
+      googleConfigured: isGoogleDriveConfigured(),
+      runDb: (work) => commandPhase(input, work),
+    });
+    const connected = [...status.connected];
+    const needsReconnect = [...status.needsReconnect];
+    return {
+      command: "integrations.status",
+      ok: true,
+      message:
+        connected.length === 0 && needsReconnect.length === 0
+          ? "مفيش أي تكامل مربوط في مساحة العمل دي لحد الآن."
+          : `مربوط وشغّال: ${connected.join(", ") || "لا شيء"}. محتاج إعادة ربط: ${
+              needsReconnect.join(", ") || "لا شيء"
+            }.`,
+      data: { connected, needsReconnect },
+    };
+  } catch (error) {
+    return {
+      command: "integrations.status",
+      ok: false,
+      error: "handler_failed",
+      message: `الأمر اتنفّذ وفشل: ${
+        error instanceof Error ? error.message : "unknown_error"
+      }`,
+    };
+  }
+}
+
+async function completeImageCommand(
+  input: RunCommandInput,
+  image: PendingImageCommand["pendingImage"]
+): Promise<CommandResult> {
+  let stage: "generation" | "persistence" = "generation";
+  try {
+    const url = await generateStoredImage({
+      organizationId: input.organizationId,
+      jobId: image.jobId,
+      prompt: image.prompt,
+      cartoon: image.cartoon,
+    });
+    stage = "persistence";
+    const saved = await commandPhase(input, () => finishMediaJob({
+      id: image.jobId, status: "succeeded", assetUrl: url,
+    }));
+    if (!saved) throw new Error("Unable to commit image result");
+    return {
+      command: "image.generate", ok: true,
+      message: "الصورة اتولّدت واتحفظت في تخزين مساحة العمل.",
+      data: { jobId: image.jobId, url },
+    };
+  } catch (error) {
+    return imageFailure(input, error, stage, image.jobId);
+  }
+}
+
+async function imageFailure(
+  input: RunCommandInput,
+  error: unknown,
+  stage: "admission" | "generation" | "persistence",
+  jobId?: string
+): Promise<CommandResult> {
+  const reference = randomUUID();
+  const disabled = error instanceof ImageGenerationDisabledError;
+  const failedStage = error instanceof ImageStageError ? error.stage : stage;
+  if (!disabled) {
+    console.error("[agent-image] operation failed", {
+      reference,
+      stage: failedStage,
+      category: error instanceof ImageStageError ? error.category : "unknown",
+      upstreamStatus: error instanceof ImageStageError ? error.upstreamStatus : null,
+    });
+  }
+  if (jobId) {
+    await commandPhase(input, () => finishMediaJob({
+      id: jobId, status: "failed",
+      error: disabled ? "paid_disabled" : `Image ${failedStage} failed. Reference: ${reference}`,
+    })).catch(() => {
+      console.error("[agent-image] failure status could not be persisted", { reference });
+    });
+  }
+  return {
+    command: "image.generate", ok: false,
+    error: disabled ? "paid_disabled" : "handler_failed",
+    message: disabled
+      ? PAID_IMAGE_DISABLED_MESSAGE
+      : `تعذّر إكمال الصورة. مرجع الدعم: ${reference}`,
+    data: jobId ? { jobId } : undefined,
   };
 }
 

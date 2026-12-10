@@ -40,7 +40,7 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   { id: "google_maps", name: "Google Maps Platform", nameAr: "خرائط جوجل", category: "geo", description: "Geocoding, places and map generation.", descriptionAr: "تحديد المواقع والأماكن وإنشاء الخرائط.", status: "beta", managed: false },
   { id: "meta", name: "Meta / Facebook", nameAr: "فيسبوك وميتا", category: "social", description: "Read the connected Facebook page and its posts, and publish text posts after your approval.", descriptionAr: "قراءة صفحة فيسبوك المتصلة ومنشوراتها، ونشر منشور نصي بعد موافقتك.", status: "available", managed: false },
   { id: "instagram", name: "Instagram", nameAr: "إنستغرام", category: "social", description: "Read the connected business account and publish reels or single images.", descriptionAr: "قراءة الحساب التجاري المتصل ونشر الريلز أو الصور المفردة.", status: "available", managed: false },
-  { id: "whatsapp", name: "WhatsApp Business", nameAr: "واتساب للأعمال", category: "communication", description: "Read the assigned WhatsApp number and its message templates. Sending needs an approved account and is not wired.", descriptionAr: "قراءة رقم واتساب المسند وقوالب رسائله. الإرسال يحتاج حسابًا معتمدًا وغير مربوط.", status: "coming_soon", managed: false },
+  { id: "whatsapp", name: "WhatsApp Business", nameAr: "واتساب للأعمال", category: "communication", description: "Read the assigned WhatsApp number and its message templates. Sending needs an approved account and is not wired.", descriptionAr: "قراءة رقم واتساب المسند وقوالب رسائله. الإرسال يحتاج حسابًا معتمدًا وغير مربوط.", status: "available", managed: false },
   { id: "snapchat", name: "Snapchat", nameAr: "سناب شات", category: "social", description: "Read the connected organization, its ad accounts and campaign status.", descriptionAr: "قراءة المؤسسة المتصلة وحساباتها الإعلانية وحالة الحملات.", status: "available", managed: false },
   { id: "tiktok", name: "TikTok", nameAr: "تيك توك", category: "social", description: "Read the connected TikTok profile. Publishing stays the inbox draft the owner finishes in the app.", descriptionAr: "قراءة ملف تيك توك المتصل. النشر يبقى مسودة الصندوق التي يكملها المالك في التطبيق.", status: "available", managed: false },
   {
@@ -84,8 +84,8 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
 
 export function getIntegrationProviders(whatsappConfigured: boolean) {
   return INTEGRATION_PROVIDERS.map((provider) =>
-    provider.id === "whatsapp" && whatsappConfigured
-      ? { ...provider, status: "available" as const }
+    provider.id === "whatsapp" && !whatsappConfigured
+      ? { ...provider, status: "coming_soon" as const }
       : provider
   );
 }
