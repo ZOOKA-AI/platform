@@ -1,0 +1,85 @@
+name: PR 552 actual restart acceptance and scoped lint
+on:
+  push:
+    branches: [qa/pr552-restart-acceptance-695df9d]
+permissions:
+  contents: read
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  AUTH_SECRET: ci-only-placeholder-not-a-real-secret
+jobs:
+  scoped-lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 695df9d7691cbba8a2b25ed0c7fa8359a3829e47
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Strict lint of all files changed by PR 552
+        run: pnpm exec ultracite check 'app/api/agent/commands/route.ts' 'app/api/agents/tasks/[id]/restart/route.ts' 'app/api/agents/tasks/[id]/retry/route.ts' 'app/api/agents/tasks/[id]/route.ts' 'components/commander/task-execution-panel.tsx' 'lib/agent/command-outcome.ts' 'lib/agents/command-center.ts' 'lib/agents/execution-progress.ts' 'lib/agents/run-owned-task.ts' 'lib/agents/task-attempts.ts' 'lib/agents/worker.ts' 'tests/e2e/inspector-restart-acceptance.test.ts' 'tests/unit/commander-ui.test.ts' 'tests/unit/execution-progress.test.ts' 'tests/unit/inspector-agent-real-pg.test.ts' 'tests/unit/owner-native-commands.test.ts' 'tests/unit/skill-snapshot-access.test.ts' 'tests/unit/task-restart-route.test.ts'
+  actual-restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      ADMIN_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      ZOOKA_TEST_PG_ADMIN: postgresql://ci:ci@127.0.0.1:5432/ci
+      DATABASE_URL_TENANT: postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci
+      ZOOKA_TEST_PG_RUNTIME: postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci
+      ZOOKA_ACCEPTANCE_REQUIRED: "1"
+      ZOOKA_INSPECTOR_RESTART_FAULT_DB: "1"
+      ZOOKA_BUDGET_DB: "1"
+      PLAYWRIGHT_WEB_SERVER_COMMAND: pnpm start
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 695df9d7691cbba8a2b25ed0c7fa8359a3829e47
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build
+      - name: Prepare disposable database and restricted runtime role
+        run: |
+          set -euo pipefail
+          pnpm exec tsx scripts/selfhost/migrate.ts
+          PGPASSWORD=ci psql -h 127.0.0.1 -U ci -d ci -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER ROLE zooka_runtime PASSWORD 'ci-runtime-password';
+          SQL
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Real signed-in browser restart after genuine database failure (RLS on)
+        run: |
+          set -euo pipefail
+          PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$PASS"
+          export ZOOKA_TEST_USER_EMAIL="ci-inspector-552@zooka.test"
+          export ZOOKA_TEST_USER_PASSWORD="$PASS"
+          WSKEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$WSKEY"
+          export WORKSPACE_SECRETS_ENCRYPTION_KEY="$WSKEY"
+          pnpm exec tsx --conditions=react-server scripts/ci/create-acceptance-user.ts
+          export TENANT_RLS_ENABLED=on
+          pnpm exec playwright test tests/e2e/inspector-restart-acceptance.test.ts --project=e2e --workers=1 --reporter=line
