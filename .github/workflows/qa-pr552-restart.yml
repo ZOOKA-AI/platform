@@ -22,7 +22,11 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: Strict lint of all files changed by PR 552
-        run: pnpm exec ultracite check 'app/api/agent/commands/route.ts' 'app/api/agents/tasks/[id]/restart/route.ts' 'app/api/agents/tasks/[id]/retry/route.ts' 'app/api/agents/tasks/[id]/route.ts' 'components/commander/task-execution-panel.tsx' 'lib/agent/command-outcome.ts' 'lib/agents/command-center.ts' 'lib/agents/execution-progress.ts' 'lib/agents/run-owned-task.ts' 'lib/agents/task-attempts.ts' 'lib/agents/worker.ts' 'tests/e2e/inspector-restart-acceptance.test.ts' 'tests/unit/commander-ui.test.ts' 'tests/unit/execution-progress.test.ts' 'tests/unit/inspector-agent-real-pg.test.ts' 'tests/unit/owner-native-commands.test.ts' 'tests/unit/skill-snapshot-access.test.ts' 'tests/unit/task-restart-route.test.ts'
+        run: |
+          set -euo pipefail
+          files=('app/api/agent/commands/route.ts' 'app/api/agents/tasks/[id]/restart/route.ts' 'app/api/agents/tasks/[id]/retry/route.ts' 'app/api/agents/tasks/[id]/route.ts' 'components/commander/task-execution-panel.tsx' 'lib/agent/command-outcome.ts' 'lib/agents/command-center.ts' 'lib/agents/execution-progress.ts' 'lib/agents/run-owned-task.ts' 'lib/agents/task-attempts.ts' 'lib/agents/worker.ts' 'tests/e2e/inspector-restart-acceptance.test.ts' 'tests/unit/commander-ui.test.ts' 'tests/unit/execution-progress.test.ts' 'tests/unit/inspector-agent-real-pg.test.ts' 'tests/unit/owner-native-commands.test.ts' 'tests/unit/skill-snapshot-access.test.ts' 'tests/unit/task-restart-route.test.ts')
+          for file in "${files[@]}"; do test -f "$file"; done
+          pnpm exec biome check --max-diagnostics=2000 "${files[@]}"
   actual-restart:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
