@@ -1,0 +1,5 @@
+# Shared agent scope policy
+
+Both the platform chat and the Orphans service admit at most five tool calls per authenticated request. Up to five model or planner steps are allowed independently. A single model step can request several tools in parallel. The execution ledger reserves a slot for each dispatch, each approval prompt, and each automatic read retry. It records an excess dispatch as blocked with zero attempts. When the budget is empty, the platform can still stream its final text. The Orphans executor uses the same counter for administrative tools and original-source reads.
+
+This integrates the route profiles and pre-dispatch call counting proposed in draft #547 at commit `6b650b6e`. The platform verifies its signed session and tenant before dispatch. Orphans uses its dedicated authenticated store, approval receipts, and output path for verified original sources. Both use the registered MCP transport and workspace tool facade in #548. [Source proposal](https://github.com/ZOOKA-AI/platform/commit/6b650b6e517b3e544e8292aa0a12e4be64419256) · [Integrated implementation](https://github.com/ZOOKA-AI/platform/pull/548)

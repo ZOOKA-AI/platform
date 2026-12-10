@@ -165,7 +165,7 @@ describe("bounded read continuation", () => {
       "progressGuard(steps, activeToolNames)"
     );
     expect(route).toContain(
-      "stopWhen: stepCountIs(5)"
+      'stopWhen: stepCountIs(scopeProfiles["/"].maxSteps)'
     );
   });
 });

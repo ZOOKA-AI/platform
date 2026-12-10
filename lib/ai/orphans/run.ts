@@ -3,6 +3,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { asSchema, type ToolSet } from "ai";
 import { z } from "zod";
+import {
+  createRouteToolBudget,
+  scopeProfiles,
+} from "@/lib/ai/agent/route-scope";
 import { platformToolLabels } from "@/lib/ai/platform-cards";
 import {
   ORPHANS_TOOLS,
@@ -136,6 +140,7 @@ export async function runOrphansRequest(
     authority: createOrphansWorkflowAuthority(store),
   });
   const tools: ToolSet = scopedTools;
+  const budget = createRouteToolBudget("/orphansservice");
   const lang =
     body.action === "message" && !/[\u0600-\u06ff]/u.test(body.text)
       ? "en"
@@ -146,6 +151,10 @@ export async function runOrphansRequest(
       if (await store.settleApproval(sessionId, approvedId, event))
         emit({ ...event, approvalId: approvedId });
     };
+    if (!budget.take()) {
+      await finish({ type: "text", text: "بلغ الطلب حد استدعاءات الأدوات." });
+      return;
+    }
     await revalidate();
     const key = scopedToolName.parse(name);
     const entry = tools[key];
@@ -214,6 +223,10 @@ export async function runOrphansRequest(
     await finish({ type: "result", card });
   }
   async function source(input: unknown) {
+    if (!budget.take()) {
+      await save({ type: "text", text: "بلغ الطلب حد استدعاءات الأدوات." });
+      return;
+    }
     await revalidate();
     emit({ type: "status", text: "جارِ استرجاع النص الكامل من المصدر..." });
     const args = verifiedSourceInput.parse(input);
@@ -268,7 +281,8 @@ export async function runOrphansRequest(
       : [];
   });
   const steps = planOrphansMessage(body.text, previous);
-  if (steps.length > 5) throw new Error("step_limit");
+  if (steps.length > scopeProfiles["/orphansservice"].maxSteps)
+    throw new Error("step_limit");
   for (const step of steps) {
     signal.throwIfAborted();
     if (step.type === "source") await source(step.source);

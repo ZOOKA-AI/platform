@@ -58,6 +58,7 @@ import {
   type ModelFallbackEvent,
   modelIdentityLine,
 } from "@/lib/ai/providers";
+import { createRouteToolBudget, scopeProfiles } from "@/lib/ai/agent/route-scope";
 import { createExecutionLedger } from "@/lib/ai/execution-ledger";
 import { recordToolExecution, recordToolSuccess } from "@/lib/integrations/executable";
 import { recordChatFailure } from "@/lib/saas/chat-failure";
@@ -941,7 +942,9 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         }
         // Every exposed tool is wrapped once: each call is logged and recorded, and the record
         // is what the chat shows - not the model's account of what it did.
+        const toolCallBudget = createRouteToolBudget("/");
         const ledger = createExecutionLedger({
+          toolCallBudget,
           enforceStepToolScope: true,
           authorizeExecution: async (toolName) => {
             const current = await getWorkspaceContext();
@@ -1147,7 +1150,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           }`,
           messages: modelMessages,
           // Agent runs get room for a plan, several reads and its updates; plain chat stays short.
-          stopWhen: stepCountIs(5),
+          stopWhen: stepCountIs(scopeProfiles["/"].maxSteps),
           // Every tool that was actually built above is exposed to the model.
           // A hand-maintained allowlist silently dropped whole tool families
           // (n8n, X, Instagram) even though they were passed in `tools`, so the
@@ -1160,7 +1163,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           prepareStep: ({ steps }) => {
             const continuePlan = agentAccessAuthorized && !isReasoningModel &&
               (focusedToolNames !== null || steps.length > 0);
-            const policy = recoverUnknownTool(steps) ??
+            const policy = toolCallBudget.exhausted ? { activeTools: [], toolChoice: "none" as const } : recoverUnknownTool(steps) ??
               (continuePlan ? progressGuard(steps, activeToolNames) : null);
             const activeTools = policy?.activeTools ?? activeToolNames;
             // The SDK retains the full registry for dispatch. Bind the same list to execution.

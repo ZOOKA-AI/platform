@@ -1,3 +1,5 @@
+import { scopeProfiles } from "@/lib/ai/agent/route-scope";
+
 export const ORPHANS_TOOLS = [
   "query_supabase_records",
   "create_or_update_booking",
@@ -29,7 +31,7 @@ export type OrphansPlanStep =
   | { type: "source"; source: OrphansSourceLookup }
   | { type: "tool"; tool: OrphansToolName; input: Record<string, unknown> };
 
-const SOURCE_LIMIT = 5;
+const SOURCE_LIMIT = scopeProfiles["/orphansservice"].maxToolCalls;
 const MAX_OPTIONS = 10;
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

@@ -1,13 +1,8 @@
 import { z } from "zod";
+import { ORPHANS_TOOLS } from "@/lib/ai/orphans-planner";
 import { verifiedSourceInput } from "@/lib/ai/tools/verified-sources";
 
-export const scopedToolName = z.enum([
-  "query_supabase_records",
-  "create_or_update_booking",
-  "trigger_n8n_workflow",
-  "list_approved_n8n_workflows",
-  "mcp_client",
-]);
+export const scopedToolName = z.enum(ORPHANS_TOOLS);
 const envelope = {
   sessionId: z.uuid(),
   routePath: z.literal("/orphansservice").optional(),

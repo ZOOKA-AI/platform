@@ -1,5 +1,6 @@
 import type { ToolExecutionOptions, ToolSet } from "ai";
 
+import type { createRouteToolBudget } from "@/lib/ai/agent/route-scope";
 import { providerForTool } from "@/lib/agent/connector-status";
 import { actionForTool } from "@/lib/agent/permissions";
 import { type Proof, proofFor } from "@/lib/proof/evidence";
@@ -85,6 +86,8 @@ export function createExecutionLedger(
     context?: Record<string, string>;
     /** Enforce the server-created SDK step context before each chat tool callback. */
     enforceStepToolScope?: boolean;
+    /** One request-wide budget across all registered tools, including approval prompts and retries. */
+    toolCallBudget?: ReturnType<typeof createRouteToolBudget>;
     /** Revalidate the signed principal and workspace before each dispatch, including read retries. */
     authorizeExecution?: (toolName: string) => Promise<boolean | "private_chat_required">;
     language?: "ar" | "en";
@@ -105,6 +108,8 @@ export function createExecutionLedger(
 ) {
   const entries: ExecutionLogEntry[] = [];
   const log = options.log ?? defaultLogger;
+  const budget = options.toolCallBudget;
+  const takeCall = () => budget?.take() ?? true;
 
   function record(entry: ExecutionLogEntry) {
     entries.push(entry);
@@ -141,12 +146,15 @@ export function createExecutionLedger(
       const approval = definition.needsApproval;
       wrapped[name] = {
         ...definition,
-        ...(options.enforceStepToolScope && approval
+        ...((options.enforceStepToolScope || budget) && approval
           ? {
               // An off-list call must return a refusal, never a prompt that could resume later.
-              needsApproval: (input: unknown, opts: ToolExecutionOptions) =>
-                allowed(opts.experimental_context) &&
-                (typeof approval === "function" ? approval(input, opts) : approval),
+              needsApproval: async (input: unknown, opts: ToolExecutionOptions) => {
+                if (!allowed(opts.experimental_context) || budget?.exhausted) return false;
+                const required = typeof approval === "function" ? await approval(input, opts) : approval;
+                // When the SDK skips an over-budget prompt, execute below refuses the same call.
+                return required && takeCall();
+              },
             }
           : {}),
         execute: async (input: unknown, callOptions: { toolCallId?: string } & Record<string, unknown>) => {
@@ -163,15 +171,18 @@ export function createExecutionLedger(
             // Reaching execute for a gated tool means the SDK received the user's approval.
             approved: permitted && approval === true,
           };
-          if (!permitted) {
+          if (!permitted || !takeCall()) {
             const output = {
               ok: false,
               state: "PERMISSION_DENIED",
-              code: "step_tool_not_allowed",
-              error: "This tool is unavailable on the current step.",
+              code: permitted ? "tool_call_limit" : "step_tool_not_allowed",
+              error: permitted
+                ? (options.language === "ar" ? "بلغ الطلب حد استدعاءات الأدوات." : "This request reached its tool call limit.")
+                : "This tool is unavailable on the current step.",
             };
             record({
               ...base,
+              approved: false,
               ...describeOutput(output),
               ...classifyToolOutput(output),
               attempts: 0,
@@ -210,14 +221,14 @@ export function createExecutionLedger(
               output = await run();
             } catch (firstError) {
               const message = firstError instanceof Error ? firstError.message : String(firstError);
-              if (!retryable || aborted() || !isTransientFailure({ error: message })) throw firstError;
+              if (!retryable || aborted() || !isTransientFailure({ error: message }) || !takeCall()) throw firstError;
               await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
               attempts = 2;
               output = await run();
             }
             if (attempts === 1 && retryable && !aborted() && !(output && typeof output === "object" && Symbol.asyncIterator in output)) {
               const first = { ...describeOutput(output), ...classifyToolOutput(output) };
-              if (first.status === "FAILED" && isTransientFailure(first)) {
+              if (first.status === "FAILED" && isTransientFailure(first) && takeCall()) {
                 await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
                 attempts = 2;
                 output = await run();

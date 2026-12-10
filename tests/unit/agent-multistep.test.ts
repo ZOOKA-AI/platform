@@ -54,7 +54,7 @@ describe("the task plan is visible, structured and harmless", () => {
 
 describe("multi-step runs: budget, workflow and approval continuation", () => {
   it("interactive agent and plain chat requests share a five-step ceiling", () => {
-    expect(ROUTE).toContain("stopWhen: stepCountIs(5)");
+    expect(ROUTE).toContain('stopWhen: stepCountIs(scopeProfiles["/"].maxSteps)');
   });
 
   it("the prompt asks for plan, autonomous reads, approval through the tool and continuation", () => {

@@ -2,6 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { simulateReadableStream, stepCountIs, streamText, tool } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { z } from "zod";
+import {
+  createRouteToolBudget,
+  scopeProfiles,
+} from "@/lib/ai/agent/route-scope";
 import { createExecutionLedger } from "@/lib/ai/execution-ledger";
 import {
   hasValidSupabaseIdentity,
@@ -112,7 +116,7 @@ describe("chat tool dispatch", () => {
     const result = streamText({
       model,
       prompt: "exercise the local fixture",
-      stopWhen: stepCountIs(5),
+      stopWhen: stepCountIs(scopeProfiles["/"].maxSteps),
       tools: ledger.wrapTools({
         getRecord: tool({ inputSchema: z.strictObject({}), execute }),
       }),
@@ -128,5 +132,134 @@ describe("chat tool dispatch", () => {
       "BLOCKED",
       "BLOCKED",
     ]);
+  });
+});
+
+describe("route tool call budget", () => {
+  it("admits five parallel reads in one real SDK step and records the remaining calls as blocked", async () => {
+    const calls = Array.from({ length: 8 }, (_, index) => ({
+      type: "tool-call" as const,
+      toolName: index % 2 ? "firstRead" : "secondRead",
+      toolCallId: String(index),
+      input: "{}",
+    }));
+    const model = new MockLanguageModelV3({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            ...calls,
+            {
+              type: "finish" as const,
+              finishReason: { unified: "tool-calls" as const, raw: undefined },
+              usage: {
+                inputTokens: {
+                  total: 1,
+                  noCache: 1,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+            },
+          ],
+        }),
+      }),
+    });
+    let started = 0;
+    const barrier = Promise.withResolvers<void>();
+    const execute = vi.fn(async () => {
+      if (++started === 5) barrier.resolve();
+      await barrier.promise;
+      return { ok: true };
+    });
+    const budget = createRouteToolBudget("/");
+    const canRun = vi.fn(async () => true);
+    const ledger = createExecutionLedger({
+      toolCallBudget: budget,
+      authorizeExecution: canRun,
+      log: vi.fn(),
+    });
+    const read = tool({ inputSchema: z.strictObject({}), execute });
+    const result = streamText({
+      model,
+      prompt: "Read fixture records",
+      stopWhen: stepCountIs(1),
+      tools: ledger.wrapTools({ firstRead: read, secondRead: read }),
+    });
+    await result.consumeStream();
+    expect(await result.steps).toHaveLength(1);
+    expect(canRun).toHaveBeenCalledTimes(5);
+    expect(execute).toHaveBeenCalledTimes(5);
+    expect(
+      ledger
+        .entries()
+        .filter(
+          (row) => row.errorCode === "tool_call_limit" && row.attempts === 0
+        )
+    ).toHaveLength(3);
+    expect(budget.exhausted).toBe(true);
+    expect(createRouteToolBudget("/orphansservice").take()).toBe(true);
+  });
+
+  it("caps approval prompts and never dispatches an excess write when the SDK skips its prompt", async () => {
+    const budget = createRouteToolBudget("/");
+    const execute = vi.fn(async () => ({ ok: true }));
+    const ledger = createExecutionLedger({
+      toolCallBudget: budget,
+      log: vi.fn(),
+    });
+    const { fixture } = ledger.wrapTools({
+      fixture: tool({
+        inputSchema: z.strictObject({}),
+        needsApproval: true,
+        execute,
+      }),
+    });
+    if (typeof fixture.needsApproval !== "function")
+      throw new Error("missing approval gate");
+    const opts = (index: number) => ({
+      toolCallId: String(index),
+      messages: [],
+    });
+    const decisions = await Promise.all(
+      Array.from(
+        { length: 8 },
+        (_, index) =>
+          typeof fixture.needsApproval === "function" &&
+          fixture.needsApproval({}, opts(index))
+      )
+    );
+    expect(decisions.filter(Boolean)).toHaveLength(5);
+    expect(await fixture.execute!({}, opts(7))).toMatchObject({
+      ok: false,
+      code: "tool_call_limit",
+    });
+    expect(execute).not.toHaveBeenCalled();
+    expect(ledger.entries()[0]).toMatchObject({approved:false,attempts:0});
+  });
+
+  it("retains the original transient result when the fifth call leaves no slot for a read retry", async () => {
+    const budget = createRouteToolBudget("/");
+    for (let index = 0; index < 4; index++) expect(budget.take()).toBe(true);
+    const execute = vi.fn(async () => ({
+      ok: false,
+      httpStatus: 503,
+      code: "network_error",
+    }));
+    const ledger = createExecutionLedger({
+      toolCallBudget: budget,
+      log: vi.fn(),
+    });
+    const { listGitHubRepos } = ledger.wrapTools({
+      listGitHubRepos: tool({ inputSchema: z.strictObject({}), execute }),
+    });
+    expect(
+      await listGitHubRepos.execute!(
+        {},
+        { toolCallId: "one-read", messages: [] }
+      )
+    ).toMatchObject({ httpStatus: 503 });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(ledger.entries()[0].attempts).toBe(1);
   });
 });
