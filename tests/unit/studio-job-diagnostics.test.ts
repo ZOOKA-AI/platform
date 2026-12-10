@@ -22,12 +22,17 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/db/queries", () => {
+  const tx = {
+    execute: async () => [],
+    select: () => ({ from: () => ({ where: async () => [{ bytes: 0 }] }) }),
+    insert: () => ({ values: mocks.values }),
+  };
   const db = {
     select: () => ({ from: () => ({ where: () => ({ limit: async () => [
       { id: "asset", kind: "image", storagePath: "blob:source", projectId: null },
     ] }) }) }),
     insert: () => ({ values: mocks.values }),
-    transaction: (fn: (tx: { insert: () => { values: typeof mocks.values } }) => Promise<unknown>) => fn(db),
+    transaction: (fn: (transaction: typeof tx) => Promise<unknown>) => fn(tx),
   };
   return { db };
 });
@@ -101,7 +106,7 @@ describe("studio job diagnostics", () => {
       .mockReturnValueOnce({ returning: async () => [{ id: "asset", status: "failed" }] });
     const asset = await store({
       organizationId: "org-a", projectId: null, createdBy: null,
-      mimeType: "audio/wav", bytes: Buffer.from("audio"),
+      mimeType: "video/mp4", bytes: Buffer.from("video"),
     });
     expect(asset).toMatchObject({ status: "failed", jobId: "job-1" });
     expect(JSON.parse(mocks.values.mock.calls[0][0].error).code).toBe("engine_missing");
