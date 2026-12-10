@@ -70,6 +70,7 @@ test("verifies pasted Shopify credentials using guarded GraphQL and confirms the
       headers: expect.objectContaining({ "Content-Type": "application/json" }),
       body: expect.stringContaining("query ZookaShop"),
     }),
+    // #538: the private-network refusal is pinned per call, whatever the process env says.
     expect.objectContaining({
       env: expect.objectContaining({ COMFYUI_ALLOW_PRIVATE_NETWORK: "0" }),
     })

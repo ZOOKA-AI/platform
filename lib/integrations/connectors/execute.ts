@@ -1,5 +1,7 @@
 import "server-only";
 
+import { guardedFetch } from "@/lib/studio/outbound-guard";
+
 import {
   inCurrentIntegrationScope,
   integrationActor,
@@ -16,7 +18,6 @@ import {
   markConnectionError,
   recordIntegrationUsage,
 } from "@/lib/integrations/catalog";
-import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
  * The only place connectors touch the network.

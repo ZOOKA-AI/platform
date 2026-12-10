@@ -3,6 +3,7 @@ import {
   splitCredential,
   type ConnectorSpec,
 } from "@/lib/integrations/connectors/types";
+import { normalizeShopDomain } from "@/lib/integrations/oauth/app-connect";
 
 const SHOPIFY_API_VERSION = "2026-07";
 
@@ -54,9 +55,21 @@ export const SHOPIFY_CONNECTOR_SETTINGS: Omit<ConnectorSpec, "providerId"> = {
     "توكن Admin API ونطاق المتجر بصيغة TOKEN|store.myshopify.com",
   parse: (raw) => {
     const [token, shop] = splitCredential(raw);
-    // Credentials can carry a shop hostname or its root URL, not a path or query.
-    const host = (shop ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(host)) {
+    // #538: a pasted credential accepts a store host or its root URL only. A path, query,
+    // fragment, port, userinfo or encoded separator is refused, never normalized away.
+    const typed = (shop ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/\/$/, "");
+    // A bare store name ("mystore") was accepted before and still is: one label, nothing else.
+    const host = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(typed)
+      ? `${typed}.myshopify.com`
+      : typed;
+    if (
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(host) ||
+      normalizeShopDomain(host) !== host
+    ) {
       throw new Error("Invalid Shopify store domain.");
     }
     return requireFields({ token: token ?? "", shop: host }, ["token", "shop"]);
