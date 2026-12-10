@@ -1,6 +1,7 @@
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { commandCatalogue, runCommand } from "@/lib/agent/commands";
+import { commandExecutionState, describeCommandState } from "@/lib/agent/command-outcome";
 import { ChatbotError } from "@/lib/errors";
 
 /**
@@ -73,7 +74,18 @@ export async function POST(request: Request) {
     } catch {
       ranNow = { ok: false, error: "run_unavailable" };
     }
-    result.data = { ...queuedTask, ranNow };
+    // Recording the task is not the same as doing it: report the run's own state,
+    // with the failure reason at the top level instead of buried in raw data.
+    const execution = commandExecutionState(queuedTask.taskId, ranNow);
+    result.data = { ...queuedTask, ranNow, execution };
+    return Response.json(
+      {
+        ...result,
+        execution,
+        message: [describeCommandState(execution), result.message].filter(Boolean).join("\n"),
+      },
+      { status: 200, headers: { "cache-control": "no-store" } }
+    );
   }
 
   const status = result.ok

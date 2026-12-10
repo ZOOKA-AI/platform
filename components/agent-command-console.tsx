@@ -12,12 +12,28 @@ type CommandInfo = {
   requiresConfiguration: string[];
 };
 
+type Execution = {
+  phase: "queued" | "running" | "awaiting_approval" | "completed" | "failed";
+  taskId: string;
+  labelAr: string;
+  reason?: string;
+};
+
 type Turn = {
   id: number;
   command: string;
   ok: boolean;
   message: string;
+  execution?: Execution;
   data?: unknown;
+};
+
+const PHASE_CLASS: Record<Execution["phase"], string> = {
+  queued: "border-muted-foreground/40 text-muted-foreground",
+  running: "border-amber-500/50 text-amber-700 dark:text-amber-400",
+  awaiting_approval: "border-amber-500/50 text-amber-700 dark:text-amber-400",
+  completed: "border-emerald-600/50 text-emerald-700 dark:text-emerald-400",
+  failed: "border-destructive/60 text-destructive",
 };
 
 /**
@@ -60,15 +76,20 @@ export function AgentCommandConsole() {
       const data = (await response.json()) as {
         ok?: boolean;
         message?: string;
+        execution?: Execution;
         data?: unknown;
       };
       counter.current += 1;
+      // A queued task is only a success once its own run says so.
+      const accepted = response.ok && data.ok === true;
+      const ok = data.execution ? data.execution.phase !== "failed" && accepted : accepted;
       setTurns((current) => [
         {
           id: counter.current,
           command,
-          ok: response.ok && data.ok === true,
-          message: data.message ?? (response.ok && data.ok ? "تم تنفيذ الأمر." : "تعذّر تنفيذ الأمر."),
+          ok,
+          execution: data.execution,
+          message: data.message ?? (ok ? "تم تنفيذ الأمر." : "تعذّر تنفيذ الأمر."),
           data: data.data,
         },
         ...current,
@@ -124,7 +145,17 @@ export function AgentCommandConsole() {
               className="rounded-md border bg-card p-3 text-sm"
               key={`${turn.id}-${turn.command}`}
             >
-              <p className="font-medium">‏{turn.command}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium">‏{turn.command}</p>
+                {turn.execution ? (
+                  <span
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-xs ${PHASE_CLASS[turn.execution.phase]}`}
+                    data-phase={turn.execution.phase}
+                  >
+                    {turn.execution.labelAr}
+                  </span>
+                ) : null}
+              </div>
               <p
                 className={turn.ok ? "text-sm" : "text-destructive text-sm"}
                 style={{ whiteSpace: "pre-wrap" }}

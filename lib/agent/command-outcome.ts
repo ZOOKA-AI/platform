@@ -1,0 +1,97 @@
+/**
+ * The honest state of a command that queued a task.
+ *
+ * Accepting a command only records a task. Whether the task then ran, is still
+ * running, finished with evidence or failed is a separate fact, and the console
+ * must never present the first as the last. This module turns the immediate
+ * run attempt into one of four plain states with the reason kept visible.
+ */
+
+export type CommandPhase = "queued" | "running" | "awaiting_approval" | "completed" | "failed";
+
+export type CommandExecutionState = {
+  phase: CommandPhase;
+  taskId: string;
+  labelAr: string;
+  labelEn: string;
+  /** Machine reason when the phase is failed (or the attempt was deferred). */
+  reason?: string;
+  summary?: string;
+  evidence?: Record<string, unknown> | null;
+  executionId?: string | null;
+};
+
+/** Another worker already holds the task: it is running, not failed. */
+const IN_PROGRESS_ERRORS = new Set(["task_already_claimed", "duplicate_execution"]);
+
+const LABELS: Record<CommandPhase, { ar: string; en: string }> = {
+  queued: { ar: "اتسجّل", en: "Recorded" },
+  running: { ar: "جارٍ التنفيذ", en: "Running" },
+  awaiting_approval: { ar: "بانتظار الموافقة", en: "Awaiting approval" },
+  completed: { ar: "اكتمل بالدليل", en: "Completed with evidence" },
+  failed: { ar: "فشل", en: "Failed" },
+};
+
+function state(
+  phase: CommandPhase,
+  taskId: string,
+  extra: Omit<CommandExecutionState, "phase" | "taskId" | "labelAr" | "labelEn"> = {}
+): CommandExecutionState {
+  return { phase, taskId, labelAr: LABELS[phase].ar, labelEn: LABELS[phase].en, ...extra };
+}
+
+function hasEvidence(value: Record<string, unknown>): boolean {
+  const evidence = value.evidence;
+  const summary = value.summary;
+  return (
+    (typeof evidence === "object" && evidence !== null && Object.keys(evidence).length > 0) ||
+    (typeof summary === "string" && summary.trim().length > 0)
+  );
+}
+
+/**
+ * @param taskId the task the command recorded
+ * @param ranNow the immediate run attempt's outcome, or undefined when none was made
+ */
+export function commandExecutionState(taskId: string, ranNow: unknown): CommandExecutionState {
+  if (ranNow === undefined || ranNow === null || typeof ranNow !== "object") {
+    return state("queued", taskId);
+  }
+  const outcome = ranNow as Record<string, unknown>;
+  const status = typeof outcome.status === "string" ? outcome.status : "";
+  const error = typeof outcome.error === "string" ? outcome.error : undefined;
+  const summary = typeof outcome.summary === "string" ? outcome.summary : undefined;
+  const executionId = typeof outcome.executionId === "string" ? outcome.executionId : null;
+
+  if (outcome.ok === true && status === "completed") {
+    // "It worked" without anything to show for it is not proof.
+    if (!hasEvidence(outcome)) {
+      return state("failed", taskId, { reason: "completed_without_evidence", executionId });
+    }
+    const evidence =
+      typeof outcome.evidence === "object" && outcome.evidence !== null
+        ? (outcome.evidence as Record<string, unknown>)
+        : null;
+    return state("completed", taskId, { summary, evidence, executionId });
+  }
+  if (status === "awaiting_approval") {
+    return state("awaiting_approval", taskId, { reason: error, executionId });
+  }
+  if (status === "running" || (error && IN_PROGRESS_ERRORS.has(error))) {
+    return state("running", taskId, { reason: error, executionId });
+  }
+  return state("failed", taskId, {
+    reason: error ?? (status || "unknown_failure"),
+    summary,
+    executionId,
+  });
+}
+
+/** One line for the console, with the reason never hidden in raw data. */
+export function describeCommandState(value: CommandExecutionState): string {
+  const head = `${value.labelAr} · المهمة ${value.taskId}`;
+  if (value.phase === "completed") return value.summary ? `${head}\n${value.summary}` : head;
+  if (value.phase === "failed") return `${head}\nالسبب: ${value.reason ?? "غير معروف"}`;
+  if (value.reason) return `${head} (${value.reason})`;
+  return head;
+}
