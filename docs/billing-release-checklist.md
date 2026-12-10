@@ -68,3 +68,7 @@ Retain upstream Apache-2.0 licensing and notices. Verify ownership of custom cod
 brand assets, domain and data, and agree a credential-free transfer process. Local
 tests and a READY deployment do not establish revenue, valuation, payouts status,
 security certification or general commercial readiness.
+
+## Automatic chat routing
+
+An automatic route requires an available model with a known catalog estimate within the workspace plan's per-request ceiling. If none qualifies, chat refuses the turn before reserving quota or invoking a model. A gateway fallback must qualify under the same decision. The estimate is not a provider invoice, a credit reservation, or a settled charge; approval for paid rollout still requires separate evidence for those steps.
