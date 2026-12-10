@@ -15,14 +15,19 @@
   ],
   "ui_extension": {
     "views": [
-      { "viewport": "stripe.dashboard.drawer.default", "component": "CollectionsHome" },
-      { "viewport": "stripe.dashboard.invoice.list", "component": "CollectionsHome" }
+      {
+        "viewport": "stripe.dashboard.drawer.default",
+        "component": "CollectionsHome"
+      },
+      {
+        "viewport": "stripe.dashboard.invoice.list",
+        "component": "InvoiceListView"
+      }
     ],
     "content_security_policy": {
-      "connect-src": null,
-      "image-src": null,
       "purpose": ""
     }
   },
-  "distribution_type": "public"
+  "distribution_type": "private",
+  "$schema": "https://stripe.com/stripe-app.schema.json"
 }
