@@ -285,7 +285,8 @@ describe("chat transport retry safety", () => {
     );
     const result = fetchWithErrorHandlers(url).catch((error: unknown) => error);
 
-    await vi.advanceTimersByTimeAsync(58_000);
+    // The client waits just past the route's 285 s turn ceiling (#531).
+    await vi.advanceTimersByTimeAsync(295_000);
 
     expect(await result).toMatchObject({ name: "TimeoutError" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
