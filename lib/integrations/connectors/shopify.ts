@@ -55,10 +55,24 @@ export const SHOPIFY_CONNECTOR_SETTINGS: Omit<ConnectorSpec, "providerId"> = {
     "توكن Admin API ونطاق المتجر بصيغة TOKEN|store.myshopify.com",
   parse: (raw) => {
     const [token, shop] = splitCredential(raw);
-    return requireFields(
-      { token: token ?? "", shop: normalizeShopDomain(shop) ?? "" },
-      ["token", "shop"]
-    );
+    // #538: a pasted credential accepts a store host or its root URL only. A path, query,
+    // fragment, port, userinfo or encoded separator is refused, never normalized away.
+    const typed = (shop ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/\/$/, "");
+    // A bare store name ("mystore") was accepted before and still is: one label, nothing else.
+    const host = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(typed)
+      ? `${typed}.myshopify.com`
+      : typed;
+    if (
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(host) ||
+      normalizeShopDomain(host) !== host
+    ) {
+      throw new Error("Invalid Shopify store domain.");
+    }
+    return requireFields({ token: token ?? "", shop: host }, ["token", "shop"]);
   },
   auth: { kind: "headers", headers: { "X-Shopify-Access-Token": "{token}" } },
   verify: shopifyRead(

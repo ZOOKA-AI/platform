@@ -1,5 +1,7 @@
 import "server-only";
 
+import { guardedFetch } from "@/lib/studio/outbound-guard";
+
 import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { getIntegrationTokens, listWorkspaceIntegrations, saveIntegrationConnection } from "@/lib/integrations/catalog";
@@ -386,16 +388,13 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
   let url: string;
   try {
     url = typeof definition.validateUrl === "function" ? definition.validateUrl(raw) : definition.validateUrl;
-  } catch (error) {
-    // A stored credential missing a required part (shop, account id, token...) used to throw out of
-    // the probe, so the agent saw a crash instead of a state. It cannot authenticate: reconnect.
-    const reason = error instanceof Error ? error.message : "stored credential is incomplete";
-    return failure(providerId, "unauthorized", `stored credential is incomplete (${reason}); reconnect this provider`, 0);
+  } catch {
+    return failure(providerId, "invalid_credentials", "Stored connection details have an invalid format. Reconnect this provider.", 0);
   }
 
   const call = (token: string) =>
     timed(async (signal) => {
-      const response = await fetch(url, {
+      const response = await guardedFetch(url, {
         method: definition.validateMethod ?? "GET",
         headers: {
           accept: "application/json",
@@ -410,7 +409,7 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
           : {}),
         cache: "no-store",
         signal,
-      });
+      }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
       return { status: response.status, payload: await readJson(response) };
     });
 

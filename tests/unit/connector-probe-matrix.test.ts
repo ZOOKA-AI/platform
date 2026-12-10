@@ -19,6 +19,11 @@ vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
 vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations }));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials: vi.fn() }));
 vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials: vi.fn() }));
+// Probes go through the outbound guard (#538); here it hands the call to the stubbed fetch so each
+// provider's outcome mapping stays observable. The guard is covered by connector-read-boundaries.
+vi.mock("@/lib/studio/outbound-guard", () => ({
+  guardedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}));
 
 const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
 const { TOKEN_PROVIDERS } = await import("@/lib/integrations/token-providers");
@@ -113,8 +118,9 @@ describe.each([...COMPOUND])("probe matrix (compound credential): %s", (provider
     vi.stubGlobal("fetch", fetchMock);
     const r = await probeIntegration({ workspaceId: "ws", providerId });
     expect(r.ok).toBe(false);
-    expect(r.state).toBe("AUTH_EXPIRED");
-    expect(r.error).toContain("incomplete");
+    // #538 owns this branch of the probe: it reports the credential as invalid without echoing it.
+    expect(r.state).toBe("INVALID_CREDENTIAL");
+    expect(r.error).toContain("invalid format");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
