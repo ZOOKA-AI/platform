@@ -1,0 +1,38 @@
+name: PR 539 reconciliation diagnostics (no merge or deploy)
+on:
+  push:
+    branches: [qa/pr539-reconcile-3086650]
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 16ba3b57eb37dde3bea6f6b826faa7b9776e9871
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compute a non-mutating merge plan for pinned heads
+        env:
+          EXPECTED_MAIN: 30866507bae18acd8f905e172e76f298de3c7f8d
+          EXPECTED_PR: 16ba3b57eb37dde3bea6f6b826faa7b9776e9871
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_PR"
+          git cat-file -e "$EXPECTED_MAIN^{commit}"
+          git cat-file -e "$EXPECTED_PR^{commit}"
+          echo "Pinned main: $EXPECTED_MAIN"
+          echo "Pinned PR 539: $EXPECTED_PR"
+          echo "Common ancestor: $(git merge-base "$EXPECTED_MAIN" "$EXPECTED_PR")"
+          set +e
+          git -c core.hooksPath=/dev/null merge-tree --write-tree --name-only --messages "$EXPECTED_PR" "$EXPECTED_MAIN" > /tmp/pr539-merge-plan.txt
+          merge_status=$?
+          set -e
+          if [ "$merge_status" -gt 1 ]; then echo "merge-tree diagnostic failed"; exit "$merge_status"; fi
+          echo "MERGE_TREE_EXIT=$merge_status (1 means conflicts, NOT acceptance)"
+          cat /tmp/pr539-merge-plan.txt
+          test "$(git rev-parse HEAD)" = "$EXPECTED_PR"
+          test -z "$(git status --porcelain)"
+          echo "Read-only merge plan computed; no branch, database or deployment was updated."
