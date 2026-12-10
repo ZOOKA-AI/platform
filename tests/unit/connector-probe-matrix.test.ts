@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 // Every token-backed provider is put through the same five outcomes with the network stubbed:
 // no credential, provider 401, provider 403, provider 5xx and an unreachable host. The point is
@@ -16,7 +17,15 @@ vi.mock("@/lib/integrations/connectors/registry", async (importOriginal) => {
 vi.mock("@/lib/integrations/connectors/execute", () => ({ verifyConnectorConnection: vi.fn() }));
 vi.mock("@/lib/integrations/google-drive/server", () => ({ getGoogleConnectionHealth: vi.fn() }));
 vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
-vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations }));
+// #539: probes read the authenticated member's own connection bundle.
+vi.mock("@/lib/integrations/catalog", () => ({
+  getIntegrationTokens,
+  listWorkspaceIntegrations,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await getIntegrationTokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
+}));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials: vi.fn() }));
 vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials: vi.fn() }));
 // Probes go through the outbound guard (#538); here it hands the call to the stubbed fetch so each
@@ -25,7 +34,10 @@ vi.mock("@/lib/studio/outbound-guard", () => ({
   guardedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
 }));
 
-const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
+const { probeIntegration: probeAsActor } = await import("@/lib/integrations/connectors/probe");
+// Every probe runs as an authenticated member, as the chat and the worker do on #539.
+const probeIntegration = (input: Parameters<typeof probeAsActor>[0]) =>
+  probeAsActor({ ...input, runDb: input.runDb ?? connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user") });
 const { TOKEN_PROVIDERS } = await import("@/lib/integrations/token-providers");
 
 // Providers whose stored credential is a compound value (shop + token, account id + token...).
