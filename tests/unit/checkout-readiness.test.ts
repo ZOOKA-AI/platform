@@ -7,7 +7,10 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
 }));
 
-vi.mock("@/lib/saas/commercial-launch", () => ({ publicCheckoutEnabled: () => true }));
+vi.mock("@/lib/saas/commercial-launch", () => ({
+  publicCheckoutEnabled: () => true,
+  launchDecision: () => ({ allowed: true, mode: "open" }),
+}));
 vi.mock("@/lib/auth/workspace", () => ({
   requireWorkspaceRole: () => ({ organizationId: "org-test", user: { type: "regular" } }),
 }));

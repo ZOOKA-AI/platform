@@ -58,6 +58,8 @@ export function redact(value: string): string {
  */
 export const INTERNAL_WRITE_TOOLS = new Set<string>([
   "project_document_create",
+  // Writes one specification document per workspace per day, in the caller's own project.
+  "daily_evolution_cycle",
   "browser_task_run",
   // The studio creates files and rows, so each of these is named rather than granted by a flag.
   "studio_image_edit",

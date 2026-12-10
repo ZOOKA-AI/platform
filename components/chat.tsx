@@ -29,10 +29,11 @@ import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
 import { useSession } from "next-auth/react";
 import { readAgentModePreference, writeAgentModePreference } from "@/lib/agent/agent-mode-preference";
-import { rememberLastUserMessage, restorePendingTask, takePendingTask } from "@/lib/agent/pending-task";
+import { checkReturningConnection, rememberLastUserMessage } from "@/lib/agent/pending-task";
 import { modelSupportsTools } from "@/lib/ai/models";
 import { templateChatPrompt } from "@/lib/studio";
 import type { Vote } from "@/lib/db/schema";
+import { WRITE_RETRY_CODE, WRITE_RETRY_MESSAGE } from "@/lib/db/write-retry-message";
 import { ChatbotError } from "@/lib/errors";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { fetcher, fetchWithErrorHandlers, generateUUID } from "@/lib/utils";
@@ -243,7 +244,9 @@ export function Chat({
       captureException(new Error("Chat stream failed"), {
         tags: { area: "chat-stream" },
       });
-      if (error instanceof ChatbotError && error.type === "payment_required") {
+      if (error.message === WRITE_RETRY_CODE || error.cause === WRITE_RETRY_CODE) {
+        toast({ type: "error", description: WRITE_RETRY_MESSAGE[lang] });
+      } else if (error instanceof ChatbotError && error.type === "payment_required") {
         guestQuota.markExhausted();
         setShowPaywall(true);
       } else if (
@@ -314,30 +317,22 @@ export function Chat({
       });
       return;
     }
-    const provider = connected as string;
-    const task = takePendingTask(id, provider);
-    void fetch(`/api/integrations/${encodeURIComponent(provider)}/probe`, { method: "POST", cache: "no-store" })
-      .then((response) => response.json().catch(() => null))
-      .then((result: { state?: string; httpStatus?: number | null } | null) => {
-        if (result?.state === "VERIFIED") {
-          toast({
-            type: "success",
-            description: lang === "ar" ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}` : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
-          });
-          if (task) {
-            sendMessage({ role: "user", parts: [{ type: "text", text: task.text }] });
-          }
-          return;
-        }
-        if (task) restorePendingTask(task);
+    void checkReturningConnection(id, connected as string).then(({ verified, provider, task, state, httpStatus }) => {
+      if (verified) {
         toast({
-          type: "error",
-          description: lang === "ar" ? `${provider}: ${result?.state ?? "لم يُتحقق"} (HTTP ${result?.httpStatus ?? "—"}). لم نستأنف الطلب.` : `${provider}: ${result?.state ?? "not verified"} (HTTP ${result?.httpStatus ?? "—"}). The request was not resumed.`,
+          type: "success",
+          description: lang === "ar" ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}` : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
         });
-      })
-      .catch(() => {
-        if (task) restorePendingTask(task);
+        if (task) {
+          sendMessage({ role: "user", parts: [{ type: "text", text: task.text }] });
+        }
+        return;
+      }
+      toast({
+        type: "error",
+        description: lang === "ar" ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.` : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
       });
+    });
   }, [searchParams, id, lang, sendMessage]);
 
   const urlQuery = searchParams.get("query");
@@ -464,6 +459,31 @@ export function Chat({
           votes={votes}
         />
 
+        <Artifact
+          addToolApprovalResponse={addToolApprovalResponse}
+          agentMode={agentMode}
+          attachments={attachments}
+          chatId={id}
+          input={input}
+          isReadonly={isReadonly}
+          messages={messages}
+          onAgentModeChange={changeAgentMode}
+          onRetry={() => {
+            setResponseStopped(false);
+            regenerate().catch(() => undefined);
+          }}
+          regenerate={regenerate}
+          selectedModelId={currentModelId}
+          selectedVisibilityType={visibilityType}
+          sendMessage={sendMessage}
+          setAttachments={setAttachments}
+          setInput={setInput}
+          setMessages={setMessages}
+          status={status}
+          stop={stop}
+          votes={votes}
+        />
+
         <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] md:px-4 md:pb-4">
           {!isReadonly && (
             <MultimodalInput
@@ -495,31 +515,6 @@ export function Chat({
           )}
         </div>
       </div>
-
-      <Artifact
-        addToolApprovalResponse={addToolApprovalResponse}
-        agentMode={agentMode}
-        attachments={attachments}
-        chatId={id}
-        input={input}
-        isReadonly={isReadonly}
-        messages={messages}
-        onAgentModeChange={changeAgentMode}
-        onRetry={() => {
-          setResponseStopped(false);
-          regenerate().catch(() => undefined);
-        }}
-        regenerate={regenerate}
-        selectedModelId={currentModelId}
-        selectedVisibilityType={visibilityType}
-        sendMessage={sendMessage}
-        setAttachments={setAttachments}
-        setInput={setInput}
-        setMessages={setMessages}
-        status={status}
-        stop={stop}
-        votes={votes}
-      />
 
       <AgentActivity lang={lang} messages={messages} status={status} />
 

@@ -101,6 +101,20 @@ describe("ZOOKA Computer runtime (C1)", () => {
     expect(vm.created).toHaveLength(0);
   });
 
+  it("a timeout while the VM is being created is a platform failure, not the user's timeout", async () => {
+    const result = await runInComputer(
+      { organizationId: ORG, language: "python", code: "print(1)" },
+      {
+        createSandbox: async () => {
+          throw new Error("Sandbox creation timed out");
+        },
+        store,
+        enabled: true,
+      }
+    );
+    expect(result).toMatchObject({ ok: false, error: "runtime_unavailable" });
+  });
+
   it("runs Python, collects files from out/, stores them under the workspace and stops the VM", async () => {
     const csv = Buffer.from("a,b\n1,2\n");
     const vm = fakeSandbox({ "result.csv": csv }, { stdout: "done" });

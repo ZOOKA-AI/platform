@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  reported: null as null | { name: string; instructions: string },
+  reported: null as unknown,
   instructions: "\"\\\n\u0000".repeat(4000),
 }));
 
@@ -9,10 +9,11 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/skills", () => ({
   listWorkspaceSkills: async () => [],
   getWorkspaceSkillByName: async (organizationId: string, name: string) =>
-    organizationId === "org-a" && name === "writing"
+    organizationId === "org-a" && ["writing", "design"].includes(name)
       ? { name, enabled: true, instructions: state.instructions }
       : null,
 }));
+vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
 vi.mock("@/lib/agents/command-center", () => ({
   getTask: async () => ({ status: "running", payload: {} }),
   countExecutions: async () => 0,
@@ -23,7 +24,7 @@ vi.mock("@/lib/agents/command-center", () => ({
   reportTask: async (_agent: unknown, input: { evidence: string }) => {
     return true;
   },
-  reportLoadedSkill: async (_agent: unknown, input: { name: string; instructions: string }) => {
+  reportLoadedSkill: async (_agent: unknown, input: unknown) => {
     state.reported = input;
     return true;
   },
@@ -38,6 +39,7 @@ vi.mock("@/lib/agents/worker-lease", () => ({
 
 import { runTask } from "@/lib/agents/worker";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
+import { completedSkillSnapshot, skillSnapshotSchema } from "@/lib/agents/skill-snapshot";
 
 describe("scheduled load_skill evidence", () => {
   test("passes the full snapshot to durable reporting and returns it", async () => {
@@ -50,5 +52,35 @@ describe("scheduled load_skill evidence", () => {
     expect(outcome.evidence).toEqual({ name: "writing", instructions: state.instructions });
     expect(state.reported).not.toBeNull();
     expect(state.reported).toMatchObject({ name: "writing", instructions: state.instructions });
+  });
+
+  test("keeps an ordered bundle intact in its completed snapshot", async () => {
+    const payload = toolPayloadFor("load_skill", { names: ["design", "writing"] });
+    const outcome = await runTask(
+      { id: "agent-a", organizationId: "org-a", allowedTools: ["load_skill"] },
+      { taskId: "task-a", tool: "load_skill", payload }
+    );
+    expect(outcome.ok).toBe(true);
+    const skills = ["design", "writing"].map((name) => ({ name, instructions: state.instructions }));
+    expect(outcome.evidence).toEqual({ skills });
+    const stored = skillSnapshotSchema.parse(state.reported);
+    const evidence = JSON.stringify({ tool: "load_skill", result: stored });
+    expect(evidence.length).toBeGreaterThan(8000);
+    expect(completedSkillSnapshot(
+      { status: "completed", evidence }, { status: "succeeded", tool: "load_skill" }
+    )).toEqual({ skills });
+    expect(completedSkillSnapshot(
+      { status: "completed", evidence }, { status: "failed", tool: "load_skill" }
+    )).toBeNull();
+  });
+
+  test("does not report a partial snapshot after a missing skill", async () => {
+    state.reported = null;
+    const outcome = await runTask(
+      { id: "agent-a", organizationId: "org-a", allowedTools: ["load_skill"] },
+      { taskId: "task-a", tool: "load_skill", payload: { names: ["design", "other"] } }
+    );
+    expect(outcome).toMatchObject({ ok: false, error: "skill_not_found" });
+    expect(state.reported).toBeNull();
   });
 });

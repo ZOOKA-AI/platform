@@ -13,6 +13,16 @@ import {
 } from "@/lib/integrations/oauth/state";
 import { saveOAuthConnection } from "@/lib/integrations/oauth/store";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
+import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
+import { finishAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+
+// The app-connect callback stores a credential, so it runs in the signed-in
+// admin's tenant transaction like every other write.
+const finishAppConnectInTenant = withRequestTenantHandler(
+  (request: Request, context: { provider: string }) =>
+    finishAppConnect(request, context.provider as Parameters<typeof finishAppConnect>[1])
+);
 
 type TokenPayload = {
   access_token?: string;
@@ -35,6 +45,9 @@ export async function GET(
   { params }: { params: Promise<{ provider: string }> }
 ) {
   const { provider } = await params;
+  if (isAppConnectProviderId(provider)) {
+    return finishAppConnectInTenant(request, { provider });
+  }
   // Back to the chat that asked for this connection, when one did.
   const back = (response: NextResponse, succeeded: boolean) =>
     applyReturnTo(response, request, provider, succeeded);

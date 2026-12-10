@@ -1,10 +1,15 @@
 import { withPlatformClient } from "@/lib/db/platform-client";
-import { agentIdentityForTask, failPendingTask } from "@/lib/agents/command-center";
+import {
+  agentIdentityForTask,
+  failPendingTask,
+  firstAgentIdentityWithTool,
+} from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
+import { skillBundleNames, skillName } from "@/lib/workspace/skills/validation";
 
 /**
  * The scheduler: chooses what runs next, then hands each task to its own
@@ -109,8 +114,11 @@ function clip(value: string, max: number): string {
 export function argumentsFromText(tool: string, task: Candidate): Record<string, unknown> {
   if (tool === "load_skill") {
     const text = `${task.title ?? ""}\n${task.instruction ?? ""}`;
-    const matches = [...text.matchAll(/\bload_skill[ \t]+([a-z0-9]+(?:-[a-z0-9]+)*)(?![a-zA-Z0-9_-])/g)];
-    if (matches.length === 1 && matches[0][1].length <= 64) return { name: matches[0][1] };
+    const matches = [...text.matchAll(/\bload_skill[ \t]+([a-z0-9-]+(?:,[a-z0-9-]+)*)(?![a-zA-Z0-9_,-])/g)];
+    if (matches.length !== 1) return {};
+    const names = matches[0][1].split(",");
+    if (names.length === 1 && skillName.safeParse(names[0]).success) return { name: names[0] };
+    if (skillBundleNames.safeParse(names).success) return { names };
     return {};
   }
   const title = clip(task.title ?? "", 120);
@@ -159,6 +167,7 @@ function selectFairly(
 // for approval (approval_required) or one that lost a claim race to another
 // worker is not failed: it either proceeds after approval or is owned elsewhere.
 const PERMANENT_PRE_CLAIM_REFUSALS = new Set([
+  "no_agent_with_tool",
   "tool_not_assigned",
   "tool_not_authorized",
   "stored_probe_mismatch",
@@ -229,7 +238,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
       // A schedule that cannot be materialised must not stop execution of the tasks that
       // already exist; it is reported in the run row instead.
       materialiseError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-      console.error(JSON.stringify({ event: "schedule_materialisation_failed", error: materialiseError }));
+      console.error(JSON.stringify({ event: "schedule_materialisation_failed" }));
     }
 
     const repaired = await reclaimExpiredLeases(
@@ -279,11 +288,17 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
       // 4. Each task runs inside its own workspace's transaction.
       const outcomes: SchedulerResult["outcomes"] = [];
       for (const task of chosen) {
+        const tool = toolForTask(task, config);
+        // An assigned task runs as its agent or not at all. An unassigned one runs as an
+        // active agent already allowed its tool (never the internal inspector), instead of
+        // the oldest agent whatever its tools.
         const agent = await withCommanderScope(task.organizationId, () =>
-          agentIdentityForTask(task.organizationId, task.ownerAgentId ?? null)
+          task.ownerAgentId
+            ? agentIdentityForTask(task.organizationId, task.ownerAgentId)
+            : firstAgentIdentityWithTool(task.organizationId, tool)
         );
         if (!agent) {
-          const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_identity";
+          const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_with_tool";
           await failPreClaimRejection(task, error);
           outcomes.push({
             taskId: task.id,
@@ -294,7 +309,6 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
           });
           continue;
         }
-        const tool = toolForTask(task, config);
         if (tool === "github_repo_inspect" && task.payload?.secretName !== undefined) {
           await failPreClaimRejection(task, "named_secret_not_supported");
           outcomes.push({
@@ -313,7 +327,10 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
             fetchImpl: config.fetchImpl,
             payload: task.payload?.tool === "github_repo_probe"
               ? task.payload
-              : toolPayloadFor(tool, { ...argumentsFromText(tool, task), ...(task.payload ?? {}) }),
+              : toolPayloadFor(tool, {
+                  ...(task.payload?.tool === "load_skill" ? {} : argumentsFromText(tool, task)),
+                  ...(task.payload ?? {}),
+                }),
           })
         );
         if (isPermanentPreClaimRefusal(outcome)) {

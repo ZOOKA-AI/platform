@@ -20,7 +20,7 @@ export async function chargeWallet({
   organizationId: string;
   weighted: number;
 }): Promise<ChargeResult> {
-  if (!Number.isFinite(weighted) || weighted < 0) {
+  if (!Number.isSafeInteger(weighted) || weighted < 0) {
     return { ok: false, remaining: null };
   }
   const rows = (await db.execute<{ weighted_remaining: string }>(sql`
@@ -85,6 +85,12 @@ export async function chargeAllowanceThenCredits({
   weighted: number;
   key?: string;
 }): Promise<SpendResult> {
+  if (!Number.isSafeInteger(weighted) || weighted < 0) {
+    return { ok: false, remaining: null, creditBalance: null };
+  }
+  if (weighted === 0) {
+    return { ok: true, source: "allowance", remaining: null };
+  }
   const allowance = await chargeWallet({ organizationId, weighted });
   if (allowance.ok) {
     return { ok: true, source: "allowance", remaining: allowance.remaining };

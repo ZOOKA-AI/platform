@@ -27,6 +27,7 @@ export async function askAgentForChannel(args: {
   provider: string;
   senderId: string;
   text: string;
+  replyLanguage?: "ar";
   fetchImpl?: typeof fetch;
 }): Promise<ChannelAgentReply> {
   const target = configuredTarget();
@@ -42,7 +43,9 @@ export async function askAgentForChannel(args: {
       redirect: "error",
       body: JSON.stringify({
         userId: args.userId,
-        message: args.text.slice(0, 2000),
+        message: args.replyLanguage === "ar"
+          ? `أجب بالعربية.\n\nرسالة المستخدم:\n${args.text.slice(0, 2000)}`
+          : args.text.slice(0, 2000),
         history: [],
         channel: { provider: args.provider, senderId: args.senderId },
       }),

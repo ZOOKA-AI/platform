@@ -21,7 +21,7 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 
 import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
-import { toolPayloadFor } from "@/lib/agents/tool-payload";
+import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { createTask } from "@/lib/agents/command-center";
 
@@ -43,9 +43,21 @@ describe("skill arguments in task text", () => {
     assert.deepEqual(toolPayloadFor("load_skill", { ...args, name: "other" }), { name: "other" });
   });
   test("does not guess names or choose between ambiguous commands", () => {
-    for (const instruction of ["load_skill", "load_skill foo--bar", "load_skill foo load_skill bar"]) {
+    for (const instruction of ["load_skill", "load_skill foo--bar", "load_skill foo load_skill bar", "load_skill foo,foo", "load_skill foo,"]) {
       assert.deepEqual(argumentsFromText("load_skill", { ...task, instruction }), {});
     }
+  });
+  test("passes one explicit ordered bundle to the worker", () => {
+    const args = argumentsFromText("load_skill", { ...task, instruction: "Use load_skill design,writing." });
+    assert.deepEqual(toolPayloadFor("load_skill", { ...args, organizationId: "ignored" }), {
+      names: ["design", "writing"],
+    });
+  });
+  test("accepts only bounded skill bundles in declared task payloads", () => {
+    const bundle = { tool: "load_skill", names: ["design", "writing"] };
+    assert.deepEqual(declaredTaskPayload.parse(bundle), bundle);
+    assert.equal(declaredTaskPayload.safeParse({ ...bundle, organizationId: "other" }).success, false);
+    assert.equal(declaredTaskPayload.safeParse({ ...bundle, names: ["design", "design"] }).success, false);
   });
 });
 

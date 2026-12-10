@@ -1,4 +1,4 @@
-import { reauthorizationUrl } from "@/lib/agent/connector-status";
+import { reauthorizationUrl, safeReturnPath } from "@/lib/agent/connector-status";
 import {
   GOOGLE_CALENDAR_SCOPE,
   GOOGLE_DRIVE_SCOPE,
@@ -6,6 +6,11 @@ import {
   GOOGLE_GMAIL_SEND_SCOPE,
 } from "@/lib/integrations/google-drive/token-response";
 import { isOAuthProviderId, OAUTH_PROVIDERS } from "@/lib/integrations/oauth/config";
+import {
+  APP_CONNECT,
+  isAppConnectConfigured,
+  isAppConnectProviderId,
+} from "@/lib/integrations/oauth/app-connect";
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
 
 /**
@@ -38,8 +43,8 @@ const MCP_PROVIDERS = new Set(["ryze"]);
 const GOOGLE_SCOPE_TEXT: Array<[string, { ar: string; en: string; write: boolean }]> = [
   [GOOGLE_DRIVE_SCOPE, { ar: "قراءة ملفات Google Drive", en: "Read Google Drive files", write: false }],
   [GOOGLE_GMAIL_SCOPE, { ar: "قراءة رسائل Gmail", en: "Read Gmail messages", write: false }],
-  [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال بريد من Gmail (بموافقتك لكل رسالة)", en: "Send Gmail (you approve each message)", write: true }],
-  [GOOGLE_CALENDAR_SCOPE, { ar: "إنشاء أحداث التقويم (بموافقتك)", en: "Create calendar events (you approve each)", write: true }],
+  [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال رسائل من Gmail", en: "Send Gmail messages", write: true }],
+  [GOOGLE_CALENDAR_SCOPE, { ar: "قراءة أحداث التقويم وإنشاؤها", en: "Read and create calendar events", write: true }],
 ];
 
 const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
@@ -59,6 +64,12 @@ const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
   pages_manage_posts: { ar: "نشر منشورات الصفحات (بموافقتك)", en: "Publish page posts (you approve each)", write: true },
   instagram_basic: { ar: "قراءة حساب Instagram", en: "Read the Instagram account", write: false },
   instagram_content_publish: { ar: "النشر على Instagram (بموافقتك)", en: "Publish to Instagram (you approve each)", write: true },
+  read_products: { ar: "قراءة منتجات المتجر", en: "Read store products", write: false },
+  read_orders: { ar: "قراءة طلبات المتجر", en: "Read store orders", write: false },
+  "channels:read": { ar: "عرض القنوات", en: "List channels", write: false },
+  "team:read": { ar: "قراءة بيانات مساحة العمل", en: "Read workspace info", write: false },
+  "chat:write": { ar: "إرسال رسائل (بموافقتك)", en: "Send messages (you approve each)", write: true },
+  read_content: { ar: "قراءة الصفحات التي تختارها", en: "Read the pages you choose", write: false },
 };
 
 function lines(scopes: string[]): ScopeLine[] {
@@ -82,13 +93,17 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
 
   if (GOOGLE_PRODUCTS.has(providerId)) {
     const connectUrl = reauthorizationUrl(providerId, returnTo);
+    const calendar = providerId === "google_calendar";
     return {
       providerId,
       method: "oauth",
       connectUrl,
-      readOnlyConnectUrl: withQuery(connectUrl, { access: "read" }),
+      readOnlyConnectUrl: calendar ? null : withQuery(connectUrl, { access: "read" }),
       scopes: lines([GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE, GOOGLE_CALENDAR_SCOPE]),
-      readOnlyNote: null,
+      readOnlyNote: calendar ? {
+        ar: "ربط التقويم يتطلب الموافقة على صلاحية التقويم. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
+        en: "Connecting Calendar requires permission for calendar events. The Drive and Gmail read-only option does not connect Calendar.",
+      } : null,
       needsPastedSecret: false,
     };
   }
@@ -116,6 +131,24 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
                 ar: "هذا المزود لا يوفر تفويضاً للقراءة فقط هنا؛ كل نشر ينتظر موافقتك.",
                 en: "This provider offers no read-only grant here; every post waits for your approval.",
               },
+      needsPastedSecret: false,
+    };
+  }
+
+  // One-click consent for apps that used to need a pasted token, once ZOOKA's app is registered.
+  if (isAppConnectProviderId(providerId) && isAppConnectConfigured(providerId)) {
+    const safe = safeReturnPath(returnTo ?? null);
+    const back = safe ? `?returnTo=${encodeURIComponent(safe)}` : "";
+    return {
+      providerId,
+      method: "oauth",
+      // Shopify first asks which store, on the settings card; the others go straight to consent.
+      connectUrl: APP_CONNECT[providerId].needsShop
+        ? settings
+        : `/api/integrations/${providerId}/connect${back}`,
+      readOnlyConnectUrl: null,
+      scopes: lines(APP_CONNECT[providerId].scopes),
+      readOnlyNote: null,
       needsPastedSecret: false,
     };
   }

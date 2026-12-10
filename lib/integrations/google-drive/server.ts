@@ -1,4 +1,6 @@
 import "server-only";
+
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { getIntegrationTokens } from "@/lib/integrations/catalog";
 
 import { randomUUID } from "node:crypto";
@@ -100,8 +102,11 @@ function decryptTokens(encryptedTokens: string) {
     );
 }
 
-export async function getGoogleAuthorizedProviders(organizationId: string) {
-  const connection = await getGoogleDriveConnection(organizationId);
+export async function getGoogleAuthorizedProviders(
+  organizationId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const connection = await runDb(() => getGoogleDriveConnection(organizationId));
   if (!connection) {
     return [];
   }
@@ -120,12 +125,15 @@ export async function getGoogleAuthorizedProviders(organizationId: string) {
  * consent, rotated OAuth client) must not be shown as "connected": the agent
  * tools would fail with "not granted" while the settings page claims success.
  */
-export async function getGoogleConnectionHealth(organizationId: string) {
-  const providers = await getGoogleAuthorizedProviders(organizationId);
+export async function getGoogleConnectionHealth(
+  organizationId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const providers = await getGoogleAuthorizedProviders(organizationId, runDb);
   if (providers.length === 0) {
     return { providers, usable: false };
   }
-  const accessToken = await getGoogleDriveAccessToken(organizationId);
+  const accessToken = await getGoogleDriveAccessToken(organizationId, runDb);
   return { providers, usable: accessToken !== null };
 }
 
@@ -165,14 +173,17 @@ function saveRefreshedGoogleDriveTokens({
   });
 }
 
-export async function getGoogleDriveAccessToken(organizationId: string) {
-  const connection = await getGoogleDriveConnection(organizationId);
+export async function getGoogleDriveAccessToken(
+  organizationId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const connection = await runDb(() => getGoogleDriveConnection(organizationId));
   if (!connection) {
     // A Google credential saved from the integrations card lives in integration_connection, which
     // these tools never read: the card said "connected" while Gmail and Drive answered "not
     // connected" (production 2026-11-29). Use it, so Google itself answers: data when the token is
     // live, 401 (AUTH_EXPIRED, reconnect) when it is not. The OAuth connection stays preferred.
-    return integrationGoogleToken(organizationId);
+    return runDb(() => integrationGoogleToken(organizationId));
   }
 
   let tokens: GoogleDriveTokens;
@@ -217,10 +228,10 @@ export async function getGoogleDriveAccessToken(organizationId: string) {
         status: response.status,
       });
       if (isRevokedGoogleDriveGrant(errorCode)) {
-        await deleteGoogleDriveConnectionIfUnchanged({
+        await runDb(() => deleteGoogleDriveConnectionIfUnchanged({
           organizationId,
           connectionId: connection.connectionId,
-        });
+        }));
       }
       return null;
     }
@@ -237,17 +248,17 @@ export async function getGoogleDriveAccessToken(organizationId: string) {
       expiresAt: Date.now() + refreshed.expires_in * 1000,
       scope: refreshed.scope ?? tokens.scope,
     };
-    const saved = await saveRefreshedGoogleDriveTokens({
+    const saved = await runDb(() => saveRefreshedGoogleDriveTokens({
       organizationId,
       connectionId: connection.connectionId,
       previousEncryptedTokens: connection.encryptedTokens,
       tokens: updatedTokens,
-    });
+    }));
     if (saved) {
       return updatedTokens.accessToken;
     }
 
-    const currentConnection = await getGoogleDriveConnection(organizationId);
+    const currentConnection = await runDb(() => getGoogleDriveConnection(organizationId));
     if (!currentConnection) {
       return null;
     }

@@ -1,4 +1,4 @@
-import { publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
+import { launchDecision, publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
 import { cookies } from "next/headers";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { NextResponse } from "next/server";
@@ -26,6 +26,24 @@ async function POSTImpl(request: Request) {
       {
         status: 403,
       }
+    );
+  }
+
+  // Controlled rollout: the switch is on, so the allowlist decides. A refused identity is told
+  // plainly that the launch is limited; nothing about the list is echoed back.
+  const launch = launchDecision({
+    email: context.user.email,
+    organizationId: context.organizationId,
+  });
+  if (!launch.allowed) {
+    return NextResponse.json(
+      {
+        error: "launch_allowlist_only",
+        message:
+          "Paid subscriptions are open to a limited group during the launch. Your workspace is not on the list yet.",
+        pricingUrl: "/pricing",
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 

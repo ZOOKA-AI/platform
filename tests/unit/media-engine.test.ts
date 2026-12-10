@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { beforeEach, test, vi } from "vitest";
+import { afterEach, beforeEach, test, vi } from "vitest";
 
-const { context, getToken, getJob } = vi.hoisted(() => ({
+const { context, getToken, getJob, phase } = vi.hoisted(() => ({
   context: vi.fn(),
   getToken: vi.fn(),
   getJob: vi.fn(),
+  phase: vi.fn(),
 }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: context }));
 vi.mock("next-auth/jwt", () => ({ getToken }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: phase }));
 vi.mock("@/lib/db/queries", () => ({
   createMediaJob: vi.fn(),
   finishMediaJob: vi.fn(),
@@ -22,6 +24,12 @@ import { proxy } from "@/proxy";
 beforeEach(() => {
   context.mockReset();
   getToken.mockReset();
+  getJob.mockReset();
+  vi.mocked(createMediaJob).mockReset();
+  phase.mockReset();
+  phase.mockImplementation(async (_context, work) => work());
+  vi.stubEnv("TENANT_RLS_ENABLED", "off");
+  vi.stubEnv("MEDIA_ENGINE_PROVIDER", "");
   vi.stubEnv("MEDIA_ENGINE_WEBHOOK_URL", "");
   vi.stubEnv("MEDIA_ENGINE_WEBHOOK_SECRET", "");
   context.mockResolvedValue({
@@ -29,6 +37,7 @@ beforeEach(() => {
     organizationId: "test-workspace",
   });
 });
+afterEach(() => vi.unstubAllEnvs());
 function request(body: unknown) {
   return new Request("https://example.test/api/media-engine", {
     method: "POST",
@@ -124,15 +133,26 @@ test("configured dispatch creates a workspace job and signs the outbound payload
     actionType: "IMAGE",
     prompt: "city",
   } as Awaited<ReturnType<typeof createMediaJob>>);
+  let committed = false;
+  phase.mockImplementationOnce(async (scope, work) => {
+    assert.deepEqual(scope, { organizationId: "test-workspace", userId: "test-user" });
+    const result = await work();
+    committed = true;
+    return result;
+  });
   const fetchMock = vi
     .spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(new Response(null, { status: 202 }));
+    .mockImplementationOnce(async () => {
+      assert.equal(committed, true, "dispatch must wait for the admission phase to commit");
+      return new Response(null, { status: 202 });
+    });
   try {
     const response = await POST(
       request({ actionType: "IMAGE", prompt: "city" })
     );
     assert.equal(response.status, 202);
-    assert.equal((await response.json()).jobId, jobId);
+    assert.deepEqual(await response.json(), { jobId, status: "queued" });
+    assert.equal(phase.mock.calls.length, 1);
     assert.deepEqual(vi.mocked(createMediaJob).mock.calls.at(-1)?.[0], {
       organizationId: "test-workspace",
       actionType: "IMAGE",
@@ -140,6 +160,13 @@ test("configured dispatch creates a workspace job and signs the outbound payload
     });
     const options = fetchMock.mock.calls[0]?.[1];
     assert.equal(typeof options?.body, "string");
+    assert.equal(fetchMock.mock.calls[0]?.[0], "https://provider.example.test/jobs");
+    assert.deepEqual(JSON.parse(String(options?.body)), {
+      jobId,
+      actionType: "IMAGE",
+      prompt: "city",
+      callbackUrl: "https://example.test/api/media-engine/callback",
+    });
     const { createHmac } = await import("node:crypto");
     const expected = createHmac("sha256", "test-dispatch-secret")
       .update(String(options?.body))
@@ -151,6 +178,22 @@ test("configured dispatch creates a workspace job and signs the outbound payload
   } finally {
     fetchMock.mockRestore();
     vi.unstubAllEnvs();
+  }
+});
+
+test("failed admission does not dispatch or expose database details", async () => {
+  vi.stubEnv("MEDIA_ENGINE_WEBHOOK_URL", "https://provider.example.test/jobs");
+  vi.stubEnv("MEDIA_ENGINE_WEBHOOK_SECRET", "test-dispatch-secret");
+  phase.mockRejectedValueOnce(new Error("private admission detail"));
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 202 }));
+  try {
+    const response = await POST(request({ actionType: "IMAGE", prompt: "city" }));
+    assert.equal(response.status, 500);
+    assert.equal((await response.text()).includes("private admission detail"), false);
+    assert.equal(vi.mocked(createMediaJob).mock.calls.length, 0);
+    assert.equal(fetchMock.mock.calls.length, 0);
+  } finally {
+    fetchMock.mockRestore();
   }
 });
 

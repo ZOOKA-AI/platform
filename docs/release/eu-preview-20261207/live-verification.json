@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-07",
+  "target": "bylfizytgayoefuyliix",
+  "productionProject": "krzfrsaquvmwctsajhlm",
+  "productionChanged": false,
+  "candidateBase": "ebf7fab39fcff91f388eba34502e8093a21fd939",
+  "schemaAlignment": {
+    "applied": true,
+    "sha256": "370f3f495b885798cee7b4b998d8bfcb46783bff425c7c927a2614d7748e0cf2",
+    "preservedTableCount": 39,
+    "preservedRowCount": 93,
+    "serverComputedContentChecksumsUnchanged": true
+  },
+  "applicationRoles": {
+    "applied": true,
+    "sha256": "fcfc6d7276d4c6ebc487a0cad509d3b685dfacf47f016482fbb037789bc9d59a",
+    "loginPasswordsProvisioned": false,
+    "verification": {
+      "roles": [
+        {
+          "rolname": "zooka_platform",
+          "rolsuper": false,
+          "can_create": false,
+          "rolinherit": false,
+          "rolcanlogin": true,
+          "rolcreatedb": false,
+          "rolbypassrls": false,
+          "rolcreaterole": false,
+          "is_role_member": false,
+          "owns_public_object": false
+        },
+        {
+          "rolname": "zooka_primary",
+          "rolsuper": false,
+          "can_create": false,
+          "rolinherit": false,
+          "rolcanlogin": true,
+          "rolcreatedb": false,
+          "rolbypassrls": false,
+          "rolcreaterole": false,
+          "is_role_member": false,
+          "owns_public_object": false
+        },
+        {
+          "rolname": "zooka_runtime",
+          "rolsuper": false,
+          "can_create": false,
+          "rolinherit": false,
+          "rolcanlogin": true,
+          "rolcreatedb": false,
+          "rolbypassrls": false,
+          "rolcreaterole": false,
+          "is_role_member": false,
+          "owns_public_object": false
+        },
+        {
+          "rolname": "zooka_service",
+          "rolsuper": false,
+          "can_create": false,
+          "rolinherit": false,
+          "rolcanlogin": true,
+          "rolcreatedb": false,
+          "rolbypassrls": false,
+          "rolcreaterole": false,
+          "is_role_member": false,
+          "owns_public_object": false
+        }
+      ],
+      "server_version": "17.6",
+      "four_roles_safe": true,
+      "legacy_row_count": 67,
+      "application_chats": 0,
+      "provider_row_count": 26,
+      "public_rls_enabled": true,
+      "public_table_count": 133,
+      "application_accounts": 0,
+      "application_workspaces": 0,
+      "no_direct_execution_delete": true,
+      "token_grant_unique_indexes": [
+        "CREATE UNIQUE INDEX token_grants_org_grant_key_uniq ON public.token_grants USING btree (organization_id, grant_key)",
+        "CREATE UNIQUE INDEX token_grants_pkey ON public.token_grants USING btree (id)"
+      ],
+      "legacy_direct_access_violations": [],
+      "new_sequence_api_acl_violations": [],
+      "platform_sensitive_access_denied": true,
+      "runtime_primary_bootstrap_denied": true,
+      "anon_authenticated_app_acl_violations": []
+    }
+  },
+  "tenantIsolation": {
+    "passed": true,
+    "engine": "PostgreSQL 17.6 on EU",
+    "method": "Transaction with synthetic fixtures and temporary management SET membership; rolled back completely.",
+    "checks": [
+      "A reads own chat only",
+      "B reads own chat only",
+      "Foreign read denied with mismatched subject",
+      "Foreign insert refused",
+      "Missing context fails closed"
+    ],
+    "remainingSyntheticUsers": 0,
+    "remainingSyntheticChats": 0,
+    "managementMembershipRestored": {
+      "admin": true,
+      "set": false,
+      "inherit": false
+    }
+  },
+  "vercelConfiguration": {
+    "branch": "preview/release-2026-12-07",
+    "updatedPublicKeys": [
+      "SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_APP_URL"
+    ],
+    "databaseChannelCutoverCompleted": false,
+    "paidGeneration": {
+      "preview": false,
+      "production": false
+    }
+  },
+  "limits": [
+    "Pooler hostname still required from the project Connect dialog; do not infer cluster index from region.",
+    "No PostgreSQL network-login or hosted application acceptance is claimed.",
+    "No credentials were created, passwords reset, production data copied, or production deployment promoted.",
+    "EU service role intentionally cannot read the 38 preserved legacy tables; full public-schema backup endpoint remains unavailable there.",
+    "Security/performance/health advisory checks completed with no critical findings, but warning groups remain; see advisory-summary.json."
+  ]
+}

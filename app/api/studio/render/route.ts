@@ -51,7 +51,7 @@ async function POSTHandler(request: Request) {
   } catch (error) {
     if (error instanceof StudioError) {
       const status = error.code === "asset_not_found" ? 404 : 400;
-      return json({ error: error.code, detail: error.detail }, status);
+      return json({ error: error.code, detail: error.detail, jobId: error.jobId }, status);
     }
     return json({ error: "render_failed" }, 500);
   }

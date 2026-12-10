@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
  * Defect: a workspace stayed on Pro after `periodEnd` had passed, because the read
@@ -162,7 +162,13 @@ describe("decideSubscriptionEntitlement", () => {
 
 describe("getWorkspaceEntitlements reconciliation", () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
     clearStripeStateCache();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   test("Stripe's current API puts the period on the items: a paying customer still keeps Pro", async () => {

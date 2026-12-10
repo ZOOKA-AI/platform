@@ -1,8 +1,10 @@
+import { createReadStream } from "node:fs";
 import { mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 
-import { del, get, put } from "@vercel/blob";
+import { BlobNotFoundError, del, get, put } from "@vercel/blob";
 
 import { StudioError } from "@/lib/studio/errors";
 
@@ -99,15 +101,35 @@ export async function persistFile(input: {
   return { storagePath, bytes: bytes.length };
 }
 
-async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
+async function streamToBuffer(stream: ReadableStream<Uint8Array>, maxBytes?: number): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   const reader = stream.getReader();
+  let total = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (value) chunks.push(value);
+    total += value.byteLength;
+    if (maxBytes !== undefined && total > maxBytes) {
+      await reader.cancel();
+      throw new StudioError("upload_size_mismatch");
+    }
+    chunks.push(value);
   }
   return Buffer.concat(chunks);
+}
+
+export async function openPrivateStudioBlob(
+  storagePath: string,
+  { range, signal, useCache }: { range?: string; signal?: AbortSignal; useCache?: boolean } = {}
+) {
+  const result = await get(blobPathname(storagePath), {
+    access: "private",
+    headers: range ? { range } : undefined,
+    abortSignal: signal,
+    useCache,
+  });
+  if (!result || result.statusCode !== 200 || !result.stream) fail("asset_bytes_missing", storagePath);
+  return result;
 }
 
 /**
@@ -115,24 +137,33 @@ async function streamToBuffer(stream: ReadableStream<Uint8Array>): Promise<Buffe
  * local path; those are read if the file still happens to exist, and reported missing otherwise, so the
  * caller can answer honestly instead of serving a 500.
  */
-export async function readStoredBytes(storagePath: string): Promise<Buffer> {
+export async function readStoredBytes(storagePath: string, maxBytes?: number): Promise<Buffer> {
   if (isBlobStoragePath(storagePath)) {
-    const result = await get(blobPathname(storagePath), { access: "private" });
-    if (!result || result.statusCode !== 200 || !result.stream) {
-      fail("asset_bytes_missing", storagePath);
-    }
-    return streamToBuffer(result.stream);
+    // Reinspection must see a newly finished upload, not a cached miss from an earlier retry.
+    const result = await openPrivateStudioBlob(storagePath, { useCache: maxBytes === undefined ? undefined : false });
+    return streamToBuffer(result.stream, maxBytes);
   }
   try {
-    return await readFile(storagePath);
-  } catch {
-    fail("asset_bytes_missing", storagePath);
+    if (maxBytes === undefined) return await readFile(storagePath);
+    // The inclusive end lets us detect an oversized legacy file without buffering all of it.
+    const bytes = await buffer(createReadStream(storagePath, { end: maxBytes }));
+    if (bytes.length > maxBytes) throw new StudioError("upload_size_mismatch");
+    return bytes;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+      fail("asset_bytes_missing", storagePath);
+    }
+    throw error;
   }
 }
 
 export async function deleteStoredBytes(storagePath: string): Promise<void> {
   if (isBlobStoragePath(storagePath)) {
-    await del(blobPathname(storagePath)).catch(() => undefined);
+    try {
+      await del(blobPathname(storagePath));
+    } catch (error) {
+      if (!(error instanceof BlobNotFoundError)) throw error;
+    }
     return;
   }
   // A legacy row: remove the stale file if this instance still has it.

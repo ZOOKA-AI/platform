@@ -2,6 +2,13 @@ import { expect, test } from "@playwright/test";
 
 test.describe("Authentication Pages", () => {
   test.beforeEach(async ({ context, baseURL }) => {
+    await context.addInitScript(() => {
+      try {
+        window.localStorage.setItem("zooka-cookie-consent", "rejected");
+      } catch {
+        // Storage unavailable: the consent banner stays visible.
+      }
+    });
     await context.addCookies([
       {
         name: "zooka_lang",

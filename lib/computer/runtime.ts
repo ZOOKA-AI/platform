@@ -282,8 +282,12 @@ export async function runInComputer(
       durationMs: now() - started,
     };
   } catch (error) {
+    // A timeout while the VM is still being created is a provisioning failure of the platform,
+    // not the user's program running out of time: it is reported (and billed) as unavailable.
     const message =
-      error instanceof Error && /timeout|timed out|SIGKILL/i.test(error.message)
+      sandbox &&
+      error instanceof Error &&
+      /timeout|timed out|SIGKILL/i.test(error.message)
         ? "timeout"
         : "runtime_unavailable";
     return { ok: false, runId, error: message, durationMs: now() - started };

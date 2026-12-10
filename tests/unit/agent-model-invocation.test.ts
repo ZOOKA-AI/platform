@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { beforeEach, describe, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
 import * as schema from "@/lib/db/schema";
 
@@ -74,6 +74,10 @@ beforeEach(async () => {
     );
   `);
   holder.db = drizzle(pg, { schema }) as unknown as ReturnType<typeof drizzle>;
+});
+
+afterEach(async () => {
+  await pg.close();
 });
 
 async function makeAgent(overrides: Record<string, unknown> = {}) {

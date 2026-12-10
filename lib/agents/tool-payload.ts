@@ -1,5 +1,16 @@
 import "server-only";
 
+import { z } from "zod";
+import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
+import { skillBundleNames } from "@/lib/workspace/skills/validation";
+
+export const declaredTaskPayload = z.union([
+  namedGithubProbePayload,
+  z.object({ tool: z.literal("load_skill"), names: skillBundleNames }).strict(),
+]);
+
+export type DeclaredTaskPayload = z.infer<typeof declaredTaskPayload>;
+
 /**
  * The arguments a task's tool is called with, in one place.
  *
@@ -37,8 +48,9 @@ const ACCEPTED: Record<string, string[]> = {
   github_repo_probe: ["repo", "secretName"],
   vercel_deployment_inspect: ["project"],
   workspace_readiness_inspect: ["label"],
-  load_skill: ["name"],
+  load_skill: ["name", "names"],
   project_document_create: ["title", "brief", "projectId"],
+  daily_evolution_cycle: ["projectId", "date"],
   browser_task_run: ["startUrl", "steps"],
 };
 
