@@ -147,8 +147,8 @@ const BUILT = [
     en: "Weighted token metering per workspace with protected margin",
   },
   {
-    ar: "نشر إلى Vercel وربط نطاقات من داخل المحادثة",
-    en: "Deploy to Vercel and attach domains from inside the chat",
+    ar: "عرض حالة النشر للمشاريع التي يسمح بها اتصال Vercel",
+    en: "View deployment status for projects your Vercel connection can access",
   },
 ] as const;
 
