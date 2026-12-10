@@ -335,7 +335,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
       <div className="relative flex items-center justify-between gap-3 border-white/10 border-b px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="relative flex size-2.5">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+            <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-emerald-400 opacity-60" />
             <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
           </span>
           <span className="font-medium text-sm">

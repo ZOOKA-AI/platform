@@ -20,17 +20,25 @@ interface Status {
  * proves the token round trip, and it can disconnect (deleting the token).
  */
 export function TokenConnectionControl({
+  allowTokenReplacement = false,
+  canConnect = true,
   provider,
   label,
   tokenHint,
   canManage,
   lang,
+  onConnectionChange,
+  showDisconnect = true,
 }: {
+  allowTokenReplacement?: boolean;
+  canConnect?: boolean;
   provider: string;
   label: string;
   tokenHint: string;
   canManage: boolean;
   lang: "ar" | "en";
+  onConnectionChange?: (connected: boolean) => void;
+  showDisconnect?: boolean;
 }) {
   const isArabic = lang === "ar";
   const [status, setStatus] = useState<Status | null>(null);
@@ -80,7 +88,7 @@ export function TokenConnectionControl({
         string,
         unknown
       >;
-      if (!response.ok) {
+      if (!response.ok || payload.connected !== true || payload.encryptedRoundTrip === false) {
         const code = typeof payload.error === "string" ? payload.error : "";
         const map: Record<string, string> = {
           invalid_token: isArabic
@@ -96,7 +104,7 @@ export function TokenConnectionControl({
             ? "الخطة الحالية لا تسمح بربط التكاملات."
             : "Your plan does not allow integrations.",
         };
-        setError(map[code] ?? (isArabic ? "تعذّر الحفظ." : "Could not save."));
+        setError(map[code] ?? (isArabic ? "تعذّر تأكيد حفظ المفتاح." : "Could not confirm the key was saved."));
         return;
       }
       setToken("");
@@ -106,7 +114,10 @@ export function TokenConnectionControl({
           ? `تم ربط ${label}${payload.accountName ? ` · ${String(payload.accountName)}` : ""}`
           : `${label} connected${payload.accountName ? ` · ${String(payload.accountName)}` : ""}`
       );
+      onConnectionChange?.(true);
       await load();
+    } catch {
+      setError(isArabic ? "تعذّر الوصول إلى زوكا للتحقق من المفتاح." : "Could not reach ZOOKA to verify the key.");
     } finally {
       setBusy(false);
     }
@@ -127,7 +138,12 @@ export function TokenConnectionControl({
         return;
       }
       setMessage(isArabic ? "تم فصل الحساب." : "Account disconnected.");
+      setShowForm(false);
+      setToken("");
+      onConnectionChange?.(false);
       await load();
+    } catch {
+      setError(isArabic ? "تعذّر فصل الحساب." : "Could not disconnect the account.");
     } finally {
       setBusy(false);
     }
@@ -160,34 +176,43 @@ export function TokenConnectionControl({
 
   return (
     <div className="flex flex-col items-start gap-2">
-      {status?.connected ? (
+      {status?.connected && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-emerald-700 dark:text-emerald-400">
             {isArabic ? "متصل" : "Connected"}
             {status.accountName ? ` · ${status.accountName}` : ""}
           </span>
-          <ConfirmDestructiveAction
-            confirmLabel={isArabic ? "فصل" : "Disconnect"}
-            description={
-              isArabic
-                ? `سيُزال اتصال ${label} من مساحة العمل.`
-                : `The ${label} connection will be removed from this workspace.`
-            }
-            disabled={busy}
-            lang={lang}
-            onConfirm={() => void disconnect()}
-            title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
-          >
-            <Button disabled={busy} size="sm" variant="destructive">
-              {isArabic ? "فصل" : "Disconnect"}
-            </Button>
-          </ConfirmDestructiveAction>
+          {showDisconnect && (
+            <ConfirmDestructiveAction
+              confirmLabel={isArabic ? "فصل" : "Disconnect"}
+              description={
+                isArabic
+                  ? `سيُزال اتصال ${label} من مساحة العمل.`
+                  : `The ${label} connection will be removed from this workspace.`
+              }
+              disabled={busy}
+              lang={lang}
+              onConfirm={() => void disconnect()}
+              title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
+            >
+              <Button disabled={busy} size="sm" type="button" variant="destructive">
+                {isArabic ? "فصل" : "Disconnect"}
+              </Button>
+            </ConfirmDestructiveAction>
+          )}
         </div>
+      )}
+      {!canConnect ? (
+        <p className="text-xs text-muted-foreground">
+          {isArabic ? "الباقة الحالية لا تشمل ربط الخدمات." : "The current plan does not include service connections."}
+        </p>
       ) : showForm ? (
         <div className="flex w-full flex-col gap-2">
           <input
-            aria-label={`${label} token`}
-            className="bg-background w-full rounded-md border px-2 py-1.5 text-xs"
+            aria-label={isArabic ? `مفتاح الوصول لخدمة ${label}` : `${label} access key`}
+            autoComplete="off"
+            className="min-h-11 w-full rounded-md border bg-background px-3 text-base"
+            dir="ltr"
             onChange={(event) => setToken(event.target.value)}
             placeholder={tokenHint}
             type="password"
@@ -195,7 +220,8 @@ export function TokenConnectionControl({
           />
           <div className="flex gap-2">
             <Button
-              disabled={busy || token.length < 20}
+              className="min-h-11"
+              disabled={busy || token.trim().length < 20}
               onClick={saveToken}
               size="sm"
             >
@@ -208,6 +234,7 @@ export function TokenConnectionControl({
                   : "Verify and connect"}
             </Button>
             <Button
+              className="min-h-11"
               onClick={() => {
                 setShowForm(false);
                 setToken("");
@@ -220,6 +247,12 @@ export function TokenConnectionControl({
             </Button>
           </div>
         </div>
+      ) : status?.connected ? (
+        allowTokenReplacement && (
+          <Button className="min-h-11" onClick={() => setShowForm(true)} size="sm" variant="outline">
+            {isArabic ? "تحديث مفتاح الوصول" : "Replace access key"}
+          </Button>
+        )
       ) : status?.oneClick ? (
         <div className="flex w-full flex-col gap-2">
           {status.oneClick.needsShop ? (
@@ -253,8 +286,8 @@ export function TokenConnectionControl({
           </p>
         </div>
       ) : (
-        <Button onClick={() => setShowForm(true)} size="sm" variant="outline">
-          {isArabic ? "ربط بتوكن وصول" : "Connect with a token"}
+        <Button className="min-h-11" onClick={() => setShowForm(true)} size="sm" variant="outline">
+          {isArabic ? "ربط بمفتاح وصول" : "Connect with an access key"}
         </Button>
       )}
       {error ? <p className="text-destructive text-xs">{error}</p> : null}

@@ -1,6 +1,8 @@
 import "server-only";
 
 import postgres from "postgres";
+import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
+import { primaryDatabaseUrl } from "@/lib/db/connection-policy";
 
 export type BlogLang = "en" | "ar";
 
@@ -27,9 +29,9 @@ let client: ReturnType<typeof postgres> | null = null;
 
 function db() {
   if (client) return client;
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = primaryDatabaseUrl();
   if (!url) throw new Error("blog_db_missing_connection_string");
-  client = postgres(url, { max: 1, prepare: false, idle_timeout: 20 });
+  client = postgres(url, { max: 1, prepare: false, idle_timeout: 20, ...postgresTlsOptions(url) });
   return client;
 }
 

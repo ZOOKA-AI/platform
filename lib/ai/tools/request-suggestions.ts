@@ -3,6 +3,7 @@ import type { Session } from "next-auth";
 import { z } from "zod";
 import { getDocumentById, saveSuggestions } from "@/lib/db/queries";
 import type { Suggestion } from "@/lib/db/schema";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import type { ChatMessage } from "@/lib/types";
 import { generateUUID } from "@/lib/utils";
 import { getArtifactModel } from "../providers";
@@ -27,10 +28,16 @@ export const requestSuggestions = ({
         ),
     }),
     execute: async ({ documentId }) => {
-      const document = await getDocumentById({
-        id: documentId,
+      const context = {
         organizationId: session.user.organizationId,
-      });
+        userId: session.user.id,
+      };
+      const document = await runInTenantPhase(context, () =>
+        getDocumentById({
+          id: documentId,
+          organizationId: context.organizationId,
+        })
+      );
 
       if (!document || !document.content) {
         return {
@@ -95,18 +102,22 @@ export const requestSuggestions = ({
         }
       }
 
-      if (session.user?.id) {
-        const userId = session.user.id;
+      if (context.userId) {
+        const userId = context.userId;
 
-        await saveSuggestions({
-          suggestions: suggestions.map((suggestion) => ({
-            ...suggestion,
-            userId,
-            createdAt: new Date(),
-            documentCreatedAt: document.createdAt,
-          })),
-          organizationId: session.user.organizationId,
-        });
+        // The model stream can finish after the original request transaction.
+        // Reopen only persistence and wait for its commit before success.
+        await runInTenantPhase(context, () =>
+          saveSuggestions({
+            suggestions: suggestions.map((suggestion) => ({
+              ...suggestion,
+              userId,
+              createdAt: new Date(),
+              documentCreatedAt: document.createdAt,
+            })),
+            organizationId: context.organizationId,
+          })
+        );
       }
 
       return {

@@ -104,7 +104,10 @@ export async function store(input: {
   mimeType: string;
   bytes: Buffer;
   label?: string | null;
+  /** Server-supplied DB boundary; storage and inspection stay outside it. */
+  runDb?: <T>(work: () => Promise<T>) => Promise<T>;
 }): Promise<InferSelectModel<typeof schema.studioAsset> & { jobId?: string }> {
+  const runDb = input.runDb ?? (async <T>(work: () => Promise<T>) => work());
   const accepted = acceptUpload({ mimeType: input.mimeType, bytes: input.bytes.length });
   assertDurableStorageConfigured();
   const assetId = randomUUID();
@@ -123,7 +126,7 @@ export async function store(input: {
           const details = await inspect(path);
           return { width: details.width, height: details.height, duration: details.durationSeconds, status: "ready" };
         } catch (error) {
-          jobId = await recordStudioFailure(input.organizationId, "studio_upload", error);
+          jobId = await runDb(() => recordStudioFailure(input.organizationId, "studio_upload", error));
           // A file ffprobe cannot read is kept and marked failed, never presented as usable.
           return { width: null, height: null, duration: null, status: "failed" };
         }
@@ -137,25 +140,28 @@ export async function store(input: {
     bytes: input.bytes,
   });
 
-  const [row] = await db
-    .insert(schema.studioAsset)
-    .values({
-      id: assetId,
-      organizationId: input.organizationId,
-      projectId: input.projectId,
-      kind: accepted.kind,
-      source: "upload",
-      storagePath: assertDurableStoragePath(storagePath),
-      mimeType: input.mimeType,
-      bytes: input.bytes.length,
-      width,
-      height,
-      durationSeconds: duration === null ? null : String(duration.toFixed(3)),
-      status,
-      label: input.label ?? null,
-      createdBy: input.createdBy,
-    })
-    .returning();
+  const row = await runDb(async () => {
+    const [saved] = await db
+      .insert(schema.studioAsset)
+      .values({
+        id: assetId,
+        organizationId: input.organizationId,
+        projectId: input.projectId,
+        kind: accepted.kind,
+        source: "upload",
+        storagePath: assertDurableStoragePath(storagePath),
+        mimeType: input.mimeType,
+        bytes: input.bytes.length,
+        width,
+        height,
+        durationSeconds: duration === null ? null : String(duration.toFixed(3)),
+        status,
+        label: input.label ?? null,
+        createdBy: input.createdBy,
+      })
+      .returning();
+    return saved;
+  });
   return jobId ? { ...row, jobId } : row;
 }
 

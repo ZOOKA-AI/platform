@@ -1,3 +1,4 @@
+import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
 import {
@@ -11,14 +12,15 @@ import {
  * the organization, its ad accounts, and campaign status. Nothing here spends
  * money or edits a campaign.
  */
-export function createSnapchatTools(organizationId: string) {
+export function createSnapchatTools(organizationId: string, userId?: string | null) {
+  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
   return {
     readSnapchatOverview: tool({
       description:
         "Read the connected Snapchat organization and its ad accounts (name, status, currency, timezone).",
       inputSchema: z.object({}),
       execute: async () => {
-        const result = await getSnapchatOverview(organizationId);
+        const result = await getSnapchatOverview(organizationId, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -46,7 +48,7 @@ export function createSnapchatTools(organizationId: string) {
         const result = await listSnapchatCampaigns(organizationId, {
           adAccountId,
           limit,
-        });
+        }, runDb);
         if (!result.ok) {
           return { error: result.error };
         }
@@ -74,7 +76,7 @@ export function createSnapchatTools(organizationId: string) {
         const result = await getSnapchatCampaignStats(organizationId, {
           days,
           adAccountId,
-        });
+        }, runDb);
         if (!result.ok) {
           return { error: result.error };
         }

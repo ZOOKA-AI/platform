@@ -3,7 +3,8 @@ import { Suspense } from "react";
 import { auth } from "@/app/(auth)/auth";
 import { LandingPage } from "@/components/marketing/landing-page";
 import { getLang } from "@/lib/i18n";
-import { SITE_URL } from "@/lib/site";
+import { jsonLd } from "@/lib/seo/json-ld";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 // Reciprocal hreflang: /ar already declares this page as its English
 // alternate; without the return link search engines ignore the pair.
@@ -24,9 +25,26 @@ export default function Page({
   searchParams: Promise<{ template?: string; prompt?: string; mode?: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="flex h-dvh" />}>
-      <RootPage searchParams={searchParams} />
-    </Suspense>
+    <>
+      <script
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: jsonLd escapes script-sensitive characters.
+        dangerouslySetInnerHTML={{
+          __html: jsonLd({
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "@id": `${SITE_URL}/#website`,
+            name: SITE_NAME,
+            alternateName: "ZOOKA AI",
+            url: SITE_URL,
+            publisher: { "@id": `${SITE_URL}/#organization` },
+          }),
+        }}
+        type="application/ld+json"
+      />
+      <Suspense fallback={<div className="flex h-dvh" />}>
+        <RootPage searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }
 
@@ -45,4 +63,3 @@ async function RootPage({
   const { NewChatPage } = await import("./new-chat-page");
   return <NewChatPage searchParams={searchParams} />;
 }
-

@@ -2,8 +2,8 @@ import Link from "next/link";
 import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { Lang } from "@/lib/i18n";
-import { CONTACT_EMAIL } from "@/lib/legal-entity";
 import { getLegalPageCopy, type LegalPageId } from "@/lib/legal-copy";
+import { CONTACT_EMAIL } from "@/lib/legal-entity";
 /**
  * Official accounts. A network stays "coming soon" (no link) until its
  * `href` is filled in — we never link to a handle we do not own.
@@ -63,6 +63,11 @@ const COLUMNS: { id: string; ar: string; en: string; links: FooterLink[] }[] = [
       { href: "/contact", ar: "تواصل معنا", en: "Contact" },
       { href: "/social", ar: "الحسابات الرسمية", en: "Official accounts" },
       { href: "/partners", ar: "الشركاء", en: "Partners" },
+      {
+        href: "/partners#trust",
+        ar: "الثقة والأمان",
+        en: "Trust and security",
+      },
       { href: "/blog", ar: "المدونة", en: "Blog" },
       { href: "/explore", ar: "اكتشف المنصة", en: "Explore" },
       {

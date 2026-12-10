@@ -237,14 +237,22 @@ export default async function GrowthAdminPage() {
                 : "Connected to your own Google account with read-only access."}
             </span>
           ) : (
-            <a
-              className="rounded-full border px-3 py-1 font-semibold hover:bg-muted"
-              href="/api/integrations/google-growth/connect"
-            >
-              {ar
-                ? "اربط Google Analytics وSearch Console"
-                : "Connect Google Analytics and Search Console"}
-            </a>
+            <div className="space-y-2">
+              <p>
+                {ar
+                  ? "يطلب هذا الربط قراءة تقارير حركة الموقع في Google Analytics وأداء البحث في Search Console لعرضها في لوحة النمو."
+                  : "This connection requests read access to site traffic in Google Analytics and search performance in Search Console for your Growth dashboard."}
+                {" "}<a className="underline" href="/privacy">{ar ? "سياسة الخصوصية" : "Privacy policy"}</a>
+              </p>
+              <a
+                className="rounded-full border px-3 py-1 font-semibold hover:bg-muted"
+                href="/api/integrations/google-growth/connect"
+              >
+                {ar
+                  ? "اربط Google Analytics وSearch Console"
+                  : "Connect Google Analytics and Search Console"}
+              </a>
+            </div>
           )}
           {traffic.source === "workspace_oauth" ? (
             <a className="underline" href="/api/integrations/google-growth">

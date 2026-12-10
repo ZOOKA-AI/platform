@@ -6,77 +6,69 @@ import { SiteHeader } from "@/components/marketing/site-header";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { SITE_URL } from "@/lib/site";
 
-export const metadata: Metadata = {
-  alternates: { canonical: `${SITE_URL}/developer` },
-  description:
-    "من يبني ZOOKA-AI: مطوّر في Google Developer Program وGoogle Cloud Innovator، مع خلفية في Android والذكاء الاصطناعي والبنية السحابية والوكلاء. Meet the developer behind ZOOKA-AI.",
-  keywords: [
-    "ZOOKA-AI developer",
-    "Google Developer Program",
-    "Google Cloud Innovator",
-    "مطور ذكاء اصطناعي الإمارات",
-    "Android developer UAE",
-    "AI agent Arabic",
-  ],
-  openGraph: {
-    description:
-      "مطوّر في Google Developer Program وGoogle Cloud Innovator — بناء وكلاء عرب ينفّذون المهام على أدوات الشركة.",
-    title: "المطوّر وراء ZOOKA-AI",
-    type: "profile",
-  },
-  title: "المطوّر وراء ZOOKA-AI",
+const PAGE_URL = `${SITE_URL}/developer`;
+const pageTitle = {
+  ar: "المطوّر وراء ZOOKA-AI",
+  en: "The developer behind ZOOKA-AI",
 };
 
-const PAGE_URL = `${SITE_URL}/developer`;
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await getLang();
+  const title = pageTitle[lang];
+  return {
+    alternates: { canonical: PAGE_URL },
+    description:
+      lang === "ar"
+        ? "من يبني ZOOKA-AI: مطوّر في Google Developer Program وGoogle Cloud Innovator، مع خلفية في Android والذكاء الاصطناعي والبنية السحابية والوكلاء."
+        : "Meet the developer behind ZOOKA-AI and learn about their work in Android, artificial intelligence, cloud infrastructure and agents.",
+    keywords: [
+      "ZOOKA-AI developer",
+      "Google Developer Program",
+      "Google Cloud Innovator",
+      "مطور ذكاء اصطناعي الإمارات",
+      "Android developer UAE",
+      "AI agent Arabic",
+    ],
+    openGraph: {
+      description:
+        lang === "ar"
+          ? "مطوّر في Google Developer Program وGoogle Cloud Innovator — بناء وكلاء عرب ينفّذون المهام على أدوات الشركة."
+          : "Meet the developer building Arabic agents that work with business tools.",
+      title,
+      type: "profile",
+    },
+    title,
+  };
+}
 
 const personSchema = {
   "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": `${SITE_URL}/#organization`,
-      name: "ZOOKA-AI",
-      url: SITE_URL,
-      logo: `${SITE_URL}/images/zooka-logo-512.png`,
-      sameAs: [
-        "https://github.com/ZOOKA-AI",
-        "https://g.dev/zooka-ai",
-        "https://developers.google.com/profile/u/zooka-ai",
-      ],
-    },
-    {
-      "@type": "Person",
-      "@id": `${PAGE_URL}#developer`,
-      name: "Haroon",
-      alternateName: ["ZOOKA-AI", "ZOOKA-AI Platform"],
-      jobTitle: "Developer at AI",
-      description:
-        "أبني وكلاء عرباً ينفّذون المهام على أدوات الشركة: بريد، ملفات، نشر، وأتمتة.",
-      url: PAGE_URL,
-      image: `${SITE_URL}/images/zooka-logo-512.png`,
-      address: {
-        "@type": "PostalAddress",
-        addressLocality: "رأس الخيمة",
-        addressRegion: "إمارة رأس الخيمة",
-        addressCountry: "AE",
-      },
-      knowsAbout: [
-        "Android",
-        "Artificial Intelligence",
-        "Machine Learning",
-        "Google Cloud",
-        "Automation",
-        "Multi-agent systems",
-      ],
-      sameAs: [
-        "https://g.dev/zooka-ai",
-        "https://developers.google.com/profile/u/zooka-ai",
-        "https://github.com/ZOOKA-AI",
-        "https://github.com/ZOOKA-AI/platform",
-      ],
-      worksFor: { "@id": `${SITE_URL}/#organization` },
-    },
+  "@type": "Person",
+  "@id": `${PAGE_URL}#developer`,
+  name: "Haroon",
+  jobTitle: "Developer at AI",
+  description:
+    "أبني وكلاء عرباً ينفّذون المهام على أدوات الشركة: بريد، ملفات، نشر، وأتمتة.",
+  url: PAGE_URL,
+  address: {
+    "@type": "PostalAddress",
+    addressLocality: "رأس الخيمة",
+    addressRegion: "إمارة رأس الخيمة",
+    addressCountry: "AE",
+  },
+  knowsAbout: [
+    "Android",
+    "Artificial Intelligence",
+    "Machine Learning",
+    "Google Cloud",
+    "Automation",
+    "Multi-agent systems",
   ],
+  sameAs: [
+    "https://g.dev/zooka-ai",
+    "https://developers.google.com/profile/u/zooka-ai",
+  ],
+  worksFor: { "@id": `${SITE_URL}/#organization` },
 };
 
 const BADGES = [
@@ -155,17 +147,24 @@ const BUILT = [
     en: "Weighted token metering per workspace with protected margin",
   },
   {
-    ar: "نشر إلى Vercel وربط نطاقات من داخل المحادثة",
-    en: "Deploy to Vercel and attach domains from inside the chat",
+    ar: "عرض حالة النشر للمشاريع التي يسمح بها اتصال Vercel",
+    en: "View deployment status for projects your Vercel connection can access",
   },
 ] as const;
 
 export default function DeveloperPage() {
   // getLang reads a cookie, so the shell stays static and the content streams.
   return (
-    <Suspense fallback={null}>
-      <DeveloperContent />
-    </Suspense>
+    <>
+      <script
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: jsonLd escapes script-sensitive characters.
+        dangerouslySetInnerHTML={{ __html: jsonLd(personSchema) }}
+        type="application/ld+json"
+      />
+      <Suspense fallback={null}>
+        <DeveloperContent />
+      </Suspense>
+    </>
   );
 }
 
@@ -182,11 +181,6 @@ async function DeveloperContent() {
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
-      <script
-        dangerouslySetInnerHTML={{ __html: jsonLd(personSchema) }}
-        type="application/ld+json"
-      />
-
       <div className="flex items-center justify-between">
         <Link className="text-muted-foreground text-sm hover:underline" href="/">
           ← ZOOKA-AI
@@ -202,7 +196,7 @@ async function DeveloperContent() {
           {ar ? "من يبني المنتج" : "Who builds this"}
         </p>
         <h1 className="relative mt-3 font-semibold text-3xl leading-tight sm:text-5xl">
-          {ar ? "المطوّر وراء ZOOKA-AI" : "The developer behind ZOOKA-AI"}
+          {pageTitle[lang]}
         </h1>
         <p className="relative mt-4 max-w-2xl text-muted-foreground">
           {ar
