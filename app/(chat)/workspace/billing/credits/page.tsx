@@ -7,6 +7,7 @@ import {
   creditsTopupEnabled,
   settleTopupSession,
   type TopupSettlement,
+  topupConfigProblem,
   topupTestConfigured,
 } from "@/lib/saas/credit-topup";
 import { creditBalance } from "@/lib/saas/credits";
@@ -24,6 +25,9 @@ async function CreditPacksPage({
     context.user.type === "regular" &&
     (context.role === "owner" || context.role === "admin");
   const ready = creditsTopupEnabled() && topupTestConfigured();
+  if (!ready && creditsTopupEnabled()) {
+    console.info(JSON.stringify({ msg: "credits.topup.config", problem: topupConfigProblem() }));
+  }
   const { topup, session_id: sessionId } = await searchParams;
   // Returning from Stripe: confirm with Stripe directly, so credits do not wait on webhook delivery.
   const settlement: TopupSettlement | null =
