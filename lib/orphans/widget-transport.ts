@@ -39,9 +39,9 @@ export function requestOrphans(
       if (!line.trim()) return;
       if (done) throw new Error("invalid_stream");
       const event = JSON.parse(line);
+      if (event?.type === "error") throw new Error("unavailable");
       consume(event);
       if (event.type === "done") done = true;
-      if (event.type === "error") throw new Error("unavailable");
     };
     const stop = () => {
       window.removeEventListener("message", listen);

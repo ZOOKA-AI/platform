@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import {
+  sourceOutcome,
+  sourceOutcomeLabel,
+} from "@/lib/orphans/source-outcome";
 import { sourceRecord, SourceCard } from "./source-card";
 import {
   requestOrphans,
@@ -19,6 +23,7 @@ const approval = z.object({
 });
 const item = z.discriminatedUnion("type", [
   z.object({ type: z.literal("source"), record: sourceRecord }),
+  sourceOutcome,
   z.object({ type: z.literal("text"), text: z.string() }),
   z.object({ type: z.literal("user"), text: z.string() }),
   approval,
@@ -32,9 +37,8 @@ const streamedEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("history"), events: z.array(item) }),
   z.object({ type: z.literal("status"), text: z.string() }),
   z.object({ type: z.literal("done") }),
-  z.object({ type: z.literal("error"), text: z.string() }),
 ]);
-type Item = z.infer<typeof item>;
+export type OrphansTranscriptItem = z.infer<typeof item>;
 type Command =
   | {
       action: "source";
@@ -49,6 +53,71 @@ type Command =
   | { action: "history" }
   | { action: "decision"; approvalId: string; approved: boolean };
 
+export async function streamOrphansReply(
+  sessionId: string,
+  command: Command,
+  binding: PublicOrphansBinding,
+  signal: AbortSignal,
+  setEvents: (
+    update: (previous: OrphansTranscriptItem[]) => OrphansTranscriptItem[]
+  ) => void,
+  setStatus: (text: string) => void
+) {
+  let receivedHistory = false;
+  let sourceSeen = false;
+  let receivedItem = false;
+  await requestOrphans(
+    { sessionId, ...command },
+    (raw) => {
+      const event = streamedEvent.parse(raw);
+      if (event.type === "status") setStatus(event.text);
+      else if (event.type === "history") {
+        if (command.action !== "history") throw new Error("invalid_stream");
+        receivedHistory = true;
+        setEvents(() => event.events);
+      } else if (
+        event.type !== "done" &&
+        !(command.action === "source" && event.type === "text")
+      ) {
+        if (command.action === "history") throw new Error("invalid_stream");
+        if (event.type === "source" || event.type === "source_outcome")
+          sourceSeen = true;
+        // The server emits each item after persisting it. Later stream faults
+        // must not roll back cards the user could already reopen from history.
+        const first = !receivedItem;
+        receivedItem = true;
+        const user: OrphansTranscriptItem[] =
+          first && command.action === "message" && event.type !== "user"
+            ? [{ type: "user", text: command.text }]
+            : [];
+        setEvents((previous) => [
+          ...(first && command.action === "decision"
+            ? previous.filter(
+                (prior) =>
+                  prior.type !== "approval" ||
+                  prior.approvalId !== command.approvalId
+              )
+            : previous),
+          ...user,
+          event,
+        ]);
+      }
+    },
+    signal,
+    binding
+  );
+  if (signal.aborted) return;
+  if (
+    (command.action === "history" && !receivedHistory) ||
+    (command.action === "source" && !sourceSeen)
+  )
+    throw new Error("unavailable");
+  if (command.action === "message" && !receivedItem)
+    setEvents((previous) => [
+      ...previous,
+      { type: "user", text: command.text },
+    ]);
+}
 const storageKey = "zooka:orphansservice:session:v1";
 const previousKey = "zooka:orphansservice:previous:v1";
 const primary = "rounded-md border px-3 py-2 text-sm disabled:opacity-50";
@@ -60,8 +129,7 @@ export function OrphansAssistant({
   const [ar, setAr] = useState(true);
   const [connected, setConnected] = useState(false);
   const [previousSession, setPreviousSession] = useState<string | null>(null);
-  const [events, setEvents] = useState<Item[]>([]);
-  const [incoming, setIncoming] = useState<Item[]>([]);
+  const [events, setEvents] = useState<OrphansTranscriptItem[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<
     "sign_in" | "unavailable" | "interrupted" | null
@@ -81,57 +149,16 @@ export function OrphansAssistant({
     setBusy(true);
     setError(null);
     setStatus("");
-    let updates: Item[] = [];
-    let history = false;
-    let sourceSeen = false;
     try {
-      await requestOrphans(
-        { sessionId: session.current, ...command },
-        (raw) => {
-          const event = streamedEvent.parse(raw);
-          if (event.type === "status") setStatus(event.text);
-          else if (event.type === "history") {
-            updates = event.events;
-            history = true;
-          } else if (event.type === "error") throw new Error("unavailable");
-          else if (
-            event.type !== "done" &&
-            !(command.action === "source" && event.type === "text")
-          ) {
-            if (event.type === "source") sourceSeen = true;
-            updates.push(event);
-            setIncoming([...updates]);
-          }
-        },
+      await streamOrphansReply(
+        session.current,
+        command,
+        binding,
         controller.signal,
-        binding
+        setEvents,
+        setStatus
       );
       if (controller.signal.aborted) return;
-      if (
-        (command.action === "history" && !history) ||
-        (command.action === "source" && !sourceSeen)
-      )
-        throw new Error("unavailable");
-      if (
-        command.action === "message" &&
-        !updates.some((event) => event.type === "user")
-      )
-        updates.unshift({ type: "user", text: command.text });
-      setEvents((previous) =>
-        history
-          ? updates
-          : [
-              ...previous.filter(
-                (event) =>
-                  !(
-                    command.action === "decision" &&
-                    event.type === "approval" &&
-                    event.approvalId === command.approvalId
-                  )
-              ),
-              ...updates,
-            ]
-      );
       setReady(true);
       if (command.action === "message") setQuestion("");
     } catch (cause) {
@@ -144,7 +171,6 @@ export function OrphansAssistant({
     } finally {
       if (active.current === controller) {
         active.current = null;
-        setIncoming([]);
         setBusy(false);
         setStatus("");
       }
@@ -185,7 +211,6 @@ export function OrphansAssistant({
       /* In-memory session switching still works with storage disabled. */
     }
     setEvents([]);
-    setIncoming([]);
     setError(null);
     setReady(false);
     setQuestion("");
@@ -268,7 +293,7 @@ export function OrphansAssistant({
             className="space-y-3"
             aria-label={ar ? "المحادثة" : "Conversation"}
           >
-            {[...events, ...incoming].map((event, index) => {
+            {events.map((event, index) => {
               if (event.type === "source")
                 return (
                   <SourceCard
@@ -277,6 +302,15 @@ export function OrphansAssistant({
                     ar={ar}
                     binding={binding}
                   />
+                );
+              if (event.type === "source_outcome")
+                return (
+                  <p key={index} dir="auto">
+                    {sourceOutcomeLabel(event.reason, ar)}{" "}
+                    <bdi>
+                      {event.provider} · {event.id} · {event.language}
+                    </bdi>
+                  </p>
                 );
               if (event.type === "user")
                 return (

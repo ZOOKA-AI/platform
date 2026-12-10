@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { pgError } from "@/lib/db/errors";
 import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import { WRITE_RETRY_CODE, WRITE_RETRY_MESSAGE } from "@/lib/db/write-retry-message";
@@ -8,6 +9,7 @@ import { verifyProof, vercelBlobHead } from "@/lib/proof/verify";
 import { geolocation, ipAddress } from "@vercel/functions";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import {
+  asSchema,
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -15,6 +17,7 @@ import {
   stepCountIs,
   type TextStreamPart,
   type ToolSet,
+  type UIMessageStreamWriter,
 } from "ai";
 import { checkBotId } from "botid/server";
 import { after } from "next/server";
@@ -626,12 +629,9 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       titleMessage = message;
     }
 
-    // Every previous answer is permanently closed in the provider prompt.
-    // Only the current trusted approval will be restored for SDK processing.
-    const uiMessages = convertToUIMessages(messagesFromDb).map((entry) => ({
-      ...entry,
-      parts: closeHistoricalApprovalParts(entry.parts) as ChatMessage["parts"],
-    }));
+    // Preserve the canonical UI order and unresolved siblings for subsequent
+    // decisions. Only the provider projection below normalizes prior proposals.
+    const uiMessages = convertToUIMessages(messagesFromDb);
     const approvalPlan = approvalDecision && planChatApproval(messagesFromDb, approvalDecision);
     if (approvalDecision && approvalPlan?.state !== "ready") {
       return new ChatbotError("forbidden:chat").toResponse();
@@ -647,7 +647,9 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       }
       const latest = uiMessages.at(-1);
       if (!latest) return new ChatbotError("forbidden:chat").toResponse();
-      latest.parts[approvalPlan.index] = approvalPlan.resume as ChatMessage["parts"][number];
+      latest.parts = latest.parts.map((part, index) =>
+        index === approvalPlan.index ? approvalPlan.resume as ChatMessage["parts"][number] : part
+      );
       if (!agentMode && hasApprovedGoogleDriveCall([latest])) {
         return new ChatbotError("forbidden:chat").toResponse();
       }
@@ -787,12 +789,165 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
 
     // Only the prompt is compacted. Persistence, approval rebuild and streaming use the full history.
     const contextWindow = resolveConversationContext(uiMessages);
+    const providerHistory = contextWindow.messages.map((entry) => entry.role !== "assistant" ? entry : {
+      ...entry,
+      parts: closeHistoricalApprovalParts(entry.parts,
+        approvalPlan?.state === "ready" && entry.id === approvalDecision?.messageId ? approvalPlan.index : undefined
+      ) as ChatMessage["parts"],
+    });
     const modelMessages = prependConversationSummary(
       await convertToModelMessages(
-        await resolvePrivateImageMessages(contextWindow.messages, workspaceContext.organizationId),
+        await resolvePrivateImageMessages(providerHistory, workspaceContext.organizationId),
       ),
       contextWindow.summary,
     );
+
+    // Artifact tools capture the writer when they are registered. It is
+    // attached after the request transaction commits, before tools can execute.
+    let committedWriter: UIMessageStreamWriter<ChatMessage>;
+    const dataStream: UIMessageStreamWriter<ChatMessage> = {
+      write: (chunk) => committedWriter.write(chunk),
+      merge: (stream) => committedWriter.merge(stream),
+      get onError() { return committedWriter?.onError; },
+    };
+    // Every tool that acts outside ZOOKA (mail, posts, messages, invites, workflow runs,
+    // commits) waits for the user's approval of that one call; a model-supplied
+    // `approved: true` is not an approval.
+    const approvalGate = enforceApprovals({
+      // Real work, not narration: these can queue a task and read its true
+      // state, and they give the model no way to declare anything finished.
+      ...createCommanderTools({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+        canManage: ["owner", "admin"].includes(
+          String(workspaceContext.role),
+        ),
+      }),
+      // Creating and reading launch plans. No tool here advances a step, so the
+      // model cannot claim a business was launched when a plan was merely written.
+      ...createLaunchTools({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+        canManage: ["owner", "admin"].includes(
+          String(workspaceContext.role),
+        ),
+      }),
+      getWeather,
+      // Produces a real .docx/.pdf/.xlsx from finished work and stores it under the
+      // workspace prefix; the URL it returns is the only proof a file exists.
+      // ZOOKA Computer: offered only while the owner has switched it on (usage-billed).
+      // Gated like the other billed agent tools: the workspace must be entitled to agent runs
+      // this turn (agent_run reservation), not only have the feature switched on.
+      ...(computerEnabled() && agentAccessAuthorized
+        ? {
+            runCode: createRunCode({
+              organizationId: workspaceContext.organizationId,
+              userId: session.user.id,
+            }),
+          }
+        : {}),
+      exportDocument: createExportDocument({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      createDocument: createDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
+      updateDocument: updateDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
+      requestSuggestions: requestSuggestions({ session, dataStream }),
+      searchWeb: createWebSearch({
+        userId: session.user.id,
+        organizationId: workspaceContext.organizationId,
+      }),
+      readUrl: createReadUrl({
+        userId: session.user.id,
+        organizationId: workspaceContext.organizationId,
+      }),
+      generateImage: createGenerateImage({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      generateVideo: createGenerateVideo({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      getVideoGenerationStatus: createGetVideoGenerationStatus({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      getImageGenerationStatus: createGetImageGenerationStatus({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      cancelVideoGeneration: createCancelVideoGeneration({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      saveMemory: createSaveMemory({
+        userId: session.user.id,
+        organizationId: workspaceContext.organizationId,
+      }),
+      ...(supportsTools
+        ? { load_skill: createLoadSkill(workspaceContext.organizationId, session.user.id) }
+        : {}),
+      ...googleDriveTools,
+      ...gmailTools,
+      ...calendarTools,
+      ...n8nTools,
+      ...githubTools,
+      ...xTools,
+      ...instagramTools,
+      ...facebookTools,
+      ...linkedInTools,
+      ...snapchatTools,
+      ...telegramAdsTools,
+      ...telegramBotTools,
+      ...emailRoutingTools,
+      ...googleAdsTools,
+      ...integrationSetupTools,
+      ...connectorTools,
+      ...taskPlanTools,
+      ...connectorStatusTools,
+      ...platformTools,
+      ...workspaceAgentTools,
+      ...browserTools,
+    });
+    if (approvalGate.tightened.length > 0) {
+      console.info(
+        JSON.stringify({ event: "agent_approval_gate", chatId: id, tools: approvalGate.tightened }),
+      );
+    }
+    const registeredTools: ToolSet = privateOwnerChat ? approvalGate.tools :
+      Object.fromEntries(Object.entries(approvalGate.tools).filter(([name]) => isPublicChatTool(name)));
+
+    // A message naming several connector families gets only those families plus the
+    // multi-step core. With every family exposed at once a small model answered a
+    // three-connector request with a fill-in-the-blank template and zero tool calls
+    // (production 2026-11-29); single-family and general requests keep the full set.
+    const focusedToolNames =
+      agentAccessAuthorized && routingText.trim()
+        ? focusToolNames(routingText, Object.keys(registeredTools))
+        : null;
+
+    const activeToolNames = isReasoningModel ? [] : (focusedToolNames ?? Object.keys(registeredTools));
+    if (approvalPlan?.state === "ready") {
+      const part: Record<string, unknown> = approvalPlan.resume;
+      const name = part.type === "dynamic-tool"
+        ? part.toolName
+        : typeof part.type === "string" && part.type.startsWith("tool-")
+          ? part.type.slice(5)
+          : undefined;
+      const entry = typeof name === "string" && activeToolNames.includes(name)
+        && Object.hasOwn(registeredTools, name) ? registeredTools[name] : undefined;
+      // Model turns can outlive an entitlement, registration, or input schema.
+      // Never claim a provider-executed or unknown call as a local execution.
+      const validated = part.providerExecuted !== true && entry?.execute && entry.needsApproval
+        ? await asSchema(entry.inputSchema).validate?.(part.input)
+        : undefined;
+      if (!validated?.success || !isDeepStrictEqual(validated.value, part.input)) {
+        return new ChatbotError("forbidden:chat", lang === "ar"
+          ? "هذه الأداة أو مدخلاتها غير متاحة حاليًا. يمكنك إعادة المحاولة بعد تفعيلها."
+          : "This tool or its approved input is unavailable in this request.").toResponse();
+      }
+    }
 
     // Workspace memory loads once per request; a failure returns [] and the
     // reply still streams normally.
@@ -931,6 +1086,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         // The SDK starts execute eagerly. Wait for the request transaction's
         // actual COMMIT before starting either the reply model or title model.
         if (!(await admissionCommitted)) return;
+        committedWriter = dataStream;
+        if (approvalDecision) dataStream.write({ type: "data-chat-approval", data: approvalDecision, transient: true });
         const titlePromise = titleMessage
           ? generateChatTitle(titleMessage).catch(() => {
               console.error("Failed to generate chat title");
@@ -994,124 +1151,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             });
           },
         });
-        // Every tool that acts outside ZOOKA (mail, posts, messages, invites, workflow runs,
-        // commits) waits for the user's approval of that one call; a model-supplied
-        // `approved: true` is not an approval.
-        const approvalGate = enforceApprovals({
-          // Real work, not narration: these can queue a task and read its true
-          // state, and they give the model no way to declare anything finished.
-          ...createCommanderTools({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-            canManage: ["owner", "admin"].includes(
-              String(workspaceContext.role),
-            ),
-          }),
-          // Creating and reading launch plans. No tool here advances a step, so the
-          // model cannot claim a business was launched when a plan was merely written.
-          ...createLaunchTools({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-            canManage: ["owner", "admin"].includes(
-              String(workspaceContext.role),
-            ),
-          }),
-          getWeather,
-          // Produces a real .docx/.pdf/.xlsx from finished work and stores it under the
-          // workspace prefix; the URL it returns is the only proof a file exists.
-          // ZOOKA Computer: offered only while the owner has switched it on (usage-billed).
-          // Gated like the other billed agent tools: the workspace must be entitled to agent runs
-          // this turn (agent_run reservation), not only have the feature switched on.
-          ...(computerEnabled() && agentAccessAuthorized
-            ? {
-                runCode: createRunCode({
-                  organizationId: workspaceContext.organizationId,
-                  userId: session.user.id,
-                }),
-              }
-            : {}),
-          exportDocument: createExportDocument({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-          }),
-          createDocument: createDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
-          updateDocument: updateDocument({ session, dataStream, requestSignal: request.signal, requestText: routingText }),
-          requestSuggestions: requestSuggestions({ session, dataStream }),
-          searchWeb: createWebSearch({
-            userId: session.user.id,
-            organizationId: workspaceContext.organizationId,
-          }),
-          readUrl: createReadUrl({
-            userId: session.user.id,
-            organizationId: workspaceContext.organizationId,
-          }),
-          generateImage: createGenerateImage({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-          }),
-          generateVideo: createGenerateVideo({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-          }),
-          getVideoGenerationStatus: createGetVideoGenerationStatus({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-          }),
-          getImageGenerationStatus: createGetImageGenerationStatus({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-          }),
-          cancelVideoGeneration: createCancelVideoGeneration({
-            organizationId: workspaceContext.organizationId,
-            userId: session.user.id,
-          }),
-          saveMemory: createSaveMemory({
-            userId: session.user.id,
-            organizationId: workspaceContext.organizationId,
-          }),
-          ...(supportsTools
-            ? { load_skill: createLoadSkill(workspaceContext.organizationId, session.user.id) }
-            : {}),
-          ...googleDriveTools,
-          ...gmailTools,
-          ...calendarTools,
-          ...n8nTools,
-          ...githubTools,
-          ...xTools,
-          ...instagramTools,
-          ...facebookTools,
-          ...linkedInTools,
-          ...snapchatTools,
-          ...telegramAdsTools,
-          ...telegramBotTools,
-          ...emailRoutingTools,
-          ...googleAdsTools,
-          ...integrationSetupTools,
-          ...connectorTools,
-          ...taskPlanTools,
-          ...connectorStatusTools,
-          ...platformTools,
-          ...workspaceAgentTools,
-          ...browserTools,
-        });
-        if (approvalGate.tightened.length > 0) {
-          console.info(
-            JSON.stringify({ event: "agent_approval_gate", chatId: id, tools: approvalGate.tightened }),
-          );
-        }
-        const tools: ToolSet = ledger.wrapTools(privateOwnerChat ? approvalGate.tools :
-          Object.fromEntries(Object.entries(approvalGate.tools).filter(([name]) => isPublicChatTool(name))));
-
-        // A message naming several connector families gets only those families plus the
-        // multi-step core. With every family exposed at once a small model answered a
-        // three-connector request with a fill-in-the-blank template and zero tool calls
-        // (production 2026-11-29); single-family and general requests keep the full set.
-        const focusedToolNames =
-          agentAccessAuthorized && routingText.trim()
-            ? focusToolNames(routingText, Object.keys(tools))
-            : null;
-
-        const activeToolNames = isReasoningModel ? [] : (focusedToolNames ?? Object.keys(tools));
+        const tools: ToolSet = ledger.wrapTools(registeredTools);
         const tracing = createChatTracing();
         after(tracing.flush);
         const result = tracing.streamText({

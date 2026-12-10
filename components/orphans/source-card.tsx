@@ -84,7 +84,7 @@ export function SourceCard({
       <h3 className="font-semibold" dir="auto">
         {record.title}
       </h3>
-      {record.originalText && (
+      {record.originalText && record.originalText !== record.text && (
         <p className={literal} dir="rtl" lang="ar">
           {record.originalText}
         </p>

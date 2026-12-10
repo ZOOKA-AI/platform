@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sourceOutcome } from "@/lib/orphans/source-outcome";
 import { ORPHANS_TOOLS } from "@/lib/ai/orphans-planner";
 import { verifiedSourceInput } from "@/lib/ai/tools/verified-sources";
 
@@ -48,6 +49,11 @@ export function publicHistory(events: EventRecord[]) {
   );
   const visible: EventRecord[] = [];
   for (const e of events) {
+    if (e.type === "source_outcome") {
+      const parsed = sourceOutcome.safeParse(e);
+      if (parsed.success) visible.push(parsed.data);
+      continue;
+    }
     if (
       ["source", "result", "text", "user"].includes(String(e.type)) ||
       (e.type === "approval" && !decided.has(e.approvalId))

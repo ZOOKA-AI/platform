@@ -1,3 +1,4 @@
+import type { SourceFailureCode as FailureCode } from "@/lib/orphans/source-outcome";
 import "server-only";
 
 import { createHash } from "node:crypto";
@@ -79,13 +80,6 @@ export interface VerifiedSourceRecord {
   exactText: true;
 }
 
-type FailureCode =
-  | "invalid_request"
-  | "source_not_found"
-  | "source_unavailable"
-  | "source_incomplete"
-  | "unsupported_translation"
-  | "display_rights_unverified";
 type RetrievalResult =
   | { ok: true; source: VerifiedSourceRecord }
   | { ok: false; code: FailureCode };

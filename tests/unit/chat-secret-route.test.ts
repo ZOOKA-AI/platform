@@ -295,6 +295,49 @@ describe("chat decision admission", () => {
     expect(mocks.model).not.toHaveBeenCalled();
   });
 
+  it.each(["create_or_update_booking", "trigger_n8n_workflow", "archived_tool"])(
+    "leaves the pending %s unclaimed when its executor is absent",
+    async (name) => {
+      const { POST } = await import("@/app/api/chat/route");
+      mocks.modelSupportsTools.mockReturnValue(true);
+      mocks.prior.mockResolvedValue([persisted([{ ...proposal, type: `tool-${name}` }])]);
+      const response = await POST(post({ approvalDecision: decision, agentMode: false }));
+      expect(response.status).toBe(403);
+      expect(mocks.transition).not.toHaveBeenCalled();
+      expect(mocks.reserve).not.toHaveBeenCalled();
+      expect(mocks.model).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    { input: { name: "Stored project", removedField: "old value" } },
+    { providerExecuted: true },
+  ])("rejects a changed schema or a provider-only call before reserving or claiming", async (changed) => {
+    const { POST } = await import("@/app/api/chat/route");
+    mocks.modelSupportsTools.mockReturnValue(true);
+    mocks.prior.mockResolvedValue([persisted([{ ...proposal, ...changed }])]);
+    const response = await POST(post({ approvalDecision: decision }));
+    expect(response.status).toBe(403);
+    expect(mocks.transition).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
+  });
+
+  it("emits the admission receipt for a fresh, committed approval", async () => {
+    const { POST } = await import("@/app/api/chat/route");
+    mocks.modelSupportsTools.mockReturnValue(true);
+    const row = persisted([proposal]);
+    const storedParts = structuredClone(row.parts);
+    mocks.prior.mockResolvedValue([row]);
+    mocks.transition.mockResolvedValue(persisted([proposal]));
+    const response = await POST(post({ approvalDecision: decision }));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("data-chat-approval");
+    expect(mocks.transition).toHaveBeenCalledWith(expect.objectContaining({
+      requireLatest: true, expected: proposal,
+    }));
+    expect(row.parts).toEqual(storedParts);
+  });
+
   it("leaves the canon and its vault unchanged when an approval loses the latest-message CAS", async () => {
     const { POST } = await import("@/app/api/chat/route");
     const prior = { ...persisted(message().parts), id, role: "user" };

@@ -16,10 +16,12 @@ export function PwaRegister() {
     if (!("serviceWorker" in navigator)) return;
 
     const register = () => {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-        // Offline support is progressive: a failed registration must never
-        // surface as an error to the user.
-      });
+      navigator.serviceWorker
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .catch(() => {
+          // Offline support is progressive: a failed registration must never
+          // surface as an error to the user.
+        });
     };
 
     if (document.readyState === "complete") {

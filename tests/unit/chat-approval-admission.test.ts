@@ -132,45 +132,54 @@ it("persists one scoped decision under concurrent submissions and keeps independ
   }
 });
 
-it("resumes only the currently claimed ID on the real AI SDK and preserves canonical input", async () => {
-  const old = {
-    ...requested,
-    toolCallId: "call-old",
-    state: "approval-responded",
-    approval: { id: "approval-old", approved: true },
-  };
-  const conversation = [assistant([old, requested])];
-  const plan = planChatApproval(conversation, decision);
-  if (plan.state !== "ready") {
-    throw new Error("missing test decision");
-  }
-  const parts = closeHistoricalApprovalParts(conversation[0].parts);
-  parts[plan.index] = plan.resume;
-  const uiMessages = [
-    {
-      id: "user-1",
-      role: "user",
-      parts: [{ type: "text", text: "Confirm the scoped task." }],
-    },
-    { id: messageId, role: "assistant", parts },
-  ] as UIMessage[];
+const sibling = {
+  ...requested,
+  type: "dynamic-tool",
+  toolName: "confirm",
+  toolCallId: "call-sibling",
+  approval: { id: "approval-sibling" },
+  input: { title: "Sibling action" },
+};
+const earlier = {
+  ...requested,
+  toolCallId: "earlier",
+  approval: { id: "approval-earlier" },
+  input: { title: "Earlier action" },
+};
+const text = (content: string) => ({ type: "text", text: content });
+const start = { type: "step-start" };
+
+async function runSdk(messages: UIMessage[]) {
   const execute = vi.fn(async (_input: { title: string }) => ({ ok: true }));
-  const finish = {
-    type: "finish" as const,
-    finishReason: { unified: "stop" as const, raw: undefined },
-    usage: {
-      inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
-      outputTokens: { total: 1, text: 1, reasoning: 0 },
-    },
-  };
   const model = new MockLanguageModelV3({
     doStream: async () => ({
-      stream: simulateReadableStream({ chunks: [finish] }),
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "text-start", id: "answer" },
+          { type: "text-delta", id: "answer", delta: "fixture answer" },
+          { type: "text-end", id: "answer" },
+          {
+            type: "finish",
+            finishReason: { unified: "stop", raw: undefined },
+            usage: {
+              inputTokens: {
+                total: 1,
+                noCache: 1,
+                cacheRead: 0,
+                cacheWrite: 0,
+              },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+          },
+        ],
+      }),
     }),
   });
+  const modelMessages = await convertToModelMessages(messages);
+  const errors: unknown[] = [];
   const result = streamText({
     model,
-    messages: await convertToModelMessages(uiMessages),
+    messages: modelMessages,
     tools: {
       confirm: tool({
         inputSchema: z.object({ title: z.string() }),
@@ -178,8 +187,107 @@ it("resumes only the currently claimed ID on the real AI SDK and preserves canon
         execute,
       }),
     },
+    onError: ({ error }) => {
+      errors.push(error);
+    },
   });
-  await result.text;
-  expect(execute).toHaveBeenCalledOnce();
-  expect(execute.mock.calls[0][0]).toEqual(requested.input);
+  expect(await result.text).toBe("fixture answer");
+  expect(errors).toEqual([]);
+  expect(model.doStreamCalls).toHaveLength(1);
+  return { execute, modelMessages };
+}
+
+it("allows a normal follow-up past unanswered proposals without executing or recording a decision", async () => {
+  const stored = [assistant([start, requested, sibling])];
+  const original = structuredClone(stored);
+  const projected = closeHistoricalApprovalParts(stored[0].parts);
+  const { execute, modelMessages } = await runSdk([
+    { id: "user", role: "user", parts: [text("Prepare both")] },
+    { ...stored[0], parts: projected },
+    { id: "follow-up", role: "user", parts: [text("Answer another question")] },
+  ] as UIMessage[]);
+  expect(execute).not.toHaveBeenCalled();
+  expect(JSON.stringify(modelMessages)).not.toContain("tool-approval-response");
+  const results = modelMessages.flatMap((m) =>
+    m.role === "tool"
+      ? m.content
+          .filter((p) => p.type === "tool-result")
+          .map((p) => p.toolCallId)
+      : []
+  );
+  expect(results).toEqual([requested.toolCallId, sibling.toolCallId]);
+  expect(stored).toEqual(original);
+  for (const approved of [true, false]) {
+    const later = {
+      id: "follow-up",
+      role: "user",
+      parts: [text("Answer another question")],
+      createdAt: new Date(),
+    };
+    expect(
+      planChatApproval([...stored, later], { ...decision, approved }).state
+    ).toBe("invalid");
+  }
 });
+
+it.each([true, false])(
+  "processes exactly the selected pending sibling from an earlier SDK step (approved=%s)",
+  async (approved) => {
+    const completed = {
+      ...earlier,
+      state: "output-available",
+      approval: { ...earlier.approval, approved: true },
+      output: { ok: true },
+    };
+    const oldRow = {
+      ...assistant([{
+        ...earlier,
+        toolCallId: "old-approved-call",
+        state: "approval-responded",
+        approval: { id: "old-approved-id", approved: true },
+      }]),
+      id: "older-assistant",
+    };
+    const row = assistant([
+      start,
+      completed,
+      requested,
+      sibling,
+      start,
+      text("Waiting for the next decision."),
+    ]);
+    const original = structuredClone(row);
+    const plan = planChatApproval([oldRow, row], { ...decision, approved });
+    if (plan.state !== "ready") throw new Error("missing decision");
+    const currentParts = row.parts.map((p, i) =>
+      i === plan.index ? plan.resume : p
+    );
+    const projected = closeHistoricalApprovalParts(currentParts, plan.index);
+    const { execute, modelMessages } = await runSdk([
+      { id: "user-1", role: "user", parts: [text("First request")] },
+      { ...oldRow, parts: closeHistoricalApprovalParts(oldRow.parts) },
+      { id: "user-2", role: "user", parts: [text("Next request")] },
+      { ...row, parts: projected },
+    ] as UIMessage[]);
+    expect(row).toEqual(original);
+    expect(modelMessages.at(-1)).toMatchObject({
+      role: "tool",
+      content: [
+        {
+          type: "tool-approval-response",
+          approvalId: decision.approvalId,
+          approved,
+        },
+      ],
+    });
+    expect(execute).toHaveBeenCalledTimes(approved ? 1 : 0);
+    if (approved) expect(execute.mock.calls[0][0]).toEqual(requested.input);
+    expect(
+      planChatApproval([oldRow, row], {
+        ...decision,
+        toolCallId: sibling.toolCallId,
+        approvalId: sibling.approval.id,
+      }).state
+    ).toBe("ready");
+  }
+);

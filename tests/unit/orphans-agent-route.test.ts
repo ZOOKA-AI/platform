@@ -216,6 +216,34 @@ describe("the scoped Next route", () => {
     ).toEqual(["error", "done"]);
     expect(booking).not.toHaveBeenCalled();
   });
+  it.each([
+    ["display_rights_unverified", "display_rights_unverified"],
+    ["source_not_found", "source_not_found"],
+    ["source_incomplete", "source_incomplete"],
+    ["unsupported_translation", "unsupported_translation"],
+    ["source_unavailable", "source_unavailable"],
+    ["private backend exception", "source_unavailable"],
+  ])(
+    "persists and replays the safe source outcome for %s",
+    async (code, reason) => {
+      source.mockResolvedValue({
+        ok: false,
+        code,
+        error: "internal diagnostic",
+      });
+      const item = { provider: "hadeethenc", id: "123", language: "ar" };
+      const output = await send({ action: "source", source: item });
+      const outcome = { type: "source_outcome", ...item, reason };
+      expect(output.map((event) => event.type)).toEqual([
+        "status",
+        "source_outcome",
+        "done",
+      ]);
+      expect(output[1]).toEqual(outcome);
+      expect(events).toEqual([outcome]);
+      expect((await send({ action: "history" }))[0].events).toEqual([outcome]);
+    }
+  );
   it("streams the source body byte-for-byte and persists the same record for reopening", async () => {
     const record = {
       provider: "quranenc",

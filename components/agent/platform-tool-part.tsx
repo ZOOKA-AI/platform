@@ -179,7 +179,7 @@ function ApprovalCard({
 }) {
   const ar = lang === "ar";
   const submitted = useRef(false);
-  const [decision, setDecision] = useState<"sent" | "error" | null>(null);
+  const [decision, setDecision] = useState<"sending" | "error" | null>(null);
   const id = part.approval?.id;
   const expiredStatus = expired ? <ExpiredToolApproval lang={lang} /> : null;
   let title: string;
@@ -249,12 +249,14 @@ function ApprovalCard({
   async function decide(approved: boolean) {
     if (!id || isReadonly || expired || submitted.current) return;
     submitted.current = true;
-    setDecision("sent");
+    setDecision("sending");
     try {
       await respond({ id, approved });
     } catch {
-      submitted.current = false;
       setDecision("error");
+    } finally {
+      submitted.current = false;
+      setDecision((current) => current === "sending" ? null : current);
     }
   }
   return (
@@ -265,7 +267,7 @@ function ApprovalCard({
         <div className="flex flex-wrap gap-2">
           <button
             className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-50"
-            disabled={decision === "sent"}
+            disabled={decision === "sending"}
             onClick={() => decide(true)}
             type="button"
           >
@@ -273,7 +275,7 @@ function ApprovalCard({
           </button>
           <button
             className="rounded-md border px-3 py-1.5 disabled:opacity-50"
-            disabled={decision === "sent"}
+            disabled={decision === "sending"}
             onClick={() => decide(false)}
             type="button"
           >

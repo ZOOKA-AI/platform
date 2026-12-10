@@ -108,14 +108,38 @@ function closedPart(
     : { ...part, state: "output-denied", approval };
 }
 
-/** Only the current, atomically claimed approval may run in the SDK. */
-export function closeHistoricalApprovalParts(parts: unknown[]): unknown[] {
-  return parts.map((part) => {
+/** Build a provider-only copy. Unanswered history needs a terminal tool result
+ * for the next model turn, but it is neither a human denial nor an approval. */
+export function closeHistoricalApprovalParts(
+  parts: readonly unknown[],
+  resumeIndex?: number
+): unknown[] {
+  const history: unknown[] = [];
+  let resumed: ToolApprovalPart | undefined;
+  for (const [index, part] of parts.entries()) {
     const tool = approvalPart(part);
-    return tool?.state === "approval-responded"
-      ? closedPart(tool, tool.approval.approved === true)
-      : part;
-  });
+    if (tool?.state === "approval-responded" && index === resumeIndex) {
+      resumed = tool;
+    } else if (tool?.state === "approval-requested") {
+      const { approval: _approval, ...call } = tool;
+      history.push({
+        ...call,
+        state: "output-error",
+        errorText:
+          "No decision was applied to this proposal in this request. The tool was not run here.",
+      });
+    } else {
+      history.push(
+        tool?.state === "approval-responded"
+          ? closedPart(tool, tool.approval.approved === true)
+          : part
+      );
+    }
+  }
+  // The AI SDK resumes approvals only from the final tool message. A sibling
+  // result or later text step must not strand the selected, authorized call.
+  if (resumed) history.push({ type: "step-start" }, resumed);
+  return history;
 }
 
 export function applyRecordedApproval(

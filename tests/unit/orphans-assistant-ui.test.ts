@@ -1,7 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrphansAssistant } from "@/components/orphans/assistant";
+import {
+  OrphansAssistant,
+  type OrphansTranscriptItem,
+  streamOrphansReply,
+} from "@/components/orphans/assistant";
 import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 import { SourceCard, sourceRecord } from "@/components/orphans/source-card";
 import {
@@ -73,6 +77,120 @@ describe("private Zekr assistant presentation", () => {
       expect(
         sourceRecord.safeParse({ ...record, sourceUrl: url }).success
       ).toBe(false);
+  });
+  it("renders an identical Arabic hadith once and keeps every distinct original and translated character", () => {
+    const arabic = "حديثٌ مضبوطًـ\n بسطر ثانٍ";
+    const html = (originalText: string) =>
+      renderToStaticMarkup(
+        createElement(SourceCard, {
+          ar: true,
+          record: sourceRecord.parse({
+            ...record,
+            language: "ar",
+            text: arabic,
+            originalText,
+          }),
+        })
+      );
+    const single = html(arabic);
+    expect(single.split(arabic)).toHaveLength(2);
+    for (const field of [
+      record.version,
+      record.sourceUrl,
+      record.attribution.rightsUrl,
+      record.attribution.translator,
+      record.footnotes,
+      record.metadata.interpretation,
+    ])
+      expect(single).toContain(field);
+    const changed = arabic.replace("ض", "ص");
+    const distinct = html(changed);
+    expect(distinct).toContain(arabic);
+    expect(distinct).toContain(changed);
+  });
+  it("keeps a verified card when a later step fails, and reopens a persisted rights outcome", async () => {
+    const binding = {
+      portalOrigin: "https://quran.zekr.by.zooka-ai.com",
+      platformOrigin: "https://zooka-ai.com",
+    };
+    const parent = { postMessage: vi.fn() },
+      browser = new EventTarget();
+    vi.stubGlobal(
+      "window",
+      Object.assign(browser, {
+        parent,
+        location: { origin: binding.platformOrigin },
+        setTimeout,
+        clearTimeout,
+      })
+    );
+    vi.stubGlobal("document", {
+      referrer: binding.portalOrigin + "/OrphansService",
+    });
+    let visible: OrphansTranscriptItem[] = [];
+    const run = (command: Parameters<typeof streamOrphansReply>[1]) =>
+      streamOrphansReply(
+        crypto.randomUUID(),
+        command,
+        binding,
+        new AbortController().signal,
+        (update) => {
+          visible = update(visible);
+        },
+        () => {}
+      );
+    const stream = (events: unknown[], ok = true) => {
+      const id = parent.postMessage.mock.calls.findLast(
+        ([msg]) => msg.type === "zooka:orphans:request"
+      )![0].id;
+      const post = (msg: unknown) =>
+        browser.dispatchEvent(
+          Object.assign(new Event("message"), {
+            source: parent,
+            origin: binding.portalOrigin,
+            data: msg,
+          })
+        );
+      post({
+        id,
+        type: "zooka:orphans:chunk",
+        chunk: events.map((e) => JSON.stringify(e)).join("\n") + "\n",
+      });
+      if (ok) post({ id, type: "zooka:orphans:response", result: "ok" });
+    };
+    const verified = { type: "source", record };
+    const message = run({ action: "message", text: "أظهر النصوص" });
+    stream(
+      [verified, { type: "error", text: "private backend diagnostic" }],
+      false
+    );
+    await expect(message).rejects.toThrow(/^unavailable$/);
+    expect(visible).toEqual([{ type: "user", text: "أظهر النصوص" }, verified]);
+    const failure = {
+      type: "source_outcome",
+      reason: "display_rights_unverified",
+      provider: "islamhouse",
+      id: "12",
+      language: "ar",
+    };
+    const lookup = run({
+      action: "source",
+      source: { provider: "islamhouse", id: "12", language: "ar" },
+    });
+    stream([failure, { type: "done" }]);
+    await lookup;
+    expect(visible).toEqual([
+      { type: "user", text: "أظهر النصوص" },
+      verified,
+      failure,
+    ]);
+    const reopen = run({ action: "history" });
+    stream([
+      { type: "history", events: [verified, failure] },
+      { type: "done" },
+    ]);
+    await reopen;
+    expect(visible).toEqual([verified, failure]);
   });
   it("limits the widget to official embedded parents and binds chunks to origin, source and id", async () => {
     const origin = "https://quran.zekr.by.zooka-ai.com";

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { safeSourceFailure } from "@/lib/orphans/source-outcome";
 import { randomUUID } from "node:crypto";
 import { asSchema, type ToolSet } from "ai";
 import { z } from "zod";
@@ -242,12 +243,12 @@ export async function runOrphansRequest(
       const record: VerifiedSourceRecord = fetched.source;
       await save({ type: "source", record });
     } else {
-      emit({
-        type: "error",
-        text:
-          fetched.code === "display_rights_unverified"
-            ? "عرض هذه المادة الكاملة ينتظر التحقق من إذن المصدر."
-            : "تعذّر جلب المادة كاملة من مصدرها الرسمي.",
+      await save({
+        type: "source_outcome",
+        provider: args.provider,
+        id: args.id,
+        language: args.language,
+        reason: safeSourceFailure(fetched.code),
       });
     }
   }

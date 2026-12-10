@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { captureException } from "@sentry/nextjs";
 import { DefaultChatTransport } from "ai";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
 import { useBilling } from "@/components/billing-provider";
@@ -26,6 +26,7 @@ import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
 import { applyRecordedApproval, approvalPointer } from "@/lib/ai/chat-approval-decision";
+import { createChatApprovalDelivery } from "@/lib/ai/chat-approval-delivery";
 import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
 import { useSession } from "next-auth/react";
@@ -94,7 +95,7 @@ export function Chat({
   const { isGuest, lang, canUseAgentMode, refreshAgentUsage } = useBilling();
   const { voiceMode } = useVoiceMode();
   const lastSpokenRef = useRef<string | null>(null);
-  const approvalRequestInFlight = useRef(false);
+  const approvalDelivery = useMemo(() => createChatApprovalDelivery(id), [id]);
   const searchParams = useSearchParams();
   const guestQuota = useGuestQuota();
   const isWorkAssistant = searchParams.get("mode") === "work";
@@ -176,12 +177,7 @@ export function Chat({
     }),
     onData: (dataPart) => {
       if (dataPart.type === "data-chat-approval") {
-        const decision = dataPart.data;
-        setMessages((current) => current.map((message) =>
-          message.id === decision.messageId
-            ? { ...message, parts: applyRecordedApproval(message.parts, decision) as ChatMessage["parts"] }
-            : message,
-        ));
+        approvalDelivery.acknowledge(dataPart.data);
         return;
       }
       if (dataPart.type === "data-redacted-messages") {
@@ -218,6 +214,7 @@ export function Chat({
       mutate(unstable_serialize(getChatHistoryPaginationKey));
     },
     onError: (error) => {
+      approvalDelivery.reportTransportError();
       setResponseStopped(true);
       const failedAgentRun = agentRunPendingRef.current || agentModeRef.current;
       agentRunPendingRef.current = false;
@@ -270,20 +267,32 @@ export function Chat({
     id: approvalId,
     approved,
   }: { id: string; approved: boolean }) => {
-    if (isReadonly || approvalRequestInFlight.current || status === "submitted" || status === "streaming") {
+    if (isReadonly || status === "submitted" || status === "streaming") {
       return;
     }
     const decision = approvalPointer(messages.at(-1), approvalId, approved);
     if (!decision) {
       return;
     }
-    approvalRequestInFlight.current = true;
-    try {
-      await rawSendMessage(undefined, { body: { approvalDecision: decision } });
-    } finally {
-      approvalRequestInFlight.current = false;
+    const result = await approvalDelivery.submit(
+      decision,
+      () => rawSendMessage(undefined, { body: { approvalDecision: decision } }),
+    );
+    if (result.state === "recorded") {
+      // Apply after the SDK finishes writing its streaming snapshot. A real
+      // result already in the message takes precedence over the receipt.
+      setMessages((current) => current.map((message) =>
+        message.id === result.decision.messageId
+          ? { ...message, parts: applyRecordedApproval(message.parts, result.decision) as ChatMessage["parts"] }
+          : message,
+      ));
+    } else if (result.state === "unconfirmed" && !result.errorReported) {
+      toast({
+        type: "error",
+        description: lang === "ar" ? "لم يصل تأكيد تسجيل القرار. جرّب مرة أخرى." : "The decision was not confirmed. Try again.",
+      });
     }
-  }, [isReadonly, messages, rawSendMessage, status]);
+  }, [approvalDelivery, isReadonly, lang, messages, rawSendMessage, setMessages, status]);
 
   const sendMessage = useCallback<typeof rawSendMessage>(
     (...args) => {
