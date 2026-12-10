@@ -62,6 +62,14 @@ async function POSTImpl(
 
   if (isToken) {
     const definition = TOKEN_PROVIDERS[provider];
+    let url: string;
+    try {
+      url = typeof definition.validateUrl === "function"
+        ? definition.validateUrl(token)
+        : definition.validateUrl;
+    } catch {
+      return NextResponse.json({ error: "invalid_token" }, { status: 400 });
+    }
     let validatedToken = token;
     let account = {
       accountId: null as string | null,
@@ -69,12 +77,7 @@ async function POSTImpl(
       extra: {} as Record<string, unknown>,
     };
     try {
-      const url =
-        typeof definition.validateUrl === "function"
-          ? definition.validateUrl(token)
-          : definition.validateUrl;
-      const request = provider === "shopify" ? guardedFetch : fetch;
-      const response = await request(url, {
+      const response = await guardedFetch(url, {
         method: definition.validateMethod ?? "GET",
         headers: {
           ...definition.auth(token),
@@ -89,7 +92,7 @@ async function POSTImpl(
           : {}),
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
-      });
+      }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
       if (response.status === 401 || response.status === 403) {
         return NextResponse.json({ error: "token_rejected" }, { status: 400 });
       }
@@ -167,14 +170,14 @@ async function POSTImpl(
     avatarUrl: null as string | null,
   };
   try {
-    const response = await fetch(definition.userUrl, {
+    const response = await guardedFetch(definition.userUrl, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
         "User-Agent": "zooka-ai",
       },
       cache: "no-store",
-    });
+    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
     if (response.status === 401 || response.status === 403) {
       return NextResponse.json({ error: "token_rejected" }, { status: 400 });
     }
