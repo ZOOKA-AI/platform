@@ -24,8 +24,8 @@ vi.mock("@/lib/agents/auth", () => {
     agent?: { organizationId: string };
   }) =>
     caller.kind === "agent"
-      ? caller.agent!.organizationId
-      : caller.organizationId!;
+      ? (caller.agent?.organizationId ?? "")
+      : (caller.organizationId ?? "");
   const canManage = (caller: { kind: string; role?: string }) =>
     caller.kind === "owner" &&
     (caller.role === "owner" || caller.role === "admin");

@@ -165,7 +165,9 @@ export function TaskExecutionPanel({
         return;
       }
       // A new run reports its own state (task id, final state, reason) in one line.
-      if (kind === "restart" && body.message) setNote(body.message);
+      if (kind === "restart" && body.message) {
+        setNote(body.message);
+      }
       await load();
       onChanged?.();
     } catch {

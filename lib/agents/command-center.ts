@@ -1560,13 +1560,17 @@ export async function restartTask(input: {
     .from(agentTask)
     .where(and(eq(agentTask.id, input.taskId), eq(agentTask.organizationId, input.organizationId)))
     .limit(1);
-  if (!source) return { ok: false, error: "task_not_found" };
+  if (!source) {
+    return { ok: false, error: "task_not_found" };
+  }
   if (source.status !== "failed" && source.status !== "cancelled") {
     return { ok: false, error: "not_restartable" };
   }
   if (source.approvalRequired) {
     const state = await approvalState(input.taskId, input.organizationId);
-    if (state === "rejected") return { ok: false, error: "approval_rejected" };
+    if (state === "rejected") {
+      return { ok: false, error: "approval_rejected" };
+    }
   }
   const keepOwner =
     source.ownerAgentId !== null &&
@@ -1600,7 +1604,9 @@ export async function restartTask(input: {
     .returning();
   if (!task) {
     const existing = await getTask({ organizationId: input.organizationId, taskId: id });
-    if (!existing) return { ok: false, error: "not_restartable" };
+    if (!existing) {
+      return { ok: false, error: "not_restartable" };
+    }
     return { ok: true, task: existing, reused: true };
   }
 
