@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { detectChatSecrets, redactChatMessages } from "@/lib/chat-secret-detection";
 
 const fixtures = [
+  ["ZOOKA_MCP_KEY", ["zk", "_mcp_", "a".repeat(29), "-_A"].join("")],
   ["GITHUB_TOKEN", ["gh", "p_", "a".repeat(36)].join("")],
   ["GITHUB_TOKEN", ["gh", "o_", "a".repeat(36)].join("")],
   ["GITHUB_TOKEN", ["gh", "s_", "a".repeat(36)].join("")],
@@ -53,6 +54,24 @@ describe("chat secret detection", () => {
     expect(safe[0].parts[1]).toMatchObject({ text: " after" });
     expect(JSON.stringify(safe)).not.toContain(secret);
     expect(JSON.stringify(input)).toContain(secret);
+  });
+
+  it("redacts first-party MCP credentials without storing a second raw bearer key", async () => {
+    const secret = ["zk", "_mcp_", "a".repeat(29), "-_A"].join("");
+    const escaped = secret.replaceAll("_", "\\_");
+    const save = vi.fn(async () => "UNUSED");
+    const input = [
+      { parts: [{ type: "text", text: secret.slice(0, 12) }, { type: "text", text: secret.slice(12) }] },
+      { parts: [{ type: "text", text: escaped }] },
+      { parts: [{ type: "tool", input: { token: secret } }] },
+    ];
+    const safe = await redactChatMessages(input, save);
+    expect(save).not.toHaveBeenCalled();
+    const serialized = JSON.stringify(safe);
+    expect(serialized).not.toContain(secret);
+    expect(serialized).not.toContain("a".repeat(29));
+    expect(serialized).toContain("[ZOOKA MCP credential redacted; rotate it in Settings → MCP]");
+    expect(detectChatSecrets(["zk", "_mcp_", "short"].join(""))).toEqual([]);
   });
 
   it("fails closed on vault errors and hidden credentials inside data URLs", async () => {
