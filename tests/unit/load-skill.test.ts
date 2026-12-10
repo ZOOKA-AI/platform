@@ -31,6 +31,7 @@ vi.mock("@/lib/db/tenant-client", () => ({
 
 import { createLoadSkill, workspaceSkillsPrompt } from "@/lib/ai/tools/load-skill";
 import { loadSkill } from "@/lib/agents/worker-tools/load-skill";
+import { isPublicChatTool } from "@/lib/db/private-chat";
 
 beforeEach(() => {
   store.contexts = [];
@@ -43,11 +44,12 @@ beforeEach(() => {
 });
 
 describe("workspace skills", () => {
-  test("chat offers skills to all tool-capable models, not only agent mode", () => {
+  test("private owner chats offer workspace skills to tool-capable models, including outside Agent mode", () => {
     const source = readFileSync("app/api/chat/route.ts", "utf8");
-    expect(source).toMatch(/const skillsPrompt = supportsTools\s*\?/);
+    expect(source).toMatch(/skillsPrompt\s*=\s*privateOwnerChat\s*&&\s*supportsTools\s*\?\s*await workspaceSkillsPrompt\(workspaceContext\.organizationId\)/);
     expect(source).toMatch(/\.\.\.\(supportsTools\s*\?\s*\{\s*load_skill:/);
     expect(source).toContain("${skillsPrompt}");
+    expect(isPublicChatTool("load_skill")).toBe(false);
   });
 
   test("prompt lists only enabled workspace names and descriptions, not instructions", async () => {

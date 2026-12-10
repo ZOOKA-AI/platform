@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { ORPHANS_BRIDGE_ISSUER, ORPHANS_BASE44_APP_ID } from "./issuer";
+import { ORPHANS_BRIDGE_ISSUER, ORPHANS_BASE44_APP_ID, parseBridgeBearer } from "./issuer";
 
 // The Zekr same-origin bridge signs only after checking the user's live Base44
 // identity. Its proof authorizes this exact body for at most sixty seconds.
@@ -35,17 +35,8 @@ export function verifyOrphansAssertion(
   secret = bridgeSecret(),
   now = Math.floor(Date.now() / 1000)
 ) {
-  if (
-    !secret ||
-    Buffer.byteLength(secret) < 32 ||
-    !authorization ||
-    authorization.length > 3200
-  )
-    return null;
-  const match =
-    /^Bearer ([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/.exec(
-      authorization
-    );
+  if (!secret || Buffer.byteLength(secret) < 32) return null;
+  const match = parseBridgeBearer(authorization);
   if (!match) return null;
   try {
     const [, header, claims, signature] = match;

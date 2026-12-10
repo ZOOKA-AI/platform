@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
+import { parseBridgeBearer } from "@/lib/ai/orphans/issuer";
 import { safeCallbackPath } from "@/lib/auth/safe-callback";
 import { guestRegex, isDevelopmentEnvironment } from "./lib/constants";
 import {
@@ -262,8 +263,6 @@ async function route(request: NextRequest, requestId: string) {
     pathname === "/embed" ||
     pathname === "/embed.js" ||
     pathname === "/orphansservice/assistant" ||
-    // This exact POST verifies a signed, body-bound Base44 assertion itself.
-    (request.method === "POST" && pathname === "/api/orphans-agent") ||
     pathname === "/api/demo-chat" ||
     pathname === "/api/guest-quota" ||
     // Machine-to-machine webhooks: every route verifies its own provider
@@ -311,6 +310,16 @@ async function route(request: NextRequest, requestId: string) {
   if (
     pathname.startsWith("/api/agents/") &&
     /^Bearer\s+\S+/i.test(request.headers.get("authorization") ?? "")
+  ) {
+    return NextResponse.next();
+  }
+
+  // The service validates the signature, exact body and live membership itself.
+  // An unsigned request follows the same unauthenticated path as other private APIs.
+  if (
+    pathname === "/api/orphans-agent" &&
+    request.method === "POST" &&
+    parseBridgeBearer(request.headers.get("authorization"))
   ) {
     return NextResponse.next();
   }

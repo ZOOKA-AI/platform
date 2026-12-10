@@ -1,6 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OrphansAssistant } from "@/components/orphans/assistant";
+import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 import { SourceCard, sourceRecord } from "@/components/orphans/source-card";
 import {
   requestOrphans,
@@ -28,6 +30,18 @@ const record = {
 } as const;
 afterEach(() => vi.unstubAllGlobals());
 describe("private Zekr assistant presentation", () => {
+  it("sends standalone visitors to the official partner portal and hides private actions", () => {
+    const html = renderToStaticMarkup(
+      createElement(OrphansAssistant, {
+        binding: getPlatformOrphansBinding({ VERCEL_ENV: "production" }),
+      })
+    );
+    expect(html).toContain(
+      'href="https://quran.zekr.by.zooka-ai.com/OrphansService"'
+    );
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain("<textarea");
+  });
   it("renders all text, markup literals, attribution, source version and authorized links", () => {
     const html = renderToStaticMarkup(
       createElement(SourceCard, {

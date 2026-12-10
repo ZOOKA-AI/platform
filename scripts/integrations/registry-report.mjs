@@ -71,11 +71,41 @@ export function readToolCoverage() {
   const coverage = new Map();
   for (const file of files) {
     const source = readFileSync(join(dir, file), "utf8");
-    const tools = (source.match(/tool\(\{/g) ?? []).length;
+    const tools = (source.match(/\btool\s*\(\s*\{/g) ?? []).length;
     const name = file.replace(/\.ts$/, "");
     coverage.set(name, tools);
   }
   return coverage;
+}
+
+const TOOL_HELPERS = new Map([
+  ["focus", "Selects the tool families available to a turn."],
+  ["orphans-workflow-authority", "Binds workflow authority to the isolated route."],
+  ["workflow-notification", "Validates enrolled workflow delivery and cost evidence."],
+]);
+
+// These registrations are shared by the two route factories, except for each
+// route's document source. The integration test checks both live factories.
+const SCOPED_TOOLS = [
+  { name: "query_supabase_records", file: "account-records" },
+  { name: "create_or_update_booking", file: "account-records" },
+  { name: "search_knowledge_base", file: "knowledge-base-search", routes: ["/"] },
+  { name: "retrieve_verified_sources", file: "verified-sources", routes: ["/orphansservice"] },
+  { name: "present_structured_summary", file: "index" },
+  { name: "list_approved_n8n_workflows", file: "workflow-automation", provider: "n8n" },
+  { name: "trigger_n8n_workflow", file: "workflow-automation", provider: "n8n" },
+  { name: "mcp_client", file: "workflow-automation" },
+];
+
+function readScopedTools() {
+  const permissionSource = read("lib/agent/permissions.ts");
+  return SCOPED_TOOLS.map((registration) => {
+    const value = permissionSource.match(
+      new RegExp(`^\\s+${registration.name}:\\s*"([A-Z]+)",`, "m")
+    )?.[1];
+    if (!value) throw new Error(`Missing explicit permission for ${registration.name}`);
+    return { ...registration, routes: registration.routes ?? ["/", "/orphansservice"], action: value };
+  });
 }
 
 const TOOL_TO_PROVIDER = {
@@ -102,7 +132,15 @@ export function buildRegistry() {
   const adConnectors = readAdConnectorIds();
   const tokenProviders = readTokenProviderIds();
   const oauth = readOAuthIds();
-  const tools = readToolCoverage();
+  const coverage = readToolCoverage();
+  for (const name of TOOL_HELPERS.keys()) {
+    if (coverage.get(name) !== 0) throw new Error(`Tool helper declaration is stale: ${name}`);
+  }
+  for (const [name, count] of coverage) {
+    if (count === 0 && !TOOL_HELPERS.has(name)) throw new Error(`Classify tool module ${name} as a helper`);
+  }
+  const tools = new Map([...coverage].filter(([, count]) => count > 0));
+  const scopedTools = readScopedTools();
 
   const rows = providers.map((provider) => {
     const paths = [];
@@ -116,16 +154,17 @@ export function buildRegistry() {
       .filter(([, count]) => count > 0)
       .map(([name]) => name)
       .filter((name) => TOOL_TO_PROVIDER[name] === provider.id);
-    const toolCount = toolFiles.reduce((total, name) => total + tools.get(name), 0);
+    const scoped = scopedTools.filter((tool) => tool.provider === provider.id);
+    const toolCount = toolFiles.reduce((total, name) => total + tools.get(name), 0) + scoped.length;
 
-    return { ...provider, paths, tools: toolCount, toolFiles };
+    return { ...provider, paths, tools: toolCount, toolFiles: [...new Set([...toolFiles, ...scoped.map((tool) => tool.file)])] };
   });
 
-  return { rows, connectors, adConnectors, tokenProviders, oauth, tools };
+  return { rows, connectors, adConnectors, tokenProviders, oauth, tools, helpers: TOOL_HELPERS, scopedTools };
 }
 
 export function renderMarkdown(registry) {
-  const { rows, connectors, adConnectors, tokenProviders, oauth, tools } = registry;
+  const { rows, connectors, adConnectors, tokenProviders, oauth, tools, helpers, scopedTools } = registry;
   const byCategory = new Map();
   for (const row of rows) {
     if (!byCategory.has(row.category)) byCategory.set(row.category, []);
@@ -144,6 +183,7 @@ export function renderMarkdown(registry) {
     `- Pasted-token connect paths: **${tokenProviders.size}**`,
     `- OAuth clients configured: **${oauth.size}**`,
     `- Chat tools registered: **${[...tools.values()].reduce((a, b) => a + b, 0)}** in **${tools.size}** files`,
+    `- Supporting tool modules: **${helpers.size}**`,
     "",
     "## Providers",
     "",
@@ -175,6 +215,20 @@ export function renderMarkdown(registry) {
     ...[...tools.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([name, count]) => `| \`${name}\` | ${count} |`),
+    "",
+    "## Route-scoped agent tools",
+    "",
+    "These registrations still require the corresponding route, account and provider configuration. Writes require explicit approval for each call.",
+    "",
+    "| tool | file | routes | action |",
+    "| --- | --- | --- | --- |",
+    ...scopedTools.map(({ name, file, routes, action }) =>
+      `| \`${name}\` | \`${file}\` | ${routes.map((route) => `\`${route}\``).join(", ")} | ${action} |`
+    ),
+    "",
+    "## Supporting tool modules",
+    "",
+    ...[...helpers].map(([name, purpose]) => `- \`${name}\` · ${purpose}`),
     ""
   );
 

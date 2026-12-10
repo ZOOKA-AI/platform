@@ -155,7 +155,7 @@ export default async function RootLayout({
           disableTransitionOnChange
           enableSystem
         >
-          <SiteShell year={SITE_YEAR}>{children}</SiteShell>
+          <SiteShell lang={lang} year={SITE_YEAR}>{children}</SiteShell>
         </ThemeProvider>
       </body>
     </html>

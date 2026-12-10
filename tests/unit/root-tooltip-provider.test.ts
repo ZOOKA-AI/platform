@@ -1,4 +1,5 @@
-import { createElement } from "react";
+import { createElement, useContext } from "react";
+import { SessionContext } from "next-auth/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
@@ -8,7 +9,7 @@ vi.mock("next/font/google", () => ({
   Geist_Mono: () => ({ variable: "font-geist-mono" }),
 }));
 
-const navigation = vi.hoisted(() => ({ suspended: false }));
+const navigation = vi.hoisted(() => ({ suspended: false, pathname: "/ar" }));
 const language = vi.hoisted(() => ({ value: "ar" }));
 
 vi.mock("next/navigation", () => ({
@@ -18,7 +19,7 @@ vi.mock("next/navigation", () => ({
         // A fallback pathname is intentionally unresolved during prerendering.
       });
     }
-    return "/ar";
+    return navigation.pathname;
   },
   useRouter: () => ({ push: vi.fn() }),
 }));
@@ -31,6 +32,15 @@ vi.mock("next/headers", () => ({
 
 import RootLayout from "@/app/layout";
 import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
+
+function SessionProbe() {
+  const session = useContext(SessionContext);
+  return createElement(
+    "span",
+    null,
+    session ? session.status : "no platform session"
+  );
+}
 
 describe("root tooltip context during prerendering", () => {
   test("renders the global tunnel console without a sidebar provider", async () => {
@@ -47,14 +57,54 @@ describe("root tooltip context during prerendering", () => {
     navigation.suspended = true;
     try {
       const html = renderToStaticMarkup(
-        await RootLayout({ children: createElement("main", null, "Blog page") })
+        await RootLayout({
+          children: createElement(
+            "main",
+            null,
+            "Blog page",
+            createElement(SessionProbe),
+            createElement(
+              Tooltip,
+              null,
+              createElement(TooltipTrigger, null, "Blog tooltip")
+            )
+          ),
+        })
       );
 
       expect(html).toContain("Blog page");
+      expect(html).toContain("Blog tooltip");
+      expect(html).toContain(">loading</span>");
       expect(html).toContain("<footer");
       expect(html).not.toContain('aria-label="Open tunnel console"');
     } finally {
       navigation.suspended = false;
+    }
+  });
+
+  test.each([
+    ["/orphansservice/assistant", true],
+    ["/orphansservice/assistant/", true],
+    ["/orphansservice/assistant-help", false],
+  ] as const)("selects the shell for %s", async (pathname, embedded) => {
+    navigation.pathname = pathname;
+    try {
+      const html = renderToStaticMarkup(
+        await RootLayout({
+          children: createElement(
+            "main",
+            null,
+            "Page content",
+            createElement(SessionProbe)
+          ),
+        })
+      );
+      expect(html).toContain("Page content");
+      expect(html.includes("<footer")).toBe(!embedded);
+      expect(html.includes("no platform session")).toBe(embedded);
+      expect(html.includes('aria-label="Open tunnel console"')).toBe(!embedded);
+    } finally {
+      navigation.pathname = "/ar";
     }
   });
 
@@ -77,7 +127,9 @@ describe("root tooltip context during prerendering", () => {
     language.value = "en";
     try {
       const html = renderToStaticMarkup(
-        await RootLayout({ children: createElement("main", null, "English page") })
+        await RootLayout({
+          children: createElement("main", null, "English page"),
+        })
       );
 
       expect(html).toContain('dir="ltr" lang="en"');

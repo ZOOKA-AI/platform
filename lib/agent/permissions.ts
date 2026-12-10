@@ -38,6 +38,8 @@ const ROLE_RANK: Record<WorkspaceRole, number> = { member: 0, admin: 1, owner: 2
 const EXPLICIT: Record<string, AgentAction> = {
   query_supabase_records: "READ",
   search_knowledge_base: "READ",
+  retrieve_verified_sources: "READ",
+  list_approved_n8n_workflows: "READ",
   present_structured_summary: "READ",
   create_or_update_booking: "UPDATE",
   trigger_n8n_workflow: "EXECUTE",

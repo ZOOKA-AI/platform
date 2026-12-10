@@ -243,6 +243,7 @@ describe.skipIf(!adminAddress || !runtimeAddress)("account tools on restricted P
     const [slot] = await provision();
     expect(await book({ ...slot, operation: "create" })).toMatchObject({ ok: true });
     await expect(admin.unsafe(down)).rejects.toThrow("rollback refused");
+    await admin.unsafe("ROLLBACK");
     expect(await query({ table: "bookings" })).toMatchObject({ ok: true, records: [{ slotId: slot.slotId }] });
     await admin.unsafe('TRUNCATE "WorkspaceAccountBookingReceipt", "WorkspaceAccountService" CASCADE');
     await admin.unsafe(down);

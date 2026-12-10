@@ -166,10 +166,13 @@ describe("route tool call budget", () => {
       }),
     });
     let started = 0;
-    const barrier = Promise.withResolvers<void>();
+    let release!: () => void;
+    const allFiveStarted = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const execute = vi.fn(async () => {
-      if (++started === 5) barrier.resolve();
-      await barrier.promise;
+      if (++started === 5) release();
+      await allFiveStarted;
       return { ok: true };
     });
     const budget = createRouteToolBudget("/");
