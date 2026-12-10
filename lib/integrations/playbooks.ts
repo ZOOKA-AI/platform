@@ -522,23 +522,23 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     steps: [
       {
-        en: "Shopify admin → Settings → Apps and sales channels → Develop apps → Create app.",
-        ar: "لوحة شوبيفاي → الإعدادات → التطبيقات → تطوير التطبيقات → إنشاء تطبيق.",
+        en: "In the Shopify Dev Dashboard, open an app authorized for your store.",
+        ar: "من لوحة المطورين في شوبيفاي، افتح تطبيقًا مصرّحًا له بالوصول إلى متجرك.",
       },
       {
-        en: "Configure Admin API scopes (read_products, read_orders) and install.",
-        ar: "اضبط صلاحيات Admin API (read_products وread_orders) ثم ثبّت.",
+        en: "Grant read access to products and orders, then install the app in your store.",
+        ar: "امنح صلاحية قراءة المنتجات والطلبات، ثم ثبّت التطبيق في متجرك.",
       },
       {
         en: "Copy the Admin API access token and paste it with the store domain.",
         ar: "انسخ توكن Admin API والصقه مع نطاق المتجر.",
       },
     ],
-    verifyEn: "GET /admin/api/2024-10/shop.json returns the shop.",
-    verifyAr: "GET /admin/api/2024-10/shop.json يعيد المتجر.",
-    limitsEn: "Read products and order counts.",
-    limitsAr: "يمكن قراءة المنتجات وعدد الطلبات.",
-    docsUrl: "https://shopify.dev/docs/apps/auth/admin-app-access-tokens",
+    verifyEn: "Zooka verifies the store identity through Shopify's GraphQL Admin API.",
+    verifyAr: "تتحقق زوكا من هوية المتجر عبر واجهة Shopify GraphQL Admin API.",
+    limitsEn: "The connector lists products and counts orders within the permissions granted by Shopify.",
+    limitsAr: "يعرض الموصل المنتجات ويعدّ الطلبات ضمن الصلاحيات التي يمنحها شوبيفاي.",
+    docsUrl: "https://shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard",
   },
   {
     providerId: "cloudflare",
