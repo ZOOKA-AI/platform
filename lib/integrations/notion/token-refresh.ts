@@ -92,6 +92,10 @@ async function rotate(
       async (): Promise<Rotation> => {
         // Notion rotates the refresh token. Keep the workspace row locked until
         // the new pair is persisted so a second server cannot spend the same token.
+        // Bounded waits: a slow peer holding the lock cannot queue every Notion read
+        // on this instance behind it (independent review of #504).
+        await db.execute(sql`set local lock_timeout = '5s'`);
+        await db.execute(sql`set local statement_timeout = '20s'`);
         const [row] = await db.execute<{ encrypted_tokens: string }>(sql`
         select encrypted_tokens from integration_connection
         where workspace_id = ${context.workspaceId} and provider = 'notion'

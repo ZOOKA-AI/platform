@@ -78,7 +78,7 @@ function client(useIndependentPool = false) {
   };
   // An outer request can hold a tenant connection while credential rotation
   // must commit separately. Reserve a small pool using the same scoped role.
-  if (useIndependentPool) return independent ??= connect("tenant-independent", 2);
+  if (useIndependentPool) return independent ??= connect("tenant-independent", 4);
   return cached ??= connect("tenant", 5);
 }
 
