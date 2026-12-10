@@ -31,6 +31,8 @@ const COPY = {
     duration: "المدة",
     error: "الخطأ",
     retry: "إعادة المحاولة",
+    startNew: "ابدأ فحصًا جديدًا",
+    confirmStartNew: "المحاولات المسموحة للمهمة دي خلصت. هتتعمل مهمة جديدة وتشتغل فورًا، والمهمة دي هتفضل بسجلها زي ما هي. المتابعة؟",
     cancel: "إلغاء المهمة",
     loading: "جارٍ قراءة حالة المهمة…",
     failedToLoad: "تعذّر قراءة حالة المهمة.",
@@ -52,6 +54,8 @@ const COPY = {
     duration: "Duration",
     error: "Error",
     retry: "Retry",
+    startNew: "Start a new run",
+    confirmStartNew: "This task has used its attempts. A new task will be created and run now; this one keeps its history. Continue?",
     cancel: "Cancel task",
     loading: "Reading the task state…",
     failedToLoad: "Could not read the task state.",
@@ -90,8 +94,9 @@ export function TaskExecutionPanel({
   const copy = COPY[lang];
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [busy, setBusy] = useState<null | "retry" | "cancel">(null);
+  const [busy, setBusy] = useState<null | "retry" | "cancel" | "restart">(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -127,26 +132,40 @@ export function TaskExecutionPanel({
     };
   }, [load]);
 
-  const act = async (kind: "retry" | "cancel") => {
+  const act = async (kind: "retry" | "cancel" | "restart") => {
     if (!detail) return;
-    const confirmed = window.confirm(kind === "retry" ? copy.confirmRetry : copy.confirmCancel);
+    const confirmed = window.confirm(
+      kind === "retry" ? copy.confirmRetry : kind === "restart" ? copy.confirmStartNew : copy.confirmCancel
+    );
     if (!confirmed) return;
 
     setBusy(kind);
     setMessage(null);
+    setNote(null);
     try {
-      const path = kind === "retry" ? `/api/agents/tasks/${taskId}/retry` : `/api/agents/tasks/${taskId}`;
+      const path =
+        kind === "retry"
+          ? `/api/agents/tasks/${taskId}/retry`
+          : kind === "restart"
+            ? `/api/agents/tasks/${taskId}/restart`
+            : `/api/agents/tasks/${taskId}`;
       const response = await fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ reason: kind === "retry" ? "retry_from_task_panel" : "cancel_from_task_panel" }),
+        body: JSON.stringify({ reason: `${kind}_from_task_panel` }),
       });
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        reason?: string;
+        message?: string;
+      };
       if (!response.ok) {
         // The API's own word for why, never a friendlier invented one.
-        setMessage(body.error ?? `HTTP ${response.status}`);
+        setMessage(body.error ?? body.reason ?? `HTTP ${response.status}`);
         return;
       }
+      // A new run reports its own state (task id, final state, reason) in one line.
+      if (kind === "restart" && body.message) setNote(body.message);
       await load();
       onChanged?.();
     } catch {
@@ -236,9 +255,19 @@ export function TaskExecutionPanel({
       ) : null}
 
       {message ? <p className="text-sm text-destructive">{message}</p> : null}
+      {note ? (
+        <p className="text-sm" style={{ whiteSpace: "pre-wrap" }}>
+          {note}
+        </p>
+      ) : null}
 
-      {canManage && (progress.canRetry || progress.canCancel) ? (
+      {canManage && (progress.canRetry || progress.canCancel || progress.canStartNew) ? (
         <div className="flex flex-wrap gap-2">
+          {progress.canStartNew ? (
+            <Button size="sm" variant="outline" onClick={() => act("restart")} disabled={busy !== null}>
+              {copy.startNew}
+            </Button>
+          ) : null}
           {progress.canRetry ? (
             <Button size="sm" variant="outline" onClick={() => act("retry")} disabled={busy !== null}>
               {copy.retry}

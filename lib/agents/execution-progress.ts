@@ -57,6 +57,11 @@ export type ExecutionView = {
   canRetry: boolean;
   canCancel: boolean;
   retryReason: string | null;
+  /**
+   * The attempt budget is spent on a finished task: retrying would only re-queue it to be
+   * stopped at the limit, so the honest action is a new task with a fresh budget.
+   */
+  canStartNew?: boolean;
 };
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -99,10 +104,26 @@ function view(partial: Omit<ExecutionView, "evidenceVerified"> & { evidence: Evi
   return { ...partial, evidenceVerified: partial.evidence.present };
 }
 
+const RESTARTABLE_STAGES = new Set<ExecutionStage>(["failed", "timed_out", "cancelled"]);
+
 export function describeExecution(
   execution: ExecutionRecord | null,
   task: TaskRecord,
   now: Date = new Date()
+): ExecutionView {
+  const result = describeExecutionStage(execution, task, now);
+  const attempts = task.attempts ?? execution?.attempts ?? 0;
+  const maxAttempts = task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  return {
+    ...result,
+    canStartNew: !result.canRetry && attempts >= maxAttempts && RESTARTABLE_STAGES.has(result.stage),
+  };
+}
+
+function describeExecutionStage(
+  execution: ExecutionRecord | null,
+  task: TaskRecord,
+  now: Date
 ): ExecutionView {
   const attempts = task.attempts ?? execution?.attempts ?? 0;
   const maxAttempts = task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;

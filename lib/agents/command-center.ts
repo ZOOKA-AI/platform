@@ -1537,6 +1537,66 @@ export async function retryTask(input: {
   return { ok: true, task: row };
 }
 
+/**
+ * A fresh task copied from a finished one, for work whose attempt budget is spent.
+ *
+ * Retrying such a task only puts it back in the queue, where the worker stops it at the
+ * attempt limit. Starting a new task keeps the old one (and its failure history) exactly as
+ * it was, and gives the work a clean budget. Only failed or cancelled tasks qualify, approval
+ * still applies, and the inspector keeps its platform checks.
+ */
+export async function restartTask(input: {
+  organizationId: string;
+  taskId: string;
+  by: string;
+  reason: string;
+}): Promise<
+  | { ok: true; task: typeof agentTask.$inferSelect }
+  | { ok: false; error: "task_not_found" | "not_restartable" | "approval_rejected" }
+> {
+  const [source] = await db
+    .select()
+    .from(agentTask)
+    .where(and(eq(agentTask.id, input.taskId), eq(agentTask.organizationId, input.organizationId)))
+    .limit(1);
+  if (!source) return { ok: false, error: "task_not_found" };
+  if (source.status !== "failed" && source.status !== "cancelled") {
+    return { ok: false, error: "not_restartable" };
+  }
+  if (source.approvalRequired) {
+    const state = await approvalState(input.taskId, input.organizationId);
+    if (state === "rejected") return { ok: false, error: "approval_rejected" };
+  }
+  const keepOwner =
+    source.ownerAgentId !== null &&
+    (await isInspectorAgent({ organizationId: input.organizationId, agentId: source.ownerAgentId }));
+
+  const task = await createTask({
+    organizationId: input.organizationId,
+    title: source.title,
+    instruction: source.instruction,
+    ownerAgentId: keepOwner ? source.ownerAgentId : null,
+    priority: source.priority as CreateTaskInput["priority"],
+    dependencies: (source.dependencies ?? []) as CreateTaskInput["dependencies"],
+    environment: source.environment as CreateTaskInput["environment"],
+    approvalRequired: source.approvalRequired,
+    rollbackPlan: source.rollbackPlan,
+    projectId: source.projectId,
+    payload: source.payload as CreateTaskInput["payload"],
+    createdBy: `restart:${input.by}`.slice(0, 64),
+  });
+
+  await recordDecision(null, {
+    organizationId: input.organizationId,
+    title: `New run: ${source.title}`.slice(0, 200),
+    body: `Was ${source.status}; attempts kept on this task. New task ${task.id}. ${input.reason} (by ${input.by})`,
+    state: "RETRY",
+    taskId: source.id,
+  });
+
+  return { ok: true, task };
+}
+
 /** Decisions attached to one task: retries, cancellations, the audit trail. */
 export async function listTaskHistory(
   organizationId: string,

@@ -133,3 +133,34 @@ describe("polling follows the stage, and stops when nothing can change", () => {
     assert.equal(pollDelayMs("awaiting_approval"), 15000);
   });
 });
+
+describe("a spent attempt budget offers a new run, not a retry", () => {
+  test("a failed one-attempt check that used its attempt cannot be retried but can be started again", () => {
+    const view = describeExecution(
+      { status: "failed", tool: "workspace_readiness_inspect", ...liveLease, finishedAt: past },
+      { status: "failed", attempts: 1, maxAttempts: 1 },
+      now
+    );
+    assert.equal(view.canRetry, false);
+    assert.equal(view.canStartNew, true);
+  });
+
+  test("a failed task with attempts left is retried, not restarted", () => {
+    const view = describeExecution(
+      { status: "failed", tool: "github_read_file", ...liveLease, finishedAt: past },
+      { status: "failed", attempts: 1, maxAttempts: 3 },
+      now
+    );
+    assert.equal(view.canRetry, true);
+    assert.equal(view.canStartNew, false);
+  });
+
+  test("a running task is never offered a new run", () => {
+    const view = describeExecution(
+      { status: "running", tool: "workspace_readiness_inspect", ...liveLease },
+      { status: "running", attempts: 1, maxAttempts: 1 },
+      now
+    );
+    assert.equal(view.canStartNew, false);
+  });
+});

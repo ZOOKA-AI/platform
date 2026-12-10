@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   caller: null as unknown,
   retryCalls: [] as Record<string, unknown>[],
   retryResult: { ok: true, task: { id: "t1" } } as unknown,
+  existingTask: null as unknown,
+  budget: { attempts: 0, maxAttempts: null as number | null, exhausted: false },
 }));
 
 // Same shape as the authorization suite: auth is mocked wholesale because the
@@ -38,11 +40,13 @@ vi.mock("@/lib/agents/auth", () => {
 });
 
 vi.mock("@/lib/agents/command-center", () => ({
+  getTask: async () => state.existingTask,
   retryTask: async (input: Record<string, unknown>) => {
     state.retryCalls.push(input);
     return state.retryResult;
   },
 }));
+vi.mock("@/lib/agents/task-attempts", () => ({ taskAttemptBudget: async () => state.budget }));
 
 import { copyOf } from "@/components/commander/copy";
 import { canOffer, retryBlockedReason } from "@/components/commander/permissions";
@@ -81,6 +85,8 @@ const ctx = (id = TASK) => ({ params: Promise.resolve({ id }) });
 beforeEach(() => {
   state.caller = owner(ORG_A);
   state.retryCalls = [];
+  state.existingTask = null;
+  state.budget = { attempts: 0, maxAttempts: null, exhausted: false };
   state.retryResult = { ok: true, task: { id: TASK, status: "pending" } };
 });
 
@@ -228,6 +234,19 @@ describe("PHASE 5: the retry endpoint enforces authorisation itself", () => {
       assert.equal(response.status, status, error);
       assert.equal((await response.json()).reason, error);
     }
+  });
+
+  test("a task whose tool attempts are spent is not re-queued; it points to a new run", async () => {
+    state.caller = owner(ORG_A);
+    state.existingTask = { id: TASK, payload: { tool: "workspace_readiness_inspect" } };
+    state.budget = { attempts: 1, maxAttempts: 1, exhausted: true };
+    const { POST } = await import("@/app/api/agents/tasks/[id]/retry/route");
+    const response = await POST(request({ reason: "again" }), ctx());
+    assert.equal(response.status, 409);
+    const body = await response.json();
+    assert.equal(body.reason, "attempts_exhausted");
+    assert.match(body.startNew, /\/restart$/);
+    assert.equal(state.retryCalls.length, 0, "nothing is re-queued");
   });
 
   test("a malformed id or a missing reason never reaches the domain", async () => {

@@ -1,4 +1,5 @@
 import { cancelTask, getTask } from "@/lib/agents/command-center";
+import { taskAttemptBudget } from "@/lib/agents/task-attempts";
 import { buildTaskDetail } from "@/lib/agents/task-detail";
 import { executionReport } from "@/lib/agents/worker";
 import { completedSkillSnapshot, parseSkillSnapshot } from "@/lib/agents/skill-snapshot";
@@ -48,7 +49,16 @@ async function GETHandler(
     !parseSkillSnapshot(task.evidence)
       ? { evidence: task.evidence, reportedAt: task.reportedAt }
       : null;
-  const detail = buildTaskDetail({ ...task, agentReport }, execution);
+  const budget = await taskAttemptBudget({ organizationId, taskId: parsedId.data, payload: task.payload });
+  const detail = buildTaskDetail(
+    {
+      ...task,
+      agentReport,
+      attempts: budget.attempts,
+      ...(budget.maxAttempts !== null ? { maxAttempts: budget.maxAttempts } : {}),
+    },
+    execution
+  );
   const skillSnapshot = caller.kind === "owner" ? completedSkillSnapshot(task, execution) : null;
   return json(skillSnapshot ? { ...detail, skillSnapshot } : detail);
 }

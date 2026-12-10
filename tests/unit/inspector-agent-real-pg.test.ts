@@ -26,6 +26,7 @@ import {
   countOtherActiveAgents,
   createTask,
   isInspectorAgent,
+  restartTask,
   retryTask,
   ensureInspectorAgent,
   firstAgentIdentity,
@@ -309,5 +310,87 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
       ),
       false
     );
+  });
+
+  test("a new run copies the work, keeps the old task and its history, and stays with the inspector", async () => {
+    const ORG_F = "56666666-6666-4666-8666-666666666666";
+    await admin`delete from "AgentDecision" where "organizationId" = ${ORG_F}`;
+    await admin`delete from "AgentTask" where "organizationId" = ${ORG_F}`;
+    await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_F}`;
+    const inspector = await withCommanderScope(ORG_F, () =>
+      ensureInspectorAgent(ORG_F)
+    );
+    const inspectorId = inspector.ok ? inspector.agentId : "";
+    const old = await withCommanderScope(ORG_F, () =>
+      createTask({
+        organizationId: ORG_F,
+        title: "Platform readiness inspection",
+        instruction: "inspect",
+        createdBy: "owner",
+        ownerAgentId: inspectorId,
+        payload: { tool: INSPECTOR_TOOL, label: "Owner platform check" },
+      })
+    );
+    await admin`update "AgentTask" set status = 'failed', evidence = 'first run failed' where id = ${old.id}`;
+
+    const pendingRefused = await withCommanderScope(ORG_F, () =>
+      createTask({
+        organizationId: ORG_F,
+        title: "open",
+        instruction: "x",
+        createdBy: "owner",
+      })
+    );
+    const refused = await withCommanderScope(ORG_F, () =>
+      restartTask({
+        organizationId: ORG_F,
+        taskId: pendingRefused.id,
+        by: "owner",
+        reason: "again",
+      })
+    );
+    assert.deepEqual(refused, { ok: false, error: "not_restartable" });
+
+    const result = await withCommanderScope(ORG_F, () =>
+      restartTask({
+        organizationId: ORG_F,
+        taskId: old.id,
+        by: "owner",
+        reason: "again",
+      })
+    );
+    assert.equal(result.ok, true);
+    const fresh = result.ok ? result.task : null;
+    assert.notEqual(fresh?.id, old.id);
+    assert.equal(fresh?.status, "pending");
+    assert.equal(fresh?.ownerAgentId, inspectorId);
+    assert.deepEqual(fresh?.payload, {
+      tool: INSPECTOR_TOOL,
+      label: "Owner platform check",
+    });
+
+    const [kept] =
+      await admin`select status, evidence from "AgentTask" where id = ${old.id}`;
+    assert.equal(kept.status, "failed");
+    assert.equal(kept.evidence, "first run failed");
+    const decisions =
+      await admin`select body from "AgentDecision" where "taskId" = ${old.id}`;
+    assert.equal(decisions.length, 1);
+    assert.match(String(decisions[0].body), new RegExp(String(fresh?.id)));
+  });
+
+  test("another workspace cannot start a new run of this task", async () => {
+    const ORG_F = "56666666-6666-4666-8666-666666666666";
+    const [row] =
+      await admin`select id from "AgentTask" where "organizationId" = ${ORG_F} and status = 'failed' limit 1`;
+    const result = await withCommanderScope(ORG_B, () =>
+      restartTask({
+        organizationId: ORG_B,
+        taskId: row.id,
+        by: "intruder",
+        reason: "x",
+      })
+    );
+    assert.deepEqual(result, { ok: false, error: "task_not_found" });
   });
 });

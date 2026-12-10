@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { badRequest, canManage, forbidden, json, resolveCaller, unauthorized, callerOrganizationId } from "@/lib/agents/auth";
-import { retryTask } from "@/lib/agents/command-center";
+import { getTask, retryTask } from "@/lib/agents/command-center";
+import { taskAttemptBudget } from "@/lib/agents/task-attempts";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { fields, validateJson } from "@/lib/validation/api";
 
@@ -31,6 +32,20 @@ async function POSTHandler(
   );
   if (!parsed.ok) {
     return badRequest(parsed.reason);
+  }
+
+  // A task whose tool budget is spent would only be re-queued and stopped at the limit.
+  // Say so, and point to starting a new run instead of pretending to retry.
+  const existing = await getTask({ organizationId: callerOrganizationId(caller), taskId: parsedId.data });
+  if (existing) {
+    const budget = await taskAttemptBudget({
+      organizationId: callerOrganizationId(caller),
+      taskId: parsedId.data,
+      payload: existing.payload,
+    });
+    if (budget.exhausted) {
+      return json({ reason: "attempts_exhausted", startNew: `/api/agents/tasks/${parsedId.data}/restart` }, 409);
+    }
   }
 
   const result = await retryTask({
