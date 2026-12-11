@@ -8,7 +8,9 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 - Ad-network connector specs: **10**
 - Pasted-token connect paths: **10**
 - OAuth clients configured: **5**
-- Chat tools registered: **96** in **34** files
+- Chat tool definitions: **103** in **38** files
+- Staged tool definitions (not registered in the chat route): **7**
+- Non-staged tool definitions: **96** (availability remains subject to auth and entitlements)
 
 ## Providers
 
@@ -69,39 +71,43 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 
 ## Agent tool files
 
-| file | tools |
-| --- | --- |
-| `browser` | 7 |
-| `commander` | 3 |
-| `connectors` | 5 |
-| `create-document` | 1 |
-| `email-routing` | 2 |
-| `export-document` | 1 |
-| `facebook` | 3 |
-| `focus` | 0 |
-| `generate-image` | 1 |
-| `generate-video` | 4 |
-| `get-weather` | 1 |
-| `github` | 13 |
-| `google-ads` | 3 |
-| `google-calendar` | 2 |
-| `google-drive` | 3 |
-| `google-gmail` | 4 |
-| `instagram` | 3 |
-| `integration-setup` | 4 |
-| `launch` | 2 |
-| `linkedin` | 2 |
-| `load-skill` | 1 |
-| `n8n` | 2 |
-| `platform` | 12 |
-| `read-url` | 1 |
-| `request-suggestions` | 1 |
-| `run-code` | 1 |
-| `save-memory` | 1 |
-| `snapchat` | 3 |
-| `task-plan` | 1 |
-| `telegram-ads` | 2 |
-| `telegram-bot` | 3 |
-| `update-document` | 1 |
-| `web-search` | 1 |
-| `x` | 2 |
+| file | tools | registration |
+| --- | --- | --- |
+| `browser` | 7 | non-staged |
+| `commander` | 3 | non-staged |
+| `connectors` | 5 | non-staged |
+| `create-document` | 1 | non-staged |
+| `email-routing` | 2 | non-staged |
+| `export-document` | 1 | non-staged |
+| `facebook` | 3 | non-staged |
+| `focus` | 0 | helper |
+| `generate-image` | 1 | non-staged |
+| `generate-video` | 4 | non-staged |
+| `get-weather` | 1 | non-staged |
+| `github` | 13 | non-staged |
+| `google-ads` | 3 | non-staged |
+| `google-calendar` | 2 | non-staged |
+| `google-drive` | 3 | non-staged |
+| `google-gmail` | 4 | non-staged |
+| `index` | 0 | helper |
+| `instagram` | 3 | non-staged |
+| `integration-setup` | 4 | non-staged |
+| `launch` | 2 | non-staged |
+| `linkedin` | 2 | non-staged |
+| `load-skill` | 1 | non-staged |
+| `n8n` | 2 | non-staged |
+| `platform` | 12 | non-staged |
+| `read-url` | 1 | non-staged |
+| `request-suggestions` | 1 | non-staged |
+| `run-code` | 1 | non-staged |
+| `save-memory` | 1 | non-staged |
+| `scoped-contracts` | 0 | helper |
+| `scoped-services` | 7 | staged |
+| `snapchat` | 3 | non-staged |
+| `task-plan` | 1 | non-staged |
+| `telegram-ads` | 2 | non-staged |
+| `telegram-bot` | 3 | non-staged |
+| `update-document` | 1 | non-staged |
+| `verified-partner-source` | 0 | helper |
+| `web-search` | 1 | non-staged |
+| `x` | 2 | non-staged |
