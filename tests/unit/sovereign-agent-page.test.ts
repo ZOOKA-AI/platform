@@ -9,6 +9,7 @@ import SovereignAgentPage from "@/app/(chat)/admin/sovereign/page";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   billing: vi.fn(),
+  entitlements: vi.fn(),
   getWorkspaceContext: vi.fn(),
   getLang: vi.fn(),
   readPlatformRole: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/(auth)/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/admin/sections", () => ({ getBilling: mocks.billing }));
+vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: mocks.entitlements }));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: mocks.getWorkspaceContext,
 }));
@@ -29,7 +31,10 @@ vi.mock("@/lib/db/queries", () => ({
     insert: () => ({ values: () => Promise.resolve() }),
   }),
 }));
-vi.mock("@/components/agent-console", () => ({ AgentConsole: () => "Chat" }));
+vi.mock("@/components/agent-console", () => ({
+  AgentConsole: ({ plan, used, limit }: { plan: string; used: number; limit: number }) =>
+    `Chat: ${plan} ${used}/${limit}`,
+}));
 vi.mock("@/components/agent-command-console", () => ({
   AgentCommandConsole: () => "Commands",
 }));
@@ -69,6 +74,7 @@ describe("Sovereign Agent access", () => {
     });
     mocks.getLang.mockResolvedValue("en");
     mocks.billing.mockResolvedValue({ plan: "pro", agentRuns: 3 });
+    mocks.entitlements.mockResolvedValue({ plan: "pro", grant: "subscription" });
   });
 
   it("sends a visitor without a workspace session to login before reading billing", async () => {
@@ -77,6 +83,7 @@ describe("Sovereign Agent access", () => {
       digest: expect.stringContaining("/login"),
     });
     expect(mocks.billing).not.toHaveBeenCalled();
+    expect(mocks.entitlements).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -90,6 +97,7 @@ describe("Sovereign Agent access", () => {
         "NEXT_HTTP_ERROR_FALLBACK;404"
       );
       expect(mocks.billing).not.toHaveBeenCalled();
+      expect(mocks.entitlements).not.toHaveBeenCalled();
     }
   );
 
@@ -102,6 +110,20 @@ describe("Sovereign Agent access", () => {
     expect(html).toContain("Browser");
     expect(html).toContain('href="/workspace/commander"');
     expect(mocks.billing).toHaveBeenCalledWith("owner-workspace");
+    expect(mocks.entitlements).toHaveBeenCalledWith("owner-workspace");
+    expect(html).toContain("Chat: Pro 3/500");
+    expect(html).toContain('href="/"');
+  });
+
+  it.each([
+    { effectivePlan: "business", grant: "owner_testing", expected: "Chat: Business 128/5000" },
+    { effectivePlan: "free", grant: "none", expected: "Chat: Free 128/0" },
+  ])("uses the effective $effectivePlan entitlement instead of stale subscription limits", async ({ effectivePlan, grant, expected }) => {
+    mocks.readPlatformRole.mockResolvedValue([{ role: "super_admin" }]);
+    mocks.billing.mockResolvedValue({ plan: "free", agentRuns: 128 });
+    mocks.entitlements.mockResolvedValue({ plan: effectivePlan, grant });
+    const html = await renderPage(await SovereignAgentPage());
+    expect(html).toContain(expected);
   });
 
   it("preserves the existing command screen for delegated platform admins", async () => {
