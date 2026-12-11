@@ -4,16 +4,16 @@
  * Pure (reads only the env object it is given) so it can be unit tested and
  * exposed as booleans to the browser. It never returns a key or a key's shape.
  *
- * Today the only hard dependency is Groq: a groq/* id is routed straight to
- * Groq and throws when GROQ_API_KEY is absent, which production showed as
- * "AI model request failed { modelId: 'groq/gpt-oss-20b', statusCode: undefined }"
- * after the user had already sent the message. Every other id falls back through
- * the provider chain in providers.ts, so it is not listed here.
+ * groq/* ids go to Groq when GROQ_API_KEY is set. Without it they go to the same open
+ * model on the AI Gateway (verified on the free tier 2026-12-11), unless the deployment
+ * runs on the direct-Google fallback (no gateway key, a Gemini key), where nothing can
+ * serve them. That mirrors GATEWAY_SERVES in providers.ts.
  */
 export function unavailableModelIds(
   modelIds: readonly string[],
   env: Record<string, string | undefined>
 ): string[] {
   const groqConfigured = Boolean(env.GROQ_API_KEY?.trim());
-  return modelIds.filter((id) => id.startsWith("groq/") && !groqConfigured);
+  const directGoogleOnly = !env.AI_GATEWAY_API_KEY && Boolean(env.GEMINI_API_KEY);
+  return modelIds.filter((id) => id.startsWith("groq/") && !groqConfigured && directGoogleOnly);
 }

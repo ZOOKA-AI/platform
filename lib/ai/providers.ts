@@ -5,11 +5,12 @@ import type { LanguageModelV3 } from "@ai-sdk/provider";
 import {
   customProvider,
   extractReasoningMiddleware,
+  generateText,
   type LanguageModelMiddleware,
   wrapLanguageModel,
 } from "ai";
 import { isTestEnvironment } from "../constants";
-import { gatewayDeniedModelIds } from "./routing/registry";
+import { CREDIT_PROBE_MODEL, type GatewayCreditProbe } from "./routing/gateway-credit";
 
 const THINKING_SUFFIX_REGEX = /-thinking$/;
 
@@ -42,6 +43,31 @@ const groqWithKey = GROQ_API_KEY ? createGroq({ apiKey: GROQ_API_KEY }) : null;
 
 export function isGroqConfigured() {
   return !!GROQ_API_KEY;
+}
+
+/**
+ * Whether ordinary ids go to the AI Gateway (no direct-Google or Groq-only fallback in force).
+ * The gateway serves the same open models as GROQ_MODELS (openai/gpt-oss-*), which answered on
+ * this account's free tier on 2026-12-11, so a groq/* id no longer needs a Groq key to work.
+ */
+const GATEWAY_SERVES = !USE_DIRECT_GOOGLE && !USE_GROQ;
+
+/**
+ * One short request to the cheapest model that needs gateway credit (gateway-credit.ts). It
+ * answers only if the account holds credit; the free tier refuses it with a 403. Null when this
+ * deployment does not use the gateway, or in tests, so nothing is ever called there.
+ */
+export function gatewayCreditProbe(): GatewayCreditProbe | null {
+  if (isTestEnvironment || !GATEWAY_SERVES) return null;
+  return async () => {
+    await generateText({
+      model: gateway.languageModel(CREDIT_PROBE_MODEL),
+      prompt: "ok",
+      maxOutputTokens: 1,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(8_000),
+    });
+  };
 }
 
 const DIRECT_MODEL = "gemini-flash-lite-latest";
@@ -131,7 +157,7 @@ export type LanguageModelHooks = {
 
 export function canServeExactModel(modelId: string) {
   if (isTestEnvironment) return true;
-  if (modelId.startsWith("groq/")) return Boolean(groqWithKey && GROQ_MODELS[modelId]);
+  if (modelId.startsWith("groq/")) return Boolean(GROQ_MODELS[modelId] && (groqWithKey || GATEWAY_SERVES));
   if (USE_GROQ) return false;
   return !USE_DIRECT_GOOGLE || modelId.startsWith("google/");
 }
@@ -237,7 +263,7 @@ export function describeModelRoute(modelId: string, admittedModels?: readonly st
   }
   const groqModelId = GROQ_MODELS[modelId];
   if (groqModelId) {
-    return { provider: "groq", expected: groqModelId };
+    return { provider: groqWithKey ? "groq" : "gateway", expected: groqModelId };
   }
   if (USE_GROQ && groqWithKey) {
     return { provider: "groq", expected: GROQ_DEFAULT_MODEL };
@@ -309,12 +335,12 @@ export function getLanguageModel(modelId: string, hooks: LanguageModelHooks = {}
 
   const groqModelId = GROQ_MODELS[modelId];
   if (groqModelId) {
-    if (!groqWithKey) {
-      throw new Error(
-        `Model ${modelId} needs GROQ_API_KEY, which is not configured`
-      );
-    }
-    return groqWithKey(groqModelId);
+    if (groqWithKey) return groqWithKey(groqModelId);
+    // The same open model on the gateway; the route reports it under its gateway id.
+    if (GATEWAY_SERVES) return gatewayModel(groqModelId, hooks);
+    throw new Error(
+      `Model ${modelId} needs GROQ_API_KEY or the AI Gateway, and neither is configured`
+    );
   }
   // A "groq/..." id that is not in the map must fail loudly. Falling back here would let a
   // typo answer with a different model while the UI still claims the requested one.
@@ -390,6 +416,4 @@ export function getArtifactModel() {
  * preview 2026-12-02): the chat route already substitutes it, but every createDocument and
  * updateDocument failed outright. A refused model is never used here.
  */
-export const ARTIFACT_GATEWAY_MODEL = gatewayDeniedModelIds().includes("anthropic/claude-haiku-4.5")
-  ? GATEWAY_FALLBACK_MODEL
-  : "anthropic/claude-haiku-4.5";
+export const ARTIFACT_GATEWAY_MODEL = GATEWAY_FALLBACK_MODEL;

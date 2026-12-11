@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   title: vi.fn(),
   model: vi.fn(),
   reserve: vi.fn(),
+  settle: vi.fn(),
   chat: vi.fn(),
   prior: vi.fn(),
   commitReached: vi.fn(),
@@ -49,7 +50,8 @@ vi.mock("@/lib/db/queries", () => ({
   deleteChatById: vi.fn(),
   trackWorkspaceUsage: vi.fn(),
   reserveWorkspaceUsage: mocks.reserve,
-  settleWorkspaceUsageReservation: vi.fn(),
+  lowerWorkspaceUsageReservation: vi.fn(async () => undefined),
+  settleWorkspaceUsageReservation: mocks.settle,
 }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: async () => ({ canUseAgentMode: false, plan: "free" }) }));
 vi.mock("@/lib/saas/quota", () => ({ checkQuota: async () => ({ allowed: true }), recordUsage: vi.fn() }));
@@ -60,6 +62,8 @@ vi.mock("@/lib/ai/models", () => ({
   chatModels: [{ id: "chat-model" }],
   paidModelIds: new Set(),
   modelSupportsTools: () => false,
+  normalizeModelId: (id: string) => id,
+  DEFAULT_CHAT_MODEL: "openai/gpt-4.1-mini",
 }));
 vi.mock("@/lib/ai/model-availability", () => ({ unavailableModelIds: () => [] }));
 vi.mock("@/lib/ai/provider-diagnostics", () => ({
@@ -73,6 +77,8 @@ vi.mock("@/lib/ai/providers", () => ({
   GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini",
   canServeExactModel: () => false,
   getLanguageModel: () => ({}),
+  // No gateway in tests: the credit probe never runs.
+  gatewayCreditProbe: () => null,
   describeModelRoute: (id: string) => ({ provider: "test", expected: id }),
   modelIdentityLine: (id: string) => `model ${id}`,
 }));
@@ -169,6 +175,27 @@ it("reports recorded usage at catalog price without claiming a settled charge", 
       routing: expect.objectContaining({ usageEstimateUsd: 0.000002, actualCostUsd: null }),
     }),
   }));
+});
+
+it("charges a new user message sent with the full approval history (no quota bypass)", async () => {
+  // Before this, any request carrying `messages` skipped the reservation, so a new turn sent in
+  // that shape got a full reply at zero units (independent review of #560, finding 1).
+  const { POST } = await import("@/app/(chat)/api/chat/route");
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+  mocks.prior.mockResolvedValue([{ id: "old", chatId: id, role: "user", parts: message().parts, attachments: [], createdAt: new Date() }]);
+  const response = await POST(post({ selectedChatModel: "openai/gpt-4.1-mini", messages: [message()] }));
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(mocks.reserve).toHaveBeenCalledWith(
+    expect.objectContaining({ event: "chat_message", organizationId: "org-1", quantity: 1 })
+  );
+  // The reservation is kept after the reply (never released), and the new turn is stored.
+  await vi.waitFor(() =>
+    expect(mocks.settle).toHaveBeenCalledWith(expect.objectContaining({ reservationId: "reservation-1", outcome: "keep" }))
+  );
+  expect(mocks.settle).not.toHaveBeenCalledWith(expect.objectContaining({ reservationId: "reservation-1", outcome: "void" }));
+  expect(JSON.stringify(mocks.saveMessages.mock.calls)).toContain(`"id":"${id}"`);
+  expect(mocks.updateMessage).not.toHaveBeenCalledWith(expect.objectContaining({ id }));
 });
 
 describe("chat POST secret handling", () => {
