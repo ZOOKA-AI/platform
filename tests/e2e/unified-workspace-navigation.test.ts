@@ -247,6 +247,35 @@ test.describe("workspace navigation browser coverage", () => {
     "Set ZOOKA_TEST_USER_EMAIL and ZOOKA_TEST_USER_PASSWORD for authenticated navigation coverage."
   );
 
+  test("ordinary CI workspace owner receives real admin refusals", async ({ page, browser }) => {
+    // This account is created by the Gate on disposable PostgreSQL and has no
+    // platform grant. Never assume a manually supplied owner is an ordinary user.
+    test.skip(process.env.ZOOKA_ACCEPTANCE_REQUIRED !== "1", "Disposable CI account required");
+    await signIn(page);
+    for (const path of ["/admin", "/admin/users"]) {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(403);
+      await expect(page.locator("body")).toContainText("platform administrators only");
+    }
+    for (const path of ["/api/admin/overview", "/api/admin/users"]) {
+      const response = await page.request.get(path);
+      expect(response.status()).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "forbidden" });
+    }
+    const anonymous = await browser.newContext();
+    try {
+      for (const path of ["/api/admin/overview", "/api/admin/users"]) {
+        const response = await anonymous.request.get(path, {
+          headers: { accept: "application/json" },
+          maxRedirects: 0,
+        });
+        expect(response.status()).toBe(401);
+      }
+    } finally {
+      await anonymous.close();
+    }
+  });
+
   test("mobile Studio previews an added track and carries it into video until removed", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
