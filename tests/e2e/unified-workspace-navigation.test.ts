@@ -247,6 +247,69 @@ test.describe("workspace navigation browser coverage", () => {
     "Set ZOOKA_TEST_USER_EMAIL and ZOOKA_TEST_USER_PASSWORD for authenticated navigation coverage."
   );
 
+  for (const lang of ["en", "ar"] as const) {
+    test(`project removal confirms, refuses failures and preserves archived evidence (${lang})`, async ({ page, baseURL }) => {
+      await signIn(page);
+      await page.context().addCookies([{ name: "zooka_lang", value: lang, url: baseURL ?? "http://localhost:3000" }]);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const origin = baseURL ?? "http://localhost:3000";
+      const id = "b8c09c41-0db7-43ad-a9fc-d780ef91a198";
+      const name = "CI project confirmation fixture";
+      let status = "active";
+      let attempts = 0;
+      const project = () => ({ id, name, summary: null, status, createdAt: "2026-01-01T00:00:00Z" });
+      // Intercept ALL project requests: the UI is real, data is synthetic, and
+      // no actual project or provider is modified by this test.
+      await page.route(`${origin}/api/workspace/projects**`, async (route) => {
+        const request = route.request();
+        const pathname = new URL(request.url()).pathname;
+        if (pathname === "/api/workspace/projects" && request.method() === "GET") {
+          await route.fulfill({ json: { projects: [project()] } });
+        } else if (pathname === `/api/workspace/projects/${id}` && request.method() === "GET") {
+          await route.fulfill({ json: { project: project(), agents: [], tasks: [], executions: [], schedules: [], documents: [] } });
+        } else if (pathname === `/api/workspace/projects/${id}` && request.method() === "DELETE") {
+          attempts++;
+          if (attempts === 1) {
+            await route.fulfill({ status: 503, json: { error: "unavailable" } });
+          } else if (attempts === 2) {
+            await route.abort("failed");
+          } else {
+            status = "archived";
+            await route.fulfill({ json: { ok: true, mode: "archived", detail: "preserved" } });
+          }
+        } else {
+          await route.fulfill({ status: 400, json: { error: "unexpected_fixture_request" } });
+        }
+      });
+      await page.goto("/workspace/projects");
+      const row = page.getByRole("listitem").filter({ hasText: name });
+      await expect(row).toBeVisible();
+      await row.getByRole("button", { name: new RegExp(name) }).click();
+      const trigger = row.getByRole("button", { name: lang === "ar" ? "إزالة" : "Remove", exact: true });
+      await trigger.click();
+      let dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+      await dialog.getByRole("button", { name: lang === "ar" ? "إلغاء" : "Cancel", exact: true }).click();
+      await expect(dialog).not.toBeVisible();
+      expect(attempts).toBe(0);
+      for (let i = 1; i <= 3; i++) {
+        await trigger.click();
+        dialog = page.getByRole("alertdialog");
+        await dialog.getByRole("button", { name: lang === "ar" ? "إزالة المشروع" : "Remove project", exact: true }).click();
+        await expect.poll(() => attempts).toBe(i);
+        await expect(trigger).toBeEnabled();
+        await expect(row).toBeVisible();
+        if (i < 3) {
+          await expect(page.getByText(lang === "ar" ? "تعذّر تأكيد إزالة المشروع. تحقق من حالته وحاول مجددًا." : "Could not confirm project removal. Check its status and retry.", { exact: true })).toBeVisible();
+        }
+      }
+      await expect(row).toContainText("archived");
+      await expect(page.getByText(lang === "ar" ? "تمت أرشفة المشروع والاحتفاظ بسجل التنفيذ." : "Project archived; execution history preserved.", { exact: true })).toBeVisible();
+      expect(attempts).toBe(3);
+    });
+  }
+
   test("ordinary CI workspace owner receives real admin refusals", async ({ page, browser }) => {
     // This account is created by the Gate on disposable PostgreSQL and has no
     // platform grant. Never assume a manually supplied owner is an ordinary user.
