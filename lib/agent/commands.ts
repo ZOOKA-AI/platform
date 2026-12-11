@@ -520,6 +520,8 @@ async function execute(
     const task = await createTask({
       ownerAgentId: auditor.agentId,
       organizationId: input.organizationId,
+      // The owner's own command: the task belongs to them, so they see and run it.
+      actorUserId: input.userId,
       title: "Full platform audit",
       instruction:
         "Run the platform-audit skill: workspace readiness, latest deployment, repository and connector status. Read-only.",
