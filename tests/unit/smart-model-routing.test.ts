@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "vitest";
-import { chatModels } from "@/lib/ai/models";
+import { chatModels, LEGACY_MODEL_ALIASES, normalizeModelId } from "@/lib/ai/models";
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import { isAccessDenied, isAccessDeniedError, isCircuitOpen, recordModelAccessDenied, recordModelFailure, resetModelHealth } from "@/lib/ai/routing/health";
+import { refreshGatewayCredit, resetGatewayCredit } from "@/lib/ai/routing/gateway-credit";
 import { costUsd, delistedModelIds, MODEL_REGISTRY, registryModel } from "@/lib/ai/routing/registry";
 import { costCeilingFor, NoEligibleModelError, parseRoutingSelection, routeModel, type RouteInput } from "@/lib/ai/routing/router";
 
@@ -17,23 +18,27 @@ const base = (text: string, extra: Partial<RouteInput> = {}, agentMode = false):
   ...extra,
 });
 
-beforeEach(() => resetModelHealth());
+beforeEach(() => {
+  resetModelHealth();
+  resetGatewayCredit();
+});
 
 describe("registry", () => {
   test("every selectable model has a registry entry", () => {
     for (const model of chatModels) assert.ok(registryModel(model.id), model.id);
   });
-  test("models the gateway stopped serving are flagged", () => {
-    assert.deepEqual(delistedModelIds().sort(), [
-      "anthropic/claude-3.7-sonnet-thinking",
-      "google/gemini-3-pro-preview",
-      "xai/grok-4.1-fast-non-reasoning",
-      "xai/grok-code-fast-1-thinking",
-    ]);
+  test("every selectable model is one the gateway still publishes (catalog 2026-12-11)", () => {
+    // The four retired ids were replaced by current ones and live on only as aliases.
+    assert.deepEqual(delistedModelIds(), []);
+    for (const [legacy, current] of Object.entries(LEGACY_MODEL_ALIASES)) {
+      assert.equal(registryModel(legacy), undefined, legacy);
+      assert.equal(normalizeModelId(legacy), current);
+      assert.ok(registryModel(current)?.listed, current);
+    }
   });
   test("cost uses per-million prices", () => {
     assert.equal(costUsd("openai/gpt-4.1-mini", 1_000_000, 0), 0.4);
-    assert.equal(costUsd("google/gemini-3-pro-preview", 10, 10), null);
+    assert.equal(costUsd("unknown/model", 10, 10), null);
   });
   test("cost stays unknown when token counts are invalid", () => {
     for (const invalid of [-1, NaN, Infinity, 1.5]) {
@@ -58,8 +63,8 @@ describe("classifier", () => {
 
 describe("router", () => {
   test("manual choice is never replaced", () => {
-    const decision = routeModel(base("اكتب كود", { mode: "manual", manualModelId: "anthropic/claude-haiku-4.5" }));
-    assert.equal(decision.modelId, "anthropic/claude-haiku-4.5");
+    const decision = routeModel(base("اكتب كود", { mode: "manual", manualModelId: "anthropic/claude-haiku-5.5" }));
+    assert.equal(decision.modelId, "anthropic/claude-haiku-5.5");
     assert.match(decision.reason, /^manual/);
   });
   test("route: prefix selects a mode; a model id is manual", () => {
@@ -133,7 +138,7 @@ describe("router", () => {
     for (const mode of ["auto", "fast", "balanced", "powerful", "economy"] as const) {
       for (const allowPaid of [false, true]) {
         const decision = routeModel(base("اكتب دالة TypeScript وافتح المشاريع", { mode, allowPaid, costCeilingUsd: 0.1 }, true));
-        assert.notEqual(decision.modelId, "anthropic/claude-haiku-4.5", `${mode}/${allowPaid}`);
+        assert.notEqual(decision.modelId, "anthropic/claude-haiku-5.5", `${mode}/${allowPaid}`);
       }
     }
   });
@@ -149,7 +154,23 @@ describe("router", () => {
     assert.notEqual(second.modelId, first.modelId);
   });
   test("manual still honors a denied model; only the provider fallback applies", () => {
-    const decision = routeModel(base("x", { mode: "manual", manualModelId: "anthropic/claude-haiku-4.5" }));
-    assert.equal(decision.modelId, "anthropic/claude-haiku-4.5");
+    const decision = routeModel(base("x", { mode: "manual", manualModelId: "anthropic/claude-haiku-5.5" }));
+    assert.equal(decision.modelId, "anthropic/claude-haiku-5.5");
+  });
+  test("credit models become routable only after the gateway answered one", async () => {
+    const credit = MODEL_REGISTRY.filter((model) => model.gatewayAccess === "credit").map((model) => model.id);
+    assert.ok(credit.length > 0);
+    const before = routeModel(base("refactor this architecture", { mode: "powerful", allowPaid: true, costCeilingUsd: 0.1 }));
+    assert.ok(!credit.includes(before.modelId), before.modelId);
+    assert.ok(before.rejected.some((entry) => credit.includes(entry.id) && /credit/.test(entry.why)));
+    // A refused probe keeps them closed; a successful one opens them.
+    assert.equal(await refreshGatewayCredit(async () => {
+      throw new Error("Free tier users do not have access to this model");
+    }), "free_tier");
+    assert.ok(!credit.includes(routeModel(base("refactor this architecture", { mode: "powerful", allowPaid: true, costCeilingUsd: 0.1 })).modelId));
+    resetGatewayCredit();
+    assert.equal(await refreshGatewayCredit(async () => undefined), "active");
+    const after = routeModel(base("refactor this architecture", { mode: "powerful", allowPaid: true, costCeilingUsd: 0.1 }));
+    assert.ok(credit.includes(after.modelId), after.modelId);
   });
 });

@@ -2,15 +2,20 @@ import { NextResponse } from "next/server";
 
 import { unavailableModelIds } from "@/lib/ai/model-availability";
 import { chatModels } from "@/lib/ai/models";
-import { GATEWAY_FALLBACK_MODEL } from "@/lib/ai/providers";
+import { GATEWAY_FALLBACK_MODEL, gatewayCreditProbe } from "@/lib/ai/providers";
+import { refreshGatewayCredit } from "@/lib/ai/routing/gateway-credit";
 import { delistedModelIds, gatewayDeniedModelIds } from "@/lib/ai/routing/registry";
+import { messageUnits } from "@/lib/ai/usage-units";
 
 /**
  * Model ids this deployment cannot serve, so the selector can hide them instead
  * of letting a user send a message that is bound to fail. Booleans only: no
  * provider names beyond the public model ids, and nothing about any key.
  */
-export function GET() {
+export async function GET() {
+  // Credit models are listed as available only after the gateway answered one (computed).
+  await refreshGatewayCredit(gatewayCreditProbe());
+  const credit = new Set(gatewayDeniedModelIds());
   return NextResponse.json(
     {
       // Plus ids the AI Gateway no longer serves: picking one only ever produced the fallback
@@ -19,9 +24,13 @@ export function GET() {
         ...new Set([
           ...unavailableModelIds(chatModels.map((model) => model.id), process.env),
           ...delistedModelIds(),
-          ...gatewayDeniedModelIds(),
+          ...credit,
         ]),
       ],
+      // Of those, the ones waiting only for AI Gateway credit, so the picker can say so.
+      needsCredit: [...credit],
+      // Quota units one message uses on each model (usage-units.ts).
+      units: Object.fromEntries(chatModels.map((model) => [model.id, messageUnits(model.id)])),
       // The model a denied manual pick is served by, so the selector can name it honestly.
       fallback: GATEWAY_FALLBACK_MODEL,
     },

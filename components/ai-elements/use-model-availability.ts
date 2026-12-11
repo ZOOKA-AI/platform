@@ -12,17 +12,31 @@ export function useModelAvailability() {
   const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(new Set());
   const [ready, setReady] = useState(false);
   const [fallbackId, setFallbackId] = useState<string | null>(null);
+  const [needsCredit, setNeedsCredit] = useState<ReadonlySet<string>>(new Set());
+  const [units, setUnits] = useState<Readonly<Record<string, number>>>({});
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/models/availability")
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { unavailable?: unknown; fallback?: unknown } | null) => {
+      .then((body: { unavailable?: unknown; fallback?: unknown; needsCredit?: unknown; units?: unknown } | null) => {
         if (!cancelled && Array.isArray(body?.unavailable)) {
           setReady(true);
           setUnavailable(
             new Set(
               body.unavailable.filter((id): id is string => typeof id === "string")
+            )
+          );
+        }
+        if (!cancelled && Array.isArray(body?.needsCredit)) {
+          setNeedsCredit(new Set(body.needsCredit.filter((id): id is string => typeof id === "string")));
+        }
+        if (!cancelled && body?.units && typeof body.units === "object") {
+          setUnits(
+            Object.fromEntries(
+              Object.entries(body.units as Record<string, unknown>).filter(
+                (entry): entry is [string, number] => Number.isSafeInteger(entry[1]) && (entry[1] as number) > 0
+              )
             )
           );
         }
@@ -36,5 +50,5 @@ export function useModelAvailability() {
     };
   }, []);
 
-  return { unavailable, fallbackId, ready };
+  return { unavailable, fallbackId, ready, needsCredit, units };
 }

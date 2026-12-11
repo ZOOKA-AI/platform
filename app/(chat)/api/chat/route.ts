@@ -42,17 +42,21 @@ import {
 import {
   allowedModelIds,
   modelSupportsTools,
+  normalizeModelId,
   paidModelIds,
 } from "@/lib/ai/models";
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import { isAccessDeniedError, recordModelAccessDenied, recordModelFailure, recordModelSuccess } from "@/lib/ai/routing/health";
-import { costUsd, gatewayDeniedModelIds, MODEL_REGISTRY } from "@/lib/ai/routing/registry";
+import { costUsd, gatewayDeniedModelIds, MODEL_REGISTRY, registryModel } from "@/lib/ai/routing/registry";
+import { markGatewayCreditRefused, refreshGatewayCredit } from "@/lib/ai/routing/gateway-credit";
+import { messageUnits } from "@/lib/ai/usage-units";
 import { costCeilingFor, NoEligibleModelError, parseRoutingSelection, type RouteDecision, routeModel } from "@/lib/ai/routing/router";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
 import {
   canServeExactModel,
   describeModelRoute,
   GATEWAY_FALLBACK_MODEL,
+  gatewayCreditProbe,
   getLanguageModel,
   type ModelFallbackEvent,
   modelIdentityLine,
@@ -229,6 +233,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       agentMode,
     } = requestBody;
     let { selectedChatModel } = requestBody;
+    // A saved pick of a retired id (e.g. claude-haiku-4.5) is read as its replacement.
+    selectedChatModel = normalizeModelId(selectedChatModel);
     let { message, messages, history } = requestBody;
 
     // Routing: "route:<mode>" asks the router to pick; a concrete id is the user's manual choice
@@ -290,6 +296,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // A manual pick the gateway is known to refuse failed on every step of every reply before
     // falling over (production 2026-11-29: anthropic/claude-haiku-4.5, 2-3 failures per reply).
     // Substitute once, up front, and report the switch so the reply still names both models.
+    // Credit models are offered only after the gateway itself answered one (computed, cached).
+    await refreshGatewayCredit(gatewayCreditProbe());
     let requestedModel = selectedChatModel;
     let knownDeniedFallback: ModelFallbackEvent | undefined;
     if (
@@ -744,6 +752,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             userId: session.user.id,
             event: "chat_message",
             limit: messageQuota.limit,
+            // A message uses quota in proportion to the model's cost (usage-units.ts).
+            quantity: messageUnits(selectedChatModel),
           })
         : null;
     if (chatReservation && !chatReservation.allowed) {
@@ -968,7 +978,13 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             onFallback: (event) => {
               modelFallback = event;
               recordModelFailure(event.from);
-              if (isAccessDeniedError(event.reason)) recordModelAccessDenied(event.from);
+              if (isAccessDeniedError(event.reason)) {
+                recordModelAccessDenied(event.from);
+                // The account lost (or never had) credit: stop offering every credit model now.
+                if (registryModel(event.from)?.gatewayAccess === "credit") {
+                  markGatewayCreditRefused();
+                }
+              }
             },
           }),
           // Long agent runs and reasoning models routinely need more than a

@@ -60,6 +60,8 @@ vi.mock("@/lib/ai/models", () => ({
   chatModels: [{ id: "chat-model" }],
   paidModelIds: new Set(),
   modelSupportsTools: () => false,
+  normalizeModelId: (id: string) => id,
+  DEFAULT_CHAT_MODEL: "openai/gpt-4.1-mini",
 }));
 vi.mock("@/lib/ai/model-availability", () => ({ unavailableModelIds: () => [] }));
 vi.mock("@/lib/ai/provider-diagnostics", () => ({
@@ -73,6 +75,8 @@ vi.mock("@/lib/ai/providers", () => ({
   GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini",
   canServeExactModel: () => false,
   getLanguageModel: () => ({}),
+  // No gateway in tests: the credit probe never runs.
+  gatewayCreditProbe: () => null,
   describeModelRoute: (id: string) => ({ provider: "test", expected: id }),
   modelIdentityLine: (id: string) => `model ${id}`,
 }));

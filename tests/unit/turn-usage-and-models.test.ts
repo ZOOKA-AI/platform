@@ -39,10 +39,15 @@ describe("turn billing", () => {
 describe("model availability", () => {
   const ids = chatModels.map((model) => model.id);
 
-  it("hides groq models when GROQ_API_KEY is missing or blank", () => {
-    expect(unavailableModelIds(ids, {})).toEqual(ids.filter((id) => id.startsWith("groq/")));
-    expect(unavailableModelIds(ids, { GROQ_API_KEY: "   " })).toEqual(ids.filter((id) => id.startsWith("groq/")));
-    expect(unavailableModelIds(["groq/gpt-oss-20b"], {})).toEqual(["groq/gpt-oss-20b"]);
+  it("hides groq models only when neither Groq nor the gateway can serve them", () => {
+    const directGoogleOnly = { GEMINI_API_KEY: "configured" };
+    expect(unavailableModelIds(ids, directGoogleOnly)).toEqual(ids.filter((id) => id.startsWith("groq/")));
+    expect(unavailableModelIds(ids, { ...directGoogleOnly, GROQ_API_KEY: "   " })).toEqual(
+      ids.filter((id) => id.startsWith("groq/"))
+    );
+    // Gateway in use (no direct-Google fallback): the open models run there without a Groq key.
+    expect(unavailableModelIds(ids, {})).toEqual([]);
+    expect(unavailableModelIds(["groq/gpt-oss-20b"], { AI_GATEWAY_API_KEY: "configured" })).toEqual([]);
   });
 
   it("offers groq models when the key is configured, and never lists other providers", () => {

@@ -41,6 +41,7 @@ import {
   DEFAULT_CHAT_MODEL,
   modelSupportsTools,
   modelsByProvider,
+  normalizeModelId,
   paidModelIds,
 } from "@/lib/ai/models";
 import {
@@ -870,8 +871,11 @@ const AttachmentsButton = memo(PureAttachmentsButton);
 function modelBlockedReason(
   modelId: string,
   unavailable: ReadonlySet<string>,
+  needsCredit: ReadonlySet<string>,
   canUseAgentMode: boolean
 ): string | null {
+  // Waiting only for AI Gateway credit: the server opens it by itself once the gateway answers.
+  if (needsCredit.has(modelId)) return "يتفعّل بعد شحن رصيد البوابة";
   if (unavailable.has(modelId)) return "البوابة لا تسمح بهذا النموذج";
   return !canUseAgentMode && paidModelIds.has(modelId)
     ? "يحتاج خطة مدفوعة"
@@ -890,15 +894,15 @@ function PureModelSelectorCompact({
   onModelChange?: (modelId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { unavailable, fallbackId } = availability;
+  const { unavailable, fallbackId, needsCredit, units } = availability;
 
   const blockedCount = chatModels.filter((model) =>
-    modelBlockedReason(model.id, unavailable, canUseAgentMode)
+    modelBlockedReason(model.id, unavailable, needsCredit, canUseAgentMode)
   ).length;
   const routingOption = ROUTING_OPTIONS.find((option) => option.id === selectedModelId);
   const selectedModel = routingOption
     ? { id: routingOption.id, name: routingOption.name, provider: "routing", description: routingOption.description }
-    : (chatModels.find((m) => m.id === selectedModelId) ??
+    : (chatModels.find((m) => m.id === normalizeModelId(selectedModelId)) ??
       chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL) ??
       chatModels[0]);
   // A remembered pick the gateway no longer serves is answered by the fallback model: name that one
@@ -909,7 +913,8 @@ function PureModelSelectorCompact({
       ? chatModels.find((m) => m.id === fallbackId) ?? null
       : null;
   const shownModel = substitute ?? selectedModel;
-  const [provider] = routingOption ? [undefined] : shownModel.id.split("/");
+  const [idProvider] = routingOption ? [undefined] : shownModel.id.split("/");
+  const provider = idProvider === "spacexai" ? "xai" : idProvider;
 
   // Provider display names
   const providerNames: Record<string, string> = {
@@ -966,6 +971,12 @@ function PureModelSelectorCompact({
             >
               {`${chatModels.length - blockedCount} متاح · ${blockedCount} محجوب، والسبب مكتوب على كل نموذج`}
             </p>
+            <p
+              className="text-muted-foreground px-2 pb-1 text-[11px]"
+              data-testid="model-units-note"
+            >
+              الرسالة تُحسب من رصيدك الشهري حسب تكلفة النموذج: ×1 للأساسية، وأكثر للمتقدمة.
+            </p>
           </ModelSelectorGroup>
           {Object.entries(modelsByProvider).map(
             ([providerKey, providerModels]) => (
@@ -974,8 +985,10 @@ function PureModelSelectorCompact({
                 key={providerKey}
               >
                 {providerModels.map((model) => {
-                  const logoProvider = model.id.split("/")[0];
-                  const blocked = modelBlockedReason(model.id, unavailable, canUseAgentMode);
+                  const idProvider = model.id.split("/")[0];
+                  const logoProvider = idProvider === "spacexai" ? "xai" : idProvider;
+                  const blocked = modelBlockedReason(model.id, unavailable, needsCredit, canUseAgentMode);
+                  const messageUnits = units[model.id] ?? 1;
                   if (blocked) {
                     return (
                       <ModelSelectorItem
@@ -1005,6 +1018,15 @@ function PureModelSelectorCompact({
                     >
                       <ModelSelectorLogo provider={logoProvider} />
                       <ModelSelectorName>{model.name}</ModelSelectorName>
+                      {messageUnits > 1 && (
+                        <span
+                          className="text-muted-foreground ml-auto text-[11px]"
+                          data-testid={`model-units-${model.id}`}
+                          title={`كل رسالة تستخدم ${messageUnits} وحدات من رصيدك الشهري`}
+                        >
+                          ×{messageUnits}
+                        </span>
+                      )}
                       {model.id === selectedModel.id && (
                         <CheckIcon className="ml-auto size-4" />
                       )}

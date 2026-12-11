@@ -23,7 +23,13 @@ vi.mock("@/components/billing-provider", () => ({
   useBilling: () => ({ lang: state.lang, canUseAgentMode: true, hasAgentPlan: true, agentRunsRemaining: 10, isGuest: false }),
 }));
 vi.mock("@/components/ai-elements/use-model-availability", () => ({
-  useModelAvailability: () => ({ ready: state.ready, unavailable: state.unavailable, fallbackId: null }),
+  useModelAvailability: () => ({
+    ready: state.ready,
+    unavailable: state.unavailable,
+    fallbackId: null,
+    needsCredit: new Set<string>(),
+    units: {},
+  }),
 }));
 vi.mock("@/hooks/use-voice-mode", () => ({
   useVoiceMode: () => ({ voiceMode: false, toggleVoiceMode: vi.fn() }),
