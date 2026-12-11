@@ -1,0 +1,21 @@
+diff --git a/lib/stream/xlsx/workbook-writer.js b/lib/stream/xlsx/workbook-writer.js
+--- a/lib/stream/xlsx/workbook-writer.js
++++ b/lib/stream/xlsx/workbook-writer.js
+@@ -1,5 +1,6 @@
+ const fs = require('fs');
++const {PassThrough} = require('stream');
+ const Archiver = require('archiver');
+ 
+ const StreamBuf = require('../../utils/stream-buf');
+ 
+@@ -62,6 +63,9 @@
+   _openStream(path) {
+     const stream = new StreamBuf({bufSize: 65536, batch: true});
+-    this.zip.append(stream, {name: path});
++    const archiveInput = new PassThrough({highWaterMark: 65536});
++    stream.on('error', error => archiveInput.destroy(error));
++    stream.pipe(archiveInput);
++    this.zip.append(archiveInput, {name: path});
+     stream.on('finish', () => {
+       stream.emit('zipped');
+     });
