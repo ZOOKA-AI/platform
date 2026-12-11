@@ -2,7 +2,7 @@ import "server-only";
 
 import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
-import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import { hasIntegrationAccessToken } from "@/lib/integrations/catalog";
 import { probeIntegration } from "@/lib/integrations/connectors/probe";
 import { getGoogleAuthorizedProviders } from "@/lib/integrations/google-drive/server";
 import { isN8nConnected } from "@/lib/integrations/n8n/store";
@@ -65,6 +65,7 @@ function summarize(data: unknown) {
   }
 }
 
+// Connected means a usable, unexpired, unrevoked access token (#504), read inside the DB phase.
 async function hasStoredCredential(workspaceId: string, providerId: string, runDb: IntegrationDbPhase) {
   const actor = integrationActor(runDb, workspaceId);
   if (!actor) return false;
@@ -78,8 +79,7 @@ async function hasStoredCredential(workspaceId: string, providerId: string, runD
     if (providerId === "tiktok" && (await runDb(() => getTiktokConnectionView(workspaceId, actor.userId))).connected) {
       return true;
     }
-    const tokens = await runDb(() => getIntegrationTokens(workspaceId, providerId, actor.userId));
-    return Boolean(tokens && Object.keys(tokens).length > 0);
+    return await runDb(() => hasIntegrationAccessToken(workspaceId, providerId, actor.userId));
   } catch {
     return false;
   }

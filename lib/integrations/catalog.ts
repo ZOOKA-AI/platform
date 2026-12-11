@@ -162,13 +162,19 @@ export async function saveIntegrationConnection(input: {
   });
 }
 
+/**
+ * Read-only check used by status badges. Expired or revoked connections need
+ * reconnection even if an old token is still stored. Unlike getIntegrationTokens
+ * this does not update last_used_at.
+ */
 export async function hasIntegrationAccessToken(
   workspaceId: string,
   providerId: string,
   userId: string | null
 ): Promise<boolean> {
   const row = await getPersonalIntegrationConnection(connectorActor(workspaceId, userId), providerId);
-  if (!row) return false;
+  // The personal store already excludes revoked grants; an expired one needs a reconnect (#504).
+  if (!row || row.status === "expired") return false;
   try {
     const tokens = decryptTokens(row.encryptedTokens);
     return typeof tokens.accessToken === "string" && tokens.accessToken.length > 0;
@@ -181,22 +187,26 @@ export async function hasIntegrationAccessToken(
 export async function getIntegrationTokenBundle(
   workspaceId: string,
   providerId: string,
-  userId: string | null
+  userId: string | null,
+  options?: { recordUse?: boolean }
 ) {
   const actor = connectorActor(workspaceId, userId);
   const row = await getPersonalIntegrationConnection(actor, providerId);
   if (!row || !actor) return null;
   const tokens = decryptTokens(row.encryptedTokens);
-  await touchPersonalIntegrationConnection(actor, providerId, row);
+  if (options?.recordUse !== false) {
+    await touchPersonalIntegrationConnection(actor, providerId, row);
+  }
   return { ...row, tokens };
 }
 
 export async function getIntegrationTokens(
   workspaceId: string,
   providerId: string,
-  userId: string | null
+  userId: string | null,
+  options?: { recordUse?: boolean }
 ): Promise<IntegrationTokens | null> {
-  return (await getIntegrationTokenBundle(workspaceId, providerId, userId))?.tokens ?? null;
+  return (await getIntegrationTokenBundle(workspaceId, providerId, userId, options))?.tokens ?? null;
 }
 
 export async function updateIntegrationTokensIfUnchanged(input: {

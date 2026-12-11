@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/integrations/notion/token-refresh", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/integrations/notion/token-refresh")>(),
+  withNotionConnectionTransaction: (_context: unknown, work: () => Promise<unknown>) => work(),
+}));
 
 const catalog = vi.hoisted(() => ({
   tokens: null as Record<string, unknown> | null,
