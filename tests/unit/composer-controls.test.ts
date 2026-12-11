@@ -28,7 +28,7 @@ vi.mock("@/components/ai-elements/use-model-availability", () => ({
     unavailable: state.unavailable,
     fallbackId: null,
     needsCredit: new Set<string>(),
-    units: {},
+    unitsByPlan: {},
   }),
 }));
 vi.mock("@/hooks/use-voice-mode", () => ({

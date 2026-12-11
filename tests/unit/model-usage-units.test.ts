@@ -15,6 +15,7 @@ import {
   TYPICAL_INPUT_TOKENS,
   TYPICAL_OUTPUT_TOKENS,
   UNIT_REVENUE_USD,
+  unitRevenueFor,
   USAGE_MARGIN,
 } from "@/lib/ai/usage-units";
 
@@ -40,6 +41,22 @@ describe("message units follow model cost", () => {
       expect(cost, model.id).not.toBeNull();
       expect(Number.isSafeInteger(units) && units >= 1 && units <= MAX_MESSAGE_UNITS, model.id).toBe(true);
       if (units > 1) expect(units * UNIT_REVENUE_USD).toBeGreaterThanOrEqual((cost as number) * (1 + USAGE_MARGIN));
+    }
+  });
+
+  it("charges each plan at its own unit price", () => {
+    expect(messageUnits("anthropic/claude-sonnet-5.5", undefined, "pro")).toBe(7);
+    expect(messageUnits("anthropic/claude-sonnet-5.5", undefined, "business")).toBe(27);
+    expect(messageUnits("anthropic/claude-sonnet-5.5", undefined, "free")).toBe(7);
+    expect(messageUnits("google/gemini-3.1-pro-preview", undefined, "pro")).toBe(8);
+    expect(messageUnits("spacexai/grok-4.20-non-reasoning", undefined, "free")).toBe(3);
+    expect(messageUnits(DEFAULT_CHAT_MODEL, undefined, "business")).toBe(1);
+    for (const plan of ["pro", "business"]) {
+      for (const model of chatModels) {
+        const units = messageUnits(model.id, undefined, plan);
+        const cost = costUsd(model.id, TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS) as number;
+        if (units > 1) expect(units * unitRevenueFor(plan)).toBeGreaterThanOrEqual(cost * (1 + USAGE_MARGIN));
+      }
     }
   });
 

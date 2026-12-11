@@ -894,7 +894,9 @@ function PureModelSelectorCompact({
   onModelChange?: (modelId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { unavailable, fallbackId, needsCredit, units } = availability;
+  const { unavailable, fallbackId, needsCredit, unitsByPlan } = availability;
+  const { plan } = useBilling();
+  const units = unitsByPlan[plan] ?? unitsByPlan.pro ?? {};
 
   const blockedCount = chatModels.filter((model) =>
     modelBlockedReason(model.id, unavailable, needsCredit, canUseAgentMode)

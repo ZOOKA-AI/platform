@@ -31,8 +31,13 @@ export async function GET() {
       // Of those, the ones waiting only for AI Gateway credit, so the picker can say so.
       // Only where the gateway serves them: elsewhere credit would not help, and the picker says so.
       needsCredit: probe ? [...credit] : [],
-      // Quota units one message uses on each model (usage-units.ts).
-      units: Object.fromEntries(chatModels.map((model) => [model.id, messageUnits(model.id)])),
+      // Quota units one typical message uses on each model, per plan (usage-units.ts).
+      unitsByPlan: Object.fromEntries(
+        (["free", "pro", "business"] as const).map((plan) => [
+          plan,
+          Object.fromEntries(chatModels.map((model) => [model.id, messageUnits(model.id, undefined, plan)])),
+        ])
+      ),
       // The model a denied manual pick is served by, so the selector can name it honestly.
       fallback: GATEWAY_FALLBACK_MODEL,
     },

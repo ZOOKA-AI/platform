@@ -755,8 +755,16 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     const servedRoute = describeModelRoute(selectedChatModel, routeDecision?.candidates);
     const servedModelId =
       servedRoute.provider === "gateway" || servedRoute.provider === "test" ? selectedChatModel : servedRoute.expected;
+    // The prompt the model will actually see: the server-built history (stored turns included),
+    // not only what the client sent.
+    const promptTokens = Math.max(
+      routingInputTokens,
+      Math.ceil(uiMessages.reduce((sum, item) => sum + JSON.stringify(item.parts ?? []).length, 0) / 4),
+    );
     // An unregistered served id is a fallback provider's own small model (Groq, direct Google): 1 unit.
-    const chargedUnits = registryModel(servedModelId) ? messageUnits(servedModelId, routingInputTokens) : 1;
+    const chargedUnits = registryModel(servedModelId)
+      ? messageUnits(servedModelId, promptTokens, entitlements.plan)
+      : 1;
     const chatReservation: UsageReservation | null =
       chargesNewUserTurn
         ? await reserveWorkspaceUsage({
@@ -989,9 +997,11 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             admittedModels: routeDecision?.candidates,
             onFallback: (event) => {
               modelFallback = event;
-              // A cheaper model answered: charge its units, never more than were reserved.
-              if (chatReservation?.allowed) {
-                const fallbackUnits = messageUnits(event.to, routingInputTokens);
+              // The account refuses this model: every step will be answered by the cheaper fallback,
+              // so charge its units, never more than were reserved. A rate limit is not lowered:
+              // later steps of the same turn may still be served by the chosen model.
+              if (chatReservation?.allowed && isAccessDeniedError(event.reason)) {
+                const fallbackUnits = messageUnits(event.to, promptTokens, entitlements.plan);
                 if (fallbackUnits < chargedUnits) {
                   lowerWorkspaceUsageReservation({
                     reservationId: chatReservation.reservationId,
@@ -1222,11 +1232,12 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           },
           async () => {
             if (isToolApprovalFlow) {
+              // Stored rows are updated; anything not yet stored (the new user turn of a
+              // full-history request, and the reply) is inserted. Matching against uiMessages
+              // treated the new user turn as stored, so it was never saved.
+              const storedIds = new Set(messagesFromDb.map((row) => row.id));
               for (const finishedMsg of finishedMessages) {
-                const existingMsg = uiMessages.find(
-                  (m) => m.id === finishedMsg.id,
-                );
-                if (existingMsg) {
+                if (storedIds.has(finishedMsg.id)) {
                   await updateMessage({
                     id: finishedMsg.id,
                     parts: finishedMsg.parts,
@@ -1260,6 +1271,15 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
                 agentReservation,
                 billAgentRun ? "keep" : "void",
               );
+              if (chargesNewUserTurn) {
+                // A new user turn in a full-history request is billed like any other message.
+                const turn = classifyTurn({
+                  modelFailed,
+                  messages: finishedMessages,
+                  priorIds: new Set(uiMessages.map((m) => m.id)),
+                });
+                await settleReservation(chatReservation, turn === "failed_unbilled" ? "failed" : "keep");
+              }
             } else if (finishedMessages.length > 0) {
               // الحفظ صار upsert على المعرّف، فنمرّر كل الرسائل: الجديدة تُدرج
               // والمعدَّلة أو المُعاد توليدها يُحدَّث نصها بدل رفض العملية.
