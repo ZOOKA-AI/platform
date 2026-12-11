@@ -199,6 +199,15 @@ export const OPS_SKILLS: OpsSkill[] = [
     verification: "The task has exactly one active owner and new commits within the next session.", rollback: "Return the task to the original agent.",
     evidence: ["Copilot #362 run 46365372013 (safety refusal) → independent review → #372"], costLimitUsd: 0, timeoutSec: 300,
   },
+  {
+    id: "platform-audit", version: "1.0.0", nameAr: "فحص المنصة", nameEn: "Platform Audit",
+    category: "diagnostics", description: "Reads this workspace's own agents, tasks and executions, the latest deployment, the repository and connector status, and reports each part with its own evidence. Read-only. Runs through skill_run only for an agent assigned every tool it lists.",
+    requiredTools: ["workspace_readiness_inspect", "vercel_deployment_inspect", "github_repo_inspect", "connector_status"], credentialRefs: ["workspace connectors (vault references)"], modes: ["read_only", "test", "monitor", "schedule"], risk: "low", approval: "none",
+    steps: ["Workspace readiness (agents, projects, tasks, schedules, executions)", "Latest Vercel deployment state", "Repository health", "Connector status", "One report; a failed part is reported as failed"],
+    verification: "Every part returns ok with evidence, or its error is shown; never a summary without tool results.",
+    rollback: "Not applicable (read-only).",
+    evidence: ["skill_run worker tool"], costLimitUsd: 0, timeoutSec: 110,
+  },
 ];
 
 export type SkillReadiness =
