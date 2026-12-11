@@ -293,7 +293,9 @@ test("deduplicates parallel renewal and reuses a grant already rotated by anothe
 });
 
 test("marks only a definitive invalid refresh grant as expired and stops repeat use", async () => {
+  const otherPerson = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
   await seed(original);
+  await seed(original, workspace, "notion", otherPerson);
   await expect(checkIntegrationReadiness(workspace, "notion", personPhase())).resolves.toMatchObject({
     connected: true,
     verified: false,
@@ -308,6 +310,10 @@ test("marks only a definitive invalid refresh grant as expired and stops repeat 
   expect(row.status).toBe("expired");
   expect(row.tokens.notionRefreshRejected).toBe(true);
   expect(row.tokens.refreshToken).toBeUndefined();
+  // Another person's grant in the same workspace is untouched (#539).
+  const other = await readRow(workspace, "notion", otherPerson);
+  expect(other.status).toBe("connected");
+  expect(other.tokens).toEqual(original);
   await expect(checkIntegrationReadiness(workspace, "notion", personPhase())).resolves.toMatchObject({
     connected: false,
     verified: false,
@@ -515,6 +521,21 @@ test("a scheduled worker without a stored person is refused before any credentia
   expect(result).toMatchObject({ ok: false, error: "task_actor_required" });
   expect(execute).not.toHaveBeenCalled();
   expect(fetchReads).not.toHaveBeenCalled();
+});
+
+test("a request whose person differs from the bound identity is refused before any token read", async () => {
+  await seed(original);
+  const result = await runConnectorOperation({
+    workspaceId: workspace,
+    userId: "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    providerId: "notion",
+    operationId: "search",
+    runDb: personPhase(),
+  });
+  expect(result).toMatchObject({ ok: false, code: "not_connected" });
+  expect(execute).not.toHaveBeenCalled();
+  expect(fetchReads).not.toHaveBeenCalled();
+  expect(guardedFetch).not.toHaveBeenCalled();
 });
 
 test("connection lookup failure is a structured result with no provider call", async () => {
