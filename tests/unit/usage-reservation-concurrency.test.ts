@@ -137,6 +137,24 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
     }
   });
 
+  it("a cheaper fallback lowers its own reservation, never raises it, and never touches another workspace", async () => {
+    const org = randomUUID();
+    const other = randomUUID();
+    await admin`INSERT INTO "Organization" (id) VALUES (${org}), (${other})`;
+    const r = await q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 100, quantity: 27 });
+    expect(r.allowed).toBe(true);
+    if (!r.allowed) return;
+    const qty = async () => Number((await admin`SELECT quantity FROM "UsageEvent" WHERE id = ${r.reservationId}`)[0].quantity);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: other, quantity: 1 });
+    expect(await qty()).toBe(27);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 40 });
+    expect(await qty()).toBe(27);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 0 });
+    expect(await qty()).toBe(27);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 1 });
+    expect(await qty()).toBe(1);
+  });
+
   it("a zero limit (free plan agent runs) never reserves", async () => {
     const results = await burst(orgB, "agent_run", 0, 5);
     expect(results.every((r) => !r.allowed)).toBe(true);

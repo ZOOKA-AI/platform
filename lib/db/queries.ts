@@ -676,6 +676,29 @@ export async function reserveWorkspaceUsage(input: {
 }
 
 /**
+ * Lower a kept reservation to the units of the model that actually answered (a cheaper fallback
+ * after a refusal). It only ever lowers: LEAST(quantity, n), scoped by id and workspace.
+ */
+export async function lowerWorkspaceUsageReservation(input: {
+  reservationId: string;
+  organizationId: string;
+  quantity: number;
+}) {
+  if (!(Number.isSafeInteger(input.quantity) && input.quantity >= 1)) {
+    return;
+  }
+  await db
+    .update(usageEvent)
+    .set({ quantity: sql`LEAST(${usageEvent.quantity}, ${input.quantity})` })
+    .where(
+      and(
+        eq(usageEvent.id, input.reservationId),
+        eq(usageEvent.organizationId, input.organizationId)
+      )
+    );
+}
+
+/**
  * Close a reservation: keep it (billed), void it (the turn produced nothing
  * billable, e.g. it is waiting for a tool approval), or re-label a chat
  * message as chat_failed (visible to the admin, not counted). Scoped by id and

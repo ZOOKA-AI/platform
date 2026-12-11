@@ -24,6 +24,8 @@ export type GatewayCreditState = "active" | "free_tier" | "unknown";
 
 let state: { value: GatewayCreditState; until: number } | null = null;
 let inFlight: Promise<GatewayCreditState> | null = null;
+/** When a request last saw a credit model refused; a probe started before it cannot reopen them. */
+let refusedAt = 0;
 
 export function gatewayCreditActive(now = Date.now()): boolean {
   return state?.value === "active" && state.until > now;
@@ -35,6 +37,7 @@ export function gatewayCreditState(now = Date.now()): GatewayCreditState {
 
 /** A credit model was refused at request time: stop offering credit models straight away. */
 export function markGatewayCreditRefused(now = Date.now()) {
+  refusedAt = Math.max(refusedAt, now);
   state = { value: "free_tier", until: now + REFUSED_TTL_MS };
 }
 
@@ -50,6 +53,7 @@ export async function refreshGatewayCredit(
   if (!probe) return "unknown";
   if (inFlight) return inFlight;
   inFlight = (async () => {
+    const startedAt = Date.now();
     let value: GatewayCreditState;
     try {
       await probe();
@@ -59,6 +63,8 @@ export async function refreshGatewayCredit(
         ? "free_tier"
         : "unknown";
     }
+    // A refusal seen while this probe was running is newer evidence than the probe's answer.
+    if (value === "active" && refusedAt >= startedAt) value = "free_tier";
     const ttl = value === "active" ? ACTIVE_TTL_MS : value === "free_tier" ? REFUSED_TTL_MS : UNKNOWN_TTL_MS;
     state = { value, until: Date.now() + ttl };
     return value;
@@ -70,7 +76,27 @@ export async function refreshGatewayCredit(
   }
 }
 
+/**
+ * The same, but a request waits at most `waitMs` for it. A slow gateway then leaves the credit
+ * models closed for this request (never open by guess) while the probe finishes for later ones.
+ */
+export async function refreshGatewayCreditWithin(
+  probe: GatewayCreditProbe | null,
+  waitMs = 1_500,
+): Promise<GatewayCreditState> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<GatewayCreditState>((resolve) => {
+    timer = setTimeout(() => resolve(gatewayCreditState()), waitMs);
+  });
+  try {
+    return await Promise.race([refreshGatewayCredit(probe), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function resetGatewayCredit() {
   state = null;
   inFlight = null;
+  refusedAt = 0;
 }

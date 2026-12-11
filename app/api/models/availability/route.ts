@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { unavailableModelIds } from "@/lib/ai/model-availability";
 import { chatModels } from "@/lib/ai/models";
 import { GATEWAY_FALLBACK_MODEL, gatewayCreditProbe } from "@/lib/ai/providers";
-import { refreshGatewayCredit } from "@/lib/ai/routing/gateway-credit";
+import { refreshGatewayCreditWithin } from "@/lib/ai/routing/gateway-credit";
 import { delistedModelIds, gatewayDeniedModelIds } from "@/lib/ai/routing/registry";
 import { messageUnits } from "@/lib/ai/usage-units";
 
@@ -14,7 +14,8 @@ import { messageUnits } from "@/lib/ai/usage-units";
  */
 export async function GET() {
   // Credit models are listed as available only after the gateway answered one (computed).
-  await refreshGatewayCredit(gatewayCreditProbe());
+  const probe = gatewayCreditProbe();
+  await refreshGatewayCreditWithin(probe);
   const credit = new Set(gatewayDeniedModelIds());
   return NextResponse.json(
     {
@@ -28,7 +29,8 @@ export async function GET() {
         ]),
       ],
       // Of those, the ones waiting only for AI Gateway credit, so the picker can say so.
-      needsCredit: [...credit],
+      // Only where the gateway serves them: elsewhere credit would not help, and the picker says so.
+      needsCredit: probe ? [...credit] : [],
       // Quota units one message uses on each model (usage-units.ts).
       units: Object.fromEntries(chatModels.map((model) => [model.id, messageUnits(model.id)])),
       // The model a denied manual pick is served by, so the selector can name it honestly.

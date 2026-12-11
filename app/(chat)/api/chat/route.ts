@@ -48,7 +48,7 @@ import {
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import { isAccessDeniedError, recordModelAccessDenied, recordModelFailure, recordModelSuccess } from "@/lib/ai/routing/health";
 import { costUsd, gatewayDeniedModelIds, MODEL_REGISTRY, registryModel } from "@/lib/ai/routing/registry";
-import { markGatewayCreditRefused, refreshGatewayCredit } from "@/lib/ai/routing/gateway-credit";
+import { markGatewayCreditRefused, refreshGatewayCreditWithin } from "@/lib/ai/routing/gateway-credit";
 import { messageUnits } from "@/lib/ai/usage-units";
 import { costCeilingFor, NoEligibleModelError, parseRoutingSelection, type RouteDecision, routeModel } from "@/lib/ai/routing/router";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
@@ -123,6 +123,7 @@ import {
   saveMessages,
   updateChatTitleById,
   updateMessage,
+  lowerWorkspaceUsageReservation,
   reserveWorkspaceUsage,
   settleWorkspaceUsageReservation,
   type UsageReservation,
@@ -297,7 +298,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // falling over (production 2026-11-29: anthropic/claude-haiku-4.5, 2-3 failures per reply).
     // Substitute once, up front, and report the switch so the reply still names both models.
     // Credit models are offered only after the gateway itself answered one (computed, cached).
-    await refreshGatewayCredit(gatewayCreditProbe());
+    await refreshGatewayCreditWithin(gatewayCreditProbe());
     let requestedModel = selectedChatModel;
     let knownDeniedFallback: ModelFallbackEvent | undefined;
     if (
@@ -547,6 +548,9 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // contributes only approve/deny decisions on stored, still-pending requests
     // and a new trailing user message. See lib/ai/approval-history.ts.
     let uiMessages: ChatMessage[];
+    // Whether this request carries a new user turn to charge. A full-history request can carry one
+    // too (a new message in a chat with answered approvals): it is charged like any other message.
+    let chargesNewUserTurn = !isToolApprovalFlow && message?.role === "user";
     if (isToolApprovalFlow) {
       const rebuilt = rebuildApprovalHistory(messages, messagesFromDb, (rows) =>
         convertToUIMessages(rows as DBMessage[]),
@@ -556,6 +560,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         return new ChatbotError("forbidden:chat").toResponse();
       }
       uiMessages = rebuilt.messages as ChatMessage[];
+      chargesNewUserTurn = rebuilt.newUserMessage;
     } else {
       uiMessages = [...convertToUIMessages(messagesFromDb), message as ChatMessage];
     }
@@ -745,15 +750,22 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // locked transaction, so N simultaneous requests with one unit left yield
     // exactly one reply. onFinish keeps, voids or re-labels each reservation.
     const orgId = workspaceContext.organizationId;
+    // Units follow the model that will actually answer: on a Groq or direct-Google deployment a
+    // gateway id is served by that provider's own model, so it is not charged as the gateway one.
+    const servedRoute = describeModelRoute(selectedChatModel, routeDecision?.candidates);
+    const servedModelId =
+      servedRoute.provider === "gateway" || servedRoute.provider === "test" ? selectedChatModel : servedRoute.expected;
+    // An unregistered served id is a fallback provider's own small model (Groq, direct Google): 1 unit.
+    const chargedUnits = registryModel(servedModelId) ? messageUnits(servedModelId, routingInputTokens) : 1;
     const chatReservation: UsageReservation | null =
-      !isToolApprovalFlow && message?.role === "user"
+      chargesNewUserTurn
         ? await reserveWorkspaceUsage({
             organizationId: orgId,
             userId: session.user.id,
             event: "chat_message",
             limit: messageQuota.limit,
             // A message uses quota in proportion to the model's cost (usage-units.ts).
-            quantity: messageUnits(selectedChatModel),
+            quantity: chargedUnits,
           })
         : null;
     if (chatReservation && !chatReservation.allowed) {
@@ -977,6 +989,22 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             admittedModels: routeDecision?.candidates,
             onFallback: (event) => {
               modelFallback = event;
+              // A cheaper model answered: charge its units, never more than were reserved.
+              if (chatReservation?.allowed) {
+                const fallbackUnits = messageUnits(event.to, routingInputTokens);
+                if (fallbackUnits < chargedUnits) {
+                  lowerWorkspaceUsageReservation({
+                    reservationId: chatReservation.reservationId,
+                    organizationId: orgId,
+                    quantity: fallbackUnits,
+                  }).catch((error) => {
+                    console.error("Failed to lower usage reservation after a fallback", {
+                      reservationId: chatReservation.reservationId,
+                      error: error instanceof Error ? error.message : String(error),
+                    });
+                  });
+                }
+              }
               recordModelFailure(event.from);
               if (isAccessDeniedError(event.reason)) {
                 recordModelAccessDenied(event.from);

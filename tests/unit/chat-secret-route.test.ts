@@ -49,6 +49,7 @@ vi.mock("@/lib/db/queries", () => ({
   deleteChatById: vi.fn(),
   trackWorkspaceUsage: vi.fn(),
   reserveWorkspaceUsage: mocks.reserve,
+  lowerWorkspaceUsageReservation: vi.fn(async () => undefined),
   settleWorkspaceUsageReservation: vi.fn(),
 }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: async () => ({ canUseAgentMode: false, plan: "free" }) }));
@@ -173,6 +174,20 @@ it("reports recorded usage at catalog price without claiming a settled charge", 
       routing: expect.objectContaining({ usageEstimateUsd: 0.000002, actualCostUsd: null }),
     }),
   }));
+});
+
+it("charges a new user message sent with the full approval history (no quota bypass)", async () => {
+  // Before this, any request carrying `messages` skipped the reservation, so a new turn sent in
+  // that shape got a full reply at zero units (independent review of #560, finding 1).
+  const { POST } = await import("@/app/(chat)/api/chat/route");
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+  mocks.prior.mockResolvedValue([{ id: "old", chatId: id, role: "user", parts: message().parts, attachments: [], createdAt: new Date() }]);
+  const response = await POST(post({ selectedChatModel: "openai/gpt-4.1-mini", messages: [message()] }));
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(mocks.reserve).toHaveBeenCalledWith(
+    expect.objectContaining({ event: "chat_message", organizationId: "org-1", quantity: 1 })
+  );
 });
 
 describe("chat POST secret handling", () => {

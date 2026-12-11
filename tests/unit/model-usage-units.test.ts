@@ -5,6 +5,7 @@ import {
   gatewayCreditState,
   markGatewayCreditRefused,
   refreshGatewayCredit,
+  refreshGatewayCreditWithin,
   resetGatewayCredit,
 } from "@/lib/ai/routing/gateway-credit";
 import { costUsd, gatewayDeniedModelIds, registryModel } from "@/lib/ai/routing/registry";
@@ -28,9 +29,11 @@ describe("message units follow model cost", () => {
   });
 
   it("charges dearer models enough units to cover provider cost plus the margin", () => {
-    expect(messageUnits("google/gemini-3.1-pro-preview")).toBe(8);
-    expect(messageUnits("anthropic/claude-sonnet-5.5")).toBe(7);
-    expect(messageUnits("spacexai/grok-4.20-reasoning")).toBe(3);
+    // Priced on the plan where a unit earns least (Business: $49 / 100,000 = $0.00049).
+    expect(UNIT_REVENUE_USD).toBeCloseTo(0.00049, 8);
+    expect(messageUnits("google/gemini-3.1-pro-preview")).toBe(30);
+    expect(messageUnits("anthropic/claude-sonnet-5.5")).toBe(27);
+    expect(messageUnits("spacexai/grok-4.20-reasoning")).toBe(11);
     for (const model of chatModels) {
       const units = messageUnits(model.id);
       const cost = costUsd(model.id, TYPICAL_INPUT_TOKENS, TYPICAL_OUTPUT_TOKENS);
@@ -38,6 +41,14 @@ describe("message units follow model cost", () => {
       expect(Number.isSafeInteger(units) && units >= 1 && units <= MAX_MESSAGE_UNITS, model.id).toBe(true);
       if (units > 1) expect(units * UNIT_REVENUE_USD).toBeGreaterThanOrEqual((cost as number) * (1 + USAGE_MARGIN));
     }
+  });
+
+  it("scales with the conversation, never below a typical turn, and stays capped", () => {
+    expect(messageUnits("anthropic/claude-sonnet-5.5", 10)).toBe(messageUnits("anthropic/claude-sonnet-5.5"));
+    expect(messageUnits("anthropic/claude-sonnet-5.5", 20_000)).toBeGreaterThan(messageUnits("anthropic/claude-sonnet-5.5"));
+    expect(messageUnits("anthropic/claude-sonnet-5.5", 2_000_000)).toBe(MAX_MESSAGE_UNITS);
+    expect(messageUnits(DEFAULT_CHAT_MODEL, 500_000)).toBe(1);
+    expect(messageUnits("anthropic/claude-sonnet-5.5", Number.NaN)).toBe(messageUnits("anthropic/claude-sonnet-5.5"));
   });
 
   it("charges an unpriced id the maximum instead of undercharging it", () => {
@@ -98,10 +109,41 @@ describe("gateway credit is computed from a real answer, never declared", () => 
     expect(gatewayCreditActive(Date.now() + 31 * 60_000)).toBe(false);
   });
 
+  it("a refusal seen while a probe runs wins over that probe's answer", async () => {
+    let release: () => void = () => undefined;
+    const pending = refreshGatewayCredit(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    markGatewayCreditRefused();
+    release();
+    expect(await pending).toBe("free_tier");
+    expect(gatewayCreditActive()).toBe(false);
+  });
+
+  it("a request waits a bounded time for a slow probe and treats it as closed", async () => {
+    const started = Date.now();
+    const value = await refreshGatewayCreditWithin(() => new Promise<void>(() => undefined), 20);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(value).toBe("unknown");
+    expect(gatewayCreditActive()).toBe(false);
+  });
+
   it("closes every credit model at once when one is refused at request time", async () => {
     await refreshGatewayCredit(async () => undefined);
     markGatewayCreditRefused();
     expect(gatewayCreditActive()).toBe(false);
     expect(gatewayDeniedModelIds()).toContain("anthropic/claude-sonnet-5.5");
+  });
+});
+
+describe("saved agents", () => {
+  it("run a retired model id on its replacement instead of failing", async () => {
+    const { resolveAgentModel } = await import("@/lib/agents/model-invocation");
+    expect(resolveAgentModel({ modelProvider: "gateway", modelId: "anthropic/claude-3.7-sonnet-thinking" })).toEqual({
+      provider: "gateway",
+      model: "anthropic/claude-sonnet-5.5",
+    });
+    expect(resolveAgentModel({ modelProvider: null, modelId: "made/up" })).toEqual({ error: "model_not_allowed:made/up" });
   });
 });

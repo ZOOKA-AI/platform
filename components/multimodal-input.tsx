@@ -874,12 +874,12 @@ function modelBlockedReason(
   needsCredit: ReadonlySet<string>,
   canUseAgentMode: boolean
 ): string | null {
+  // A plan limit is the user's to fix, so it is named first, even before missing gateway credit.
+  if (!canUseAgentMode && paidModelIds.has(modelId)) return "يحتاج خطة مدفوعة";
   // Waiting only for AI Gateway credit: the server opens it by itself once the gateway answers.
   if (needsCredit.has(modelId)) return "يتفعّل بعد شحن رصيد البوابة";
   if (unavailable.has(modelId)) return "البوابة لا تسمح بهذا النموذج";
-  return !canUseAgentMode && paidModelIds.has(modelId)
-    ? "يحتاج خطة مدفوعة"
-    : null;
+  return null;
 }
 
 function PureModelSelectorCompact({
