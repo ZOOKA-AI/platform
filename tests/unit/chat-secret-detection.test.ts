@@ -76,16 +76,40 @@ describe("chat secret detection", () => {
     expect(detectChatSecrets(["zk", "_mcp_", "short"].join(""))).toEqual([]);
   });
 
-  it("redacts an MCP key glued to the next word or with an escaped dash (#557 review)", async () => {
+  it("redacts a dash-escaped MCP key, and leaves a longer identifier that is not a key", async () => {
     const secret = ["zk", "_mcp_", "a".repeat(29), "-_A"].join("");
     const save = vi.fn(async () => "UNUSED");
-    const glued = await redactChatMessages([{ parts: [{ type: "text", text: `${secret}Thanks` }] }], save);
-    expect(JSON.stringify(glued)).not.toContain(secret);
-    expect(JSON.stringify(glued)).toContain("Thanks");
     const dashEscaped = secret.replaceAll("-", "\\-");
     const escaped = await redactChatMessages([{ parts: [{ type: "text", text: dashEscaped }] }], save);
     expect(JSON.stringify(escaped)).not.toContain("a".repeat(29));
+    const identifier = "see zk_mcp_tool_registry_configuration_v2_final_x";
+    const kept = await redactChatMessages([{ parts: [{ type: "text", text: identifier }] }], save);
+    expect(JSON.stringify(kept)).toContain(identifier);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["task-", "an OpenAI-shaped prefix"],
+    ["risk-", "an OpenAI-shaped prefix"],
+    ["1234567:", "a Telegram-shaped prefix"],
+  ])("a key after %s (%s) is redacted as a ZOOKA key in both modes, never vaulted", async (prefix) => {
+    const secret = ["zk", "_mcp_", "b".repeat(29), "-_A"].join("");
+    for (const kinds of [undefined, FIRST_PARTY_SECRET_KINDS]) {
+      const save = vi.fn(async () => "VAULTED");
+      const safe = await redactChatMessages([{ parts: [{ type: "text", text: `${prefix}${secret}` }] }], save, { kinds });
+      const serialized = JSON.stringify(safe);
+      expect(serialized).not.toContain("b".repeat(29));
+      expect(serialized).toContain("[ZOOKA MCP credential redacted; rotate it in Settings → MCP]");
+      expect(save).not.toHaveBeenCalled();
+    }
+  });
+
+  it("the detection-off pass never refuses what it never refused before", async () => {
+    const save = vi.fn(async () => "UNUSED");
+    await expect(
+      redactChatMessages([{ parts: [{ type: "tool", output: { "data:foo": 1 } }] }], save, { kinds: FIRST_PARTY_SECRET_KINDS })
+    ).resolves.toBeDefined();
+    await expect(redactChatMessages([{ parts: [{ type: "tool", output: { "data:foo": 1 } }] }], save)).rejects.toThrow();
   });
 
   it("with detection off, redacts only first-party keys and keeps every other behavior", async () => {

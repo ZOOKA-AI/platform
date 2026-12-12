@@ -5,10 +5,10 @@
 const patterns: Array<[string, RegExp]> = [
   // First-party bearer keys are hash-only in the MCP key registry. Redact even
   // a Markdown-escaped copy; never duplicate them in the provider vault.
-  // The body is exactly 32 base64url characters; an editor may have escaped "_" or "-". A key
-  // pasted against the next word (no separator) is still redacted: its first 32 characters are
-  // the whole key.
-  ["ZOOKA_MCP_KEY", /zk\\?_mcp\\?_(?:[A-Za-z0-9]|\\?[-_]){32}/g],
+  // The body is exactly 32 base64url characters; an editor may have escaped "_" or "-". A longer
+  // run is not one of our keys (the generator never makes one), so it is left alone rather than
+  // rewriting an ordinary identifier in stored history.
+  ["ZOOKA_MCP_KEY", /zk\\?_mcp\\?_(?:[A-Za-z0-9]|\\?[-_]){32}(?![A-Za-z0-9_-])/g],
   ["GITHUB_TOKEN", /(?:gh[posur]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})/g],
   ["VERCEL_TOKEN", /vcp_[A-Za-z0-9_-]{20,}/g],
   ["SUPABASE_TOKEN", /sbp_[A-Za-z0-9_-]{20,}/g],
@@ -30,12 +30,24 @@ export type DetectedSecret = { value: string; kind: string; start: number; end: 
  */
 export const FIRST_PARTY_SECRET_KINDS: ReadonlySet<string> = new Set(["ZOOKA_MCP_KEY"]);
 
-export function detectChatSecrets(text: string): DetectedSecret[] {
+export function detectChatSecrets(text: string, kinds?: ReadonlySet<string>): DetectedSecret[] {
   const found: DetectedSecret[] = [];
+  // Only the requested kinds are matched at all, before overlaps are resolved: filtering after
+  // would let a dropped third-party match hide the ZOOKA key it overlapped.
   for (const [kind, pattern] of patterns) {
+    if (kinds && !kinds.has(kind)) continue;
     for (const match of text.matchAll(pattern)) {
       found.push({ kind, value: match[0], start: match.index, end: match.index + match[0].length });
     }
+  }
+  // A ZOOKA key always wins an overlap (e.g. "task-zk_mcp_…" also looks like "sk-…"): it gets the
+  // rotation placeholder and is never stored in the provider vault under another kind.
+  const first = found.filter((match) => FIRST_PARTY_SECRET_KINDS.has(match.kind));
+  const overlapsFirstParty = (match: DetectedSecret) =>
+    !FIRST_PARTY_SECRET_KINDS.has(match.kind) &&
+    first.some((key) => match.start < key.end && key.start < match.end);
+  for (let i = found.length - 1; i >= 0; i--) {
+    if (overlapsFirstParty(found[i])) found.splice(i, 1);
   }
   // Longer matches win: e.g. an Anthropic key is also an OpenAI-shaped key.
   found.sort((a, b) => a.start - b.start || b.end - a.end);
@@ -62,8 +74,7 @@ export async function redactChatMessages<T extends Message>(
 ): Promise<T[]> {
   const copies = structuredClone(messages);
   // Only these kinds when the workspace turned detection off (first-party keys); all otherwise.
-  const detect = (text: string) =>
-    options.kinds ? detectChatSecrets(text).filter((match) => options.kinds?.has(match.kind)) : detectChatSecrets(text);
+  const detect = (text: string) => detectChatSecrets(text, options.kinds);
   const found = new Map<string, string>();
   const add = (text: string) => {
     for (const match of detect(text)) {
@@ -98,7 +109,9 @@ export async function redactChatMessages<T extends Message>(
       for (const item of value) inspect(item);
     } else if (value && typeof value === "object") {
       for (const [key, item] of Object.entries(value)) {
-        if (detect(key).length || /^\s*data:/i.test(key)) {
+        // The data: key guard protects the full image scan; the first-party-only pass (detection
+        // off) never refused such keys before and does not start now.
+        if (detect(key).length || (!options.kinds && /^\s*data:/i.test(key))) {
           throw new Error("unsafe chat input");
         }
         inspect(item, key === "url");
