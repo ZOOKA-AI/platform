@@ -97,6 +97,7 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
         organizationId: context?.organizationId ?? null,
         isSubscribed: hasPaidPlan,
         canConnectIntegrations: !isGuest && (entitlements?.canConnectIntegrations ?? false),
+        plan: entitlements?.plan ?? "free",
         canUseAgentMode: entitlements?.canUseAgentMode ?? false,
         hasAgentPlan: isAgentPlan,
         agentRunsRemaining,

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { panelState, PANEL_PROVIDERS, PANEL_STATES } from "@/lib/agent/connector-status";
 import { enforceApprovals, requiresHumanApproval } from "@/lib/agent/permissions";
+import { refreshGatewayCredit, resetGatewayCredit } from "@/lib/ai/routing/gateway-credit";
 import { gatewayDeniedModelIds, registryModel } from "@/lib/ai/routing/registry";
 
 const ROUTE = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
@@ -50,11 +51,17 @@ describe("connector reads reach plain Chat, writes stay in paid Agent", () => {
 });
 
 describe("a model the gateway refuses is substituted once, up front", () => {
-  it("claude-haiku-4.5 is known denied, and the picker lists it as unavailable", () => {
-    expect(registryModel("anthropic/claude-haiku-4.5")?.gatewayAccess).toBe("denied");
-    expect(gatewayDeniedModelIds()).toContain("anthropic/claude-haiku-4.5");
+  it("a credit model is refused until the gateway answers one, and the picker says why", async () => {
+    resetGatewayCredit();
+    expect(registryModel("anthropic/claude-haiku-5.5")?.gatewayAccess).toBe("credit");
+    expect(gatewayDeniedModelIds()).toContain("anthropic/claude-haiku-5.5");
     expect(gatewayDeniedModelIds()).not.toContain("openai/gpt-4.1-mini");
-    expect(AVAILABILITY).toMatch(/\.\.\.gatewayDeniedModelIds\(\)/);
+    expect(AVAILABILITY).toMatch(/const credit = new Set\(gatewayDeniedModelIds\(\)\)/);
+    expect(AVAILABILITY).toMatch(/\.\.\.credit,/);
+    expect(AVAILABILITY).toMatch(/await refreshGatewayCreditWithin\(probe\)/);
+    await refreshGatewayCredit(async () => undefined);
+    expect(gatewayDeniedModelIds()).toEqual([]);
+    resetGatewayCredit();
   });
 
   it("the route swaps before the call and still reports what was asked for", () => {

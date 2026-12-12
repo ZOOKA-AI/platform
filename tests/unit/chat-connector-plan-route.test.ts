@@ -42,6 +42,7 @@ vi.mock("@/lib/db/tenant-client", () => ({
 }));
 vi.mock("@/lib/db/queries", () => ({
   getWorkspaceBilling: m.billing,
+  lowerWorkspaceUsageReservation: vi.fn(async () => undefined),
   getMessageCountByUserId: async () => 0,
   getChatById: m.chat,
   getMessagesByChatId: m.prior,
@@ -72,6 +73,8 @@ vi.mock("@/lib/ai/models", () => ({
   chatModels: [{ id: "chat-model" }],
   paidModelIds: new Set(),
   modelSupportsTools: () => true,
+  normalizeModelId: (id: string) => id,
+  DEFAULT_CHAT_MODEL: "openai/gpt-4.1-mini",
 }));
 vi.mock("@/lib/ai/model-availability", () => ({
   unavailableModelIds: () => [],
@@ -90,6 +93,8 @@ vi.mock("@/lib/ai/private-image-messages", () => ({
 vi.mock("@/lib/ai/providers", () => ({
   GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini",
   getLanguageModel: () => ({}),
+  // No gateway in tests: the credit probe never runs (#560).
+  gatewayCreditProbe: () => null,
   describeModelRoute: (id: string) => ({ provider: "fixture", expected: id }),
   modelIdentityLine: (id: string) => `model ${id}`,
 }));

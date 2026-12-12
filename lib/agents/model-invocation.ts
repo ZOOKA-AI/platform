@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db/queries";
 import * as schema from "@/lib/db/schema";
-import { allowedModelIds, modelSupportsTools } from "@/lib/ai/models";
+import { allowedModelIds, modelSupportsTools, normalizeModelId } from "@/lib/ai/models";
 
 /**
  * A real, authorized model call for a worker agent.
@@ -121,19 +121,21 @@ export function resolveAgentModel(
   agent: { modelProvider: string | null; modelId: string | null }
 ): { provider: string; model: string } | { error: string } {
   if (!agent.modelId) return { error: "model_not_configured" };
+  // An agent saved with a retired id (e.g. claude-3.7-sonnet-thinking) runs on its replacement.
+  const modelId = normalizeModelId(agent.modelId);
 
   // The registry id is "provider/model". An explicit provider column wins when it disagrees, because an
   // operator may deliberately point a model id at a compatible endpoint.
-  const fromId = agent.modelId.split("/")[0];
+  const fromId = modelId.split("/")[0];
   const provider = (agent.modelProvider ?? fromId).trim();
   if (!provider) return { error: "provider_not_configured" };
 
   // A model is usable when either the shared registry or the provider's own catalogue lists it. Nothing
   // outside both is executed, so a typo cannot become a silent fallback to some other model.
-  const known = allowedModelIds.has(agent.modelId) || (PROVIDER_MODEL_CATALOG[provider] ?? []).includes(agent.modelId);
-  if (!known) return { error: `model_not_allowed:${agent.modelId}` };
+  const known = allowedModelIds.has(modelId) || (PROVIDER_MODEL_CATALOG[provider] ?? []).includes(modelId);
+  if (!known) return { error: `model_not_allowed:${modelId}` };
 
-  return { provider, model: agent.modelId };
+  return { provider, model: modelId };
 }
 
 /**

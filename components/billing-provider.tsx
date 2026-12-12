@@ -15,6 +15,8 @@ export interface BillingState {
   organizationId: string | null;
   isSubscribed: boolean;
   canConnectIntegrations: boolean;
+  /** The workspace's plan key, for showing what a message costs on it. */
+  plan: string;
   canUseAgentMode: boolean;
   hasAgentPlan: boolean;
   agentRunsRemaining: number;
@@ -30,6 +32,7 @@ const defaultState: BillingState = {
   organizationId: null,
   isSubscribed: false,
   canConnectIntegrations: false,
+  plan: "free",
   canUseAgentMode: false,
   hasAgentPlan: false,
   agentRunsRemaining: 0,

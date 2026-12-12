@@ -111,6 +111,52 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
     expect(await count(orgB, "chat_message")).toBe(3);
   });
 
+  it("a costlier model reserves all its units at once, and never overdraws the quota", async () => {
+    const org = randomUUID();
+    await admin`INSERT INTO "Organization" (id) VALUES (${org})`;
+    const units = async () =>
+      Number((await admin`SELECT coalesce(sum(quantity), 0)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${org} AND event = 'chat_message'`)[0].n);
+    // 10 units: an 8-unit message fits, then a second 8-unit one must not (8 + 8 > 10).
+    const first = await q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 10, quantity: 8 });
+    expect(first.allowed).toBe(true);
+    expect(await units()).toBe(8);
+    const second = await q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 10, quantity: 8 });
+    expect(second).toMatchObject({ allowed: false, used: 8 });
+    // Six simultaneous 1-unit messages against the 2 units left: exactly two win.
+    const burstOne = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 10, quantity: 1 })
+      )
+    );
+    expect(burstOne.filter((r) => r.allowed)).toHaveLength(2);
+    expect(await units()).toBe(10);
+    // An invalid quantity is charged as one unit, never zero or negative.
+    for (const quantity of [0, -3, 1.5, Number.NaN]) {
+      const other = randomUUID();
+      await admin`INSERT INTO "Organization" (id) VALUES (${other})`;
+      await q.reserveWorkspaceUsage({ organizationId: other, userId: user, event: "chat_message", limit: 5, quantity });
+      expect(Number((await admin`SELECT sum(quantity)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${other}`)[0].n)).toBe(1);
+    }
+  });
+
+  it("a cheaper fallback lowers its own reservation, never raises it, and never touches another workspace", async () => {
+    const org = randomUUID();
+    const other = randomUUID();
+    await admin`INSERT INTO "Organization" (id) VALUES (${org}), (${other})`;
+    const r = await q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 100, quantity: 27 });
+    expect(r.allowed).toBe(true);
+    if (!r.allowed) return;
+    const qty = async () => Number((await admin`SELECT quantity FROM "UsageEvent" WHERE id = ${r.reservationId}`)[0].quantity);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: other, quantity: 1 });
+    expect(await qty()).toBe(27);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 40 });
+    expect(await qty()).toBe(27);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 0 });
+    expect(await qty()).toBe(27);
+    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 1 });
+    expect(await qty()).toBe(1);
+  });
+
   it("a zero limit (free plan agent runs) never reserves", async () => {
     const results = await burst(orgB, "agent_run", 0, 5);
     expect(results.every((r) => !r.allowed)).toBe(true);
