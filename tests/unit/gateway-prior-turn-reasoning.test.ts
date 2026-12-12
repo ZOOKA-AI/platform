@@ -1,6 +1,6 @@
 import type { LanguageModelV3Prompt } from "@ai-sdk/provider";
 import { expect, test } from "vitest";
-import { dropPriorTurnReasoning } from "@/lib/ai/openai-tool-history";
+import { dropAllReasoning, dropPriorTurnReasoning } from "@/lib/ai/openai-tool-history";
 import { restrictedModelFallbackMiddleware } from "@/lib/ai/providers";
 
 // The shape the SDK gives an OpenAI reasoning part replayed from a saved turn: an item id and
@@ -52,15 +52,52 @@ test("returns the same prompt when there is nothing to drop", () => {
   expect(dropPriorTurnReasoning([{ role: "user", content: [{ type: "text", text: "only" }] }])).toHaveLength(1);
 });
 
-test("an earlier assistant turn that held only reasoning keeps its place with empty text", () => {
+test("an earlier assistant turn that held only reasoning is left out, not sent empty", () => {
   const onlyReasoning: LanguageModelV3Prompt = [
     { role: "user", content: [{ type: "text", text: "a" }] },
     { role: "assistant", content: [priorReasoning] },
     { role: "user", content: [{ type: "text", text: "b" }] },
   ];
   const out = dropPriorTurnReasoning(onlyReasoning);
-  expect(out).toHaveLength(3);
-  expect(out[1]).toEqual({ role: "assistant", content: [{ type: "text", text: "" }] });
+  expect(out.map((message) => message.role)).toEqual(["user", "user"]);
+});
+
+test("earlier turns keep no OpenAI item id (rs_, msg_, fc_) on any part; other options stay", () => {
+  const withIds: LanguageModelV3Prompt = [
+    { role: "user", content: [{ type: "text", text: "a" }] },
+    {
+      role: "assistant",
+      content: [
+        priorReasoning,
+        { type: "text", text: "answer", providerOptions: { openai: { itemId: "msg_prior", phase: "final" } } },
+        { type: "tool-call", toolCallId: "c0", toolName: "getWeather", input: {}, providerOptions: { openai: { itemId: "fc_prior" } } },
+      ],
+    },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "c0", toolName: "getWeather", output: { type: "json", value: 1 }, providerOptions: { openai: { itemId: "fco_prior" } } }] },
+    { role: "user", content: [{ type: "text", text: "b" }] },
+    { role: "assistant", content: [{ type: "text", text: "now", providerOptions: { openai: { itemId: "msg_current" } } }] },
+  ];
+  const serialized = JSON.stringify(dropPriorTurnReasoning(withIds).slice(0, 3));
+  for (const id of ["rs_synthetic_prior", "msg_prior", "fc_prior", "fco_prior"]) expect(serialized).not.toContain(id);
+  expect(serialized).toContain('"phase":"final"');
+  expect(serialized).toContain('"answer"');
+  // The current turn is untouched.
+  expect(JSON.stringify(dropPriorTurnReasoning(withIds))).toContain("msg_current");
+});
+
+test("an approval continuation (prompt ending in tool messages) keeps its current-turn reasoning", () => {
+  const continuation: LanguageModelV3Prompt = [...prompt];
+  expect(continuation.at(-1)?.role).toBe("tool");
+  expect(JSON.stringify(dropPriorTurnReasoning(continuation))).toContain("rs_current_turn");
+});
+
+test("the fallback model receives none of the requested model's reasoning", () => {
+  const out = dropAllReasoning(prompt);
+  const serialized = JSON.stringify(out);
+  expect(serialized).not.toContain("rs_current_turn");
+  expect(serialized).not.toContain("rs_synthetic_prior");
+  expect(serialized).toContain("getWeather");
+  expect(out.at(-1)?.role).toBe("tool");
 });
 
 test("the OpenAI request boundary applies it; other providers' prompts are untouched", async () => {

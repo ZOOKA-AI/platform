@@ -134,21 +134,38 @@ export function dropPriorTurnReasoning(
     return prompt;
   }
   let changed = false;
-  const next = prompt.map((message, index) => {
-    if (index >= lastUser || message.role !== "assistant") {
-      return message;
+  const next: LanguageModelV3Prompt = [];
+  prompt.forEach((message, index) => {
+    if (index >= lastUser || (message.role !== "assistant" && message.role !== "tool")) {
+      next.push(message);
+      return;
     }
-    const content = message.content.filter((part) => part.type !== "reasoning");
-    if (content.length === message.content.length) {
-      return message;
+    // Earlier turns: no reasoning, and no OpenAI item ids on what remains. An id (msg_…, fc_…)
+    // refers to an item stored by the provider that wrote it; sent to another provider it fails
+    // the same way, or as "provided without its required reasoning item".
+    const content = (message.content as Array<{ type: string; providerOptions?: Record<string, unknown> }>)
+      .filter((part) => part.type !== "reasoning")
+      .map((part) => {
+        const openai = part.providerOptions?.openai as Record<string, unknown> | undefined;
+        if (!openai || !("itemId" in openai)) return part;
+        const { itemId: _itemId, ...rest } = openai;
+        return { ...part, providerOptions: { ...part.providerOptions, openai: rest } };
+      });
+    const same = content.length === message.content.length && content.every((part, i) => part === message.content[i]);
+    if (same) {
+      next.push(message);
+      return;
     }
     changed = true;
-    // An assistant turn that held only reasoning keeps an empty text, so the order of turns is
-    // unchanged.
-    return {
-      ...message,
-      content: content.length > 0 ? content : [{ type: "text" as const, text: "" }],
-    };
+    // A turn that held only reasoning is left out rather than sent as an empty message.
+    if (content.length > 0) {
+      next.push({ ...message, content } as typeof message);
+    }
   });
   return changed ? next : prompt;
+}
+
+/** For a fallback model: no reasoning from the requested model is replayed, current turn included. */
+export function dropAllReasoning(prompt: LanguageModelV3Prompt): LanguageModelV3Prompt {
+  return dropPriorTurnReasoning([...prompt, { role: "user", content: [] }]).slice(0, -1);
 }
