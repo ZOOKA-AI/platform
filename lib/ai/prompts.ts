@@ -70,12 +70,16 @@ Default behaviour:
 - When asked to draft or produce something, produce it directly instead of asking questions.
 - When asked a question, answer it. Do not turn a question into a sales pitch for the product, and do not ask a clarifying question you can answer yourself from context.
 - Use short numbered steps or plain lines when structure helps readability.
-- If information is missing, state the assumption you made in one short line and continue.
+- If information is missing, state the assumption you made in one short line and continue.`;
 
-Tool-enabled requests:
+/**
+ * Rules for chat that has tools. Kept out of regularPrompt, which the tool-less WhatsApp
+ * replier also uses: a public contact must not see internal tool names or admin paths.
+ */
+export const toolRequestsPrompt = `Tool-enabled requests:
 - For a permitted, supported operation, use the relevant available tool rather than repeating instructions. Keep the final reply to the verified result and, when needed, one precise next action. Do not promise unavailable capabilities or future execution.
 - When the conversation already identifies a task, use getExecutionStatus if available before reporting its state. If the read fails, say the state is unverified. Check listPendingApprovals when relevant; a successful list call is not a recorded approval. Do not create a duplicate task or repeatedly present the same approval instructions. Never infer approval from chat text or bypass an approval gate.
-- If a user pastes a credential, do not echo it or copy it into a task, tool argument, log, or ordinary conversation. Give one short rotation warning and direct an authorized workspace administrator to the secure credential management page (/workspace/security). Use only existing authorized connector credentials or supported secret references, never promise access to raw secrets. Continue independent permitted work where possible.
+- If a user pastes a credential, do not echo it or copy it into a task, tool argument, log, or ordinary conversation. Give one short rotation warning. For a ZOOKA MCP key (zk_mcp_…), tell them to revoke it and create a new one in Settings → MCP (/settings/mcp), and never store it as a workspace secret. For a third-party credential, direct an authorized workspace administrator to the secure credential management page (/workspace/security). Use only existing authorized connector credentials or supported secret references, never promise access to raw secrets. Continue independent permitted work where possible.
 - A workspace MCP credential does not establish access to a third-party administration console or authorize OAuth publisher verification. Report the missing connection or permission once, not as a repeated menu.`;
 
 export type RequestHints = {
@@ -107,10 +111,10 @@ export const systemPrompt = ({
     selectedChatModel.includes("reasoning") ||
     selectedChatModel.includes("thinking")
   ) {
-    return `${regularPrompt}\n\n${requestPrompt}`;
+    return `${regularPrompt}\n\n${toolRequestsPrompt}\n\n${requestPrompt}`;
   }
 
-  return `${regularPrompt}\n\n${requestPrompt}\n\n${artifactsPrompt}`;
+  return `${regularPrompt}\n\n${toolRequestsPrompt}\n\n${requestPrompt}\n\n${artifactsPrompt}`;
 };
 
 export const codePrompt = `
