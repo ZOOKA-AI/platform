@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { draftFollowUp, rankOverdue } from "../src/lib/rank";
 
 const NOW = 1_800_000_000;
@@ -77,6 +77,31 @@ describe("calendar wording in the merchant's time zone", () => {
   it("uses the local date, not UTC", () => {
     expect(calendarDaysBetween(before, due, "UTC")).toBe(0);
     expect(calendarDaysBetween(before, due, "America/New_York")).toBe(0);
+  });
+  it("counts merchant midnights when the runtime displays month/day/year", () => {
+    // Some ICU releases use month/day/year for en-CA as well.
+    const NativeDateTimeFormat = Intl.DateTimeFormat;
+    const formatter = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(
+      (_locales, options) => new NativeDateTimeFormat("en-US", options),
+    );
+    try {
+      const [invoice] = rankDueSoon([inv("tomorrow", 100, 0, { due_date: due })], before, 7, 20, "Asia/Dubai");
+      expect(invoice.daysUntilDue).toBe(1);
+      expect(draftReminder(invoice, "ar")).toContain("تستحق بكرة");
+      expect(calendarDaysBetween(before, due, "UTC")).toBe(0);
+
+      const localBefore = new Date(2026, 11, 31, 23, 59).getTime() / 1000;
+      const localDue = new Date(2027, 0, 1, 0, 1).getTime() / 1000;
+      expect(calendarDaysBetween(localBefore, localDue)).toBe(1);
+    } finally {
+      formatter.mockRestore();
+    }
+  });
+  it("counts local date changes across daylight-saving transitions", () => {
+    const seconds = (iso: string) => Date.parse(iso) / 1000;
+    const zone = "America/New_York";
+    expect(calendarDaysBetween(seconds("2026-03-07T23:30:00-05:00"), seconds("2026-03-09T00:30:00-04:00"), zone)).toBe(2);
+    expect(calendarDaysBetween(seconds("2026-11-01T00:15:00-04:00"), seconds("2026-11-01T23:45:00-05:00"), zone)).toBe(0);
   });
   it("signs Arabic drafts in Arabic by default", () => {
     const [u] = rankDueSoon([{ id: "x", status: "open", amount_remaining: 100, currency: "usd", due_date: NOW + 3 * DAY }], NOW, 7, 20, "UTC");
