@@ -1,3 +1,4 @@
+import { gatewayCreditActive } from "./gateway-credit";
 import type { TaskClassification, TaskType } from "./classifier";
 import { isAccessDenied, isCircuitOpen } from "./health";
 import { costUsd, MODEL_REGISTRY, type ModelTier, type RegistryModel } from "./registry";
@@ -116,8 +117,8 @@ export function routeModel(input: RouteInput): RouteDecision {
       ? "not served by the gateway"
       : input.unavailable.has(model.id)
         ? "provider not configured"
-        : model.gatewayAccess === "denied" || isAccessDenied(model.id)
-          ? "gateway account has no access"
+        : (model.gatewayAccess === "credit" && !gatewayCreditActive()) || isAccessDenied(model.id)
+          ? "gateway account has no credit for this model"
         : model.paid && !input.allowPaid
           ? "needs a paid plan"
           : !model.tools

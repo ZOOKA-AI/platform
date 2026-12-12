@@ -635,7 +635,11 @@ export async function reserveWorkspaceUsage(input: {
   userId: string;
   event: "chat_message" | "agent_run";
   limit: number;
+  /** Units this event uses (lib/ai/usage-units.ts); 1 when omitted. */
+  quantity?: number;
 }): Promise<UsageReservation> {
+  const quantity =
+    Number.isSafeInteger(input.quantity) && (input.quantity as number) > 0 ? (input.quantity as number) : 1;
   return await db.transaction(async (tx) => {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`usage:${input.organizationId}:${input.event}`}))`
@@ -651,7 +655,8 @@ export async function reserveWorkspaceUsage(input: {
         )
       );
     const used = Number(row?.used ?? 0);
-    if (!(input.limit > 0) || used >= input.limit) {
+    // The whole event must fit: with 1 unit left, an 8-unit message is refused, not overdrawn.
+    if (!(input.limit > 0) || used + quantity > input.limit) {
       return { allowed: false as const, used };
     }
     const [inserted] = await tx
@@ -660,7 +665,7 @@ export async function reserveWorkspaceUsage(input: {
         organizationId: input.organizationId,
         userId: input.userId,
         event: input.event,
-        quantity: 1,
+        quantity,
       })
       .returning({ id: usageEvent.id });
     if (!inserted?.id) {
@@ -668,6 +673,29 @@ export async function reserveWorkspaceUsage(input: {
     }
     return { allowed: true as const, reservationId: inserted.id, used };
   });
+}
+
+/**
+ * Lower a kept reservation to the units of the model that actually answered (a cheaper fallback
+ * after a refusal). It only ever lowers: LEAST(quantity, n), scoped by id and workspace.
+ */
+export async function lowerWorkspaceUsageReservation(input: {
+  reservationId: string;
+  organizationId: string;
+  quantity: number;
+}) {
+  if (!(Number.isSafeInteger(input.quantity) && input.quantity >= 1)) {
+    return;
+  }
+  await db
+    .update(usageEvent)
+    .set({ quantity: sql`LEAST(${usageEvent.quantity}, ${input.quantity})` })
+    .where(
+      and(
+        eq(usageEvent.id, input.reservationId),
+        eq(usageEvent.organizationId, input.organizationId)
+      )
+    );
 }
 
 /**

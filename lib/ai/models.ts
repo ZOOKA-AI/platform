@@ -1,4 +1,6 @@
 // Curated list of top models from Vercel AI Gateway
+import { registryModel } from "./routing/registry";
+
 export const DEFAULT_CHAT_MODEL = "openai/gpt-4.1-mini";
 
 export type ChatModel = {
@@ -11,8 +13,8 @@ export type ChatModel = {
 export const chatModels: ChatModel[] = [
   // Anthropic
   {
-    id: "anthropic/claude-haiku-4.5",
-    name: "Claude Haiku 4.5",
+    id: "anthropic/claude-haiku-5.5",
+    name: "Claude Haiku 5.5",
     provider: "anthropic",
     description: "Fast and affordable, great for everyday tasks",
   },
@@ -37,47 +39,67 @@ export const chatModels: ChatModel[] = [
     description: "Ultra fast and affordable",
   },
   {
-    id: "google/gemini-3-pro-preview",
-    name: "Gemini 3 Pro",
+    id: "google/gemini-3.1-pro-preview",
+    name: "Gemini 3.1 Pro",
     provider: "google",
     description: "Most capable Google model",
   },
-  // Groq (optional self-contained provider; used when no gateway or Google key exists)
+  // Open models: Groq when GROQ_API_KEY is set, otherwise the same model on the AI Gateway.
   {
     id: "groq/gpt-oss-120b",
-    name: "GPT-OSS 120B (Groq)",
+    name: "GPT-OSS 120B",
     provider: "groq",
-    description: "Open model served by Groq, free tier available",
+    description: "Open model, free tier available",
   },
   {
     id: "groq/gpt-oss-20b",
-    name: "GPT-OSS 20B (Groq)",
+    name: "GPT-OSS 20B",
     provider: "groq",
-    description: "Smaller Groq model for short answers",
+    description: "Smaller open model for short answers",
   },
   // xAI
   {
-    id: "xai/grok-4.1-fast-non-reasoning",
-    name: "Grok 4.1 Fast",
+    id: "spacexai/grok-4.20-non-reasoning",
+    name: "Grok 4.20 Fast",
     provider: "xai",
-    description: "Fast with 30K context",
+    description: "Fast, very long context",
   },
   // Reasoning models (extended thinking)
   {
-    id: "anthropic/claude-3.7-sonnet-thinking",
-    name: "Claude 3.7 Sonnet",
+    id: "anthropic/claude-sonnet-5.5",
+    name: "Claude Sonnet 5.5",
     provider: "reasoning",
     description: "Extended thinking for complex problems",
   },
   {
-    id: "xai/grok-code-fast-1-thinking",
-    name: "Grok Code Fast",
+    id: "spacexai/grok-4.20-reasoning",
+    name: "Grok 4.20 Reasoning",
     provider: "reasoning",
-    description: "Reasoning optimized for code",
+    description: "Reasoning for code and analysis",
   },
 ];
 
+/**
+ * Ids the picker used to offer that the gateway no longer serves (or that were replaced by a
+ * newer, cheaper model of the same family on 2026-12-11). A saved selection or an old chat that
+ * still names one is read as its replacement instead of being refused.
+ */
+export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {
+  "anthropic/claude-haiku-4.5": "anthropic/claude-haiku-5.5",
+  "google/gemini-3-pro-preview": "google/gemini-3.1-pro-preview",
+  "xai/grok-4.1-fast-non-reasoning": "spacexai/grok-4.20-non-reasoning",
+  "anthropic/claude-3.7-sonnet-thinking": "anthropic/claude-sonnet-5.5",
+  "xai/grok-code-fast-1-thinking": "spacexai/grok-4.20-reasoning",
+};
+
+export function normalizeModelId(modelId: string): string {
+  return Object.hasOwn(LEGACY_MODEL_ALIASES, modelId) ? LEGACY_MODEL_ALIASES[modelId] : modelId;
+}
+
 export function modelSupportsTools(modelId: string) {
+  // The registry records tool support per model, from the gateway's own tags.
+  const known = registryModel(modelId);
+  if (known) return known.tools;
   return (
     !modelId.endsWith("-thinking") &&
     !(modelId.includes("reasoning") && !modelId.includes("non-reasoning"))
@@ -88,9 +110,9 @@ export function modelSupportsTools(modelId: string) {
 export const allowedModelIds = new Set(chatModels.map((m) => m.id));
 export const paidModelIds = new Set([
   "openai/gpt-5-mini",
-  "google/gemini-3-pro-preview",
-  "anthropic/claude-3.7-sonnet-thinking",
-  "xai/grok-code-fast-1-thinking",
+  "google/gemini-3.1-pro-preview",
+  "anthropic/claude-sonnet-5.5",
+  "spacexai/grok-4.20-reasoning",
 ]);
 
 export const modelsByProvider = chatModels.reduce(

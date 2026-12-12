@@ -12,6 +12,7 @@ import {
   verifyShopifyHmac,
 } from "@/lib/integrations/oauth/app-connect";
 import { getOAuthStateSecret } from "@/lib/integrations/oauth/config";
+import { notionOAuthMetadata } from "@/lib/integrations/notion/token-refresh";
 import { applyReturnTo, rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 import {
   createOAuthState,
@@ -143,6 +144,7 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
   }
 
   let credential: string | null = null;
+  let tokenMetadata: ReturnType<typeof notionOAuthMetadata> | undefined;
   try {
     const exchange = definition.tokenRequest({ client, code, shop });
     const response = await guardedFetch(exchange.url, {
@@ -152,6 +154,7 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     credential = response.ok ? definition.credentialFrom(payload, shop) : null;
+    if (credential && provider === "notion") tokenMetadata = notionOAuthMetadata(payload);
   } catch {
     return fail("error");
   }
@@ -190,11 +193,11 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
     await saveIntegrationConnection({
       workspaceId: verified.organizationId,
       providerId: provider,
-      tokens: { accessToken: credential, tokenType: "bearer", connectedVia: "oauth", ...account.extra },
+      tokens: { accessToken: credential, tokenType: "bearer", connectedVia: "oauth", ...account.extra, ...tokenMetadata },
       scopes: definition.scopes,
       displayName: account.accountName,
       connectedBy: verified.userId,
-      expiresAt: null,
+      expiresAt: tokenMetadata?.expiresAt ? new Date(tokenMetadata.expiresAt) : null,
     });
   } catch {
     return fail("storage_failed");

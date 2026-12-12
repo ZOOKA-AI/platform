@@ -66,14 +66,31 @@ test("a mistyped groq model id fails instead of answering with another model", a
   assert.throws(() => provider.getLanguageModel("groq/not-a-real-model"), /Unknown Groq model/);
 });
 
-test("a groq model id without a key is refused, not silently downgraded", async () => {
+test("a groq model id without a Groq key runs the same open model on the gateway", async () => {
   const provider = await loadProvider({
     AI_GATEWAY_API_KEY: "gateway-key-present",
     GEMINI_API_KEY: "",
     GROQ_API_KEY: "",
   });
 
-  assert.throws(() => provider.getLanguageModel("groq/gpt-oss-20b"), /needs GROQ_API_KEY/);
+  // The same model, never a different one: openai/gpt-oss-20b answered on the free tier (2026-12-11).
+  assert.deepEqual(provider.describeModelRoute("groq/gpt-oss-20b"), {
+    provider: "gateway",
+    expected: "openai/gpt-oss-20b",
+  });
+  assert.equal(provider.canServeExactModel("groq/gpt-oss-20b"), true);
+  assert.equal(provider.getLanguageModel("groq/gpt-oss-20b").modelId, "openai/gpt-oss-20b");
+});
+
+test("a groq model id is refused when neither Groq nor the gateway can serve it", async () => {
+  const provider = await loadProvider({
+    AI_GATEWAY_API_KEY: "",
+    GEMINI_API_KEY: "direct-google",
+    GROQ_API_KEY: "",
+  });
+
+  assert.equal(provider.canServeExactModel("groq/gpt-oss-20b"), false);
+  assert.throws(() => provider.getLanguageModel("groq/gpt-oss-20b"), /neither is configured/);
 });
 
 test("existing providers keep priority when a gateway key is present", async () => {
