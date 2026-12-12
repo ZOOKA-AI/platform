@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { detectChatSecrets, redactChatMessages } from "@/lib/chat-secret-detection";
+import { detectChatSecrets, FIRST_PARTY_SECRET_KINDS, redactChatMessages } from "@/lib/chat-secret-detection";
 
 const githubTokenFixture = ["gh", "p_", "a".repeat(36)].join("");
 
@@ -74,6 +74,35 @@ describe("chat secret detection", () => {
     expect(serialized).not.toContain("a".repeat(29));
     expect(serialized).toContain("[ZOOKA MCP credential redacted; rotate it in Settings → MCP]");
     expect(detectChatSecrets(["zk", "_mcp_", "short"].join(""))).toEqual([]);
+  });
+
+  it("redacts an MCP key glued to the next word or with an escaped dash (#557 review)", async () => {
+    const secret = ["zk", "_mcp_", "a".repeat(29), "-_A"].join("");
+    const save = vi.fn(async () => "UNUSED");
+    const glued = await redactChatMessages([{ parts: [{ type: "text", text: `${secret}Thanks` }] }], save);
+    expect(JSON.stringify(glued)).not.toContain(secret);
+    expect(JSON.stringify(glued)).toContain("Thanks");
+    const dashEscaped = secret.replaceAll("-", "\\-");
+    const escaped = await redactChatMessages([{ parts: [{ type: "text", text: dashEscaped }] }], save);
+    expect(JSON.stringify(escaped)).not.toContain("a".repeat(29));
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("with detection off, redacts only first-party keys and keeps every other behavior", async () => {
+    const secret = ["zk", "_mcp_", "a".repeat(29), "-_A"].join("");
+    const save = vi.fn(async () => "UNUSED");
+    const input = [
+      { parts: [{ type: "text", text: `mcp ${secret} and github ${githubTokenFixture}` }] },
+      { parts: [{ type: "file", url: "data:image/webp;base64,AAAA" }] },
+    ];
+    const safe = await redactChatMessages(input, save, { kinds: FIRST_PARTY_SECRET_KINDS });
+    const serialized = JSON.stringify(safe);
+    expect(serialized).not.toContain(secret);
+    // The workspace chose not to vault other credentials: they are left as typed.
+    expect(serialized).toContain(githubTokenFixture);
+    // An image encoding detection-off never refused is still accepted.
+    expect(serialized).toContain("data:image/webp;base64,AAAA");
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("fails closed on vault errors and hidden credentials inside data URLs", async () => {

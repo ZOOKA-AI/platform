@@ -5,7 +5,10 @@
 const patterns: Array<[string, RegExp]> = [
   // First-party bearer keys are hash-only in the MCP key registry. Redact even
   // a Markdown-escaped copy; never duplicate them in the provider vault.
-  ["ZOOKA_MCP_KEY", /zk\\?_mcp\\?_(?:[A-Za-z0-9-]|\\?_){32}(?![A-Za-z0-9_-])/g],
+  // The body is exactly 32 base64url characters; an editor may have escaped "_" or "-". A key
+  // pasted against the next word (no separator) is still redacted: its first 32 characters are
+  // the whole key.
+  ["ZOOKA_MCP_KEY", /zk\\?_mcp\\?_(?:[A-Za-z0-9]|\\?[-_]){32}/g],
   ["GITHUB_TOKEN", /(?:gh[posur]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})/g],
   ["VERCEL_TOKEN", /vcp_[A-Za-z0-9_-]{20,}/g],
   ["SUPABASE_TOKEN", /sbp_[A-Za-z0-9_-]{20,}/g],
@@ -19,6 +22,13 @@ const patterns: Array<[string, RegExp]> = [
 ];
 
 export type DetectedSecret = { value: string; kind: string; start: number; end: number };
+
+/**
+ * Credentials ZOOKA itself issues. They are redacted from every chat whatever the workspace's
+ * secret-detection setting: they need no vault (the registry keeps only a hash), and a key left
+ * in a chat would reach the model, the stored history and exports.
+ */
+export const FIRST_PARTY_SECRET_KINDS: ReadonlySet<string> = new Set(["ZOOKA_MCP_KEY"]);
 
 export function detectChatSecrets(text: string): DetectedSecret[] {
   const found: DetectedSecret[] = [];
@@ -48,11 +58,15 @@ type SaveSecret = (kind: string, value: string) => Promise<string>;
 export async function redactChatMessages<T extends Message>(
   messages: T[],
   saveSecret: SaveSecret,
+  options: { kinds?: ReadonlySet<string> } = {},
 ): Promise<T[]> {
   const copies = structuredClone(messages);
+  // Only these kinds when the workspace turned detection off (first-party keys); all otherwise.
+  const detect = (text: string) =>
+    options.kinds ? detectChatSecrets(text).filter((match) => options.kinds?.has(match.kind)) : detectChatSecrets(text);
   const found = new Map<string, string>();
   const add = (text: string) => {
-    for (const match of detectChatSecrets(text)) {
+    for (const match of detect(text)) {
       found.set(match.value, match.kind);
       if (found.size > 100) throw new Error("unsafe chat input");
     }
@@ -63,13 +77,18 @@ export async function redactChatMessages<T extends Message>(
         // Inspect encoded image bytes too; altering a credential inside an image
         // would corrupt it, so refuse that request rather than forwarding it.
         const image = /^data:image\/(?:png|jpeg)(;base64)?,(.*)$/is.exec(value);
-        if (!image) throw new Error("unsafe chat input");
+        if (!image) {
+          // Unknown image encodings are refused only when full detection is on; the first-party
+          // pass (detection off) must not start refusing images it never refused before.
+          if (options.kinds) return;
+          throw new Error("unsafe chat input");
+        }
         const bytes = image[1]
           ? Buffer.from(image[2], "base64").toString("latin1")
           : image[2].replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
               String.fromCharCode(Number.parseInt(hex, 16)),
             );
-        if (detectChatSecrets(bytes).length) {
+        if (detect(bytes).length) {
           throw new Error("unsafe chat input");
         }
       } else {
@@ -79,7 +98,7 @@ export async function redactChatMessages<T extends Message>(
       for (const item of value) inspect(item);
     } else if (value && typeof value === "object") {
       for (const [key, item] of Object.entries(value)) {
-        if (detectChatSecrets(key).length || /^\s*data:/i.test(key)) {
+        if (detect(key).length || /^\s*data:/i.test(key)) {
           throw new Error("unsafe chat input");
         }
         inspect(item, key === "url");
@@ -124,7 +143,7 @@ export async function redactChatMessages<T extends Message>(
     const textParts = message.parts.filter((part): part is { type: "text"; text: string } =>
       Boolean(part && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string"));
     const combined = textParts.map((part) => part.text).join("");
-    const matches = detectChatSecrets(combined);
+    const matches = detect(combined);
     let offset = 0;
     for (const part of textParts) {
       const start = offset;

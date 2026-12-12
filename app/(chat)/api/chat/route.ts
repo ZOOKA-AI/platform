@@ -21,7 +21,7 @@ import { after } from "next/server";
 import { createChatTracing } from "@/lib/ai/tracing";
 import { generateChatTitle } from "@/lib/ai/generate-chat-title";
 import { storeChatSecret } from "@/lib/ai/store-chat-secret";
-import { redactChatMessages } from "@/lib/chat-secret-detection";
+import { FIRST_PARTY_SECRET_KINDS, redactChatMessages } from "@/lib/chat-secret-detection";
 import { getChatSecretDetectionEnabled } from "@/lib/db/workspace-secrets";
 import { createResumableStreamContext } from "resumable-stream";
 import type { UserType } from "@/app/(auth)/auth";
@@ -488,7 +488,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     } catch {
       return new ChatbotError("offline:chat", "Unable to securely process this message.").toResponse();
     }
-    if (secretDetectionEnabled) {
+    // ZOOKA's own keys are redacted from every chat; other providers' only when detection is on.
+    {
       try {
         const requestMessages = [
           ...(message ? [message] : []),
@@ -499,8 +500,10 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           if (!Array.isArray(item.parts)) throw new Error("invalid stored message");
           return { ...item, parts: item.parts };
         })];
-        const safe = await redactChatMessages(all, (kind, value) =>
-          storeChatSecret(workspaceContext.organizationId, session.user.id, kind, value),
+        const safe = await redactChatMessages(
+          all,
+          (kind, value) => storeChatSecret(workspaceContext.organizationId, session.user.id, kind, value),
+          { kinds: secretDetectionEnabled ? undefined : FIRST_PARTY_SECRET_KINDS },
         );
         let index = 0;
         if (message) message = safe[index++] as typeof message;
