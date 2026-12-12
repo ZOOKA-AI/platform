@@ -26,7 +26,9 @@ export function CapabilityGrid({
       dir={isArabic ? "rtl" : "ltr"}
       lang={lang}
     >
-      <ul className="space-y-6">
+      {/* Compact: sections sit side by side and each item is one short row, so the whole menu
+          fits about one phone screen instead of a long column of half-empty card rows. */}
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
         {navigationSections
           .map((section) => ({
             ...section,
@@ -37,10 +39,10 @@ export function CapabilityGrid({
           .filter((section) => section.items.length > 0)
           .map((section) => (
             <li key={section.id}>
-              <h2 className="text-muted-foreground mb-3 text-sm font-semibold">
+              <h2 className="text-muted-foreground mb-2 px-1 text-xs font-semibold">
                 {isArabic ? section.labelAr : section.labelEn}
               </h2>
-              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+              <ul className="flex flex-col gap-2">
                 {section.items.map((item) => {
                   const Icon = item.icon;
                   const notReady = item.id === "studio" && studioNotReady;
@@ -48,20 +50,22 @@ export function CapabilityGrid({
                   return (
                     <li key={item.id}>
                       <Link
-                        className="hover:bg-muted focus-visible:ring-ring flex min-h-28 flex-col items-center justify-center gap-3 rounded-xl border p-3 text-center transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                        className="hover:bg-muted focus-visible:ring-ring flex min-h-12 items-center gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors focus-visible:ring-2 focus-visible:outline-none"
                         href={item.href}
                       >
-                        {notReady && (
-                          <span
-                            className="rounded-full border px-2 py-0.5 text-[10px] leading-none"
-                            data-testid="capability-studio-not-ready"
-                          >
-                            {isArabic ? "معالجة الفيديو غير متاحة" : "Video processing unavailable"}
+                        <Icon aria-hidden="true" className="size-5 shrink-0" />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate text-sm font-medium">
+                            {isArabic ? item.labelAr : item.labelEn}
                           </span>
-                        )}
-                        <Icon aria-hidden="true" className="size-6" />
-                        <span className="text-sm font-medium">
-                          {isArabic ? item.labelAr : item.labelEn}
+                          {notReady && (
+                            <span
+                              className="text-muted-foreground truncate text-[10px] leading-tight"
+                              data-testid="capability-studio-not-ready"
+                            >
+                              {isArabic ? "معالجة الفيديو غير متاحة" : "Video processing unavailable"}
+                            </span>
+                          )}
                         </span>
                       </Link>
                     </li>

@@ -123,6 +123,10 @@ export type RunReport = {
   executions: ExecutionLogEntry[];
   /** Set when the model call itself failed, so the report never reads as a clean run. */
   modelError?: string;
+  /** Server check of the reply text against the ledger: set when the text claims an execution that did not happen. */
+  honesty?: import("@/lib/ai/execution-honesty").HonestyFinding;
+  /** Set when the run stopped at its step or time limit with work left. */
+  continuation?: { reason: "step_limit" | "time_limit"; rounds: number; autoContinue: boolean };
   generatedAt: string;
 };
 

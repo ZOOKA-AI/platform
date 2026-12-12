@@ -21,6 +21,7 @@ import { limited } from "@/lib/admin/db-limit";
 import { messageOf, probe, probeRows } from "@/lib/admin/probe";
 import { readWorkspaceCounts, type WorkspaceCounts } from "@/lib/admin/workspace-counts";
 import type { AdminSection, AdminTable, Metric } from "@/lib/admin/types";
+import { CRITICAL_TABLES, envReadiness } from "@/lib/ops/env-readiness";
 
 function startOfToday() {
   const now = new Date();
@@ -224,6 +225,48 @@ export async function getDeployments(organizationId: string): Promise<AdminSecti
           status: row.status,
           created: row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
         }));
+      }
+    ),
+    probeRows(
+      {
+        key: "env_readiness",
+        titleAr: "إعدادات هذا النشر (الأسماء فقط، لا القيم)",
+        titleEn: "This deployment's settings (names only, never values)",
+        columns: [
+          { key: "name", labelAr: "الإعداد", labelEn: "Setting" },
+          { key: "purpose", labelAr: "الغرض", labelEn: "Purpose" },
+          { key: "level", labelAr: "الأهمية", labelEn: "Level" },
+          { key: "state", labelAr: "الحالة", labelEn: "State" },
+        ],
+      },
+      async () =>
+        envReadiness().map((check) => ({
+          name: check.name,
+          purpose: `${check.purposeAr} / ${check.purposeEn}`,
+          level: check.level,
+          state: check.present ? "set" : check.level === "required" ? "MISSING" : "not set",
+        }))
+    ),
+    probeRows(
+      {
+        key: "critical_tables",
+        titleAr: "جداول أساسية في قاعدة البيانات",
+        titleEn: "Critical database tables",
+        columns: [
+          { key: "table", labelAr: "الجدول", labelEn: "Table" },
+          { key: "state", labelAr: "الحالة", labelEn: "State" },
+        ],
+      },
+      async () => {
+        const result = await db.execute(sql`
+          select t.name, to_regclass(format('public.%I', t.name)) is not null as present
+          from unnest(array[${sql.join(CRITICAL_TABLES.map((name) => sql`${name}`), sql`, `)}]::text[]) as t(name)
+        `);
+        const rows = (Array.isArray(result) ? result : (result as { rows?: unknown[] }).rows ?? []) as {
+          name: string;
+          present: boolean;
+        }[];
+        return rows.map((row) => ({ table: row.name, state: row.present ? "present" : "MISSING" }));
       }
     ),
   ]);

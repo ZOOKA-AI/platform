@@ -37,6 +37,7 @@ import { WRITE_RETRY_CODE, WRITE_RETRY_MESSAGE } from "@/lib/db/write-retry-mess
 import { ChatbotError } from "@/lib/errors";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { fetcher, fetchWithErrorHandlers, generateUUID } from "@/lib/utils";
+import { placeRecoveredReply, pollSavedReply } from "@/lib/chat/reply-recovery";
 import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import { AgentActivity } from "./agent-activity";
 import { Artifact } from "./artifact";
@@ -106,6 +107,14 @@ export function Chat({
   const currentModelIdRef = useRef(currentModelId);
   const agentModeRef = useRef(agentMode);
   const agentRunPendingRef = useRef(false);
+  // When the latest message was sent: a recovered reply must be at least this new.
+  const lastSendAtRef = useRef(0);
+  const recoveryRef = useRef<AbortController | null>(null);
+  // Set by the server when a long run stopped at its limit; the client continues once by itself.
+  const pendingContinuationRef = useRef(false);
+  const autoContinuesRef = useRef(0);
+  const continueRef = useRef<(() => void) | null>(null);
+  const recoverRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     currentModelIdRef.current = currentModelId;
@@ -197,6 +206,10 @@ export function Chat({
       },
     }),
     onData: (dataPart) => {
+      if (dataPart.type === "data-continuation") {
+        pendingContinuationRef.current = Boolean(dataPart.data?.autoContinue);
+        return;
+      }
       if (dataPart.type === "data-redacted-messages") {
         const redacted = new Map(dataPart.data.map((message) => [message.id, message.parts]));
         setMessages((current) => current.map((message) =>
@@ -211,6 +224,16 @@ export function Chat({
     onFinish: ({ isAbort, isDisconnect, isError }) => {
       const interrupted = isAbort || isDisconnect || isError;
       setResponseStopped(interrupted);
+      const continueNow = pendingContinuationRef.current && !isAbort && !isDisconnect;
+      pendingContinuationRef.current = false;
+      if (continueNow && !isGuest && autoContinuesRef.current < 1) {
+        // One automatic "continue" per message the user sent, so a long task is not handed back
+        // half done; a second stop is left to the user.
+        setTimeout(() => continueRef.current?.(), 600);
+      } else if ((isDisconnect || isError) && !isGuest) {
+        // The server keeps working after a drop and saves the reply; fetch it instead of retrying.
+        recoverRef.current?.();
+      }
       const completedAgentRun =
         agentRunPendingRef.current || agentModeRef.current;
       agentRunPendingRef.current = false;
@@ -282,6 +305,9 @@ export function Chat({
   const sendMessage = useCallback<typeof rawSendMessage>(
     (...args) => {
       setResponseStopped(false);
+      lastSendAtRef.current = Date.now();
+      recoveryRef.current?.abort();
+      autoContinuesRef.current = 0;
       if (isGuest) {
         if (guestQuota.isExhausted()) {
           setShowPaywall(true);
@@ -299,6 +325,30 @@ export function Chat({
     },
     [isGuest, guestQuota, rawSendMessage, id],
   );
+
+  continueRef.current = () => {
+    void sendMessage({
+      role: "user",
+      parts: [{ type: "text", text: lang === "ar" ? "كمّل" : "continue" }],
+    });
+    // sendMessage resets the counter for a new user turn; this send is the automatic one.
+    autoContinuesRef.current = 1;
+  };
+  recoverRef.current = () => {
+    recoveryRef.current?.abort();
+    const controller = new AbortController();
+    recoveryRef.current = controller;
+    void pollSavedReply({ chatId: id, notBefore: lastSendAtRef.current, signal: controller.signal }).then((saved) => {
+      if (!saved || controller.signal.aborted) return;
+      setMessages((current) => placeRecoveredReply(current, saved as unknown as ChatMessage));
+      setResponseStopped(false);
+      toast({
+        type: "success",
+        description: lang === "ar" ? "اكتمل الرد على الخادم وأعدنا عرضه." : "The reply finished on the server and is shown again.",
+      });
+    });
+  };
+  useEffect(() => () => recoveryRef.current?.abort(), []);
 
   // Back from a provider's consent screen (?connected=<provider> or ?connect_error=<provider>):
   // check the connection live, then resume the request that needed it. A failed check keeps the

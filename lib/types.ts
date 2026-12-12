@@ -61,6 +61,8 @@ export type CustomUIDataTypes = {
   "chat-title": string;
   "redacted-messages": Array<{ id: string; parts: unknown[] }>;
   "run-report": RunReport;
+  /** Transient: the server stopped a long run at its limit and the client may continue it once. */
+  continuation: NonNullable<RunReport["continuation"]>;
 };
 
 export type ChatMessage = UIMessage<

@@ -24,6 +24,7 @@ vi.mock("@/lib/ai/providers", () => ({ getArtifactModel: () => "test-model" }));
 vi.mock("@/lib/ai/prompts", () => ({
   codePrompt: "code-system",
   sheetPrompt: "sheet-system",
+  textDocumentWriterPrompt: "text-system",
   updateDocumentPrompt: () => "update-system",
 }));
 vi.mock("@/lib/db/queries", () => ({
