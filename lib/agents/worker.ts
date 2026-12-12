@@ -360,6 +360,8 @@ export async function runTask(
   const executionId = started.execution.id;
   const beganAt = Date.now();
   const controller = new AbortController();
+  // The timeout bounds the awaited tool phase, not the later durable settlement.
+  const toolDeadline = performance.now() + tool.timeoutMs;
   const timer = setTimeout(() => controller.abort(), tool.timeoutMs);
   // Proof of life while the tool works, so a six-second read does not look like
   // a dead worker, and a frozen one stops looking alive within the lease.
@@ -370,6 +372,7 @@ export async function runTask(
   }, HEARTBEAT_MS);
 
   let aborted = false;
+  let toolReturned = false;
   try {
     const result = await step(() =>
       tool.run({
@@ -388,6 +391,9 @@ export async function runTask(
       })
     );
     const durationMs = Date.now() - beganAt;
+    toolReturned = true;
+    aborted = controller.signal.aborted || performance.now() >= toolDeadline;
+    clearTimeout(timer);
 
     // A cancellation that landed while the tool was working outranks the result.
     const current = await step(() =>
@@ -415,6 +421,12 @@ export async function runTask(
         tool: tool.name,
         error: "cancelled_during_execution",
       };
+    }
+
+    // Even a fulfilled promise may arrive after a cooperative abort. Use the
+    // existing timeout settlement path, not the late result or its evidence.
+    if (aborted) {
+      throw new Error("tool_timeout");
     }
 
     if (!result.ok) {
@@ -553,7 +565,10 @@ export async function runTask(
     };
   } catch (error) {
     const durationMs = Date.now() - beganAt;
-    aborted = controller.signal.aborted;
+    if (!toolReturned) {
+      aborted = controller.signal.aborted || performance.now() >= toolDeadline;
+    }
+    clearTimeout(timer);
     // Driver errors can contain SQL and bound parameters. The inspection is
     // user-visible, so surface a stable reason rather than the raw query.
     const inspectionFailed = tool.name === "workspace_readiness_inspect";
