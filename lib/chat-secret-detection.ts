@@ -47,7 +47,18 @@ export function detectChatSecrets(text: string, kinds?: ReadonlySet<string>): De
     !FIRST_PARTY_SECRET_KINDS.has(match.kind) &&
     first.some((key) => match.start < key.end && key.start < match.end);
   for (let i = found.length - 1; i >= 0; i--) {
-    if (overlapsFirstParty(found[i])) found.splice(i, 1);
+    const match = found[i];
+    if (!overlapsFirstParty(match)) continue;
+    // A third-party key glued in front of a ZOOKA key: keep the part before the key if it is a
+    // complete credential of its own kind, so it is still vaulted instead of left in clear.
+    const keyStart = Math.min(...first.filter((key) => match.start < key.end && key.start < match.end).map((key) => key.start));
+    const head = text.slice(match.start, keyStart);
+    const pattern = patterns.find(([kind]) => kind === match.kind)?.[1];
+    if (head && pattern && new RegExp(`^(?:${pattern.source})$`).test(head)) {
+      found[i] = { ...match, value: head, end: keyStart };
+    } else {
+      found.splice(i, 1);
+    }
   }
   // Longer matches win: e.g. an Anthropic key is also an OpenAI-shaped key.
   found.sort((a, b) => a.start - b.start || b.end - a.end);

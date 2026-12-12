@@ -104,6 +104,17 @@ describe("chat secret detection", () => {
     }
   });
 
+  it("a third-party key glued in front of a ZOOKA key is still vaulted, the key still redacted", async () => {
+    const key = ["zk", "_mcp_", "d".repeat(29), "-_A"].join("");
+    const anthropic = ["sk", "-ant-", "c".repeat(25)].join("");
+    const save = vi.fn(async (kind: string) => `${kind}_1`);
+    const safe = JSON.stringify(await redactChatMessages([{ parts: [{ type: "text", text: `${anthropic}${key}` }] }], save));
+    expect(safe).not.toContain("c".repeat(25));
+    expect(safe).not.toContain("d".repeat(29));
+    expect(save).toHaveBeenCalledWith("ANTHROPIC_KEY", anthropic);
+    expect(save).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining("zk_mcp_"));
+  });
+
   it("the detection-off pass never refuses what it never refused before", async () => {
     const save = vi.fn(async () => "UNUSED");
     await expect(
