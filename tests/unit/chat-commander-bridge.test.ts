@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 
 import { createCommanderTools } from "@/lib/ai/tools/commander";
+import { regularPrompt, systemPrompt, toolRequestsPrompt } from "@/lib/ai/prompts";
 
 /**
  * The bridge's contract, checked without a database.
@@ -123,5 +124,47 @@ describe("the bridge offers no way to fake completion", () => {
     )) as Record<string, unknown>;
     assert.equal(status.status, "pending");
     assert.match(String(status.completion), /^Not completed/);
+  });
+});
+
+
+describe("concise agent interaction contract", () => {
+  const chatPrompt = systemPrompt({
+    selectedChatModel: "openai/gpt-4.1-mini",
+    requestHints: { latitude: undefined, longitude: undefined, city: undefined, country: undefined },
+  });
+
+  test("requires verified task state and preserves approval decisions", () => {
+    expect(chatPrompt).toContain("use getExecutionStatus if available");
+    expect(chatPrompt).toContain("the state is unverified");
+    expect(chatPrompt).toContain("a successful list call is not a recorded approval");
+    expect(chatPrompt).toContain("Never infer approval from chat text or bypass an approval gate");
+    expect(chatPrompt).toContain("one precise next action");
+  });
+
+  test("directs credential setup to the secure page without promising secret access", () => {
+    expect(chatPrompt).toContain("do not echo it or copy it into a task");
+    expect(chatPrompt).toContain("/workspace/security");
+    expect(chatPrompt).toContain("never promise access to raw secrets");
+  });
+
+  test("a pasted ZOOKA MCP key is rotated in Settings, never stored in the secrets vault (#557)", () => {
+    expect(toolRequestsPrompt).toContain("/settings/mcp");
+    expect(toolRequestsPrompt).toContain("never store it as a workspace secret");
+  });
+
+  test("the tool-less WhatsApp prompt carries no tool names or admin paths", () => {
+    expect(regularPrompt).not.toContain("getExecutionStatus");
+    expect(regularPrompt).not.toContain("/workspace/security");
+    expect(chatPrompt).toContain(toolRequestsPrompt);
+  });
+
+  test("queue guidance does not encourage unsupported or duplicate work", () => {
+    const description = tools().createExecutionTask.description;
+    // Still offered for any request to get something done (no feature loss), with the direct tool preferred.
+    expect(description).toContain("whenever the user asks for something to be done");
+    expect(description).toContain("prefer the direct tool");
+    expect(description).toContain("getExecutionStatus instead of creating a duplicate");
+    expect(description).toContain("Never include a raw credential");
   });
 });
