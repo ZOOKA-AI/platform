@@ -237,6 +237,34 @@ describe("chat POST secret handling", () => {
     expect(JSON.stringify(mocks.title.mock.calls)).toContain(secret);
   });
 
+  it("redacts a ZOOKA MCP key even when the workspace turned detection off (#557 review)", async () => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.enabled.mockResolvedValue(false);
+    const mcpKey = ["zk", "_mcp_", "q".repeat(29), "-_A"].join("");
+    const response = await POST(post({
+      message: { id, role: "user", parts: [{ type: "text", text: `my key ${mcpKey} and ${secret}` }] },
+    }));
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(mocks.create).not.toHaveBeenCalled();
+    for (const payload of [mocks.saveMessages.mock.calls, mocks.title.mock.calls, mocks.model.mock.calls, mocks.writes]) {
+      expect(JSON.stringify(payload)).not.toContain(mcpKey);
+    }
+    // The workspace's own choice still applies to third-party credentials.
+    expect(JSON.stringify(mocks.saveMessages.mock.calls)).toContain(secret);
+  });
+
+  it("with detection off, a malformed stored row neither blocks the chat nor gets rewritten", async () => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.enabled.mockResolvedValue(false);
+    mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+    mocks.prior.mockResolvedValue([{ id: "legacy", chatId: id, role: "assistant", parts: "legacy text", attachments: [], createdAt: new Date() }]);
+    const response = await POST(post({ message: { id: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5c", role: "user", parts: [{ type: "text", text: "hello" }] } }));
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(mocks.updateMessage).not.toHaveBeenCalledWith(expect.objectContaining({ id: "legacy" }));
+  });
+
   it("fails closed without logging or invoking title, storage or model when the vault fails", async () => {
     const { POST } = await import("@/app/(chat)/api/chat/route");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

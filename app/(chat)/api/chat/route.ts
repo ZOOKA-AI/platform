@@ -21,7 +21,7 @@ import { after } from "next/server";
 import { createChatTracing } from "@/lib/ai/tracing";
 import { generateChatTitle } from "@/lib/ai/generate-chat-title";
 import { storeChatSecret } from "@/lib/ai/store-chat-secret";
-import { redactChatMessages } from "@/lib/chat-secret-detection";
+import { FIRST_PARTY_SECRET_KINDS, redactChatMessages } from "@/lib/chat-secret-detection";
 import { getChatSecretDetectionEnabled } from "@/lib/db/workspace-secrets";
 import { createResumableStreamContext } from "resumable-stream";
 import type { UserType } from "@/app/(auth)/auth";
@@ -488,19 +488,27 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     } catch {
       return new ChatbotError("offline:chat", "Unable to securely process this message.").toResponse();
     }
-    if (secretDetectionEnabled) {
+    // ZOOKA's own keys are redacted from every chat; other providers' only when detection is on.
+    {
       try {
         const requestMessages = [
           ...(message ? [message] : []),
           ...(messages ?? []),
           ...(history ?? []),
         ];
-        const all = [...requestMessages, ...messagesFromDb.map((item) => {
-          if (!Array.isArray(item.parts)) throw new Error("invalid stored message");
-          return { ...item, parts: item.parts };
-        })];
-        const safe = await redactChatMessages(all, (kind, value) =>
-          storeChatSecret(workspaceContext.organizationId, session.user.id, kind, value),
+        // Full detection refuses a malformed stored row, as before. The first-party-only pass
+        // (detection off) leaves such a row out instead: those chats never refused before, and the
+        // row is never rewritten, so nothing in it is lost.
+        const scannedDb = messagesFromDb.filter((item) => {
+          if (Array.isArray(item.parts)) return true;
+          if (secretDetectionEnabled) throw new Error("invalid stored message");
+          return false;
+        });
+        const all = [...requestMessages, ...scannedDb.map((item) => ({ ...item, parts: item.parts as unknown[] }))];
+        const safe = await redactChatMessages(
+          all,
+          (kind, value) => storeChatSecret(workspaceContext.organizationId, session.user.id, kind, value),
+          { kinds: secretDetectionEnabled ? undefined : FIRST_PARTY_SECRET_KINDS },
         );
         let index = 0;
         if (message) message = safe[index++] as typeof message;
@@ -517,7 +525,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         ).map((item) => ({ id: item.id, parts: item.parts }));
         const safeDb = safe.slice(index) as DBMessage[];
         for (let i = 0; i < safeDb.length; i++) {
-          if (JSON.stringify(safeDb[i].parts) !== JSON.stringify(messagesFromDb[i].parts)) {
+          if (JSON.stringify(safeDb[i].parts) !== JSON.stringify(scannedDb[i].parts)) {
             await updateMessage({
               id: safeDb[i].id,
               parts: safeDb[i].parts,
@@ -525,7 +533,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             });
           }
         }
-        messagesFromDb = safeDb;
+        const safeById = new Map(safeDb.map((item) => [item.id, item]));
+        messagesFromDb = messagesFromDb.map((item) => safeById.get(item.id) ?? item);
       } catch {
         // Never log a detector, database, or validation error: it may contain input.
         return new ChatbotError("offline:chat", "Unable to securely process this message.").toResponse();

@@ -5,7 +5,10 @@
 const patterns: Array<[string, RegExp]> = [
   // First-party bearer keys are hash-only in the MCP key registry. Redact even
   // a Markdown-escaped copy; never duplicate them in the provider vault.
-  ["ZOOKA_MCP_KEY", /zk\\?_mcp\\?_(?:[A-Za-z0-9-]|\\?_){32}(?![A-Za-z0-9_-])/g],
+  // The body is exactly 32 base64url characters; an editor may have escaped "_" or "-". A longer
+  // run is not one of our keys (the generator never makes one), so it is left alone rather than
+  // rewriting an ordinary identifier in stored history.
+  ["ZOOKA_MCP_KEY", /zk\\?_mcp\\?_(?:[A-Za-z0-9]|\\?[-_]){32}(?![A-Za-z0-9_-])/g],
   ["GITHUB_TOKEN", /(?:gh[posur]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})/g],
   ["VERCEL_TOKEN", /vcp_[A-Za-z0-9_-]{20,}/g],
   ["SUPABASE_TOKEN", /sbp_[A-Za-z0-9_-]{20,}/g],
@@ -20,11 +23,41 @@ const patterns: Array<[string, RegExp]> = [
 
 export type DetectedSecret = { value: string; kind: string; start: number; end: number };
 
-export function detectChatSecrets(text: string): DetectedSecret[] {
+/**
+ * Credentials ZOOKA itself issues. They are redacted from every chat whatever the workspace's
+ * secret-detection setting: they need no vault (the registry keeps only a hash), and a key left
+ * in a chat would reach the model, the stored history and exports.
+ */
+export const FIRST_PARTY_SECRET_KINDS: ReadonlySet<string> = new Set(["ZOOKA_MCP_KEY"]);
+
+export function detectChatSecrets(text: string, kinds?: ReadonlySet<string>): DetectedSecret[] {
   const found: DetectedSecret[] = [];
+  // Only the requested kinds are matched at all, before overlaps are resolved: filtering after
+  // would let a dropped third-party match hide the ZOOKA key it overlapped.
   for (const [kind, pattern] of patterns) {
+    if (kinds && !kinds.has(kind)) continue;
     for (const match of text.matchAll(pattern)) {
       found.push({ kind, value: match[0], start: match.index, end: match.index + match[0].length });
+    }
+  }
+  // A ZOOKA key always wins an overlap (e.g. "task-zk_mcp_…" also looks like "sk-…"): it gets the
+  // rotation placeholder and is never stored in the provider vault under another kind.
+  const first = found.filter((match) => FIRST_PARTY_SECRET_KINDS.has(match.kind));
+  const overlapsFirstParty = (match: DetectedSecret) =>
+    !FIRST_PARTY_SECRET_KINDS.has(match.kind) &&
+    first.some((key) => match.start < key.end && key.start < match.end);
+  for (let i = found.length - 1; i >= 0; i--) {
+    const match = found[i];
+    if (!overlapsFirstParty(match)) continue;
+    // A third-party key glued in front of a ZOOKA key: keep the part before the key if it is a
+    // complete credential of its own kind, so it is still vaulted instead of left in clear.
+    const keyStart = Math.min(...first.filter((key) => match.start < key.end && key.start < match.end).map((key) => key.start));
+    const head = text.slice(match.start, keyStart);
+    const pattern = patterns.find(([kind]) => kind === match.kind)?.[1];
+    if (head && pattern && new RegExp(`^(?:${pattern.source})$`).test(head)) {
+      found[i] = { ...match, value: head, end: keyStart };
+    } else {
+      found.splice(i, 1);
     }
   }
   // Longer matches win: e.g. an Anthropic key is also an OpenAI-shaped key.
@@ -48,11 +81,14 @@ type SaveSecret = (kind: string, value: string) => Promise<string>;
 export async function redactChatMessages<T extends Message>(
   messages: T[],
   saveSecret: SaveSecret,
+  options: { kinds?: ReadonlySet<string> } = {},
 ): Promise<T[]> {
   const copies = structuredClone(messages);
+  // Only these kinds when the workspace turned detection off (first-party keys); all otherwise.
+  const detect = (text: string) => detectChatSecrets(text, options.kinds);
   const found = new Map<string, string>();
   const add = (text: string) => {
-    for (const match of detectChatSecrets(text)) {
+    for (const match of detect(text)) {
       found.set(match.value, match.kind);
       if (found.size > 100) throw new Error("unsafe chat input");
     }
@@ -63,13 +99,18 @@ export async function redactChatMessages<T extends Message>(
         // Inspect encoded image bytes too; altering a credential inside an image
         // would corrupt it, so refuse that request rather than forwarding it.
         const image = /^data:image\/(?:png|jpeg)(;base64)?,(.*)$/is.exec(value);
-        if (!image) throw new Error("unsafe chat input");
+        if (!image) {
+          // Unknown image encodings are refused only when full detection is on; the first-party
+          // pass (detection off) must not start refusing images it never refused before.
+          if (options.kinds) return;
+          throw new Error("unsafe chat input");
+        }
         const bytes = image[1]
           ? Buffer.from(image[2], "base64").toString("latin1")
           : image[2].replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
               String.fromCharCode(Number.parseInt(hex, 16)),
             );
-        if (detectChatSecrets(bytes).length) {
+        if (detect(bytes).length) {
           throw new Error("unsafe chat input");
         }
       } else {
@@ -79,7 +120,9 @@ export async function redactChatMessages<T extends Message>(
       for (const item of value) inspect(item);
     } else if (value && typeof value === "object") {
       for (const [key, item] of Object.entries(value)) {
-        if (detectChatSecrets(key).length || /^\s*data:/i.test(key)) {
+        // The data: key guard protects the full image scan; the first-party-only pass (detection
+        // off) never refused such keys before and does not start now.
+        if (detect(key).length || (!options.kinds && /^\s*data:/i.test(key))) {
           throw new Error("unsafe chat input");
         }
         inspect(item, key === "url");
@@ -124,7 +167,7 @@ export async function redactChatMessages<T extends Message>(
     const textParts = message.parts.filter((part): part is { type: "text"; text: string } =>
       Boolean(part && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string"));
     const combined = textParts.map((part) => part.text).join("");
-    const matches = detectChatSecrets(combined);
+    const matches = detect(combined);
     let offset = 0;
     for (const part of textParts) {
       const start = offset;
