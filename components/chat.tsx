@@ -29,7 +29,7 @@ import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
 import { useSession } from "next-auth/react";
 import { readAgentModePreference, writeAgentModePreference } from "@/lib/agent/agent-mode-preference";
-import { checkReturningConnection, rememberLastUserMessage } from "@/lib/agent/pending-task";
+import { checkReturningConnection, rememberLastUserMessage, supersedePendingTask } from "@/lib/agent/pending-task";
 import { modelSupportsTools } from "@/lib/ai/models";
 import { templateChatPrompt } from "@/lib/studio";
 import type { Vote } from "@/lib/db/schema";
@@ -144,7 +144,7 @@ export function Chat({
     sendMessage: rawSendMessage,
     status,
     stop,
-    regenerate,
+    regenerate: rawRegenerate,
     resumeStream,
     addToolApprovalResponse,
   } = useChat<ChatMessage>({
@@ -292,12 +292,21 @@ export function Chat({
       if (!isGuest && agentModeRef.current) {
         agentRunPendingRef.current = true;
       }
-      const sent = args[0] as { parts?: Array<{ type: string; text?: string }> } | undefined;
+      const sent = args[0] as { id?: string; messageId?: string; parts?: Array<{ type: string; text?: string }> } | undefined;
       const sentText = (sent?.parts ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");
-      if (sentText) rememberLastUserMessage(id, sentText);
+      supersedePendingTask(id);
+      rememberLastUserMessage(id, sentText, sent?.messageId ?? sent?.id);
       return rawSendMessage(...args);
     },
     [isGuest, guestQuota, rawSendMessage, id],
+  );
+
+  const regenerate = useCallback<typeof rawRegenerate>(
+    (...args) => {
+      supersedePendingTask(id);
+      return rawRegenerate(...args);
+    },
+    [id, rawRegenerate],
   );
 
   // Back from a provider's consent screen (?connected=<provider> or ?connect_error=<provider>):
@@ -317,7 +326,7 @@ export function Chat({
       });
       return;
     }
-    void checkReturningConnection(id, connected as string).then(({ verified, provider, task, state, httpStatus }) => {
+    void checkReturningConnection(id, connected as string, searchParams.get("googleProducts")).then(({ verified, provider, task, state, httpStatus }) => {
       if (verified) {
         toast({
           type: "success",

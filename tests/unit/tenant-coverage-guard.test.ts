@@ -38,6 +38,9 @@ const SCOPE_MARKERS = [
   // Provider routes commit authenticated DB phases around external I/O instead
   // of keeping a request transaction open across the provider call.
   "runInTenantPhase(",
+  // Personal connector callers bind the authenticated organization/user once;
+  // this factory opens a short runInTenantPhase for every DB-only callback.
+  "integrationDbPhases(",
 ];
 
 /**
@@ -57,8 +60,6 @@ const EXEMPT: Record<string, string> = {
   "app/admin/referrals/actions.ts":
     "super-admin partner writes (requirePlatformRole super_admin), audited, not tenant data",
   "app/api/admin/migrate/route.ts": "token-gated schema migration, no tenant scope",
-  "app/api/admin/control/route.ts":
-    "platform-admin gated (requirePlatformRole), audited platform switches and approvals, intentionally cross-tenant",
   "app/api/admin/overview/route.ts": "platform-admin gated (requirePlatformRole) overview of the admin's workspace",
   "app/api/admin/users/route.ts": "platform-admin gated (requirePlatformRole) user list of the admin's workspace",
   "app/api/leads/ingest/route.ts": "authenticated by x-leads-key header, no user session",

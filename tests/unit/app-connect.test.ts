@@ -15,6 +15,9 @@ vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole }));
 vi.mock("@/lib/integrations/catalog", () => ({ saveIntegrationConnection }));
 vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements }));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+}));
 
 import {
   APP_CONNECT,
@@ -156,6 +159,7 @@ describe("shopify one-click flow", () => {
     expect(saveIntegrationConnection).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: "org-a",
+        userId: "user-a",
         providerId: "shopify",
         displayName: "My Store",
         tokens: expect.objectContaining({ accessToken: "shpat_live|mystore.myshopify.com" }),
@@ -177,7 +181,7 @@ describe("shopify one-click flow", () => {
   test("refuses when another user finishes the flow", async () => {
     const { state, cookie } = stateFrom(await startShopify("mystore"));
     requireWorkspaceRole.mockResolvedValue({
-      organizationId: "org-b",
+      organizationId: "org-a",
       user: { id: "user-b", type: "regular" },
       role: "owner",
     });

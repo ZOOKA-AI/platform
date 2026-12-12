@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
 import { agentAllowsTool } from "@/lib/agents/agent-tools";
 import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 /**
  * Can the internal-write allowlist be used to get around a permission or an approval?
@@ -66,6 +67,7 @@ beforeAll(async () => {
   ]) {
     await apply(readFileSync(join(process.cwd(), "lib/db/migrations", file), "utf8"));
   }
+  await applyTaskActorFixture(pg);
   db = drizzle(pg, { schema });
   holder.db = db;
 }, 60_000);

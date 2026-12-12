@@ -11,6 +11,7 @@ vi.mock("@/lib/db/queries", () => ({ get db() { return state.db; } }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: async () => state.caller }));
 vi.mock("@/lib/db/request-tenant", () => ({ withRequestTenantHandler: (handler: unknown) => handler }));
 
+import { bindIntegrationActor } from "@/lib/integrations/db-phase";
 import * as store from "@/lib/db/workspace-secrets";
 import { decryptWorkspaceSecret, encryptWorkspaceSecret } from "@/lib/workspace/secrets/crypto";
 import * as collection from "@/app/api/workspace/secrets/route";
@@ -44,6 +45,7 @@ beforeAll(async () => {
     INSERT INTO "Organization" VALUES ('${ORG_A}'), ('${ORG_B}');
     INSERT INTO "User" VALUES ('${USER}')`);
   await pg.exec(migration);
+  await pg.exec('ALTER TABLE "WorkspaceSecret" ADD COLUMN "lastModifiedBy" uuid');
   state.db = drizzle(pg);
 });
 beforeEach(async () => {
@@ -127,10 +129,10 @@ describe("workspace secrets", () => {
     expect(await store.getWorkspaceSecretValue(ORG_A, "KEY")).toBe(value);
     expect((await store.getWorkspaceSecretMetadata(ORG_A, "KEY"))?.lastUsedAt).toBeInstanceOf(Date);
     expect(await store.getWorkspaceSecretValue(ORG_B, "MISSING")).toBeNull();
-    expect(await store.rotateWorkspaceSecret(ORG_B, "MISSING", value)).toBeNull();
+    expect(await store.rotateWorkspaceSecret(ORG_B, "MISSING", value, USER)).toBeNull();
     expect(await store.deleteWorkspaceSecret(ORG_B, "MISSING")).toBe(false);
     const rotated = [value, "rotated"].join("-");
-    expect(await store.rotateWorkspaceSecret(ORG_A, "KEY", rotated)).not.toBeNull();
+    expect(await store.rotateWorkspaceSecret(ORG_A, "KEY", rotated, USER)).not.toBeNull();
     expect(await store.getWorkspaceSecretValue(ORG_A, "KEY")).toBe(rotated);
     expect(await store.deleteWorkspaceSecret(ORG_A, "KEY")).toBe(true);
     expect(await store.listWorkspaceSecrets(ORG_A)).toEqual([]);
@@ -217,7 +219,10 @@ describe("workspace secrets", () => {
   test("named GitHub probe uses scoped secret only and never echoes upstream data or errors", async () => {
     await store.createWorkspaceSecret({ organizationId: ORG_A, name: "KEY", value, createdBy: USER });
     const run = (organizationId: string, fetchImpl: typeof fetch) => githubRepoProbe.run({
-      organizationId, agentId: "agent", payload: { repo: "ZOOKA-AI/chatbot", secretName: "KEY" },
+      organizationId, agentId: "agent",
+      actor: { organizationId, userId: USER },
+      runDb: bindIntegrationActor({ organizationId, userId: USER }, (work) => work()),
+      payload: { repo: "ZOOKA-AI/chatbot", secretName: "KEY" },
       signal: new AbortController().signal, fetchImpl,
     });
     const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {

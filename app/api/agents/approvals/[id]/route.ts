@@ -80,6 +80,7 @@ async function POSTHandler(
   let approval;
   try {
     approval = await decideApproval({
+      viewerUserId: caller.userId,
       organizationId: callerOrganizationId(caller),
       approvalId: parsedId.data,
       decision: parsed.data.decision,

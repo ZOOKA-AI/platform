@@ -99,7 +99,7 @@ describe("admin overview rendering", () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(await stream.finished).toContain("unavailable right now");
       expect(stream.html()).toContain('href="/admin"');
-      expect(getCommandOverview).toHaveBeenCalledWith(admin.organizationId);
+      expect(getCommandOverview).toHaveBeenCalledWith(admin.organizationId, admin.userId);
     } finally {
       stream.abort();
     }
@@ -115,7 +115,7 @@ describe("admin overview rendering", () => {
     expect(html).toContain("Total users");
     expect(html).toContain("unavailable right now");
     expect(html).not.toContain("internal database error");
-    expect(getCommandCenter).toHaveBeenCalledWith(admin.platformRole);
+    expect(getCommandCenter).toHaveBeenCalledWith(admin.platformRole, admin);
   });
 
   it("does not start either aggregate when access is denied", async () => {

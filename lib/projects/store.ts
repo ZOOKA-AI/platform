@@ -1,3 +1,4 @@
+import { taskViewerPredicate } from "@/lib/agents/task-visibility";
 import "server-only";
 
 import { and, desc, eq, isNull, ne } from "drizzle-orm";
@@ -279,12 +280,14 @@ export async function listProjectAgents(
 
 export async function listProjectTasks(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   projectId: string;
   limit?: number;
 }) {
   return db
     .select({
       id: agentTask.id,
+      actorUserId: agentTask.actorUserId,
       title: agentTask.title,
       status: agentTask.status,
       ownerAgentId: agentTask.ownerAgentId,
@@ -295,7 +298,7 @@ export async function listProjectTasks(input: {
       reportedAt: agentTask.reportedAt,
     })
     .from(agentTask)
-    .where(and(eq(agentTask.organizationId, input.organizationId), eq(agentTask.projectId, input.projectId)))
+    .where(and(eq(agentTask.organizationId, input.organizationId), eq(agentTask.projectId, input.projectId), taskViewerPredicate(input.viewerUserId)))
     .orderBy(desc(agentTask.createdAt))
     .limit(Math.min(Math.max(input.limit ?? 20, 1), 100));
 }
@@ -315,6 +318,7 @@ export type ProjectExecutionRow = {
 /** Execution evidence for a project, read through its tasks rather than copied to a second place. */
 export async function listProjectExecutions(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   projectId: string;
   limit?: number;
 }): Promise<ProjectExecutionRow[]> {
@@ -333,7 +337,7 @@ export async function listProjectExecutions(input: {
     })
     .from(agentExecution)
     .innerJoin(agentTask, eq(agentTask.id, agentExecution.taskId))
-    .where(and(eq(agentTask.organizationId, input.organizationId), eq(agentTask.projectId, input.projectId)))
+    .where(and(eq(agentTask.organizationId, input.organizationId), eq(agentTask.projectId, input.projectId), taskViewerPredicate(input.viewerUserId)))
     .orderBy(desc(agentExecution.startedAt))
     .limit(Math.min(Math.max(input.limit ?? 20, 1), 100));
   return rows as ProjectExecutionRow[];

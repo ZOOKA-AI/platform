@@ -22,7 +22,7 @@ async function POSTHandler(_request: Request, context: Params) {
   const { token } = await context.params;
   const result = await withCommanderScope(
     workspace.organizationId,
-    () => copyAgentTemplate(token, workspace.organizationId),
+    () => copyAgentTemplate(token, workspace.organizationId, workspace.user.id),
     workspace.user.id
   );
   if (!result) return json({ error: "not_found" }, 404);

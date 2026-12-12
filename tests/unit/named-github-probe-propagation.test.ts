@@ -18,9 +18,9 @@ vi.mock("@/lib/agents/commander-scope", () => ({
   withCommanderScope: async (_organizationId: string, work: () => Promise<unknown>) => work(),
 }));
 vi.mock("@/lib/agents/auth", () => ({
-  resolveCaller: async () => ({ kind: "user", userId: "user-1" }),
+  resolveCaller: async () => ({ kind: "owner", userId: "aaaaaaaa-1111-4111-8111-111111111111" }),
   canManage: () => true,
-  callerOrganizationId: () => "org-a",
+  callerOrganizationId: () => "11111111-1111-4111-8111-111111111111",
   badRequest: (error: string) => Response.json({ error }, { status: 400 }),
   unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
   json: (body: unknown, status = 200) => Response.json(body, { status }),
@@ -30,7 +30,7 @@ vi.mock("@/lib/agents/worker", () => ({ executionReport: async () => null }));
 vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
 vi.mock("@/lib/agents/worker-credentials", () => ({
   resolveNamedWorkspaceCredential: async (organizationId: string, name: string) =>
-    organizationId === "org-a" && name === "GITHUB_KEY"
+    organizationId === "11111111-1111-4111-8111-111111111111" && name === "GITHUB_KEY"
       ? { ok: true, token: state.credential, source: "workspace" }
       : { ok: false, error: "credential_missing", detail: "Workspace secret not found." },
   resolveWorkspaceCredential: async () => ({ ok: false, error: "not_connected", detail: "Not connected." }),
@@ -40,6 +40,7 @@ vi.mock("@/lib/agents/worker-credentials", () => ({
 import { POST } from "@/app/api/agents/tasks/route";
 import { createCommanderTools } from "@/lib/ai/tools/commander";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
+import { bindIntegrationActor } from "@/lib/integrations/db-phase";
 import { githubRepoInspect, githubRepoProbe } from "@/lib/agents/worker-tools/github-inspect";
 
 const payload = { tool: "github_repo_probe" as const, repo: "zooka-ai/chatbot", secretName: "GITHUB_KEY" };
@@ -53,16 +54,16 @@ describe("named GitHub probe task propagation", () => {
   test("API and chat preserve the declared secret name, not credential fields", async () => {
     const body = { title: "Check access", instruction: "Check access to the repository", payload };
     expect((await POST(request(body))).status).toBe(201);
-    expect(state.created.at(-1)).toMatchObject({ organizationId: "org-a", payload });
+    expect(state.created.at(-1)).toMatchObject({ organizationId: "11111111-1111-4111-8111-111111111111", actorUserId: "aaaaaaaa-1111-4111-8111-111111111111", payload });
     expect((await POST(request({ ...body, payload: { ...payload, token: "x" } }))).status).toBe(400);
     expect((await POST(request({ ...body, payload: { ...payload, secretName: "bad-name" } }))).status).toBe(400);
 
-    const chat = createCommanderTools({ organizationId: "org-a", userId: "user-1", canManage: true });
+    const chat = createCommanderTools({ organizationId: "11111111-1111-4111-8111-111111111111", userId: "aaaaaaaa-1111-4111-8111-111111111111", canManage: true, agentAccessAuthorized: true });
     const result = await chat.createExecutionTask.execute!(
       body, { toolCallId: "probe", messages: [] } as never
     );
     expect(result).toMatchObject({ ok: true, status: "pending" });
-    expect(state.created.at(-1)).toMatchObject({ organizationId: "org-a", payload });
+    expect(state.created.at(-1)).toMatchObject({ organizationId: "11111111-1111-4111-8111-111111111111", actorUserId: "aaaaaaaa-1111-4111-8111-111111111111", payload });
   });
 
   test("scheduler payload reaches the separate probe, without echoing errors or response content", async () => {
@@ -74,15 +75,19 @@ describe("named GitHub probe task propagation", () => {
     }) as unknown as typeof fetch;
     const run = (organizationId: string, fetcher: typeof fetch) => githubRepoProbe.run({
       organizationId, agentId: "agent", payload: taskPayload,
+      actor: { organizationId, userId: "aaaaaaaa-1111-4111-8111-111111111111" },
+      runDb: bindIntegrationActor({ organizationId, userId: "aaaaaaaa-1111-4111-8111-111111111111" }, (work) => work()),
       signal: new AbortController().signal, fetchImpl: fetcher,
     });
-    const result = await run("org-a", fetchImpl);
+    const result = await run("11111111-1111-4111-8111-111111111111", fetchImpl);
     expect(result).toMatchObject({ ok: true, evidence: { accessible: true } });
     expect(JSON.stringify(result)).not.toContain(state.credential);
-    expect((await run("org-b", fetchImpl)).ok).toBe(false);
-    expect(JSON.stringify(await run("org-a", async () => { throw new Error(state.credential); }))).not.toContain(state.credential);
+    expect((await run("22222222-2222-4222-8222-222222222222", fetchImpl)).ok).toBe(false);
+    expect(JSON.stringify(await run("11111111-1111-4111-8111-111111111111", async () => { throw new Error(state.credential); }))).not.toContain(state.credential);
     const inspection = await githubRepoInspect.run({
-      organizationId: "org-a", agentId: "agent", payload: taskPayload,
+      organizationId: "11111111-1111-4111-8111-111111111111", agentId: "agent", payload: taskPayload,
+      actor: { organizationId: "11111111-1111-4111-8111-111111111111", userId: "aaaaaaaa-1111-4111-8111-111111111111" },
+      runDb: bindIntegrationActor({ organizationId: "11111111-1111-4111-8111-111111111111", userId: "aaaaaaaa-1111-4111-8111-111111111111" }, (work) => work()),
       signal: new AbortController().signal, fetchImpl,
     });
     expect(inspection).toMatchObject({ ok: false, error: "named_secret_not_supported" });

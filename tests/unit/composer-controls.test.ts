@@ -10,6 +10,9 @@ const state = vi.hoisted(() => ({
   buttons: new Map<string, ButtonProps>(),
   form: null as ComponentProps<"form"> | null,
   lang: "ar" as "ar" | "en",
+  canUseAgentMode: true,
+  hasAgentPlan: true,
+  isGuest: false,
   unavailable: new Set<string>(),
   ready: true,
   storedInput: vi.fn(),
@@ -20,7 +23,7 @@ vi.mock("usehooks-ts", () => ({
   useLocalStorage: () => ["", state.storedInput],
 }));
 vi.mock("@/components/billing-provider", () => ({
-  useBilling: () => ({ lang: state.lang, canUseAgentMode: true, hasAgentPlan: true, agentRunsRemaining: 10, isGuest: false }),
+  useBilling: () => ({ lang: state.lang, canUseAgentMode: state.canUseAgentMode, hasAgentPlan: state.hasAgentPlan, agentRunsRemaining: 10, isGuest: state.isGuest }),
 }));
 vi.mock("@/components/ai-elements/use-model-availability", () => ({
   useModelAvailability: () => ({
@@ -86,6 +89,9 @@ beforeEach(() => {
   state.buttons.clear();
   state.form = null;
   state.lang = "ar";
+  state.canUseAgentMode = true;
+  state.hasAgentPlan = true;
+  state.isGuest = false;
   state.unavailable = new Set();
   state.ready = true;
   state.storedInput.mockClear();
@@ -96,6 +102,23 @@ afterEach(() => { vi.unstubAllGlobals(); });
 // Render the actual composer and invoke captured public controls. Voice/live and
 // storage are isolated boundaries; these tests never call a provider or microphone.
 describe("composer actions", () => {
+  it.each(["ar", "en"] as const)("explains that paid plain Chat also keeps connector data read-only (%s)", (lang) => {
+    state.lang = lang;
+    const html = render(props({ agentMode: false }));
+    expect(html).toContain(lang === "ar" ? "المحادثة تقرأ بيانات موصلاتك فقط" : "Chat only reads your connector data");
+    expect(html).not.toContain(lang === "ar" ? "المحادثة العادية لا تستخدم أدواتك" : "Plain chat does not use your tools");
+    expect(state.buttons.get("agent-mode-toggle")?.disabled).toBe(false);
+  });
+
+  it.each(["ar", "en"] as const)("shows Free read access while retaining the paid Agent gate (%s)", (lang) => {
+    state.lang = lang;
+    state.canUseAgentMode = false;
+    state.hasAgentPlan = false;
+    const html = render(props({ agentMode: false }));
+    expect(html).toContain(lang === "ar" ? "المحادثة تقرأ بيانات موصلاتك مجانًا" : "Chat can read connector data on Free");
+    expect(state.buttons.get("agent-mode-toggle")?.disabled).toBe(true);
+  });
+
   it.each(["submitted", "streaming"] as const)("keeps a working Stop action while %s, even with an empty draft", (status) => {
     const input = props({ status });
     render(input);

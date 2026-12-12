@@ -1,3 +1,6 @@
+import type { ConnectorActor } from "@/lib/integrations/actor";
+import type { IntegrationDbPhase } from "@/lib/integrations/db-phase";
+
 /**
  * The worker's contracts, kept apart from the worker so the tools and the runner
  * can be imported without a cycle.
@@ -10,6 +13,10 @@ export type WorkerToolResult =
 export type WorkerToolContext = {
   organizationId: string;
   agentId: string;
+  /** Server-persisted task identity; never read from payload or agent request. */
+  actor?: ConnectorActor;
+  /** Actor-bound DB phases, separate from provider I/O. */
+  runDb?: IntegrationDbPhase;
   /** The task being executed, so an artifact can be traced back to the run that produced it. */
   taskId?: string | null;
   payload: Record<string, unknown>;
@@ -75,4 +82,14 @@ export const INTERNAL_WRITE_TOOLS = new Set<string>([
   "studio_ai_generate",
   "studio_narration",
   "studio_audio_edit",
+]);
+
+/** Any worker tool that can read a private external account requires a stored human actor. */
+export const PERSONAL_CREDENTIAL_TOOLS = new Set<string>([
+  "github_repo_inspect",
+  "github_repo_probe",
+  "vercel_deployment_inspect",
+  "connector_status",
+  "connector_read",
+  "browser_task_run",
 ]);

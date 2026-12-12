@@ -66,12 +66,20 @@ import {
   verifyConnectorConnection,
 } from "@/lib/integrations/connectors/execute";
 import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
+import { connectorActor } from "@/lib/integrations/actor";
+import {
+  bindIntegrationActor,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 
-const workspace = "workspace-a";
-const connectionScope = {
-  workspaceId: workspace,
-  userId: "4b4d4942-a3c8-4552-8506-40ea62c11164",
-};
+// Grants are personal since #539: one row per (workspace, person, provider).
+const workspace = "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+const workspaceB = "7a2d3b9f-4c5e-4f60-9bac-1d2e3f4a5b6c";
+const person = "4b4d4942-a3c8-4552-8506-40ea62c11164";
+const connectionScope = { workspaceId: workspace, userId: person };
+/** The server-resolved identity a signed-in request or a stored task carries. */
+const personPhase = (ws = workspace) =>
+  bindIntegrationActor(connectorActor(ws, person)!, inCurrentIntegrationScope);
 const workerScope = { workspaceId: workspace };
 const original: IntegrationTokens = {
   accessToken: "fixture-access-a",
@@ -89,10 +97,15 @@ const dialect = new PgDialect();
 
 beforeAll(async () => {
   await client.exec(`
-    create table integration_connection (
-      workspace_id text not null, provider text not null, encrypted_tokens text not null,
+    create table personal_integration_connection (
+      organization_id text not null, user_id text not null, provider_id text not null,
+      connection_id uuid not null default gen_random_uuid(), source text not null default 'oauth',
+      encrypted_tokens text not null, account_id text, account_email text, display_name text,
+      avatar_url text, scopes jsonb not null default '[]'::jsonb,
       status text not null default 'connected', expires_at timestamptz, revoked_at timestamptz,
-      last_error text, updated_at timestamptz, last_used_at timestamptz, primary key (workspace_id, provider)
+      last_error text, updated_at timestamptz, last_used_at timestamptz,
+      created_at timestamptz not null default now(),
+      primary key (organization_id, user_id, provider_id)
     );
     create table usage_counter (
       workspace_id text, metric text, period_start timestamptz, used integer, updated_at timestamptz,
@@ -109,7 +122,7 @@ beforeEach(async () => {
   vi.stubEnv("TENANT_RLS_ENABLED", "off");
   vi.stubEnv("TOKEN_ENCRYPTION_KEY", Buffer.alloc(32, 1).toString("base64"));
   await client.exec(
-    "truncate integration_connection, usage_counter, integration_audit"
+    "truncate personal_integration_connection, usage_counter, integration_audit"
   );
   vi.stubGlobal("fetch", fetchReads);
   execute.mockImplementation(async (query: SQL) => {
@@ -137,23 +150,24 @@ afterAll(() => client.close());
 async function seed(
   tokens: IntegrationTokens,
   ws = workspace,
-  provider = "notion"
+  provider = "notion",
+  user = person
 ) {
   await client.query(
-    "insert into integration_connection (workspace_id, provider, encrypted_tokens) values ($1,$2,$3)",
-    [ws, provider, encryptTokens(tokens)]
+    "insert into personal_integration_connection (organization_id, user_id, provider_id, encrypted_tokens) values ($1,$2,$3,$4)",
+    [ws, user, provider, encryptTokens(tokens)]
   );
 }
 
-async function readRow(ws = workspace, provider = "notion") {
+async function readRow(ws = workspace, provider = "notion", user = person) {
   const { rows } = await client.query<{
     status: string;
     last_error: string | null;
     encrypted_tokens: string;
     expires_at: Date | null;
   }>(
-    "select status, last_error, encrypted_tokens, expires_at from integration_connection where workspace_id = $1 and provider = $2",
-    [ws, provider]
+    "select status, last_error, encrypted_tokens, expires_at from personal_integration_connection where organization_id = $1 and provider_id = $2 and user_id = $3",
+    [ws, provider, user]
   );
   return { ...rows[0], tokens: decryptTokens(rows[0].encrypted_tokens) };
 }
@@ -178,10 +192,12 @@ test("keeps unknown lifetimes unknown and parses only valid explicit expiry", ()
   expect(notionOAuthMetadata({ expires_in: 1e30 }, now).expiresAt).toBeNull();
 });
 
-test("rotates both tokens after one 401 and leaves other workspaces and providers unchanged", async () => {
+test("rotates both tokens after one 401 and leaves other workspaces, people and providers unchanged", async () => {
+  const otherPerson = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
   await seed(original);
-  await seed({ accessToken: "other-workspace" }, "workspace-b");
+  await seed({ accessToken: "other-workspace" }, workspaceB);
   await seed({ accessToken: "other-provider" }, workspace, "shopify");
+  await seed({ ...original, accessToken: "other-person" }, workspace, "notion", otherPerson);
   guardedFetch.mockResolvedValueOnce(Response.json(rotated));
   const send = sendOnceExpired();
   expect(await readWithNotionRefresh(connectionScope, original, send)).toEqual({
@@ -205,9 +221,13 @@ test("rotates both tokens after one 401 and leaves other workspaces and provider
   expect(row.encrypted_tokens).toMatch(/^v1\./);
   expect(row.encrypted_tokens).not.toContain(rotated.refresh_token);
   expect(row.expires_at).toBeNull();
-  expect((await readRow("workspace-b")).tokens.accessToken).toBe(
+  expect((await readRow(workspaceB)).tokens.accessToken).toBe(
     "other-workspace"
   );
+  expect((await readRow(workspace, "notion", otherPerson)).tokens).toEqual({
+    ...original,
+    accessToken: "other-person",
+  });
   expect((await readRow(workspace, "shopify")).tokens.accessToken).toBe(
     "other-provider"
   );
@@ -273,8 +293,10 @@ test("deduplicates parallel renewal and reuses a grant already rotated by anothe
 });
 
 test("marks only a definitive invalid refresh grant as expired and stops repeat use", async () => {
+  const otherPerson = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
   await seed(original);
-  await expect(checkIntegrationReadiness(workspace, "notion")).resolves.toMatchObject({
+  await seed(original, workspace, "notion", otherPerson);
+  await expect(checkIntegrationReadiness(workspace, "notion", personPhase())).resolves.toMatchObject({
     connected: true,
     verified: false,
   });
@@ -288,7 +310,11 @@ test("marks only a definitive invalid refresh grant as expired and stops repeat 
   expect(row.status).toBe("expired");
   expect(row.tokens.notionRefreshRejected).toBe(true);
   expect(row.tokens.refreshToken).toBeUndefined();
-  await expect(checkIntegrationReadiness(workspace, "notion")).resolves.toMatchObject({
+  // Another person's grant in the same workspace is untouched (#539).
+  const other = await readRow(workspace, "notion", otherPerson);
+  expect(other.status).toBe("connected");
+  expect(other.tokens).toEqual(original);
+  await expect(checkIntegrationReadiness(workspace, "notion", personPhase())).resolves.toMatchObject({
     connected: false,
     verified: false,
   });
@@ -324,7 +350,7 @@ test("does not persist partial token responses or transient failures, and can re
 test("does not refresh or revive a revoked connection", async () => {
   await seed(original);
   await client.exec(
-    "update integration_connection set status = 'revoked', revoked_at = now()"
+    "update personal_integration_connection set status = 'revoked', revoked_at = now()"
   );
   const send = sendOnceExpired();
   await expect(
@@ -351,12 +377,14 @@ test("the live-verification and read paths send the stored rotated token", async
   const verify = await verifyConnectorConnection({
     ...connectionScope,
     providerId: "notion",
+    runDb: personPhase(),
   });
   expect(verify.ok).toBe(true);
   const operation = await runConnectorOperation({
     ...connectionScope,
     providerId: "notion",
     operationId: "search",
+    runDb: personPhase(),
   });
   expect(operation).toMatchObject({ ok: true, count: 0 });
   expect(
@@ -380,6 +408,7 @@ test("records a rejected read even if refresh fails temporarily", async () => {
     ...connectionScope,
     providerId: "notion",
     operationId: "search",
+    runDb: personPhase(),
   });
   expect(read).toMatchObject({ ok: false, code: "network_error" });
   expect(
@@ -448,30 +477,66 @@ test.each([
   ["legacy", { accessToken: "fixture-legacy", connectedVia: "oauth" }],
   ["valid refreshable", { ...original, expiresAt: "2099-01-01T00:00:00.000Z" }],
 ])(
-  "a scheduled worker can read a %s grant under RLS without touching its credential row",
+  "a scheduled worker reads its stored person's %s grant in that person's own committed phase",
   async (_, tokens) => {
+    // #539: a queued task always runs as the person who requested it, never as the workspace.
     vi.stubEnv("TENANT_RLS_ENABLED", "on");
     await seed(tokens);
+    runInTenantTransaction.mockImplementation((_tenant, work) =>
+      transaction((tx: unknown) => runWithCommanderDb(tx, work))
+    );
     fetchReads.mockResolvedValueOnce(Response.json({ results: [] }));
     const result = await runWithCommanderDb({ execute }, () =>
       connectorRead.run({
         organizationId: workspace,
         agentId: "fixture-worker",
+        actor: { organizationId: workspace, userId: person },
+        runDb: personPhase(),
         payload: { providerId: "notion", operationId: "search" },
         signal: new AbortController().signal,
         fetchImpl: fetchReads,
-      })
+      } as never)
     );
     expect(result).toMatchObject({ ok: true, evidence: { count: 0 } });
-    expect(transaction).not.toHaveBeenCalled();
-    expect(runInTenantTransaction).not.toHaveBeenCalled();
+    expect(runInTenantTransaction).toHaveBeenCalledWith(
+      { organizationId: workspace, userId: person },
+      expect.any(Function),
+      { independent: true }
+    );
+    // A valid grant is read, never renewed, and its stored pair is unchanged.
     expect(guardedFetch).not.toHaveBeenCalled();
-    expect(
-      (await client.query("select last_used_at from integration_connection"))
-        .rows
-    ).toEqual([{ last_used_at: null }]);
+    expect((await readRow()).tokens).toEqual(tokens);
   }
 );
+
+test("a scheduled worker without a stored person is refused before any credential read", async () => {
+  await seed(original);
+  const result = await connectorRead.run({
+    organizationId: workspace,
+    agentId: "fixture-worker",
+    payload: { providerId: "notion", operationId: "search" },
+    signal: new AbortController().signal,
+    fetchImpl: fetchReads,
+  } as never);
+  expect(result).toMatchObject({ ok: false, error: "task_actor_required" });
+  expect(execute).not.toHaveBeenCalled();
+  expect(fetchReads).not.toHaveBeenCalled();
+});
+
+test("a request whose person differs from the bound identity is refused before any token read", async () => {
+  await seed(original);
+  const result = await runConnectorOperation({
+    workspaceId: workspace,
+    userId: "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    providerId: "notion",
+    operationId: "search",
+    runDb: personPhase(),
+  });
+  expect(result).toMatchObject({ ok: false, code: "not_connected" });
+  expect(execute).not.toHaveBeenCalled();
+  expect(fetchReads).not.toHaveBeenCalled();
+  expect(guardedFetch).not.toHaveBeenCalled();
+});
 
 test("connection lookup failure is a structured result with no provider call", async () => {
   vi.stubEnv("TENANT_RLS_ENABLED", "on");
@@ -481,17 +546,18 @@ test("connection lookup failure is a structured result with no provider call", a
   const expected = {
     ok: false,
     code: "network_error",
-    error: "Could not load the workspace connection",
+    error: "Could not load the connection",
   };
   await expect(
     runConnectorOperation({
       ...connectionScope,
       providerId: "notion",
       operationId: "search",
+      runDb: personPhase(),
     })
   ).resolves.toMatchObject(expected);
   await expect(
-    verifyConnectorConnection({ ...connectionScope, providerId: "notion" })
+    verifyConnectorConnection({ ...connectionScope, providerId: "notion", runDb: personPhase() })
   ).resolves.toMatchObject(expected);
   expect(guardedFetch).not.toHaveBeenCalled();
   expect(fetchReads).not.toHaveBeenCalled();

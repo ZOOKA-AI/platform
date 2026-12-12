@@ -4,6 +4,8 @@ import { db } from "@/lib/db/queries";
 import * as schema from "@/lib/db/schema";
 import { ensureLiveBrowser } from "./resume";
 import { browserRuntime } from "@/lib/browser/runtime";
+import { browserOwnerPredicate, ownedBrowserSessionReference } from "@/lib/browser/ownership";
+import { isUuid } from "@/lib/db/tenant";
 
 /**
  * Browser session lifecycle and control authorization.
@@ -11,7 +13,7 @@ import { browserRuntime } from "@/lib/browser/runtime";
  * The status is a small state machine, and the machine is the permission model: a stopped session
  * cannot be resumed, a paused one cannot be typed into, and a session held by a person cannot be
  * driven by the agent until control is handed back. Every operation re-reads the row filtered by the
- * caller's workspace, so possession of an id is never possession of a session.
+ * caller's workspace and full user identity, so possession of an id is never possession of a session.
  */
 
 export const SESSION_STATUSES = [
@@ -57,8 +59,7 @@ type BrowserDbPhase = <T>(work: () => Promise<T>) => Promise<T>;
 const currentDbPhase: BrowserDbPhase = (work) => work();
 
 export function canControl(session: { ownerId: string }, caller: Caller): boolean {
-  if (session.ownerId === caller.userId) return true;
-  return caller.role === "owner" || caller.role === "admin";
+  return isUuid(caller.userId) && session.ownerId === caller.userId;
 }
 
 export function nextStatus(current: SessionStatus, action: ControlAction): SessionStatus | null {
@@ -111,6 +112,16 @@ export async function createSession(input: {
   startUrl?: string | null;
   ttlMinutes?: number;
 }) {
+  if (!isUuid(input.organizationId) || !isUuid(input.ownerId)) throw new BrowserControlError("session_actor_required");
+  const [member] = await db.select({ userId: schema.organizationMember.userId }).from(schema.organizationMember)
+    .where(and(eq(schema.organizationMember.organizationId, input.organizationId), eq(schema.organizationMember.userId, input.ownerId))).limit(1);
+  if (!member) throw new BrowserControlError("session_actor_not_authorized");
+  if (input.taskId) {
+    const [task] = await db.select({ id: schema.agentTask.id }).from(schema.agentTask).where(and(
+      eq(schema.agentTask.id, input.taskId), eq(schema.agentTask.organizationId, input.organizationId), eq(schema.agentTask.actorUserId, input.ownerId)
+    )).limit(1);
+    if (!task) throw new BrowserControlError("session_task_not_authorized");
+  }
   const ttl = Math.min(Math.max(input.ttlMinutes ?? 30, 5), 180);
   const [row] = await db
     .insert(schema.browserSession)
@@ -127,35 +138,37 @@ export async function createSession(input: {
   return row;
 }
 
-export async function getSession(organizationId: string, sessionId: string) {
+export async function getSession(organizationId: string, sessionId: string, ownerId: string) {
   const [row] = await db
     .select()
     .from(schema.browserSession)
-    .where(and(eq(schema.browserSession.id, sessionId), eq(schema.browserSession.organizationId, organizationId)))
+    .where(and(eq(schema.browserSession.id, sessionId), browserOwnerPredicate(organizationId, ownerId)))
     .limit(1);
   return row ?? null;
 }
 
-export async function listSessions(organizationId: string, limit = 20) {
+export async function listSessions(organizationId: string, ownerId: string, limit = 20) {
   return db
     .select()
     .from(schema.browserSession)
-    .where(eq(schema.browserSession.organizationId, organizationId))
+    .where(browserOwnerPredicate(organizationId, ownerId))
     .orderBy(desc(schema.browserSession.createdAt))
     .limit(Math.min(Math.max(limit, 1), 50));
 }
 
 export async function appendEvent(input: {
   organizationId: string;
+  ownerId: string;
   sessionId: string;
   kind: string;
   actor?: "agent" | "human" | "system";
   detail?: Record<string, unknown>;
 }) {
+  if (!(await getSession(input.organizationId, input.sessionId, input.ownerId))) throw new BrowserControlError("session_not_found");
   const [next] = await db
     .select({ seq: sql<number>`coalesce(max(${schema.browserEvent.seq}), 0) + 1` })
     .from(schema.browserEvent)
-    .where(eq(schema.browserEvent.sessionId, input.sessionId));
+    .where(and(eq(schema.browserEvent.sessionId, input.sessionId), eq(schema.browserEvent.organizationId, input.organizationId)));
   const [row] = await db
     .insert(schema.browserEvent)
     .values({
@@ -170,12 +183,12 @@ export async function appendEvent(input: {
   return row;
 }
 
-export async function listEvents(organizationId: string, sessionId: string, limit = 100) {
+export async function listEvents(organizationId: string, sessionId: string, ownerId: string, limit = 100) {
   return db
     .select()
     .from(schema.browserEvent)
     .where(
-      and(eq(schema.browserEvent.sessionId, sessionId), eq(schema.browserEvent.organizationId, organizationId))
+      and(eq(schema.browserEvent.sessionId, sessionId), eq(schema.browserEvent.organizationId, organizationId), ownedBrowserSessionReference(schema.browserEvent.sessionId, organizationId, ownerId))
     )
     .orderBy(asc(schema.browserEvent.seq))
     .limit(Math.min(Math.max(limit, 1), 200));
@@ -183,6 +196,7 @@ export async function listEvents(organizationId: string, sessionId: string, limi
 
 export async function recordEvidence(input: {
   organizationId: string;
+  ownerId: string;
   sessionId: string;
   label: string;
   url: string | null;
@@ -190,6 +204,7 @@ export async function recordEvidence(input: {
   path: string;
   bytes: number;
 }) {
+  if (!(await getSession(input.organizationId, input.sessionId, input.ownerId))) throw new BrowserControlError("session_not_found");
   const [row] = await db
     .insert(schema.browserEvidence)
     .values({
@@ -205,23 +220,23 @@ export async function recordEvidence(input: {
   return row;
 }
 
-export async function listEvidence(organizationId: string, sessionId: string, limit = 30) {
+export async function listEvidence(organizationId: string, sessionId: string, ownerId: string, limit = 30) {
   return db
     .select()
     .from(schema.browserEvidence)
     .where(
-      and(eq(schema.browserEvidence.sessionId, sessionId), eq(schema.browserEvidence.organizationId, organizationId))
+      and(eq(schema.browserEvidence.sessionId, sessionId), eq(schema.browserEvidence.organizationId, organizationId), ownedBrowserSessionReference(schema.browserEvidence.sessionId, organizationId, ownerId))
     )
     .orderBy(desc(schema.browserEvidence.createdAt))
     .limit(Math.min(Math.max(limit, 1), 100));
 }
 
-async function update(organizationId: string, sessionId: string, patch: Record<string, unknown>) {
+async function update(organizationId: string, sessionId: string, ownerId: string, patch: Record<string, unknown>) {
   const [row] = await db
     .update(schema.browserSession)
     .set({ ...patch, lastSeenAt: new Date() })
     .where(
-      and(eq(schema.browserSession.id, sessionId), eq(schema.browserSession.organizationId, organizationId))
+      and(eq(schema.browserSession.id, sessionId), browserOwnerPredicate(organizationId, ownerId))
     )
     .returning();
   return row ?? null;
@@ -238,14 +253,14 @@ export async function controlSession(input: {
   runDb?: BrowserDbPhase;
 }): Promise<{ session: typeof schema.browserSession.$inferSelect; events: string[] }> {
   const runDb = input.runDb ?? currentDbPhase;
-  const session = await runDb(() => getSession(input.caller.organizationId, input.sessionId));
+  const session = await runDb(() => getSession(input.caller.organizationId, input.sessionId, input.caller.userId));
   if (!session) throw new BrowserControlError("session_not_found");
   if (!canControl(session, input.caller)) throw new BrowserControlError("not_session_owner");
 
   const status = session.status as SessionStatus;
   if (isTerminal(status)) throw new BrowserControlError("session_ended");
   if (new Date(session.expiresAt).getTime() < Date.now() && input.action !== "stop") {
-    await expireSession(input.caller.organizationId, input.sessionId, runDb);
+    await expireSession(input.caller.organizationId, input.sessionId, input.caller.userId, runDb);
     throw new BrowserControlError("session_expired");
   }
 
@@ -258,7 +273,7 @@ export async function controlSession(input: {
     const opened = await browserRuntime().open(input.sessionId, input.caller.organizationId);
     if (!("ok" in opened) || opened.ok !== true) {
       await runDb(async () => {
-        await update(input.caller.organizationId, input.sessionId, {
+        await update(input.caller.organizationId, input.sessionId, input.caller.userId, {
           status: "failed",
           // Keep the engine's own words next to the code so the panel and the operator see a reason
           // rather than a bare "unavailable".
@@ -266,6 +281,7 @@ export async function controlSession(input: {
         });
         await appendEvent({
           organizationId: input.caller.organizationId,
+          ownerId: input.caller.userId,
           sessionId: input.sessionId,
           kind: "session_failed",
           actor: "system",
@@ -285,9 +301,10 @@ export async function controlSession(input: {
       if (!("ok" in navigated) || navigated.ok !== true) {
         const code = "code" in navigated ? navigated.code : "navigation_failed";
         await runDb(async () => {
-          await update(input.caller.organizationId, input.sessionId, { status: "failed", lastError: code });
+          await update(input.caller.organizationId, input.sessionId, input.caller.userId, { status: "failed", lastError: code });
           await appendEvent({
             organizationId: input.caller.organizationId,
+            ownerId: input.caller.userId,
             sessionId: input.sessionId,
             kind: "navigation_refused",
             actor: "system",
@@ -301,7 +318,7 @@ export async function controlSession(input: {
       events.push("navigated");
     }
     const started = await runDb(async () => {
-      const row = await update(input.caller.organizationId, input.sessionId, {
+      const row = await update(input.caller.organizationId, input.sessionId, input.caller.userId, {
         status: target,
         startedAt: new Date(),
         currentUrl: url,
@@ -310,6 +327,7 @@ export async function controlSession(input: {
       });
       await appendEvent({
         organizationId: input.caller.organizationId,
+        ownerId: input.caller.userId,
         sessionId: input.sessionId,
         kind: "session_started",
         actor: "human",
@@ -323,13 +341,14 @@ export async function controlSession(input: {
   if (input.action === "stop") {
     await browserRuntime().close(input.sessionId);
     const stopped = await runDb(async () => {
-      const row = await update(input.caller.organizationId, input.sessionId, {
+      const row = await update(input.caller.organizationId, input.sessionId, input.caller.userId, {
         status: "stopped",
         endedAt: new Date(),
         controlHolder: "agent",
       });
       await appendEvent({
         organizationId: input.caller.organizationId,
+        ownerId: input.caller.userId,
         sessionId: input.sessionId,
         kind: "session_stopped",
         actor: "human",
@@ -352,9 +371,10 @@ export async function controlSession(input: {
     stop: "session_stopped",
   };
   const updated = await runDb(async () => {
-    const row = await update(input.caller.organizationId, input.sessionId, patch);
+    const row = await update(input.caller.organizationId, input.sessionId, input.caller.userId, patch);
     await appendEvent({
       organizationId: input.caller.organizationId,
+      ownerId: input.caller.userId,
       sessionId: input.sessionId,
       kind: KIND[input.action],
       actor: "human",
@@ -383,7 +403,7 @@ export async function applyInput(input: {
   sessionId: string;
   command: InputCommand;
 }): Promise<{ session: typeof schema.browserSession.$inferSelect; executed: string }> {
-  const session = await getSession(input.caller.organizationId, input.sessionId);
+  const session = await getSession(input.caller.organizationId, input.sessionId, input.caller.userId);
   if (!session) throw new BrowserControlError("session_not_found");
   if (!canControl(session, input.caller)) throw new BrowserControlError("not_session_owner");
   if (isTerminal(session.status)) throw new BrowserControlError("session_ended");
@@ -427,13 +447,14 @@ export async function applyInput(input: {
     title = result.title;
   }
 
-  const updated = await update(input.caller.organizationId, input.sessionId, {
+  const updated = await update(input.caller.organizationId, input.sessionId, input.caller.userId, {
     currentUrl: url,
     currentTitle: title,
     status: session.status === "ready" ? "running" : session.status,
   });
   await appendEvent({
     organizationId: input.caller.organizationId,
+    ownerId: input.caller.userId,
     sessionId: input.sessionId,
     kind: `human_${input.command.kind}`,
     actor: "human",
@@ -452,14 +473,15 @@ export async function applyInput(input: {
 
 /** Sessions that claim to be alive but have no live browser, and crashes Chromium already reported. */
 export async function findBroken(
-  organizationId: string
+  organizationId: string,
+  ownerId: string
 ): Promise<Array<{ id: string; status: string; reason: string }>> {
   const active = await db
     .select()
     .from(schema.browserSession)
     .where(
       and(
-        eq(schema.browserSession.organizationId, organizationId),
+        browserOwnerPredicate(organizationId, ownerId),
         sql`${schema.browserSession.status} IN ('ready','running','paused','taken_over','starting')`
       )
     )
@@ -483,7 +505,7 @@ export async function recoverSession(input: {
   caller: Caller;
   sessionId: string;
 }): Promise<{ session: typeof schema.browserSession.$inferSelect; navigatedTo: string | null }> {
-  const session = await getSession(input.caller.organizationId, input.sessionId);
+  const session = await getSession(input.caller.organizationId, input.sessionId, input.caller.userId);
   if (!session) throw new BrowserControlError("session_not_found");
   if (!canControl(session, input.caller)) throw new BrowserControlError("not_session_owner");
   if (isTerminal(session.status)) throw new BrowserControlError("session_ended");
@@ -502,6 +524,7 @@ export async function recoverSession(input: {
       and(
         eq(schema.browserSession.id, input.sessionId),
         eq(schema.browserSession.organizationId, input.caller.organizationId),
+        browserOwnerPredicate(input.caller.organizationId, input.caller.userId),
         eq(schema.browserSession.status, expected)
       )
     )
@@ -511,9 +534,10 @@ export async function recoverSession(input: {
   await browserRuntime().close(input.sessionId);
   const opened = await browserRuntime().open(input.sessionId, input.caller.organizationId);
   if (opened.ok === false) {
-    await update(input.caller.organizationId, input.sessionId, { status: "failed", lastError: opened.code });
+    await update(input.caller.organizationId, input.sessionId, input.caller.userId, { status: "failed", lastError: opened.code });
     await appendEvent({
       organizationId: input.caller.organizationId,
+      ownerId: input.caller.userId,
       sessionId: input.sessionId,
       kind: "recovery_failed",
       actor: "system",
@@ -526,19 +550,20 @@ export async function recoverSession(input: {
   if (session.currentUrl) {
     const navigated = await browserRuntime().navigate(input.sessionId, input.caller.organizationId, session.currentUrl);
     if (navigated.ok === false) {
-      await update(input.caller.organizationId, input.sessionId, { status: "failed", lastError: navigated.code });
+      await update(input.caller.organizationId, input.sessionId, input.caller.userId, { status: "failed", lastError: navigated.code });
       throw new BrowserControlError("recovery_navigation_failed");
     }
     navigatedTo = navigated.url;
   }
 
-  const recovered = await update(input.caller.organizationId, input.sessionId, {
+  const recovered = await update(input.caller.organizationId, input.sessionId, input.caller.userId, {
     status: session.controlHolder === "human" ? "taken_over" : "ready",
     lastError: null,
     lastSeenAt: new Date(),
   });
   await appendEvent({
     organizationId: input.caller.organizationId,
+    ownerId: input.caller.userId,
     sessionId: input.sessionId,
     kind: "session_recovered",
     actor: "human",
@@ -548,10 +573,12 @@ export async function recoverSession(input: {
 }
 
 /** Mark a session failed when its browser is gone, so the row never claims to be alive. */
-export async function markBroken(organizationId: string, sessionId: string, reason: string) {
-  const updated = await update(organizationId, sessionId, { status: "failed", lastError: reason });
+export async function markBroken(organizationId: string, sessionId: string, ownerId: string, reason: string) {
+  if (!(await getSession(organizationId, sessionId, ownerId))) throw new BrowserControlError("session_not_found");
+  const updated = await update(organizationId, sessionId, ownerId, { status: "failed", lastError: reason });
   await appendEvent({
     organizationId,
+    ownerId,
     sessionId,
     kind: "browser_terminated",
     actor: "system",
@@ -563,31 +590,33 @@ export async function markBroken(organizationId: string, sessionId: string, reas
 export async function expireSession(
   organizationId: string,
   sessionId: string,
+  ownerId: string,
   runDb: BrowserDbPhase = currentDbPhase,
 ) {
+  if (!(await runDb(() => getSession(organizationId, sessionId, ownerId)))) throw new BrowserControlError("session_not_found");
   await browserRuntime().close(sessionId);
   return runDb(async () => {
-    const expired = await update(organizationId, sessionId, { status: "expired", endedAt: new Date() });
-    await appendEvent({ organizationId, sessionId, kind: "session_expired", actor: "system" });
+    const expired = await update(organizationId, sessionId, ownerId, { status: "expired", endedAt: new Date() });
+    await appendEvent({ organizationId, ownerId, sessionId, kind: "session_expired", actor: "system" });
     return expired;
   });
 }
 
 /** Sweep sessions whose time is up. Called by the worker tick and by the console load. */
-export async function expireDueSessions(organizationId: string): Promise<number> {
+export async function expireDueSessions(organizationId: string, ownerId: string): Promise<number> {
   const due = await db
     .select({ id: schema.browserSession.id })
     .from(schema.browserSession)
     .where(
       and(
-        eq(schema.browserSession.organizationId, organizationId),
+        browserOwnerPredicate(organizationId, ownerId),
         lt(schema.browserSession.expiresAt, new Date()),
         sql`${schema.browserSession.status} NOT IN ('stopped','expired','failed')`
       )
     )
     .limit(20);
   for (const row of due) {
-    await expireSession(organizationId, row.id);
+    await expireSession(organizationId, row.id, ownerId);
   }
   return due.length;
 }

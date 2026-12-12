@@ -2,6 +2,7 @@ import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase
 import { tool } from "ai";
 import { z } from "zod";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import { GOOGLE_CALENDAR_SCOPE } from "@/lib/integrations/google-drive/token-response";
 
 /**
  * Calendar tools: read a day and create one event. They ride on the existing
@@ -64,7 +65,7 @@ async function fetchCalendar(
   init: { method: string; body: unknown } | undefined,
   runDb: IntegrationDbPhase
 ): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
-  const accessToken = await getGoogleDriveAccessToken(organizationId, runDb);
+  const accessToken = await getGoogleDriveAccessToken(organizationId, runDb, GOOGLE_CALENDAR_SCOPE);
   if (!accessToken) {
     return { ok: false, error: CALENDAR_RECONNECT };
   }

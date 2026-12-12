@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
 import { Button } from "@/components/ui/button";
@@ -18,8 +19,11 @@ export interface TiktokUploadRow {
 export interface TiktokPanelProps {
   configured: boolean;
   canManage: boolean;
+  canUploadVideos: boolean;
+  hasPaidPlan: boolean;
   lang: "ar" | "en";
   redirectUri: string;
+  returnTo?: string | null;
   connection: {
     connected: boolean;
     displayName: string | null;
@@ -36,7 +40,7 @@ const ERROR_TEXT: Record<string, string> = {
   not_configured:
     "لم تُضبط مفاتيح تطبيق تيك توك على هذا النشر بعد (client key / secret).",
   forbidden: "هذا القسم لمالك المساحة ومديريها.",
-  upgrade_required: "خطة المساحة الحالية لا تسمح بربط التكاملات.",
+  upgrade_required: "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل.",
   access_denied: "أُلغي التفويض من نافذة تيك توك.",
   invalid_state: "رفضت البوابة callback غير موقّع أو منتهي. أعد المحاولة.",
   storage_failed: "تعذّر تخزين التفويض مشفّرًا. تحقق من مفتاح التشفير.",
@@ -65,8 +69,18 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
 
   const connected = props.connection.connected;
   const isArabic = props.lang === "ar";
+  const canUpload = props.canManage && props.canUploadVideos && props.hasPaidPlan;
+  const paidUploadMessage = isArabic
+    ? "رفع الفيديو إلى تيك توك يتطلب خطة مدفوعة. يظل ربط الحساب وقراءة حالته متاحين مجانًا."
+    : "Uploading video to TikTok requires a paid plan. Connecting your account and reading its status remain free.";
 
   function upload() {
+    if (!canUpload) {
+      setProblem(!props.hasPaidPlan ? paidUploadMessage : isArabic
+        ? "الرفع متاح لمالك مساحة العمل أو مديرها."
+        : "Only a workspace owner or admin can upload.");
+      return;
+    }
     if (!file) {
       setProblem("اختر ملف فيديو أولًا.");
       return;
@@ -115,7 +129,7 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
         }
         router.refresh();
       } else {
-        setProblem(
+        setProblem(payload.error === "paid_plan_required" ? paidUploadMessage :
           `فشل الرفع: ${String(payload.error ?? xhr.status)}${
             payload.detail ? ` — ${String(payload.detail)}` : ""
           }`
@@ -136,12 +150,15 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
     const response = await fetch("/api/integrations/tiktok/disconnect", {
       method: "POST",
     }).catch(() => null);
+    const result = await response?.json().catch(() => null) as { disconnected?: boolean; revokedAtProvider?: boolean } | null | undefined;
     setBusy(false);
-    if (!response?.ok) {
-      setProblem("تعذّر فصل الحساب. أعد المحاولة.");
+    if (!response?.ok || result?.disconnected !== true) {
+      setProblem(isArabic ? "تعذّر فصل الحساب. أعد المحاولة." : "Could not disconnect your account. Try again.");
       return;
     }
-    setMessage("فُصل الحساب وأُلغي التوكن عند تيك توك.");
+    setMessage(result.revokedAtProvider
+      ? isArabic ? "فُصل حسابك وأُلغي التفويض لدى تيك توك." : "Your account was disconnected and TikTok revoked its authorization."
+      : isArabic ? "فُصل حسابك من زوكا. تعذّر تأكيد إلغاء التفويض لدى تيك توك؛ يمكنك إزالته من إعدادات حسابك هناك." : "Your account was disconnected from Zooka. TikTok revocation could not be confirmed; you can remove authorization in your TikTok account settings.");
     router.refresh();
   }
 
@@ -208,13 +225,13 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
             ) : null}
           </div>
           <div className="flex gap-2">
-            {connected ? (
+            {connected && props.canManage ? (
               <ConfirmDestructiveAction
                 confirmLabel={isArabic ? "فصل الحساب" : "Disconnect account"}
                 description={
                   isArabic
-                    ? "سيُزال اتصال تيك توك من مساحة العمل."
-                    : "The TikTok connection will be removed from this workspace."
+                    ? "سيُفصل حساب تيك توك الخاص بك."
+                    : "Your own TikTok account will be disconnected."
                 }
                 disabled={busy}
                 lang={props.lang}
@@ -227,15 +244,18 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
                   {isArabic ? "فصل الحساب" : "Disconnect"}
                 </Button>
               </ConfirmDestructiveAction>
-            ) : (
+            ) : !connected && props.configured && props.canManage ? (
               <a
                 className="rounded-md bg-[#2E86AB] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
-                href="/api/integrations/tiktok/authorize"
-                aria-disabled={!props.configured || !props.canManage}
+                href={`/api/integrations/tiktok/authorize${props.returnTo ? `?returnTo=${encodeURIComponent(props.returnTo)}` : ""}`}
               >
-                ربط حساب تيك توك
+                {isArabic ? "ربط حساب تيك توك" : "Connect TikTok account"}
               </a>
-            )}
+            ) : !connected ? (
+              <Button disabled size="sm">
+                {isArabic ? "ربط حساب تيك توك" : "Connect TikTok account"}
+              </Button>
+            ) : null}
           </div>
         </div>
         {!props.configured ? (
@@ -255,22 +275,36 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
           الفيديو يذهب إلى Inbox في تيك توك، ثم تكمل النشر من التطبيق. لا نشر
           تلقائي.
         </p>
+        {!props.hasPaidPlan ? (
+          <div className="mt-3 space-y-2 text-sm">
+            <p>{paidUploadMessage}</p>
+            <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href="/pricing">
+              {isArabic ? "ترقية لرفع الفيديو" : "Upgrade to upload video"}
+            </Link>
+          </div>
+        ) : !props.canUploadVideos ? (
+          <p className="mt-3 text-sm">
+            {isArabic ? "الرفع متاح لمالك مساحة العمل أو مديرها." : "Only a workspace owner or admin can upload."}
+          </p>
+        ) : null}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <input
             accept="video/mp4,video/quicktime,video/webm"
             className="text-xs"
-            disabled={!connected || busy}
+            aria-label={isArabic ? "ملف الفيديو" : "Video file"}
+            disabled={!canUpload || !connected || busy}
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             ref={fileInput}
             type="file"
           />
           <button
             className="rounded-md border border-white/20 px-3 py-1.5 text-sm disabled:opacity-50"
-            disabled={!connected || !file || busy}
+            disabled={!canUpload || !connected || !file || busy}
+            data-testid="tiktok-upload-button"
             onClick={upload}
             type="button"
           >
-            {busy ? "جارٍ الرفع…" : "رفع"}
+            {busy ? (isArabic ? "جارٍ الرفع…" : "Uploading…") : (isArabic ? "رفع" : "Upload")}
           </button>
           {file ? (
             <span className="text-xs opacity-70" dir="ltr">

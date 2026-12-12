@@ -146,13 +146,14 @@ export const workspaceNavigation: NavigationItem[] = [
     section: "studio",
   },
   {
-    id: "integrations-hub",
-    href: "/workspace/integrations",
+    id: "integrations",
+    href: "/settings/integrations",
     icon: Cable,
-    labelAr: "مركز التكاملات",
-    labelEn: "Integrations hub",
+    labelAr: "التكاملات",
+    labelEn: "Integrations",
     workspaceOnly: true,
     section: "integrations",
+    capability: true,
   },
   {
     id: "workspace-usage",
@@ -209,16 +210,6 @@ export const workspaceNavigation: NavigationItem[] = [
     workspaceOnly: true,
     section: "admin",
     platformAdminOnly: true,
-  },
-  {
-    id: "integrations",
-    href: "/settings/integrations",
-    icon: Cable,
-    labelAr: "التكاملات",
-    labelEn: "Integrations",
-    workspaceOnly: true,
-    section: "integrations",
-    capability: true,
   },
   {
     id: "projects",
@@ -513,6 +504,23 @@ export const workspaceNavigation: NavigationItem[] = [
 export const workspaceCapabilities = workspaceNavigation.filter(
   (item) => item.capability && item.workspaceOnly
 );
+
+/** Keep saved shortcuts when a legacy navigation item is consolidated. */
+export function normalizeWorkspaceNavigationIds(ids: string[]): string[] {
+  return [
+    ...new Set(
+      ids.map((id) => (id === "integrations-hub" ? "integrations" : id))
+    ),
+  ];
+}
+
+/** Match legacy integration routes to the same center without changing their URLs. */
+export function normalizeWorkspaceNavigationPath(pathname: string): string {
+  const legacy = "/workspace/integrations";
+  return pathname === legacy || pathname.startsWith(`${legacy}/`)
+    ? `/settings/integrations${pathname.slice(legacy.length)}`
+    : pathname;
+}
 
 export function workspaceNavigationFor(
   isPlatformAdmin: boolean,

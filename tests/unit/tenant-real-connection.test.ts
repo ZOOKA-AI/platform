@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 /**
@@ -26,54 +26,10 @@ const ready = Boolean(ADMIN && RUNTIME);
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
 
-const MIGRATIONS = [
-  "0027_agent_command_center.sql",
-  "pending/0028_agent_tenant_scope.sql",
-  "pending/0030_agent_rls_policies.sql",
-  "pending/0031_tenant_runtime_role.sql",
-      "pending/0033_decision_audit_uniqueness.sql",
-      "pending/0038_schedule_and_agent_model.sql",
-      "pending/0039_launch_plan.sql",
-      "pending/0040_agent_tools_and_instructions.sql",
-      "pending/0041_workspace_projects.sql",
-      "pending/0034_agent_execution.sql",
-    // Ends with the catalogue assertions that the runtime role holds exactly the grants the
-    // deployment expects, so a suite that touches 0031 leaves the shared database in the state
-    // every other suite reads from, and says so out loud if it cannot.
-    "pending/0058_runtime_grants_repair.sql",
-];
-
 let admin: ReturnType<typeof postgres>;
 let runtime: ReturnType<typeof postgres>;
 /** A second pool that never shares a connection with `runtime`. */
 let second: ReturnType<typeof postgres>;
-
-async function applyMigrations() {
-  for (const name of MIGRATIONS) {
-    const body = readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
-    for (const part of body.split("--> statement-breakpoint")) {
-      const statement = part.trim();
-      if (!statement) continue;
-      // 0031 opens with `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM zooka_runtime`,
-      // a blanket statement written for a database that has never been repaired. Re-applying
-      // it here strips every runtime grant that 0051 and 0058 put back, and with four workers
-      // the strip is visible to any suite reading through the runtime role at that moment:
-      // that is the "permission denied for table AgentExecution" seen in CI while the same
-      // suite passes on a quiet database. The role and its policies already exist; skip the
-      // blanket revoke and let the repair below restore the intended grant state.
-      if (/REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public/i.test(statement)) continue;
-      try {
-        await admin.unsafe(statement);
-      } catch (error) {
-        // Idempotency: re-applying a migration on an existing database is expected
-        // to complain about objects that already exist. Anything else is a real
-        // failure and must surface.
-        const message = (error as Error).message;
-        if (!/already exists|does not exist/i.test(message)) throw error;
-      }
-    }
-  }
-}
 
 async function seed() {
   await admin`delete from "AgentTask"`;
@@ -81,8 +37,9 @@ async function seed() {
   await admin`delete from "AgentIdentity"`;
   await admin`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId")
               values ('a-agent','A','worker','ha',${ORG_A}), ('b-agent','B','worker','hb',${ORG_B})`;
-  await admin`insert into "AgentTask" (title, instruction, "organizationId")
-              values ('a task','x',${ORG_A}), ('b task','y',${ORG_B})`;
+  await admin`insert into "AgentTask" (title, instruction, "organizationId", payload)
+              values ('a task','x',${ORG_A},'{"tool":"workspace_readiness_inspect"}'),
+                ('b task','y',${ORG_B},'{"tool":"workspace_readiness_inspect"}')`;
 }
 
 describe.skipIf(!ready)("real PostgreSQL: tenant isolation over independent connections", () => {
@@ -93,7 +50,7 @@ describe.skipIf(!ready)("real PostgreSQL: tenant isolation over independent conn
     await admin.unsafe("select pg_advisory_lock(727272)");
     runtime = postgres(RUNTIME as string, { max: 1 });
     second = postgres(RUNTIME as string, { max: 1 });
-    await applyMigrations();
+    await assertNativeFixtureIntegrity(admin);
     await seed();
   }, 60_000);
 
@@ -180,7 +137,7 @@ describe.skipIf(!ready)("real PostgreSQL: tenant isolation over independent conn
     await expect(
       runtime.begin(async (tx) => {
         await tx`select set_config('app.organization_id', ${ORG_A}, true)`;
-        await tx`insert into "AgentTask" (title, instruction, "organizationId") values ('half written','x',${ORG_A})`;
+        await tx`insert into "AgentTask" (title, instruction, "organizationId", payload) values ('half written','x',${ORG_A},'{"tool":"workspace_readiness_inspect"}')`;
         throw new Error("boom after the write");
       })
     ).rejects.toThrow(/boom/);
@@ -193,7 +150,7 @@ describe.skipIf(!ready)("real PostgreSQL: tenant isolation over independent conn
     await expect(
       runtime.begin(async (tx) => {
         await tx`select set_config('app.organization_id', ${ORG_A}, true)`;
-        await tx`insert into "AgentTask" (title, instruction, "organizationId") values ('smuggled','x',${ORG_B})`;
+        await tx`insert into "AgentTask" (title, instruction, "organizationId", payload) values ('smuggled','x',${ORG_B},'{"tool":"workspace_readiness_inspect"}')`;
       })
     ).rejects.toThrow(/row-level security|policy/i);
 

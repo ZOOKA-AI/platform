@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { revokeToken } from "@/lib/integrations/tiktok/api";
 import {
   deleteTiktokConnection,
@@ -11,21 +11,23 @@ import {
  * Disconnect removes only this person's authorization, and asks TikTok to
  * revoke the token first so the credential dies on their side too.
  */
-async function POSTImpl() {
-  const context = await getWorkspaceContext();
+export async function POST() {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const access = await getTiktokAccess(context.organizationId, context.user.id);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const access = await getTiktokAccess(context.organizationId, context.user.id, runDb);
   const revoked = access ? await revokeToken(access.accessToken) : false;
-  const removed = await deleteTiktokConnection(
+  const removed = await runDb(() => deleteTiktokConnection(
     context.organizationId,
     context.user.id
-  );
+  ));
+  if (!removed) {
+    return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
+  }
   return NextResponse.json({
     disconnected: removed,
     revokedAtProvider: revoked,
   });
 }
-
-export const POST = withRequestTenantHandler(POSTImpl);

@@ -1,8 +1,7 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
-import { db } from "@/lib/db/queries";
-import { n8nConnection } from "@/lib/db/schema";
+import { connectorActor, requireConnectorActor } from "@/lib/integrations/actor";
+import { getPersonalIntegrationConnection, savePersonalIntegrationConnection, revokePersonalIntegrationConnection } from "@/lib/integrations/personal-store";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
@@ -39,72 +38,45 @@ export function normalizeN8nBaseUrl(input: string): string | null {
 
 export async function saveN8nCredentials(
   organizationId: string,
-  credentials: N8nCredentials
+  credentials: N8nCredentials,
+  userId: string
 ): Promise<boolean> {
   const key = getEncryptionKey();
-  if (!key) {
-    return false;
-  }
-  const encrypted = encryptGoogleDriveTokens(JSON.stringify(credentials), key);
+  if (!key) return false;
   try {
-    await db
-      .insert(n8nConnection)
-      .values({ organizationId, encryptedCredentials: encrypted })
-      .onConflictDoUpdate({
-        target: n8nConnection.organizationId,
-        set: { encryptedCredentials: encrypted, updatedAt: new Date() },
-      });
+    await savePersonalIntegrationConnection({
+      actor: requireConnectorActor(organizationId, userId),
+      providerId: "n8n", source: "n8n",
+      encryptedTokens: encryptGoogleDriveTokens(JSON.stringify(credentials), key),
+      displayName: credentials.baseUrl,
+    });
     return true;
   } catch {
-    // Table missing or unreachable: surface as a storage problem, never a crash.
     return false;
   }
 }
 
 export async function getN8nCredentials(
-  organizationId: string
+  organizationId: string,
+  userId: string | null
 ): Promise<N8nCredentials | null> {
   const key = getEncryptionKey();
-  if (!key) {
-    return null;
-  }
-  let row: { encryptedCredentials: string } | undefined;
+  if (!key) return null;
   try {
-    [row] = await db
-      .select()
-      .from(n8nConnection)
-      .where(eq(n8nConnection.organizationId, organizationId))
-      .limit(1);
-  } catch {
-    return null;
-  }
-  if (!row) {
-    return null;
-  }
-  try {
-    return JSON.parse(
-      decryptGoogleDriveTokens(row.encryptedCredentials, key)
-    ) as N8nCredentials;
+    const row = await getPersonalIntegrationConnection(connectorActor(organizationId, userId), "n8n");
+    if (!row || row.source !== "n8n") return null;
+    const credentials = JSON.parse(decryptGoogleDriveTokens(row.encryptedTokens, key)) as N8nCredentials;
+    return typeof credentials.baseUrl === "string" && typeof credentials.apiKey === "string"
+      ? credentials : null;
   } catch {
     return null;
   }
 }
 
-export async function deleteN8nCredentials(
-  organizationId: string
-): Promise<boolean> {
-  const inWorkspace = eq(n8nConnection.organizationId, organizationId);
-  return db.transaction(async (tx) => {
-    await tx.delete(n8nConnection).where(inWorkspace);
-    const remaining = await tx
-      .select({ organizationId: n8nConnection.organizationId })
-      .from(n8nConnection)
-      .where(inWorkspace)
-      .limit(1);
-    return remaining.length === 0;
-  });
+export async function deleteN8nCredentials(organizationId: string, userId: string): Promise<boolean> {
+  return revokePersonalIntegrationConnection(requireConnectorActor(organizationId, userId), "n8n");
 }
 
-export async function isN8nConnected(organizationId: string): Promise<boolean> {
-  return (await getN8nCredentials(organizationId)) !== null;
+export async function isN8nConnected(organizationId: string, userId: string | null): Promise<boolean> {
+  return (await getN8nCredentials(organizationId, userId)) !== null;
 }

@@ -27,7 +27,9 @@ async function POSTHandler(request: Request) {
   }
   const { taskId } = parsed.data;
 
-  const result = await claimTask(caller.agent, taskId);
+  // Shared agent keys have no human owner; personal tasks use the trusted
+  // worker dispatcher, which returns status without exposing account evidence.
+  const result = await claimTask(caller.agent, taskId, null);
   return json(result, result.ok ? 200 : 409);
 }
 

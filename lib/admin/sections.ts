@@ -1,9 +1,12 @@
 import "server-only";
 
+import { browserOwnerPredicate } from "@/lib/browser/ownership";
+
 import { and, count, desc, eq, ne, sql } from "drizzle-orm";
 
 import { adminDb, getAdminUsers, getWorkspaceBilling } from "@/lib/db/queries";
 import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
+import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 import {
   agentApproval,
@@ -16,9 +19,10 @@ import {
   organization,
 } from "@/lib/db/schema";
 import { probe, probeRows } from "@/lib/admin/probe";
+import { adminTaskRecordVisibility, adminTaskVisibility } from "@/lib/admin/personal-visibility";
 import type { AdminSection } from "@/lib/admin/types";
 
-export async function getDevelopment(organizationId: string): Promise<AdminSection> {
+export async function getDevelopment(organizationId: string, viewerUserId: string | null = null): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
@@ -34,7 +38,7 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
         );
       return row?.value ?? 0;
     }),
-    probe("approvals_waiting", "بانتظار موافقتك", "Awaiting your approval", "AgentApproval", async () => {
+    probe("approvals_waiting", "موافقات معلّقة بالمنصة", "Pending platform approvals", "AgentApproval", async () => {
       const [row] = await db
         .select({ value: count() })
         .from(agentApproval)
@@ -69,7 +73,7 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
             createdAt: agentTask.createdAt,
           })
           .from(agentTask)
-          .where(eq(agentTask.organizationId, organizationId))
+          .where(adminTaskVisibility(organizationId, viewerUserId))
           .orderBy(desc(agentTask.createdAt))
           .limit(20);
         return rows.map((row) => ({
@@ -99,6 +103,10 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
             createdAt: agentApproval.createdAt,
           })
           .from(agentApproval)
+          .where(and(
+            eq(agentApproval.organizationId, organizationId),
+            adminTaskRecordVisibility(agentApproval.taskId, organizationId, viewerUserId)
+          ))
           .orderBy(desc(agentApproval.createdAt))
           .limit(20);
         return rows.map((row) => ({
@@ -261,10 +269,10 @@ export async function getWorkspaces(organizationId: string): Promise<AdminSectio
   return { metrics, tables };
 }
 
-export async function getIntegrations(organizationId: string): Promise<AdminSection> {
+export async function getIntegrations(organizationId: string, userId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope): Promise<AdminSection> {
   let details: Awaited<ReturnType<typeof getConnectorDetails>>;
   try {
-    details = await getConnectorDetails(organizationId);
+    details = await runDb(() => getConnectorDetails(organizationId, userId));
   } catch {
     details = new Map();
   }
@@ -386,7 +394,7 @@ export async function getStudios(organizationId: string): Promise<AdminSection> 
   return { metrics, tables };
 }
 
-export async function getBrowserSessions(organizationId: string): Promise<AdminSection> {
+export async function getBrowserSessions(organizationId: string, ownerId: string): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
@@ -395,7 +403,7 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
         .select({ value: count() })
         .from(browserSession)
         .where(
-          and(eq(browserSession.organizationId, organizationId), eq(browserSession.status, "ready"))
+          and(browserOwnerPredicate(organizationId, ownerId), eq(browserSession.status, "ready"))
         );
       return row?.value ?? 0;
     }),
@@ -405,7 +413,7 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
         .from(browserSession)
         .where(
           and(
-            eq(browserSession.organizationId, organizationId),
+            browserOwnerPredicate(organizationId, ownerId),
             sql`${browserSession.lastError} is not null`
           )
         );
@@ -435,7 +443,7 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
             lastError: browserSession.lastError,
           })
           .from(browserSession)
-          .where(eq(browserSession.organizationId, organizationId))
+          .where(browserOwnerPredicate(organizationId, ownerId))
           .orderBy(desc(browserSession.createdAt))
           .limit(20);
         return rows.map((row) => ({

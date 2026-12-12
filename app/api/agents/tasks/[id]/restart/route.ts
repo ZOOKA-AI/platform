@@ -85,9 +85,10 @@ async function POSTHandler(
         ranNow = { ok: false, error: "run_unavailable" };
       }
       // Settles a refusal that waiting cannot fix, so the task list shows the same truth.
-      await taskStatusAfterRun(organizationId, newTaskId, ranNow).catch(
-        () => null
-      );
+      await taskStatusAfterRun(
+        organizationId, newTaskId, ranNow,
+        caller.kind === "owner" ? caller.userId : null
+      ).catch(() => null);
     });
   }
 

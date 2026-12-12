@@ -1,9 +1,9 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 
@@ -22,10 +22,11 @@ async function telegramGet(
   params: Record<string, string> = {},
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<TelegramResult> {
-  const tokens = await runDb(() => getIntegrationTokens(workspaceId, "telegram_ads"));
+  const bundle = await runDb(() => getIntegrationTokenBundle(workspaceId, "telegram_ads", integrationActor(runDb, workspaceId)?.userId ?? null));
+  const tokens = bundle?.tokens;
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!token) {
+  if (!bundle || !token) {
     return { ok: false, error: TELEGRAM_ADS_NOT_CONNECTED };
   }
   try {
@@ -46,7 +47,7 @@ async function telegramGet(
     const payload = text ? (JSON.parse(text) as Record<string, unknown>) : {};
     if (!response.ok) {
       const message = `Telegram Ads returned ${response.status}`;
-      await runDb(() => markConnectionError(workspaceId, "telegram_ads", message));
+      await runDb(() => markConnectionError(workspaceId, "telegram_ads", message, integrationActor(runDb, workspaceId)?.userId ?? null, bundle));
       return { ok: false, error: message };
     }
     if (payload.ok === false) {

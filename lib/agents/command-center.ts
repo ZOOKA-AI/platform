@@ -8,6 +8,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   ne,
@@ -24,11 +25,16 @@ import {
   agentExecution,
   agentIdentity,
   agentTask,
+  organizationMember,
 } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 import type { Cursor } from "./pagination";
 import { encodeCursor } from "./pagination";
-import { type SkillSnapshot, skillSnapshotSchema } from "./skill-snapshot";
+import { skillSnapshotSchema, type SkillSnapshot } from "./skill-snapshot";
+import { isUuid, tenantScopeEnabled } from "@/lib/db/tenant";
+import { serviceConnectionAvailable, serviceDb } from "@/lib/db/service-client";
+import { taskRecordViewerPredicate, taskViewerPredicate, WORKSPACE_ONLY_TASKS } from "./task-visibility";
+import { releaseUnusedTaskAgentUsage, validTaskUsageReservation, withTaskUsageLock } from "./task-admission";
 
 /**
  * The handle every function below uses.
@@ -428,7 +434,7 @@ export async function heartbeat(agent: AgentIdentity) {
   return updated ? { ok: true, agent: agent.slug, at: at.toISOString() } : null;
 }
 
-export async function commandCenterStatus(organizationId: string) {
+export async function commandCenterStatus(organizationId: string, viewerUserId?: string | null) {
   const since = new Date(Date.now() - LIVENESS_WINDOW_MINUTES * 60_000);
 
   const [agents] = await db
@@ -450,7 +456,7 @@ export async function commandCenterStatus(organizationId: string) {
       count: sql<number>`count(*)::int`,
     })
     .from(agentTask)
-    .where(eq(agentTask.organizationId, organizationId))
+    .where(and(eq(agentTask.organizationId, organizationId), taskViewerPredicate(viewerUserId)))
     .groupBy(agentTask.status);
 
   const [approvals] = await db
@@ -459,7 +465,8 @@ export async function commandCenterStatus(organizationId: string) {
     .where(
       and(
         eq(agentApproval.status, "pending"),
-        eq(agentApproval.organizationId, organizationId)
+        eq(agentApproval.organizationId, organizationId),
+        taskRecordViewerPredicate(agentApproval.taskId, viewerUserId)
       )
     );
 
@@ -490,6 +497,10 @@ export interface CreateTaskInput {
   approvalRequired?: boolean;
   rollbackPlan?: string | null;
   createdBy?: string;
+  /** Full authenticated user from a server session, never model/client task input. */
+  actorUserId?: string | null;
+  /** Server-origin Chat Agent reservation; never an accepted task/model field. */
+  agentUsageReservationId?: string | null;
   /** Which project the work belongs to, when it belongs to one. */
   projectId?: string | null;
   /** What the worker needs to run this: the tool id and its inputs, as the catalog declared them. */
@@ -510,15 +521,30 @@ function taskValues(input: CreateTaskInput) {
     projectId: input.projectId ?? null,
     payload: input.payload ?? null,
     createdBy: input.createdBy ?? "owner",
+    actorUserId: input.actorUserId ?? null,
+    agentUsageReservationId: input.agentUsageReservationId ?? null,
   };
 }
 
 export async function createTask(input: CreateTaskInput) {
-  const [row] = await db
-    .insert(agentTask)
-    .values(taskValues(input))
+  if (input.actorUserId != null && !isUuid(input.actorUserId)) {
+    throw new Error("invalid_task_actor");
+  }
+  const insert = async (tx: Pick<typeof db, "insert">) => {
+    const [row] = await tx.insert(agentTask).values(taskValues(input))
     .returning();
-  return row;
+    return row;
+  };
+  if (!input.agentUsageReservationId) return insert(db);
+  if (!input.actorUserId) throw new Error("task_actor_required");
+  return db.transaction(async (tx) => {
+    if (!(await validTaskUsageReservation(tx, {
+      organizationId: input.organizationId,
+      userId: input.actorUserId!,
+      reservationId: input.agentUsageReservationId!,
+    }))) throw new Error("task_admission_invalid");
+    return insert(tx);
+  });
 }
 
 /**
@@ -742,29 +768,35 @@ export async function settleRefusedTask(input: {
   organizationId: string;
   taskId: string;
   reason: string;
+  viewerUserId?: string | null;
 }): Promise<string | null> {
-  await db
-    .update(agentTask)
-    .set({
-      status: "failed",
-      evidence: JSON.stringify({
-        immediateRun: "refused",
-        reason: input.reason,
-      }),
-      reportedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(agentTask.id, input.taskId),
-        eq(agentTask.organizationId, input.organizationId),
-        eq(agentTask.status, "pending")
-      )
-    );
-  const task = await getTask({
-    organizationId: input.organizationId,
-    taskId: input.taskId,
+  return withTaskUsageLock(input.organizationId, async () => {
+    const [failed] = await db
+      .update(agentTask)
+      .set({
+        status: "failed",
+        evidence: JSON.stringify({
+          immediateRun: "refused",
+          reason: input.reason,
+        }),
+        reportedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(agentTask.id, input.taskId),
+          eq(agentTask.organizationId, input.organizationId),
+          eq(agentTask.status, "pending"),
+          taskViewerPredicate(input.viewerUserId)
+        )
+      ).returning();
+    if (failed) await releaseUnusedTaskAgentUsage(failed);
+    const task = await getTask({
+      organizationId: input.organizationId,
+      taskId: input.taskId,
+      viewerUserId: input.viewerUserId,
+    });
+    return task?.status ?? null;
   });
-  return task?.status ?? null;
 }
 
 /**
@@ -829,72 +861,51 @@ export async function agentIdentityForTask(
   return row ?? null;
 }
 
-/**
- * The workspace's OAuth connection for a provider, through the tenant handle.
- *
- * Connecting (OAuth or a pasted token) writes OAuthConnection; the worker used to read
- * only the older integration_connection store, so reconnecting refreshed the card and
- * left the dead token where the worker looked. Both are read now, OAuth first.
- */
-export async function getWorkspaceOAuthConnection(
-  organizationId: string,
-  provider: string
-): Promise<{ encryptedTokens: string; tokenExpiresAt: Date | null } | null> {
-  // Ask before reading. A denied SELECT would abort the tenant transaction, and
-  // everything the worker does after this (opening the attempt, recording the
-  // evidence) would then fail with it. The tenant runtime role is not granted this
-  // table, so on that connection the answer is simply "no OAuth row".
-  const [access] = (await db.execute(sql`
-    select case
-      when to_regclass('public."OAuthConnection"') is null then false
-      else has_table_privilege(current_user, 'public."OAuthConnection"', 'SELECT')
-    end as ok
-  `)) as unknown as Array<{ ok?: boolean }>;
-  if (!access?.ok) {
-    return null;
-  }
-
-  const rows = (await db.execute(sql`
-    select "encryptedTokens", "tokenExpiresAt" from "OAuthConnection"
-    where "organizationId"::text = ${organizationId}
-      and provider = ${provider}
-    limit 1
-  `)) as unknown as Array<{
-    encryptedTokens?: string;
-    tokenExpiresAt?: Date | string | null;
-  }>;
-  const row = rows[0];
-  if (!row?.encryptedTokens) {
-    return null;
-  }
-  const expires = row.tokenExpiresAt ? new Date(row.tokenExpiresAt) : null;
-  return { encryptedTokens: row.encryptedTokens, tokenExpiresAt: expires };
+/** Re-check the creator's current role before any personal account is used. */
+export async function taskActorCanExecute(organizationId: string, userId: string, tool?: string): Promise<boolean> {
+  if (!isUuid(userId)) return false;
+  const [member] = await db.select({ role: organizationMember.role }).from(organizationMember)
+    .where(and(eq(organizationMember.organizationId, organizationId), eq(organizationMember.userId, userId)))
+    .limit(1);
+  // Explicit named vault probes retain their management-only policy. Ordinary
+  // personal connector reads use the member's own account without widening roles.
+  return tool === "github_repo_probe" || tool === "browser_task_run"
+    ? member?.role === "owner" || member?.role === "admin"
+    : member?.role === "owner" || member?.role === "admin" || member?.role === "member";
 }
 
-/**
- * The workspace's stored connection, read through the tenant handle.
- *
- * The integrations catalogue reads through the shared connection, which stops
- * working the moment row-level security is enforced. This reads the same row on
- * the tenant's own transaction, so the worker can resolve a credential without
- * leaving its workspace.
- */
+/** Personal account only. Neither legacy workspace store is consulted. */
 export async function getWorkspaceConnection(
   organizationId: string,
-  providerId: string
-): Promise<{ encryptedTokens: string } | null> {
+  providerId: string,
+  userId: string
+): Promise<{ encryptedTokens: string; tokenExpiresAt: Date | null; source: string; status: string } | null> {
+  if (!isUuid(userId)) return null;
   const rows = (await db.execute(sql`
-    select encrypted_tokens from integration_connection
-    where workspace_id = ${organizationId}
-      and provider = ${providerId}
-      and revoked_at is null
+    select encrypted_tokens, expires_at, source, status
+    from personal_integration_connection
+    where organization_id = ${organizationId} and user_id = ${userId}
+      and provider_id = ${providerId} and revoked_at is null and status <> 'revoked'
     limit 1
-  `)) as unknown as Array<{ encrypted_tokens?: string }>;
+  `)) as unknown as Array<{ encrypted_tokens: string; expires_at: Date | string | null; source: string; status: string }>;
   const row = rows[0];
-  if (!row?.encrypted_tokens) {
-    return null;
-  }
-  return { encryptedTokens: row.encrypted_tokens };
+  if (!row?.encrypted_tokens) return null;
+  return {
+    encryptedTokens: row.encrypted_tokens,
+    tokenExpiresAt: row.expires_at ? new Date(row.expires_at) : null,
+    source: row.source,
+    status: row.status,
+  };
+}
+
+/** Kept for internal callers that explicitly require an OAuth connection. */
+export async function getWorkspaceOAuthConnection(
+  organizationId: string,
+  provider: string,
+  userId: string
+): Promise<{ encryptedTokens: string; tokenExpiresAt: Date | null } | null> {
+  const row = await getWorkspaceConnection(organizationId, provider, userId);
+  return row?.source === "oauth" ? row : null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1058,25 +1069,59 @@ export async function latestExecution(organizationId: string, taskId: string) {
   return row ?? null;
 }
 
-export async function getTask(input: {
-  organizationId: string;
-  taskId: string;
-}) {
+export async function getTask(input: { organizationId: string; taskId: string; viewerUserId?: string | null }) {
   const [row] = await db
     .select()
     .from(agentTask)
-    .where(
-      and(
-        eq(agentTask.id, input.taskId),
-        eq(agentTask.organizationId, input.organizationId)
-      )
-    )
+    .where(and(eq(agentTask.id, input.taskId), eq(agentTask.organizationId, input.organizationId), taskViewerPredicate(input.viewerUserId)))
     .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Authenticated dispatch bootstrap only. The service handle reads identity
+ * metadata, never task contents, evidence, or credentials. Full reads re-enter
+ * the persisted actor's tenant scope and revalidate current membership.
+ */
+type TaskDispatchMetadata = Pick<typeof agentTask.$inferSelect, "id" | "organizationId" | "actorUserId" | "ownerAgentId">;
+
+export async function getTaskDispatchMetadata(input: { organizationId: string; taskId: string; agentId?: string }): Promise<TaskDispatchMetadata | null> {
+  if (tenantScopeEnabled() && !serviceConnectionAvailable()) throw new Error("task_dispatch_context_unavailable");
+  const source = tenantScopeEnabled() ? serviceDb() : db;
+  const [row] = await source.select({
+    id: agentTask.id,
+    organizationId: agentTask.organizationId,
+    actorUserId: agentTask.actorUserId,
+    ownerAgentId: agentTask.ownerAgentId,
+  }).from(agentTask).where(and(
+    eq(agentTask.id, input.taskId),
+    eq(agentTask.organizationId, input.organizationId),
+    input.agentId ? or(isNull(agentTask.ownerAgentId), eq(agentTask.ownerAgentId, input.agentId)) : undefined
+  )).limit(1);
+  return row ?? null;
+}
+
+/** Eligible identity-only queue selection; claimTask remains the single winner. */
+export async function nextTaskDispatchMetadata(input: { organizationId: string; agentId: string }): Promise<TaskDispatchMetadata | null> {
+  if (tenantScopeEnabled() && !serviceConnectionAvailable()) throw new Error("task_dispatch_context_unavailable");
+  const source = tenantScopeEnabled() ? serviceDb() : db;
+  const [row] = await source.select({
+    id: agentTask.id,
+    organizationId: agentTask.organizationId,
+    actorUserId: agentTask.actorUserId,
+    ownerAgentId: agentTask.ownerAgentId,
+  }).from(agentTask).where(and(
+    eq(agentTask.organizationId, input.organizationId),
+    eq(agentTask.status, "pending"),
+    or(isNull(agentTask.ownerAgentId), eq(agentTask.ownerAgentId, input.agentId)),
+    or(isNotNull(agentTask.actorUserId), taskViewerPredicate(null))
+  )).orderBy(agentTask.createdAt, agentTask.id).limit(1);
   return row ?? null;
 }
 
 export async function listTasks(options: {
   organizationId: string;
+  viewerUserId?: string | null;
   status?: string;
   ownerAgentId?: string;
   limit?: number;
@@ -1084,6 +1129,7 @@ export async function listTasks(options: {
 }) {
   const filters: (ReturnType<typeof eq> | undefined)[] = [
     eq(agentTask.organizationId, options.organizationId),
+    taskViewerPredicate(options.viewerUserId),
   ];
   if (options.status) {
     filters.push(eq(agentTask.status, options.status));
@@ -1110,7 +1156,11 @@ export async function listTasks(options: {
  * Atomic claim. The WHERE clause includes the current status and an unowned
  * (or self-owned) row, so exactly one caller can transition pending -> claimed.
  */
-export async function claimTask(agent: AgentIdentity, taskId: string) {
+export async function claimTask(agent: AgentIdentity, taskId: string, viewerUserId?: string | null) {
+  return withTaskUsageLock(agent.organizationId, () => claimTaskLocked(agent, taskId, viewerUserId));
+}
+
+async function claimTaskLocked(agent: AgentIdentity, taskId: string, viewerUserId?: string | null) {
   const [target] = await db
     .select({
       approvalRequired: agentTask.approvalRequired,
@@ -1120,7 +1170,8 @@ export async function claimTask(agent: AgentIdentity, taskId: string) {
     .where(
       and(
         eq(agentTask.id, taskId),
-        eq(agentTask.organizationId, agent.organizationId)
+        eq(agentTask.organizationId, agent.organizationId),
+        taskViewerPredicate(viewerUserId)
       )
     )
     .limit(1);
@@ -1151,6 +1202,7 @@ export async function claimTask(agent: AgentIdentity, taskId: string) {
         eq(agentTask.organizationId, agent.organizationId),
         eq(agentTask.approvalRequired, target.approvalRequired),
         eq(agentTask.status, "pending"),
+        taskViewerPredicate(viewerUserId),
         or(isNull(agentTask.ownerAgentId), eq(agentTask.ownerAgentId, agent.id))
       )
     )
@@ -1227,6 +1279,7 @@ async function approvalState(taskId: string, organizationId: string) {
 
 export interface ReportInput {
   taskId: string;
+  viewerUserId?: string | null;
   status: "completed" | "failed" | "blocked";
   evidence: string;
 }
@@ -1270,7 +1323,8 @@ async function reportTaskInternal(
     .where(
       and(
         eq(agentTask.id, input.taskId),
-        eq(agentTask.organizationId, agent.organizationId)
+        eq(agentTask.organizationId, agent.organizationId),
+        taskViewerPredicate(input.viewerUserId)
       )
     )
     .limit(1);
@@ -1301,6 +1355,7 @@ async function reportTaskInternal(
         eq(agentTask.id, input.taskId),
         eq(agentTask.ownerAgentId, agent.id),
         eq(agentTask.organizationId, agent.organizationId),
+        taskViewerPredicate(input.viewerUserId),
         inArray(agentTask.status, ["in_progress", "pending", "failed"])
       )
     )
@@ -1320,6 +1375,7 @@ async function reportTaskInternal(
         eq(agentTask.id, input.taskId),
         eq(agentTask.ownerAgentId, agent.id),
         eq(agentTask.organizationId, agent.organizationId),
+        taskViewerPredicate(input.viewerUserId),
         eq(agentTask.status, input.status),
         eq(agentTask.evidence, evidence)
       )
@@ -1329,11 +1385,11 @@ async function reportTaskInternal(
   return recorded ?? null;
 }
 
-export async function listDecisions(organizationId: string, limit = 50) {
+export async function listDecisions(organizationId: string, limit = 50, viewerUserId?: string | null) {
   return db
     .select()
     .from(agentDecision)
-    .where(eq(agentDecision.organizationId, organizationId))
+    .where(and(eq(agentDecision.organizationId, organizationId), taskRecordViewerPredicate(agentDecision.taskId, viewerUserId)))
     .orderBy(desc(agentDecision.createdAt))
     .limit(Math.min(limit, 200));
 }
@@ -1413,6 +1469,7 @@ export async function requestTaskApproval(
   }
 ) {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`usage:${input.organizationId}:agent_run`}))`);
     const [task] = await tx
       .select({ status: agentTask.status })
       .from(agentTask)
@@ -1536,10 +1593,11 @@ export async function recentAgentActivity(organizationId: string, limit = 20) {
 
 export async function listApprovals(
   organizationId: string,
-  options: { status?: string; limit?: number } = {}
+  options: { status?: string; limit?: number; viewerUserId?: string | null } = {}
 ) {
   const filters: (ReturnType<typeof eq> | undefined)[] = [
     eq(agentApproval.organizationId, organizationId),
+    taskRecordViewerPredicate(agentApproval.taskId, options.viewerUserId),
   ];
   if (options.status) {
     filters.push(eq(agentApproval.status, options.status));
@@ -1584,6 +1642,7 @@ export const MAX_REJECTION_REASON = 1000;
  */
 export async function decideApproval(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   approvalId: string;
   decision: "approved" | "rejected";
   decidedBy: string;
@@ -1618,7 +1677,8 @@ export async function decideApproval(input: {
         and(
           eq(agentApproval.id, input.approvalId),
           eq(agentApproval.organizationId, input.organizationId),
-          eq(agentApproval.status, "pending")
+          eq(agentApproval.status, "pending"),
+          taskRecordViewerPredicate(agentApproval.taskId, input.viewerUserId)
         )
       )
       .returning();
@@ -1652,21 +1712,39 @@ export async function failPendingTask(input: {
   organizationId: string;
   taskId: string;
   reason: string;
+  viewerUserId?: string | null;
+  status?: "failed" | "blocked";
 }) {
-  await db
+  return withTaskUsageLock(input.organizationId, async () => {
+  const [row] = await db
     .update(agentTask)
-    .set({ status: "failed", evidence: input.reason.slice(0, 8000) })
+    .set({ status: input.status ?? "failed", evidence: input.reason.slice(0, 8000) })
     .where(
       and(
         eq(agentTask.id, input.taskId),
         eq(agentTask.organizationId, input.organizationId),
+        taskViewerPredicate(input.viewerUserId),
         eq(agentTask.status, "pending")
       )
-    );
+    ).returning();
+  if (row) await releaseUnusedTaskAgentUsage(row);
+  return row ?? null;
+  });
 }
 
 export async function cancelTask(input: {
   organizationId: string;
+  viewerUserId?: string | null;
+  taskId: string;
+  reason: string;
+  by: string;
+}) {
+  return withTaskUsageLock(input.organizationId, () => cancelTaskLocked(input));
+}
+
+async function cancelTaskLocked(input: {
+  organizationId: string;
+  viewerUserId?: string | null;
   taskId: string;
   reason: string;
   by: string;
@@ -1678,12 +1756,14 @@ export async function cancelTask(input: {
       and(
         eq(agentTask.id, input.taskId),
         eq(agentTask.organizationId, input.organizationId),
+        taskViewerPredicate(input.viewerUserId),
         or(eq(agentTask.status, "pending"), eq(agentTask.status, "in_progress"))
       )
     )
     .returning();
 
   if (row) {
+    await releaseUnusedTaskAgentUsage(row);
     // History, not decoration: the reason and the actor are stored where the
     // interface reads them, so a cancelled task explains itself later.
     await recordDecision(null, {
@@ -1711,6 +1791,20 @@ export async function cancelTask(input: {
  */
 export async function retryTask(input: {
   organizationId: string;
+  viewerUserId?: string | null;
+  taskId: string;
+  by: string;
+  reason: string;
+}): Promise<
+  | { ok: true; task: typeof agentTask.$inferSelect }
+  | { ok: false; error: "task_not_found" | "not_retryable" | "approval_rejected" }
+> {
+  return withTaskUsageLock(input.organizationId, () => retryTaskLocked(input));
+}
+
+async function retryTaskLocked(input: {
+  organizationId: string;
+  viewerUserId?: string | null;
   taskId: string;
   by: string;
   reason: string;
@@ -1732,7 +1826,8 @@ export async function retryTask(input: {
     .where(
       and(
         eq(agentTask.id, input.taskId),
-        eq(agentTask.organizationId, input.organizationId)
+        eq(agentTask.organizationId, input.organizationId),
+        taskViewerPredicate(input.viewerUserId)
       )
     )
     .limit(1);
@@ -1774,6 +1869,7 @@ export async function retryTask(input: {
       and(
         eq(agentTask.id, input.taskId),
         eq(agentTask.organizationId, input.organizationId),
+        taskViewerPredicate(input.viewerUserId),
         inArray(agentTask.status, ["failed", "cancelled"])
       )
     )
@@ -1820,7 +1916,8 @@ export async function restartTask(input: {
     .where(
       and(
         eq(agentTask.id, input.taskId),
-        eq(agentTask.organizationId, input.organizationId)
+        eq(agentTask.organizationId, input.organizationId),
+        taskViewerPredicate(input.by)
       )
     )
     .limit(1);
@@ -1828,6 +1925,13 @@ export async function restartTask(input: {
     return { ok: false, error: "task_not_found" };
   }
   if (source.status !== "failed" && source.status !== "cancelled") {
+    return { ok: false, error: "not_restartable" };
+  }
+  // Personal connector restarts require fresh user admission and are not copied.
+  // The internal inspector remains restartable under its original actor.
+  const tool = (source.payload as { tool?: unknown } | null)?.tool;
+  if ((source.actorUserId && source.actorUserId !== input.by) ||
+      typeof tool !== "string" || !WORKSPACE_ONLY_TASKS.includes(tool)) {
     return { ok: false, error: "not_restartable" };
   }
   if (source.approvalRequired) {
@@ -1869,6 +1973,7 @@ export async function restartTask(input: {
     projectId: source.projectId,
     payload: source.payload as CreateTaskInput["payload"],
     createdBy: `restart:${input.by}`.slice(0, 64),
+    actorUserId: source.actorUserId,
   });
 
   const [task] = await db
@@ -1880,6 +1985,7 @@ export async function restartTask(input: {
     const existing = await getTask({
       organizationId: input.organizationId,
       taskId: id,
+      viewerUserId: input.by,
     });
     if (!existing) {
       return { ok: false, error: "not_restartable" };
@@ -1902,7 +2008,8 @@ export async function restartTask(input: {
 export async function listTaskHistory(
   organizationId: string,
   taskId: string,
-  limit = 50
+  limit = 50,
+  viewerUserId?: string | null
 ) {
   return db
     .select()
@@ -1910,7 +2017,8 @@ export async function listTaskHistory(
     .where(
       and(
         eq(agentDecision.organizationId, organizationId),
-        eq(agentDecision.taskId, taskId)
+        eq(agentDecision.taskId, taskId),
+        taskRecordViewerPredicate(agentDecision.taskId, viewerUserId)
       )
     )
     .orderBy(desc(agentDecision.createdAt))
@@ -1934,6 +2042,7 @@ export async function listTaskHistory(
  */
 export async function listTaskPage(options: {
   organizationId: string;
+  viewerUserId?: string | null;
   status?: string;
   limit?: number;
   cursor?: Cursor | null;
@@ -1944,7 +2053,7 @@ export async function listTaskPage(options: {
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
   const cursor = options.cursor ?? null;
 
-  const conditions = [eq(agentTask.organizationId, options.organizationId)];
+  const conditions = [eq(agentTask.organizationId, options.organizationId), taskViewerPredicate(options.viewerUserId)];
   if (options.status) {
     conditions.push(eq(agentTask.status, options.status));
   }

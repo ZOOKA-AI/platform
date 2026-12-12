@@ -11,8 +11,9 @@
 import postgres from "postgres";
 
 import { workerConfig } from "../../lib/platform/config";
+import { WORKSPACE_ONLY_TASKS } from "../../lib/agents/task-visibility";
 
-type Task = { id: string; organizationId: string; title: string };
+type Task = { id: string; organizationId: string; actorUserId: string | null; ownerAgentId: string | null };
 
 const config = workerConfig();
 const log = (event: string, detail: Record<string, unknown> = {}) =>
@@ -55,21 +56,24 @@ function installSignalHandlers() {
  */
 async function candidates(limit: number): Promise<Task[]> {
   return sql<Task[]>`
-    select t.id, t."organizationId", t.title
+    select t.id, t."organizationId", t."actorUserId", t."ownerAgentId"
       from "AgentTask" t
      where t.status = 'pending'
        and t.payload->>'tool' = ${config.worker.tool}
+       and (t."actorUserId" is not null or ${WORKSPACE_ONLY_TASKS.includes(config.worker.tool)})
        and not exists (
          select 1 from "AgentExecution" e
          where e."taskId" = t.id and e.status = 'running'
        )
-     order by t."createdAt" asc
+     order by t."createdAt" asc, t.id
      limit ${limit}`;
 }
 
 async function execute(task: Task) {
   const { runTask } = await import("../../lib/agents/worker");
   const { withCommanderScope } = await import("../../lib/agents/commander-scope");
+  const { parkPendingTaskInActorScope } = await import("../../lib/agents/dispatch-park");
+  const { isPermanentPreClaimRefusal } = await import("../../lib/agents/scheduler");
   const [agent] = await sql<{ id: string; organizationId: string; allowedTools: unknown; updateWithoutApproval: boolean; deleteWithoutApproval: boolean; sendMessagesWithoutApproval: boolean }[]>`
     select a.id, a."organizationId", a."allowedTools", a."updateWithoutApproval",
            a."deleteWithoutApproval", a."sendMessagesWithoutApproval"
@@ -87,21 +91,11 @@ async function execute(task: Task) {
        ))
      order by a."createdAt", a.id limit 1`;
   if (!agent) {
-    const parked = await sql`
-      update "AgentTask" t
-         set status = 'blocked', evidence = 'no_eligible_agent_identity'
-       where t.id = ${task.id} and t."organizationId" = ${task.organizationId}
-         and t.status = 'pending'
-         and t.payload->>'tool' = ${config.worker.tool}
-         and not exists (
-           select 1 from "AgentExecution" e
-            where e."taskId" = t.id and e.status = 'running'
-         )
-       returning t.id`;
+    const parked = await parkPendingTaskInActorScope(task, config.worker.tool, "no_eligible_agent_identity");
     log("no_eligible_agent_identity", {
       taskId: task.id,
       organizationId: task.organizationId,
-      parked: parked.length === 1,
+      parked,
     });
     return;
   }
@@ -121,14 +115,12 @@ async function execute(task: Task) {
     // never produce: nothing is working on it, and the scheduler only repairs executions.
     if (!outcome.ok && outcome.executionId === null) {
       const reason = outcome.error ?? outcome.status;
-      // "Lost the race" is not a failure of the task: another worker claimed it, which is
-      // the normal outcome when several are polling. The observed string is
-      // `task_already_claimed`, so this matches by pattern rather than by one guess.
-      const lost = /already_claimed|not_pending|task_not_found/.test(reason);
-      if (!lost) {
+      // Approval waits, quota/plan changes and claim races can clear later. Only
+      // the scheduler's permanent refusal set may park a still-pending task.
+      if (isPermanentPreClaimRefusal(outcome)) {
         // tool_not_authorized and friends are configuration errors: park the task where a
         // person will see it rather than leaving it looking busy.
-        await sql`update "AgentTask" set status='blocked', evidence=${reason} where id=${task.id} and "organizationId"=${task.organizationId} and status='pending' and payload->>'tool' = ${config.worker.tool}`.catch(() => {});
+        await parkPendingTaskInActorScope(task, config.worker.tool, reason);
       }
       log("task_not_run", { taskId: task.id, reason });
       return;

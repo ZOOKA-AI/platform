@@ -15,7 +15,9 @@ const tool = vi.hoisted(() => (name: string) => ({
 
 vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
 vi.mock("@/lib/agents/command-center", () => ({
-  getTask: async () => ({ payload: state.payload, status: "pending" }),
+  getTask: async () => ({ payload: state.payload, status: "pending", actorUserId: "aaaaaaaa-1111-4111-8111-111111111111" }),
+  getTaskDispatchMetadata: async () => ({ organizationId: "11111111-1111-4111-8111-111111111111", actorUserId: "aaaaaaaa-1111-4111-8111-111111111111" }),
+  taskActorCanExecute: async () => true,
   countExecutions: async () => 0,
   countCrashRecoveries: async () => 0,
   claimTask: async () => { state.claimed += 1; return { ok: true }; },
@@ -24,7 +26,7 @@ vi.mock("@/lib/agents/command-center", () => ({
   reportLoadedSkill: async () => true,
   finishExecution: async () => {},
   latestExecution: async () => null,
-  authenticateAgent: async () => ({ id: "agent-1", organizationId: "org-a", allowedTools: null }),
+  authenticateAgent: async () => ({ id: "agent-1", organizationId: "11111111-1111-4111-8111-111111111111", allowedTools: null }),
   listTasks: async () => [],
 }));
 vi.mock("@/lib/agents/agent-tools", () => ({
@@ -63,7 +65,14 @@ vi.mock("@/lib/agents/worker-tools/studio-media", () => ({
 import { runTask } from "@/lib/agents/worker";
 import { POST } from "@/app/api/agents/worker/route";
 
-const agent = { id: "agent-1", organizationId: "org-a", allowedTools: null };
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+  runAfterResponseInTenant: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+}));
+vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: async () => ({ isPaid: true, plan: "pro" }) }));
+vi.mock("@/lib/agents/task-admission", () => ({ reserveTaskAgentUsage: async () => ({ ok: true, reservationId: "synthetic", reused: true }) }));
+
+const agent = { id: "agent-1", organizationId: "11111111-1111-4111-8111-111111111111", allowedTools: null };
 const taskId = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
   state.claimed = 0;

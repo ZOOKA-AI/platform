@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { consumeVerificationToken, issueVerificationToken } from "@/lib/auth/verification";
 import { createPasswordResetToken } from "@/lib/db/queries";
@@ -20,15 +21,30 @@ const enabled =
 
 const svc = enabled ? postgres(serviceUrl!, { max: 1, prepare: false }) : null;
 const rt = enabled ? postgres(runtimeUrl!, { max: 1, prepare: false }) : null;
+const fixtureUserId = randomUUID();
+
+beforeAll(async () => {
+  if (!svc) return;
+  await svc`insert into "User" (id, email)
+    values (${fixtureUserId}, ${`preauth-${fixtureUserId}@example.invalid`})`;
+});
 
 afterAll(async () => {
-  await svc?.end({ timeout: 5 });
-  await rt?.end({ timeout: 5 });
+  try {
+    if (svc) {
+      await svc`delete from "EmailVerificationToken" where "userId" = ${fixtureUserId}`;
+      await svc`delete from "PasswordResetToken" where "userId" = ${fixtureUserId}`;
+      await svc`delete from "User" where id = ${fixtureUserId}`;
+    }
+  } finally {
+    await svc?.end({ timeout: 5 });
+    await rt?.end({ timeout: 5 });
+  }
 });
 
 describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {
   it("issues, consumes and refuses to replay an email verification token", async () => {
-    const [user] = await svc!`select id from "User" limit 1`;
+    const user = { id: fixtureUserId };
     const issued = await issueVerificationToken(user.id);
     expect(issued.token).toBeTruthy();
 
@@ -42,7 +58,7 @@ describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {
   });
 
   it("issues a password reset token through the app helper", async () => {
-    const [user] = await svc!`select id from "User" limit 1`;
+    const user = { id: fixtureUserId };
     await createPasswordResetToken(user.id, `acceptance-${Date.now()}`);
     const stored = await svc!`select count(*)::int n from "PasswordResetToken" where "userId" = ${user.id}`;
     expect(stored[0].n).toBeGreaterThan(0);

@@ -1,8 +1,10 @@
+import { connectorActorPhase } from "../support/connector-actor";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   tokens: vi.fn(),
+  n8n: vi.fn(),
   usage: vi.fn(),
   save: vi.fn(),
   audit: vi.fn(),
@@ -11,12 +13,13 @@ const m = vi.hoisted(() => ({
   resolve: vi.fn(),
 }));
 vi.mock("@/lib/auth/workspace", () => ({
-  getWorkspaceContext: async () => ({
+  requireWorkspaceRole: async () => ({
     organizationId: "workspace-a",
     role: "owner",
     user: { id: "user-a", type: "regular" },
   }),
 }));
+vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials: m.n8n }));
 vi.mock("@/lib/saas/entitlements", () => ({
   getWorkspaceEntitlements: async () => ({
     isPaid: false,
@@ -24,11 +27,16 @@ vi.mock("@/lib/saas/entitlements", () => ({
     canUseAgentMode: false,
   }),
 }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
 }));
 vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens: m.tokens,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await m.tokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
   getIntegrationUsage: m.usage,
   saveIntegrationConnection: m.save,
   appendAudit: m.audit,
@@ -55,16 +63,26 @@ vi.mock("@/lib/studio/outbound-guard", async (original) => {
 
 import { POST as connect } from "@/app/api/integrations/[provider]/token/route";
 import {
-  runConnectorOperation,
-  verifyConnectorConnection,
+  runConnectorOperation as executeAsActor,
+  verifyConnectorConnection as verifyAsActor,
 } from "@/lib/integrations/connectors/execute";
-import { probeIntegration } from "@/lib/integrations/connectors/probe";
+const runConnectorOperation = (input: Parameters<typeof executeAsActor>[0]) =>
+  executeAsActor({ ...input, runDb: input.runDb ?? connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user") });
+const verifyConnectorConnection = (input: Parameters<typeof verifyAsActor>[0]) =>
+  verifyAsActor({ ...input, runDb: input.runDb ?? connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user") });
+
+import { probeIntegration as probeAsActor } from "@/lib/integrations/connectors/probe";
+const probeIntegration = (input: Parameters<typeof probeAsActor>[0]) =>
+  probeAsActor({ ...input, runDb: input.runDb ?? connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user") });
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import {
   getTelegramBot,
   getTelegramChat,
   sendTelegramMessage,
 } from "@/lib/integrations/telegram-bot/api";
+import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
+import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
+import { createN8nTools } from "@/lib/ai/tools/n8n";
 import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
 
 const botToken = "123456:synthetic_bot_credential";
@@ -96,14 +114,11 @@ beforeEach(() => {
         result: { id: 123_456, is_bot: true, username: "synthetic_bot" },
       });
     }
-    // Shopify answers GraphQL now (#498); the REST fields stay for the other assertions.
     return Response.json({
       data: {
-        shop: { myshopifyDomain: "demo.myshopify.com", name: "Synthetic shop" },
+        shop: { name: "Synthetic shop", myshopifyDomain: "demo.myshopify.com" },
         products: { nodes: [] },
       },
-      shop: { domain: "demo.myshopify.com", name: "Synthetic shop" },
-      products: [],
     });
   });
 });
@@ -165,6 +180,7 @@ describe("public connector credentials cannot choose an API action or network ho
       expect.objectContaining({
         method: "POST",
         redirect: "manual",
+        body: expect.stringContaining("query ZookaProducts"),
         dispatcher: expect.anything(),
       })
     );
@@ -236,12 +252,12 @@ describe("public connector credentials cannot choose an API action or network ho
           providerId: "telegram_bot",
         })
       ).toMatchObject({ ok: false, code: "invalid_credentials" });
-      expect(await getTelegramBot("workspace-a")).toMatchObject({ ok: false });
+      expect(await getTelegramBot("workspace-a", connectorActorPhase("workspace-a"))).toMatchObject({ ok: false });
       expect(
-        await getTelegramChat("workspace-a", "synthetic-chat")
+        await getTelegramChat("workspace-a", "synthetic-chat", connectorActorPhase("workspace-a"))
       ).toMatchObject({ ok: false });
       expect(
-        await sendTelegramMessage("workspace-a", "synthetic-chat", "fixture")
+        await sendTelegramMessage("workspace-a", "synthetic-chat", "fixture", connectorActorPhase("workspace-a"))
       ).toMatchObject({ ok: false });
       expect(m.resolve).not.toHaveBeenCalled();
       expect(m.transport).not.toHaveBeenCalled();
@@ -260,7 +276,7 @@ describe("public connector credentials cannot choose an API action or network ho
       })
     );
     m.transport.mockClear();
-    expect(await getTelegramBot("workspace-a")).toMatchObject({ ok: true });
+    expect(await getTelegramBot("workspace-a", connectorActorPhase("workspace-a"))).toMatchObject({ ok: true });
     expect(
       m.transport.mock.calls.map(([url]) => new URL(String(url)).pathname)
     ).toEqual([`/bot${botToken}/getMe`, `/bot${botToken}/getWebhookInfo`]);
@@ -288,7 +304,7 @@ describe("public connector credentials cannot choose an API action or network ho
       Response.json({ ok: true, result: { message_id: 42 } })
     );
     expect(
-      await sendTelegramMessage("workspace-a", "synthetic-chat", "نص تجريبي")
+      await sendTelegramMessage("workspace-a", "synthetic-chat", "نص تجريبي", connectorActorPhase("workspace-a"))
     ).toMatchObject({ ok: true, data: { messageId: 42, delivered: true } });
     expect(m.transport).toHaveBeenCalledWith(
       `https://api.telegram.org/bot${botToken}/sendMessage`,
@@ -340,6 +356,21 @@ describe("public connector credentials cannot choose an API action or network ho
       expect(m.transport).not.toHaveBeenCalled();
     }
   );
+  it.each(["validate", "read", "write"])("keeps personal n8n %s outside private networks even when the image engine opts in", async (operation) => {
+    vi.stubEnv("COMFYUI_ALLOW_PRIVATE_NETWORK", "true");
+    m.resolve.mockResolvedValue(["127.0.0.1"]);
+    m.n8n.mockResolvedValue({ baseUrl: "https://synthetic-n8n.example.invalid", apiKey: "synthetic-n8n-key" });
+    if (operation === "validate") {
+      expect(await validateN8nCredentials("https://synthetic-n8n.example.invalid", "synthetic-n8n-key")).toMatchObject({ ok: false });
+    } else if (operation === "read") {
+      expect(await buildN8nAdminOverview("workspace-a", undefined, connectorActorPhase("workspace-a"))).toMatchObject({ probeError: "blocked_destination" });
+    } else {
+      const result = await createN8nTools("workspace-a", "synthetic-user").runN8nWorkflow.execute?.({ webhookPath: "/webhook/synthetic" }, { toolCallId: "synthetic-call", messages: [] });
+      expect(result).toMatchObject({ ok: false, error: "unreachable" });
+    }
+    expect(m.transport).not.toHaveBeenCalled();
+  });
+
 });
 
 describe("Shopify bare store names", () => {

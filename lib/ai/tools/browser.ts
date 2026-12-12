@@ -44,7 +44,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
    * what turns a stored row into a real Chromium page.
    */
   async function ensureSession() {
-    const recent = await runDb(() => listSessions(organizationId, 5));
+    const recent = await runDb(() => listSessions(organizationId, userId, 5));
     // A live tab may belong to another process: every tool call in production lands on a different
     // function instance. Adopting it keeps the agent in one page instead of opening a second
     // browser and losing what it just did.
@@ -66,7 +66,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
       ttlMinutes: SESSION_TTL_MINUTES,
     }));
     await controlSession({ caller, sessionId: created.id, action: "start", runDb });
-    return (await runDb(() => getSession(organizationId, created.id))) ?? created;
+    return (await runDb(() => getSession(organizationId, created.id, userId))) ?? created;
   }
 
   /** Every tool answers the same way, so the model can read a refusal instead of guessing. */
@@ -88,7 +88,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
     }
 
     const result = await run(session.id);
-    await runDb(() => appendEvent({ organizationId, sessionId: session.id, kind, detail }));
+    await runDb(() => appendEvent({ organizationId, ownerId: userId, sessionId: session.id, kind, detail }));
     return typeof result === "object" && result !== null
       ? ({ sessionId: session.id, ...result } as { ok: boolean } & Record<string, unknown>)
       : { ok: true, sessionId: session.id };
@@ -133,6 +133,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
           if (!shot.ok) return shot;
           const evidence = await runDb(() => recordEvidence({
             organizationId,
+            ownerId: userId,
             sessionId,
             label: label ?? "frame",
             url: shot.url,
@@ -193,7 +194,7 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
       description: "Reports whether a browser is open for this workspace and which page it is on.",
       inputSchema: z.object({}),
       execute: async () => {
-        const recent = await runDb(() => listSessions(organizationId, 5));
+        const recent = await runDb(() => listSessions(organizationId, userId, 5));
         const live = recent.find(
           (row) =>
             row.ownerId === userId &&

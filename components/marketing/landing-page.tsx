@@ -41,8 +41,8 @@ export const plans = [
   {
     id: "free",
     note: {
-      ar: "كتابة وتوليد داخل المحادثة. لا ربط أدوات ولا وضع وكيل.",
-      en: "Writing and drafting in chat. No tool connections, no agent mode.",
+      ar: "كتابة وربط حساباتك في الخدمات المتاحة. المحادثة تقرأ بياناتها فقط.",
+      en: "Writing and connecting your own accounts in available services. Chat only reads their data.",
     },
     name: { ar: "مجاني", en: "Free" },
     price: { ar: "0", en: "0" },
@@ -59,8 +59,8 @@ export const plans = [
   {
     id: "pro",
     note: {
-      ar: "كل التكاملات المتاحة + وضع الوكيل حتى إنجاز المهمة.",
-      en: "All live integrations + agent mode that runs the task to the end.",
+      ar: "وضع الوكيل لتنفيذ الإجراءات المتاحة، ضمن صلاحياتك وحدود خطتك.",
+      en: "Agent mode for supported actions, within your permissions and plan limits.",
     },
     name: { ar: "احترافي", en: "Pro" },
     price: { ar: "19", en: "19" },
@@ -198,8 +198,8 @@ const faqs = [
       en: "Does the agent need my account password?",
     },
     a: {
-      ar: "لا. الربط يتم بصفحة موافقة رسمية من المزوّد (OAuth)، وتُحفظ الرموز مشفّرة بـ AES-256-GCM ومربوطة بمساحة عملك، ويمكنك فصل الاتصال في أي وقت من صفحة التكاملات.",
-      en: "No. Connections use the provider's official consent screen (OAuth); tokens are encrypted with AES-256-GCM, scoped to your workspace, and you can disconnect at any time from the integrations page.",
+      ar: "لا ترسل كلمة مرورك في المحادثة. اربط حسابك بموافقة المزوّد الرسمية، أو أدخل مفتاح API الخاص بك في صفحة الإعداد عندما يدعمه المزوّد. تُحفظ بيانات الربط مشفّرة لحسابك داخل مساحة العمل، ويمكنك فصلها من صفحة الموصلات. حسابات أعضاء المساحة الآخرين لا تصبح متاحة لك.",
+      en: "Do not send your password in chat. Connect your own account through the provider's official consent screen, or enter your own API key on the settings page when supported. Connection credentials are encrypted for your account within the workspace, and you can disconnect them in Connectors. Other members' accounts are not shared with you.",
     },
   },
   {
@@ -379,16 +379,16 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </div>
             <p className="text-muted-foreground text-sm">
               {t(
-                "10 رسائل مجانية كل يوم · بالكتابة أو بالإملاء الصوتي، ومن غير ما نفتح بريدك أو ملفاتك · ",
-                "10 free messages a day · type or dictate; we never open your mail or files · "
+                "10 رسائل مجانية كل يوم · بالكتابة أو بالإملاء الصوتي، ومن غير ما نفتح بريدك أو ملفاتك · بعد التسجيل: ربط وقراءة الموصلات في المحادثة مجانًا · ",
+                "10 free messages a day · type or dictate; we never open your mail or files · After sign-up: free connections and connector reads in Chat · "
               )}
               <Link
                 className="text-[#8fb2ff] underline-offset-4 hover:underline"
                 href="/pricing"
               >
                 {t(
-                  "ربط الأدوات ووضع الوكيل من الاحترافي — 19$ شهريًا",
-                  "Tool connections and Agent mode on Pro — $19 a month"
+                  "تنفيذ الإجراءات بوضع الوكيل من الاحترافي — 19$ شهريًا",
+                  "Agent actions on Pro — $19 a month"
                 )}
               </Link>
             </p>
@@ -438,11 +438,11 @@ export function LandingPage({ lang }: { lang: Lang }) {
                 ),
               },
               {
-                kicker: t("على الاحترافي", "On Pro"),
+                kicker: t("مجاني بعد التسجيل", "Free after sign-up"),
                 title: t("اربط أدواتك", "Connect your tools"),
                 body: t(
-                  "جيميل ودرايف وبقية الكتالوج عبر صفحة موافقة المزوّد. ليست في المجاني.",
-                  "Gmail, Drive and the rest of the catalog through the provider's consent screen. Not on Free."
+                  "اربط الخدمات المتاحة بإذن حسابك، واستخدم المحادثة لقراءة بياناتها فقط.",
+                  "Connect supported services with your account's permission, then use Chat to read their data."
                 ),
               },
               {
@@ -501,8 +501,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
               {
                 title: t("يحمي بياناتك", "Protects your data"),
                 body: t(
-                  "تشفير AES-256-GCM للرموز، عزل بمساحة العمل، وسجل تدقيق لكل إجراء على التكاملات.",
-                  "AES-256-GCM token encryption, workspace isolation, and an audit trail for every integration action."
+                  "تشفير AES-256-GCM لبيانات الربط، عزل بحساب المستخدم ومساحة العمل، وسجل تدقيق لإجراءات الموصلات.",
+                  "AES-256-GCM credential encryption, isolation by user and workspace, and an audit trail for connector actions."
                 ),
               },
             ].map((item) => (
@@ -747,8 +747,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
               </h2>
               <p className="text-muted-foreground mt-3">
                 {t(
-                  "كل اتصال تكامل يُخزَّن مشفّرًا، مربوطًا بمساحة عمل واحدة، ومُسجَّلًا في سجل تدقيق يمكنك مراجعته. وأنت من يملك القرار في أي إجراء يخص طرفًا خارجيًا.",
-                  "Every integration connection is stored encrypted, bound to a single workspace and recorded in an audit trail you can review. You keep the decision on anything that touches an outside party."
+                  "بيانات موصلاتك تُحفظ مشفّرة لحسابك داخل مساحة العمل، ولا تمنحك حسابات زوكا أو حسابات زملائك. ويمكنك مراجعة سجل التدقيق، وتبقى موافقتك مطلوبة للإجراءات الخارجية التي تستلزمها.",
+                  "Your connector credentials are encrypted for your account within the workspace. They do not grant access to Zooka's or other members' accounts. You can review the audit trail, and external actions still require the applicable approvals."
                 )}
               </p>
             </div>
@@ -813,8 +813,8 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </h2>
             <p className="text-muted-foreground mx-auto mt-3 max-w-xl">
               {t(
-                "ابدأ بالمجاني للكتابة. ربط الأدوات ووضع الوكيل يتفعّلان على الاحترافي والأعمال. الباقات تُرقّى من داخل التطبيق متى شئت.",
-                "Start on the free plan for writing. Tool connections and Agent mode unlock on Pro and Business. Upgrade from inside the app whenever you like."
+                "ابدأ بالمجاني للكتابة وربط الخدمات المتاحة. المحادثة تقرأ بياناتها فقط في كل الخطط. رقّ إلى خطة مدفوعة لتنفيذ الإجراءات بوضع الوكيل.",
+                "Start free for writing and available service connections. Chat only reads their data on every plan. Upgrade to a paid plan for Agent actions."
               )}
             </p>
             <div className="mt-7 flex flex-wrap justify-center gap-3">

@@ -94,6 +94,40 @@ export const organizationMember = pgTable(
   })
 );
 
+/** Personal accounts never read or overwrite legacy workspace credential rows. */
+export const personalIntegrationConnection = pgTable(
+  "personal_integration_connection",
+  {
+    organizationId: uuid("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    providerId: varchar("provider_id", { length: 64 }).notNull(),
+    connectionId: uuid("connection_id").notNull().defaultRandom(),
+    source: varchar("source", { length: 16 }).notNull(),
+    encryptedTokens: text("encrypted_tokens").notNull(),
+    accountId: text("account_id"),
+    accountEmail: text("account_email"),
+    displayName: text("display_name"),
+    avatarUrl: text("avatar_url"),
+    scopes: jsonb("scopes").notNull().default([]),
+    expiresAt: timestamp("expires_at"),
+    status: varchar("status", { length: 16 }).notNull().default("connected"),
+    lastUsedAt: timestamp("last_used_at"),
+    lastError: text("last_error"),
+    revokedAt: timestamp("revoked_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.organizationId, table.userId, table.providerId] }),
+    actorIndex: index("personal_integration_connection_actor_idx").on(table.organizationId, table.userId),
+    membership: foreignKey({
+      name: "personal_integration_connection_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [organizationMember.organizationId, organizationMember.userId],
+    }).onDelete("cascade"),
+  })
+);
+
 export const googleDriveConnection = pgTable("GoogleDriveConnection", {
   organizationId: uuid("organizationId")
     .primaryKey()
@@ -667,6 +701,8 @@ export const workspaceSecret = pgTable(
     name: varchar("name", { length: 64 }).notNull(),
     encryptedValue: text("encryptedValue").notNull(),
     createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
+    /** Trusted writer of the current value; legacy rows require an explicit re-save. */
+    lastModifiedBy: uuid("lastModifiedBy"),
     createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
@@ -892,6 +928,8 @@ export const agentSchedule = pgTable(
     nextRunAt: timestamp("nextRunAt", { withTimezone: true }),
     lastRunAt: timestamp("lastRunAt", { withTimezone: true }),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
+    // Full authenticated creator; legacy schedules remain null and cannot use personal accounts.
+    actorUserId: uuid("actorUserId"),
     createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -951,6 +989,10 @@ export const agentTask = pgTable(
     claimedAt: timestamp("claimedAt"),
     reportedAt: timestamp("reportedAt"),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
+    // Authorization identity, distinct from the display/audit label above. Never infer it from payload.
+    actorUserId: uuid("actorUserId"),
+    agentUsageReservationId: uuid("agentUsageReservationId"),
+    agentUsageReleaseRequested: boolean("agentUsageReleaseRequested").notNull().default(false),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => ({

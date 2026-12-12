@@ -39,7 +39,7 @@ async function POSTHandler(request: Request) {
     evidence: string;
   };
 
-  const task = await reportTask(caller.agent, { taskId, status, evidence });
+  const task = await reportTask(caller.agent, { taskId, status, evidence, viewerUserId: null });
   if (!task) {
     // One answer covers three refusals on purpose: not this agent's task, not
     // this organisation's task, and a gated task whose approval is missing or

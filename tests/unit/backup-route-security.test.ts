@@ -69,13 +69,14 @@ beforeEach(() => {
   state.calls = 0;
   state.ended = 0;
   state.opened = 0;
-  process.env.BACKUP_TOKEN = TOKEN;
-  process.env.DATABASE_URL = "postgres://user:pass@db.internal:5432/app";
+  vi.stubEnv("BACKUP_TOKEN", TOKEN);
+  vi.stubEnv("DATABASE_URL", "postgres://user:pass@db.internal:5432/app");
+  vi.stubEnv("DATABASE_URL_SERVICE", undefined);
+  vi.stubEnv("POSTGRES_URL", undefined);
 });
 
 afterEach(() => {
-  delete process.env.BACKUP_TOKEN;
-  delete process.env.DATABASE_URL;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 

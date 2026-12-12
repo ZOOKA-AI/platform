@@ -25,9 +25,9 @@ export default async function SecurityPage() {
   // pages ever do. On production this page was the only one that never finished rendering: the shell and
   // its title streamed, then the body stalled. Sequential awaits cost a few hundred milliseconds here and
   // remove that starvation entirely.
-  const overview = await getCommandOverview(admin.organizationId);
-  const development = await getDevelopment(admin.organizationId);
-  const browser = await getBrowserSessions(admin.organizationId);
+  const overview = await getCommandOverview(admin.organizationId, admin.userId);
+  const development = await getDevelopment(admin.organizationId, admin.userId);
+  const browser = await getBrowserSessions(admin.organizationId, admin.userId);
 
   const pick = (metrics: Metric[], key: string) => metrics.find((metric) => metric.key === key);
   const failed = pick(overview.metrics, "executions_failed");

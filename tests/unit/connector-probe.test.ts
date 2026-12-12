@@ -1,3 +1,9 @@
+import {
+  GOOGLE_CALENDAR_SCOPE,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
+import { connectorActorPhase } from "../support/connector-actor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getConnectorSpec = vi.fn();
@@ -20,11 +26,18 @@ vi.mock("@/lib/integrations/connectors/execute", () => ({ verifyConnectorConnect
 vi.mock("@/lib/integrations/google-drive/server", () => ({ getGoogleConnectionHealth, getGoogleDriveAccessToken }));
 vi.mock("@/lib/integrations/github/token-refresh", () => ({ getFreshGitHubOAuthToken: async () => null }));
 vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
-vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations }));
+vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await getIntegrationTokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
+}));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials }));
 vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials }));
 
-const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
+const { probeIntegration: probeAsActor } = await import("@/lib/integrations/connectors/probe");
+const probeIntegration = (input: Parameters<typeof probeAsActor>[0]) =>
+  probeAsActor({ ...input, runDb: input.runDb ?? connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user") });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,7 +57,7 @@ describe("integration probe", () => {
       const result = await probeIntegration({ workspaceId: "ws", providerId: "x" });
 
       expect(result).toMatchObject({ ok: true, account: "OAuth account", detail: { credentialSource: "oauth" } });
-      expect(getOAuthAccessToken).toHaveBeenCalledWith("ws", "x");
+      expect(getOAuthAccessToken).toHaveBeenCalledWith("ws", "x", "synthetic-user");
       expect(verifyConnectorConnection).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -321,6 +334,24 @@ describe("integration probe", () => {
     const missing = await probeIntegration({ workspaceId: "ws", providerId: "google_calendar" });
     expect(missing.error).toContain("scope not granted");
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["gmail", GOOGLE_GMAIL_SCOPE],
+    ["google_drive", GOOGLE_DRIVE_SCOPE],
+    ["google_calendar", GOOGLE_CALENDAR_SCOPE],
+  ])("requires the matching read permission before verifying %s", async (providerId, scope) => {
+    getGoogleDriveAccessToken.mockResolvedValueOnce(null);
+    const read = vi.fn();
+    vi.stubGlobal("fetch", read);
+    try {
+      const result = await probeIntegration({ workspaceId: "ws", providerId });
+      expect(getGoogleDriveAccessToken).toHaveBeenCalledWith("ws", expect.any(Function), scope);
+      expect(result).toMatchObject({ ok: false, code: "not_connected", httpStatus: null });
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("google: no credential anywhere is not connected, without calling Google", async () => {

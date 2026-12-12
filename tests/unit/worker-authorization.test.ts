@@ -22,9 +22,9 @@ vi.mock("@/lib/agents/commander-scope", () => ({
 }));
 vi.mock("@/lib/agents/command-center", () => ({
   authenticateAgent: async () => holder.agent,
-  listTasks: async () => {
+  nextTaskDispatchMetadata: async () => {
     holder.listCalls += 1;
-    return [{ id: "11111111-1111-4111-8111-111111111111", title: "queued work", status: "pending" }];
+    return { id: "11111111-1111-4111-8111-111111111111" };
   },
 }));
 vi.mock("@/lib/agents/worker", () => ({
@@ -37,7 +37,7 @@ vi.mock("@/lib/agents/worker", () => ({
   runTask: async (_agent: unknown, input: { taskId: string; tool: string }) => {
     holder.claimed.push(input.taskId);
     holder.ran.push(input.tool);
-    return { ok: true, taskId: input.taskId, executionId: "e1", status: "completed", tool: input.tool };
+    return { ok: true, taskId: input.taskId, executionId: "e1", status: "completed", tool: input.tool, summary: "private account summary", evidence: { private: "account content" } };
   },
   executionReport: async () => ({ steps: [] }),
 }));
@@ -71,6 +71,9 @@ describe("an assigned tool runs", () => {
     const response = await POST(post({ tool: "github_repo_inspect" }));
     assert.equal(response.status, 200);
     assert.deepEqual(holder.ran, ["github_repo_inspect"]);
+    const body = await response.json();
+    assert.equal(JSON.stringify(body).includes("private"), false);
+    assert.equal("report" in body, false);
   });
 
   test("an agent assigned that tool may run it", async () => {

@@ -22,6 +22,15 @@ vi.mock("@/lib/db/queries", () => ({
   deleteGoogleDriveConnectionIfUnchanged: m.googleDelete,
   saveGoogleDriveConnection: vi.fn(),
 }));
+vi.mock("@/lib/integrations/personal-store", () => ({
+  getPersonalIntegrationConnection: async (actor: { organizationId: string; userId: string }) => {
+    const row = await m.googleRead(actor.organizationId);
+    return row ? { ...row, source: "oauth" } : null;
+  },
+  replacePersonalIntegrationTokens: ({ actor, ...input }: { actor: { organizationId: string; userId: string } }) => m.googleUpdate({ ...input, organizationId: actor.organizationId, userId: actor.userId }),
+  revokePersonalIntegrationConnection: (actor: { organizationId: string; userId: string }, _provider: string, connectionId: string) => m.googleDelete({ organizationId: actor.organizationId, userId: actor.userId, connectionId }),
+}));
+vi.mock("@/lib/integrations/tiktok/store", () => ({ getTiktokConnectionView: async () => ({ connected: false }) }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: m.workspace }));
 vi.mock("@/lib/auth/platform-role", () => ({ requirePlatformRole: m.requireRole }));
 vi.mock("@/lib/blog/store", () => ({ publishPost: vi.fn() }));
@@ -131,8 +140,18 @@ beforeEach(() => {
     assertDb(input.organizationId); expect(input.userId).toBe(USER);
   });
   m.googleRead.mockImplementation(async (org: string) => { assertDb(org); return connection; });
-  m.googleUpdate.mockImplementation(async (input: { organizationId: string }) => {
-    assertDb(input.organizationId); return true;
+  m.googleUpdate.mockImplementation(async (input: {
+    organizationId: string; userId: string; providerId: string;
+    connectionId: string; previousEncryptedTokens: string; encryptedTokens: string;
+  }) => {
+    assertDb(input.organizationId);
+    if (
+      input.userId !== USER || input.providerId !== "google_drive" ||
+      input.connectionId !== connection.connectionId ||
+      input.previousEncryptedTokens !== connection.encryptedTokens
+    ) return false;
+    connection = { ...connection, encryptedTokens: input.encryptedTokens };
+    return true;
   });
   m.n8n.mockImplementation(async (org: string) => { assertDb(org); return false; });
   m.catalog.mockImplementation(async (org: string) => { assertDb(org); return []; });

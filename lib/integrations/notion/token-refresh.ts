@@ -90,15 +90,16 @@ async function rotate(
     return await withNotionConnectionTransaction(
       context,
       async (): Promise<Rotation> => {
-        // Notion rotates the refresh token. Keep the workspace row locked until
+        // Notion rotates the refresh token. Keep this person's grant row locked (#539) until
         // the new pair is persisted so a second server cannot spend the same token.
         // Bounded waits: a slow peer holding the lock cannot queue every Notion read
         // on this instance behind it (independent review of #504).
         await db.execute(sql`set local lock_timeout = '5s'`);
         await db.execute(sql`set local statement_timeout = '20s'`);
         const [row] = await db.execute<{ encrypted_tokens: string }>(sql`
-        select encrypted_tokens from integration_connection
-        where workspace_id = ${context.workspaceId} and provider = 'notion'
+        select encrypted_tokens from personal_integration_connection
+        where organization_id = ${context.workspaceId} and user_id = ${context.userId}
+          and provider_id = 'notion'
           and revoked_at is null and status <> 'revoked'
         for update
       `);
@@ -157,15 +158,16 @@ async function rotate(
           ? { ...current, refreshToken: undefined, notionRefreshRejected: true }
           : { ...current, ...metadata, accessToken };
         const expiresAt = rejected ? null : metadata.expiresAt;
-        const result = await db.execute<{ provider: string }>(sql`
-        update integration_connection
+        const result = await db.execute<{ provider_id: string }>(sql`
+        update personal_integration_connection
         set encrypted_tokens = ${encryptTokens(updated)}, expires_at = ${expiresAt},
             status = ${rejected ? "expired" : "connected"},
             last_error = ${rejected ? "notion_reconnect_required" : null}, updated_at = now()
-        where workspace_id = ${context.workspaceId} and provider = 'notion'
+        where organization_id = ${context.workspaceId} and user_id = ${context.userId}
+          and provider_id = 'notion'
           and revoked_at is null and status <> 'revoked'
           and encrypted_tokens = ${row.encrypted_tokens}
-        returning provider
+        returning provider_id
       `);
         if (!result[0]) return { kind: "unavailable" };
         return accessToken && !rejected

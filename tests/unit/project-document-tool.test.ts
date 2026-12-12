@@ -11,6 +11,7 @@ import * as schema from "@/lib/db/schema";
 import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
 import { projectDocumentCreate } from "@/lib/agents/worker-tools/project-document";
 import { isUniqueViolation } from "@/lib/db/errors";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 vi.mock("server-only", () => ({}));
 
@@ -52,6 +53,7 @@ beforeEach(async () => {
   ]) {
     await apply(file);
   }
+  await applyTaskActorFixture(pg);
 });
 
 afterEach(async () => {

@@ -262,7 +262,7 @@ export async function getPublicAgentTemplate(
   }
 }
 
-export async function copyAgentTemplate(token: string, organizationId: string) {
+export async function copyAgentTemplate(token: string, organizationId: string, actorUserId?: string) {
   const template = await getPublicAgentTemplate(token);
   if (!template) {
     return null;
@@ -318,6 +318,7 @@ export async function copyAgentTemplate(token: string, organizationId: string) {
       missedRunPolicy: schedule.missedRunPolicy,
       nextRunAt,
       createdBy: "template",
+      actorUserId: actorUserId ?? null,
     });
     schedulesCreated += 1;
   }

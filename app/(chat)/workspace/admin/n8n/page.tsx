@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import type { N8nAdminOverview, N8nStage } from "@/lib/integrations/n8n/admin-overview";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getLang } from "@/lib/i18n";
 
 /**
@@ -80,11 +81,12 @@ function formatWhen(value: string | null): string {
 export default async function N8nAdminPage() {
   const context = await getWorkspaceContext();
   if (!context) redirect("/login");
-  if (context.role !== "owner" && context.role !== "admin") redirect("/workspace");
+  if (context.user.type !== "regular" || (context.role !== "owner" && context.role !== "admin")) redirect("/workspace");
 
   const lang = await getLang();
   const ar = lang === "ar";
-  const overview: N8nAdminOverview = await buildN8nAdminOverview(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const overview: N8nAdminOverview = await buildN8nAdminOverview(context.organizationId, undefined, runDb);
   const reasons = overview.reasons.map(
     (reason) => REASON_COPY[reason] ?? { en: reason, ar: reason }
   );
@@ -97,8 +99,8 @@ export default async function N8nAdminPage() {
         </h1>
         <p className="text-muted-foreground text-sm">
           {ar
-            ? "هذه الصفحة تعرض حالة خادم n8n الخاص بمساحتك وما جرى فيه. لا يمكن تشغيل أي سير عمل أو تعديله أو حذفه من هنا، وكل رابط يفتح n8n نفسه حيث تملك الصلاحية."
-            : "This page shows the state of your workspace's own n8n instance and what ran there. No workflow can be started, edited or deleted here; every link opens n8n itself, where you hold the authority."}
+            ? "هذه الصفحة تعرض حالة خادم n8n الذي ربطته بحسابك وما جرى فيه. لا يمكن تشغيل أي سير عمل أو تعديله أو حذفه من هنا، وكل رابط يفتح n8n نفسه حيث تملك الصلاحية."
+            : "This page shows the n8n instance you connected to your own account and what ran there. No workflow can be started, edited or deleted here; every link opens n8n itself, where you hold the authority."}
         </p>
       </header>
 

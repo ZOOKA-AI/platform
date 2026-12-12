@@ -40,8 +40,9 @@ async function GETHandler(request: Request, context: Params) {
 
   const { id } = await context.params;
   const organizationId = callerOrganizationId(caller);
+  const viewerUserId = caller.kind === "owner" ? caller.userId : null;
 
-  const schedule = await getSchedule({ organizationId, scheduleId: id });
+  const schedule = await getSchedule({ organizationId, viewerUserId, scheduleId: id });
   if (!schedule) return json({ error: "not_found" }, 404);
 
   return json({
@@ -49,7 +50,7 @@ async function GETHandler(request: Request, context: Params) {
       ...schedule,
       upcoming: upcomingOccurrences(schedule, 5, new Date()).map((date) => date.toISOString()),
     },
-    history: await scheduleHistory({ organizationId, scheduleId: id, limit: 20 }),
+    history: await scheduleHistory({ organizationId, viewerUserId, scheduleId: id, limit: 20 }),
   });
 }
 
@@ -60,6 +61,7 @@ async function PATCHHandler(request: Request, context: Params) {
 
   const { id } = await context.params;
   const organizationId = callerOrganizationId(caller);
+  const viewerUserId = caller.kind === "owner" ? caller.userId : null;
 
   const parsed = await validateJson(request, patchBody);
   if (!parsed.ok) return json({ error: "invalid_body", reason: parsed.reason }, 400);
@@ -70,7 +72,7 @@ async function PATCHHandler(request: Request, context: Params) {
     // Only validate what was actually sent: a title-only edit must not be rejected because
     // the caller did not repeat the cron expression.
     if (patch.cronExpression !== undefined || patch.timezone !== undefined) {
-      const current = await getSchedule({ organizationId, scheduleId: id });
+      const current = await getSchedule({ organizationId, viewerUserId, scheduleId: id });
       if (!current) return json({ error: "not_found" }, 404);
       const validated = validateScheduleInput({
         cronExpression: patch.cronExpression ?? current.cronExpression,
@@ -79,19 +81,19 @@ async function PATCHHandler(request: Request, context: Params) {
       if (!validated.ok) return json({ error: validated.error }, 400);
     }
 
-    const updated = await updateSchedule({ organizationId, scheduleId: id, patch });
+    const updated = await updateSchedule({ organizationId, viewerUserId, scheduleId: id, patch });
     if (updated === null) return json({ error: "not_found" }, 404);
     if ("error" in updated) return json({ error: updated.error }, 400);
     if (enabled === undefined) return json({ schedule: updated });
   }
 
   if (enabled !== undefined) {
-    const toggled = await setScheduleEnabled({ organizationId, scheduleId: id, enabled });
+    const toggled = await setScheduleEnabled({ organizationId, viewerUserId, scheduleId: id, enabled });
     if (!toggled) return json({ error: "not_found" }, 404);
     return json({ schedule: toggled });
   }
 
-  const current = await getSchedule({ organizationId, scheduleId: id });
+  const current = await getSchedule({ organizationId, viewerUserId, scheduleId: id });
   if (!current) return json({ error: "not_found" }, 404);
   return json({ schedule: current });
 }
@@ -102,7 +104,7 @@ async function DELETEHandler(request: Request, context: Params) {
   if (!canManage(caller)) return json({ error: "forbidden", reason: "owner_or_admin_required" }, 403);
 
   const { id } = await context.params;
-  const removed = await deleteSchedule({ organizationId: callerOrganizationId(caller), scheduleId: id });
+  const removed = await deleteSchedule({ organizationId: callerOrganizationId(caller), viewerUserId: caller.kind === "owner" ? caller.userId : null, scheduleId: id });
   if (!removed) return json({ error: "not_found" }, 404);
 
   // The tasks it produced are history and stay. Saying so in the response keeps the UI from

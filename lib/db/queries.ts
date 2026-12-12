@@ -717,7 +717,37 @@ export async function settleWorkspaceUsageReservation(input: {
     eq(usageEvent.organizationId, input.organizationId)
   );
   if (input.outcome === "void") {
-    await db.delete(usageEvent).where(scope);
+    await db.transaction(async (tx) => {
+      // Match task claim/cancel/transfer ordering: usage, proof, then task rows.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`usage:${input.organizationId}:agent_run`}))`);
+      // A queued task may have accepted this already-reserved Agent run. Share
+      // the transfer lock so settlement cannot delete its proof between validation
+      // and task insertion. No actor/client-supplied event is trusted here.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`task-usage-proof:${input.reservationId}`}, 0))`);
+      const transferred = await tx.select({
+        id: agentTask.id,
+        status: agentTask.status,
+      }).from(agentTask).where(and(
+        eq(agentTask.organizationId, input.organizationId),
+        eq(agentTask.agentUsageReservationId, input.reservationId)
+      ));
+      if (transferred.length > 0) {
+        await tx.update(agentTask).set({ agentUsageReleaseRequested: true }).where(and(
+          eq(agentTask.organizationId, input.organizationId),
+          eq(agentTask.agentUsageReservationId, input.reservationId)
+        ));
+        const [attempt] = await tx.select({ id: agentExecution.id }).from(agentExecution)
+          .where(and(eq(agentExecution.organizationId, input.organizationId), inArray(agentExecution.taskId, transferred.map((task) => task.id))))
+          .limit(1);
+        // A committed attempt counts even when the provider failed or the person
+        // cancelled mid-run. A pure queued transfer can be returned after every
+        // referencing task is safely terminal and no attempt ever started.
+        if (attempt || transferred.some((task) => !["cancelled", "failed", "blocked"].includes(task.status))) return;
+        await tx.update(agentTask).set({ agentUsageReservationId: null, agentUsageReleaseRequested: false })
+          .where(and(eq(agentTask.organizationId, input.organizationId), eq(agentTask.agentUsageReservationId, input.reservationId)));
+      }
+      await tx.delete(usageEvent).where(scope);
+    });
     return;
   }
   await db.update(usageEvent).set({ event: "chat_failed" }).where(scope);

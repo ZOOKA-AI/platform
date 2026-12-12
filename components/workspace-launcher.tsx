@@ -7,6 +7,7 @@ import { useBilling } from "@/components/billing-provider";
 import type { Lang } from "@/lib/i18n";
 import {
   type WorkspaceNavigationRole,
+  normalizeWorkspaceNavigationIds,
   workspaceNavigationFor,
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -93,7 +94,11 @@ export function WorkspaceLauncher({
         localStorage.getItem(storageKey) ?? "[]"
       );
       if (Array.isArray(saved)) {
-        setPinned(saved.filter((id): id is string => typeof id === "string"));
+        setPinned(
+          normalizeWorkspaceNavigationIds(
+            saved.filter((id): id is string => typeof id === "string")
+          )
+        );
       }
     } catch {
       // The launcher remains usable when browser storage is unavailable.

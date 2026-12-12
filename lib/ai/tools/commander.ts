@@ -6,6 +6,7 @@ import { createTask, getTask, listTasks } from "@/lib/agents/command-center";
 import { executionReport } from "@/lib/agents/worker";
 import { completedSkillSnapshot } from "@/lib/agents/skill-snapshot";
 import { declaredTaskPayload, type DeclaredTaskPayload } from "@/lib/agents/tool-payload";
+import { PERSONAL_CREDENTIAL_TOOLS } from "@/lib/agents/worker-types";
 
 /**
  * The bridge between a conversation and real work.
@@ -25,6 +26,10 @@ export function createCommanderTools(input: {
   organizationId: string;
   userId: string;
   canManage: boolean;
+  /** Validated Agent mode for this conversation turn, supplied only by the server. */
+  agentAccessAuthorized?: boolean;
+  /** Already-reserved authenticated Agent turn, supplied only by the server. */
+  agentUsageReservationId?: string | null;
 }) {
   const createdBy = `user:${input.userId.slice(0, 8)}`;
 
@@ -47,7 +52,7 @@ export function createCommanderTools(input: {
           .boolean()
           .optional()
           .describe("True for anything that changes production, spends money or touches credentials"),
-        payload: declaredTaskPayload.optional().describe("Declare an explicitly requested GitHub access probe by secret name, or load_skill with an ordered list of workspace skill names. Never include a credential value."),
+        payload: declaredTaskPayload.optional().describe("Declare the exact supported connector read, GitHub/Vercel inspection, explicitly requested named GitHub probe, or load_skill. Personal account tasks require a declared tool and inputs. Never include a credential value."),
       }),
       execute: async ({
         title,
@@ -72,9 +77,18 @@ export function createCommanderTools(input: {
         if (payload !== undefined && !declaredTaskPayload.safeParse(payload).success) {
           return { ok: false, error: "Invalid execution task payload." };
         }
+        if (payload && PERSONAL_CREDENTIAL_TOOLS.has(payload.tool) && input.agentAccessAuthorized !== true) {
+          return {
+            ok: false,
+            code: "agent_mode_required",
+            error: "Switch to Agent mode to queue this personal account task. Chat can read your connected accounts synchronously.",
+          };
+        }
         const task = await scoped(() =>
           createTask({
             organizationId: input.organizationId,
+            actorUserId: input.userId,
+            agentUsageReservationId: input.agentUsageReservationId ?? null,
             title,
             instruction,
             priority: priority ?? "normal",
@@ -103,7 +117,7 @@ export function createCommanderTools(input: {
         taskId: z.string().uuid().describe("The task id returned by createExecutionTask"),
       }),
       execute: async ({ taskId }: { taskId: string }) => {
-        const task = await scoped(() => getTask({ organizationId: input.organizationId, taskId }));
+        const task = await scoped(() => getTask({ organizationId: input.organizationId, taskId, viewerUserId: input.userId }));
         if (!task) {
           return {
             ok: false,
@@ -150,7 +164,7 @@ export function createCommanderTools(input: {
       }),
       execute: async ({ status, limit }: { status?: string; limit?: number }) => {
         const tasks = await scoped(() =>
-          listTasks({ organizationId: input.organizationId, status, limit: limit ?? 10 })
+          listTasks({ organizationId: input.organizationId, status, limit: limit ?? 10, viewerUserId: input.userId })
         );
         return {
           ok: true,

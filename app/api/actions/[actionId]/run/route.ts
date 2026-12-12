@@ -38,6 +38,7 @@ async function POSTHandler(request: Request, context: Params) {
   const result = await runAction({
     organizationId: callerOrganizationId(caller),
     actionId,
+    actorUserId: caller.userId,
     inputs: parsed.data.inputs,
     projectId: parsed.data.projectId,
     projectName: parsed.data.projectName,

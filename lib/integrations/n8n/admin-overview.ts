@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { OutboundBlocked, guardedFetch } from "@/lib/studio/outbound-guard";
 import { isInScope, workflowScope } from "./scope";
@@ -116,7 +116,7 @@ async function getJson(url: string, apiKey: string): Promise<FetchOutcome> {
       headers: { "X-N8N-API-KEY": apiKey, accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),
-    });
+    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
     if (response.status === 401 || response.status === 403) {
       return { ok: false, error: "unauthorized" };
     }
@@ -170,7 +170,7 @@ export async function buildN8nAdminOverview(
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<N8nAdminOverview> {
   const probedAt = now.toISOString();
-  const credentials: N8nCredentials | null = await runDb(() => getN8nCredentials(organizationId));
+  const credentials: N8nCredentials | null = await runDb(() => getN8nCredentials(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
   const base = {
     baseUrl: credentials?.baseUrl ?? null,
     workflowCount: 0,

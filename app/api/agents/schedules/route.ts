@@ -31,7 +31,7 @@ async function GETHandler(request: Request) {
   const query = validateQuery(request, z.object({ limit: z.coerce.number().int().min(1).max(100).optional() }).strict());
   if (!query.ok) return json({ error: "invalid_query", reason: query.reason }, 400);
 
-  const schedules = await listSchedules(callerOrganizationId(caller), query.data.limit);
+  const schedules = await listSchedules(callerOrganizationId(caller), query.data.limit, caller.kind === "owner" ? caller.userId : null);
   return json({
     schedules: schedules.map((schedule) => ({
       ...schedule,
@@ -61,6 +61,7 @@ async function POSTHandler(request: Request) {
   const created = await createSchedule({
     organizationId: callerOrganizationId(caller),
     ...parsed.data,
+    actorUserId: caller.userId,
     createdBy: `owner:${caller.userId.slice(0, 8)}`,
   });
 

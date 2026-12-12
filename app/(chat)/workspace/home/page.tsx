@@ -31,13 +31,13 @@ import {
 } from "@/lib/dashboard/sections";
 import { listProjects } from "@/lib/projects/store";
 import { getChatsByOrganizationId } from "@/lib/db/queries";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import {
   ensureWalletForCurrentPeriod,
   readWallet,
 } from "@/lib/db/token-wallets";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 import { displayWorkspaceName } from "@/lib/workspace-name";
@@ -139,6 +139,9 @@ async function DashboardDetails({ context, lang }: {
   const ar = lang === "ar";
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const org = context.organizationId;
+  // Suspense children render after their parent has resolved. Scope the reads
+  // here, rather than a transaction around the shell that has already ended.
+  const runDb = integrationDbPhases({ organizationId: org, userId: context.user.id });
 
   const [agents, projects, chats, schedules, integrations, plan, wallet] = await Promise.all([
     section(async () => summarizeAgents(await withCommanderScope(org, () => listAgents(org), context.user.id)), "agents"),
@@ -147,19 +150,21 @@ async function DashboardDetails({ context, lang }: {
     section(
       async () =>
         (
-          await getChatsByOrganizationId({
+          await runDb(() => getChatsByOrganizationId({
             organizationId: org,
             userId: context.user.id,
             limit: 5,
             startingAfter: null,
             endingBefore: null,
-          })
+          }))
         ).chats,
       "chats"
     ),
-    section(async () => summarizeSchedules(await listSchedules(org, 50)), "schedules"),
-    section(async () => summarizeIntegrations(await getLiveIntegrationStatus(org)), "integrations"),
-    section(() => getWorkspaceEntitlements(org), "plan"),
+    section(async () => summarizeSchedules(await runDb(() => listSchedules(org, 50, context.user.id))), "schedules"),
+    section(async () => summarizeIntegrations(await getLiveIntegrationStatus(org, {
+      runDb,
+    })), "integrations"),
+    section(() => getWorkspaceEntitlements(org, runDb), "plan"),
     section(() => readWallet(org), "wallet"),
   ]);
 
@@ -476,4 +481,4 @@ function DashboardSkeleton() {
   );
 }
 
-export default withTenantPage(Page);
+export default Page;

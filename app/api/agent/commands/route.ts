@@ -91,7 +91,8 @@ export async function POST(request: Request) {
       taskStatus = await taskStatusAfterRun(
         organizationId,
         queuedTask.taskId,
-        ranNow
+        ranNow,
+        user.id
       ).catch(() => null);
     } catch {
       ranNow = { ok: false, error: "run_unavailable" };

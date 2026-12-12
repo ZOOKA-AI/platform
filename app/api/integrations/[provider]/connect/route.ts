@@ -12,12 +12,12 @@ import {
   oauthStateCookieName,
 } from "@/lib/integrations/oauth/state";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
 import { startAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
 
-async function GETImpl(
+export async function GET(
   request: Request,
   { params }: { params: Promise<{ provider: string }> }
 ) {
@@ -30,15 +30,16 @@ async function GETImpl(
     return NextResponse.json({ error: "unknown_provider" }, { status: 404 });
   }
 
-  const context = await requireWorkspaceRole("admin");
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json(
-      { error: "Workspace admin access required." },
+      { error: "Sign in to connect your own account." },
       { status: 403 }
     );
   }
 
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.redirect(
       new URL(`/settings/integrations?${provider}=upgrade`, request.url)
@@ -86,7 +87,3 @@ async function GETImpl(
   });
   return rememberReturnTo(response, request);
 }
-
-// Tenant-scoped exports: every query runs inside the caller's tenant
-// transaction, so row level security is evaluated for this workspace.
-export const GET = withRequestTenantHandler(GETImpl);

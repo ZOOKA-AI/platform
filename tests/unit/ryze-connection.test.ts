@@ -1,9 +1,11 @@
+import { connectorActorPhase } from "../support/connector-actor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getConnectorSpec: vi.fn(),
   getIntegrationTokens: vi.fn(),
   saveIntegrationConnection: vi.fn(),
+  updateIntegrationTokensIfUnchanged: vi.fn(),
   getWorkspaceContext: vi.fn(),
   getWorkspaceEntitlements: vi.fn(),
   renewProviderToken: vi.fn(),
@@ -13,12 +15,19 @@ vi.mock("@/lib/integrations/connectors/registry", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/integrations/connectors/registry")>()),
   getConnectorSpec: mocks.getConnectorSpec,
 }));
+vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch: (url: string, init?: RequestInit) => fetch(url, init) }));
 vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens: mocks.getIntegrationTokens,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await mocks.getIntegrationTokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
+  updateIntegrationTokensIfUnchanged: mocks.updateIntegrationTokensIfUnchanged,
   saveIntegrationConnection: mocks.saveIntegrationConnection,
   listWorkspaceIntegrations: vi.fn(async () => []),
 }));
-vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: mocks.getWorkspaceContext }));
+vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole: mocks.getWorkspaceContext }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: mocks.getWorkspaceEntitlements }));
 vi.mock("@/lib/db/request-tenant", () => ({ withRequestTenantHandler: (handler: unknown) => handler }));
 vi.mock("@/lib/integrations/connectors/token-refresh", () => ({ renewProviderToken: mocks.renewProviderToken }));
@@ -35,7 +44,9 @@ vi.mock("@/lib/studio/outbound-guard", () => ({
   guardedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
 }));
 
-const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
+const { probeIntegration: probeAsActor } = await import("@/lib/integrations/connectors/probe");
+const probeIntegration = (input: Parameters<typeof probeAsActor>[0]) =>
+  probeAsActor({ ...input, runDb: input.runDb ?? connectorActorPhase(input.workspaceId, input.userId ?? "synthetic-user") });
 const { POST } = await import("@/app/api/integrations/[provider]/token/route");
 
 // Synthetic fixtures only: every provider request and storage operation is mocked.
@@ -77,6 +88,10 @@ beforeEach(() => {
   });
   mocks.getWorkspaceEntitlements.mockResolvedValue({ canConnectIntegrations: true });
   mocks.renewProviderToken.mockResolvedValue(null);
+  mocks.updateIntegrationTokensIfUnchanged.mockImplementation(async (input) => {
+    mocks.getIntegrationTokens.mockResolvedValue(input.tokens);
+    return true;
+  });
   mocks.saveIntegrationConnection.mockImplementation(async (input) => {
     mocks.getIntegrationTokens.mockResolvedValue(input.tokens);
   });
@@ -103,7 +118,7 @@ describe("Ryze connection checks", () => {
     expect(fetchMock).toHaveBeenCalledWith("https://connector.get-ryze.ai/token", expect.objectContaining({
       method: "POST", cache: "no-store", signal: expect.any(AbortSignal),
     }));
-    expect(mocks.saveIntegrationConnection).not.toHaveBeenCalled();
+    expect(mocks.updateIntegrationTokensIfUnchanged).not.toHaveBeenCalled();
   });
 
   it("retains a rotated refresh token for the next probe in the same workspace", async () => {
@@ -117,13 +132,13 @@ describe("Ryze connection checks", () => {
 
     const first = await probe();
     expect(first).toMatchObject({ ok: true, state: "VERIFIED" });
-    expect(mocks.saveIntegrationConnection).toHaveBeenCalledOnce();
-    expect(mocks.saveIntegrationConnection).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.updateIntegrationTokensIfUnchanged).toHaveBeenCalledOnce();
+    expect(mocks.updateIntegrationTokensIfUnchanged).toHaveBeenCalledWith(expect.objectContaining({
       workspaceId, providerId: "ryze", tokens: { accessToken: rotated, tokenType: "bearer" },
     }));
     const second = await probe();
     expect(second).toMatchObject({ ok: true, state: "VERIFIED" });
-    expect(mocks.saveIntegrationConnection).toHaveBeenCalledOnce();
+    expect(mocks.updateIntegrationTokensIfUnchanged).toHaveBeenCalledOnce();
     expectNoCredentials([first, second]);
   });
 
@@ -131,13 +146,13 @@ describe("Ryze connection checks", () => {
     fetchMock.mockResolvedValue(Response.json({ ...payload, refresh_token: rotated }));
     const result = await probe();
     expect(result).toMatchObject({ ok: false, code: "provider_error", httpStatus: 200 });
-    expect(mocks.saveIntegrationConnection).not.toHaveBeenCalled();
+    expect(mocks.updateIntegrationTokensIfUnchanged).not.toHaveBeenCalled();
     expectNoCredentials(result);
   });
 
   it("does not report verified if saving the rotated token fails", async () => {
     fetchMock.mockResolvedValue(Response.json({ access_token: access, refresh_token: rotated }));
-    mocks.saveIntegrationConnection.mockRejectedValue(new Error(`storage fixture ${rotated}`));
+    mocks.updateIntegrationTokensIfUnchanged.mockRejectedValue(new Error(`storage fixture ${rotated}`));
     const result = await probe();
     expect(result).toMatchObject({ ok: false, code: "provider_error" });
     expectNoCredentials(result);
@@ -153,7 +168,7 @@ describe("Ryze connection checks", () => {
   it.each(["invalid_request", "invalid_client", "temporarily_unavailable"])("does not guess that an HTTP 400 %s is a bad user credential", async (error) => {
     fetchMock.mockResolvedValue(Response.json({ error, error_description: original }, { status: 400 }));
     expect(await probe()).toMatchObject({ ok: false, code: "provider_error", state: "TOOL_EXECUTION_FAILED", httpStatus: 400 });
-    expect(mocks.saveIntegrationConnection).not.toHaveBeenCalled();
+    expect(mocks.updateIntegrationTokensIfUnchanged).not.toHaveBeenCalled();
   });
 
   it("isolates network error messages from the public result", async () => {
@@ -174,7 +189,7 @@ describe("Ryze connection checks", () => {
     expect(result).toMatchObject({ ok: false, code: "timeout", httpStatus: null });
     expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
     expectNoCredentials(result);
-    expect(mocks.saveIntegrationConnection).not.toHaveBeenCalled();
+    expect(mocks.updateIntegrationTokensIfUnchanged).not.toHaveBeenCalled();
   });
 
   it("leaves GET token providers unchanged", async () => {
@@ -185,7 +200,7 @@ describe("Ryze connection checks", () => {
     expect(init?.method).toBe("GET");
     expect(init?.body).toBeUndefined();
     expect(new Headers(init?.headers).has("content-type")).toBe(false);
-    expect(mocks.saveIntegrationConnection).not.toHaveBeenCalled();
+    expect(mocks.updateIntegrationTokensIfUnchanged).not.toHaveBeenCalled();
   });
 });
 
@@ -248,11 +263,9 @@ describe("Ryze initial connection", () => {
     expect(await response.json()).toEqual({ error: "storage_failed" });
   });
 
-  it("retains the workspace administrator boundary before contacting Ryze", async () => {
-    mocks.getWorkspaceContext.mockResolvedValue({
-      organizationId: workspaceId, role: "member", user: { id: "qa-member", type: "regular" },
-    });
-    expect((await connect()).status).toBe(403);
+  it("refuses a session declined by the role helper before contacting Ryze", async () => {
+    mocks.getWorkspaceContext.mockResolvedValue(null);
+    expect((await connect()).status).toBe(401);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mocks.saveIntegrationConnection).not.toHaveBeenCalled();
   });

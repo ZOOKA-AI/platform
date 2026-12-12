@@ -115,6 +115,8 @@ export type RunActionInput = {
   projectId?: string;
   projectName?: string;
   createdBy?: string;
+  /** Authenticated route identity, never action inputs. */
+  actorUserId?: string | null;
 };
 
 export type RunActionResult =
@@ -181,10 +183,11 @@ export async function runAction(input: RunActionInput): Promise<RunActionResult>
 
   // The same request, submitted twice, is one task. The comparison is on the stored payload, so
   // it covers the action and its exact inputs without trusting a client-supplied key.
-  const recent = await listProjectTasks({ organizationId: input.organizationId, projectId: project.id, limit: 20 });
+  const recent = await listProjectTasks({ organizationId: input.organizationId, projectId: project.id, limit: 20, viewerUserId: input.actorUserId ?? null });
   const duplicate = recent.find((row) => {
     const stored = row.payload as { actionId?: string; inputs?: unknown } | null;
     if (!stored || stored.actionId !== template.id) return false;
+    if (!input.actorUserId || row.actorUserId !== input.actorUserId) return false;
     if (JSON.stringify(stored.inputs ?? {}) !== JSON.stringify(parsed.inputs)) return false;
     if (!["pending", "claimed", "executing", "running"].includes(row.status)) return false;
     const age = Date.now() - new Date(row.createdAt).getTime();
@@ -206,6 +209,7 @@ export async function runAction(input: RunActionInput): Promise<RunActionResult>
 
   const task = await createTask({
     organizationId: input.organizationId,
+    actorUserId: input.actorUserId ?? null,
     title: `${template.title.en}: ${project.name}`.slice(0, 200),
     instruction: [
       `Action ${template.id} v${template.version} (catalog v${ACTION_CATALOG_VERSION}).`,

@@ -41,8 +41,10 @@ describe("connector status", () => {
   });
   test("reauthorization goes to the official connect route and back to the chat", () => {
     assert.equal(reauthorizationUrl("github", "/chat/abc"), "/api/integrations/github/connect?returnTo=%2Fchat%2Fabc");
-    assert.equal(reauthorizationUrl("gmail", "//evil"), "/api/integrations/google-drive/connect");
-    assert.equal(reauthorizationUrl("n8n"), "/settings/integrations#n8n");
+    assert.equal(reauthorizationUrl("gmail", "//evil"), "/api/integrations/google-drive/connect?product=gmail");
+    assert.equal(reauthorizationUrl("n8n"), "/settings/integrations?advanced=n8n#connector-settings");
+    assert.equal(reauthorizationUrl("n8n", "/chat/abc"), "/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fabc#connector-settings");
+    assert.equal(reauthorizationUrl("tiktok", "/chat/abc"), "/workspace/integrations/tiktok?returnTo=%2Fchat%2Fabc");
   });
   test("provider for the log reads only providerId", () => {
     assert.equal(providerForTool("testConnectorConnection", { providerId: "Google Ads", secret: "x" }), "google_ads");

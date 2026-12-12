@@ -4,6 +4,8 @@ vi.mock("server-only", () => ({}));
 
 const mocks = vi.hoisted(() => ({
   getTask: vi.fn(),
+  dispatchMetadata: vi.fn(),
+  scope: vi.fn((_org: string, work: () => unknown, _actor?: string | null) => work()),
   agentIdentityForTask: vi.fn(),
   firstAgentIdentityWithTool: vi.fn(),
   runTask: vi.fn(),
@@ -12,12 +14,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/agents/command-center", () => ({
   getTask: mocks.getTask,
+  getTaskDispatchMetadata: mocks.dispatchMetadata,
   agentIdentityForTask: mocks.agentIdentityForTask,
   firstAgentIdentityWithTool: mocks.firstAgentIdentityWithTool,
   settleRefusedTask: mocks.settleRefusedTask,
 }));
 vi.mock("@/lib/agents/commander-scope", () => ({
-  withCommanderScope: (_org: string, work: () => unknown) => work(),
+  withCommanderScope: mocks.scope,
 }));
 vi.mock("@/lib/agents/tool-payload", () => ({
   toolPayloadFor: (_t: string, p: unknown) => p,
@@ -25,6 +28,7 @@ vi.mock("@/lib/agents/tool-payload", () => ({
 vi.mock("@/lib/agents/worker", () => ({
   WORKER_TOOLS: {
     workspace_readiness_inspect: { name: "workspace_readiness_inspect" },
+    connector_read: { name: "connector_read" },
   },
   runTask: mocks.runTask,
 }));
@@ -40,6 +44,7 @@ const task = (ownerAgentId: string | null) => ({
 describe("runOwnedTask agent choice", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.dispatchMetadata.mockResolvedValue({ actorUserId: null });
     mocks.runTask.mockResolvedValue({ ok: true, status: "completed" });
   });
 
@@ -69,6 +74,27 @@ describe("runOwnedTask agent choice", () => {
     expect(mocks.runTask).not.toHaveBeenCalled();
   });
 
+  it("prepares in the recorded actor scope and passes separate phases to the worker", async () => {
+    const actor = "aaaaaaaa-1111-4111-8111-111111111111";
+    mocks.dispatchMetadata.mockResolvedValue({ actorUserId: actor });
+    mocks.getTask.mockResolvedValue({ ...task("agent-a"), payload: { tool: "connector_read" } });
+    mocks.agentIdentityForTask.mockResolvedValue({ id: "agent-a" });
+    await runOwnedTask("org-1", "t1", actor);
+    expect(mocks.scope).toHaveBeenCalledTimes(1);
+    expect(mocks.scope).toHaveBeenCalledWith("org-1", expect.any(Function), actor);
+    expect(mocks.getTask).toHaveBeenCalledWith({ organizationId: "org-1", taskId: "t1", viewerUserId: actor });
+    const input = mocks.runTask.mock.calls[0][1] as { step: (perform: () => Promise<number>) => Promise<number> };
+    await expect(input.step(async () => 1)).resolves.toBe(1);
+    expect(mocks.scope).toHaveBeenLastCalledWith("org-1", expect.any(Function), actor);
+  });
+
+  it("does not substitute the signed-in caller for a different recorded actor", async () => {
+    mocks.dispatchMetadata.mockResolvedValue({ actorUserId: "actor-a" });
+    await expect(runOwnedTask("org-1", "t1", "actor-b")).resolves.toMatchObject({ ok: false, error: "task_not_found" });
+    expect(mocks.getTask).not.toHaveBeenCalled();
+    expect(mocks.runTask).not.toHaveBeenCalled();
+  });
+
   it("keeps an assigned task on its own agent, never substituting another", async () => {
     mocks.getTask.mockResolvedValue(task("agent-a"));
     mocks.agentIdentityForTask.mockResolvedValue(null);
@@ -92,6 +118,7 @@ describe("taskStatusAfterRun", () => {
       organizationId: "org-1",
       taskId: "t1",
       reason: "no_agent_with_tool",
+      viewerUserId: null,
     });
     expect(status).toBe("failed");
   });

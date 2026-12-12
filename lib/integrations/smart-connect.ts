@@ -1,5 +1,6 @@
 import { reauthorizationUrl, safeReturnPath } from "@/lib/agent/connector-status";
 import {
+  GOOGLE_CONSENT_SCOPES,
   GOOGLE_CALENDAR_SCOPE,
   GOOGLE_DRIVE_SCOPE,
   GOOGLE_GMAIL_SCOPE,
@@ -12,6 +13,7 @@ import {
   isAppConnectProviderId,
 } from "@/lib/integrations/oauth/app-connect";
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 
 /**
  * Smart Connect: one Connect button per provider, the way to connect chosen from what the platform
@@ -44,7 +46,7 @@ const GOOGLE_SCOPE_TEXT: Array<[string, { ar: string; en: string; write: boolean
   [GOOGLE_DRIVE_SCOPE, { ar: "قراءة ملفات Google Drive", en: "Read Google Drive files", write: false }],
   [GOOGLE_GMAIL_SCOPE, { ar: "قراءة رسائل Gmail", en: "Read Gmail messages", write: false }],
   [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال رسائل من Gmail", en: "Send Gmail messages", write: true }],
-  [GOOGLE_CALENDAR_SCOPE, { ar: "قراءة أحداث التقويم وإنشاؤها", en: "Read and create calendar events", write: true }],
+  [GOOGLE_CALENDAR_SCOPE, { ar: "عرض الأحداث وإنشاؤها وتعديلها وحذفها في تقاويم Google", en: "View, create, edit, and delete events across your Google calendars", write: true }],
 ];
 
 const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
@@ -89,7 +91,7 @@ function withQuery(url: string, extra: Record<string, string>): string {
 
 /** How this provider connects, what it asks for, and where the button goes. */
 export function connectPlanFor(providerId: string, returnTo?: string | null): ConnectPlan {
-  const settings = `/settings/integrations#${providerId}`;
+  const settings = connectorSettingsHref(providerId, returnTo);
 
   if (GOOGLE_PRODUCTS.has(providerId)) {
     const connectUrl = reauthorizationUrl(providerId, returnTo);
@@ -98,11 +100,11 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
       providerId,
       method: "oauth",
       connectUrl,
-      readOnlyConnectUrl: calendar ? null : withQuery(connectUrl, { access: "read" }),
-      scopes: lines([GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE, GOOGLE_CALENDAR_SCOPE]),
+      readOnlyConnectUrl: providerId === "gmail" ? withQuery(connectUrl, { access: "read" }) : null,
+      scopes: lines(GOOGLE_CONSENT_SCOPES[calendar ? "calendar" : providerId === "gmail" ? "gmail" : "drive"]),
       readOnlyNote: calendar ? {
-        ar: "ربط التقويم يتطلب الموافقة على صلاحية التقويم. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
-        en: "Connecting Calendar requires permission for calendar events. The Drive and Gmail read-only option does not connect Calendar.",
+        ar: "تتطلب أدوات تقويم زوكا الحالية صلاحية أحداث التقويم المعروضة أعلاه.",
+        en: "ZOOKA’s current Calendar tools use the Calendar events permission shown above.",
       } : null,
       needsPastedSecret: false,
     };

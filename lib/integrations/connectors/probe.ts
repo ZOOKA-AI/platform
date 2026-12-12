@@ -2,14 +2,21 @@ import "server-only";
 
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
-import { getIntegrationTokens, listWorkspaceIntegrations, saveIntegrationConnection } from "@/lib/integrations/catalog";
+import { getIntegrationTokens, getIntegrationTokenBundle, listWorkspaceIntegrations, updateIntegrationTokensIfUnchanged } from "@/lib/integrations/catalog";
 import { renewProviderToken } from "@/lib/integrations/connectors/token-refresh";
+import { getTiktokAccess, getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
+import { fetchAccount as fetchTiktokAccount } from "@/lib/integrations/tiktok/api";
 import { verifyConnectorConnection } from "@/lib/integrations/connectors/execute";
 import { isProbeable } from "@/lib/integrations/connectors/probeable";
 import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import {
+  GOOGLE_CALENDAR_SCOPE,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
 import { getN8nCredentials } from "@/lib/integrations/n8n/store";
 import { OAUTH_PROVIDERS, isOAuthProviderId } from "@/lib/integrations/oauth/config";
@@ -167,14 +174,15 @@ function pick(payload: Record<string, unknown>, paths: string[]): string | null 
   return null;
 }
 
-/** Google: the health check already refreshes the token, which is the real test. */
 /** One least-privilege read per Google product: proves the token works for that product now. */
-const GOOGLE_LIVE_READ: Record<string, { url: string; account: (body: Record<string, unknown>) => string | null }> = {
+const GOOGLE_LIVE_READ: Record<string, { scope: string; url: string; account: (body: Record<string, unknown>) => string | null }> = {
   gmail: {
+    scope: GOOGLE_GMAIL_SCOPE,
     url: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
     account: (body) => (typeof body.emailAddress === "string" ? body.emailAddress : null),
   },
   google_drive: {
+    scope: GOOGLE_DRIVE_SCOPE,
     url: "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
     account: (body) => {
       const user = body.user as { emailAddress?: unknown } | undefined;
@@ -182,6 +190,7 @@ const GOOGLE_LIVE_READ: Record<string, { url: string; account: (body: Record<str
     },
   },
   google_calendar: {
+    scope: GOOGLE_CALENDAR_SCOPE,
     // The app is granted calendar.events only, which does not cover calendarList (that answered 403
     // "scope not granted" even with the scope granted). Read what the calendar tool itself reads.
     url: "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=1&fields=summary",
@@ -222,9 +231,10 @@ function googleDenialText(body: unknown): string {
 async function probeGoogle(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
   const live = GOOGLE_LIVE_READ[providerId];
   const outcome = await timed(async (signal) => {
-    const token = await getGoogleDriveAccessToken(workspaceId, runDb);
+    const token = await getGoogleDriveAccessToken(workspaceId, runDb, live.scope);
     if (!token) return null;
     const response = await fetch(live.url, {
+      redirect: "error",
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
       signal,
@@ -235,7 +245,7 @@ async function probeGoogle(providerId: string, workspaceId: string, runDb: Integ
     return failure(providerId, outcome.timedOut ? "timeout" : "network_error", outcome.error, outcome.latencyMs);
   }
   if (!outcome.value) {
-    return failure(providerId, "not_connected", "no google credential for this workspace", outcome.latencyMs, null);
+    return failure(providerId, "not_connected", "no usable Google read authorization for this product", outcome.latencyMs, null);
   }
   const { status, body } = outcome.value;
   if (status === 401) {
@@ -250,7 +260,7 @@ async function probeGoogle(providerId: string, workspaceId: string, runDb: Integ
   let account = live.account(body);
   if (!account) {
     try {
-      const rows = await runDb(() => listWorkspaceIntegrations(workspaceId));
+      const rows = await runDb(() => listWorkspaceIntegrations(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
       const row = rows.find((item) => item.providerId === providerId);
       account = row?.accountEmail ?? row?.displayName ?? null;
     } catch {
@@ -280,12 +290,12 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
   let token = oauthToken ?? (
     definition.id === "github"
       ? ((await getFreshGitHubOAuthToken(workspaceId, runDb).catch(() => null)) ??
-        (await runDb(() => getOAuthAccessToken(workspaceId, definition.id))))
-      : await runDb(() => getOAuthAccessToken(workspaceId, definition.id))
+        (await runDb(() => getOAuthAccessToken(workspaceId, definition.id, integrationActor(runDb, workspaceId)?.userId ?? null))))
+      : await runDb(() => getOAuthAccessToken(workspaceId, definition.id, integrationActor(runDb, workspaceId)?.userId ?? null))
   );
   let credentialSource: "oauth" | "workspace" = "oauth";
   if (!token) {
-    const stored = await runDb(() => getIntegrationTokens(workspaceId, providerId)).catch(() => null);
+    const stored = await runDb(() => getIntegrationTokens(workspaceId, providerId, integrationActor(runDb, workspaceId)?.userId ?? null)).catch(() => null);
     const raw = typeof stored?.accessToken === "string" ? stored.accessToken : "";
     if (raw) {
       token = raw;
@@ -302,6 +312,7 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
   }
   const outcome = await timed(async (signal) => {
     const response = await fetch(definition.userUrl, {
+      redirect: "error",
       headers: { accept: "application/json", authorization: `Bearer ${token}`, "user-agent": "zooka-ai" },
       cache: "no-store",
       signal,
@@ -380,10 +391,13 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
 /** Pasted-token providers: the same validate URL and auth shape the connect card uses. */
 async function probeToken(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
   const definition = TOKEN_PROVIDERS[providerId as keyof typeof TOKEN_PROVIDERS];
-  const tokens = await runDb(() => getIntegrationTokens(workspaceId, providerId));
+  const actor = integrationActor(runDb, workspaceId);
+  if (!actor) return failure(providerId, "not_connected", "No personal connection for the authenticated user.", 0);
+  const bundle = await runDb(() => getIntegrationTokenBundle(workspaceId, providerId, actor.userId));
+  const tokens = bundle?.tokens;
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
-  if (!raw) {
-    return failure(providerId, "not_connected", "no stored token for this workspace", 0);
+  if (!raw || !bundle) {
+    return failure(providerId, "not_connected", "no personal token for this user", 0);
   }
   let url: string;
   try {
@@ -467,15 +481,13 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
       if (token !== validatedToken) {
         // This helper encrypts before storage and scopes the write to the
         // workspace whose credential was checked. No token enters the result.
-        await runDb(() => saveIntegrationConnection({
-          workspaceId,
-          providerId,
-          tokens: { accessToken: token, tokenType: "bearer" },
-          scopes: definition.scopes,
-          displayName: account,
-          connectedBy: null,
-          expiresAt: null,
+        const saved = await runDb(() => updateIntegrationTokensIfUnchanged({
+          workspaceId, userId: actor.userId, providerId,
+          connectionId: bundle.connectionId, previousEncryptedTokens: bundle.encryptedTokens,
+          tokens: { ...tokens, accessToken: token, tokenType: "bearer" },
+          scopes: definition.scopes, expiresAt: null,
         }));
+        if (!saved) return failure(providerId, "not_connected", "Your connection changed during the check. Retry with the current connection.", outcome.latencyMs);
       }
     } catch {
       return failure(providerId, "provider_error", "could not retain the refreshed credential", outcome.latencyMs, status);
@@ -492,7 +504,7 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
 }
 
 async function probeN8n(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
-  const credentials = await runDb(() => getN8nCredentials(workspaceId));
+  const credentials = await runDb(() => getN8nCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return failure(providerId, "not_connected", "no n8n credentials for this workspace", 0);
   }
@@ -570,6 +582,7 @@ async function probeGoogleAds(providerId: string, workspaceId: string, runDb: In
 async function probeStripePlatform(providerId: string): Promise<ProbeResult> {
   const outcome = await timed(async (signal) => {
     const response = await fetch("https://api.stripe.com/v1/account", {
+      redirect: "error",
       headers: {
         authorization: `Bearer ${process.env.STRIPE_SECRET_KEY ?? ""}`,
         "user-agent": "zooka-ai",
@@ -633,11 +646,28 @@ export async function probeIntegration(input: {
   const runDb = input.runDb ?? inCurrentIntegrationScope;
   // "GitHub", "Google Drive", "google-ads": every spelling reaches the same stored id.
   const providerId = resolveProviderId(input.providerId);
+  const actor = integrationActor(runDb, workspaceId);
+  if (!actor || (input.userId && input.userId !== actor.userId)) {
+    if (input.allowPlatform && providerId === "stripe") return probeStripePlatform(providerId);
+    return failure(providerId, "not_connected", "No personal connection for the authenticated user.", 0);
+  }
+
+  if (providerId === "tiktok") {
+    const connection = await runDb(() => getTiktokConnectionView(workspaceId, actor.userId));
+    if (connection.connected) {
+      const access = await getTiktokAccess(workspaceId, actor.userId, runDb);
+      if (!access) return failure(providerId, "unauthorized", "Reconnect your TikTok account.", 0);
+      const outcome = await timed(async () => fetchTiktokAccount(access.accessToken));
+      if ("error" in outcome) return failure(providerId, outcome.timedOut ? "timeout" : "network_error", outcome.error, outcome.latencyMs);
+      if (!outcome.value.ok) return failure(providerId, "provider_error", outcome.value.error, outcome.latencyMs);
+      return verified({ providerId, account: outcome.value.value.displayName, detail: { accountId: outcome.value.value.openId }, latencyMs: outcome.latencyMs, checkedAt: nowIso(), httpStatus: 200 });
+    }
+  }
 
   // X has both an OAuth grant and a metered connector for pasted keys. Test
   // the OAuth grant when present, as its account is the one the card shows.
   if (providerId === "x") {
-    const token = await runDb(() => getOAuthAccessToken(workspaceId, providerId));
+    const token = await runDb(() => getOAuthAccessToken(workspaceId, providerId, integrationActor(runDb, workspaceId)?.userId ?? null));
     if (token) return probeOAuth(providerId, workspaceId, runDb, token);
   }
 
@@ -689,7 +719,7 @@ export async function probeIntegration(input: {
   if (providerId === "stripe") {
     // A workspace is measured only with its own Stripe key. Without one it is NOT_CONNECTED:
     // the platform account is probed only for an operator who asks for it explicitly.
-    const own = await runDb(() => getIntegrationTokens(workspaceId, "stripe")).catch(() => null);
+    const own = await runDb(() => getIntegrationTokens(workspaceId, "stripe", integrationActor(runDb, workspaceId)?.userId ?? null)).catch(() => null);
     const ownToken = typeof own?.accessToken === "string" ? own.accessToken : "";
     if (ownToken) {
       return probeToken(providerId, workspaceId, runDb);

@@ -85,7 +85,7 @@ test("«افحص المنصة بالكامل» runs the audit agent and reports 
   const audit = await runCommand(page, "افحص المنصة بالكامل");
   expect(audit.command).toBe("agents.audit");
   const ran = audit.data?.ranNow;
-  expect(ran?.tool).toBe("skill_run");
+  expect(ran?.tool, `run outcome: ${JSON.stringify(ran)}`).toBe("skill_run");
   const summary = ran?.summary ?? "";
   // One line per run, from the skill itself: "[platform-audit] Platform Audit: n/4 steps passed."
   expect(summary, `run outcome: ${JSON.stringify(ran)}`).toMatch(/^\[platform-audit\] Platform Audit: [0-4]\/4 steps passed\./);

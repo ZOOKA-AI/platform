@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 const state = vi.hoisted(() => ({
   db: null as unknown,
@@ -11,13 +12,20 @@ const state = vi.hoisted(() => ({
   materialiseDueSchedules: vi.fn(),
   runTask: vi.fn(),
   scopes: [] as string[],
+  actors: [] as Array<string | null>,
+  schedules: [] as Array<{ id: string; organizationId: string; actorUserId: string }>,
 }));
 
-vi.mock("@/lib/db/queries", () => ({
+vi.mock("@/lib/db/queries", async () => {
+  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
+  return {
   get db() {
+    const active = commanderActiveDb();
+    if (active) return active;
     throw new Error("task update escaped Commander scope");
   },
-}));
+  };
+});
 vi.mock("@/lib/agents/command-center", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents/command-center")>()),
   agentIdentityForTask: async () => state.agent,
@@ -28,9 +36,11 @@ vi.mock("@/lib/agents/commander-scope", async () => {
   return {
     withCommanderScope: (
       organizationId: string,
-      work: () => Promise<unknown>
+      work: () => Promise<unknown>,
+      userId: string | null = null
     ) => {
       state.scopes.push(organizationId);
+      state.actors.push(userId);
       return runWithCommanderDb(state.db, work);
     },
   };
@@ -59,6 +69,7 @@ vi.mock("@/lib/db/platform-client", () => ({
         if (text.includes('insert into "SchedulerRun"')) {
           return [{ id: "run" }];
         }
+        if (text.includes('from "AgentSchedule"')) return state.schedules;
         if (text.includes('from "AgentTask"')) {
           if (!state.pg) {
             throw new Error("test database not initialized");
@@ -80,6 +91,7 @@ import type { WorkerOutcome } from "@/lib/agents/worker";
 
 const ORG_A = "workspace-a";
 const ORG_B = "workspace-b";
+const ACTOR = "aaaaaaaa-1111-4111-8111-111111111111";
 let pg: PGlite;
 
 beforeAll(async () => {
@@ -90,6 +102,7 @@ beforeAll(async () => {
     "0027_agent_command_center.sql",
     "pending/0028_agent_tenant_scope.sql",
     "pending/0038_schedule_and_agent_model.sql",
+    "pending/0041_workspace_projects.sql",
   ]) {
     const migration = readFileSync(
       join(process.cwd(), "lib/db/migrations", name),
@@ -101,12 +114,15 @@ beforeAll(async () => {
       }
     }
   }
+  await applyTaskActorFixture(pg);
 });
 
 beforeEach(async () => {
   await pg.exec('DELETE FROM "AgentTask"; DELETE FROM "AgentIdentity"');
   state.agent = { id: "agent", organizationId: ORG_A };
   state.scopes = [];
+  state.actors = [];
+  state.schedules = [];
   state.materialiseDueSchedules
     .mockReset()
     .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
@@ -122,9 +138,9 @@ async function queue(
   payload: Record<string, unknown> | null = null
 ) {
   const { rows } = await pg.query<{ id: string }>(
-    `INSERT INTO "AgentTask" ("organizationId", title, instruction, payload)
-     VALUES ($1, 'task', 'inspect', $2) RETURNING id`,
-    [organizationId, payload]
+    `INSERT INTO "AgentTask" ("organizationId", title, instruction, payload, "actorUserId")
+     VALUES ($1, 'task', 'inspect', $2, $3) RETURNING id`,
+    [organizationId, payload, ACTOR]
   );
   return rows[0].id;
 }
@@ -154,6 +170,7 @@ function workerOutcome(
 
 test("a schedule materialisation failure emits a fixed event and dispatches existing tasks", async () => {
   const taskId = await queue();
+  state.schedules = [{ id: "scheduled", organizationId: ORG_A, actorUserId: ACTOR }];
   state.materialiseDueSchedules.mockRejectedValueOnce(
     new Error("schedule materialisation details")
   );
@@ -217,6 +234,7 @@ test("a refused oldest task leaves the queue so the next task runs on pass two",
   });
   expect((await taskRow(taskB)).status).toBe("completed");
   expect(state.runTask).toHaveBeenCalledTimes(2);
+  expect(state.actors.every((userId) => userId === ACTOR)).toBe(true);
 });
 
 test.each([
@@ -254,7 +272,7 @@ test.each([
       status: "failed",
       evidence: `Rejected before claim: ${error}`,
     });
-    expect(state.scopes).toEqual([ORG_A, ORG_A]);
+    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
     expect(state.runTask).not.toHaveBeenCalled();
   }
 );

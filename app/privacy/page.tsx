@@ -91,34 +91,36 @@ async function PrivacyContent() {
             <h2 className="font-semibold text-lg">بيانات حساب Google المرتبط</h2>
             <p>
               يطلب الربط للقراءة فقط صلاحيتَي قراءة Gmail ‏(gmail.readonly)
-              وGoogle Drive ‏(drive.readonly). يتيح ذلك للوكيل البحث في
-              الحساب المرتبط وقراءة رسائله وعنوان بريده وعدد الرسائل وسلاسلها، وعرض بيانات ملفات Drive وقراءة نص
-              مستندات Google والملفات النصية. يمكن لأعضاء مساحة العمل المصرّح لهم بهذه الأدوات استخدامها عبر الاتصال المشترك.
+              وGoogle Drive ‏(drive.readonly). يتيح ذلك للمحادثة أو الوكيل البحث في
+              حساب Google الخاص بك وقراءة رسائله وعنوان بريده وعدد الرسائل وسلاسلها، وعرض بيانات ملفات Drive وقراءة نص
+              مستندات Google والملفات النصية. يرتبط التفويض بالمستخدم الذي ربط الحساب داخل مساحة العمل الحالية، ولا يمنح أعضاء آخرين استخدام حسابه. الربط والقراءة في المحادثة متاحان بالخطة المجانية.
             </p>
             <p>
               يطلب الربط الكامل أيضًا صلاحيتَي إرسال البريد (gmail.send)
-              والوصول إلى أحداث Google Calendar ‏(calendar.events). إذا
-              منحتَ التفويض، يستطيع الوكيل عرض عناوين أحداث تقويمك الأساسي
-              وأوقاتها وحالتها وروابطها وعناوين بريد المشاركين. بعد موافقة العضو
-              في محادثته على الإجراء، يستطيع الوكيل إرسال رسالة نصية عبر Gmail أو
+              والوصول إلى أحداث Google Calendar ‏(calendar.events). تسمح صلاحية Google هذه
+              بعرض الأحداث وإنشائها وتعديلها وحذفها في تقاويمك.
+              تتيح أدوات التقويم الحالية في زوكا عرض أحداث تقويمك الأساسي وإنشاء أحداث فيه.
+              إذا منحتَ التفويض، تستطيع المحادثة أو الوكيل عرض عناوين الأحداث
+              وأوقاتها وحالتها وروابطها وعناوين بريد المشاركين. تبقى المحادثة للقراءة فقط. في وضع الوكيل على خطة مدفوعة، وبعد موافقتك
+              في محادثتك على كل إجراء ومع الصلاحيات اللازمة، يستطيع الوكيل إرسال رسالة نصية عبر Gmail أو
               إنشاء حدث في التقويم. ويتولى Google إرسال الدعوات إلى الضيوف
               المدرجين في الحدث.
             </p>
             <p>
               ربط Google Analytics وSearch Console من لوحة النمو تفويض
-              مستقل لمالك مساحة العمل. يطلب صلاحيتَي قراءة تقارير حركة الموقع
+              مستقل لمالك مساحة العمل المخوّل بدخول لوحة الإدارة. يطلب صلاحيتَي قراءة تقارير حركة الموقع
               (analytics.readonly) ونتائج البحث (webmasters.readonly) لعرض
               بيانات الأداء في اللوحة.
             </p>
             <ul className="flex list-disc flex-col gap-2 ps-5">
               <li>
-                تُخزَّن رموز OAuth (access وrefresh token) مشفّرة بمفتاح خاص
-                بالخادم، ومرتبطة بمساحة عملك وحدها.
+                تُخزَّن رموز OAuth (access وrefresh token) لربط Gmail وDrive والتقويم مشفّرة بمفتاح خاص
+                بالخادم، ومرتبطة بحساب المستخدم الذي ربطها ومساحة العمل الحالية.
               </li>
               <li>
-                يستطيع مسؤولو مساحة العمل فصل الربط المشترك لـGmail وDrive
-                والتقويم من صفحة التكاملات. يزيل زوكا الاتصال المحفوظ عند
-                اكتمال الفصل ويحاول إبطال التفويض لدى Google. يمكنك مراجعة
+                يمكنك فصل ربط حسابك الشخصي لـGmail وDrive
+                والتقويم من صفحة التكاملات. عند تأكيد اكتمال الفصل يمسح زوكا بيانات التفويض المحفوظة لهذا الربط
+                ويحاول إبطال التفويض لدى Google. يمكنك مراجعة
                 التفويضات وإلغاؤها من{" "}
                 <a className="underline" href="https://myaccount.google.com/connections">
                   صفحة عمليات الربط في حساب Google
@@ -131,7 +133,7 @@ async function PrivacyContent() {
               </li>
               <li>
                 يمكن إرسال نتائج أدوات Gmail وDrive والتقويم التي يستخدمها
-                الوكيل إلى مزوّد النموذج لتوليد الرد، ويمكن أن تبقى هذه
+                المحادثة أو الوكيل إلى مزوّد النموذج لتوليد الرد، ويمكن أن تبقى هذه
                 النتائج في سجل المحادثة بعد فصل الاتصال.
               </li>
               <li>
@@ -208,37 +210,39 @@ async function PrivacyContent() {
             <p>
               The read-only connection requests Gmail read access
               (gmail.readonly) and Google Drive read access (drive.readonly).
-              Eligible workspace members can use this shared connection to read the
+              Chat or Agent can use your own connection to read the
               account email address, mailbox message and thread counts, search and read messages, list
               Drive file details, and read Google Docs and text files to carry
-              out their requests.
+              out your requests. Authorization belongs to the user who connected the account in the current workspace; it does not grant other members use of that account. Connecting and reading in Chat are available on Free.
             </p>
             <p>
               The full connection also requests permission to send Gmail
               messages (gmail.send) and access Google Calendar events
-              (calendar.events). If authorized, the Agent can list event
+              (calendar.events). This Google permission covers viewing, creating, editing, and deleting events across your calendars.
+              ZOOKA’s current Calendar tools list events on your primary calendar and create events there.
+              If authorized, Chat or Agent can list event
               titles, times, statuses, links, and guest email addresses on
-              the connected primary calendar. When a member approves the action in their own chat, the
+              the connected primary calendar. Chat remains read-only. In Agent mode on a paid plan, after your approval for each action in your own chat and with the required permissions, the
               Agent can send a plain-text Gmail message or create a calendar
               event. Google sends invitations to any guests added to the
               event.
             </p>
             <p>
               Connecting Google Analytics and Search Console in the Growth
-              dashboard uses a separate grant for the workspace owner. It
+              dashboard uses a separate grant for the workspace owner authorized to enter the admin dashboard. It
               requests read-only access to site traffic reports
               (analytics.readonly) and search performance (webmasters.readonly)
               to display the results in the dashboard.
             </p>
             <ul className="flex list-disc flex-col gap-2 pl-5">
               <li>
-                OAuth tokens (access and refresh) are stored encrypted with a
-                server-held key and scoped to your workspace only.
+                OAuth tokens (access and refresh) for Gmail, Drive, and Calendar are stored encrypted with a
+                server-held key and scoped to the user who connected the account and the current workspace.
               </li>
               <li>
-                Workspace admins can disconnect the shared Gmail, Drive, and
+                You can disconnect your personal Gmail, Drive, and
                 Calendar connection from the integrations page. When the
-                disconnection completes, ZOOKA removes the stored connection
+                disconnection is confirmed, ZOOKA clears the stored authorization data for that connection
                 and attempts to revoke the grant with Google. You can review
                 and revoke access from your{" "}
                 <a className="underline" href="https://myaccount.google.com/connections">
@@ -251,7 +255,7 @@ async function PrivacyContent() {
                 it to train generalized AI models.
               </li>
               <li>
-                Gmail, Drive, and Calendar tool results the Agent uses may be
+                Gmail, Drive, and Calendar tool results Chat or Agent uses may be
                 sent to the model provider to generate a reply and may remain
                 in your chat history after disconnection.
               </li>

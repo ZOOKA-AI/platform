@@ -41,22 +41,23 @@ test("Google Drive tokens are encrypted and authenticated", () => {
   ).toThrow();
 });
 
-test("Google Drive OAuth state is signed and bound to the workspace", () => {
+test("Google Drive OAuth state is authenticated and bound to the workspace", async () => {
   const organizationId = "c57a2f6d-27c4-4d9d-9f4f-26d5902e750a";
   const secret = randomBytes(32).toString("base64");
-  const { nonce, cookie } = createGoogleDriveOAuthState(
+  const { nonce, cookie } = await createGoogleDriveOAuthState(
     organizationId,
     "245d4f42-4792-4c89-a868-aa5652e04fa9",
     secret
   );
 
-  expect(verifyGoogleDriveOAuthState(nonce, cookie, secret)).toEqual({
+  expect(await verifyGoogleDriveOAuthState(nonce, cookie, secret)).toEqual({
     organizationId,
+    profile: "workspace",
     userId: "245d4f42-4792-4c89-a868-aa5652e04fa9",
   });
-  expect(verifyGoogleDriveOAuthState(`${nonce}x`, cookie, secret)).toBeNull();
+  expect(await verifyGoogleDriveOAuthState(`${nonce}x`, cookie, secret)).toBeNull();
   expect(
-    verifyGoogleDriveOAuthState(
+    await verifyGoogleDriveOAuthState(
       nonce,
       cookie,
       randomBytes(32).toString("base64")

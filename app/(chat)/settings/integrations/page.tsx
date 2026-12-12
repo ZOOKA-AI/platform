@@ -3,14 +3,16 @@ import Link from "next/link";
 import { ArrowLeft, Cable, ChevronDown, ExternalLink, Settings2 } from "lucide-react";
 import { redirect } from "next/navigation";
 import { ConnectorLogo } from "@/components/connector-logo";
+import { ConnectorAccessNotice } from "@/components/connector-access-notice";
+import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
+import { GoogleConnectionLink, GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
-import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { N8nConnectionControl } from "@/components/n8n-connection-control";
 import { OAuthConnectionControl } from "@/components/oauth-connection-control";
 import { TokenConnectionControl } from "@/components/token-connection-control";
 import { SmartConnectCenter } from "@/components/smart-connect/smart-connect-center";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { getGoogleDriveCallbackFeedback } from "@/lib/integrations/google-drive/callback-feedback";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
@@ -25,13 +27,14 @@ import {
   PROVIDER_CATEGORIES,
 } from "@/lib/integrations/providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withTenantPage } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { safeReturnPath } from "@/lib/integrations/settings-link";
 
 export const metadata: Metadata = {
   title: "Integrations",
 };
 
-async function IntegrationsPage({
+export default async function IntegrationsPage({
   searchParams,
 }: {
   searchParams: Promise<{
@@ -45,15 +48,18 @@ async function IntegrationsPage({
     slack?: string;
     notion?: string;
     advanced?: string;
+    returnTo?: string;
   }>;
 }) {
-  const context = await getWorkspaceContext();
-  if (!context) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     redirect("/login");
   }
 
   const [lang, params] = await Promise.all([getLang(), searchParams]);
   const isArabic = lang === "ar";
+  const returnTo = safeReturnPath(params.returnTo);
+  const chatId = returnTo?.startsWith("/chat/") ? returnTo.slice(6) : null;
   const { googleDrive, github, vercel, x, meta, linkedin, shopify, slack, notion, advanced } =
     params;
   const providers: IntegrationProvider[] = INTEGRATION_PROVIDERS;
@@ -63,13 +69,14 @@ async function IntegrationsPage({
   const advancedOpen = advanced === "1" || Boolean(focusedProvider);
   const shows = (...ids: string[]) => !focusedId || ids.includes(focusedId);
   const googleDriveConfigured = isGoogleDriveConfigured();
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
   const [entitlements, connectorDetails, liveStatus] = await Promise.all([
-    getWorkspaceEntitlements(context.organizationId),
+    getWorkspaceEntitlements(context.organizationId, runDb),
     advancedOpen
-      ? getConnectorDetails(context.organizationId).catch(() => new Map<string, never>())
+      ? runDb(() => getConnectorDetails(context.organizationId, context.user.id)).catch(() => new Map<string, never>())
       : new Map<string, never>(),
     advancedOpen
-      ? getLiveIntegrationStatus(context.organizationId, { googleConfigured: googleDriveConfigured }).catch(() => null)
+      ? getLiveIntegrationStatus(context.organizationId, { googleConfigured: googleDriveConfigured, runDb }).catch(() => null)
       : null,
   ]);
   const oauthFeedback = (() => {
@@ -94,8 +101,8 @@ async function IntegrationsPage({
         en: `The ${label} authorization step completed. Check the service card for the connection test result.`,
       },
       upgrade: {
-        ar: `ربط ${label} متاح في الباقات المدفوعة.`,
-        en: `Connecting ${label} requires a paid plan.`,
+        ar: `تعذّر بدء ربط ${label}. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل.`,
+        en: `Could not start the ${label} connection. Refresh the page and check your workspace permissions.`,
       },
       unavailable: {
         ar: `إعدادات ${label} غير مكتملة على السيرفر.`,
@@ -127,7 +134,7 @@ async function IntegrationsPage({
   const feedback = getGoogleDriveCallbackFeedback(googleDrive, lang);
   const connectedIds = liveStatus?.connected ?? new Set<string>();
   const needsReconnectIds = liveStatus?.needsReconnect ?? new Set<string>();
-  const googleDriveConnected = connectedIds.has("google_drive");
+  const requestedGoogleProvider = setupProviderId === "gmail" || setupProviderId === "google_calendar" ? setupProviderId : "google_drive";
   const googleNeedsReconnect = ["google_drive", "gmail", "google_calendar"].some(
     (id) => needsReconnectIds.has(id)
   );
@@ -142,9 +149,7 @@ async function IntegrationsPage({
     {}
   );
 
-  const canManage =
-    context.user.type === "regular" &&
-    ["owner", "admin"].includes(context.role);
+  const canManage = true;
 
   return (
     <main
@@ -173,10 +178,14 @@ async function IntegrationsPage({
           {focusedProvider
             ? (isArabic ? focusedProvider.descriptionAr : focusedProvider.description)
             : isArabic
-              ? "اختر خدمة للربط أو اختبر اتصالًا قائمًا. ستجد طريقة الربط المناسبة لكل خدمة في بطاقتها."
-              : "Choose a service to connect or test an existing connection. Each card shows how to get started."}
+              ? "اربط حساباتك أنت أو اختبر اتصالًا قائمًا. الاتصالات المعروضة تخص حسابك، ولا يشاركها معك مستخدمو مساحة العمل."
+              : "Connect your own accounts or test an existing connection. These connections belong to you and are not shared with other workspace members."}
         </p>
       </header>
+
+      {focusedProvider && <ConnectorAccessNotice lang={lang} showUpgrade={!entitlements.isPaid && context.user.type === "regular"} />}
+
+      {focusedId && returnTo && <ConnectorReturnToChat returnTo={returnTo} providerId={advanced === "ryze" ? "ryze" : focusedId} lang={lang} />}
 
       {feedback && (
         <p
@@ -209,7 +218,7 @@ async function IntegrationsPage({
           aria-label={isArabic ? "دليل الموصلات" : "Connector directory"}
           data-testid="smart-connect-section"
         >
-          <SmartConnectCenter canConnectIntegrations={entitlements.canConnectIntegrations} lang={lang} />
+          <SmartConnectCenter canConnectIntegrations={entitlements.canConnectIntegrations} chatId={chatId} lang={lang} />
         </section>
       )}
 
@@ -231,16 +240,16 @@ async function IntegrationsPage({
       >
         {shows("google_drive", "gmail", "google_calendar") && <article className="flex flex-col justify-between gap-4 rounded-lg border p-4 sm:flex-row sm:items-center">
           <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Google Drive &amp; Gmail</h2>
+            <h2 className="font-medium">{requestedGoogleProvider === "google_calendar" ? "Google Calendar" : requestedGoogleProvider === "gmail" ? "Gmail" : "Google Drive"}</h2>
             <p className="text-muted-foreground text-sm">
               {isArabic
-                ? "البحث عن ملفات Google Docs والنصوص وقراءتها. لا يمكن للوكيل تعديل الملفات."
-                : "Search and read Google Docs and text files. The Agent cannot modify files."}
+                ? "اختر صلاحيات حساب Google الذي تريد استخدامه في هذه المساحة."
+                : "Choose the Google permissions you want to use in this workspace."}
             </p>
             <p className="text-muted-foreground text-xs">
               {isArabic
-                ? "تُحفظ الرموز مشفّرة ومقيّدة بمساحة العمل. يُرسل نص الملف المقروء إلى النموذج ويُحفظ ضمن المحادثة."
-                : "Tokens are encrypted and scoped to this workspace. Read file text is sent to the model and saved with the chat."}
+                ? "تُحفظ بيانات الربط مشفّرة وتخص حسابك داخل مساحة العمل. قد تُرسل نتائج أدوات Google إلى النموذج وتبقى في سجل المحادثة."
+                : "Connection credentials are encrypted and belong to your account in this workspace. Google tool results may be sent to the model and retained in chat history."}
             </p>
             {googleNeedsReconnect ? (
               <p
@@ -248,8 +257,8 @@ async function IntegrationsPage({
                 role="status"
               >
                 {isArabic
-                  ? "تحتاج خدمة واحدة أو أكثر من خدمات Google إلى إعادة الربط. حدّث الاتصال وامنح الصلاحيات اللازمة لمهمتك فقط."
-                  : "One or more Google services need to reconnect. Update the connection and grant only the permissions needed for your task."}
+                  ? "تحتاج خدمة واحدة أو أكثر من خدمات Google إلى إعادة الربط. راجع الصلاحيات المطلوبة واختر القراءة فقط عندما تكفي لمهمتك."
+                  : "One or more Google services need to reconnect. Review the requested permissions and choose read-only access when it covers your task."}
               </p>
             ) : null}
           </div>
@@ -257,28 +266,18 @@ async function IntegrationsPage({
             <GoogleDriveConnectionControl
               canManage={canManage}
               configured={googleDriveConfigured}
-              connected={googleDriveConnected}
+              connected={connectedIds.has(requestedGoogleProvider)}
+              hasGoogleGrant={liveStatus?.hasGoogleGrant ?? false}
+              returnTo={returnTo}
+              requestedProvider={requestedGoogleProvider}
               lang={lang}
             />
           ) : (
-            <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed p-4">
-              <p className="text-sm font-medium">
-                {isArabic
-                  ? "ربط التكاملات متاح في الباقات المدفوعة"
-                  : "Connecting integrations requires a paid plan"}
-              </p>
-              <p className="text-muted-foreground text-xs">
-                {isArabic
-                  ? "الباقة المجانية تشمل المحادثة فقط. الباقة الاحترافية تضيف ربط حسابك وتشغيل الوكيل."
-                  : "The free plan covers chat only. Pro adds account connections and agent runs."}
-              </p>
-              <Link
-                className="bg-foreground text-background rounded-md px-3 py-1.5 text-xs font-medium"
-                href="/pricing"
-              >
-                {isArabic ? "رقّي الباقة" : "Upgrade plan"}
-              </Link>
-            </div>
+            <p className="text-muted-foreground text-sm">
+              {isArabic
+                ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة."
+                : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."}
+            </p>
           )}
         </article>}
         {shows("n8n") && <article className="flex flex-col gap-3 rounded-lg border p-4">
@@ -288,8 +287,8 @@ async function IntegrationsPage({
             </h2>
             <p className="text-muted-foreground text-sm">
               {isArabic
-                ? "اربط سيرفر n8n بتاعك برابطه ومفتاح الـAPI، والوكيل يشغّل الـworkflows على البنية التحتية بتاعتك أنت. مفيش أي سيرفر مشترك."
-                : "Connect your own n8n instance with its URL and API key. The agent triggers workflows on your own infrastructure; no shared server is involved."}
+                ? "اربط سيرفر n8n الخاص بك برابطه ومفتاح API في الخطة المجانية. المحادثة تقرأ سير العمل؛ وتشغيله يحتاج وضع الوكيل بخطة مدفوعة، على البنية التحتية الخاصة بك."
+                : "Connect your own n8n instance with its URL and API key on Free. Chat reads workflows; running them requires Agent mode on a paid plan, on your own infrastructure."}
             </p>
           </div>
           <N8nConnectionControl canConnect={entitlements.canConnectIntegrations} canManage={canManage} lang={lang} />
@@ -609,16 +608,16 @@ async function IntegrationsPage({
                     canManage &&
                     googleDriveConfigured ? (
                       <>
-                        <GoogleWorkspaceConsentNotice ar={isArabic} access="full" />
-                        <Link
-                          className="text-xs underline"
-                          prefetch={false}
-                          href="/api/integrations/google-drive/connect"
+                        <GoogleWorkspaceConsentNotice ar={isArabic} access="full" provider="google_calendar" />
+                        <GoogleConnectionLink
+                          className="inline-flex min-h-11 items-center text-xs underline"
+                          providerId="google_calendar"
+                          returnTo={returnTo}
                         >
                           {isArabic
-                            ? "ربط التقويم عبر موافقة Google المشتركة"
-                            : "Connect Calendar via shared Google consent"}
-                        </Link>
+                            ? "ربط تقويم حسابك عبر Google"
+                            : "Connect your calendar through Google"}
+                        </GoogleConnectionLink>
                       </>
                     ) : null}
                     {provider.id === "x" ? (
@@ -830,7 +829,3 @@ async function IntegrationsPage({
     </main>
   );
 }
-
-// The page reads this workspace's connections, so it renders inside the
-// caller's tenant transaction.
-export default withTenantPage(IntegrationsPage);

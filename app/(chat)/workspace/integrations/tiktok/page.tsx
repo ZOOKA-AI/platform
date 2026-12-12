@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { TiktokConnectionPanel } from "@/components/tiktok-connection-panel";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { safeReturnPath } from "@/lib/agent/connector-status";
 import { getLang } from "@/lib/i18n";
 import { isTiktokConfigured, tiktokRedirectUri } from "@/lib/integrations/tiktok/config";
 import {
@@ -11,6 +12,8 @@ import {
 } from "@/lib/integrations/tiktok/store";
 import { TIKTOK_SCOPES } from "@/lib/integrations/tiktok/config";
 import { TIKTOK_MAX_UPLOAD_BYTES } from "@/lib/integrations/tiktok/validate";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 export const metadata: Metadata = {
   title: "TikTok — ZOOKA-AI",
@@ -19,21 +22,22 @@ export const metadata: Metadata = {
 export default async function TiktokIntegrationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ connected?: string; error?: string; account?: string }>;
+  searchParams: Promise<{ connected?: string; error?: string; account?: string; returnTo?: string }>;
 }) {
-  const context = await getWorkspaceContext();
-  if (!context) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     redirect("/login");
   }
   const params = await searchParams;
-  const canManage = ["owner", "admin"].includes(String(context.role));
+  const canUploadVideos = ["owner", "admin"].includes(context.role);
   const lang = await getLang();
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
 
-  const connection = await getTiktokConnectionView(
-    context.organizationId,
-    context.user.id
-  );
-  const uploads = await listUploads(context.organizationId, context.user.id, 10);
+  const [connection, uploads] = await runDb(() => Promise.all([
+    getTiktokConnectionView(context.organizationId, context.user.id),
+    listUploads(context.organizationId, context.user.id, 10),
+  ]));
   const configured = isTiktokConfigured() && isTiktokStorageKeyPresent();
 
   return (
@@ -52,14 +56,17 @@ export default async function TiktokIntegrationPage({
 
       <TiktokConnectionPanel
         configured={configured}
-        canManage={canManage}
+        canManage={true}
+        canUploadVideos={canUploadVideos}
+        hasPaidPlan={entitlements.isPaid}
         lang={lang}
         redirectUri={tiktokRedirectUri()}
+        returnTo={safeReturnPath(params.returnTo ?? null)}
         connection={connection}
         uploads={uploads}
         flash={{
-          connected: params.connected === "1",
-          account: params.account ?? null,
+          connected: params.connected === "1" && connection.connected,
+          account: connection.displayName,
           error: params.error ?? null,
         }}
       />

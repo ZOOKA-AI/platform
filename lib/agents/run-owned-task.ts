@@ -4,6 +4,7 @@ import {
   agentIdentityForTask,
   firstAgentIdentityWithTool,
   getTask,
+  getTaskDispatchMetadata,
   settleRefusedTask,
 } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
@@ -11,7 +12,7 @@ import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
 /**
- * Runs one known task of one workspace, always within that workspace's tenant scope.
+ * Runs one known task using short database phases in its own workspace.
  *
  * The cross-tenant scheduler deliberately refuses the production database (its platform connection
  * must never point at it), so production work that a workspace owner starts, or that the daily cron
@@ -27,10 +28,15 @@ export async function runOwnedTask(
   | WorkerOutcome
   | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
+  const metadata = await getTaskDispatchMetadata({ organizationId, taskId });
+  if (!metadata || (userId && metadata.actorUserId && userId !== metadata.actorUserId)) {
+    return { ok: false, status: "rejected", taskId, error: "task_not_found" };
+  }
+  const actorUserId = metadata.actorUserId ?? userId;
   const work = await withCommanderScope(
     organizationId,
     async () => {
-      const task = await getTask({ organizationId, taskId });
+      const task = await getTask({ organizationId, taskId, viewerUserId: actorUserId });
       if (!task) {
         return {
           ok: false as const,
@@ -68,31 +74,19 @@ export async function runOwnedTask(
       const toolInput = {
         taskId,
         tool,
-        payload: toolPayloadFor(tool, payload),
+        payload: tool === "github_repo_probe" ? payload : toolPayloadFor(tool, payload),
       };
-      // skill_run includes the readiness read, so it takes the same committed-step path.
-      if (tool !== "workspace_readiness_inspect" && tool !== "skill_run") {
-        return {
-          kind: "inline" as const,
-          outcome: await runTask(agent as never, toolInput),
-        };
-      }
-      return { kind: "inspection" as const, agent, toolInput };
+      return { kind: "prepared" as const, agent, toolInput };
     },
-    userId
+    actorUserId
   );
-
-  if (work.kind !== "inline" && work.kind !== "inspection") {
-    return work;
-  }
-  if (work.kind === "inline") {
-    return work.outcome;
-  }
-  // Commit an inspector attempt before its independent read. If PostgreSQL
-  // aborts that read, record the failure in a fresh tenant-scoped transaction.
+  if (work.kind !== "prepared") return work;
+  // Do not enter the worker under the preparing phase. Personal providers run
+  // outside every database transaction; the worker reloads their persisted actor.
+  // Readiness also commits its claim before its separate inspection phase.
   return runTask(work.agent as never, {
     ...work.toolInput,
-    step: (perform) => withCommanderScope(organizationId, perform, userId),
+    step: (perform) => withCommanderScope(organizationId, perform, actorUserId),
   });
 }
 
@@ -111,15 +105,16 @@ export const FINAL_REFUSALS = new Set([
 export async function taskStatusAfterRun(
   organizationId: string,
   taskId: string,
-  ranNow: unknown
+  ranNow: unknown,
+  viewerUserId: string | null = null
 ): Promise<string | null> {
   return withCommanderScope(organizationId, async () => {
     const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
     const reason = typeof outcome.error === "string" ? outcome.error : null;
     if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {
-      return settleRefusedTask({ organizationId, taskId, reason });
+      return settleRefusedTask({ organizationId, taskId, reason, viewerUserId });
     }
-    const task = await getTask({ organizationId, taskId });
+    const task = await getTask({ organizationId, taskId, viewerUserId });
     return task?.status ?? null;
-  });
+  }, viewerUserId);
 }

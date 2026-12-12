@@ -8,6 +8,8 @@ import { CapabilityGrid } from "@/components/workspace-capabilities";
 import {
   isStudioProviderNotReady,
   isWorkspaceNavigationPath,
+  normalizeWorkspaceNavigationIds,
+  normalizeWorkspaceNavigationPath,
   primaryNavigationCenters,
   workspaceCapabilities,
   workspaceNavigation,
@@ -38,7 +40,7 @@ describe("unified workspace navigation", () => {
       "/",
       "/workspace/skills",
       "/workspace/agents",
-      "/workspace/integrations",
+      "/settings/integrations",
     ]);
     expect(workspaceNavigation.slice(0, 4).map((item) => item.href)).toEqual([
       "/workspace/home",
@@ -46,6 +48,27 @@ describe("unified workspace navigation", () => {
       "/workspace/agents",
       "/studio",
     ]);
+  });
+
+  it.each(["owner", "admin", "member", undefined] as const)("keeps one canonical integration center in navigation for %s", (role) => {
+    const items = workspaceNavigationFor(false, role).filter((item) =>
+      item.href === "/workspace/integrations" || item.href === "/settings/integrations"
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: "integrations", href: "/settings/integrations", capability: true, section: "integrations" });
+    expect(primaryNavigationCenters(false, role).find((item) => item.id === "integrations")?.href).toBe("/settings/integrations");
+  });
+
+  it("normalizes old pins without losing ordering or unrelated shortcuts", () => {
+    expect(normalizeWorkspaceNavigationIds(["projects", "integrations-hub", "skills", "integrations", "projects"])).toEqual(["projects", "integrations", "skills"]);
+  });
+
+  it("keeps legacy integration pages in the same navigation center without swallowing similar paths", () => {
+    expect(normalizeWorkspaceNavigationPath("/workspace/integrations")).toBe("/settings/integrations");
+    expect(normalizeWorkspaceNavigationPath("/workspace/integrations/tiktok")).toBe("/settings/integrations/tiktok");
+    for (const path of ["/settings/integrations", "/workspace/integrations-other", "/admin/integrations", "/studio/integrations"]) {
+      expect(normalizeWorkspaceNavigationPath(path)).toBe(path);
+    }
   });
 
   it("links capability cards only to existing routes and provides Arabic and English labels", () => {
@@ -215,7 +238,7 @@ describe("no orphaned app pages", () => {
             (segment) => !(segment.startsWith("(") && segment.endsWith(")"))
           )
           .join("/");
-        return { file: relativePath, route: route ? `/${route}` : "/" };
+        return { file: relativePath, route: normalizeWorkspaceNavigationPath(route ? `/${route}` : "/") };
       })
       .filter(
         ({ file, route }) =>

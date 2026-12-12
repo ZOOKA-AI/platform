@@ -195,6 +195,7 @@ const PurePreviewMessage = ({
                     <div className="size-8" />
                     <div className="min-w-0 flex-1">
                       <MessageEditor
+                        chatId={chatId}
                         key={message.id}
                         message={message}
                         regenerate={regenerate}
@@ -778,6 +779,7 @@ const PurePreviewMessage = ({
               return (
                 <ToolExecutionCard
                   addToolApprovalResponse={addToolApprovalResponse}
+                  chatId={chatId}
                   isReadonly={isReadonly}
                   key={(part as { toolCallId?: string }).toolCallId ?? `tool-${index}`}
                   ledger={runReport?.data.executions}

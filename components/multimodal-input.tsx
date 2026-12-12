@@ -132,9 +132,13 @@ function PureMultimodalInput({
         : "Monthly agent run limit reached. See Plan and usage.";
   } else {
     agentModeUnavailableMessage =
-      lang === "ar"
-        ? "يتطلب وضع الوكيل خطة Pro أو Business."
-        : "Agent mode requires a Pro or Business plan.";
+      isGuest
+        ? lang === "ar"
+          ? "سجّل الدخول لربط الخدمات وقراءة بياناتها مجانًا. تنفيذ الوكيل يحتاج خطة مدفوعة."
+          : "Sign in to connect services and read their data for free. Agent actions require a paid plan."
+        : lang === "ar"
+          ? "المحادثة تقرأ بيانات موصلاتك مجانًا. التنفيذ يحتاج وضع الوكيل بخطة مدفوعة."
+          : "Chat can read connector data on Free. Actions require paid Agent mode.";
   }
   let agentModeTooltip = agentModeUnavailableMessage;
   if (agentModeAllowed) {
@@ -754,8 +758,8 @@ function PureMultimodalInput({
               data-testid="agent-mode-hint"
             >
               {lang === "ar"
-                ? "المحادثة العادية لا تستخدم أدواتك. فعّل «الوكيل» ليقرأ Gmail وDrive والتقويم ويبحث في الويب."
-                : "Plain chat does not use your tools. Turn on “Agent” to read Gmail, Drive and Calendar and search the web."}
+                ? "المحادثة تقرأ بيانات موصلاتك فقط. فعّل «الوكيل» لتنفيذ الإجراءات المتاحة ضمن صلاحياتك وحدود خطتك."
+                : "Chat only reads your connector data. Turn on Agent mode for available actions within your permissions and plan limits."}
             </p>
           )
         ) : (

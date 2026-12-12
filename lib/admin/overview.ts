@@ -19,6 +19,7 @@ import {
 } from "@/lib/db/schema";
 import { limited } from "@/lib/admin/db-limit";
 import { messageOf, probe, probeRows } from "@/lib/admin/probe";
+import { adminTaskRecordVisibility, adminTaskVisibility } from "@/lib/admin/personal-visibility";
 import { readWorkspaceCounts, type WorkspaceCounts } from "@/lib/admin/workspace-counts";
 import type { AdminSection, AdminTable, Metric } from "@/lib/admin/types";
 
@@ -33,7 +34,7 @@ function startOfToday() {
  * Every row here is a real count for this workspace. Nothing is estimated, and a read that fails says
  * so per metric instead of collapsing the page.
  */
-export async function getCommandOverview(organizationId: string): Promise<AdminSection> {
+export async function getCommandOverview(organizationId: string, viewerUserId: string | null = null): Promise<AdminSection> {
   const db = adminDb();
   const today = startOfToday();
 
@@ -62,7 +63,10 @@ export async function getCommandOverview(organizationId: string): Promise<AdminS
             startedAt: agentExecution.startedAt,
           })
           .from(agentExecution)
-          .where(eq(agentExecution.organizationId, organizationId))
+          .where(and(
+            eq(agentExecution.organizationId, organizationId),
+            adminTaskRecordVisibility(agentExecution.taskId, organizationId, viewerUserId)
+          ))
           .orderBy(desc(agentExecution.startedAt))
           .limit(10);
         return rows.map((row) => ({
@@ -109,7 +113,7 @@ export async function getCommandOverview(organizationId: string): Promise<AdminS
   return { metrics, tables };
 }
 
-export async function getIncidents(organizationId: string): Promise<AdminSection> {
+export async function getIncidents(organizationId: string, viewerUserId: string | null = null): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
@@ -161,7 +165,7 @@ export async function getIncidents(organizationId: string): Promise<AdminSection
             createdAt: agentTask.createdAt,
           })
           .from(agentTask)
-          .where(eq(agentTask.organizationId, organizationId))
+          .where(adminTaskVisibility(organizationId, viewerUserId))
           .orderBy(desc(agentTask.createdAt))
           .limit(25);
         return rows.map((row) => ({

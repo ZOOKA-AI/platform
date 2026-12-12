@@ -1,0 +1,15 @@
+{
+  "ok": false,
+  "expectedRegression": true,
+  "engine": "postgres (PostgreSQL) 17.12",
+  "phase": "round 1: primary active organization regression",
+  "sqlSha256": "dea7ee93c4e5cb349a58310506eadc52416dfd18521faf40ecf051638ac2eeaf",
+  "failedChecks": [
+    {
+      "round": 1,
+      "name": "primary without organization cannot read actorless internal tasks or schedules",
+      "ok": false
+    }
+  ],
+  "note": "Observed on an isolated PostgreSQL 17.12 cluster before adding preview_primary_tenant_context. No live database touched."
+}

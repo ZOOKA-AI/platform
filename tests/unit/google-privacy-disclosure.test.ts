@@ -29,21 +29,31 @@ describe("Google OAuth privacy disclosures", () => {
       lang: "ar",
       dir: "rtl",
       limitedUse: "متطلبات الاستخدام المحدود",
-      sharedAccess: "أعضاء مساحة العمل المصرّح لهم",
-      actionApproval: "في محادثته على الإجراء",
+      personalAccess: "لا يمنح أعضاء آخرين استخدام حسابه",
+      actionApproval: "في محادثتك على كل إجراء",
+      paidAgent: "وضع الوكيل على خطة مدفوعة",
+      personalRevocation: "يمكنك فصل ربط حسابك الشخصي",
       mailboxCounts: "عدد الرسائل وسلاسلها",
       providerRevocation: "ويحاول إبطال التفويض",
       chatHistory: "في سجل المحادثة بعد فصل الاتصال",
+      calendarGrant: "بعرض الأحداث وإنشائها وتعديلها وحذفها في تقاويمك",
+      calendarTools: "أدوات التقويم الحالية في زوكا",
+      toolResults: "المحادثة أو الوكيل",
     },
     {
       lang: "en",
       dir: "ltr",
       limitedUse: "Limited Use requirements",
-      sharedAccess: "Eligible workspace members",
-      actionApproval: "in their own chat",
+      personalAccess: "does not grant other members use of that account",
+      actionApproval: "your approval for each action in your own chat",
+      paidAgent: "Agent mode on a paid plan",
+      personalRevocation: "You can disconnect your personal",
       mailboxCounts: "mailbox message and thread counts",
       providerRevocation: "attempts to revoke the grant",
       chatHistory: "in your chat history after disconnection",
+      calendarGrant: "viewing, creating, editing, and deleting events across your calendars",
+      calendarTools: "ZOOKA’s current Calendar tools",
+      toolResults: "Chat or Agent uses",
     },
   ])("renders real scopes and disconnection details in $lang", async (copy) => {
     cookies.mockResolvedValue({ get: () => ({ value: copy.lang }) });
@@ -57,12 +67,22 @@ describe("Google OAuth privacy disclosures", () => {
       );
     }
     expect(html).toContain(copy.limitedUse);
-    expect(html).toContain(copy.sharedAccess);
+    expect(html).toContain(copy.personalAccess);
     expect(html).toContain(copy.actionApproval);
+    expect(html).toContain(copy.paidAgent);
+    expect(html).toContain(copy.personalRevocation);
+    expect(html).not.toMatch(
+      /Eligible workspace members|shared connection|Workspace admins can disconnect|الاتصال المشترك|الربط المشترك/
+    );
     expect(html).toContain(copy.mailboxCounts);
-    expect(html).toContain('href="https://developers.google.com/terms/api-services-user-data-policy"');
+    expect(html).toContain(
+      'href="https://developers.google.com/terms/api-services-user-data-policy"'
+    );
     expect(html).toContain(copy.providerRevocation);
     expect(html).toContain(copy.chatHistory);
+    expect(html).toContain(copy.calendarGrant);
+    expect(html).toContain(copy.calendarTools);
+    expect(html).toContain(copy.toolResults);
     expect(html).toContain('href="https://myaccount.google.com/connections"');
   });
 });

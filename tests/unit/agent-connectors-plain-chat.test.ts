@@ -15,37 +15,21 @@ const AVAILABILITY = readFileSync(join(process.cwd(), "app/api/models/availabili
  * that connectors were unavailable; and a manual pick the gateway refuses failed on every step.
  */
 
-describe("connector health reaches plain chat, content and writes do not", () => {
-  it("offers only the three status tools outside Agent mode", () => {
-    expect(ROUTE).toMatch(
-      /CONNECTOR_STATUS_TOOL_NAMES = \["listConnectorMatrix", "testConnectorConnection", "describeConnector"\] as const/,
-    );
-    expect(ROUTE).not.toMatch(/CONNECTOR_STATUS_TOOL_NAMES = \[[^\]]*runConnectorRead/);
-    expect(ROUTE).toMatch(/\.\.\.connectorStatusTools,/);
+describe("connector reads reach plain Chat, writes stay in paid Agent", () => {
+  it("constructs connector tools from the authenticated server principal", () => {
+    expect(ROUTE).toContain("createWorkspaceConnectorTools({");
+    expect(ROUTE).toContain("organizationId: workspaceContext.organizationId");
+    expect(ROUTE).toContain("workspaceRole: workspaceContext.role");
+    expect(ROUTE).toContain("isPaid: entitlements.isPaid");
+    expect(ROUTE).toContain("const connectorToolsEnabled = supportsTools && userType === \"regular\"");
+    expect(ROUTE).not.toContain("pickConnectorStatusTools");
   });
 
-  it("only for owners and admins of an entitled workspace, and only when Agent mode is not already active", () => {
-    const gate = ROUTE.slice(ROUTE.indexOf("const connectorStatusEnabled ="), ROUTE.indexOf("const connectorStatusTools ="));
-    expect(gate).toMatch(/!agentAccessAuthorized/);
-    expect(gate).toMatch(/platformToolsEnabled/);
-    expect(gate).toMatch(/entitlements\.canConnectIntegrations/);
-    expect(gate).toMatch(/workspaceContext\.role === "owner" \|\| workspaceContext\.role === "admin"/);
-  });
-
-  it("content readers stay behind Agent mode", () => {
-    for (const family of ["gmailTools", "googleDriveTools", "githubTools", "n8nTools", "calendarTools", "googleAdsTools"]) {
-      expect(ROUTE).toMatch(new RegExp(`const ${family} = agentAccessAuthorized`));
-    }
-  });
-
-  it("tells the model Agent mode is off instead of 'unavailable'", () => {
-    expect(ROUTE).toMatch(/do not say it is unavailable or impossible: say "Agent mode is off"/);
-  });
-
-  it("directs Agent mode to discover and run tenant-scoped Notion and Shopify reads", () => {
-    expect(ROUTE).toMatch(/agentAccessAuthorized\s*\? createConnectorTools/);
+  it("describes reads separately from paid Agent commands", () => {
+    expect(ROUTE).toContain("Connector reads are available on this plan");
+    expect(ROUTE).toContain("Chat is read-only for external connectors on every plan");
+    expect(ROUTE).toContain("requires a paid Agent run");
     expect(ROUTE).toMatch(/Notion and Shopify, use describeConnector .*?runConnectorRead/);
-    expect(ROUTE).not.toContain("Notion and Shopify are unavailable");
   });
 
   it("the status tools are reads, never an approval card; writes still need approval on the server", () => {

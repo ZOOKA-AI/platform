@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { hasScope, listDecisions, recordDecision } from "@/lib/agents/command-center";
+import { getTask, hasScope, listDecisions, recordDecision } from "@/lib/agents/command-center";
 import {
   badRequest,
   callerOrganizationId,
@@ -27,7 +27,8 @@ async function GETHandler(request: Request) {
   return json({
     decisions: await listDecisions(
       callerOrganizationId(caller),
-      query.data.limit ?? 50
+      query.data.limit ?? 50,
+      caller.kind === "owner" ? caller.userId : null
     ),
   });
 }
@@ -67,6 +68,10 @@ async function POSTHandler(request: Request) {
     ? payload.state
     : "PROPOSED";
 
+  if (parsed.data.taskId && !(await getTask({
+    organizationId: callerOrganizationId(caller), taskId: parsed.data.taskId,
+    viewerUserId: caller.kind === "owner" ? caller.userId : null,
+  }))) return json({ error: "task_not_found" }, 404);
   const decision = await recordDecision(caller.kind === "agent" ? caller.agent : null, {
     organizationId: callerOrganizationId(caller),
     title,

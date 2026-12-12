@@ -6,36 +6,32 @@ import {
   createGoogleDriveOAuthState,
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
+  GOOGLE_OAUTH_STATE_TTL_SECONDS,
   GOOGLE_DRIVE_VERIFIER_COOKIE,
 } from "@/lib/integrations/google-drive/oauth-state";
 import { getGoogleDriveOAuthConfig } from "@/lib/integrations/google-drive/server";
 import {
-  GOOGLE_CALENDAR_SCOPE,
-  GOOGLE_DRIVE_SCOPE,
-  GOOGLE_GMAIL_SCOPE,
-  GOOGLE_GMAIL_SEND_SCOPE,
+  GOOGLE_CONSENT_SCOPES,
+  requestedGoogleConsent,
 } from "@/lib/integrations/google-drive/token-response";
 import { assertCanConnect } from "@/lib/billing/assert-entitlement";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 
-function readOnlyRequested(request: Request): boolean {
-  return new URL(request.url).searchParams.get("access") === "read";
-}
-
-async function GETImpl(request: Request) {
-  const context = await requireWorkspaceRole("admin");
+export async function GET(request: Request) {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json(
-      { error: "Workspace admin access required." },
+      { error: "Sign in to connect your own account." },
       {
         status: 403,
       }
     );
   }
 
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   /*
    * The billing status and the plan contract must agree before a connector is
    * opened; assertCanConnect is the same rule the marketing page promises.
@@ -60,10 +56,14 @@ async function GETImpl(request: Request) {
     );
   }
 
-  const { nonce, cookie } = createGoogleDriveOAuthState(
+  const profile = requestedGoogleConsent(new URL(request.url).searchParams);
+  if (!profile) return NextResponse.json({ error: "Unsupported Google permission selection." }, { status: 400 });
+
+  const { nonce, cookie } = await createGoogleDriveOAuthState(
     context.organizationId,
     context.user.id,
-    config.authSecret
+    config.authSecret,
+    profile
   );
   const verifier = createGoogleDriveCodeVerifier();
   const authorizationUrl = new URL(
@@ -73,11 +73,7 @@ async function GETImpl(request: Request) {
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: "code",
-    // `access=read` asks for the read scopes only (Drive and Gmail read), a subset of the default
-    // request: Smart Connect offers it when the user wants a read-only connection.
-    scope: readOnlyRequested(request)
-      ? `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE}`
-      : `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE} ${GOOGLE_CALENDAR_SCOPE}`,
+    scope: GOOGLE_CONSENT_SCOPES[profile].join(" "),
     access_type: "offline",
     prompt: "consent",
     state: nonce,
@@ -88,7 +84,7 @@ async function GETImpl(request: Request) {
   const response = NextResponse.redirect(authorizationUrl);
   const cookieOptions = {
     httpOnly: true,
-    maxAge: 600,
+    maxAge: GOOGLE_OAUTH_STATE_TTL_SECONDS,
     path: GOOGLE_DRIVE_COOKIE_PATH,
     sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",
@@ -97,7 +93,3 @@ async function GETImpl(request: Request) {
   response.cookies.set(GOOGLE_DRIVE_VERIFIER_COOKIE, verifier, cookieOptions);
   return rememberReturnTo(response, request);
 }
-
-// Tenant-scoped exports: every query runs inside the caller's tenant
-// transaction, so row level security is evaluated for this workspace.
-export const GET = withRequestTenantHandler(GETImpl);

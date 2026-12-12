@@ -1,3 +1,4 @@
+import { connectorActorPhase } from "../support/connector-actor";
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 
@@ -19,6 +20,7 @@ const catalog = vi.hoisted(() => ({
 vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch: catalog.guardedFetch }));
 vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens: async () => catalog.tokens,
+  getIntegrationTokenBundle: async () => catalog.tokens ? { tokens: catalog.tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null,
   getIntegrationUsage: async () => catalog.used,
   recordIntegrationUsage: async (workspaceId: string, metric: string) => {
     catalog.usage.push({ workspaceId, metric });
@@ -39,9 +41,12 @@ import {
 } from "@/lib/integrations/connectors/registry";
 import {
   CONNECTOR_READ_CAP_PER_MONTH,
-  runConnectorOperation,
-  verifyConnectorConnection,
+  runConnectorOperation as executeAsActor,
+  verifyConnectorConnection as verifyAsActor,
 } from "@/lib/integrations/connectors/execute";
+const runConnectorOperation = (input: Parameters<typeof executeAsActor>[0]) => executeAsActor({ ...input, runDb: connectorActorPhase(input.workspaceId) });
+const verifyConnectorConnection = (input: Parameters<typeof verifyAsActor>[0]) => verifyAsActor({ ...input, runDb: connectorActorPhase(input.workspaceId) });
+
 import {
   buildIntegrationMatrix,
   matrixTotals,

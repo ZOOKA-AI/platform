@@ -18,7 +18,7 @@ const strings = {
     eyebrow: "باقات بسيطة وواضحة",
     title: "اختر الباقة المناسبة لعملك",
     subtitle:
-      "زوكا AI خدمة أعمال مدفوعة. التجربة التعريفية محدودة، والتشغيل التجاري يتم بباقة اشتراك.",
+      "ابدأ بالمحادثة وربط الخدمات المتاحة مجانًا بعد التسجيل. المحادثة تقرأ بيانات الموصلات فقط في كل الخطط؛ تنفيذ الإجراءات عليها يحتاج وضع الوكيل بخطة مدفوعة.",
     canceled: "تم إلغاء الدفع. لم يتم أي تغيير على حسابك.",
     plans: {
       free: {
@@ -26,6 +26,7 @@ const strings = {
         features: [
           "1,000 رسالة شهرياً",
           "نماذج قياسية",
+          "ربط حساباتك في الخدمات المتاحة وقراءة بياناتها في المحادثة",
           "بدون حساب: 10 رسائل يومياً في التجربة",
         ],
       },
@@ -36,6 +37,7 @@ const strings = {
           "500 تشغيل للوكيل شهرياً",
           "1,000 عملية بحث ويب شهرياً",
           "نماذج متقدمة",
+          "تنفيذ الإجراءات المتاحة على الموصلات بوضع الوكيل",
         ],
       },
       business: {
@@ -45,6 +47,7 @@ const strings = {
           "5,000 تشغيل للوكيل شهرياً",
           "10,000 عملية بحث ويب شهرياً",
           "مساحات عمل للفرق",
+          "تنفيذ الإجراءات المتاحة على الموصلات بوضع الوكيل",
           "دعم بأولوية",
         ],
       },
@@ -65,7 +68,7 @@ const strings = {
     eyebrow: "Simple, transparent plans",
     title: "Choose the right workspace plan",
     subtitle:
-      "ZOOKA-AI is a paid business service. The preview is limited; commercial use runs on a paid plan.",
+      "Start free with Chat and available service connections after sign-up. Chat only reads connector data on every plan; actions on those services require Agent mode on a paid plan.",
     canceled: "Checkout was canceled. No changes were made.",
     plans: {
       free: {
@@ -73,6 +76,7 @@ const strings = {
         features: [
           "1,000 messages per month",
           "Standard models",
+          "Connect your own accounts in available services and read their data in Chat",
           "No account needed: 10 messages a day in the preview",
         ],
       },
@@ -83,6 +87,7 @@ const strings = {
           "500 agent runs per month",
           "1,000 web searches per month",
           "Advanced models",
+          "Agent actions on supported connectors",
         ],
       },
       business: {
@@ -92,6 +97,7 @@ const strings = {
           "5,000 agent runs per month",
           "10,000 web searches per month",
           "Team workspaces",
+          "Agent actions on supported connectors",
           "Priority support",
         ],
       },

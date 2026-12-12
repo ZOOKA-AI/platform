@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bindIntegrationActor } from "@/lib/integrations/db-phase";
+
+const actor = { organizationId: "org-1", userId: "user-a" };
+const runDb = bindIntegrationActor(actor, (work) => work());
 
 const resolveWorkspaceCredential = vi.fn();
 vi.mock("@/lib/agents/worker-credentials", () => ({
@@ -43,7 +47,7 @@ describe("searchGoogleDrive lists recent files without a search term", () => {
 });
 
 describe("listVercelProjects", () => {
-  it("uses the workspace credential and returns names and production state", async () => {
+  it("uses the current person's credential and returns names and production state", async () => {
     resolveWorkspaceCredential.mockResolvedValue({ ok: true, token: "ws-token" });
     const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
     const fetchImpl = vi.fn(async () =>
@@ -52,17 +56,17 @@ describe("listVercelProjects", () => {
         { status: 200 }
       )
     ) as unknown as typeof fetch;
-    const result = await listVercelProjectsFor("org-1", 5, fetchImpl);
-    expect(resolveWorkspaceCredential).toHaveBeenCalledWith("org-1", "vercel");
+    const result = await listVercelProjectsFor("org-1", 5, fetchImpl, runDb);
+    expect(resolveWorkspaceCredential).toHaveBeenCalledExactlyOnceWith("org-1", "vercel", "user-a");
     expect(result).toMatchObject({ ok: true, projects: [{ name: "chatbot", production: { state: "READY", url: "https://x.vercel.app" } }] });
     expect(JSON.stringify(result)).not.toContain("ws-token");
   });
 
-  it("refuses without a workspace credential (no platform fallback)", async () => {
+  it("refuses without the person's credential (no workspace or platform fallback)", async () => {
     resolveWorkspaceCredential.mockResolvedValue({ ok: false, error: "not_connected", detail: "no vercel connection" });
     const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
     const fetchImpl = vi.fn() as unknown as typeof fetch;
-    const result = await listVercelProjectsFor("org-1", 5, fetchImpl);
+    const result = await listVercelProjectsFor("org-1", 5, fetchImpl, runDb);
     expect(result).toMatchObject({ ok: false, code: "not_connected" });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -80,7 +84,7 @@ describe("listVercelProjects", () => {
       resolveWorkspaceCredential.mockResolvedValue({ ok: true, token: "ws-token" });
       const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
       const fetchImpl = vi.fn(async () => new Response(body, { status: 200 }));
-      expect(await listVercelProjectsFor("org-1", 5, fetchImpl)).toMatchObject({
+      expect(await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)).toMatchObject({
         ok: false,
         providerId: "vercel",
         code: "provider_error",
@@ -93,7 +97,7 @@ describe("listVercelProjects", () => {
     resolveWorkspaceCredential.mockResolvedValue({ ok: true, token: "ws-token" });
     const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
     const fetchImpl = vi.fn(async () => Response.json({ projects: [] }));
-    expect(await listVercelProjectsFor("org-1", 5, fetchImpl)).toMatchObject({
+    expect(await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)).toMatchObject({
       ok: true,
       projects: [],
     });
@@ -103,6 +107,16 @@ describe("listVercelProjects", () => {
     resolveWorkspaceCredential.mockResolvedValue({ ok: true, token: "dead" });
     const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
     const fetchImpl = vi.fn(async () => new Response("{}", { status: 403 })) as unknown as typeof fetch;
-    expect(await listVercelProjectsFor("org-1", 5, fetchImpl)).toMatchObject({ ok: false, code: "unauthorized", httpStatus: 403 });
+    expect(await listVercelProjectsFor("org-1", 5, fetchImpl, runDb)).toMatchObject({ ok: false, code: "unauthorized", httpStatus: 403 });
+  });
+
+  it("does not resolve a credential or call the provider without a bound person", async () => {
+    const { listVercelProjectsFor } = await import("@/lib/ai/tools/connectors");
+    const fetchImpl = vi.fn();
+    expect(await listVercelProjectsFor("org-1", 5, fetchImpl)).toMatchObject({
+      ok: false, code: "not_connected",
+    });
+    expect(resolveWorkspaceCredential).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

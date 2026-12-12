@@ -19,10 +19,10 @@ export const PLANS = {
   free: {
     monthlyMessages: workspacePlans.free.monthlyMessages,
     models: "basic" as const,
-    gmail: false,
-    drive: false,
+    gmail: true,
+    drive: true,
     agentMode: false,
-    integrations: false,
+    integrations: "catalog" as const,
   },
   pro: {
     priceUsd: workspacePlans.pro.price,
@@ -54,9 +54,8 @@ const numberFormat = (value: number, lang: "ar" | "en") =>
   value.toLocaleString(lang === "ar" ? "ar-EG" : "en-US");
 
 /**
- * The two bullets per plan that must never drift from the contract: the free
- * tier explicitly has no tool connections and no Agent mode, and Pro is where
- * Gmail/Drive and Agent mode begin.
+ * Connection and read access are available on Free. Actions on connected
+ * services require a paid Agent plan and remain subject to permissions and limits.
  */
 export function planFeatures(lang: "ar" | "en") {
   const ar = lang === "ar";
@@ -68,8 +67,9 @@ export function planFeatures(lang: "ar" | "en") {
       ar ? "النماذج الأساسية" : "Basic models",
       ar ? "مساحة عمل واحدة" : "One workspace",
       ar
-        ? "بدون ربط أدوات وبدون وضع الوكيل"
-        : "No tool connections, no Agent mode",
+        ? "ربط حساباتك في الخدمات المتاحة وقراءة بياناتها في المحادثة"
+        : "Connect your own accounts in available services and read their data in Chat",
+      ar ? "المحادثة للقراءة فقط؛ التنفيذ بوضع الوكيل المدفوع" : "Chat is read-only; actions need paid Agent mode",
     ],
     pro: [
       ar
@@ -79,8 +79,8 @@ export function planFeatures(lang: "ar" | "en") {
         ? `${numberFormat(PLANS.pro.agentRuns, lang)} تشغيل وكيل`
         : `${numberFormat(PLANS.pro.agentRuns, lang)} agent runs`,
       ar
-        ? "كل التكاملات المتاحة، ومنها جيميل ودرايف"
-        : "All available integrations, including Gmail and Drive",
+        ? "تنفيذ الإجراءات المتاحة على الموصلات بوضع الوكيل"
+        : "Agent actions on supported connectors",
     ],
     business: [
       ar
@@ -90,16 +90,16 @@ export function planFeatures(lang: "ar" | "en") {
         ? `${numberFormat(PLANS.business.agentRuns, lang)} تشغيل وكيل`
         : `${numberFormat(PLANS.business.agentRuns, lang)} agent runs`,
       ar
-        ? "كل التكاملات المتاحة، ومنها جيميل ودرايف"
-        : "All available integrations, including Gmail and Drive",
+        ? "تنفيذ الإجراءات المتاحة على الموصلات بوضع الوكيل"
+        : "Agent actions on supported connectors",
     ],
   };
 }
 
-/** Honest post-sign-up notice: a free account is a chat, not the agent. */
+/** Keep the free connection/read benefit separate from paid Agent execution. */
 export function freeUpsell(lang: "ar" | "en") {
   const ar = lang === "ar";
   return ar
-    ? `حسابك المجاني يحفظ المحادثة: ${numberFormat(PLANS.free.monthlyMessages, lang)} رسالة شهريًا بنماذج أساسية. ربط جيميل ودرايف ووضع الوكيل يبدآن من باقة الاحترافي.`
-    : `A free account saves this chat: ${numberFormat(PLANS.free.monthlyMessages, lang)} messages a month on basic models. Gmail, Drive, and Agent mode start on Pro.`;
+    ? `حسابك المجاني يحفظ المحادثة: ${numberFormat(PLANS.free.monthlyMessages, lang)} رسالة شهريًا بنماذج أساسية، مع ربط حساباتك في الخدمات المتاحة وقراءة بياناتها في المحادثة. المحادثة للقراءة فقط في كل الخطط؛ تنفيذ الإجراءات يحتاج وضع الوكيل بخطة مدفوعة.`
+    : `A free account saves this chat: ${numberFormat(PLANS.free.monthlyMessages, lang)} messages a month on basic models, with connections to your own accounts in available services and data reading in Chat. Chat stays read-only on every plan; actions require Agent mode on a paid plan.`;
 }

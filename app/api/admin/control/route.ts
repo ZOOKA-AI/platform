@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -11,8 +10,7 @@ import {
 import { ApprovalDecisionError } from "@/lib/agents/command-center";
 import { requirePlatformRole } from "@/lib/auth/platform-role";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { adminDb } from "@/lib/db/queries";
-import { agentApproval } from "@/lib/db/schema";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { runBillingAudit } from "@/lib/admin/billing-audit";
 import {
   describeStripeAccount,
@@ -44,7 +42,7 @@ export async function GET() {
   }
 
   try {
-    return NextResponse.json(await getControlSurface());
+    return NextResponse.json(await getControlSurface(caller), { headers: { "cache-control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "internal_error" }, { status: 500 });
   }
@@ -132,7 +130,7 @@ export async function POST(request: Request) {
     if (body.action === "refresh" || body.action === "resync") {
       // "Refresh" re-reads everything the panel shows; "resync" re-reads only the external sources.
       // Both are real reads of live sources, so both return the surface that was just measured.
-      const surface = await getControlSurface();
+      const surface = await getControlSurface(caller);
       await auditAction({
         actorUserId: caller.userId,
         action: body.action === "refresh" ? "admin.refresh" : "admin.resync",
@@ -140,7 +138,7 @@ export async function POST(request: Request) {
         outcome: "success",
         metadata: { environment: surface.environment, approvals: surface.approvals.length, events: surface.events.length },
       });
-      return NextResponse.json({ ok: true, surface });
+      return NextResponse.json({ ok: true, surface }, { headers: { "cache-control": "no-store" } });
     }
 
     if (body.action === "billing_audit") {
@@ -176,30 +174,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, emergency: state });
     }
 
-    const [approval] = await adminDb()
-      .select({ organizationId: agentApproval.organizationId, status: agentApproval.status })
-      .from(agentApproval)
-      .where(eq(agentApproval.id, body.approvalId))
-      .limit(1);
-
-    if (!approval) {
-      await auditAction({
-        actorUserId: caller.userId,
-        action: "approval.decide",
-        target: body.approvalId,
-        outcome: "refused",
-        metadata: { reason: "approval_not_found" },
-      });
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
-    }
-
-    await decideApprovalFromAdmin({
-      organizationId: approval.organizationId,
+    const decided = await decideApprovalFromAdmin({
+      organizationId: caller.organizationId,
       approvalId: body.approvalId,
       decision: body.decision,
       decidedBy: caller.userId,
       reason: body.reason,
-    });
+    }, integrationDbPhases(caller));
+
+    if (!decided) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -209,7 +194,7 @@ export async function POST(request: Request) {
         action: "approval.decide",
         target: body.action === "approval" ? body.approvalId : null,
         outcome: "refused",
-        metadata: { reason: error.message },
+        metadata: { organizationId: caller.organizationId, reason: error.message },
       });
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
@@ -219,7 +204,7 @@ export async function POST(request: Request) {
       action: body.action,
       target: null,
       outcome: "error",
-      metadata: { message: error instanceof Error ? error.message.slice(0, 200) : "unknown" },
+      metadata: { organizationId: caller.organizationId, message: error instanceof Error ? error.message.slice(0, 200) : "unknown" },
     });
     return NextResponse.json({ error: "internal_error" }, { status: 500 });
   }

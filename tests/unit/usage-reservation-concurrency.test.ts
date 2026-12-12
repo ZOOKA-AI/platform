@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { taskUsageFixtureSql } from "../helpers/task-usage-schema";
 
 const URL_ = process.env.QUOTA_PG_URL;
 
@@ -28,6 +29,7 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
     const testUrl = url.toString();
     admin = postgres(testUrl, { max: 1, onnotice: () => {} });
     await admin.unsafe(`
+      ${taskUsageFixtureSql}
       CREATE TABLE "Organization" (id uuid PRIMARY KEY, name text NOT NULL DEFAULT 'x', "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "User" (id uuid PRIMARY KEY, email varchar(64) NOT NULL, password varchar(64));
       CREATE TABLE "UsageEvent" (

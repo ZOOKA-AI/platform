@@ -1,6 +1,7 @@
 import type { WorkerTool } from "../worker-types";
 import { redact } from "../worker-types";
-import { resolveNamedWorkspaceCredential, resolvePlatformCredential, resolveWorkspaceCredential } from "../worker-credentials";
+import { personalWorkerActor } from "../worker-actor";
+import { resolveNamedWorkspaceCredential, resolveWorkspaceCredential } from "../worker-credentials";
 
 /**
  * Read-only inspection of one authorised repository.
@@ -40,7 +41,12 @@ export const githubRepoInspect: WorkerTool = {
   maxAttempts: 3,
   description:
     "Reads a repository's metadata and the first lines of selected files. Never writes anything.",
-  async run({ organizationId, payload, signal, fetchImpl }) {
+  async run(context) {
+    const { organizationId, payload, signal, fetchImpl, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
+    }
     const repo = String(payload.repo ?? "").toLowerCase();
     if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repo)) {
       return { ok: false, summary: "Malformed repository name.", error: "bad_repo_name" };
@@ -59,18 +65,7 @@ export const githubRepoInspect: WorkerTool = {
       return { ok: false, summary: "Named secrets are supported only by github_repo_probe, not repository inspection.", error: "named_secret_not_supported" };
     }
 
-    // The workspace's own connection comes first. A shared platform token is only
-    // reachable when the deployment declares itself single-tenant, and a workspace
-    // whose stored credential is malformed is refused rather than quietly served
-    // by the platform's token.
-    const workspace = await resolveWorkspaceCredential(organizationId, "github");
-    let resolved = workspace;
-    if (!workspace.ok && workspace.error === "not_connected") {
-      resolved = resolvePlatformCredential(
-        "github",
-        process.env.WORKER_GITHUB_TOKEN ? "WORKER_GITHUB_TOKEN" : "GITHUB_ACCESS_TOKEN"
-      );
-    }
+    const resolved = await runDb(() => resolveWorkspaceCredential(organizationId, "github", actor.userId));
     if (!resolved.ok) {
       return { ok: false, summary: resolved.detail, error: resolved.error };
     }
@@ -184,14 +179,19 @@ export const githubRepoProbe: WorkerTool = {
   timeoutMs: 20_000,
   maxAttempts: 3,
   description: "Checks whether a named workspace GitHub credential can access an allowlisted repository. Does not inspect files.",
-  async run({ organizationId, payload, signal, fetchImpl }) {
+  async run(context) {
+    const { organizationId, payload, signal, fetchImpl, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
+    }
     const repo = payload.repo === undefined
       ? "zooka-ai/platform"
       : typeof payload.repo === "string" ? payload.repo.toLowerCase() : "";
     if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repo) || !allowedRepos().includes(repo)) {
       return { ok: false, summary: "Repository is invalid or outside the authorized scope.", error: "repo_not_authorized" };
     }
-    const credential = await resolveNamedWorkspaceCredential(organizationId, payload.secretName);
+    const credential = await runDb(() => resolveNamedWorkspaceCredential(organizationId, payload.secretName, actor.userId));
     if (!credential.ok) return { ok: false, summary: credential.detail, error: credential.error };
     try {
       const response = await fetchImpl(`https://api.github.com/repos/${repo}`, {

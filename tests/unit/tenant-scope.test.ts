@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 
 import * as schema from "@/lib/db/schema";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 /**
  * PHASE 4: the twelve security properties, against the intended deployment role.
@@ -94,6 +95,10 @@ beforeAll(async () => {
   await apply(migration("pending/0039_launch_plan.sql"));
   await apply(migration("pending/0040_agent_tools_and_instructions.sql"));
   await apply(migration("pending/0041_workspace_projects.sql"));
+  await applyTaskActorFixture(pg);
+  // The restrictive personal policy consults membership even for a denied row.
+  // Preserve RLS and provide the dependency's normal read privilege.
+  await pg.exec('grant select on "OrganizationMember" to zooka_runtime');
 
   db = drizzle(pg, { schema });
   holder.db = db;
@@ -118,7 +123,9 @@ beforeEach(async () => {
     [AGENT_A, ORG_A, ORG_B]
   );
   await pg.query(
-    `insert into "AgentTask" (title, instruction, "organizationId") values ('a task','x',$1), ('b task','y',$2)`,
+    `insert into "AgentTask" (title, instruction, "organizationId", payload)
+      values ('a task','x',$1,'{"tool":"workspace_readiness_inspect"}'),
+        ('b task','y',$2,'{"tool":"workspace_readiness_inspect"}')`,
     [ORG_A, ORG_B]
   );
   await pg.exec("set role zooka_runtime");
@@ -293,7 +300,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
   }
 
   test("10. approvals stay inside their tenant", async () => {
-    const task = await asTenant(ORG_A, () => createTask({ organizationId: ORG_A, title: "a", instruction: "x", createdBy: "o" }));
+    const task = await asTenant(ORG_A, () => createTask({ organizationId: ORG_A, title: "a", instruction: "x", createdBy: "o", payload: { tool: "workspace_readiness_inspect" } }));
     const approval = await asTenant(ORG_A, () =>
       requestApproval(agent(ORG_A), { organizationId: ORG_A, taskId: task.id, reason: "spends money" })
     );
@@ -316,7 +323,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
   });
 
   test("11. a cancelled task cannot be completed", async () => {
-    const task = await asTenant(ORG_A, () => createTask({ organizationId: ORG_A, title: "a", instruction: "x", createdBy: "o" }));
+    const task = await asTenant(ORG_A, () => createTask({ organizationId: ORG_A, title: "a", instruction: "x", createdBy: "o", payload: { tool: "workspace_readiness_inspect" } }));
     await asTenant(ORG_A, () => claimTask(agent(ORG_A), task.id));
 
     // The owner cancels while the agent is running. This UPDATE runs under RLS,
@@ -339,7 +346,7 @@ describe("10-12. Commander behaviour with RLS actually applied", () => {
   });
 
   test("12. a rejected task cannot execute", async () => {
-    const task = await asTenant(ORG_A, () => createTask({ organizationId: ORG_A, title: "a", instruction: "x", createdBy: "o" }));
+    const task = await asTenant(ORG_A, () => createTask({ organizationId: ORG_A, title: "a", instruction: "x", createdBy: "o", payload: { tool: "workspace_readiness_inspect" } }));
     const approval = await asTenant(ORG_A, () =>
       requestApproval(agent(ORG_A), { organizationId: ORG_A, taskId: task.id, reason: "needs a human" })
     );

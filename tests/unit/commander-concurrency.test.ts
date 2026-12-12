@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 
 import * as schema from "@/lib/db/schema";
+import { applyTaskActorFixture } from "../helpers/task-actor-schema";
 
 /**
  * Commander concurrency and authorization.
@@ -75,6 +76,7 @@ beforeAll(async () => {
   // The Drizzle schema declares AgentTask.projectId, so this database must carry the column that
   // backs it; without 0041 every insert selects a column the schema built here does not have.
   await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0041_workspace_projects.sql"), "utf8"));
+  await applyTaskActorFixture(pg);
   db = drizzle(pg, { schema });
   holder.db = db;
 }, 60_000);

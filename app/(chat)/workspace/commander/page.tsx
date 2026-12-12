@@ -30,9 +30,9 @@ export default async function CommanderPage() {
   const dir = lang === "ar" ? "rtl" : "ltr";
 
   const [historyPage, approvals, decisions, agents] = await Promise.all([
-    listTaskPage({ organizationId: context.organizationId, limit: 50 }),
-    listApprovals(context.organizationId, { limit: 100 }),
-    listDecisions(context.organizationId, 200),
+    listTaskPage({ organizationId: context.organizationId, limit: 50, viewerUserId: context.user.id }),
+    listApprovals(context.organizationId, { limit: 100, viewerUserId: context.user.id }),
+    listDecisions(context.organizationId, 200, context.user.id),
     listAgents(context.organizationId),
   ]);
 

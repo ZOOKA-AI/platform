@@ -52,7 +52,7 @@ describe.skipIf(!enabled)("agent browser tools against real Chromium", () => {
     const scrolled = (await call(tools, "browserScroll", { deltaY: 300 })) as { ok?: boolean };
     expect(scrolled.ok ?? true).toBe(true);
 
-    const evidence = await listEvidence(organizationId, String(navigated.sessionId), 10);
+    const evidence = await listEvidence(organizationId, String(navigated.sessionId), userId, 10);
     const captured = evidence.find((row) => row.id === evidenceId);
     expect(captured).toBeTruthy();
     expect(Number(captured?.bytes ?? 0)).toBeGreaterThan(1000);

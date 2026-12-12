@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 import { agentAllowsTool, toolCatalog } from "@/lib/agents/agent-tools";
-import { authenticateAgent, listTasks } from "@/lib/agents/command-center";
-import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { executionReport, runTask } from "@/lib/agents/worker";
+import { authenticateAgent, nextTaskDispatchMetadata } from "@/lib/agents/command-center";
+import { runTask } from "@/lib/agents/worker";
 import { validateJson } from "@/lib/validation/api";
 
 export const maxDuration = 60;
@@ -51,12 +50,7 @@ async function POSTHandler(request: Request) {
 
   let taskId = parsed.data.taskId;
   if (!taskId) {
-    const pending = await listTasks({
-      organizationId: agent.organizationId,
-      status: "pending",
-      limit: 1,
-    });
-    const next = pending[0];
+    const next = await nextTaskDispatchMetadata({ organizationId: agent.organizationId, agentId: agent.id });
     if (!next) return reply({ ok: true, ran: false, reason: "queue_empty" }, 200);
     taskId = next.id;
   }
@@ -70,11 +64,16 @@ async function POSTHandler(request: Request) {
   return reply(
     {
       ok: outcome.ok,
-      outcome,
-      execution: await executionReport(agent.organizationId, taskId),
+      // Shared agent keys may drive the approved task but do not receive its
+      // private account evidence. The authenticated actor reads that separately.
+      outcome: {
+        ok: outcome.ok, taskId: outcome.taskId, executionId: outcome.executionId,
+        status: outcome.status, tool: outcome.tool, error: outcome.error,
+      },
     },
     outcome.ok ? 200 : 409
   );
 }
 
-export const POST = withCommanderTenant(POSTHandler);
+// Dispatch unscoped; the runner commits claim/approval/credential phases independently.
+export const POST = POSTHandler;

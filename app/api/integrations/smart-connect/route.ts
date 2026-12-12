@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { PANEL_PROVIDERS, safeReturnPath } from "@/lib/agent/connector-status";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import { executableProviders } from "@/lib/integrations/executable";
 import { connectPlanFor, mcpClientTemplate, N8N_WEBHOOK_TEMPLATE } from "@/lib/integrations/smart-connect";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { CONNECTOR_SPECS } from "@/lib/integrations/connectors/registry";
 import { isOAuthProviderConfigured, isOAuthProviderId } from "@/lib/integrations/oauth/config";
 import { APP_CONNECT, isAppConnectConfigured, isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
@@ -66,20 +66,22 @@ function tokenHint(providerId: string) {
  * scopes its consent screen asks for, whether a read-only grant exists, and the stored status.
  * No credential, token or secret is read into the response; templates hold placeholders only.
  */
-async function GETImpl(request: Request) {
-  const context = await getWorkspaceContext();
-  if (!context) {
+export async function GET(request: Request) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: { "cache-control": "no-store" } });
   }
   const url = new URL(request.url);
   const returnTo = safeReturnPath(url.searchParams.get("returnTo"));
   const googleConfigured = isGoogleDriveConfigured();
   const directory = directoryProviders();
-  const status = await getLiveIntegrationStatus(context.organizationId, { googleConfigured });
-  const executable = await executableProviders(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const status = await getLiveIntegrationStatus(context.organizationId, { googleConfigured, runDb });
+  const executable = await runDb(() => executableProviders(context.organizationId, context.user.id));
   return NextResponse.json(
     {
-      canTest: context.role === "owner" || context.role === "admin",
+      canTest: true,
+      scope: "user",
       stored: { connected: [...status.connected], needsReconnect: [...status.needsReconnect] },
       // provider → last successful agent tool run (7 days). Dates only; no tool input or output.
       executable,
@@ -105,5 +107,3 @@ async function GETImpl(request: Request) {
     { headers: { "cache-control": "no-store" } },
   );
 }
-
-export const GET = withRequestTenantHandler(GETImpl);

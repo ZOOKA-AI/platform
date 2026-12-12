@@ -24,9 +24,7 @@ vi.mock("@/lib/agents/command-center", () => ({
     allowedTools: ["github_repo_inspect"],
     status: "active",
   }),
-  listTasks: async () => [
-    { id: "22222222-2222-4222-8222-222222222222", payload: { repo: "ZOOKA-AI/chatbot" } },
-  ],
+  nextTaskDispatchMetadata: async () => ({ id: "22222222-2222-4222-8222-222222222222" }),
 }));
 vi.mock("@/lib/agents/worker", () => ({
   WORKER_TOOLS: { github_repo_inspect: {}, vercel_deployment_inspect: {} },
@@ -72,7 +70,7 @@ describe("the route never invents a payload", () => {
 
   test("an empty queue runs nothing and says so", async () => {
     const mod = await import("@/lib/agents/command-center");
-    const spy = vi.spyOn(mod, "listTasks").mockResolvedValueOnce([] as never);
+    const spy = vi.spyOn(mod, "nextTaskDispatchMetadata").mockResolvedValueOnce(null);
     const response = await post({ tool: "github_repo_inspect" });
     const body = await response.json();
     assert.equal(body.ran, false);

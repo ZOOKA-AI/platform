@@ -19,7 +19,7 @@ async function GETHandler(request: Request, context: { params: Promise<{ id: str
   const organizationId = callerOrganizationId(caller);
   const { id } = await context.params;
 
-  const session = await getSession(organizationId, id);
+  const session = await getSession(organizationId, id, caller.userId);
   if (!session) return json({ error: "not_found" }, 404);
   const resumed = await ensureLiveBrowser({
     sessionId: id,

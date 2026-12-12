@@ -44,6 +44,16 @@ describe("every Commander route runs inside the tenant scope", () => {
       token: "SCHEDULER_TOKEN",
       delegate: /runScheduler/,
     },
+    // The worker enters short DB phases using the server-persisted task actor;
+    // wrapping provider I/O in the agent-key tenant transaction would defeat it.
+    "worker/route.ts": {
+      token: "authenticateAgent",
+      delegate: /runTask/,
+    },
+    "queue/run/route.ts": {
+      token: "resolveCaller",
+      delegate: /runScheduler/,
+    },
   };
 
   test("there are routes to check", () => {
