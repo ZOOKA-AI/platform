@@ -903,3 +903,74 @@ test.describe("workspace navigation browser coverage", () => {
     await expect(page).toHaveURL(/\/workspace\/studio$/);
   });
 });
+
+// #474: public, anonymous acceptance; independent of the signed-in fixture.
+// These tests never submit a form, send an OTP, or contact a payment provider.
+test.describe("public auth accessibility at five widths", () => {
+  const widths = [360, 390, 412, 768, 1440] as const;
+  for (const lang of ["ar", "en"] as const) {
+    for (const theme of ["light", "dark"] as const) {
+      test(`${lang} ${theme}: login and registration retain one accessible label per field`, async ({ page, context, baseURL }, testInfo) => {
+        test.setTimeout(120_000);
+        const origin = baseURL ?? "http://localhost:3000";
+        await context.addCookies([{ name: "zooka_lang", value: lang, url: origin }]);
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+        await page.addInitScript((choice) => {
+          localStorage.setItem("zooka-cookie-consent", "rejected");
+          localStorage.setItem("theme", choice);
+        }, theme);
+        const labels = lang === "ar"
+          ? { email: "البريد الإلكتروني", password: "كلمة المرور" }
+          : { email: "Email Address", password: "Password" };
+        const screens = [
+          { path: "/login", title: lang === "ar" ? "تسجيل الدخول" : "Sign In", submit: lang === "ar" ? "دخول" : "Sign in", autocomplete: "current-password" },
+          { path: "/register", title: lang === "ar" ? "إنشاء حساب" : "Sign Up", submit: lang === "ar" ? "إنشاء الحساب" : "Sign Up", autocomplete: "new-password" },
+        ];
+        for (const screen of screens) {
+          const response = await page.goto(screen.path);
+          expect(response?.status()).toBe(200);
+          await expect(page).toHaveURL(new URL(screen.path, origin).href);
+          const heading = page.getByRole("heading", { level: 1, name: screen.title, exact: true });
+          await expect(heading).toBeVisible();
+          await expect(page.locator("html")).toHaveAttribute("lang", lang);
+          await expect(page.locator("html")).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+          // Check the stored theme preference, not the contrast of the branded auth shell.
+          await expect(page.locator("html")).toHaveClass(new RegExp(`(?:^|\\s)${theme}(?:\\s|$)`));
+          const form = page.locator("form").filter({ has: page.locator("input#email") });
+          await expect(form).toHaveCount(1);
+          const submit = form.getByRole("button", { name: screen.submit, exact: true });
+          await expect(form.locator("input#password")).toHaveAttribute("autocomplete", screen.autocomplete);
+          for (const width of widths) {
+            await page.setViewportSize({ width, height: 900 });
+            await expect.poll(() => page.evaluate(() => {
+              return document.documentElement.scrollWidth <= window.innerWidth
+                && document.body.scrollWidth <= window.innerWidth;
+            })).toBe(true);
+            for (const [id, label] of Object.entries(labels)) {
+              const field = form.locator(`input#${id}`);
+              await expect(page.locator(`[id="${id}"]`)).toHaveCount(1);
+              await expect(field).toBeVisible();
+              await expect(field).toHaveAccessibleName(label);
+              expect(await field.evaluate((element) => {
+                return Array.from((element as HTMLInputElement).labels ?? [], (entry) => entry.textContent?.trim());
+              })).toEqual([label]);
+              await expect(field).toHaveAttribute("required", "");
+            }
+            for (const control of [form.locator("input#email"), form.locator("input#password"), submit]) {
+              await control.scrollIntoViewIfNeeded();
+              const bounds = await control.boundingBox();
+              expect(bounds, `${screen.path} ${width}: control must be visible`).not.toBeNull();
+              expect(bounds!.width).toBeGreaterThanOrEqual(40);
+              expect(bounds!.height).toBeGreaterThanOrEqual(40);
+              expect(bounds!.x).toBeGreaterThanOrEqual(-1);
+              expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
+              // Trial only: checks overlay/hit testing without clicking/submitting.
+              await control.click({ trial: true, timeout: 5_000 });
+            }
+            await page.screenshot({ path: testInfo.outputPath(`${screen.path.slice(1)}-${lang}-${theme}-${width}.png`), fullPage: true, animations: "disabled" });
+          }
+        }
+      });
+    }
+  }
+});
