@@ -10,7 +10,7 @@ import {
   wrapLanguageModel,
 } from "ai";
 import { isTestEnvironment } from "../constants";
-import { openAIToolHistory } from "./openai-tool-history";
+import { dropAllReasoning, dropPriorTurnReasoning, openAIToolHistory } from "./openai-tool-history";
 import { CREDIT_PROBE_MODEL, type GatewayCreditProbe } from "./routing/gateway-credit";
 
 const THINKING_SUFFIX_REGEX = /-thinking$/;
@@ -216,7 +216,7 @@ export function restrictedModelFallbackMiddleware(
       if (!modelId.startsWith("openai/")) {
         return params;
       }
-      const prompt = openAIToolHistory(params.prompt);
+      const prompt = dropPriorTurnReasoning(openAIToolHistory(params.prompt));
       return prompt === params.prompt ? params : { ...params, prompt };
     },
     wrapStream: async ({ doStream, params }) => {
@@ -229,7 +229,8 @@ export function restrictedModelFallbackMiddleware(
         switchTo("stream", error);
         return await fallbackModel().doStream({
           ...params,
-          prompt: openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL)),
+          // The fallback is a different model: none of the requested model's reasoning applies.
+          prompt: dropAllReasoning(openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL))),
         });
       }
     },
@@ -243,7 +244,8 @@ export function restrictedModelFallbackMiddleware(
         switchTo("generate", error);
         return await fallbackModel().doGenerate({
           ...params,
-          prompt: openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL)),
+          // The fallback is a different model: none of the requested model's reasoning applies.
+          prompt: dropAllReasoning(openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL))),
         });
       }
     },
