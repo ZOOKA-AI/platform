@@ -95,7 +95,9 @@ describe("router", () => {
       assert.ok(model.listed && model.tools && !model.paid, `${mode}: ${decision.modelId}`);
     }
   });
-  test("powerful on a paid plan may use paid models", () => {
+  test("powerful on a paid plan may use paid models once the gateway has answered a credit model", async () => {
+    // Luna (the only paid OpenAI model) needs gateway credit, which is computed, not assumed.
+    await refreshGatewayCredit(async () => {});
     const decision = routeModel(base("refactor this architecture", { mode: "powerful", allowPaid: true, costCeilingUsd: 0.1 }));
     assert.ok(registryModel(decision.modelId)!.quality >= 4);
   });

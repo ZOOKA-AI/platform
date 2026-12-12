@@ -24,7 +24,7 @@ afterEach(() => resetGatewayCredit());
 describe("message units follow model cost", () => {
   it("keeps the default and cheaper models at one unit, as before", () => {
     expect(messageUnits(DEFAULT_CHAT_MODEL)).toBe(1);
-    for (const id of ["google/gemini-2.5-flash-lite", "openai/gpt-5-mini", "groq/gpt-oss-120b", "groq/gpt-oss-20b", "anthropic/claude-haiku-5.5"]) {
+    for (const id of ["google/gemini-2.5-flash-lite", "openai/gpt-6-luna", "groq/gpt-oss-120b", "groq/gpt-oss-20b", "anthropic/claude-haiku-5.5"]) {
       expect(messageUnits(id), id).toBe(1);
     }
   });
