@@ -63,6 +63,24 @@ const CHECKS: Omit<EnvCheck, "present">[] = [
     purposeEn: "Backup model provider",
   },
   {
+    name: "CLOUDFLARE_ACCOUNT_ID",
+    level: "optional",
+    purposeAr: "توليد الصور المجاني (Cloudflare)",
+    purposeEn: "Free image generation (Cloudflare)",
+  },
+  {
+    name: "CLOUDFLARE_AI_TOKEN",
+    level: "optional",
+    purposeAr: "توليد الصور المجاني (Cloudflare)",
+    purposeEn: "Free image generation (Cloudflare)",
+  },
+  {
+    name: "FAL_KEY",
+    level: "optional",
+    purposeAr: "توليد الفيديو والصور (fal، مدفوع)",
+    purposeEn: "Video and image generation (fal, paid)",
+  },
+  {
     name: "SENTRY_DSN",
     level: "optional",
     purposeAr: "مراقبة الأخطاء",
