@@ -54,6 +54,13 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
 
+      # The licensed identity is sealed in the repository (lib/brand-sealed.json). Typecheck,
+      # tests and the build all need the unsealed module; a missing key fails here, loudly.
+      - name: Unseal licensed identity
+        env:
+          BRAND_SEAL_KEY: ${{ secrets.BRAND_SEAL_KEY }}
+        run: node scripts/unseal-identity.mjs
+
       - name: Install Chromium for browser security tests
         timeout-minutes: 15
         run: |
@@ -160,6 +167,8 @@ jobs:
 
       - name: Build
         timeout-minutes: 12
+        env:
+          BRAND_SEAL_KEY: ${{ secrets.BRAND_SEAL_KEY }}
         run: pnpm build
 
       - name: Apply migrations

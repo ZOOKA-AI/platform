@@ -19,7 +19,8 @@
     "test:e2e": "pnpm exec playwright test",
     "test:unit": "vitest run tests/unit && tsx --test lib/ai/models.test.ts",
     "check:placeholders": "node scripts/check-placeholders.mjs",
-    "prebuild": "node scripts/check-placeholders.mjs",
+    "prebuild": "node scripts/unseal-identity.mjs && node scripts/check-placeholders.mjs",
+    "unseal": "node scripts/unseal-identity.mjs",
     "test:composer": "node scripts/test-composer.mjs",
     "test:acceptance": "playwright test tests/e2e/connectors-acceptance.test.ts",
     "integrations:registry": "node scripts/integrations/registry-report.mjs"
