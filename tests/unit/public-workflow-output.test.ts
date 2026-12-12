@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-ignore plain ESM helper
 import { publicError } from "../../scripts/release/public-output.mjs";
@@ -61,6 +61,23 @@ describe.skipIf(!url)("failure paths in GitHub stay generic", () => {
     expect(apply.status).not.toBe(0);
     expect(`${apply.stdout}${apply.stderr}`).not.toMatch(/0000_does_not_exist|\.sql/);
 
+    const dir = "lib/db/migrations/pending";
+    const name = "9999_public_output_probe_failing.sql";
+    writeFileSync(`${dir}/${name}`, 'select * from "SecretTable";\n');
+    try {
+      const failing = spawnSync(process.execPath, ["scripts/release/migration-plan.mjs", "--apply", `pending/${name}`], {
+        env: { PATH: process.env.PATH ?? "", DATABASE_URL: url ?? "", GITHUB_ACTIONS: "true" } as unknown as NodeJS.ProcessEnv,
+        encoding: "utf8",
+        timeout: 120_000,
+      });
+      const out = `${failing.stdout}${failing.stderr}`;
+      expect(failing.status).not.toBe(0);
+      expect(out).toMatch(/SQLSTATE 42P01/);
+      expect(out).not.toMatch(/SecretTable|9999_public_output_probe/);
+    } finally {
+      rmSync(`${dir}/${name}`, { force: true });
+    }
+
     const preflight = spawnSync(process.execPath, ["scripts/release/migration-plan.mjs", "--preflight-fk-indexes"], {
       env: { PATH: process.env.PATH ?? "", DATABASE_URL: url ?? "", GITHUB_ACTIONS: "true" } as unknown as NodeJS.ProcessEnv,
       encoding: "utf8",
@@ -71,13 +88,14 @@ describe.skipIf(!url)("failure paths in GitHub stay generic", () => {
   });
 
   it("an uncaught error never prints the connection string", () => {
-    const leaked = "postgresql://user:p%%w0rd@db.example.invalid:5432/x?sslmode=require&bogus=%";
+    const leaked = "postgresql://user:p0w0rd@db.example.invalid:99999/x";
     const run = spawnSync(process.execPath, ["scripts/release/daily-ops-report.mjs"], {
       env: { PATH: process.env.PATH ?? "", DATABASE_URL: leaked, GITHUB_ACTIONS: "true" } as unknown as NodeJS.ProcessEnv,
       encoding: "utf8",
       timeout: 60_000,
     });
     expect(run.status).not.toBe(0);
-    expect(`${run.stdout}${run.stderr}`).not.toMatch(/p%%w0rd|db\.example\.invalid|postgresql:\/\//);
+    expect(`${run.stdout}${run.stderr}`).not.toMatch(/p0w0rd|db\.example\.invalid|postgresql:\/\//);
+    expect(run.stderr.trim()).toBe("Failed: details withheld from the public log.");
   });
 });

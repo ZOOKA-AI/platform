@@ -64,8 +64,8 @@ const scrub = (text) =>
 
 const seconds = (start) => ((performance.now() - start) / 1000).toFixed(1);
 
-const source = postgres(SOURCE_URL, { max: 1, prepare: false, idle_timeout: 0, connection: { application_name: "zooka-restore-drill" }, ...postgresTlsOptions(SOURCE_URL) });
-const target = postgres(TARGET_URL, { max: 1 });
+const source = postgres(SOURCE_URL, { max: 1, prepare: false, onnotice: () => {}, idle_timeout: 0, connection: { application_name: "zooka-restore-drill" }, ...postgresTlsOptions(SOURCE_URL) });
+const target = postgres(TARGET_URL, { max: 1, onnotice: () => {} });
 let failed = false;
 
 try {
