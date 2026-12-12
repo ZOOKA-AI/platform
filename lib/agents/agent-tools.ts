@@ -40,6 +40,7 @@ export const DEFAULT_AGENT_PERMISSIONS = {
 
 const PERMISSION_BY_TOOL: Record<string, AgentActionPermission> = {
   github_repo_inspect: "read",
+  db_audit_readonly: "read",
   vercel_deployment_inspect: "read",
   workspace_readiness_inspect: "read",
   studio_asset_list: "read",
@@ -78,6 +79,10 @@ const DESCRIPTIONS: Record<string, Omit<ToolCatalogEntry, "id" | "permission">> 
   },
   github_repo_inspect: {
     summary: "Reads a repository's branches, recent commits and open pull requests.",
+    writes: false,
+  },
+  db_audit_readonly: {
+    summary: "Read-only audit of ZOOKA's production database (security or migration plan) through the gated GitHub workflow; names and counts only.",
     writes: false,
   },
   github_repo_probe: {

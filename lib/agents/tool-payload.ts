@@ -28,6 +28,8 @@ const DEFAULTS: Record<string, ToolPayload> = {
   github_repo_inspect: { repo: "zooka-ai/platform" },
   github_repo_probe: { repo: "zooka-ai/platform" },
   vercel_inspect: {},
+  // The security audit unless a task asks for the migration plan.
+  db_audit_readonly: { check: "audit" },
 };
 
 export function defaultToolPayload(tool: string): ToolPayload {
@@ -45,6 +47,7 @@ export function defaultToolPayload(tool: string): ToolPayload {
  */
 const ACCEPTED: Record<string, string[]> = {
   github_repo_inspect: ["repo", "paths"],
+  db_audit_readonly: ["check"],
   github_repo_probe: ["repo", "secretName"],
   vercel_deployment_inspect: ["project"],
   workspace_readiness_inspect: ["label"],

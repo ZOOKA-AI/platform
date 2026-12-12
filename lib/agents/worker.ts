@@ -25,6 +25,7 @@ import {
   leaseDeadline,
 } from "@/lib/agents/worker-lease";
 import { dailyEvolutionCycle } from "@/lib/agents/worker-tools/daily-evolution";
+import { dbAuditReadonly } from "@/lib/agents/worker-tools/db-audit";
 import {
   githubRepoInspect,
   githubRepoProbe,
@@ -93,6 +94,7 @@ import {
 export const WORKER_TOOLS: Record<string, WorkerTool> = {
   [githubRepoInspect.name]: githubRepoInspect,
   [githubRepoProbe.name]: githubRepoProbe,
+  [dbAuditReadonly.name]: dbAuditReadonly,
   [vercelDeploymentInspect.name]: vercelDeploymentInspect,
   [workspaceReadinessInspect.name]: workspaceReadinessInspect,
   [loadSkill.name]: loadSkill,

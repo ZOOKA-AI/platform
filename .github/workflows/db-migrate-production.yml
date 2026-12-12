@@ -11,7 +11,13 @@ name: db-migrate-production
 #   snapshot, restores it into this job's own throwaway PostgreSQL 17, and compares every
 #   table (row count + checksum). Prints names and numbers only; nothing is uploaded and
 #   the dump is deleted. Never writes to production.
+# - mode=audit: read-only security audit (scripts/release/security-audit.mjs). Catalog queries in
+#   a READ ONLY transaction; prints `AUDIT <check> <json>` lines (names and counts, never row data).
+#   The ZOOKA agent's db_audit_readonly tool dispatches this mode and plan, and nothing else.
 # The connection string lives only in the repository secret PRODUCTION_DATABASE_URL.
+
+# The mode is in the run name, so a finished audit or plan can be found by the agent's tool.
+run-name: db-migrate-production ${{ inputs.mode }}
 
 on:
   workflow_dispatch:
@@ -21,7 +27,7 @@ on:
         required: true
         default: plan
         type: choice
-        options: [plan, apply, restore_drill]
+        options: [plan, apply, restore_drill, audit]
       files:
         description: "apply only: comma-separated migration files, in order"
         required: false
@@ -65,6 +71,32 @@ jobs:
       - name: Plan (read-only)
         if: inputs.mode == 'plan'
         run: node scripts/release/migration-plan.mjs
+
+  audit:
+    if: inputs.mode == 'audit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+    steps:
+      - name: Require the secret
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Repository secret PRODUCTION_DATABASE_URL is not set."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      - name: Security audit (read-only)
+        run: node scripts/release/security-audit.mjs
 
   apply:
     if: inputs.mode == 'apply'

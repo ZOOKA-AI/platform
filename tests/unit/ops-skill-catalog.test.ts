@@ -35,8 +35,14 @@ test("the export contains no secret values", () => {
 test("readiness is computed from the real tool registry, never declared", () => {
   const audit = OPS_SKILLS.find((s) => s.id === "db-security-audit");
   assert.ok(audit);
-  // The ZOOKA agent has no database audit tool yet: this must say NOT_READY and name it.
-  assert.deepEqual(skillReadiness(audit, registered), { status: "NOT_READY", missingTools: ["db_audit_readonly"] });
+  // The read-only audit tool is registered (#370 phase 3): the skill waits for a passing test,
+  // it is not declared operational.
+  assert.ok(registered.has("db_audit_readonly"));
+  assert.deepEqual(skillReadiness(audit, registered), { status: "TESTING", reason: "no_passing_test_recorded" });
+  // Applying migrations is not an agent tool: those skills stay NOT_READY and say why.
+  const migration = OPS_SKILLS.find((s) => s.id === "migration-execution");
+  assert.ok(migration);
+  assert.deepEqual(skillReadiness(migration, registered), { status: "NOT_READY", missingTools: ["db_migration_apply"] });
   const deploy = OPS_SKILLS.find((s) => s.id === "production-deploy-verification");
   assert.ok(deploy && registered.has("vercel_deployment_inspect"));
   assert.equal(skillReadiness(deploy, registered).status, "TESTING");
