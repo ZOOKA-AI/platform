@@ -13,6 +13,7 @@
  * The dump file stays on the runner and is deleted at the end.
  */
 import { execFile } from "node:child_process";
+import { PUBLIC_OUTPUT } from "./public-output.mjs";
 import { rm, stat, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import postgres from "postgres";
@@ -96,7 +97,7 @@ try {
   });
   const dumpSeconds = seconds(dumpStart);
   const { size } = await stat(DUMP);
-  console.log(`dump: ${(size / 1024 / 1024).toFixed(2)} MiB in ${dumpSeconds}s (consistent snapshot: ${usedSnapshot})`);
+  console.log(`dump: ${PUBLIC_OUTPUT ? "" : `${(size / 1024 / 1024).toFixed(2)} MiB `}in ${dumpSeconds}s (consistent snapshot: ${usedSnapshot})`);
 
   const sourcePrints = await fingerprints(reserved, tables);
   await reserved`commit`;
@@ -144,26 +145,30 @@ try {
     failed = true;
   }
   const restoreSeconds = seconds(restoreStart);
-  console.log(`restore: ${restoreSeconds}s${restoreWarnings ? ` — ERRORS: ${restoreWarnings}` : ""}`);
+  // pg_restore's messages name relations: the public log gets whether it failed, not the text.
+  console.log(`restore: ${restoreSeconds}s${restoreWarnings ? (PUBLIC_OUTPUT ? " — ERRORS (details withheld from the public log)" : ` — ERRORS: ${restoreWarnings}`) : ""}`);
 
   const targetPrints = await fingerprints(target, tables.filter(Boolean));
   let mismatches = 0;
-  console.log("\n| table | rows (production snapshot) | rows (restored) | checksum |");
-  console.log("|---|---|---|---|");
+  if (!PUBLIC_OUTPUT) {
+    console.log("\n| table | rows (production snapshot) | rows (restored) | checksum |");
+    console.log("|---|---|---|---|");
+  }
   for (const table of tables) {
     const a = sourcePrints[table];
     const b = targetPrints[table];
     const sameRows = b && a.rows === b.rows;
     const sameSum = b && a.checksum === b.checksum;
     if (!sameRows || !sameSum) mismatches += 1;
-    console.log(`| ${table} | ${a.rows} | ${b ? b.rows : "missing"} | ${sameSum ? "match" : "DIFF"} |`);
+    if (!PUBLIC_OUTPUT) console.log(`| ${table} | ${a.rows} | ${b ? b.rows : "missing"} | ${sameSum ? "match" : "DIFF"} |`);
   }
   const totalRows = tables.reduce((n, t) => n + sourcePrints[t].rows, 0);
-  console.log(`\nsummary: ${tables.length} tables, ${totalRows} rows, mismatches ${mismatches}, dump ${dumpSeconds}s, restore ${restoreSeconds}s, recovery total ${(Number(dumpSeconds) + Number(restoreSeconds)).toFixed(1)}s`);
+  // Public log: no table names and no row totals (business data), only whether the restore matched.
+  console.log(`\nsummary: ${tables.length} tables, ${PUBLIC_OUTPUT ? "" : `${totalRows} rows, `}mismatches ${mismatches}, dump ${dumpSeconds}s, restore ${restoreSeconds}s, recovery total ${(Number(dumpSeconds) + Number(restoreSeconds)).toFixed(1)}s`);
   if (mismatches > 0) failed = true;
   if (!usedSnapshot) console.log("note: without a shared snapshot, rows written during the dump can show as DIFF on busy tables");
 } catch (error) {
-  console.error(`drill failed: ${scrub(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
+  console.error(`drill failed: ${PUBLIC_OUTPUT ? "details withheld from the public log" : scrub(error instanceof Error ? error.message.split("\n")[0] : String(error))}`);
   failed = true;
 } finally {
   await rm(DUMP, { force: true });

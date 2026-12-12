@@ -2,8 +2,8 @@ name: daily-ops-report
 
 # Beta Tier 1 (#344): one read-only operations report per day.
 # The script runs every query in a READ ONLY transaction (the database refuses writes)
-# and prints aggregate numbers only. The report goes to the run summary and to the
-# "Daily operations report" issue (created on first run). No production setting changes.
+# and, in GitHub, prints only whether it succeeded (the repository is public). No figures go to
+# the run summary or to any issue. No production setting changes.
 
 on:
   schedule:
@@ -16,7 +16,6 @@ concurrency:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   report:
@@ -39,13 +38,10 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: Build the report (read-only)
-        run: node scripts/release/daily-ops-report.mjs > report.md
-      - name: Publish
+        # The repository is public: the log, the run summary and issues are readable by anyone.
+        # Owner decision 2026-12-12: GitHub shows success or failure only. The figures are for
+        # platform admins on the server; nothing is posted to an issue any more.
         run: |
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
-          title="Daily operations report"
-          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
-          if [ -z "$number" ]; then
-            number=$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "Read-only daily report from the daily-ops-report workflow (#344)." | grep -oE '[0-9]+$')
-          fi
-          gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file report.md
+          set -o pipefail
+          node scripts/release/daily-ops-report.mjs | tee status.txt
+          echo "Daily operations report: $(cat status.txt). Figures are shown to platform admins only." >> "$GITHUB_STEP_SUMMARY"

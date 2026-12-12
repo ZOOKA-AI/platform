@@ -10,6 +10,7 @@
  */
 import postgres from "postgres";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
+import { PUBLIC_OUTPUT } from "./public-output.mjs";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -175,9 +176,16 @@ try {
     return parts.join("\n");
   });
 
-  console.log(report);
+  if (PUBLIC_OUTPUT) {
+    // GitHub (a public repository): whether it worked, never the figures. Details are for admins.
+    const sections = (report.match(/^### /gm) ?? []).length;
+    const unreadable = (report.match(/unavailable|could not be read/gi) ?? []).length;
+    console.log(`REPORT_OK sections=${sections} unreadable=${unreadable}`);
+  } else {
+    console.log(report);
+  }
 } catch (error) {
-  console.error(`report failed: ${scrub(error instanceof Error ? error.message : String(error)).split("\n")[0]}`);
+  console.error(`report failed: ${PUBLIC_OUTPUT ? "details withheld from the public log" : scrub(error instanceof Error ? error.message : String(error)).split("\n")[0]}`);
   failed = true;
 } finally {
   await sql.end({ timeout: 5 });
