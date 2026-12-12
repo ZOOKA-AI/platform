@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   billing: vi.fn(),
   entitlements: vi.fn(),
+  phase: vi.fn(),
   getWorkspaceContext: vi.fn(),
   getLang: vi.fn(),
   readPlatformRole: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/app/(auth)/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/admin/sections", () => ({ getBilling: mocks.billing }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: mocks.entitlements }));
+vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: mocks.phase }));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: mocks.getWorkspaceContext,
 }));
@@ -74,7 +76,13 @@ describe("Sovereign Agent access", () => {
     });
     mocks.getLang.mockResolvedValue("en");
     mocks.billing.mockResolvedValue({ plan: "pro", agentRuns: 3 });
-    mocks.entitlements.mockResolvedValue({ plan: "pro", grant: "subscription" });
+    mocks.phase.mockImplementation(
+      async (_context: unknown, work: () => Promise<unknown>) => work()
+    );
+    mocks.entitlements.mockImplementation(
+      async (_organizationId: string, phase: (work: () => Promise<unknown>) => Promise<unknown>) =>
+        phase(async () => ({ plan: "pro", grant: "subscription" }))
+    );
   });
 
   it("sends a visitor without a workspace session to login before reading billing", async () => {
@@ -84,6 +92,7 @@ describe("Sovereign Agent access", () => {
     });
     expect(mocks.billing).not.toHaveBeenCalled();
     expect(mocks.entitlements).not.toHaveBeenCalled();
+    expect(mocks.phase).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -98,6 +107,7 @@ describe("Sovereign Agent access", () => {
       );
       expect(mocks.billing).not.toHaveBeenCalled();
       expect(mocks.entitlements).not.toHaveBeenCalled();
+      expect(mocks.phase).not.toHaveBeenCalled();
     }
   );
 
@@ -110,25 +120,43 @@ describe("Sovereign Agent access", () => {
     expect(html).toContain("Browser");
     expect(html).toContain('href="/workspace/commander"');
     expect(mocks.billing).toHaveBeenCalledWith("owner-workspace");
-    expect(mocks.entitlements).toHaveBeenCalledWith("owner-workspace");
+    expect(mocks.entitlements).toHaveBeenCalledWith("owner-workspace", expect.any(Function));
+    expect(mocks.phase).toHaveBeenCalledTimes(2);
+    for (const [context] of mocks.phase.mock.calls) {
+      expect(context).toEqual({ organizationId: "owner-workspace", userId });
+    }
     expect(html).toContain("Chat: Pro 3/500");
     expect(html).toContain('href="/"');
   });
 
   it.each([
-    { effectivePlan: "business", grant: "owner_testing", expected: "Chat: Business 128/5000" },
-    { effectivePlan: "free", grant: "none", expected: "Chat: Free 128/0" },
-  ])("uses the effective $effectivePlan entitlement instead of stale subscription limits", async ({ effectivePlan, grant, expected }) => {
+    { effectivePlan: "business", grant: "owner_testing", used: 128, expected: "Chat: Business 128/5000" },
+    { effectivePlan: "free", grant: "none", used: 128, expected: "Chat: Free 128/0" },
+    { effectivePlan: "pro", grant: "subscription", used: 501, expected: "Chat: Pro 501/500" },
+  ])("uses the effective $effectivePlan entitlement instead of stale subscription limits", async ({ effectivePlan, grant, used, expected }) => {
     mocks.readPlatformRole.mockResolvedValue([{ role: "super_admin" }]);
-    mocks.billing.mockResolvedValue({ plan: "free", agentRuns: 128 });
+    mocks.billing.mockResolvedValue({ plan: "free", agentRuns: used });
     mocks.entitlements.mockResolvedValue({ plan: effectivePlan, grant });
     const html = await renderPage(await SovereignAgentPage());
     expect(html).toContain(expected);
   });
 
   it("preserves the existing command screen for delegated platform admins", async () => {
+    const delegatedUserId = "00000000-0000-4000-8000-000000000002";
+    mocks.auth.mockResolvedValue({ user: { id: delegatedUserId } });
+    mocks.getWorkspaceContext.mockResolvedValue({
+      user: { id: delegatedUserId },
+      organizationId: "delegated-workspace",
+      role: "owner",
+    });
     mocks.readPlatformRole.mockResolvedValue([{ role: "admin" }]);
     const html = await renderPage(await AdminCommandPage());
+    expect(mocks.entitlements).toHaveBeenCalledWith("delegated-workspace", expect.any(Function));
+    expect(mocks.billing).toHaveBeenCalledWith("delegated-workspace");
+    expect(mocks.phase).toHaveBeenCalledTimes(2);
+    for (const [context] of mocks.phase.mock.calls) {
+      expect(context).toEqual({ organizationId: "delegated-workspace", userId: delegatedUserId });
+    }
     expect(html).toContain("Super admin agent");
     expect(html).toContain("Commands");
     expect(html).not.toContain('href="/admin/sovereign"');

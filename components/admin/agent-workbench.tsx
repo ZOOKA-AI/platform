@@ -5,8 +5,8 @@ import { AgentBrowserDock } from "@/components/agent-browser-dock";
 import { AgentCommandConsole } from "@/components/agent-command-console";
 import { AgentConsole } from "@/components/agent-console";
 import { getBilling } from "@/lib/admin/sections";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import type { Lang } from "@/lib/i18n";
-
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 
@@ -15,17 +15,21 @@ export async function AdminAgentWorkbench({
   lang,
   organizationId,
   title,
+  userId,
 }: {
   lang: Lang;
   organizationId: string;
   title: string;
+  userId: string;
 }) {
   // Match the entitlement source and plan limits used by /api/agent.
   // Subscription rows alone do not describe owner-testing or launch grants.
-  const [billing, entitlements] = await Promise.all([
-    getBilling(organizationId),
-    getWorkspaceEntitlements(organizationId),
-  ]);
+  const phase = <T,>(work: () => Promise<T>) =>
+    runInTenantPhase({ organizationId, userId }, work);
+  // The entitlement helper ends its DB phase before any Stripe reconciliation.
+  const entitlements = await getWorkspaceEntitlements(organizationId, phase);
+  // Read the actual usage, not limit minus a clamped remaining allowance.
+  const billing = await phase(() => getBilling(organizationId));
   const plan = workspacePlans[entitlements.plan] ?? workspacePlans.free;
 
   return (
