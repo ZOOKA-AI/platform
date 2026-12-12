@@ -147,6 +147,33 @@ async function execute(task: Task) {
   }
 }
 
+const IDLE_BEAT_MS = 60_000;
+let lastBeatAt = 0;
+
+/**
+ * While idle the worker writes no execution rows, so nothing would show that it is alive and the
+ * chat would refuse to queue work for it. Once a minute it marks the identities it can run tasks as
+ * seen, using the same eligibility rule as `execute` below. A failure here never stops the loop.
+ */
+async function idleBeat() {
+  const now = Date.now();
+  if (now - lastBeatAt < IDLE_BEAT_MS) return;
+  lastBeatAt = now;
+  try {
+    await sql`
+      update "AgentIdentity" a
+         set "lastSeenAt" = now()
+       where a.status = 'active'
+         and a.scopes::jsonb ?& array['task:claim', 'task:report']
+         and (a."allowedTools" is null or (
+           jsonb_typeof(a."allowedTools"::jsonb) = 'array'
+           and a."allowedTools"::jsonb ? ${config.worker.tool}
+         ))`;
+  } catch (error) {
+    log("idle_beat_failed", { error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 async function main() {
   installSignalHandlers();
   log("worker_started", { concurrency: config.worker.concurrency, pollMs: config.worker.pollIntervalMs });
@@ -154,6 +181,7 @@ async function main() {
   while (!stopping) {
     const started = Date.now();
     try {
+      await idleBeat();
       const slots = config.worker.concurrency - inFlight.size;
       if (slots > 0) {
         const batch = await candidates(slots);

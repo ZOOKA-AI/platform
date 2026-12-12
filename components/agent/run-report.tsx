@@ -23,6 +23,17 @@ export function RunReportPanel({
     ? report.routing.usageEstimateUsd : report.routing?.actualCostUsd;
   const level = report.agentMode.level ?? (report.agentMode.active ? "full" : report.agentMode.requested ? "limited" : "off");
   return (
+    <>
+    {report.honesty && (
+      <p
+        className="w-full rounded-lg border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200"
+        data-testid="execution-honesty-warning"
+        role="status"
+      >
+        ⚠ {report.honesty.note.ar}
+        <span className="block opacity-80" dir="ltr">{report.honesty.note.en}</span>
+      </p>
+    )}
     <details className="w-full rounded-lg border bg-muted/30 p-3 text-xs" data-testid="run-report">
       <summary className="cursor-pointer select-none">
         <span className="font-medium">سجل التنفيذ</span>
@@ -132,5 +143,6 @@ export function RunReportPanel({
         )}
       </div>
     </details>
+    </>
   );
 }

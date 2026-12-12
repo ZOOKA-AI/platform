@@ -298,10 +298,24 @@ export async function appendAudit(input: {
   action: string;
   userId?: string | null;
   detail?: unknown;
-}) {
-  await adminDb().execute(sql`
-    insert into integration_audit (workspace_id, user_id, provider, action, detail)
-    values (${input.workspaceId}, ${input.userId ?? null}, ${input.providerId},
-            ${input.action}, ${JSON.stringify(input.detail ?? {})}::jsonb)
-  `);
+}): Promise<boolean> {
+  // The audit row is a record of the action, not a step of it: a failed insert (a missing table
+  // on a preview, a refused DB password) is logged loudly and the user's action goes on.
+  try {
+    await adminDb().execute(sql`
+      insert into integration_audit (workspace_id, user_id, provider, action, detail)
+      values (${input.workspaceId}, ${input.userId ?? null}, ${input.providerId},
+              ${input.action}, ${JSON.stringify(input.detail ?? {})}::jsonb)
+    `);
+    return true;
+  } catch (error) {
+    const record = (error ?? {}) as { code?: unknown; message?: unknown };
+    console.error("integration_audit_write_failed", {
+      provider: input.providerId,
+      action: input.action,
+      code: typeof record.code === "string" ? record.code : undefined,
+      message: String(record.message ?? error).slice(0, 200),
+    });
+    return false;
+  }
 }

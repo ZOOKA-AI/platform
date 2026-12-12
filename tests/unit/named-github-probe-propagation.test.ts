@@ -25,6 +25,7 @@ vi.mock("@/lib/agents/auth", () => ({
   unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
   json: (body: unknown, status = 200) => Response.json(body, { status }),
 }));
+vi.mock("@/lib/agents/executor-liveness", () => ({ liveExecutorCount: async () => 1 }));
 vi.mock("@/lib/agents/worker", () => ({ executionReport: async () => null }));
 // The emergency-stop guard (#456) reads the decision log; this test is about payload propagation.
 vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
