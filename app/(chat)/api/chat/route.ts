@@ -42,17 +42,21 @@ import {
 import {
   allowedModelIds,
   modelSupportsTools,
+  normalizeModelId,
   paidModelIds,
 } from "@/lib/ai/models";
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import { isAccessDeniedError, recordModelAccessDenied, recordModelFailure, recordModelSuccess } from "@/lib/ai/routing/health";
-import { costUsd, gatewayDeniedModelIds, MODEL_REGISTRY } from "@/lib/ai/routing/registry";
+import { costUsd, gatewayDeniedModelIds, MODEL_REGISTRY, registryModel } from "@/lib/ai/routing/registry";
+import { markGatewayCreditRefused, refreshGatewayCreditWithin } from "@/lib/ai/routing/gateway-credit";
+import { messageUnits } from "@/lib/ai/usage-units";
 import { costCeilingFor, NoEligibleModelError, parseRoutingSelection, type RouteDecision, routeModel } from "@/lib/ai/routing/router";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
 import {
   canServeExactModel,
   describeModelRoute,
   GATEWAY_FALLBACK_MODEL,
+  gatewayCreditProbe,
   getLanguageModel,
   type ModelFallbackEvent,
   modelIdentityLine,
@@ -119,6 +123,7 @@ import {
   saveMessages,
   updateChatTitleById,
   updateMessage,
+  lowerWorkspaceUsageReservation,
   reserveWorkspaceUsage,
   settleWorkspaceUsageReservation,
   type UsageReservation,
@@ -229,6 +234,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       agentMode,
     } = requestBody;
     let { selectedChatModel } = requestBody;
+    // A saved pick of a retired id (e.g. claude-haiku-4.5) is read as its replacement.
+    selectedChatModel = normalizeModelId(selectedChatModel);
     let { message, messages, history } = requestBody;
 
     // Routing: "route:<mode>" asks the router to pick; a concrete id is the user's manual choice
@@ -290,6 +297,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // A manual pick the gateway is known to refuse failed on every step of every reply before
     // falling over (production 2026-11-29: anthropic/claude-haiku-4.5, 2-3 failures per reply).
     // Substitute once, up front, and report the switch so the reply still names both models.
+    // Credit models are offered only after the gateway itself answered one (computed, cached).
+    await refreshGatewayCreditWithin(gatewayCreditProbe());
     let requestedModel = selectedChatModel;
     let knownDeniedFallback: ModelFallbackEvent | undefined;
     if (
@@ -539,6 +548,9 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // contributes only approve/deny decisions on stored, still-pending requests
     // and a new trailing user message. See lib/ai/approval-history.ts.
     let uiMessages: ChatMessage[];
+    // Whether this request carries a new user turn to charge. A full-history request can carry one
+    // too (a new message in a chat with answered approvals): it is charged like any other message.
+    let chargesNewUserTurn = !isToolApprovalFlow && message?.role === "user";
     if (isToolApprovalFlow) {
       const rebuilt = rebuildApprovalHistory(messages, messagesFromDb, (rows) =>
         convertToUIMessages(rows as DBMessage[]),
@@ -548,6 +560,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         return new ChatbotError("forbidden:chat").toResponse();
       }
       uiMessages = rebuilt.messages as ChatMessage[];
+      chargesNewUserTurn = rebuilt.newUserMessage;
     } else {
       uiMessages = [...convertToUIMessages(messagesFromDb), message as ChatMessage];
     }
@@ -737,13 +750,30 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // locked transaction, so N simultaneous requests with one unit left yield
     // exactly one reply. onFinish keeps, voids or re-labels each reservation.
     const orgId = workspaceContext.organizationId;
+    // Units follow the model that will actually answer: on a Groq or direct-Google deployment a
+    // gateway id is served by that provider's own model, so it is not charged as the gateway one.
+    const servedRoute = describeModelRoute(selectedChatModel, routeDecision?.candidates);
+    const servedModelId =
+      servedRoute.provider === "gateway" || servedRoute.provider === "test" ? selectedChatModel : servedRoute.expected;
+    // The prompt the model will actually see: the server-built history (stored turns included),
+    // not only what the client sent.
+    const promptTokens = Math.max(
+      routingInputTokens,
+      Math.ceil(uiMessages.reduce((sum, item) => sum + JSON.stringify(item.parts ?? []).length, 0) / 4),
+    );
+    // An unregistered served id is a fallback provider's own small model (Groq, direct Google): 1 unit.
+    const chargedUnits = registryModel(servedModelId)
+      ? messageUnits(servedModelId, promptTokens, entitlements.plan)
+      : 1;
     const chatReservation: UsageReservation | null =
-      !isToolApprovalFlow && message?.role === "user"
+      chargesNewUserTurn
         ? await reserveWorkspaceUsage({
             organizationId: orgId,
             userId: session.user.id,
             event: "chat_message",
             limit: messageQuota.limit,
+            // A message uses quota in proportion to the model's cost (usage-units.ts).
+            quantity: chargedUnits,
           })
         : null;
     if (chatReservation && !chatReservation.allowed) {
@@ -967,8 +997,32 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             admittedModels: routeDecision?.candidates,
             onFallback: (event) => {
               modelFallback = event;
+              // The account refuses this model: every step will be answered by the cheaper fallback,
+              // so charge its units, never more than were reserved. A rate limit is not lowered:
+              // later steps of the same turn may still be served by the chosen model.
+              if (chatReservation?.allowed && isAccessDeniedError(event.reason)) {
+                const fallbackUnits = messageUnits(event.to, promptTokens, entitlements.plan);
+                if (fallbackUnits < chargedUnits) {
+                  lowerWorkspaceUsageReservation({
+                    reservationId: chatReservation.reservationId,
+                    organizationId: orgId,
+                    quantity: fallbackUnits,
+                  }).catch((error) => {
+                    console.error("Failed to lower usage reservation after a fallback", {
+                      reservationId: chatReservation.reservationId,
+                      error: error instanceof Error ? error.message : String(error),
+                    });
+                  });
+                }
+              }
               recordModelFailure(event.from);
-              if (isAccessDeniedError(event.reason)) recordModelAccessDenied(event.from);
+              if (isAccessDeniedError(event.reason)) {
+                recordModelAccessDenied(event.from);
+                // The account lost (or never had) credit: stop offering every credit model now.
+                if (registryModel(event.from)?.gatewayAccess === "credit") {
+                  markGatewayCreditRefused();
+                }
+              }
             },
           }),
           // Long agent runs and reasoning models routinely need more than a
@@ -988,7 +1042,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
               : "Web search is not configured for this deployment. Do not claim to have searched the web; tell the user that an administrator must configure TAVILY_API_KEY."
           } ${
             agentAccessAuthorized
-              ? "You are in Agent mode. Do not write a plan, your reasoning or notes about earlier turns in the reply: call the right tool directly, then answer from its result with what actually succeeded and what remains. When the request can be done with a tool, do it instead of asking for clarification. Tool routing (use these, not runConnectorRead, for these providers): GitHub repositories listGitHubRepos; Calendar events listCalendarEvents; Google Drive file names listGoogleDriveFiles (searchGoogleDrive only to find a name); Vercel projects listVercelProjects; Gmail account address getGmailAccount (searchGmail reads mail, only when the user asks about messages); n8n workflows listN8nWorkflows; connection health for any provider testConnectorConnection. GitHub engineering: PR details inspectGitHubPullRequest, changed-file diff excerpts listGitHubPullRequestFiles, CI status listGitHubCheckRuns and listGitHubCommitStatuses (use the exact head SHA, never call these job logs); readGitHubFile for actual source; commitGitHubFiles for one approved multi-file commit to an existing non-default branch with an expected head SHA (never claim this ran tests); Multi-step tasks: when a goal needs two or more tool steps, call showTaskProgress first with every step 'pending' and its tool name when known, run the reads yourself without asking, call each write through its own tool (the chat shows the user Approve/Deny; never ask for approval in text), call showTaskProgress again as steps finish (status 'done' with the executionId the tool returned, 'failed' with the reason, 'needs_approval' while a write waits), and keep going after an approval from where you stopped without asking the user to repeat the request. If a step fails, say so and continue with the steps that do not depend on it. End with the result and the executionIds. Report tool errors honestly, distinguish verified results from assumptions, and cite sources returned by tools. Google Drive is read-only and Gmail supports search, read and send, all only when a tool returns data; never claim a mail was sent unless sendGmailMessage returns an id; GitHub supports reading repositories and issues, and writing only after the user approves each action (issues, comments, commits to a non-default branch, and pull requests); never merge and never claim a GitHub write happened unless the tool returns a url. For declarative connectors such as Notion and Shopify, use describeConnector to discover supported reads and runConnectorRead for the requested operation. Report missing credentials or permissions as blockers. Never claim to have accessed data unless a tool confirms it. ZOOKA platform sections: call readPlatformSections to see which sections you can read or act on; read projects, agents, skills, scheduled tasks, usage, approvals and integration health with the list/read tools; createWorkspaceProject creates a project after the user approves the call in the chat; call it directly when asked, the chat shows Approve and Deny buttons, so do not ask for confirmation in text first. To check a connector (GitHub, n8n, Vercel, Supabase, Gmail, Google Drive, Google Ads...) call testConnectorConnection; only state VERIFIED means it works, and when it returns reauthorizeUrl tell the user to use the reconnect button. Do not say tool execution or browser control is unavailable when the tools listed for this reply include them; if a tool you need is missing, name it and say NOT AVAILABLE for this request."
+              ? "You are in Agent mode. Do not write a plan, your reasoning or notes about earlier turns in the reply: call the right tool directly, then answer from its result with what actually succeeded and what remains. When the request can be done with an authorized tool, do it instead of asking for clarification. Keep the final reply short: report the actual result and at most one actionable blocker unless the user asks for detail. Never repeat setup instructions or ask again for an approval already confirmed by the server. A successful listPendingApprovals call proves only that the list was read: match the exact task ID before stating its approval status; if absent or unreadable, say the state is unverified. A chat message alone is not a recorded approval. Do not claim a queued task will automatically resume unless the tool confirms that scheduling. Use existing authorized connections and server-managed credential references; never request, echo or send raw credentials to tools, never interpret a redacted credential as an approval, and never broaden permissions. If a ZOOKA MCP credential was redacted, briefly advise rotation in Settings and continue any independent permitted work. Do not invent a secret store, available tool, task state or completion. Tool routing (use these, not runConnectorRead, for these providers): GitHub repositories listGitHubRepos; Calendar events listCalendarEvents; Google Drive file names listGoogleDriveFiles (searchGoogleDrive only to find a name); Vercel projects listVercelProjects; Gmail account address getGmailAccount (searchGmail reads mail, only when the user asks about messages); n8n workflows listN8nWorkflows; connection health for any provider testConnectorConnection. GitHub engineering: PR details inspectGitHubPullRequest, changed-file diff excerpts listGitHubPullRequestFiles, CI status listGitHubCheckRuns and listGitHubCommitStatuses (use the exact head SHA, never call these job logs); readGitHubFile for actual source; commitGitHubFiles for one approved multi-file commit to an existing non-default branch with an expected head SHA (never claim this ran tests); Multi-step tasks: when a goal needs two or more tool steps, call showTaskProgress first with every step 'pending' and its tool name when known, run the reads yourself without asking, call each write through its own tool (the chat shows the user Approve/Deny; never ask for approval in text), call showTaskProgress again as steps finish (status 'done' with the executionId the tool returned, 'failed' with the reason, 'needs_approval' while a write waits), and keep going after an approval from where you stopped without asking the user to repeat the request. If a step fails, say so and continue with the steps that do not depend on it. End with the result and the executionIds. Report tool errors honestly, distinguish verified results from assumptions, and cite sources returned by tools. Google Drive is read-only and Gmail supports search, read and send, all only when a tool returns data; never claim a mail was sent unless sendGmailMessage returns an id; GitHub supports reading repositories and issues, and writing only after the user approves each action (issues, comments, commits to a non-default branch, and pull requests); never merge and never claim a GitHub write happened unless the tool returns a url. For declarative connectors such as Notion and Shopify, use describeConnector to discover supported reads and runConnectorRead for the requested operation. Report missing credentials or permissions as blockers. Never claim to have accessed data unless a tool confirms it. ZOOKA platform sections: call readPlatformSections to see which sections you can read or act on; read projects, agents, skills, scheduled tasks, usage, approvals and integration health with the list/read tools; createWorkspaceProject creates a project after the user approves the call in the chat; call it directly when asked, the chat shows Approve and Deny buttons, so do not ask for confirmation in text first. To check a connector (GitHub, n8n, Vercel, Supabase, Gmail, Google Drive, Google Ads...) call testConnectorConnection; only state VERIFIED means it works, and when it returns reauthorizeUrl tell the user to use the reconnect button. Do not say tool execution or browser control is unavailable when the tools listed for this reply include them; if a tool you need is missing, name it and say NOT AVAILABLE for this request."
               : platformToolsEnabled
                 ? `ZOOKA workspace tools are available in this chat: call readPlatformSections, listWorkspaceProjects, listWorkspaceAgents, listScheduledTasks, readWorkspaceUsage and the other list/read tools to answer about this workspace from real data, and createWorkspaceProject to create a project. When the user asks for a project, call createWorkspaceProject directly: the chat shows the user Approve and Deny buttons for that call, so do not ask for confirmation in text first. Never say you cannot access the user's projects or platform data while these tools are listed. ${
                     connectorStatusEnabled
@@ -1178,11 +1232,12 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           },
           async () => {
             if (isToolApprovalFlow) {
+              // Stored rows are updated; anything not yet stored (the new user turn of a
+              // full-history request, and the reply) is inserted. Matching against uiMessages
+              // treated the new user turn as stored, so it was never saved.
+              const storedIds = new Set(messagesFromDb.map((row) => row.id));
               for (const finishedMsg of finishedMessages) {
-                const existingMsg = uiMessages.find(
-                  (m) => m.id === finishedMsg.id,
-                );
-                if (existingMsg) {
+                if (storedIds.has(finishedMsg.id)) {
                   await updateMessage({
                     id: finishedMsg.id,
                     parts: finishedMsg.parts,
@@ -1216,6 +1271,15 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
                 agentReservation,
                 billAgentRun ? "keep" : "void",
               );
+              if (chargesNewUserTurn) {
+                // A new user turn in a full-history request is billed like any other message.
+                const turn = classifyTurn({
+                  modelFailed,
+                  messages: finishedMessages,
+                  priorIds: new Set(uiMessages.map((m) => m.id)),
+                });
+                await settleReservation(chatReservation, turn === "failed_unbilled" ? "failed" : "keep");
+              }
             } else if (finishedMessages.length > 0) {
               // الحفظ صار upsert على المعرّف، فنمرّر كل الرسائل: الجديدة تُدرج
               // والمعدَّلة أو المُعاد توليدها يُحدَّث نصها بدل رفض العملية.

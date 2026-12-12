@@ -103,15 +103,23 @@ export function signature(lang: Lang): string {
   return lang === "ar" ? "فريقنا" : "Our team";
 }
 
-/** Local calendar-date key (YYYY-MM-DD) in the merchant's time zone (browser default when omitted). */
-function dayKey(seconds: number, timeZone?: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(seconds * 1000));
-}
-
 /** Whole calendar days from now until the due date, in the merchant's local time: 0 = today, 1 = tomorrow. */
 export function calendarDaysBetween(nowSeconds: number, dueSeconds: number, timeZone?: string): number {
-  const toUtc = (key: string) => Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10));
-  return Math.round((toUtc(dayKey(dueSeconds, timeZone)) - toUtc(dayKey(nowSeconds, timeZone))) / (DAY * 1000));
+  const formatter = timeZone === undefined ? undefined : new Intl.DateTimeFormat("en-US", {
+    timeZone, calendar: "gregory", numberingSystem: "latn", year: "numeric", month: "numeric", day: "numeric",
+  });
+
+  // Project each local date onto UTC midnight so daylight-saving changes do not affect the count.
+  function utcMidnight(seconds: number): number {
+    const date = new Date(seconds * 1000);
+    if (!formatter) return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+
+    const parts = formatter.formatToParts(date);
+    const valueOf = (type: "year" | "month" | "day") => Number(parts.find((part) => part.type === type)?.value);
+    return Date.UTC(valueOf("year"), valueOf("month") - 1, valueOf("day"));
+  }
+
+  return (utcMidnight(dueSeconds) - utcMidnight(nowSeconds)) / (DAY * 1000);
 }
 
 export function whenDue(days: number, lang: Lang): string {
