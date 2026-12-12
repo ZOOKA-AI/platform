@@ -36,6 +36,7 @@ export default async function SovereignAgentPage() {
       <AdminAgentWorkbench
         lang={owner.lang}
         organizationId={owner.organizationId}
+        userId={owner.userId}
         title={ar ? "وكيل زوكا السيادي" : "ZOOKA Sovereign Agent"}
       />
       <Link
