@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
 import { Button } from "@/components/ui/button";
 
@@ -64,6 +64,7 @@ export function ProjectConsole({
   const [summary, setSummary] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const removingRef = useRef(false);
   const [loading, setLoading] = useState(true);
 
   const loadProjects = useCallback(async () => {
@@ -139,16 +140,46 @@ export function ProjectConsole({
   };
 
   const remove = async (project: Project) => {
+    if (!canManage || busy || removingRef.current) return;
+    removingRef.current = true;
     setBusy(true);
-    const result = await call<{ mode: string; detail: string }>(`/api/workspace/projects/${project.id}`, {
-      method: "DELETE",
-    });
-    setBusy(false);
-    setMessage(result.ok ? (result.body.detail ?? null) : (result.body.error ?? "could_not_remove"));
-    await loadProjects();
-    if (selected === project.id) {
-      setSelected(null);
-      setDetail(null);
+    setMessage(null);
+    try {
+      const result = await call<{ ok: boolean; mode: "deleted" | "archived"; detail: string }>(
+        `/api/workspace/projects/${project.id}`,
+        { method: "DELETE" }
+      );
+      if (!result.ok || result.body.ok !== true || !["deleted", "archived"].includes(result.body.mode)) {
+        setMessage(lang === "ar" ? "تعذّر تأكيد إزالة المشروع. تحقق من حالته وحاول مجددًا." : "Could not confirm project removal. Check its status and retry.");
+        return;
+      }
+      // Keep existing project and evidence on an archive or an ambiguous result.
+      // Only a confirmed deletion removes the project locally.
+      if (result.body.mode === "deleted") {
+        setProjects((current) => current.filter((item) => item.id !== project.id));
+        if (selected === project.id) {
+          setSelected(null);
+          setDetail(null);
+        }
+      }
+      setMessage(
+        result.body.mode === "archived"
+          ? (lang === "ar" ? "تمت أرشفة المشروع والاحتفاظ بسجل التنفيذ." : "Project archived; execution history preserved.")
+          : (lang === "ar" ? "تم حذف المشروع." : "Project deleted.")
+      );
+      try {
+        await loadProjects();
+        if (result.body.mode === "archived" && selected === project.id) {
+          await loadDetail(project.id);
+        }
+      } catch {
+        setMessage(lang === "ar" ? "تمت العملية، لكن تعذّر تحديث القائمة. أعد تحميل الصفحة." : "Operation completed, but the list could not refresh. Reload the page.");
+      }
+    } catch {
+      setMessage(lang === "ar" ? "تعذّر تأكيد إزالة المشروع. تحقق من حالته وحاول مجددًا." : "Could not confirm project removal. Check its status and retry.");
+    } finally {
+      removingRef.current = false;
+      setBusy(false);
     }
   };
 
@@ -234,8 +265,8 @@ export function ProjectConsole({
                       confirmLabel={lang === "ar" ? "إزالة المشروع" : "Remove project"}
                       description={
                         lang === "ar"
-                          ? "سيُزال المشروع من مساحة العمل. لا يمكن التراجع عن هذا الإجراء."
-                          : "This project will be removed from the workspace. This action cannot be undone."
+                          ? "سيُحذف المشروع الفارغ، أو يُؤرشف المشروع الذي يحتوي على أعمال مع الاحتفاظ بسجل التنفيذ."
+                          : "An empty project is deleted; a project with work is archived and its execution history is preserved."
                       }
                       disabled={busy}
                       lang={lang}

@@ -2,7 +2,7 @@ import "server-only";
 
 import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
-import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import { hasIntegrationAccessToken } from "@/lib/integrations/catalog";
 import { getFacebookPage } from "@/lib/integrations/facebook/graph";
 import { listEmailDomains } from "@/lib/integrations/improvmx/api";
 import { getInstagramProfile } from "@/lib/integrations/instagram/graph";
@@ -55,10 +55,10 @@ function summarize(data: unknown) {
   }
 }
 
+// Connected means a usable, unexpired, unrevoked access token (#504), read inside the DB phase.
 async function hasStoredCredential(workspaceId: string, providerId: string, runDb: IntegrationDbPhase) {
   try {
-    const tokens = await runDb(() => getIntegrationTokens(workspaceId, providerId));
-    return Boolean(tokens && Object.keys(tokens).length > 0);
+    return await runDb(() => hasIntegrationAccessToken(workspaceId, providerId));
   } catch {
     return false;
   }

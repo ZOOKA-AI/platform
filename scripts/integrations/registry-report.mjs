@@ -64,7 +64,9 @@ export function readOAuthIds() {
   return idsIn("lib/integrations/oauth/config.ts", /id:\s*"([a-z0-9_]+)"/g);
 }
 
-/** Chat tools the agent can call, keyed by the provider they serve. */
+/** Inventory of tool definitions. Staged tools are not available in the live chat registry. */
+export const STAGED_TOOL_FILES = new Set(["scoped-services"]);
+
 export function readToolCoverage() {
   const dir = join(ROOT, "lib/ai/tools");
   const files = readdirSync(dir).filter((file) => file.endsWith(".ts"));
@@ -127,6 +129,8 @@ export function buildRegistry() {
 export function renderMarkdown(registry) {
   const { rows, connectors, adConnectors, tokenProviders, oauth, tools } = registry;
   const byCategory = new Map();
+  const totalDefinitions = [...tools.values()].reduce((a, b) => a + b, 0);
+  const stagedDefinitions = [...tools.entries()].filter(([name]) => STAGED_TOOL_FILES.has(name)).reduce((sum, [, count]) => sum + count, 0);
   for (const row of rows) {
     if (!byCategory.has(row.category)) byCategory.set(row.category, []);
     byCategory.get(row.category).push(row);
@@ -143,7 +147,9 @@ export function renderMarkdown(registry) {
     `- Ad-network connector specs: **${adConnectors.size}**`,
     `- Pasted-token connect paths: **${tokenProviders.size}**`,
     `- OAuth clients configured: **${oauth.size}**`,
-    `- Chat tools registered: **${[...tools.values()].reduce((a, b) => a + b, 0)}** in **${tools.size}** files`,
+    `- Chat tool definitions: **${totalDefinitions}** in **${tools.size}** files`,
+    `- Staged tool definitions (not registered in the chat route): **${stagedDefinitions}**`,
+    `- Non-staged tool definitions: **${totalDefinitions - stagedDefinitions}** (availability remains subject to auth and entitlements)`,
     "",
     "## Providers",
     "",
@@ -170,11 +176,11 @@ export function renderMarkdown(registry) {
     "",
     "## Agent tool files",
     "",
-    "| file | tools |",
-    "| --- | --- |",
+    "| file | tools | registration |",
+    "| --- | --- | --- |",
     ...[...tools.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([name, count]) => `| \`${name}\` | ${count} |`),
+      .map(([name, count]) => `| \`${name}\` | ${count} | ${count === 0 ? "helper" : STAGED_TOOL_FILES.has(name) ? "staged" : "non-staged"} |`),
     ""
   );
 

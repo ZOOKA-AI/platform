@@ -14,6 +14,12 @@ Schema changes are released separately from code. A Vercel deploy never runs DDL
    reviewers there (Settings > Environments) so it also waits for a GitHub approval.
 5. **Verify.** The workflow re-plans after applying; the issue is closed by hand with the run link.
 
+### Audited foreign-key indexes (#365)
+
+`pending/0090_fk_indexes.sql` preserves the 37 audited index targets with a unique migration number; the original draft's 0075 number is already in use by a different migration. The self-hosted runner skips this production-specific file. The ordinary release plan now reports every uncovered or incompatible target, including invalid indexes. On an authorized catalog-readable connection, the separate `node scripts/release/migration-plan.mjs --preflight-fk-indexes` command reports the full inventory and exits nonzero for incompatible targets. It cannot be combined with apply.
+
+Only an explicitly approved apply may execute the concurrent statements in autocommit. The runner checks the entire batch before its first index build, rechecks before each build, recognizes equivalent valid live ready nonpartial B-tree leading keys (not INCLUDE-only columns), and checks validity afterward. After interruption, inventory again: completed indexes are skipped, invalid or conflicting indexes block; the runner does not remove them. Confirm the actual target catalog, restore readiness and disposable PostgreSQL apply-twice evidence before approval. A static or fixture test does not establish readiness of the hosted database.
+
 ## `/api/admin/migrate`
 
 Kept for the steps that live in the route, but it no longer applies anything by default:
