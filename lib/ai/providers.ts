@@ -192,63 +192,178 @@ function fallbackReason(error: unknown): string {
   return text.slice(0, 200);
 }
 
+/**
+ * A provider-side failure worth one try on another provider: a 5xx, an overloaded or unavailable
+ * upstream, or a connection that broke before the reply started. A cancelled request is not one.
+ */
+export function isTransientProviderError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    if (record.name === "AbortError" || record.name === "TimeoutError") return false;
+    const status = Number(record.statusCode ?? record.status);
+    if (Number.isFinite(status) && status >= 500 && status <= 599) return true;
+    const text = `${String(record.message ?? "")} ${String(record.responseBody ?? "")}`.toLowerCase();
+    if (
+      text.includes("overloaded") ||
+      text.includes("service unavailable") ||
+      text.includes("bad gateway") ||
+      text.includes("upstream connect error") ||
+      text.includes("econnreset") ||
+      text.includes("socket hang up")
+    ) {
+      return true;
+    }
+    current = record.cause;
+  }
+  return false;
+}
+
+/**
+ * A 400 caused by the stored conversation rather than by the new message: a tool call whose name
+ * the provider rejects (input[N].name), or reasoning items one provider encrypted for itself that
+ * another refuses after a model switch. Production 2026-12-12 06:18Z had both. The same model is
+ * asked once more with the history cleaned; nothing the user wrote is dropped.
+ */
+export function isHistoryShapeError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    const status = Number(record.statusCode ?? record.status);
+    const text = `${String(record.message ?? "")} ${String(record.responseBody ?? "")}`.toLowerCase();
+    if (
+      (!Number.isFinite(status) || status === 400) &&
+      (/input\[\d+\]\.name/.test(text) ||
+        text.includes("encrypted_content") ||
+        text.includes("encrypted content") ||
+        text.includes("could not be verified") ||
+        (text.includes("reasoning") && text.includes("item")) ||
+        text.includes("invalid 'input"))
+    ) {
+      return true;
+    }
+    current = record.cause;
+  }
+  return false;
+}
+
+/** True for an abort or timeout anywhere in the error's cause chain. */
+export function isAbortError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const name = String((current as { name?: unknown }).name ?? "");
+    if (name === "AbortError" || name === "TimeoutError") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** A model to try after the gateway fallback, on another provider. */
+export type SecondaryModel = { id: string; model: () => LanguageModelV3 };
+
+function configuredSecondaryModels(): SecondaryModel[] {
+  const out: SecondaryModel[] = [];
+  if (groqWithKey) out.push({ id: "groq/gpt-oss-120b", model: () => groqWithKey(GROQ_DEFAULT_MODEL) });
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    out.push({ id: `google/${DIRECT_MODEL}`, model: () => googleWithKey(DIRECT_MODEL) });
+  }
+  return out;
+}
+
 export function restrictedModelFallbackMiddleware(
   modelId: string,
   hooks: LanguageModelHooks = {},
-  fallbackModel: () => LanguageModelV3 = () => gateway.languageModel(GATEWAY_FALLBACK_MODEL)
+  fallbackModel: () => LanguageModelV3 = () => gateway.languageModel(GATEWAY_FALLBACK_MODEL),
+  secondaryModels: () => SecondaryModel[] = configuredSecondaryModels
 ): LanguageModelMiddleware {
-  const canFallBack = modelId !== GATEWAY_FALLBACK_MODEL &&
-    (!hooks.admittedModels || hooks.admittedModels.includes(GATEWAY_FALLBACK_MODEL));
-  const switchTo = (mode: string, error: unknown) => {
+  const admits = (id: string) => !hooks.admittedModels || hooks.admittedModels.includes(id);
+  const canFallBack = modelId !== GATEWAY_FALLBACK_MODEL && admits(GATEWAY_FALLBACK_MODEL);
+  const report = (to: string, mode: string, error: unknown) => {
     const reason = fallbackReason(error);
     // Not silent any more: the swap is logged and reported to the request, which shows the
     // user the model that really answered.
-    console.warn("AI Gateway model unavailable, falling back", {
-      requested: modelId,
-      fallback: GATEWAY_FALLBACK_MODEL,
-      mode,
-    });
-    hooks.onFallback?.({ from: modelId, to: GATEWAY_FALLBACK_MODEL, reason });
+    console.warn("AI Gateway model unavailable, falling back", { requested: modelId, fallback: to, mode });
+    hooks.onFallback?.({ from: modelId, to, reason });
   };
+  const switchable = (error: unknown) =>
+    isUnavailableModelError(error) || isRateLimitedModelError(error) || isTransientProviderError(error);
+
+  async function run<R>(
+    mode: "stream" | "generate",
+    first: () => PromiseLike<R>,
+    sameModel: (params: never) => PromiseLike<R>,
+    call: (model: LanguageModelV3, params: never) => PromiseLike<R>,
+    params: Record<string, unknown>
+  ): Promise<R> {
+    const signal = params.abortSignal as AbortSignal | undefined;
+    // A cancelled or timed-out request never starts another model: the deadline and the cost
+    // limit both depend on the chain stopping the moment the caller gave up.
+    const stopped = (error: unknown) => Boolean(signal?.aborted) || isAbortError(error);
+    let error: unknown;
+    try {
+      return await first();
+    } catch (caught) {
+      error = caught;
+    }
+    if (stopped(error)) throw error;
+    const prompt = params.prompt as Parameters<typeof dropAllReasoning>[0];
+    if (isHistoryShapeError(error) && Array.isArray(prompt)) {
+      // One retry on the same model with a history every provider accepts.
+      console.warn("Model rejected the conversation history, retrying once cleaned", { model: modelId, mode });
+      try {
+        return await sameModel({ ...params, prompt: dropAllReasoning(openAIToolHistory(prompt)) } as never);
+      } catch (caught) {
+        error = caught;
+      }
+      if (stopped(error)) throw error;
+    }
+    if (!switchable(error)) throw error;
+    let last = error;
+    const chain: { id: string; model: () => LanguageModelV3 }[] = [];
+    if (canFallBack) chain.push({ id: GATEWAY_FALLBACK_MODEL, model: fallbackModel });
+    for (const secondary of secondaryModels()) {
+      if (secondary.id !== modelId && admits(secondary.id)) chain.push(secondary);
+    }
+    for (const next of chain) {
+      if (signal?.aborted) throw last;
+      report(next.id, mode, error);
+      try {
+        return await call(next.model(), {
+          ...params,
+          // The fallback is a different model: none of the requested model's reasoning applies.
+          prompt: dropAllReasoning(openAIToolHistory(rewriteModelIdentity(prompt ?? [], next.id))),
+        } as never);
+      } catch (caught) {
+        // Keep going down the chain; a provider that is not configured here fails on its own.
+        console.warn("Fallback model also failed", { model: next.id, mode, reason: fallbackReason(caught) });
+        last = caught;
+        // A cancellation stops the chain. Any other failure moves on: a rejected request
+        // costs nothing, and the next provider may accept what this one refused.
+        if (stopped(caught)) throw caught;
+      }
+    }
+    throw last;
+  }
+
   return {
     specificationVersion: "v3",
     transformParams: async ({ params }) => {
-      if (!modelId.startsWith("openai/")) {
+      if (!modelId.startsWith("openai/") && !modelId.startsWith("groq/")) {
         return params;
       }
       const prompt = dropPriorTurnReasoning(openAIToolHistory(params.prompt));
       return prompt === params.prompt ? params : { ...params, prompt };
     },
-    wrapStream: async ({ doStream, params }) => {
-      try {
-        return await doStream();
-      } catch (error) {
-        if (!canFallBack || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
-          throw error;
-        }
-        switchTo("stream", error);
-        return await fallbackModel().doStream({
-          ...params,
-          // The fallback is a different model: none of the requested model's reasoning applies.
-          prompt: dropAllReasoning(openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL))),
-        });
-      }
-    },
-    wrapGenerate: async ({ doGenerate, params }) => {
-      try {
-        return await doGenerate();
-      } catch (error) {
-        if (!canFallBack || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
-          throw error;
-        }
-        switchTo("generate", error);
-        return await fallbackModel().doGenerate({
-          ...params,
-          // The fallback is a different model: none of the requested model's reasoning applies.
-          prompt: dropAllReasoning(openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL))),
-        });
-      }
-    },
+    wrapStream: async ({ doStream, params, model }) =>
+      run("stream", doStream, (p) => model.doStream(p), (next, p) => next.doStream(p), params as never),
+    wrapGenerate: async ({ doGenerate, params, model }) =>
+      run("generate", doGenerate, (p) => model.doGenerate(p), (next, p) => next.doGenerate(p), params as never),
   };
 }
 
@@ -345,7 +460,13 @@ export function getLanguageModel(modelId: string, hooks: LanguageModelHooks = {}
 
   const groqModelId = GROQ_MODELS[modelId];
   if (groqModelId) {
-    if (groqWithKey) return groqWithKey(groqModelId);
+    if (groqWithKey) {
+      // Direct Groq gets the same history cleaning and the same fallback chain as the gateway.
+      return wrapLanguageModel({
+        model: groqWithKey(groqModelId),
+        middleware: restrictedModelFallbackMiddleware(modelId, hooks),
+      });
+    }
     // The same open model on the gateway; the route reports it under its gateway id.
     if (GATEWAY_SERVES) return gatewayModel(groqModelId, hooks);
     throw new Error(

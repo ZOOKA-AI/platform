@@ -22,6 +22,7 @@ vi.mock("@/lib/agents/commander-scope", () => ({
   withCommanderScope: async (_organizationId: string, work: () => Promise<unknown>) => work(),
 }));
 
+vi.mock("@/lib/agents/executor-liveness", () => ({ liveExecutorCount: async () => 1 }));
 vi.mock("@/lib/agents/worker", () => ({
   executionReport: async (_organizationId: string, taskId: string) => ({
     tool: "github_repo_inspect",

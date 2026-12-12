@@ -11,6 +11,7 @@ import {
 } from "@/lib/evolution/daily-trigger";
 import { runOwnedTask } from "@/lib/agents/run-owned-task";
 import { PlatformUnavailable } from "@/lib/db/platform-client";
+import { checkStuckTasks } from "@/lib/ops/owner-alerts";
 
 export const maxDuration = 300;
 
@@ -61,6 +62,10 @@ async function POSTHandler(request: Request) {
       schedulerConfig().batchSize
     );
     evolutionRuns.push(...(await dispatchEvolution(evolutionRecovery)));
+    // Tasks nobody claimed for ten minutes alert the owner; a failed count never stops the pass.
+    await Promise.resolve()
+      .then(() => checkStuckTasks(now, 0))
+      .catch(() => null);
     let result: unknown;
     try {
       result = await runScheduler();
