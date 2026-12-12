@@ -39,14 +39,14 @@ export function createCommanderTools(input: {
   return {
     createExecutionTask: tool({
       description:
-        "Put real work into this workspace's execution queue, where an agent claims and runs it. Use it whenever the user asks for something to be done rather than explained. It returns the created task's id and its true status, which is always 'pending' at this point: nothing has run yet, so never report the work as finished after calling this. Tell the user the task is queued and give them the id.",
+        "Put real work into this workspace's execution queue, where an agent claims and runs it. Use it whenever the user asks for something to be done rather than explained and no permitted direct tool does that work; prefer the direct tool when one does. For an existing task or approval follow-up, use getExecutionStatus instead of creating a duplicate. Never include a raw credential in the title, instruction, or payload. It returns the created task's id and its true status, which is always 'pending' at this point: nothing has run yet, so never report the work as finished after calling this. Tell the user the task is queued and give them the id.",
       inputSchema: z.object({
         title: z.string().min(3).max(200).describe("Short imperative title, e.g. 'Run the test suite'"),
         instruction: z
           .string()
           .min(10)
           .max(4000)
-          .describe("What must be done, precisely enough for another agent to execute without asking"),
+          .describe("The requested supported operation and scope, without passwords, access tokens, or other raw credentials"),
         priority: z.enum(["low", "normal", "high", "critical"]).optional(),
         approvalRequired: z
           .boolean()
