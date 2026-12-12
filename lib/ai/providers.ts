@@ -10,6 +10,7 @@ import {
   wrapLanguageModel,
 } from "ai";
 import { isTestEnvironment } from "../constants";
+import { openAIToolHistory } from "./openai-tool-history";
 import { CREDIT_PROBE_MODEL, type GatewayCreditProbe } from "./routing/gateway-credit";
 
 const THINKING_SUFFIX_REGEX = /-thinking$/;
@@ -211,6 +212,13 @@ export function restrictedModelFallbackMiddleware(
   };
   return {
     specificationVersion: "v3",
+    transformParams: async ({ params }) => {
+      if (!modelId.startsWith("openai/")) {
+        return params;
+      }
+      const prompt = openAIToolHistory(params.prompt);
+      return prompt === params.prompt ? params : { ...params, prompt };
+    },
     wrapStream: async ({ doStream, params }) => {
       try {
         return await doStream();
@@ -221,7 +229,7 @@ export function restrictedModelFallbackMiddleware(
         switchTo("stream", error);
         return await fallbackModel().doStream({
           ...params,
-          prompt: rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL),
+          prompt: openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL)),
         });
       }
     },
@@ -235,7 +243,7 @@ export function restrictedModelFallbackMiddleware(
         switchTo("generate", error);
         return await fallbackModel().doGenerate({
           ...params,
-          prompt: rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL),
+          prompt: openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL)),
         });
       }
     },
