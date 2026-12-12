@@ -1,8 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
  * One-click connect for the connector apps that used to need a pasted token
- * (Shopify, Slack, Notion). The customer presses Connect, approves on the
+ * (Shopify, Slack, Notion, Lovable). The customer presses Connect, approves on the
  * provider's own consent screen, and comes back connected: no developer
  * console, no token to copy.
  *
@@ -14,7 +14,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * that app exists the card keeps offering the pasted token, so nothing that
  * works today is taken away.
  */
-export type AppConnectProviderId = "shopify" | "slack" | "notion";
+export type AppConnectProviderId = "shopify" | "slack" | "notion" | "lovable";
 
 export interface AppConnectClient {
   clientId: string;
@@ -28,15 +28,19 @@ export interface AppConnectDefinition {
   scopes: string[];
   /** The store domain the customer types; only Shopify needs one. */
   needsShop: boolean;
+  /** Proof Key for Code Exchange (S256): the provider requires it. */
+  pkce?: boolean;
   authorizeUrl(input: {
     client: AppConnectClient;
     state: string;
     shop: string | null;
+    codeChallenge?: string;
   }): string;
   tokenRequest(input: {
     client: AppConnectClient;
     code: string;
     shop: string | null;
+    codeVerifier?: string;
   }): { url: string; init: RequestInit };
   /** Turns the token response into the stored connector credential. */
   credentialFrom(
@@ -78,6 +82,15 @@ export function verifyShopifyHmac(params: URLSearchParams, secret: string): bool
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(received.toLowerCase(), "utf8");
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** A fresh PKCE verifier: 64 base64url characters, inside RFC 7636's 43-128 range. */
+export function createPkceVerifier(): string {
+  return randomBytes(48).toString("base64url");
+}
+
+export function pkceChallengeFor(verifier: string): string {
+  return createHash("sha256").update(verifier).digest("base64url");
 }
 
 function str(value: unknown): string | null {
@@ -184,6 +197,47 @@ export const APP_CONNECT: Record<AppConnectProviderId, AppConnectDefinition> = {
           code,
           redirect_uri: client.redirectUri,
         }),
+      },
+    }),
+    credentialFrom: (payload) => str(payload.access_token),
+  },
+  lovable: {
+    id: "lovable",
+    envPrefix: "LOVABLE",
+    // Read-only: who signed in, a refresh token, and reading workspaces and projects.
+    scopes: ["openid", "profile", "email", "offline", "workspaces:read", "projects:read"],
+    needsShop: false,
+    pkce: true,
+    authorizeUrl: ({ client, state, codeChallenge }) => {
+      const url = new URL("https://lovable.dev/oauth/authorize");
+      url.search = new URLSearchParams({
+        response_type: "code",
+        client_id: client.clientId,
+        redirect_uri: client.redirectUri,
+        scope: "openid profile email offline workspaces:read projects:read",
+        state,
+        code_challenge: codeChallenge ?? "",
+        code_challenge_method: "S256",
+      }).toString();
+      return url.toString();
+    },
+    tokenRequest: ({ client, code, codeVerifier }) => ({
+      url: "https://lovable.dev/oauth/token",
+      init: {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${Buffer.from(
+            `${client.clientId}:${client.clientSecret}`
+          ).toString("base64")}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: client.redirectUri,
+          code_verifier: codeVerifier ?? "",
+        }).toString(),
       },
     }),
     credentialFrom: (payload) => str(payload.access_token),

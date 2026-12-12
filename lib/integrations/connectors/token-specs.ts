@@ -30,6 +30,7 @@ const TOKEN_CAPABLE = [
   "x_ads",
   "hubspot",
   "airtable",
+  "lovable",
 ] as const;
 
 export type ConnectorTokenProviderId = (typeof TOKEN_CAPABLE)[number];

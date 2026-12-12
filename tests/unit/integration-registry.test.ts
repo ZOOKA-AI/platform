@@ -26,7 +26,7 @@ describe("integration registry", () => {
 
   test("reads every declared provider exactly once", () => {
     const ids = readProviders().map((row: { id: string }) => row.id);
-    expect(ids.length).toBe(41);
+    expect(ids.length).toBe(42);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.every((id: string) => /^[a-z][a-z0-9_]*$/.test(id))).toBe(true);
   });
@@ -50,7 +50,7 @@ describe("integration registry", () => {
   });
 
   test("counts the real connector surfaces", () => {
-    expect(readConnectorIds().size).toBe(9);
+    expect(readConnectorIds().size).toBe(10);
     expect(readAdConnectorIds().size).toBe(10);
     expect(readTokenProviderIds().size).toBe(10);
     expect(readOAuthIds().size).toBe(5);

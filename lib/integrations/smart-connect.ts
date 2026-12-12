@@ -70,6 +70,9 @@ const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
   "team:read": { ar: "قراءة بيانات مساحة العمل", en: "Read workspace info", write: false },
   "chat:write": { ar: "إرسال رسائل (بموافقتك)", en: "Send messages (you approve each)", write: true },
   read_content: { ar: "قراءة الصفحات التي تختارها", en: "Read the pages you choose", write: false },
+  offline: { ar: "البقاء متصلاً دون إعادة الدخول", en: "Stay connected without signing in again", write: false },
+  "workspaces:read": { ar: "قراءة مساحات العمل", en: "Read workspaces", write: false },
+  "projects:read": { ar: "قراءة المشاريع", en: "Read projects", write: false },
 };
 
 function lines(scopes: string[]): ScopeLine[] {
