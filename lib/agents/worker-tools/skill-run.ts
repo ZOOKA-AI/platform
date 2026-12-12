@@ -116,6 +116,15 @@ export const skillRun: WorkerTool = {
           ...context,
           payload: toolPayloadFor(toolName, perTool[toolName] ?? null),
         });
+        // Abort is cooperative: a tool can resolve successfully after its deadline.
+        // Never retain that late result as evidence or run another step.
+        if (signal.aborted) {
+          return {
+            ok: false,
+            summary: "Skill execution was interrupted during a step.",
+            error: "aborted",
+          };
+        }
         steps.push(
           result.ok
             ? {
@@ -132,6 +141,13 @@ export const skillRun: WorkerTool = {
               }
         );
       } catch (error) {
+        if (signal.aborted) {
+          return {
+            ok: false,
+            summary: "Skill execution was interrupted during a step.",
+            error: "aborted",
+          };
+        }
         steps.push({
           tool: toolName,
           ok: false,
@@ -143,8 +159,18 @@ export const skillRun: WorkerTool = {
       }
     }
 
+    if (signal.aborted) {
+      return {
+        ok: false,
+        summary: "Skill execution was interrupted.",
+        error: "aborted",
+      };
+    }
     const passed = steps.filter((s) => s.ok).length;
-    const allOk = steps.length > 0 && passed === steps.length;
+    const allOk =
+      steps.length > 0 &&
+      steps.length === skill.requiredTools.length &&
+      passed === steps.length;
     const evidence = {
       skillId: skill.id,
       version: skill.version,

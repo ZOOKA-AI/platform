@@ -1,0 +1,201 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+// Exercise the real worker, with deterministic provider and persistence doubles.
+// No credentials, external calls, or production database are needed.
+const state = vi.hoisted(() => ({
+  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw",
+  cancelled: false,
+  ownsLease: true,
+  slowSettlement: false,
+  claimed: 0,
+  ran: 0,
+  started: 0,
+  reports: [] as Array<{ status: string; evidence?: string }>,
+  finished: [] as Array<{ status: string; error?: string; resultSummary?: string }>,
+}));
+
+const tool = vi.hoisted(() => (name: string) => ({
+  name,
+  readOnly: true,
+  timeoutMs: 1000,
+  maxAttempts: 1,
+  description: name,
+  async run({ signal }: { signal: AbortSignal }) {
+    state.ran += 1;
+    if (state.behavior.startsWith("late") && !signal.aborted) {
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    }
+    if (state.behavior === "late_throw") {
+      throw new Error("late exception");
+    }
+    if (state.behavior === "failure" || state.behavior === "late_failure") {
+      return { ok: false as const, summary: "provider failed", error: "provider_failure" };
+    }
+    return { ok: true as const, summary: "provider success", evidence: { done: true } };
+  },
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: async () => false }));
+vi.mock("@/lib/agents/command-center", () => ({
+  getTask: async ({ organizationId }: { organizationId: string }) => {
+    if (organizationId !== "org-a") {
+      return null;
+    }
+    if (state.ran && state.slowSettlement) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 1500));
+    }
+    return { payload: null, status: state.ran ? (state.cancelled ? "cancelled" : "in_progress") : "pending" };
+  },
+  countExecutions: async () => 0,
+  countCrashRecoveries: async () => 0,
+  claimTask: async () => {
+    state.claimed += 1;
+    return { ok: true };
+  },
+  startExecution: async () => {
+    state.started += 1;
+    return { ok: true, execution: { id: "execution-a" } };
+  },
+  finishExecution: async (input: (typeof state.finished)[number]) => {
+    if (!state.ownsLease) {
+      return null;
+    }
+    state.finished.push(input);
+    return { id: "execution-a" };
+  },
+  reportTask: async (_agent: unknown, input: (typeof state.reports)[number]) => {
+    state.reports.push(input);
+    return true;
+  },
+  reportLoadedSkill: async () => true,
+  requestTaskApproval: async () => ({ outcome: "approved" }),
+  latestExecution: async () => null,
+}));
+vi.mock("@/lib/agents/agent-tools", () => ({
+  agentAllowsTool: ({ allowedTools }: { allowedTools: string[] | null }, name: string) =>
+    allowedTools === null || allowedTools?.includes(name),
+  permissionsRequiringApproval: () => [],
+}));
+vi.mock("@/lib/agents/worker-lease", () => ({
+  HEARTBEAT_MS: 30_000,
+  heartbeat: async () => state.ownsLease ? { id: "execution-a" } : null,
+  idempotencyKey: () => "attempt-a",
+  leaseDeadline: () => new Date(),
+}));
+vi.mock("@/lib/agents/worker-tools/github-inspect", () => ({
+  githubRepoInspect: tool("github_repo_inspect"),
+  githubRepoProbe: tool("github_repo_probe"),
+}));
+vi.mock("@/lib/agents/worker-tools/vercel-inspect", () => ({ vercelDeploymentInspect: tool("vercel_deployment_inspect") }));
+vi.mock("@/lib/agents/worker-tools/project-document", () => ({ projectDocumentCreate: tool("project_document_create") }));
+vi.mock("@/lib/agents/worker-tools/studio-promo", () => ({ studioPromoVideo: tool("studio_promo_video") }));
+vi.mock("@/lib/agents/worker-tools/studio-ai-generate", () => ({ studioAiGenerate: tool("studio_ai_generate") }));
+vi.mock("@/lib/agents/worker-tools/workspace-readiness", () => ({ workspaceReadinessInspect: tool("workspace_readiness_inspect") }));
+vi.mock("@/lib/agents/worker-tools/load-skill", () => ({ loadSkill: tool("load_skill") }));
+vi.mock("@/lib/agents/worker-tools/daily-evolution", () => ({ dailyEvolutionCycle: tool("daily_evolution_cycle") }));
+vi.mock("@/lib/agents/worker-tools/skill-run", () => ({ skillRun: tool("skill_run") }));
+vi.mock("@/lib/agents/worker-tools/connectors", () => ({
+  connectorCatalog: tool("connector_catalog"),
+  connectorLink: tool("connector_link"),
+  connectorRead: tool("connector_read"),
+  connectorStatus: tool("connector_status"),
+}));
+vi.mock("@/lib/agents/worker-tools/browser-task", () => ({ browserTaskRun: tool("browser_task_run") }));
+vi.mock("@/lib/agents/worker-tools/studio-media", () => ({
+  studioAssetList: tool("studio_asset_list"),
+  studioAudioEdit: tool("studio_audio_edit"),
+  studioBackgroundRemove: tool("studio_background_remove"),
+  studioImageEdit: tool("studio_image_edit"),
+  studioNarration: tool("studio_narration"),
+  studioVideoRender: tool("studio_video_render"),
+}));
+
+import { runTask } from "@/lib/agents/worker";
+
+const agent = { id: "agent-a", organizationId: "org-a", allowedTools: ["github_repo_inspect"] };
+const input = { taskId: "task-a", tool: "github_repo_inspect" };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  state.behavior = "success";
+  state.cancelled = false;
+  state.ownsLease = true;
+  state.slowSettlement = false;
+  state.claimed = 0;
+  state.ran = 0;
+  state.started = 0;
+  state.reports = [];
+  state.finished = [];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function runTimed() {
+  const pending = runTask(agent, input);
+  await vi.advanceTimersByTimeAsync(2000);
+  return pending;
+}
+
+describe("worker tool deadline and settlement", () => {
+  test.each(["late_success", "late_failure", "late_throw"] as const)(
+    "a %s result after abort is timed out, never success",
+    async (behavior) => {
+      state.behavior = behavior;
+      const result = await runTimed();
+      expect(result).toMatchObject({ ok: false, status: "timed_out", error: "timeout" });
+      expect(result.evidence).toBeUndefined();
+      expect(state.finished).toEqual([expect.objectContaining({ status: "timed_out", error: "timeout_after_1000ms" })]);
+      expect(state.reports).toEqual([expect.objectContaining({ status: "failed" })]);
+      expect(state.reports[0].evidence).not.toContain("provider success");
+      expect(state.started).toBe(1);
+      expect(state.ran).toBe(1);
+    }
+  );
+
+  test("persisted cancellation outranks a late fulfilled result", async () => {
+    state.behavior = "late_success";
+    state.cancelled = true;
+    expect(await runTimed()).toMatchObject({ ok: false, status: "cancelled" });
+    expect(state.finished).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    expect(state.reports).toEqual([]);
+  });
+
+  test("a recovered lease is not settled by an old worker", async () => {
+    state.behavior = "late_success";
+    state.ownsLease = false;
+    expect(await runTimed()).toMatchObject({ ok: false, status: "timed_out" });
+    expect(state.finished).toEqual([]);
+    expect(state.reports).toEqual([]);
+  });
+
+  test("a normal successful tool still completes", async () => {
+    expect(await runTask(agent, input)).toMatchObject({ ok: true, status: "completed" });
+    expect(state.finished).toEqual([expect.objectContaining({ status: "succeeded" })]);
+    expect(state.reports).toEqual([expect.objectContaining({ status: "completed" })]);
+  });
+
+  test("settlement latency is not counted as tool runtime", async () => {
+    state.slowSettlement = true;
+    expect(await runTimed()).toMatchObject({ ok: true, status: "completed" });
+    expect(state.finished).toEqual([expect.objectContaining({ status: "succeeded" })]);
+  });
+
+  test("a normal failure is not misclassified as a timeout", async () => {
+    state.behavior = "failure";
+    expect(await runTask(agent, input)).toMatchObject({ ok: false, status: "failed", error: "provider_failure" });
+    expect(state.finished).toEqual([expect.objectContaining({ status: "failed" })]);
+  });
+
+  test("a foreign workspace or unassigned tool cannot start an attempt", async () => {
+    expect(await runTask({ ...agent, organizationId: "org-b" }, input)).toMatchObject({ ok: false, error: "task_not_found" });
+    expect(await runTask({ ...agent, allowedTools: [] }, input)).toMatchObject({ ok: false, error: "tool_not_assigned" });
+    expect(state.claimed).toBe(0);
+    expect(state.started).toBe(0);
+    expect(state.ran).toBe(0);
+  });
+});
