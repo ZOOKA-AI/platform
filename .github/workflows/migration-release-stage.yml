@@ -46,28 +46,29 @@ jobs:
       - name: Plan (read-only)
         id: plan
         run: |
+          set -o pipefail
           node scripts/release/migration-plan.mjs | tee plan.txt
-          if grep -q "^  - " plan.txt; then echo "pending=yes" >> "$GITHUB_OUTPUT"; else echo "pending=no" >> "$GITHUB_OUTPUT"; fi
-          {
-            echo "## Production migration plan (read-only)"
-            echo '```'
-            cat plan.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          # A plan that did not run must fail the job, never read as "nothing pending".
+          count=$(grep -oE '^PENDING_FILES=[0-9]+' plan.txt | tail -1 | cut -d= -f2)
+          if [ -z "$count" ]; then echo "::error::The plan produced no result."; exit 1; fi
+          echo "count=${count:-0}" >> "$GITHUB_OUTPUT"
+          if [ "${count:-0}" -gt 0 ]; then echo "pending=yes" >> "$GITHUB_OUTPUT"; else echo "pending=no" >> "$GITHUB_OUTPUT"; fi
       - name: Ask for approval when files are pending
         if: steps.plan.outputs.pending == 'yes'
         uses: actions/github-script@v7
+        env:
+          PENDING_COUNT: ${{ steps.plan.outputs.count }}
         with:
           script: |
-            const fs = require("fs");
-            const plan = fs.readFileSync("plan.txt", "utf8");
+            // The repository is public: the issue says how many files are pending, never which
+            // (owner decision 2026-12-12). The file list is on the platform admin page.
+            const count = Number(process.env.PENDING_COUNT) || 0;
             const title = "Pending production migrations need approval";
             const body = [
-              "The migration release stage found files whose tables are missing in production.",
-              "Nothing has been applied. To apply after review, run **db-migrate-production** with",
-              "`mode=apply`, `files=<the files below, in order>`, `confirm=APPLY`.",
-              "",
-              "```", plan.trim(), "```",
+              `The migration release stage found ${count} migration file(s) pending in production.`,
+              "Nothing has been applied. The file list is not published here (public repository): run",
+              "`node scripts/release/migration-plan.mjs` locally with production access (platform admins only).",
+              "To apply after review, run **db-migrate-production** with `mode=apply`, the named files and `confirm=APPLY`.",
               "",
               `Commit: ${context.sha}`,
             ].join("\n");

@@ -12,6 +12,8 @@ name: db-migrate-production
 #   table (row count + checksum). Prints names and numbers only; nothing is uploaded and
 #   the dump is deleted. Never writes to production.
 # The connection string lives only in the repository secret PRODUCTION_DATABASE_URL.
+# The repository is public: in GitHub every script prints success or failure and counts only,
+# never table, file, index or role names, row counts or data (scripts/release/public-output.mjs).
 
 on:
   workflow_dispatch:
@@ -154,4 +156,4 @@ jobs:
         run: |
           set -o pipefail
           pg_dump --version
-          node scripts/release/restore-drill.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          node scripts/release/restore-drill.mjs | grep -E "^(summary|restore|dump):" | tee -a "$GITHUB_STEP_SUMMARY"

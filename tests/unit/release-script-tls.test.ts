@@ -44,6 +44,9 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => { throw mocks.processExit; });
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("unexpected network request"); }));
   vi.stubEnv("TARGET_URL", target);
+  // These tests cover the local (admin) mode; the GitHub public mode is covered in
+  // public-workflow-output.test.ts. CI sets GITHUB_ACTIONS=true, so unset it here.
+  vi.stubEnv("GITHUB_ACTIONS", "");
 });
 
 afterEach(() => {
@@ -66,7 +69,7 @@ describe("release CLI database TLS wiring", () => {
     expect(mocks.constructors[0]?.options.prepare).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
     if (name === "restore source") {
-      expect(mocks.constructors[1]).toEqual({ url: target, options: { max: 1 } });
+      expect(mocks.constructors[1]).toEqual({ url: target, options: { max: 1, onnotice: expect.any(Function) } });
     }
   });
 
@@ -78,7 +81,7 @@ describe("release CLI database TLS wiring", () => {
     expect(mocks.constructors[0]?.url).toBe(url);
     expect(Object.hasOwn(mocks.constructors[0]?.options ?? {}, "ssl")).toBe(false);
     if (name === "restore source") {
-      expect(mocks.constructors[1]).toEqual({ url: target, options: { max: 1 } });
+      expect(mocks.constructors[1]).toEqual({ url: target, options: { max: 1, onnotice: expect.any(Function) } });
     }
   });
 });

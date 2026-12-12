@@ -15,6 +15,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { applyFkIndexes, FK_INDEX_FILE, parseFkIndexes, preflightFkIndexes, requireCompatible } from "./fk-index-preflight.mjs";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
+import { DETAILS_HINT, PUBLIC_OUTPUT, publicError } from "./public-output.mjs";
 
 const DIR = "lib/db/migrations";
 const url = process.env.DATABASE_URL;
@@ -76,14 +77,21 @@ async function plan(label) {
     }
     if (missing.length) rows.push({ file, missing });
   }
+  // A machine-readable count for the workflows; never a name.
+  console.log(`PENDING_FILES=${rows.length}`);
+  if (PUBLIC_OUTPUT) {
+    // GitHub (a public repository): the count only.
+    console.log(`${label}: ${rows.length === 0 ? "nothing pending" : `${rows.length} migration file(s) pending. ${DETAILS_HINT}`}`);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${label}\n\n${rows.length} migration file(s) pending. ${DETAILS_HINT}\n\n`);
+    }
+    return rows;
+  }
   console.log(`\n${label}`);
   if (rows.length === 0) console.log("Every table created by a migration file exists.");
   for (const row of rows) console.log(`  - ${row.file}: missing ${row.missing.join(", ")}`);
   console.log("Note: other files that only grant or alter (no CREATE TABLE) are not detectable here; name them explicitly when applying.");
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    const body = rows.length ? rows.map((r) => `- \`${r.file}\`: missing ${r.missing.join(", ")}`).join("\n") : "No missing tables.";
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${label}\n\n${body}\n\n`);
-  }
+  return rows;
 }
 
 try {
@@ -91,31 +99,50 @@ try {
     if (applyArg !== -1) throw new Error("Read-only FK preflight cannot be combined with --apply");
     const targets = parseFkIndexes(readFileSync(resolveFile(FK_INDEX_FILE), "utf8"));
     const rows = await preflightFkIndexes(sql, targets);
-    console.table(rows.map(({ table, columns, name, status, index }) => ({ table, columns: columns.join(","), name, status, index })));
+    if (PUBLIC_OUTPUT) {
+      const byStatus = rows.reduce((counts, row) => ({ ...counts, [row.status]: (counts[row.status] ?? 0) + 1 }), {});
+      console.log(`FK preflight: ${Object.entries(byStatus).map(([status, n]) => `${status}=${n}`).join(" ")}`);
+    } else {
+      console.table(rows.map(({ table, columns, name, status, index }) => ({ table, columns: columns.join(","), name, status, index })));
+    }
     requireCompatible(rows);
   } else {
     await plan("Plan (read-only)");
   }
   if (toApply.length) {
-    for (const name of toApply) {
+    for (const [position, name] of toApply.entries()) {
+      // Public log: the file's position, never its name.
+      const shown = PUBLIC_OUTPUT ? `file ${position + 1}/${toApply.length}` : name;
       const file = resolveFile(name);
       const contents = readFileSync(file, "utf8");
       if (file === resolveFile(FK_INDEX_FILE)) {
         const { covered, attempted } = await applyFkIndexes(sql, parseFkIndexes(contents));
-        console.log(`Verified ${name}: ${covered} already covered, ${attempted} built or covered during apply.`);
+        console.log(`Verified ${shown}: ${covered} already covered, ${attempted} built or covered during apply.`);
         continue;
       }
       const statements = contents
         .split("--> statement-breakpoint")
         .map((s) => s.trim())
         .filter(Boolean);
-      await sql.begin(async (tx) => {
-        for (const statement of statements) await tx.unsafe(statement);
-      });
-      console.log(`Applied ${name} (${statements.length} statement(s)).`);
+      try {
+        await sql.begin(async (tx) => {
+          for (const statement of statements) await tx.unsafe(statement);
+        });
+      } catch (error) {
+        if (!PUBLIC_OUTPUT) throw error;
+        // The database's message can name tables; the public log gets the SQLSTATE only.
+        console.log(`Apply failed on ${shown}: ${publicError(error)}. Nothing in this file was committed.`);
+        process.exitCode = 1;
+        break;
+      }
+      console.log(`Applied ${shown} (${statements.length} statement(s)).`);
     }
     await plan("Plan after apply");
   }
+} catch (error) {
+  if (!PUBLIC_OUTPUT) throw error;
+  console.log(`Migration helper failed: ${publicError(error)}.`);
+  process.exitCode = 1;
 } finally {
   await sql.end();
 }
