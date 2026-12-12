@@ -3,6 +3,7 @@ import "server-only";
 import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 import { renewLovableAccessToken } from "@/lib/integrations/lovable/token-refresh";
+import { appConnectRenewer } from "@/lib/integrations/oauth/app-connect-refresh";
 import { renewSnapchatAccessToken } from "@/lib/integrations/snapchat/api";
 
 /**
@@ -18,6 +19,8 @@ export type TokenRenewer = (workspaceId: string, runDb?: IntegrationDbPhase) => 
 const RENEWERS: Record<string, TokenRenewer> = {
   snapchat: renewSnapchatAccessToken,
   lovable: renewLovableAccessToken,
+  hubspot: appConnectRenewer("hubspot"),
+  airtable: appConnectRenewer("airtable"),
 };
 
 export function getTokenRenewer(providerId: string): TokenRenewer | undefined {

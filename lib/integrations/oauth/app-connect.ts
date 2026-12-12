@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 
 /**
  * One-click connect for the connector apps that used to need a pasted token
- * (Shopify, Slack, Notion, Lovable). The customer presses Connect, approves on the
+ * (Shopify, Slack, Notion, Lovable, HubSpot, Airtable). The customer presses Connect, approves on the
  * provider's own consent screen, and comes back connected: no developer
  * console, no token to copy.
  *
@@ -14,7 +14,13 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
  * that app exists the card keeps offering the pasted token, so nothing that
  * works today is taken away.
  */
-export type AppConnectProviderId = "shopify" | "slack" | "notion" | "lovable";
+export type AppConnectProviderId =
+  | "shopify"
+  | "slack"
+  | "notion"
+  | "lovable"
+  | "hubspot"
+  | "airtable";
 
 export interface AppConnectClient {
   clientId: string;
@@ -41,6 +47,15 @@ export interface AppConnectDefinition {
     code: string;
     shop: string | null;
     codeVerifier?: string;
+  }): { url: string; init: RequestInit };
+  /**
+   * Renewal of a short-lived access token with the stored refresh token. Only
+   * providers whose access token expires (HubSpot: 30 minutes, Airtable: 60)
+   * define it; the generic renewer then keeps the connection alive unattended.
+   */
+  refreshRequest?(input: {
+    client: AppConnectClient;
+    refreshToken: string;
   }): { url: string; init: RequestInit };
   /** Turns the token response into the stored connector credential. */
   credentialFrom(
@@ -95,6 +110,31 @@ export function pkceChallengeFor(verifier: string): string {
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function basic(client: AppConnectClient) {
+  return `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`;
+}
+
+const FORM = {
+  "Content-Type": "application/x-www-form-urlencoded",
+  Accept: "application/json",
+};
+
+/** Refresh token and expiry from any OAuth 2 token response; never invents an expiry. */
+export function oauthTokenMetadata(
+  payload: Record<string, unknown>,
+  now = Date.now()
+): { refreshToken?: string; expiresAt: string | null } {
+  const seconds = payload.expires_in;
+  const expiry =
+    typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
+      ? new Date(now + seconds * 1000)
+      : null;
+  return {
+    refreshToken: str(payload.refresh_token) ?? undefined,
+    expiresAt: expiry ? expiry.toISOString() : null,
+  };
 }
 
 export const APP_CONNECT: Record<AppConnectProviderId, AppConnectDefinition> = {
@@ -237,6 +277,99 @@ export const APP_CONNECT: Record<AppConnectProviderId, AppConnectDefinition> = {
           code,
           redirect_uri: client.redirectUri,
           code_verifier: codeVerifier ?? "",
+        }).toString(),
+      },
+    }),
+    credentialFrom: (payload) => str(payload.access_token),
+  },
+  hubspot: {
+    id: "hubspot",
+    envPrefix: "HUBSPOT",
+    // Read-only CRM access; "oauth" is HubSpot's base scope for every OAuth app.
+    scopes: ["oauth", "crm.objects.contacts.read", "crm.objects.deals.read"],
+    needsShop: false,
+    authorizeUrl: ({ client, state }) => {
+      const url = new URL("https://app.hubspot.com/oauth/authorize");
+      url.search = new URLSearchParams({
+        client_id: client.clientId,
+        redirect_uri: client.redirectUri,
+        scope: "oauth crm.objects.contacts.read crm.objects.deals.read",
+        state,
+      }).toString();
+      return url.toString();
+    },
+    tokenRequest: ({ client, code }) => ({
+      url: "https://api.hubapi.com/oauth/v1/token",
+      init: {
+        method: "POST",
+        headers: FORM,
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: client.clientId,
+          client_secret: client.clientSecret,
+          redirect_uri: client.redirectUri,
+          code,
+        }).toString(),
+      },
+    }),
+    refreshRequest: ({ client, refreshToken }) => ({
+      url: "https://api.hubapi.com/oauth/v1/token",
+      init: {
+        method: "POST",
+        headers: FORM,
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: client.clientId,
+          client_secret: client.clientSecret,
+          redirect_uri: client.redirectUri,
+          refresh_token: refreshToken,
+        }).toString(),
+      },
+    }),
+    credentialFrom: (payload) => str(payload.access_token),
+  },
+  airtable: {
+    id: "airtable",
+    envPrefix: "AIRTABLE",
+    // Read-only: list the bases the user picks on Airtable's screen and read their records.
+    scopes: ["data.records:read", "schema.bases:read"],
+    needsShop: false,
+    pkce: true,
+    authorizeUrl: ({ client, state, codeChallenge }) => {
+      const url = new URL("https://airtable.com/oauth2/v1/authorize");
+      url.search = new URLSearchParams({
+        client_id: client.clientId,
+        redirect_uri: client.redirectUri,
+        response_type: "code",
+        scope: "data.records:read schema.bases:read",
+        state,
+        code_challenge: codeChallenge ?? "",
+        code_challenge_method: "S256",
+      }).toString();
+      return url.toString();
+    },
+    tokenRequest: ({ client, code, codeVerifier }) => ({
+      url: "https://airtable.com/oauth2/v1/token",
+      init: {
+        method: "POST",
+        headers: { ...FORM, Authorization: basic(client) },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: client.redirectUri,
+          code_verifier: codeVerifier ?? "",
+        }).toString(),
+      },
+    }),
+    // Airtable rotates the refresh token on every renewal; the renewer stores the new one.
+    refreshRequest: ({ client, refreshToken }) => ({
+      url: "https://airtable.com/oauth2/v1/token",
+      init: {
+        method: "POST",
+        headers: { ...FORM, Authorization: basic(client) },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
         }).toString(),
       },
     }),
