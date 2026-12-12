@@ -72,6 +72,7 @@ const REQUESTED = [
   "x_ads",
   "hubspot",
   "airtable",
+  "lovable",
 ];
 
 test("every requested connector exists and exposes only reads", () => {
@@ -191,6 +192,7 @@ test("every connector is documented and wired into the secure card", () => {
     "cloudflare",
     "hubspot",
     "linkedin_ads",
+    "lovable",
     "meta_ads",
     "notion",
     "pinterest_ads",

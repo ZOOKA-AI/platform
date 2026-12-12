@@ -80,6 +80,7 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
   { id: "x_ads", name: "X Ads", nameAr: "إعلانات إكس", category: "ads", description: "Read ads accounts and campaigns through the X Ads API.", descriptionAr: "قراءة الحسابات الإعلانية والحملات عبر X Ads API.", status: "available", managed: false },
   { id: "hubspot", name: "HubSpot", nameAr: "هبسبوت", category: "productivity", description: "Read CRM contacts and deals.", descriptionAr: "قراءة جهات الاتصال والصفقات في نظام إدارة العملاء.", status: "available", managed: false },
   { id: "airtable", name: "Airtable", nameAr: "إيرتيبل", category: "productivity", description: "Read bases, tables and records.", descriptionAr: "قراءة القواعد والجداول والسجلات.", status: "available", managed: false },
+  { id: "lovable", name: "Lovable", nameAr: "لوفابل", category: "dev", description: "Read your Lovable workspaces and projects.", descriptionAr: "قراءة مساحات العمل والمشاريع في لوفابل.", status: "available", managed: false },
 ];
 
 export function getIntegrationProviders(whatsappConfigured: boolean) {

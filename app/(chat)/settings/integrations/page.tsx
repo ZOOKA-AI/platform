@@ -153,30 +153,32 @@ async function IntegrationsPage({
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
-      <header className="flex flex-col items-start gap-2 rounded-2xl border border-primary/20 bg-card/80 p-4 sm:p-6">
-        {focusedProvider ? (
-          <Link className="inline-flex min-h-11 items-center gap-2 rounded-lg text-primary text-sm hover:underline" href="/settings/integrations">
-            <ArrowLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
-            {isArabic ? "كل الموصلات" : "All connectors"}
-          </Link>
-        ) : (
-          <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary" aria-hidden="true">
-            <Cable className="size-5" />
-          </span>
-        )}
-        <h1 className="font-semibold text-2xl md:text-3xl">
-          {focusedProvider
-            ? (isArabic ? focusedProvider.nameAr : focusedProvider.name)
-            : (isArabic ? "الموصلات" : "Connectors")}
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          {focusedProvider
-            ? (isArabic ? focusedProvider.descriptionAr : focusedProvider.description)
-            : isArabic
-              ? "اختر خدمة للربط أو اختبر اتصالًا قائمًا. ستجد طريقة الربط المناسبة لكل خدمة في بطاقتها."
-              : "Choose a service to connect or test an existing connection. Each card shows how to get started."}
-        </p>
-      </header>
+      {focusedProvider ? (
+        <header className="flex flex-col items-start gap-2 rounded-2xl border border-primary/20 bg-card/80 p-4 sm:p-6">
+          {focusedProvider ? (
+            <Link className="inline-flex min-h-11 items-center gap-2 rounded-lg text-primary text-sm hover:underline" href="/settings/integrations">
+              <ArrowLeft aria-hidden="true" className="size-4 rtl:rotate-180" />
+              {isArabic ? "كل الموصلات" : "All connectors"}
+            </Link>
+          ) : (
+            <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary" aria-hidden="true">
+              <Cable className="size-5" />
+            </span>
+          )}
+          <h1 className="font-semibold text-2xl md:text-3xl">
+            {focusedProvider
+              ? (isArabic ? focusedProvider.nameAr : focusedProvider.name)
+              : (isArabic ? "الموصلات" : "Connectors")}
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            {focusedProvider
+              ? (isArabic ? focusedProvider.descriptionAr : focusedProvider.description)
+              : isArabic
+                ? "اختر خدمة للربط أو اختبر اتصالًا قائمًا. ستجد طريقة الربط المناسبة لكل خدمة في بطاقتها."
+                : "Choose a service to connect or test an existing connection. Each card shows how to get started."}
+          </p>
+        </header>
+      ) : null}
 
       {feedback && (
         <p
@@ -209,7 +211,11 @@ async function IntegrationsPage({
           aria-label={isArabic ? "دليل الموصلات" : "Connector directory"}
           data-testid="smart-connect-section"
         >
-          <SmartConnectCenter canConnectIntegrations={entitlements.canConnectIntegrations} lang={lang} />
+          <SmartConnectCenter
+            canConnectIntegrations={entitlements.canConnectIntegrations}
+            lang={lang}
+            pageTitle={isArabic ? "الموصلات" : "Connectors"}
+          />
         </section>
       )}
 

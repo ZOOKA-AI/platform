@@ -1048,6 +1048,27 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     limitsAr: "قراءة فقط: القواعد والسجلات.",
     docsUrl: "https://airtable.com/developers/web/api/introduction",
   },
+  {
+    providerId: "lovable",
+    selfServe: true,
+    connection: "token",
+    credentialEn: "Connect with Lovable, or a workspace API key (lov_…) optionally followed by |WORKSPACE_ID",
+    credentialAr: "اتصال بزر لوفابل، أو مفتاح API لمساحة العمل (lov_…) ويمكن إضافة ‎|WORKSPACE_ID",
+    prerequisites: [
+      { en: "A Lovable workspace on the Business or Enterprise plan (Lovable's API needs it).", ar: "مساحة عمل في لوفابل على باقة Business أو Enterprise (يتطلبها API لوفابل)." },
+      { en: "For one-click connect: you approve read-only access on Lovable's consent screen.", ar: "للاتصال بضغطة: توافق على صلاحيات القراءة فقط في شاشة موافقة لوفابل." },
+    ],
+    steps: [
+      { en: "Press Connect and approve on Lovable; you come back connected.", ar: "اضغط اتصال ووافق في لوفابل؛ ترجع وأنت متصل." },
+      { en: "Or: Lovable → Workspace settings → API keys → create a key.", ar: "أو: لوفابل ← إعدادات مساحة العمل ← API keys ← أنشئ مفتاحًا." },
+      { en: "Paste the key, and add |WORKSPACE_ID to read that workspace's projects.", ar: "الصق المفتاح، وأضف ‎|WORKSPACE_ID لقراءة مشاريع تلك المساحة." },
+    ],
+    verifyEn: "GET /v1/token (API key) or the OAuth userinfo returns the signed-in account.",
+    verifyAr: "GET /v1/token (مفتاح API) أو userinfo في OAuth يعيد الحساب المتصل.",
+    limitsEn: "Reads only: workspaces and projects. Creating or editing projects stays in Lovable.",
+    limitsAr: "قراءة فقط: مساحات العمل والمشاريع. إنشاء المشاريع وتعديلها يبقى داخل لوفابل.",
+    docsUrl: "https://docs.lovable.dev/integrations/lovable-api",
+  },
 ];
 
 const PLAYBOOK_INDEX = new Map(

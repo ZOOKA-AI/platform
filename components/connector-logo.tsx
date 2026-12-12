@@ -15,6 +15,7 @@
 import {
   type IconType,
   SiAgora,
+  SiAirtable,
   SiBookingdotcom,
   SiCloudflare,
   SiGithub,
@@ -24,6 +25,7 @@ import {
   SiGooglecalendar,
   SiGoogledrive,
   SiGooglemaps,
+  SiHubspot,
   SiInstagram,
   SiMeta,
   SiN8n,
@@ -87,6 +89,8 @@ const ICONS: Record<string, Mark> = {
   stripe: { kind: "icon", bg: "#635bff", fg: "#ffffff", Icon: SiStripe },
   n8n: { kind: "icon", bg: "#ea4b71", fg: "#ffffff", Icon: SiN8n },
   shopify: { kind: "icon", bg: "#95bf47", fg: "#ffffff", Icon: SiShopify },
+  hubspot: { kind: "icon", bg: "#ff7a59", fg: "#ffffff", Icon: SiHubspot },
+  airtable: { kind: "icon", bg: "#ffffff", fg: "#18bfff", Icon: SiAirtable },
   booking: { kind: "icon", bg: "#003580", fg: "#ffffff", Icon: SiBookingdotcom },
   improvmx: { kind: "icon", bg: "#2b2d42", fg: "#ffffff", Icon: Forward },
   plaid: { kind: "icon", bg: "#0f766e", fg: "#ffffff", Icon: Landmark },
@@ -97,6 +101,13 @@ const ICONS: Record<string, Mark> = {
 };
 
 const BRANDS: Record<string, Mark> = {
+  // simple-icons has no Lovable glyph: a plain heart on Lovable's gradient identifies it.
+  lovable: {
+    kind: "svg",
+    bg: "linear-gradient(135deg,#ff8a3d,#ff3d77 50%,#7b5cff)",
+    fg: "#ffffff",
+    paths: ["M12 19.6s-7.1-4.4-7.1-9.4A3.9 3.9 0 0 1 12 8.1a3.9 3.9 0 0 1 7.1 2.1c0 5-7.1 9.4-7.1 9.4Z"],
+  },
   vercel: { kind: "svg", bg: "#000000", fg: "#ffffff", paths: ["M12 4.5 22 21H2z"] },
   x: {
     kind: "svg",

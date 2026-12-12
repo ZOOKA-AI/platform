@@ -465,6 +465,85 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     writeStatus:
       "DNS changes are excluded from this release; reads only, and only after the IP allowlist step.",
   },
+  {
+    // Lovable: OAuth (authorization code + PKCE, read-only scopes) once ZOOKA's Lovable app is
+    // registered, or a Business-plan workspace API key (lov_…) today. Both are sent as a bearer
+    // token. Reads only: creating or editing projects goes through Lovable itself.
+    providerId: "lovable",
+    label: "Lovable",
+    labelAr: "لوفابل",
+    credentialType: "oauth",
+    credentialHintEn:
+      "Workspace API key (lov_…, Business plan), optionally followed by |WORKSPACE_ID to list that workspace's projects",
+    credentialHintAr:
+      "مفتاح API لمساحة العمل (lov_…، باقة Business)، ويمكن إضافة ‎|WORKSPACE_ID لعرض مشاريع تلك المساحة",
+    parse: (raw) => {
+      const [token, workspaceId] = splitCredential(raw);
+      return requireFields(
+        workspaceId ? { token: token ?? "", workspaceId } : { token: token ?? "" },
+        ["token"]
+      );
+    },
+    auth: {
+      kind: "headers",
+      headers: {
+        Authorization: "Bearer {token}",
+        "Lovable-Version": "2026-09-11",
+      },
+    },
+    verify: {
+      method: "GET",
+      // A workspace API key answers /v1/token; an OAuth access token answers the OIDC userinfo.
+      url: (f) =>
+        f.token?.startsWith("lov_")
+          ? "https://api.lovable.dev/v1/token"
+          : "https://lovable.dev/oauth/userinfo",
+    },
+    describe: (payload) => {
+      const owner = nested(payload, "owner");
+      return {
+        accountId: text(owner, "id") ?? text(payload, "sub"),
+        accountName:
+          text(owner, "name") ??
+          text(owner, "email") ??
+          text(payload, "name") ??
+          text(payload, "email"),
+        extra: {},
+      };
+    },
+    operations: [
+      {
+        id: "list_workspaces",
+        titleEn: "List workspaces",
+        titleAr: "سرد مساحات العمل",
+        kind: "read",
+        method: "GET",
+        url: () => "https://api.lovable.dev/v1/workspaces?limit=50",
+        collectionPath: "data",
+        docsUrl: "https://docs.lovable.dev/api-reference/workspaces/list-workspaces",
+      },
+      {
+        id: "list_projects",
+        requiredCredentialField: "workspaceId",
+        titleEn: "List projects in the workspace",
+        titleAr: "سرد مشاريع مساحة العمل",
+        kind: "read",
+        method: "GET",
+        url: (f) =>
+          `https://api.lovable.dev/v1/projects?workspace_id=${encodeURIComponent(f.workspaceId ?? "")}&limit=50`,
+        collectionPath: "data",
+        docsUrl: "https://docs.lovable.dev/api-reference/projects/list-projects",
+      },
+    ],
+    blockers: [
+      "Lovable's workspace and project API needs a Business or Enterprise workspace; other plans answer 402.",
+      "One-click connect needs ZOOKA's Lovable OAuth client (LOVABLE_CLIENT_ID / LOVABLE_CLIENT_SECRET).",
+    ],
+    scopes: ["openid", "profile", "email", "offline", "workspaces:read", "projects:read"],
+    docsUrl: "https://docs.lovable.dev/integrations/lovable-api",
+    writeStatus:
+      "Creating, editing, publishing or deleting Lovable projects is not implemented; reads only.",
+  },
 ];
 
 /**
