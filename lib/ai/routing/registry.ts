@@ -45,7 +45,7 @@ export const REGISTRY_SNAPSHOT_DATE = "2026-12-11";
 export const MODEL_REGISTRY: RegistryModel[] = [
   { id: "google/gemini-2.5-flash-lite", provider: "google", listed: true, tools: true, vision: true, reasoning: true, contextWindow: 1_048_576, inUsdPerMTok: 0.1, outUsdPerMTok: 0.4, tier: "economy", quality: 2, paid: false, gatewayAccess: "verified" },
   { id: "openai/gpt-4.1-mini", provider: "openai", listed: true, tools: true, vision: true, reasoning: false, contextWindow: 1_047_576, inUsdPerMTok: 0.4, outUsdPerMTok: 1.6, tier: "fast", quality: 3, paid: false, gatewayAccess: "verified" },
-  { id: "openai/gpt-5-mini", provider: "openai", listed: true, tools: true, vision: true, reasoning: true, contextWindow: 400_000, inUsdPerMTok: 0.25, outUsdPerMTok: 2, tier: "powerful", quality: 4, paid: true, gatewayAccess: "verified" },
+  { id: "openai/gpt-6-luna", provider: "openai", listed: true, tools: true, vision: true, reasoning: true, contextWindow: 1_050_000, inUsdPerMTok: 0.1, outUsdPerMTok: 0.5, tier: "powerful", quality: 4, paid: true, gatewayAccess: "credit" },
   // groq/* ids go to Groq when GROQ_API_KEY is set, otherwise to the same open model on the gateway.
   { id: "groq/gpt-oss-120b", provider: "groq", listed: true, tools: true, vision: false, reasoning: true, contextWindow: 131_072, inUsdPerMTok: 0.1, outUsdPerMTok: 0.5, tier: "economy", quality: 3, paid: false, gatewayAccess: "verified" },
   { id: "groq/gpt-oss-20b", provider: "groq", listed: true, tools: true, vision: false, reasoning: true, contextWindow: 131_072, inUsdPerMTok: 0.03, outUsdPerMTok: 0.14, tier: "economy", quality: 2, paid: false, gatewayAccess: "verified" },

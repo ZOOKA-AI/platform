@@ -26,10 +26,10 @@ export const chatModels: ChatModel[] = [
     description: "Fast and cost-effective for simple tasks",
   },
   {
-    id: "openai/gpt-5-mini",
-    name: "GPT-5 Mini",
+    id: "openai/gpt-6-luna",
+    name: "GPT-6 Luna",
     provider: "openai",
-    description: "Most capable OpenAI model",
+    description: "Capable OpenAI model, lower price than GPT-5 Mini",
   },
   // Google
   {
@@ -86,6 +86,10 @@ export const chatModels: ChatModel[] = [
  */
 export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {
   "anthropic/claude-haiku-4.5": "anthropic/claude-haiku-5.5",
+  // 2026-12-12: Luna costs USD 0.10 / 0.50 per million tokens against 0.25 / 2.00 for GPT-5 Mini,
+  // so an old chat or saved pick moves to a cheaper model of the same family (not to Terra, which
+  // is USD 1 / 5). It stays a paid-plan model, so the plan check applies to the migrated id too.
+  "openai/gpt-5-mini": "openai/gpt-6-luna",
   "google/gemini-3-pro-preview": "google/gemini-3.1-pro-preview",
   "xai/grok-4.1-fast-non-reasoning": "spacexai/grok-4.20-non-reasoning",
   "anthropic/claude-3.7-sonnet-thinking": "anthropic/claude-sonnet-5.5",
@@ -109,7 +113,7 @@ export function modelSupportsTools(modelId: string) {
 // Group models by provider for UI
 export const allowedModelIds = new Set(chatModels.map((m) => m.id));
 export const paidModelIds = new Set([
-  "openai/gpt-5-mini",
+  "openai/gpt-6-luna",
   "google/gemini-3.1-pro-preview",
   "anthropic/claude-sonnet-5.5",
   "spacexai/grok-4.20-reasoning",
