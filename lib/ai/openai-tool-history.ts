@@ -109,3 +109,46 @@ export function openAIToolHistory(
   }
   return messages;
 }
+
+/**
+ * Reasoning from earlier turns is not replayed to OpenAI models.
+ *
+ * An OpenAI reasoning part carries an item id and encrypted content that only the provider which
+ * produced it can verify. The AI Gateway may serve the next turn from another provider for the
+ * same model (production, 2026-12-12: an `rs_…` item written by one provider was sent to Azure,
+ * which answered HTTP 400 "The encrypted content for item rs_… could not be verified"), and the
+ * whole turn failed. Earlier turns' reasoning is not needed to answer the new message. Reasoning
+ * inside the current turn (after the last user message, e.g. around tool calls) is kept as is.
+ */
+export function dropPriorTurnReasoning(
+  prompt: LanguageModelV3Prompt
+): LanguageModelV3Prompt {
+  let lastUser = -1;
+  for (let i = prompt.length - 1; i >= 0; i--) {
+    if (prompt[i].role === "user") {
+      lastUser = i;
+      break;
+    }
+  }
+  if (lastUser <= 0) {
+    return prompt;
+  }
+  let changed = false;
+  const next = prompt.map((message, index) => {
+    if (index >= lastUser || message.role !== "assistant") {
+      return message;
+    }
+    const content = message.content.filter((part) => part.type !== "reasoning");
+    if (content.length === message.content.length) {
+      return message;
+    }
+    changed = true;
+    // An assistant turn that held only reasoning keeps an empty text, so the order of turns is
+    // unchanged.
+    return {
+      ...message,
+      content: content.length > 0 ? content : [{ type: "text" as const, text: "" }],
+    };
+  });
+  return changed ? next : prompt;
+}
