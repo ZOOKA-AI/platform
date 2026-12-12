@@ -161,4 +161,86 @@ describe("model failures recover instead of stopping the reply", () => {
     ).rejects.toBe(overloaded);
     expect(groq).not.toHaveBeenCalled();
   });
+
+  const abortError = Object.assign(new Error("This operation was aborted"), {
+    name: "AbortError",
+  });
+
+  it.each(["stream", "generate"] as const)(
+    "a %s cancelled during the gateway fallback starts no other provider",
+    async (mode) => {
+      const controller = new AbortController();
+      const groq = vi.fn();
+      const fallbackCall = async () => {
+        controller.abort();
+        throw abortError;
+      };
+      const middleware = restrictedModelFallbackMiddleware(
+        "google/gemini-2.5-flash-lite",
+        {},
+        () => ({ doStream: fallbackCall, doGenerate: fallbackCall }) as never,
+        () => [{ id: "groq/gpt-oss-120b", model: groq }]
+      );
+      const failing = async () => {
+        throw overloaded;
+      };
+      const options = {
+        doStream: failing,
+        doGenerate: failing,
+        params: { prompt: [], abortSignal: controller.signal },
+      } as never;
+      const run =
+        mode === "stream" ? middleware.wrapStream!(options) : middleware.wrapGenerate!(options);
+      await expect(run).rejects.toBe(abortError);
+      expect(groq).not.toHaveBeenCalled();
+    }
+  );
+
+  it("an already cancelled request is not handed to any fallback", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fallback = vi.fn();
+    const groq = vi.fn();
+    const middleware = restrictedModelFallbackMiddleware(
+      "google/gemini-2.5-flash-lite",
+      {},
+      fallback,
+      () => [{ id: "groq/gpt-oss-120b", model: groq }]
+    );
+    await expect(
+      middleware.wrapStream!({
+        doStream: async () => {
+          throw overloaded;
+        },
+        params: { prompt: [], abortSignal: controller.signal },
+      } as never)
+    ).rejects.toBe(overloaded);
+    expect(fallback).not.toHaveBeenCalled();
+    expect(groq).not.toHaveBeenCalled();
+  });
+
+  it("an abort wrapped inside another error also stops the chain", async () => {
+    const groq = vi.fn();
+    const wrapped = new Error("stream failed", { cause: abortError });
+    const middleware = restrictedModelFallbackMiddleware(
+      "google/gemini-2.5-flash-lite",
+      {},
+      () =>
+        ({
+          doStream: async () => {
+            throw wrapped;
+          },
+        }) as never,
+      () => [{ id: "groq/gpt-oss-120b", model: groq }]
+    );
+    await expect(
+      middleware.wrapStream!({
+        doStream: async () => {
+          throw overloaded;
+        },
+        params: { prompt: [] },
+      } as never)
+    ).rejects.toBe(wrapped);
+    expect(groq).not.toHaveBeenCalled();
+  });
 });

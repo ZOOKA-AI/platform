@@ -63,7 +63,9 @@ async function POSTHandler(request: Request) {
     );
     evolutionRuns.push(...(await dispatchEvolution(evolutionRecovery)));
     // Tasks nobody claimed for ten minutes alert the owner; a failed count never stops the pass.
-    await checkStuckTasks(now, 0).catch(() => null);
+    await Promise.resolve()
+      .then(() => checkStuckTasks(now, 0))
+      .catch(() => null);
     let result: unknown;
     try {
       result = await runScheduler();

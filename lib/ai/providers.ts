@@ -251,6 +251,19 @@ export function isHistoryShapeError(error: unknown): boolean {
   return false;
 }
 
+/** True for an abort or timeout anywhere in the error's cause chain. */
+export function isAbortError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const name = String((current as { name?: unknown }).name ?? "");
+    if (name === "AbortError" || name === "TimeoutError") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** A model to try after the gateway fallback, on another provider. */
 export type SecondaryModel = { id: string; model: () => LanguageModelV3 };
 
@@ -288,12 +301,17 @@ export function restrictedModelFallbackMiddleware(
     call: (model: LanguageModelV3, params: never) => PromiseLike<R>,
     params: Record<string, unknown>
   ): Promise<R> {
+    const signal = params.abortSignal as AbortSignal | undefined;
+    // A cancelled or timed-out request never starts another model: the deadline and the cost
+    // limit both depend on the chain stopping the moment the caller gave up.
+    const stopped = (error: unknown) => Boolean(signal?.aborted) || isAbortError(error);
     let error: unknown;
     try {
       return await first();
     } catch (caught) {
       error = caught;
     }
+    if (stopped(error)) throw error;
     const prompt = params.prompt as Parameters<typeof dropAllReasoning>[0];
     if (isHistoryShapeError(error) && Array.isArray(prompt)) {
       // One retry on the same model with a history every provider accepts.
@@ -303,6 +321,7 @@ export function restrictedModelFallbackMiddleware(
       } catch (caught) {
         error = caught;
       }
+      if (stopped(error)) throw error;
     }
     if (!switchable(error)) throw error;
     let last = error;
@@ -312,6 +331,7 @@ export function restrictedModelFallbackMiddleware(
       if (secondary.id !== modelId && admits(secondary.id)) chain.push(secondary);
     }
     for (const next of chain) {
+      if (signal?.aborted) throw last;
       report(next.id, mode, error);
       try {
         return await call(next.model(), {
@@ -323,6 +343,9 @@ export function restrictedModelFallbackMiddleware(
         // Keep going down the chain; a provider that is not configured here fails on its own.
         console.warn("Fallback model also failed", { model: next.id, mode, reason: fallbackReason(caught) });
         last = caught;
+        // A cancellation stops the chain. Any other failure moves on: a rejected request
+        // costs nothing, and the next provider may accept what this one refused.
+        if (stopped(caught)) throw caught;
       }
     }
     throw last;
