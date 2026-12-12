@@ -30,7 +30,7 @@ describe.skipIf(!url)("production scripts in GitHub print no names or figures", 
 
   it("the daily report prints only that it worked", () => {
     const published = run("scripts/release/daily-ops-report.mjs", { GITHUB_ACTIONS: "true" });
-    expect(published.trim().split("\n").filter(Boolean)).toEqual([expect.stringMatching(/^REPORT_OK sections=\d+ unreadable=\d+$/)]);
+    expect(published.trim().split("\n").filter(Boolean)).toEqual([expect.stringMatching(/^REPORT_OK sections=\d+ unreadable=\d+\. Details: run the same script locally/)]);
   });
 });
 
@@ -48,5 +48,36 @@ describe("public errors", () => {
     expect(stage).not.toMatch(/cat plan\.txt|plan\.trim\(\)/);
     const migrate = readFileSync(".github/workflows/db-migrate-production.yml", "utf8");
     expect(migrate).not.toMatch(/restore-drill\.mjs \| tee -a/);
+  });
+});
+
+describe.skipIf(!url)("failure paths in GitHub stay generic", () => {
+  it("a failing apply names neither the file nor the relation, and the FK preflight prints counts", () => {
+    const apply = spawnSync(process.execPath, ["scripts/release/migration-plan.mjs", "--apply", "pending/0000_does_not_exist.sql"], {
+      env: { PATH: process.env.PATH ?? "", DATABASE_URL: url ?? "", GITHUB_ACTIONS: "true" } as unknown as NodeJS.ProcessEnv,
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    expect(apply.status).not.toBe(0);
+    expect(`${apply.stdout}${apply.stderr}`).not.toMatch(/0000_does_not_exist|\.sql/);
+
+    const preflight = spawnSync(process.execPath, ["scripts/release/migration-plan.mjs", "--preflight-fk-indexes"], {
+      env: { PATH: process.env.PATH ?? "", DATABASE_URL: url ?? "", GITHUB_ACTIONS: "true" } as unknown as NodeJS.ProcessEnv,
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    expect(`${preflight.stdout}${preflight.stderr}`).toMatch(/^FK preflight: /m);
+    expect(`${preflight.stdout}${preflight.stderr}`).not.toMatch(/_idx|_fk|"[A-Z][A-Za-z]+"/);
+  });
+
+  it("an uncaught error never prints the connection string", () => {
+    const leaked = "postgresql://user:p%%w0rd@db.example.invalid:5432/x?sslmode=require&bogus=%";
+    const run = spawnSync(process.execPath, ["scripts/release/daily-ops-report.mjs"], {
+      env: { PATH: process.env.PATH ?? "", DATABASE_URL: leaked, GITHUB_ACTIONS: "true" } as unknown as NodeJS.ProcessEnv,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    expect(run.status).not.toBe(0);
+    expect(`${run.stdout}${run.stderr}`).not.toMatch(/p%%w0rd|db\.example\.invalid|postgresql:\/\//);
   });
 });

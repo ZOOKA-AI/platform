@@ -70,7 +70,7 @@ let failed = false;
 
 try {
   const [{ version }] = await source`select current_setting('server_version') as version`;
-  console.log(`source server version: ${version}`);
+  if (!PUBLIC_OUTPUT) console.log(`source server version: ${version}`);
 
   // One snapshot for both the dump and the source fingerprints.
   const reserved = await source.reserve();
@@ -91,7 +91,7 @@ try {
     } catch (error) {
       // Connection poolers can refuse an imported snapshot; fall back to pg_dump's own.
       usedSnapshot = false;
-      console.log(`snapshot import not available (${scrub(String(error.stderr ?? error.message).split("\n")[0]).slice(0, 160)}); dumping with pg_dump's own snapshot`);
+      console.log(PUBLIC_OUTPUT ? "snapshot import not available; dumping with pg_dump's own snapshot" : `snapshot import not available (${scrub(String(error.stderr ?? error.message).split("\n")[0]).slice(0, 160)}); dumping with pg_dump's own snapshot`);
       await run("pg_dump", ["--format=custom", "--schema=public", "--no-owner", "--no-privileges", `--file=${DUMP}`, SOURCE_URL], options);
     }
   });
@@ -125,9 +125,9 @@ try {
   for (const { extname } of extensions) {
     try {
       await target.unsafe(`create extension if not exists "${extname.replaceAll('"', '""')}" schema public`);
-      console.log(`extension in target: ${extname}`);
+      if (!PUBLIC_OUTPUT) console.log(`extension in target: ${extname}`);
     } catch (error) {
-      console.log(`extension unavailable in target: ${extname} (${scrub(error.message).split("\n")[0].slice(0, 80)})`);
+      if (!PUBLIC_OUTPUT) console.log(`extension unavailable in target: ${extname} (${scrub(error.message).split("\n")[0].slice(0, 80)})`);
     }
   }
 

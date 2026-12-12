@@ -10,7 +10,7 @@
  */
 import postgres from "postgres";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
-import { PUBLIC_OUTPUT } from "./public-output.mjs";
+import { DETAILS_HINT, PUBLIC_OUTPUT } from "./public-output.mjs";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -20,7 +20,7 @@ if (!url) {
 const scrub = (text) =>
   String(text).replaceAll(url, "<db>").replace(/postgres(ql)?:\/\/[^\s"']+/g, "<connection>");
 
-const sql = postgres(url, { max: 1, prepare: false, connection: { application_name: "zooka-daily-ops-report" }, ...postgresTlsOptions(url) });
+const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connection: { application_name: "zooka-daily-ops-report" }, ...postgresTlsOptions(url) });
 
 const table = (rows, columns) => {
   if (rows.length === 0) return "_none_\n";
@@ -180,7 +180,7 @@ try {
     // GitHub (a public repository): whether it worked, never the figures. Details are for admins.
     const sections = (report.match(/^### /gm) ?? []).length;
     const unreadable = (report.match(/unavailable|could not be read/gi) ?? []).length;
-    console.log(`REPORT_OK sections=${sections} unreadable=${unreadable}`);
+    console.log(`REPORT_OK sections=${sections} unreadable=${unreadable}. ${DETAILS_HINT}`);
   } else {
     console.log(report);
   }

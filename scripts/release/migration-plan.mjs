@@ -15,7 +15,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { applyFkIndexes, FK_INDEX_FILE, parseFkIndexes, preflightFkIndexes, requireCompatible } from "./fk-index-preflight.mjs";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
-import { PUBLIC_OUTPUT, publicError } from "./public-output.mjs";
+import { DETAILS_HINT, PUBLIC_OUTPUT, publicError } from "./public-output.mjs";
 
 const DIR = "lib/db/migrations";
 const url = process.env.DATABASE_URL;
@@ -80,10 +80,10 @@ async function plan(label) {
   // A machine-readable count for the workflows; never a name.
   console.log(`PENDING_FILES=${rows.length}`);
   if (PUBLIC_OUTPUT) {
-    // GitHub (a public repository): the count only. Names are on the admin page.
-    console.log(`${label}: ${rows.length === 0 ? "nothing pending" : `${rows.length} migration file(s) pending`}.`);
+    // GitHub (a public repository): the count only.
+    console.log(`${label}: ${rows.length === 0 ? "nothing pending" : `${rows.length} migration file(s) pending. ${DETAILS_HINT}`}`);
     if (process.env.GITHUB_STEP_SUMMARY) {
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${label}\n\n${rows.length} migration file(s) pending. Details are shown to platform admins only.\n\n`);
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${label}\n\n${rows.length} migration file(s) pending. ${DETAILS_HINT}\n\n`);
     }
     return rows;
   }

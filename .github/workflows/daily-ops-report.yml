@@ -23,7 +23,6 @@ jobs:
     timeout-minutes: 10
     env:
       DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Require the secret
         run: |
@@ -40,8 +39,8 @@ jobs:
       - name: Build the report (read-only)
         # The repository is public: the log, the run summary and issues are readable by anyone.
         # Owner decision 2026-12-12: GitHub shows success or failure only. The figures are for
-        # platform admins on the server; nothing is posted to an issue any more.
+        # platform admins, who run the script locally; nothing is posted to an issue any more.
         run: |
           set -o pipefail
           node scripts/release/daily-ops-report.mjs | tee status.txt
-          echo "Daily operations report: $(cat status.txt). Figures are shown to platform admins only." >> "$GITHUB_STEP_SUMMARY"
+          echo "Daily operations report: $(cat status.txt). Figures are not published (public repository)." >> "$GITHUB_STEP_SUMMARY"
