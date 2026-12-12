@@ -29,7 +29,7 @@ export const createDocument = ({
   const once = documentAttemptCache();
   return tool({
     description:
-      "Create a document for a writing or content creation activities. This tool will call other functions that will generate the contents of the document based on the title and kind.",
+      "Create a standalone document or reusable artifact when the current user request asks for one. Do not use this for a general question, long chat answer, web search, URL reading or code execution. Use a title that matches the current request, not an unrelated prior document. The writer produces content, not evidence that external work happened.",
     inputSchema: z.object({
       title: z.string(),
       kind: z.enum(artifactKinds),
