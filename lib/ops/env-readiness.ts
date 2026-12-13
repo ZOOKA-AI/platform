@@ -100,12 +100,15 @@ const CHECKS: Omit<EnvCheck, "present">[] = [
   },
 ];
 
+/** Other names a provider may set for the same setting (Upstash on Vercel sets KV_URL). */
+const ALSO_ACCEPTED: Record<string, string[]> = { REDIS_URL: ["KV_URL"] };
+
 export function envReadiness(
   env: Record<string, string | undefined> = process.env
 ): EnvCheck[] {
   return CHECKS.map((check) => ({
     ...check,
-    present: Boolean(env[check.name]?.trim()),
+    present: Boolean(env[check.name]?.trim() || ALSO_ACCEPTED[check.name]?.some((name) => env[name]?.trim())),
   }));
 }
 

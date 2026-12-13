@@ -1,5 +1,7 @@
 import { createClient } from "redis";
 
+import { redisUrl } from "@/lib/redis-url";
+
 import { isProductionEnvironment } from "@/lib/constants";
 import { ChatbotError } from "@/lib/errors";
 
@@ -9,8 +11,9 @@ const TTL_SECONDS = 60 * 60;
 let client: ReturnType<typeof createClient> | null = null;
 
 function getClient() {
-  if (!client && process.env.REDIS_URL) {
-    client = createClient({ url: process.env.REDIS_URL });
+  const url = redisUrl();
+  if (!client && url) {
+    client = createClient({ url });
     client.on("error", () => undefined);
     client.connect().catch(() => {
       client = null;

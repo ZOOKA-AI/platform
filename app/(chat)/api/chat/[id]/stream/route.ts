@@ -1,6 +1,7 @@
 import { createUIMessageStream, JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from "ai";
 import { after } from "next/server";
 import { createResumableStreamContext } from "resumable-stream";
+import { redisUrl } from "@/lib/redis-url";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getChatById, getMessagesByChatId, getStreamIdsByChatId } from "@/lib/db/queries";
@@ -34,7 +35,7 @@ function latestAssistantReply(rows: Awaited<ReturnType<typeof getMessagesByChatI
 }
 
 function streamContext() {
-  if (!process.env.REDIS_URL) return null;
+  if (!redisUrl()) return null;
   try {
     return createResumableStreamContext({ waitUntil: after });
   } catch {

@@ -24,6 +24,7 @@ import { storeChatSecret } from "@/lib/ai/store-chat-secret";
 import { FIRST_PARTY_SECRET_KINDS, redactChatMessages } from "@/lib/chat-secret-detection";
 import { getChatSecretDetectionEnabled } from "@/lib/db/workspace-secrets";
 import { createResumableStreamContext } from "resumable-stream";
+import { redisUrl } from "@/lib/redis-url";
 import type { UserType } from "@/app/(auth)/auth";
 import {
   hasApprovedGoogleDriveCall,
@@ -1474,7 +1475,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       })),
       async consumeSseStream({ stream: sseStream }) {
         if (!(await admissionCommitted)) return;
-        if (!process.env.REDIS_URL) {
+        if (!redisUrl()) {
           return;
         }
         try {
