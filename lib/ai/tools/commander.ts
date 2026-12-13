@@ -133,7 +133,7 @@ export function createCommanderTools(input: {
           note: task.approvalRequired
             ? "Queued and gated: it will not run until an owner or admin approves it in the Commander approvals screen."
             : inProcessTool
-              ? "Queued and starting now inside the app. Nothing has finished yet: read getExecutionStatus before saying it is done."
+              ? "Queued inside the app: it starts now if this workspace is below its limit of running tasks, otherwise it waits for the next scheduler pass. Nothing has finished yet: read getExecutionStatus before saying it is done."
               : "Queued. No agent has run it yet; this status comes from the database.",
         };
       },

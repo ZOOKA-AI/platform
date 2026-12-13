@@ -47,25 +47,44 @@ vi.mock("@/lib/agents/schedule", () => ({
 }));
 vi.mock("@/lib/db/platform-client", () => ({
   withPlatformClient: async (work: (sql: unknown) => Promise<unknown>) => {
+    type Fragment = { strings: TemplateStringsArray; values: unknown[] };
+    const isFragment = (value: unknown): value is Fragment =>
+      Boolean(value && typeof value === "object" && "strings" in value && "values" in value);
+    // Inlines nested fragments (sql`...` inside sql`...`) and numbers the remaining parameters.
+    const render = (fragment: Fragment, params: unknown[]): string =>
+      fragment.strings.reduce((query, part, i) => {
+        if (i === 0) return part;
+        const value = fragment.values[i - 1];
+        if (isFragment(value)) return query + render(value, params) + part;
+        params.push(value);
+        return `${query}$${params.length}${part}`;
+      }, "");
+    const execute = async (fragment: Fragment) => {
+      const values: unknown[] = [];
+      const text = render(fragment, values);
+      if (text.includes("pg_try_advisory_lock")) {
+        return [{ ok: true }];
+      }
+      if (text.includes('insert into "SchedulerRun"')) {
+        return [{ id: "run" }];
+      }
+      if (text.includes('from "AgentTask"')) {
+        if (!state.pg) {
+          throw new Error("test database not initialized");
+        }
+        return (await state.pg.query(text, values)).rows;
+      }
+      return [];
+    };
     const sql = Object.assign(
-      async (strings: TemplateStringsArray, ...values: unknown[]) => {
-        const text = strings.reduce(
-          (query, part, i) => query + (i ? `$${i}` : "") + part,
-          ""
-        );
-        if (text.includes("pg_try_advisory_lock")) {
-          return [{ ok: true }];
-        }
-        if (text.includes('insert into "SchedulerRun"')) {
-          return [{ id: "run" }];
-        }
-        if (text.includes('from "AgentTask"')) {
-          if (!state.pg) {
-            throw new Error("test database not initialized");
-          }
-          return (await state.pg.query(text, values)).rows;
-        }
-        return [];
+      (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const fragment: Fragment & PromiseLike<unknown[]> & { catch: (fn: (e: unknown) => unknown) => Promise<unknown> } = {
+          strings,
+          values,
+          then: (resolve, reject) => execute(fragment).then(resolve, reject),
+          catch: (fn) => execute(fragment).catch(fn),
+        };
+        return fragment;
       },
       { json: (value: unknown) => value }
     );
@@ -328,3 +347,13 @@ test.each(["in_progress", "completed", "cancelled", "failed"])(
     expect(await taskRow(taskId)).toEqual({ status, evidence: "existing" });
   }
 );
+
+test("a dispatch that never settles is reported as timed out and the pass still finishes", async () => {
+  const stuck = await queue(ORG_A);
+  state.runTask.mockImplementation(() => new Promise(() => {}));
+  const result = await runScheduler({ batchSize: 1, globalLimit: 1, perOrganizationLimit: 1, dispatchTimeoutMs: 30 });
+  expect(result.ran).toBe(true);
+  expect(result.outcomes).toEqual([
+    { taskId: stuck, organizationId: ORG_A, status: "error", error: "dispatch_timeout" },
+  ]);
+});

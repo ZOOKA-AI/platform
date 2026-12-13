@@ -1,9 +1,10 @@
-import { and, asc, count, eq, notExists, sql } from "drizzle-orm";
+import { and, asc, count, eq, not, sql } from "drizzle-orm";
 
 import { isEmergencyStopped } from "@/lib/agents/emergency";
-import type * as queriesModule from "@/lib/db/queries";
+import { db as sharedDb } from "@/lib/db/queries";
 import { agentApproval, agentTask } from "@/lib/db/schema";
-import { commanderActiveDb } from "@/lib/db/tenant-context";
+import { tenantScopeEnabled } from "@/lib/db/tenant";
+import { commanderActiveDb, commanderContextEnded } from "@/lib/db/tenant-context";
 
 /**
  * One workspace's runnable queue, read inside that workspace's own tenant scope.
@@ -38,27 +39,37 @@ export type WorkspaceQueue = {
   waitingApproval: number;
 };
 
-function tenantDb(): typeof queriesModule.db {
-  const scoped = commanderActiveDb() as typeof queriesModule.db | null;
-  if (!scoped) {
-    // Outside a commander scope this would run on the shared connection, which under tenant RLS
-    // sees nothing (and without RLS sees every tenant). Refuse instead of guessing.
+function tenantDb(): typeof sharedDb {
+  const scoped = commanderActiveDb() as typeof sharedDb | null;
+  if (scoped) return scoped;
+  if (commanderContextEnded()) {
+    // A finished transaction leaked into this async context: never fall through to another handle.
     throw new Error("workspace_queue_requires_commander_scope");
   }
-  return scoped;
+  if (!tenantScopeEnabled()) {
+    // Flag off, withCommanderScope runs the work directly on the shared connection, exactly like
+    // every other Commander read. Each query below is filtered to this one organisation.
+    return sharedDb;
+  }
+  // Flag on but no tenant transaction: the shared connection would see nothing under RLS, and
+  // reading it would hide the mistake. Refuse instead of guessing.
+  throw new Error("workspace_queue_requires_commander_scope");
 }
 
-const awaitingDecision = (db: typeof queriesModule.db) =>
-  db
-    .select({ one: sql`1` })
-    .from(agentApproval)
-    .where(
-      and(
-        eq(agentApproval.taskId, agentTask.id),
-        eq(agentApproval.organizationId, agentTask.organizationId),
-        eq(agentApproval.status, "pending")
-      )
-    );
+/**
+ * True when the task's latest approval request is still undecided.
+ *
+ * Only the latest request counts, as in the worker (approvalState and requestTaskApproval read the
+ * newest row): a changed payload adds a new request without closing the earlier one, so an old
+ * pending row must not hide a newer approval or rejection.
+ */
+const latestApprovalPending = sql<boolean>`coalesce((
+  select ${agentApproval.status} from ${agentApproval}
+  where ${agentApproval.taskId} = ${agentTask.id}
+    and ${agentApproval.organizationId} = ${agentTask.organizationId}
+  order by ${agentApproval.createdAt} desc, ${agentApproval.id} desc
+  limit 1
+) = 'pending', false)`;
 
 export async function workspaceQueue(
   organizationId: string,
@@ -85,7 +96,7 @@ export async function workspaceQueue(
             and(
               eq(agentTask.organizationId, organizationId),
               eq(agentTask.status, "pending"),
-              notExists(awaitingDecision(db))
+              not(latestApprovalPending)
             )
           )
           .orderBy(asc(agentTask.createdAt))
@@ -98,7 +109,7 @@ export async function workspaceQueue(
       and(
         eq(agentTask.organizationId, organizationId),
         eq(agentTask.status, "pending"),
-        sql`exists (${awaitingDecision(db)})`
+        latestApprovalPending
       )
     );
   return {

@@ -223,6 +223,39 @@ describe.skipIf(!ready)("scheduler", () => {
     assert.equal(again.attempted, 0, "nothing is dispatched twice");
   });
 
+  test("held workspaces cannot hide a runnable one beyond the scan bound: the next pass resumes", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const [held] = await queue(ORG_A, 1);
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+                values (${held}, ${ORG_A}, 'owner sign-off', 'pending')`;
+    const [ready] = await queue(ORG_B, 1);
+    // One workspace per pass: the oldest is held, so the first pass finds nothing to run but
+    // records where it stopped; the second starts after it and reaches the runnable workspace.
+    const first = await runScheduler({ batchSize: 1, globalLimit: 1, perOrganizationLimit: 1, maxWorkspaceScan: 1, fetchImpl: okFetch });
+    assert.equal(first.attempted, 0);
+    const [firstRow] = await admin`select detail from "SchedulerRun" where id = ${String(first.schedulerRunId)}`;
+    assert.equal((firstRow.detail as { queue: { resumeAfter: { organizationId: string } } }).queue.resumeAfter.organizationId, ORG_A);
+    const second = await runScheduler({ batchSize: 1, globalLimit: 1, perOrganizationLimit: 1, maxWorkspaceScan: 1, fetchImpl: okFetch });
+    assert.deepEqual(second.outcomes.map((o) => o.taskId), [ready]);
+    const [secondRow] = await admin`select detail from "SchedulerRun" where id = ${String(second.schedulerRunId)}`;
+    assert.equal((secondRow.detail as { queue: { resumeAfter: unknown } }).queue.resumeAfter, null);
+  });
+
+  test("an old pending approval does not hide a newer decision", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const [held] = await queue(ORG_A, 1);
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status,"createdAt")
+                values (${held}, ${ORG_A}, 'first request', 'pending', now() - interval '1 hour')`;
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status,"decidedBy","decidedAt")
+                values (${held}, ${ORG_A}, 'second request', 'rejected', 'owner', now())`;
+    const result = await runScheduler({ batchSize: 2, globalLimit: 2, perOrganizationLimit: 2, fetchImpl: okFetch });
+    assert.deepEqual(result.outcomes.map((o) => o.taskId), [held], "the newest decision releases it");
+  });
+
   test("a workspace may run two tasks in one pass, and they run side by side", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentApproval"`;

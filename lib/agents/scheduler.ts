@@ -39,7 +39,79 @@ export type SchedulerConfig = {
   organizationId?: string;
   /** Injected in tests so a scheduling pass never reaches the network. */
   fetchImpl?: typeof fetch;
+  /** Most workspaces one pass reads before it stops and resumes there next time. */
+  maxWorkspaceScan: number;
+  /** A dispatched task that has not settled by then is reported and left to its lease. */
+  dispatchTimeoutMs: number;
 };
+
+export type WorkspaceKey = { oldest: string; organizationId: string };
+
+function validKey(value: unknown): WorkspaceKey | null {
+  if (!value || typeof value !== "object") return null;
+  const { oldest, organizationId } = value as Record<string, unknown>;
+  if (typeof oldest !== "string" || typeof organizationId !== "string") return null;
+  if (Number.isNaN(Date.parse(oldest)) || organizationId.length === 0 || organizationId.length > 64) return null;
+  return { oldest, organizationId };
+}
+
+type PlatformSql = Parameters<Parameters<typeof withPlatformClient>[0]>[0];
+
+/**
+ * Workspaces with pending work, ordered by their oldest pending task, read in pages.
+ *
+ * With a resume point, the scan reads the workspaces after it first and then wraps round to the
+ * start, stopping before it reaches the resume point again, so no workspace is read twice.
+ */
+export function workspaceScan(resumeFrom: WorkspaceKey | null) {
+  let cursor: WorkspaceKey | null = resumeFrom;
+  let wrapped = resumeFrom === null;
+  return {
+    async next(sql: PlatformSql, size: number): Promise<WorkspaceKey[]> {
+      if (size <= 0) return [];
+      const read = (after: WorkspaceKey | null, upTo: WorkspaceKey | null) => sql<
+        { organizationId: string; oldest: string }[]
+      >`select "organizationId", to_char(min("createdAt"), 'YYYY-MM-DD"T"HH24:MI:SS.US') as oldest
+        from "AgentTask" where status = 'pending' group by 1
+        having true
+          ${after ? sql`and (min("createdAt"), "organizationId") > (${after.oldest}::text::timestamp, ${after.organizationId}::text)` : sql``}
+          ${upTo ? sql`and (min("createdAt"), "organizationId") <= (${upTo.oldest}::text::timestamp, ${upTo.organizationId}::text)` : sql``}
+        order by min("createdAt") asc, "organizationId" asc limit ${size}`;
+      // Text, then cast in SQL: typed as a timestamp, the driver would round the key to milliseconds
+      // and the next page would start with the workspace the last one ended on.
+      let rows = await read(cursor, wrapped ? resumeFrom : null);
+      if (rows.length === 0 && !wrapped) {
+        wrapped = true;
+        cursor = null;
+        rows = await read(null, resumeFrom);
+      }
+      const page = rows.map((row) => ({ organizationId: row.organizationId, oldest: row.oldest }));
+      if (page.length > 0) cursor = page[page.length - 1];
+      return page;
+    },
+  };
+}
+
+export class DispatchDeadline extends Error {
+  constructor() {
+    super("dispatch_timeout");
+  }
+}
+
+export async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  if (!Number.isFinite(ms) || ms <= 0) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new DispatchDeadline()), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export type SchedulerResult = {
   ran: boolean;
@@ -61,6 +133,9 @@ export function schedulerConfig(overrides: Partial<SchedulerConfig> = {}): Sched
     globalLimit: Number(process.env.SCHEDULER_GLOBAL_LIMIT ?? 4),
     batchSize: Number(process.env.SCHEDULER_BATCH_SIZE ?? 4),
     tool: process.env.SCHEDULER_TOOL ?? "github_repo_inspect",
+    maxWorkspaceScan: Number(process.env.SCHEDULER_MAX_WORKSPACE_SCAN ?? 100),
+    // Under the route's 300 s limit, so the pass always records its outcome and frees its lock.
+    dispatchTimeoutMs: Number(process.env.SCHEDULER_DISPATCH_TIMEOUT_MS ?? 270_000),
     ...overrides,
   };
 }
@@ -307,16 +382,16 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
       // oldest first; each workspace then lists its own runnable tasks inside its tenant scope,
       // leaving out work held by an undecided approval and every task of a stopped workspace.
       const limit = Math.max(0, Math.min(config.batchSize, capacity));
-      const workspaces = config.organizationId
-        ? [{ organizationId: config.organizationId }]
-        : await sql<{ organizationId: string }[]>`
-            select "organizationId", min("createdAt") as oldest from "AgentTask"
-            where status = 'pending' group by 1 order by 2 asc limit ${Math.max(20, config.batchSize * 10)}`;
       const candidates: Candidate[] = [];
-      const queueSummary = { workspaces: 0, withRunnable: 0, runnable: 0, waitingApproval: 0, stopped: 0 };
-      for (const { organizationId } of workspaces) {
-        // Enough workspaces have work to fill the batch one task each; the rest wait their turn.
-        if (queueSummary.withRunnable >= limit) break;
+      const queueSummary = {
+        workspaces: 0,
+        withRunnable: 0,
+        runnable: 0,
+        waitingApproval: 0,
+        stopped: 0,
+        resumeAfter: null as WorkspaceKey | null,
+      };
+      const visit = async (organizationId: string) => {
         const room = Math.max(0, config.perOrganizationLimit - (runningByOrg.get(organizationId) ?? 0));
         const queue = await withCommanderScope(organizationId, () => workspaceQueue(organizationId, room));
         queueSummary.workspaces += 1;
@@ -325,6 +400,40 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
         if (queue.runnable.length > 0) queueSummary.withRunnable += 1;
         queueSummary.runnable += queue.runnable.length;
         candidates.push(...queue.runnable);
+      };
+      if (config.organizationId) {
+        await visit(config.organizationId);
+      } else {
+        // Workspaces are read a page at a time, oldest work first, until enough of them have a
+        // runnable task. Workspaces whose work is all held (an undecided approval, an emergency stop)
+        // no longer fill a fixed window and hide the ones behind them: the scan pages past them, up
+        // to a bounded number per pass, and when it stops at that bound the next pass resumes after
+        // the last workspace it read, so every workspace is reached within a few passes.
+        const maxScan = Math.max(1, Number.isFinite(config.maxWorkspaceScan) ? config.maxWorkspaceScan : 100);
+        const pageSize = Math.min(Math.max(20, config.batchSize * 10), maxScan);
+        const previous = await sql<{ resume: WorkspaceKey | null }[]>`
+          select detail->'queue'->'resumeAfter' as resume from "SchedulerRun"
+          where status = 'finished' and id <> ${runId}
+          order by "startedAt" desc limit 1`.catch(() => []);
+        const resumeFrom = validKey(previous[0]?.resume);
+        const scan = workspaceScan(resumeFrom);
+        let last: WorkspaceKey | null = null;
+        let exhausted = false;
+        while (queueSummary.withRunnable < limit && queueSummary.workspaces < maxScan) {
+          const page = await scan.next(sql, Math.min(pageSize, maxScan - queueSummary.workspaces));
+          if (page.length === 0) {
+            exhausted = true;
+            break;
+          }
+          for (const key of page) {
+            if (queueSummary.withRunnable >= limit || queueSummary.workspaces >= maxScan) break;
+            await visit(key.organizationId);
+            last = key;
+          }
+        }
+        // Only a scan cut short by its bound, with work still unread, leaves a place to resume.
+        queueSummary.resumeAfter =
+          !exhausted && queueSummary.withRunnable < limit && last ? last : null;
       }
       const chosen = selectFairly(candidates, runningByOrg, config, capacity);
 
@@ -382,16 +491,22 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
           error: outcome.error,
         };
       };
-      const settled = await Promise.allSettled(chosen.map((task) => dispatchOne(task)));
+      // A tool that ignores its abort signal must not keep this pass, and the lock it holds, waiting
+      // for ever. The task's own lease still expires and the repair step reclaims it; only read-only
+      // work is ever retried there, so a side-effecting tool is not run twice.
+      const settled = await Promise.allSettled(
+        chosen.map((task) => withDeadline(dispatchOne(task), config.dispatchTimeoutMs))
+      );
       const outcomes: SchedulerResult["outcomes"] = settled.map((result, i) => {
         if (result.status === "fulfilled") return result.value;
         // A fixed code only: the exception text may carry tenant data.
-        console.error(JSON.stringify({ event: "scheduler_dispatch_failed" }));
+        const timedOut = result.reason instanceof DispatchDeadline;
+        console.error(JSON.stringify({ event: timedOut ? "scheduler_dispatch_timeout" : "scheduler_dispatch_failed" }));
         return {
           taskId: chosen[i].id,
           organizationId: chosen[i].organizationId,
           status: "error",
-          error: "dispatch_failed",
+          error: timedOut ? "dispatch_timeout" : "dispatch_failed",
         };
       });
 
