@@ -25,12 +25,6 @@ export const chatModels: ChatModel[] = [
     provider: "openai",
     description: "Fast and cost-effective for simple tasks",
   },
-  {
-    id: "openai/gpt-5-mini",
-    name: "GPT-5 Mini",
-    provider: "openai",
-    description: "Most capable OpenAI model",
-  },
   // Google
   {
     id: "google/gemini-2.5-flash-lite",
@@ -90,6 +84,9 @@ export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {
   "xai/grok-4.1-fast-non-reasoning": "spacexai/grok-4.20-non-reasoning",
   "anthropic/claude-3.7-sonnet-thinking": "anthropic/claude-sonnet-5.5",
   "xai/grok-code-fast-1-thinking": "spacexai/grok-4.20-reasoning",
+  // Taken out of the picker on 2026-12-13 at the owner's request; saved chats keep working on
+  // the default OpenAI model until a verified successor is listed.
+  "openai/gpt-5-mini": "openai/gpt-4.1-mini",
 };
 
 export function normalizeModelId(modelId: string): string {
@@ -109,7 +106,6 @@ export function modelSupportsTools(modelId: string) {
 // Group models by provider for UI
 export const allowedModelIds = new Set(chatModels.map((m) => m.id));
 export const paidModelIds = new Set([
-  "openai/gpt-5-mini",
   "google/gemini-3.1-pro-preview",
   "anthropic/claude-sonnet-5.5",
   "spacexai/grok-4.20-reasoning",

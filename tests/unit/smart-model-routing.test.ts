@@ -95,7 +95,10 @@ describe("router", () => {
       assert.ok(model.listed && model.tools && !model.paid, `${mode}: ${decision.modelId}`);
     }
   });
-  test("powerful on a paid plan may use paid models", () => {
+  test("powerful on a paid plan may use paid models", async () => {
+    // GPT-5 Mini left the catalog on 2026-12-13 (the gateway answered 400); the powerful paid
+    // models are the credit-backed ones, open once the account has credit.
+    assert.equal(await refreshGatewayCredit(async () => undefined), "active");
     const decision = routeModel(base("refactor this architecture", { mode: "powerful", allowPaid: true, costCeilingUsd: 0.1 }));
     assert.ok(registryModel(decision.modelId)!.quality >= 4);
   });

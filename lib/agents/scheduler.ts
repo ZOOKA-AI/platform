@@ -8,6 +8,7 @@ import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
+import { workspaceQueue } from "@/lib/agents/queue-candidates";
 import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
 import { skillBundleNames, skillName } from "@/lib/workspace/skills/validation";
 
@@ -54,9 +55,11 @@ export type SchedulerResult = {
 
 export function schedulerConfig(overrides: Partial<SchedulerConfig> = {}): SchedulerConfig {
   return {
-    perOrganizationLimit: Number(process.env.SCHEDULER_PER_ORG_LIMIT ?? 1),
-    globalLimit: Number(process.env.SCHEDULER_GLOBAL_LIMIT ?? 2),
-    batchSize: Number(process.env.SCHEDULER_BATCH_SIZE ?? 2),
+    // Two tasks of one workspace may run side by side, four in all per pass. Each task still
+    // claims its own row and execution, so overlap never runs the same task twice.
+    perOrganizationLimit: Number(process.env.SCHEDULER_PER_ORG_LIMIT ?? 2),
+    globalLimit: Number(process.env.SCHEDULER_GLOBAL_LIMIT ?? 4),
+    batchSize: Number(process.env.SCHEDULER_BATCH_SIZE ?? 4),
     tool: process.env.SCHEDULER_TOOL ?? "github_repo_inspect",
     ...overrides,
   };
@@ -149,29 +152,43 @@ export function argumentsFromText(tool: string, task: Candidate): Record<string,
 }
 
 /**
- * Fair selection: one task per workspace per pass, oldest first, so a workspace
- * with a thousand queued tasks cannot starve a workspace with one.
+ * Fair selection, round by round: every workspace gets its oldest task before any workspace gets a
+ * second, and a workspace never goes past its own concurrency limit (running plus chosen).
+ *
+ * The first version stopped after one task per workspace whatever the limit, so raising
+ * perOrganizationLimit changed nothing and one workspace's queue moved one task per pass.
  */
-function selectFairly(
+export function selectFairly(
   candidates: Candidate[],
   runningByOrg: Map<string, number>,
-  config: SchedulerConfig,
+  config: Pick<SchedulerConfig, "perOrganizationLimit" | "batchSize">,
   capacity: number
 ): Candidate[] {
+  const limit = Math.max(0, Math.min(config.batchSize, capacity));
   const chosen: Candidate[] = [];
-  const takenByOrg = new Map<string, number>();
-  const seen = new Set<string>();
+  if (limit === 0) return chosen;
 
+  // Oldest first within each workspace; workspaces in the order of their oldest task.
+  const byOrg = new Map<string, Candidate[]>();
   for (const candidate of candidates) {
-    if (chosen.length >= Math.min(config.batchSize, capacity)) break;
-    if (seen.has(candidate.organizationId)) continue;
-    const already = (runningByOrg.get(candidate.organizationId) ?? 0) + (takenByOrg.get(candidate.organizationId) ?? 0);
-    if (already >= config.perOrganizationLimit) continue;
-    const firstForOrg = candidates.find((c) => c.organizationId === candidate.organizationId && !seen.has(c.organizationId));
-    const pick = firstForOrg ?? candidate;
-    seen.add(pick.organizationId);
-    takenByOrg.set(pick.organizationId, (takenByOrg.get(pick.organizationId) ?? 0) + 1);
-    chosen.push(pick);
+    const list = byOrg.get(candidate.organizationId);
+    if (list) list.push(candidate);
+    else byOrg.set(candidate.organizationId, [candidate]);
+  }
+  const taken = new Map<string, number>();
+  let progressed = true;
+  while (chosen.length < limit && progressed) {
+    progressed = false;
+    for (const [organizationId, list] of byOrg) {
+      if (chosen.length >= limit) break;
+      const already = (runningByOrg.get(organizationId) ?? 0) + (taken.get(organizationId) ?? 0);
+      if (already >= config.perOrganizationLimit) continue;
+      const next = list.shift();
+      if (!next) continue;
+      taken.set(organizationId, (taken.get(organizationId) ?? 0) + 1);
+      chosen.push(next);
+      progressed = true;
+    }
   }
   return chosen;
 }
@@ -286,21 +303,36 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
         };
       }
 
-      // 3. Candidates, oldest first, then fair selection.
-      const candidateLimit = Math.max(20, config.batchSize * 20);
-      const candidates = config.organizationId
-        ? await sql<Candidate[]>`
-            select id, "organizationId", "createdAt", payload, title, instruction, "ownerAgentId" from "AgentTask"
-            where status = 'pending' and "organizationId" = ${config.organizationId}
-            order by "createdAt" asc limit ${candidateLimit}`
-        : await sql<Candidate[]>`
-            select id, "organizationId", "createdAt", payload, title, instruction, "ownerAgentId" from "AgentTask"
-            where status = 'pending' order by "createdAt" asc limit ${candidateLimit}`;
+      // 3. Candidates. The cross-tenant connection only finds which workspaces have pending work,
+      // oldest first; each workspace then lists its own runnable tasks inside its tenant scope,
+      // leaving out work held by an undecided approval and every task of a stopped workspace.
+      const limit = Math.max(0, Math.min(config.batchSize, capacity));
+      const workspaces = config.organizationId
+        ? [{ organizationId: config.organizationId }]
+        : await sql<{ organizationId: string }[]>`
+            select "organizationId", min("createdAt") as oldest from "AgentTask"
+            where status = 'pending' group by 1 order by 2 asc limit ${Math.max(20, config.batchSize * 10)}`;
+      const candidates: Candidate[] = [];
+      const queueSummary = { workspaces: 0, withRunnable: 0, runnable: 0, waitingApproval: 0, stopped: 0 };
+      for (const { organizationId } of workspaces) {
+        // Enough workspaces have work to fill the batch one task each; the rest wait their turn.
+        if (queueSummary.withRunnable >= limit) break;
+        const room = Math.max(0, config.perOrganizationLimit - (runningByOrg.get(organizationId) ?? 0));
+        const queue = await withCommanderScope(organizationId, () => workspaceQueue(organizationId, room));
+        queueSummary.workspaces += 1;
+        queueSummary.waitingApproval += queue.waitingApproval;
+        if (queue.stopped) queueSummary.stopped += 1;
+        if (queue.runnable.length > 0) queueSummary.withRunnable += 1;
+        queueSummary.runnable += queue.runnable.length;
+        candidates.push(...queue.runnable);
+      }
       const chosen = selectFairly(candidates, runningByOrg, config, capacity);
 
-      // 4. Each task runs inside its own workspace's transaction.
-      const outcomes: SchedulerResult["outcomes"] = [];
-      for (const task of chosen) {
+      // 4. Each task runs inside its own workspace's transaction. The chosen tasks run side by
+      // side: they are distinct rows, each claimed atomically, and the batch is already bounded by
+      // the global and per-workspace limits. One task's failure is its own outcome; it does not
+      // stop the others or the pass.
+      const dispatchOne = async (task: Candidate): Promise<SchedulerResult["outcomes"][number]> => {
         const tool = toolForTask(task, config);
         // An assigned task runs as its agent or not at all. An unassigned one runs as an
         // active agent already allowed its tool (never the internal inspector), instead of
@@ -313,25 +345,18 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
         if (!agent) {
           const error = task.ownerAgentId ? "owner_agent_unavailable" : "no_agent_with_tool";
           await failPreClaimRejection(task, error);
-          outcomes.push({
-            taskId: task.id,
-            organizationId: task.organizationId,
-            status: "rejected",
-            // An assigned agent that is gone or disabled is not silently replaced by another one.
-            error,
-          });
-          continue;
+          // An assigned agent that is gone or disabled is not silently replaced by another one.
+          return { taskId: task.id, organizationId: task.organizationId, status: "rejected", error };
         }
         if (tool === "github_repo_inspect" && task.payload?.secretName !== undefined) {
           await failPreClaimRejection(task, "named_secret_not_supported");
-          outcomes.push({
+          return {
             taskId: task.id,
             organizationId: task.organizationId,
             status: "rejected",
             tool,
             error: "named_secret_not_supported",
-          });
-          continue;
+          };
         }
         const outcome = await withCommanderScope(task.organizationId, () =>
           runTask(agent as never, {
@@ -349,24 +374,38 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
         if (isPermanentPreClaimRefusal(outcome)) {
           await failPreClaimRejection(task, outcome.error);
         }
-        outcomes.push({
+        return {
           taskId: outcome.taskId,
           organizationId: task.organizationId,
           status: outcome.status,
           tool,
           error: outcome.error,
-        });
-      }
+        };
+      };
+      const settled = await Promise.allSettled(chosen.map((task) => dispatchOne(task)));
+      const outcomes: SchedulerResult["outcomes"] = settled.map((result, i) => {
+        if (result.status === "fulfilled") return result.value;
+        // A fixed code only: the exception text may carry tenant data.
+        console.error(JSON.stringify({ event: "scheduler_dispatch_failed" }));
+        return {
+          taskId: chosen[i].id,
+          organizationId: chosen[i].organizationId,
+          status: "error",
+          error: "dispatch_failed",
+        };
+      });
 
       const succeeded = outcomes.filter((o) => o.status === "completed").length;
-      const failed = outcomes.filter((o) => o.status === "failed" || o.status === "timed_out").length;
+      const failed = outcomes.filter(
+        (o) => o.status === "failed" || o.status === "timed_out" || o.status === "error"
+      ).length;
       const skipped = chosen.length - succeeded - failed;
 
       await sql`update "SchedulerRun" set status='finished', "finishedAt"=now(),
                 "claimedCount"=${chosen.length}, "succeededCount"=${succeeded},
                 "failedCount"=${failed}, "skippedCount"=${skipped},
                 "reclaimedCount"=${repaired.length},
-                detail=${sql.json({ config, outcomes, repaired, materialised, materialiseError })}
+                detail=${sql.json({ config, queue: queueSummary, outcomes, repaired, materialised, materialiseError })}
                 where id = ${runId}`;
 
       return {

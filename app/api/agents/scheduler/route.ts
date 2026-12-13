@@ -1,4 +1,4 @@
-import { projectRuns, safeId, type SchedulerRunLog } from "@/lib/agents/scheduler-log";
+import { passCounts, projectRuns, safeId, type SchedulerRunLog } from "@/lib/agents/scheduler-log";
 
 import { timingSafeEqual } from "node:crypto";
 
@@ -87,6 +87,7 @@ async function POSTHandler(request: Request) {
       recovered: evolutionRecovery.length,
       runs: projectRuns(evolutionRuns),
       platformPass: (result as { ran?: boolean } | null)?.ran !== false,
+      pass: passCounts(result),
     });
     return Response.json(
       { result, evolution, evolutionRecovery, evolutionRuns },

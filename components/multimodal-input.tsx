@@ -45,6 +45,7 @@ import {
   normalizeModelId,
   paidModelIds,
 } from "@/lib/ai/models";
+import { registryModel } from "@/lib/ai/routing/registry";
 import {
   MAX_CHAT_TEXT_LENGTH,
   chatTextCounterState,
@@ -979,8 +980,13 @@ function PureAttachmentsButton({
   status: UseChatHelpers<ChatMessage>["status"];
   selectedModelId: string;
 }) {
-  const isReasoningModel =
-    selectedModelId.includes("reasoning") || selectedModelId.includes("think");
+  // Images are refused only by a model the registry marks without vision. Grok 4.20 Reasoning
+  // reads images, so the word "reasoning" in its id is no reason to disable the button.
+  const known = registryModel(selectedModelId);
+  const isReasoningModel = known
+    ? !known.vision
+    : selectedModelId.endsWith("-thinking") ||
+      (selectedModelId.includes("reasoning") && !selectedModelId.includes("non-reasoning"));
 
   return (
     <Button
