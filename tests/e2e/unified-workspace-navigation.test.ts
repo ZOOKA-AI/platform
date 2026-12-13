@@ -146,6 +146,11 @@ async function signIn(page: import("@playwright/test").Page) {
 async function expectReachableComposer(page: import("@playwright/test").Page) {
   const composer = page.getByTestId("message-composer");
   await expect(composer).toBeInViewport();
+  // On a narrow box the voice tools fold behind "More"; open it so every control is checked.
+  const more = composer.getByTestId("composer-more-toggle");
+  if ((await more.isVisible()) && (await more.getAttribute("aria-expanded")) !== "true") {
+    await more.click();
+  }
   for (const id of [
     "multimodal-input",
     "agent-mode-toggle",

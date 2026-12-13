@@ -162,4 +162,40 @@ describe("composer actions", () => {
     expect(html).toContain('aria-label="Dictate"');
     expect(html).toContain('aria-label="Live session"');
   });
+
+  it("puts add, mode, model, dictation and send on one row and keeps folded voice tools mounted", () => {
+    const html = render(props());
+    const more = state.buttons.get("composer-more-toggle");
+    expect(more?.type).toBe("button");
+    expect(more?.["aria-expanded"]).toBe(false);
+    // Folded on a narrow box, the voice extras are still rendered, so a live call keeps running.
+    expect(html).toMatch(/data-open="false"[^>]*>[\s\S]*data-testid="speak-reply-button"/);
+    expect(html.indexOf('data-testid="attachments-button"')).toBeLessThan(html.indexOf('data-testid="agent-mode-toggle"'));
+    expect(html.indexOf('aria-label="Dictate"')).toBeLessThan(html.indexOf('data-testid="send-button"'));
+  });
+
+  it("shows the long agent hints only before the first message", () => {
+    const fresh = render(props());
+    expect(fresh).toContain('data-testid="agent-workflow-guidance"');
+    const ongoing = render(props({ messages: [{ id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] }] as never }));
+    expect(ongoing).not.toContain('data-testid="agent-workflow-guidance"');
+    expect(ongoing).not.toContain('data-testid="agent-mode-hint"');
+    expect(ongoing).toContain('data-testid="agent-mode-usage"');
+  });
+
+  it.each(["submitted", "streaming"] as const)("queues a message written while a reply is %s instead of refusing it", (status) => {
+    const input = props({ status, input: "وبعدين لخّص الملف" });
+    render(input);
+    expect(state.buttons.get("queue-button")?.type).toBe("submit");
+    expect(state.buttons.has("stop-button")).toBe(true);
+    state.form?.onSubmit?.({ preventDefault: vi.fn() } as never);
+    // Nothing is sent while the current reply runs; the draft box is cleared for the next idea.
+    expect(input.sendMessage).not.toHaveBeenCalled();
+    expect(input.setInput).toHaveBeenCalledWith("");
+  });
+
+  it("offers no queue button while a reply runs with an empty draft", () => {
+    render(props({ status: "streaming" }));
+    expect(state.buttons.has("queue-button")).toBe(false);
+  });
 });
