@@ -8,9 +8,9 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 - Ad-network connector specs: **10**
 - Pasted-token connect paths: **10**
 - OAuth clients configured: **5**
-- Chat tool definitions: **103** in **38** files
+- Chat tool definitions: **104** in **38** files
 - Staged tool definitions (not registered in the chat route): **7**
-- Non-staged tool definitions: **96** (availability remains subject to auth and entitlements)
+- Non-staged tool definitions: **97** (availability remains subject to auth and entitlements)
 
 ## Providers
 
@@ -97,7 +97,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `linkedin` | 2 | non-staged |
 | `load-skill` | 1 | non-staged |
 | `n8n` | 2 | non-staged |
-| `platform` | 12 | non-staged |
+| `platform` | 13 | non-staged |
 | `read-url` | 1 | non-staged |
 | `request-suggestions` | 1 | non-staged |
 | `run-code` | 1 | non-staged |

@@ -1,8 +1,7 @@
 "use client";
 
 import { ChevronUp } from "lucide-react";
-import { useEffect, useState } from "react";
-import { profile, profileKey, read, watch } from "@/lib/settings/preferences";
+import { useProfile } from "@/components/settings/use-profile";
 import { useRouter } from "next/navigation";
 import type { User } from "next-auth";
 import { signOut, useSession } from "next-auth/react";
@@ -25,12 +24,7 @@ import { toast } from "./toast";
 
 export function SidebarUserNav({ user }: { user: User }) {
   const router = useRouter();
-  const [saved, setSaved] = useState({ id: "", raw: null as string | null });
-  useEffect(() => {
-    const id = user.id;
-    if (id) return watch(() => setSaved({ id, raw: read(profileKey(id)) }));
-  }, [user.id]);
-  const display = profile(saved.id === user.id ? saved.raw : null);
+  const display = useProfile(user.id).data ?? { name: "", photo: "" };
   const { data, status } = useSession();
   const { setTheme, resolvedTheme } = useTheme();
 

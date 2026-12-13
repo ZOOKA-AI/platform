@@ -55,8 +55,8 @@ const SECTIONS: Section[] = [
     icon: UserRound,
     title: { ar: "الملف الشخصي", en: "Profile" },
     body: {
-      ar: "خصّص الاسم والصورة في القائمة الجانبية لهذا الحساب على هذا المتصفح فقط.",
-      en: "Customize the sidebar name and photo for this account in this browser only.",
+      ar: "خصّص الاسم والصورة في القائمة الجانبية لهذا الحساب على أجهزتك.",
+      en: "Customize the sidebar name and photo for this account across devices.",
     },
     status: "limited",
   },

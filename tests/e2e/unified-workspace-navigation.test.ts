@@ -146,6 +146,11 @@ async function signIn(page: import("@playwright/test").Page) {
 async function expectReachableComposer(page: import("@playwright/test").Page) {
   const composer = page.getByTestId("message-composer");
   await expect(composer).toBeInViewport();
+  // On a narrow box the voice tools fold behind "More"; open it so every control is checked.
+  const more = composer.getByTestId("composer-more-toggle");
+  if ((await more.isVisible()) && (await more.getAttribute("aria-expanded")) !== "true") {
+    await more.click();
+  }
   for (const id of [
     "multimodal-input",
     "agent-mode-toggle",
@@ -307,6 +312,42 @@ test.describe("workspace navigation browser coverage", () => {
       await expect(row).toContainText("archived");
       await expect(page.getByText(lang === "ar" ? "تمت أرشفة المشروع والاحتفاظ بسجل التنفيذ." : "Project archived; execution history preserved.", { exact: true })).toBeVisible();
       expect(attempts).toBe(3);
+    });
+  }
+
+  for (const lang of ["ar", "en"] as const) {
+    test(`settings controls persist on mobile and desktop (${lang})`, async ({ page, context, baseURL }) => {
+      test.skip(process.env.ZOOKA_ACCEPTANCE_REQUIRED !== "1", "Disposable CI account required");
+      test.setTimeout(150_000);
+      const ar = lang === "ar";
+      await context.addCookies([{ name: "zooka_lang", value: lang, url: baseURL ?? "http://localhost:3000" }]);
+      await signIn(page);
+      await page.goto("/settings");
+      const name = page.locator("#profile input[type=text], #profile input:not([type])");
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const value = ar ? "اختبار " + width : "Test " + width;
+        await name.fill(value);
+        await page.locator("#profile").getByRole("button", { name: ar ? "حفظ" : "Save", exact: true }).click();
+        await expect(page.locator("#profile [role=status]")).toHaveText(ar ? "تم الحفظ" : "Saved");
+        await page.reload();
+        await expect(name).toHaveValue(value);
+        await expect(page.locator("#security")).toContainText(ar ? "آخر عمليات تسجيل الدخول" : "Recent sign-ins");
+        await expect(page.locator("#developer")).toContainText("/api/webhooks/workspace");
+        for (const section of ["notifications", "privacy"]) {
+          const off = page.locator("#" + section).getByRole("button", { name: ar ? "إيقاف" : "Disable", exact: true });
+          await off.click();
+          await expect(off).toHaveAttribute("aria-pressed", "true");
+        }
+        await expect(page.locator('#data a[download]')).toHaveAttribute("href", "/api/account/export");
+        for (const id of ["profile", "security", "developer", "notifications", "privacy", "data"]) {
+          const section = page.locator("#" + id);
+          await expect(section).toBeVisible();
+          expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        }
+      }
+      await page.locator("#profile").getByRole("button", { name: ar ? "استعادة الافتراضي" : "Reset", exact: true }).click();
+      await expect(name).toHaveValue("");
     });
   }
 
@@ -651,12 +692,19 @@ test.describe("workspace navigation browser coverage", () => {
       '[data-testid="workspace-navigation-result"][data-href="/settings#notifications"]'
     );
     await expect(notifications).toBeVisible();
-    await expect(notifications).toContainText("Not ready");
+    await expect(notifications).toContainText("Chat tab");
     await notifications.click();
     await expect(page).toHaveURL(/\/settings#notifications$/);
-    await expect(page.locator("body")).toContainText(
-      "Notification preferences are not available yet."
-    );
+    const prefs = page.locator("#notifications");
+    const enable = prefs.getByRole("button", { name: "Enable", exact: true });
+    const disable = prefs.getByRole("button", { name: "Disable", exact: true });
+    await enable.click();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await page.reload();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await disable.click();
+    await expect(disable).toHaveAttribute("aria-pressed", "true");
+    await expect(enable).toHaveAttribute("aria-pressed", "false");
 
     await page.goto("/workspace/home");
     await openWorkspaceSearch(page);
@@ -879,12 +927,19 @@ test.describe("workspace navigation browser coverage", () => {
       '[data-testid="workspace-navigation-result"][data-href="/settings#notifications"]'
     );
     await expect(notifications).toBeVisible();
-    await expect(notifications).toContainText("غير جاهز");
+    await expect(notifications).toContainText("تبويب المحادثة");
     await notifications.click();
     await expect(page).toHaveURL(/\/settings#notifications$/);
-    await expect(page.locator("body")).toContainText(
-      "تفضيلات الإشعارات غير متاحة بعد."
-    );
+    const prefs = page.locator("#notifications");
+    const enable = prefs.getByRole("button", { name: "تفعيل", exact: true });
+    const disable = prefs.getByRole("button", { name: "إيقاف", exact: true });
+    await enable.click();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await page.reload();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await disable.click();
+    await expect(disable).toHaveAttribute("aria-pressed", "true");
+    await expect(enable).toHaveAttribute("aria-pressed", "false");
 
     await page.goto("/workspace/home");
     await page

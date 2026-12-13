@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { delivery, receipt } from "@/lib/settings/events";
-import { alertKey, profile, profileKey } from "@/lib/settings/preferences";
+import { alertKey } from "@/lib/settings/preferences";
 
 describe("settings", () => {
   it("keeps local controls per account", () => {
-    expect(new Set([alertKey("a"), alertKey("b"), profileKey("a"), profileKey("b")]).size).toBe(4);
-  });
-  it("rejects broken profiles and external images", () => {
-    for (const raw of ["{", "null", '{"name":"X","photo":"https://example.com"}']) {
-      expect(profile(raw)).toEqual(profile(null));
-    }
-    expect(profile('{"name":"اسم","photo":""}').name).toBe("اسم");
+    expect(alertKey("a")).not.toBe(alertKey("b"));
   });
   const input = { id: "e1043584-e776-44ac-8121-0e4f13f3ab62", event: "job.completed" };
   it("accepts a closed set of events without caller scope", () => {

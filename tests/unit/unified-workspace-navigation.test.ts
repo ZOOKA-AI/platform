@@ -170,7 +170,7 @@ describe("unified workspace navigation", () => {
       (item) => item.id === "notifications"
     );
     expect(notifications?.href).toBe("/settings#notifications");
-    expect(notifications?.labelEn).toContain("Not ready");
+    expect(notifications?.labelEn).toContain("Chat tab");
   });
 });
 

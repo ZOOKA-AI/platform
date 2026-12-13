@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { alertKey, consentKey, profile, profileKey, read, save, watch } from "@/lib/settings/preferences";
+import { writeProfile } from "@/lib/settings/profile-action";
+import { useProfile } from "./use-profile";
+import { alertKey, consentKey, read, save, watch } from "@/lib/settings/preferences";
 
 const button = "min-h-11 rounded-lg border px-4 text-sm hover:bg-muted disabled:opacity-50";
 
@@ -22,22 +24,30 @@ async function thumbnail(file: File) {
 }
 
 export function ProfileEditor({ id, ar }: { id: string; ar: boolean }) {
-  const key = profileKey(id);
-  const [draft, setDraft] = useState(profile(null));
+  const { data, mutate, isLoading } = useProfile(id);
+  const [editing, setEditing] = useState<{name: string; photo: string} | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setDraft(profile(read(key))); }, [key]);
-  function commit(reset: boolean) {
-    const next = reset ? profile(null) : { ...draft, name: draft.name.trim() };
-    const ok = save(key, reset ? null : JSON.stringify(next));
-    if (ok) setDraft(next);
-    setMessage(ok ? (ar ? "تم الحفظ" : "Saved") : (ar ? "تعذّر الحفظ" : "Could not save"));
+  if (isLoading) return <p>{ar ? "جارٍ التحميل…" : "Loading…"}</p>;
+  if (!data) return <p>{ar ? "تعذّر تحميل الملف الشخصي" : "Profile unavailable"}</p>;
+  const draft = editing ?? data;
+  async function commit(reset: boolean) {
+    setBusy(true);
+    try {
+      const result = await writeProfile(id, reset ? {name:"",photo:""} : draft);
+      if (!result) throw new Error();
+      await mutate(result, false);
+      setEditing(null);
+      setMessage(ar ? "تم الحفظ" : "Saved");
+    } catch {
+      setMessage(ar ? "تعذّر الحفظ" : "Could not save");
+    } finally { setBusy(false); }
   }
   return <div className="grid min-w-0 gap-3 text-sm">
     {draft.photo && <img alt={ar ? "معاينة الصورة" : "Preview"} className="size-14 rounded-full" src={draft.photo} />}
     <label>{ar ? "اسم العرض" : "Display name"}
-      <input className="mt-1 block min-h-11 w-full rounded-lg border bg-transparent px-3" maxLength={60}
-        onChange={e => { setDraft({ ...draft, name: e.target.value }); setMessage(""); }} value={draft.name} />
+      <input className="mt-1 block min-h-11 w-full rounded-lg border bg-transparent px-3" disabled={busy} maxLength={60}
+        onChange={e => { setEditing({ ...draft, name: e.target.value }); setMessage(""); }} value={draft.name} />
     </label>
     <label>{ar ? "صورة حتى ٢ م.ب." : "Photo up to 2 MB"}
       <input accept="image/png,image/jpeg,image/webp" className="mt-2 block w-full text-xs" disabled={busy} type="file"
@@ -49,7 +59,7 @@ export function ProfileEditor({ id, ar }: { id: string; ar: boolean }) {
           setMessage("");
           try {
             const photo = await thumbnail(file);
-            setDraft(prev => ({ ...prev, photo }));
+            setEditing({ ...draft, photo });
           } catch { setMessage(ar ? "تعذّر قراءة الصورة" : "Cannot read this photo"); }
           finally { setBusy(false); }
         }} />
