@@ -323,30 +323,33 @@ test.describe("workspace navigation browser coverage", () => {
       await context.addCookies([{ name: "zooka_lang", value: lang, url: baseURL ?? "http://localhost:3000" }]);
       await signIn(page);
       await page.goto("/settings");
-      const name = page.locator("#profile input[type=text], #profile input:not([type])");
+      // Streamed HTML may also contain a hidden pending tree during hydration.
+      const card = (id: string) => page.locator("main li#" + id).filter({ visible: true });
+      const name = card("profile").getByRole("textbox");
       for (const width of [390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         const value = ar ? "اختبار " + width : "Test " + width;
         await name.fill(value);
-        await page.locator("#profile").getByRole("button", { name: ar ? "حفظ" : "Save", exact: true }).click();
-        await expect(page.locator("#profile [role=status]")).toHaveText(ar ? "تم الحفظ" : "Saved");
+        await card("profile").getByRole("button", { name: ar ? "حفظ" : "Save", exact: true }).click();
+        await expect(card("profile").getByRole("status")).toHaveText(ar ? "تم الحفظ" : "Saved");
         await page.reload();
         await expect(name).toHaveValue(value);
-        await expect(page.locator("#security")).toContainText(ar ? "آخر عمليات تسجيل الدخول" : "Recent sign-ins");
-        await expect(page.locator("#developer")).toContainText("/api/webhooks/workspace");
+        await expect(card("security")).toContainText(ar ? "آخر عمليات تسجيل الدخول" : "Recent sign-ins");
+        await expect(card("developer")).toContainText("/api/webhooks/workspace");
         for (const section of ["notifications", "privacy"]) {
-          const off = page.locator("#" + section).getByRole("button", { name: ar ? "إيقاف" : "Disable", exact: true });
+          const off = card(section).getByRole("button", { name: ar ? "إيقاف" : "Disable", exact: true });
           await off.click();
           await expect(off).toHaveAttribute("aria-pressed", "true");
         }
-        await expect(page.locator('#data a[download]')).toHaveAttribute("href", "/api/account/export");
+        await expect(card("data").locator("a[download]")).toHaveAttribute("href", "/api/account/export");
         for (const id of ["profile", "security", "developer", "notifications", "privacy", "data"]) {
-          const section = page.locator("#" + id);
+          const section = card(id);
+          await expect(section).toHaveCount(1);
           await expect(section).toBeVisible();
           expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         }
       }
-      await page.locator("#profile").getByRole("button", { name: ar ? "استعادة الافتراضي" : "Reset", exact: true }).click();
+      await card("profile").getByRole("button", { name: ar ? "استعادة الافتراضي" : "Reset", exact: true }).click();
       await expect(name).toHaveValue("");
     });
   }
