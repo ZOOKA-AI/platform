@@ -14,11 +14,12 @@ export default async function WorkspaceAgentsPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
-      <header>
-        <h1 className="text-lg font-semibold">Agents</h1>
+      <header dir={lang === "ar" ? "rtl" : "ltr"}>
+        <h1 className="text-lg font-semibold">{lang === "ar" ? "الوكلاء" : "Agents"}</h1>
         <p className="text-sm opacity-70">
-          Each agent runs only the tools you assign, under the model you choose. A tool that is missing here is one the
-          platform cannot execute.
+          {lang === "ar"
+            ? "كل وكيل بيشتغل بالأدوات اللي تديهاله بس. الحذف والرسائل باسمك والصرف بيستنوا موافقتك."
+            : "Each agent uses only the tools you give it. Deletes, messages in your name and spending wait for your approval."}
         </p>
       </header>
       <AgentManager canManage={canManage} lang={lang} />

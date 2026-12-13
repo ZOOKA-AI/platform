@@ -4,6 +4,8 @@ import { z } from "zod";
 import { listActions } from "@/lib/actions/catalog";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { listAgents, listApprovals } from "@/lib/agents/command-center";
+import { AGENT_TEMPLATE_IDS, AGENT_TEMPLATES } from "@/lib/agents/agent-templates";
+import { createAgentFromTemplate } from "@/lib/agents/create-from-template";
 import { listSchedules } from "@/lib/agents/schedule";
 import { CONNECTOR_STATE_LABELS } from "@/lib/agent/connector-status";
 import { type AgentPrincipal, decide } from "@/lib/agent/permissions";
@@ -277,6 +279,41 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
             project: pick(created.project as unknown as Record<string, unknown>, ["id", "name", "status", "createdAt"]),
             openAt: "/workspace/projects",
           };
+        } catch (error) {
+          return { ...failure(error), code: "create_failed" };
+        }
+      },
+    }),
+
+    // "Make me an agent that does X": the model picks the closest ready-made agent, which comes
+    // with the right tools and instructions. Owner or admin only, checked when it runs. Adding an
+    // agent changes nothing outside ZOOKA and can be disabled on the Agents page; the agent's own
+    // deletes, messages in the user's name and spending still wait for approval.
+    createWorkspaceAgent: tool({
+      description: `Add a ready-made agent to this workspace when the user asks for an agent that does something. Pick the template that fits best: ${AGENT_TEMPLATES.map(
+        (template) => `${template.id} (${template.description.en})`,
+      ).join("; ")}. If none fits, say which of these is closest and what it cannot do, instead of creating one. Returns the agent's id and the Agents page, where the user presses Run; never claim it ran anything.`,
+      inputSchema: z.object({
+        templateId: z.enum(AGENT_TEMPLATE_IDS),
+        displayName: z.string().trim().min(2).max(120).optional(),
+      }),
+      // Like creating a project, adding an agent changes the workspace, so the user approves the
+      // exact call first (one tap in chat).
+      needsApproval: true,
+      execute: async ({ templateId, displayName }) => {
+        const decision = decide(principal, { action: "CREATE", minimumRole: "admin", requiresAgentEntitlement: false });
+        if (!decision.allowed) {
+          return {
+            ok: false as const,
+            code: "permission_denied",
+            state: "PERMISSION_DENIED",
+            error: "إضافة الوكلاء متاحة لمالك مساحة العمل أو مديرها فقط.",
+          };
+        }
+        try {
+          const created = await scoped(() => createAgentFromTemplate({ organizationId, templateId, displayName }));
+          if (!created.ok) return { ok: false as const, code: created.error, error: "لم يتم إنشاء الوكيل." };
+          return { ok: true as const, agent: created.agent, runTool: created.runTool, openAt: "/workspace/agents" };
         } catch (error) {
           return { ...failure(error), code: "create_failed" };
         }

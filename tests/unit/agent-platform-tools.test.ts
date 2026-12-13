@@ -13,6 +13,12 @@ vi.mock("@/lib/projects/store", () => ({
 }));
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: (_context: unknown, work: () => unknown) => work() }));
 vi.mock("@/lib/agents/command-center", () => ({ listAgents: vi.fn(async () => []), listApprovals: vi.fn(async () => []) }));
+const createAgentFromTemplate = vi.fn(async (input: { organizationId: string; templateId: string }) => ({
+  ok: true as const,
+  agent: { id: "a1", slug: `${input.templateId}-abc123`, displayName: "x" },
+  runTool: "connector_catalog",
+}));
+vi.mock("@/lib/agents/create-from-template", () => ({ createAgentFromTemplate }));
 vi.mock("@/lib/agents/schedule", () => ({ listSchedules: vi.fn(async () => []) }));
 vi.mock("@/lib/db/queries", () => ({ getAdminOverview: vi.fn(async () => ({})), getWorkspaceBilling: vi.fn(async () => ({})) }));
 vi.mock("@/lib/db/skills", () => ({ listWorkspaceSkills: vi.fn(async () => skills) }));
@@ -76,4 +82,20 @@ test("draft skill packs do not displace enabled workspace skills in tool discove
   assert.deepEqual(result, {
     ok: true, count: 1, skills: [{ name: "existing", description: "Active skill", enabled: true }],
   });
+});
+
+test("adding a ready-made agent from chat needs approval and a workspace owner/admin", async () => {
+  createAgentFromTemplate.mockClear();
+  const member = createPlatformTools({ ...base, workspaceRole: "member" }) as unknown as Record<string, Exec>;
+  assert.equal(member.createWorkspaceAgent.needsApproval, true);
+  const denied = await member.createWorkspaceAgent.execute({ templateId: "writer" }, { toolCallId: "t" });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, "permission_denied");
+  assert.equal(createAgentFromTemplate.mock.calls.length, 0);
+
+  const owner = createPlatformTools({ ...base, workspaceRole: "owner" }) as unknown as Record<string, Exec>;
+  const ok = await owner.createWorkspaceAgent.execute({ templateId: "writer" }, { toolCallId: "t" });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.openAt, "/workspace/agents");
+  assert.equal(createAgentFromTemplate.mock.calls[0][0].organizationId, "org1");
 });
