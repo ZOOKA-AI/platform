@@ -979,7 +979,15 @@ export async function finishExecution(input: {
   evidenceRef?: string | null;
   error?: string | null;
 }) {
-  const [row] = await db
+  return db.transaction(async (tx) => {
+    // The lease check must happen after a possible row-lock wait.
+    const [locked] = await tx.select({ id: agentExecution.id }).from(agentExecution)
+      .where(and(eq(agentExecution.id, input.executionId), eq(agentExecution.organizationId, input.organizationId), eq(agentExecution.status, "running")))
+      .for("update").limit(1);
+    if (!locked) {
+      return null;
+    }
+    const [row] = await tx
     .update(agentExecution)
     .set({
       status: input.status,
@@ -1006,7 +1014,8 @@ export async function finishExecution(input: {
       )
     )
     .returning();
-  return row ?? null;
+    return row ?? null;
+  });
 }
 
 /**

@@ -18,7 +18,7 @@ vi.mock("@/lib/db/queries", () => ({
     return state.db;
   },
 }));
-import { settleWorkerSuccess } from "@/lib/agents/command-center";
+import { finishExecution, settleWorkerSuccess } from "@/lib/agents/command-center";
 import { heartbeat, reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 
 const taskId = "11111111-1111-4111-8111-111111111111";
@@ -182,6 +182,16 @@ describe.skipIf(!permitted)("atomic worker completion", () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
     expect(await renewal).toBeNull();
+  });
+  test("finish waiting on row lock cannot close an expired lease", async () => {
+    await pg.exec(`UPDATE "AgentExecution" SET "leaseExpiresAt" = clock_timestamp() + interval '200 milliseconds'`);
+    let closing: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      await tx`SELECT id FROM "AgentExecution" WHERE id = ${executionId} FOR UPDATE`;
+      closing = finishExecution({ organizationId: "org-a", executionId, status: "failed", durationMs: 10 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(await closing).toBeNull();
   });
   test("cannot report cancelled task", async () => {
     await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'`);
