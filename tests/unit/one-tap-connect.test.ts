@@ -6,12 +6,16 @@ const {
   requireWorkspaceRole,
   saveIntegrationConnection,
   getIntegrationTokens,
+  readActiveTokenSnapshot,
+  replaceTokensIfUnchanged,
   guardedFetch,
   getWorkspaceEntitlements,
 } = vi.hoisted(() => ({
   requireWorkspaceRole: vi.fn(),
   saveIntegrationConnection: vi.fn(),
   getIntegrationTokens: vi.fn(),
+  readActiveTokenSnapshot: vi.fn(),
+  replaceTokensIfUnchanged: vi.fn(),
   guardedFetch: vi.fn(),
   getWorkspaceEntitlements: vi.fn(),
 }));
@@ -20,6 +24,8 @@ vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole }));
 vi.mock("@/lib/integrations/catalog", () => ({
   saveIntegrationConnection,
   getIntegrationTokens,
+  readActiveTokenSnapshot,
+  replaceTokensIfUnchanged,
 }));
 vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements }));
@@ -64,7 +70,13 @@ beforeEach(() => {
     role: "owner",
   });
   getWorkspaceEntitlements.mockResolvedValue({ canConnectIntegrations: true });
+  replaceTokensIfUnchanged.mockResolvedValue(true);
 });
+
+/** The active row a renewal reads: its ciphertext version and the decrypted credential. */
+function stored(tokens: Record<string, unknown>) {
+  readActiveTokenSnapshot.mockResolvedValue({ encrypted: "v1.stored", tokens });
+}
 
 describe("one-tap connect providers", () => {
   test("HubSpot and Airtable are one-tap providers once their app is registered", () => {
@@ -180,7 +192,7 @@ describe("HubSpot one-tap round trip", () => {
 
 describe("one-tap renewal", () => {
   test("renews with the stored refresh token and keeps the rotated one", async () => {
-    getIntegrationTokens.mockResolvedValue({
+    stored({
       accessToken: "old",
       tokenType: "bearer",
       connectedVia: "oauth",
@@ -192,8 +204,9 @@ describe("one-tap renewal", () => {
     );
     expect(await appConnectRenewer("airtable")("org-a", runDb)).toBe("new");
     expect(guardedFetch.mock.calls[0][0]).toBe("https://airtable.com/oauth2/v1/token");
-    expect(saveIntegrationConnection).toHaveBeenCalledWith(
+    expect(replaceTokensIfUnchanged).toHaveBeenCalledWith(
       expect.objectContaining({
+        previousEncrypted: "v1.stored",
         providerId: "airtable",
         tokens: expect.objectContaining({ accessToken: "new", refreshToken: "r-new" }),
       })
@@ -201,7 +214,7 @@ describe("one-tap renewal", () => {
   });
 
   test("echoes the redirect the connection was made on", async () => {
-    getIntegrationTokens.mockResolvedValue({
+    stored({
       accessToken: "old",
       connectedVia: "oauth",
       refreshToken: "r",
@@ -216,9 +229,9 @@ describe("one-tap renewal", () => {
   });
 
   test("does nothing for a pasted key, without the app, or when refused", async () => {
-    getIntegrationTokens.mockResolvedValue({ accessToken: "pat-x", tokenType: "bearer" });
+    stored({ accessToken: "pat-x", tokenType: "bearer" });
     expect(await appConnectRenewer("hubspot")("org-a", runDb)).toBeNull();
-    getIntegrationTokens.mockResolvedValue({
+    stored({
       accessToken: "old",
       connectedVia: "oauth",
       refreshToken: "r",
@@ -227,7 +240,50 @@ describe("one-tap renewal", () => {
     expect(await appConnectRenewer("hubspot")("org-a", runDb)).toBeNull();
     vi.stubEnv("HUBSPOT_CLIENT_SECRET", "");
     expect(await appConnectRenewer("hubspot")("org-a", runDb)).toBeNull();
+    expect(replaceTokensIfUnchanged).not.toHaveBeenCalled();
+  });
+});
+
+describe("renewal never overwrites a newer state", () => {
+  const grant = { accessToken: "old", connectedVia: "oauth", refreshToken: "r-old" };
+
+  test("a disconnect or reconnect during the exchange drops this result", async () => {
+    stored(grant);
+    replaceTokensIfUnchanged.mockResolvedValue(false);
+    guardedFetch.mockResolvedValueOnce(json({ access_token: "new", refresh_token: "r-new" }));
+    // The credential that was not stored is never handed back for a retry.
+    expect(await appConnectRenewer("airtable")("org-a", runDb)).toBeNull();
     expect(saveIntegrationConnection).not.toHaveBeenCalled();
+  });
+
+  test("a disconnected connection is not renewed at all", async () => {
+    readActiveTokenSnapshot.mockResolvedValue(null);
+    expect(await appConnectRenewer("airtable")("org-a", runDb)).toBeNull();
+    expect(guardedFetch).not.toHaveBeenCalled();
+  });
+
+  test("parallel reads in one process spend the refresh token once", async () => {
+    stored(grant);
+    let release: (value: Response) => void = () => undefined;
+    guardedFetch.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }));
+    const renew = appConnectRenewer("airtable");
+    const both = Promise.all([renew("org-a", runDb), renew("org-a", runDb)]);
+    await Promise.resolve();
+    release(json({ access_token: "new", refresh_token: "r-new" }));
+    expect(await both).toEqual(["new", "new"]);
+    expect(guardedFetch).toHaveBeenCalledTimes(1);
+    expect(replaceTokensIfUnchanged).toHaveBeenCalledTimes(1);
+  });
+
+  test("another workspace's renewal is separate", async () => {
+    stored(grant);
+    guardedFetch.mockImplementation(async () => json({ access_token: "new" }));
+    await Promise.all([
+      appConnectRenewer("airtable")("org-a", runDb),
+      appConnectRenewer("airtable")("org-b", runDb),
+    ]);
+    expect(readActiveTokenSnapshot.mock.calls.map((call) => call[0]).sort()).toEqual(["org-a", "org-b"]);
+    expect(replaceTokensIfUnchanged.mock.calls.map((call) => call[0].workspaceId).sort()).toEqual(["org-a", "org-b"]);
   });
 });
 

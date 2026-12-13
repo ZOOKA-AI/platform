@@ -7,12 +7,16 @@ const {
   requireWorkspaceRole,
   saveIntegrationConnection,
   getIntegrationTokens,
+  readActiveTokenSnapshot,
+  replaceTokensIfUnchanged,
   guardedFetch,
   getWorkspaceEntitlements,
 } = vi.hoisted(() => ({
   requireWorkspaceRole: vi.fn(),
   saveIntegrationConnection: vi.fn(),
   getIntegrationTokens: vi.fn(),
+  readActiveTokenSnapshot: vi.fn(),
+  replaceTokensIfUnchanged: vi.fn(),
   guardedFetch: vi.fn(),
   getWorkspaceEntitlements: vi.fn(),
 }));
@@ -21,6 +25,8 @@ vi.mock("@/lib/auth/workspace", () => ({ requireWorkspaceRole }));
 vi.mock("@/lib/integrations/catalog", () => ({
   saveIntegrationConnection,
   getIntegrationTokens,
+  readActiveTokenSnapshot,
+  replaceTokensIfUnchanged,
 }));
 vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch }));
 vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements }));
@@ -64,7 +70,13 @@ beforeEach(() => {
     role: "owner",
   });
   getWorkspaceEntitlements.mockResolvedValue({ canConnectIntegrations: true });
+  replaceTokensIfUnchanged.mockResolvedValue(true);
 });
+
+/** The active row a renewal reads: its ciphertext version and the decrypted credential. */
+function stored(tokens: Record<string, unknown>) {
+  readActiveTokenSnapshot.mockResolvedValue({ encrypted: "v1.stored", tokens });
+}
 
 describe("Lovable connector spec", () => {
   test("is read-only and sends the versioned bearer header", () => {
@@ -195,7 +207,7 @@ describe("Lovable token renewal", () => {
   });
 
   test("does nothing for a pasted API key or without ZOOKA's app", async () => {
-    getIntegrationTokens.mockResolvedValue({ accessToken: "lov_x", tokenType: "bearer" });
+    stored({ accessToken: "lov_x", tokenType: "bearer" });
     expect(await renewLovableAccessToken("org-a", runDb)).toBeNull();
     vi.stubEnv("LOVABLE_CLIENT_SECRET", "");
     expect(await renewLovableAccessToken("org-a", runDb)).toBeNull();
@@ -203,7 +215,7 @@ describe("Lovable token renewal", () => {
   });
 
   test("swaps the refresh token for a new access token and keeps the rest", async () => {
-    getIntegrationTokens.mockResolvedValue({
+    stored({
       accessToken: "old",
       refreshToken: "r1",
       connectedVia: "oauth",
@@ -213,21 +225,22 @@ describe("Lovable token renewal", () => {
       json({ access_token: "new", refresh_token: "r2", expires_in: 3600 })
     );
     expect(await renewLovableAccessToken("org-a", runDb)).toBe("new");
-    expect(saveIntegrationConnection).toHaveBeenCalledWith(
+    expect(replaceTokensIfUnchanged).toHaveBeenCalledWith(
       expect.objectContaining({
+        previousEncrypted: "v1.stored",
         tokens: expect.objectContaining({ accessToken: "new", refreshToken: "r2" }),
       })
     );
   });
 
   test("a refused refresh reports null so the card asks to reconnect", async () => {
-    getIntegrationTokens.mockResolvedValue({
+    stored({
       accessToken: "old",
       refreshToken: "r1",
       connectedVia: "oauth",
     });
     guardedFetch.mockResolvedValueOnce(json({ error: "invalid_grant" }, 400));
     expect(await renewLovableAccessToken("org-a", runDb)).toBeNull();
-    expect(saveIntegrationConnection).not.toHaveBeenCalled();
+    expect(replaceTokensIfUnchanged).not.toHaveBeenCalled();
   });
 });

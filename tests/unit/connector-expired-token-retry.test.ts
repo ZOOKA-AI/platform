@@ -67,7 +67,7 @@ test("an expired one-click token is renewed and the read retried with the new on
 });
 
 test("a provider with no renewer is not retried", async () => {
-  catalog.getIntegrationTokens.mockResolvedValue({ accessToken: "xoxb-test-token-123456" });
+  catalog.getIntegrationTokens.mockResolvedValue({ accessToken: "fixture-access-token-1" });
   refresh.getTokenRenewer.mockReturnValue(undefined);
   const fetchSpy = vi.fn(async () => jsonResponse({ ok: false }, 401));
   vi.stubGlobal("fetch", fetchSpy);
