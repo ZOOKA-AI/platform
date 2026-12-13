@@ -366,6 +366,7 @@ export async function runTask(
   // Proof of life while the tool works, so a six-second read does not look like
   // a dead worker, and a frozen one stops looking alive within the lease.
   const beat = setInterval(() => {
+    if (controller.signal.aborted) return;
     step(() => heartbeat(executionId, agent.organizationId)).catch(
       () => undefined
     );
