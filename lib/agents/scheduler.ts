@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { withPlatformClient } from "@/lib/db/platform-client";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
@@ -234,7 +236,14 @@ export async function readWorkspaceQueue(organizationId: string, limit: number) 
   const read = () => workspaceQueue(organizationId, limit);
   return tenantScopeEnabled()
     ? withCommanderScope(organizationId, read)
-    : runInTenantPhase({ organizationId, userId: null }, read);
+    : runInTenantPhase({ organizationId, userId: null }, async () => {
+        // Even during the shared-connection rollout, provide a transaction-local
+        // tenant id for roles that enforce RLS. Explicit filters still apply.
+        const db = commanderActiveDb() as { execute: (query: unknown) => Promise<unknown> } | null;
+        if (!db) throw new Error("queue_database_scope_missing");
+        await db.execute(sql`select set_config('app.organization_id', ${organizationId}, true)`);
+        return read();
+      });
 }
 
 export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Promise<SchedulerResult> {

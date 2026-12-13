@@ -1,0 +1,42 @@
+import postgres from "postgres";
+import { expect, test, vi } from "vitest";
+const adminUrl = process.env.ZOOKA_TEST_QUEUE_ADMIN;
+const runtimeUrl = process.env.ZOOKA_TEST_QUEUE_RUNTIME;
+function disposable(value: string | undefined) {
+  try { const u = new URL(value ?? ""); return ["127.0.0.1", "localhost"].includes(u.hostname) && u.pathname === "/zooka_queue_rls_test"; } catch { return false; }
+}
+const permitted = process.env.ZOOKA_DISPOSABLE_PG === "1" && disposable(adminUrl) && disposable(runtimeUrl);
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
+
+test.skipIf(!permitted)("flag-off queue sets tenant context for an RLS-limited role", async () => {
+  vi.stubEnv("TENANT_RLS_ENABLED", "off");
+  vi.stubEnv("DATABASE_URL", runtimeUrl as string);
+  vi.stubEnv("POSTGRES_URL", runtimeUrl as string);
+  const admin = postgres(adminUrl as string, { max: 1 });
+  const runtime = postgres(runtimeUrl as string, { max: 1 });
+  try {
+    await admin.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision";
+      CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text);
+      CREATE TABLE "AgentApproval" ("taskId" uuid, "organizationId" text, status text);
+      CREATE TABLE "AgentDecision" ("organizationId" text, state text, "createdAt" timestamp);
+      INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),NULL,'a','a',NULL,'pending'), ('22222222-2222-4222-8222-222222222222','org-b',now(),NULL,'b','b',NULL,'pending');
+      INSERT INTO "AgentDecision" VALUES ('org-b','EMERGENCY_STOP',now());
+      GRANT SELECT ON "AgentTask", "AgentApproval", "AgentDecision" TO queue_isolated_runtime;
+      ALTER TABLE "AgentTask" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentTask" FORCE ROW LEVEL SECURITY;
+      ALTER TABLE "AgentApproval" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentApproval" FORCE ROW LEVEL SECURITY;
+      ALTER TABLE "AgentDecision" ENABLE ROW LEVEL SECURITY; ALTER TABLE "AgentDecision" FORCE ROW LEVEL SECURITY;
+      CREATE POLICY queue_task ON "AgentTask" USING ("organizationId" = current_setting('app.organization_id', true));
+      CREATE POLICY queue_approval ON "AgentApproval" USING ("organizationId" = current_setting('app.organization_id', true));
+      CREATE POLICY queue_decision ON "AgentDecision" USING ("organizationId" = current_setting('app.organization_id', true));`);
+    const rows = await runtime`select count(*)::int as n from "AgentTask"`;
+    expect(rows[0].n).toBe(0);
+    const { readWorkspaceQueue } = await import("@/lib/agents/scheduler");
+    const [a,b] = await Promise.all([readWorkspaceQueue("org-a", 10),readWorkspaceQueue("org-b", 10)]);
+    expect(a.runnable.map(task => task.organizationId)).toEqual(["org-a"]);
+    expect(b.stopped).toBe(true);
+    expect(b.runnable).toHaveLength(0);
+    const after = await runtime`select count(*)::int as n from "AgentTask"`;
+    expect(after[0].n).toBe(0);
+  } finally { await runtime.end(); await admin.end(); vi.unstubAllEnvs(); }
+});
