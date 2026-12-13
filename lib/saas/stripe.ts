@@ -2,11 +2,17 @@ import "server-only";
 
 import Stripe from "stripe";
 
+import { liveStripeAllowed, stripeKeyMode } from "@/lib/saas/stripe-mode";
+
 let stripeClient: Stripe | undefined;
 
 export function getStripe() {
   if (!process.env.STRIPE_SECRET_KEY) {
     throw new Error("STRIPE_SECRET_KEY is not configured");
+  }
+  // Test mode (a Sandbox) only, unless the owner switched live billing on: no real charge by accident.
+  if (stripeKeyMode(process.env.STRIPE_SECRET_KEY) === "live" && !liveStripeAllowed()) {
+    throw new Error("stripe_live_not_enabled");
   }
 
   stripeClient ??= new Stripe(process.env.STRIPE_SECRET_KEY, {
