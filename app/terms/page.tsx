@@ -10,7 +10,13 @@ export const metadata: Metadata = {
 import Link from "next/link";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
-import { LEGAL_ADDRESS, LEGAL_ENTITY_NAME, CONTACT_EMAIL } from "@/lib/legal-entity";
+import {
+  CONTACT_EMAIL,
+  LEGAL_ADDRESS,
+  LEGAL_ENTITY_NAME,
+  SUPPORT_PHONE_DISPLAY,
+  SUPPORT_PHONE_E164,
+} from "@/lib/legal-entity";
 
 async function TermsContent() {
   const lang = await getLang();
@@ -47,6 +53,14 @@ async function TermsContent() {
           {ar ? "للتواصل: " : "Contact: "}
           <a className="underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
         </p>
+        {SUPPORT_PHONE_E164 && SUPPORT_PHONE_DISPLAY ? (
+          <p className="text-muted-foreground">
+            {ar ? "الهاتف: " : "Phone: "}
+            <a className="underline" dir="ltr" href={`tel:${SUPPORT_PHONE_E164}`}>
+              {SUPPORT_PHONE_DISPLAY}
+            </a>
+          </p>
+        ) : null}
       </section>
 
       <section className="flex flex-col gap-4 text-sm leading-relaxed">
