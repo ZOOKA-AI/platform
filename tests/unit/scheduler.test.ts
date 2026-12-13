@@ -179,6 +179,78 @@ describe.skipIf(!ready)("scheduler", () => {
     assert.equal(orgs.size, 2, "the busier workspace did not starve the quieter one");
   });
 
+  test("a task waiting for approval does not hold up the work queued behind it", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const [held, next] = await queue(ORG_A, 2);
+    const [other] = await queue(ORG_B, 1);
+    await admin`update "AgentTask" set "createdAt" = now() - interval '6 days' where id = ${held}`;
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+                values (${held}, ${ORG_A}, 'owner sign-off', 'pending')`;
+
+    for (let pass = 0; pass < 2; pass += 1) {
+      const result = await runScheduler({ batchSize: 4, globalLimit: 4, perOrganizationLimit: 1, fetchImpl: okFetch });
+      if (pass === 0) {
+        const picked = result.outcomes.map((o) => o.taskId).sort();
+        assert.deepEqual(picked, [next, other].sort(), "the held task was passed over, not retried");
+        const [row] = await admin`select detail from "SchedulerRun" where id = ${String(result.schedulerRunId)}`;
+        assert.equal((row.detail as { queue: { waitingApproval: number } }).queue.waitingApproval, 1);
+      } else {
+        assert.equal(result.outcomes.some((o) => o.taskId === held), false, "still waiting, never dispatched");
+      }
+    }
+    const [task] = await admin`select status from "AgentTask" where id = ${held}`;
+    assert.equal(task.status, "pending", "waiting for the owner is not a failure");
+  });
+
+  test("a decided approval releases the task to the queue exactly once", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const [held] = await queue(ORG_A, 1);
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+                values (${held}, ${ORG_A}, 'owner sign-off', 'pending')`;
+    const before = await runScheduler({ batchSize: 2, globalLimit: 2, perOrganizationLimit: 2, fetchImpl: okFetch });
+    assert.equal(before.attempted, 0);
+
+    await admin`update "AgentApproval" set status = 'rejected', "decidedBy" = 'owner', "decidedAt" = now() where "taskId" = ${held}`;
+    const after = await runScheduler({ batchSize: 2, globalLimit: 2, perOrganizationLimit: 2, fetchImpl: okFetch });
+    assert.deepEqual(after.outcomes.map((o) => o.taskId), [held]);
+    const [task] = await admin`select status from "AgentTask" where id = ${held}`;
+    assert.equal(task.status, "failed", "a refused approval closes the task instead of looping");
+    const again = await runScheduler({ batchSize: 2, globalLimit: 2, perOrganizationLimit: 2, fetchImpl: okFetch });
+    assert.equal(again.attempted, 0, "nothing is dispatched twice");
+  });
+
+  test("a workspace may run two tasks in one pass, and they run side by side", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    await queue(ORG_A, 3);
+    const result = await runScheduler({ batchSize: 5, globalLimit: 5, perOrganizationLimit: 2, fetchImpl: okFetch });
+    assert.equal(result.attempted, 2);
+    assert.equal(new Set(result.outcomes.map((o) => o.taskId)).size, 2, "two different tasks, no duplicate");
+  });
+
+  test("an emergency-stopped workspace is left alone while others keep running", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    await queue(ORG_A, 2);
+    const [other] = await queue(ORG_B, 1);
+    await admin`insert into "AgentDecision" (title, body, state, "organizationId")
+                values ('Emergency stop', 'test', 'EMERGENCY_STOP', ${ORG_A})`;
+    try {
+      const result = await runScheduler({ batchSize: 4, globalLimit: 4, perOrganizationLimit: 2, fetchImpl: okFetch });
+      assert.deepEqual(result.outcomes.map((o) => o.taskId), [other]);
+      const [row] = await admin`select detail from "SchedulerRun" where id = ${String(result.schedulerRunId)}`;
+      assert.equal((row.detail as { queue: { stopped: number } }).queue.stopped, 1);
+    } finally {
+      await admin`delete from "AgentDecision" where "organizationId" = ${ORG_A}`;
+    }
+  });
+
   test("the global limit caps the whole batch", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;

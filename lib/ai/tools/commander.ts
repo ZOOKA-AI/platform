@@ -83,7 +83,21 @@ export function createCommanderTools(input: {
         } catch {
           liveExecutors = 0;
         }
+        // No external worker: the app can still run a task that names one of its own tools,
+        // as an agent of this workspace that is allowed that tool.
+        let inProcessTool: string | null = null;
         if (liveExecutors === 0) {
+          try {
+            const dispatch = await import("@/lib/agents/in-process-dispatch");
+            const tool = dispatch.namedWorkerTool(title, instruction, payload as Record<string, unknown> | undefined);
+            if (tool && (await scoped(() => dispatch.canRunInProcess(input.organizationId, tool)))) {
+              inProcessTool = tool;
+            }
+          } catch {
+            inProcessTool = null;
+          }
+        }
+        if (liveExecutors === 0 && !inProcessTool) {
           return {
             ok: false,
             queued: false,
@@ -100,10 +114,14 @@ export function createCommanderTools(input: {
             instruction,
             priority: priority ?? "normal",
             approvalRequired: approvalRequired ?? false,
-            payload: payload ?? null,
+            payload: inProcessTool && !payload ? { tool: inProcessTool } : (payload ?? null),
             createdBy,
           })
         );
+        if (inProcessTool) {
+          const dispatch = await import("@/lib/agents/in-process-dispatch");
+          dispatch.startInBackground(input.organizationId, task.id, input.userId);
+        }
         return {
           ok: true,
           taskId: task.id,
@@ -114,7 +132,9 @@ export function createCommanderTools(input: {
           // Spelled out so the model has no room to describe this as finished.
           note: task.approvalRequired
             ? "Queued and gated: it will not run until an owner or admin approves it in the Commander approvals screen."
-            : "Queued. No agent has run it yet; this status comes from the database.",
+            : inProcessTool
+              ? "Queued and starting now inside the app. Nothing has finished yet: read getExecutionStatus before saying it is done."
+              : "Queued. No agent has run it yet; this status comes from the database.",
         };
       },
     }),

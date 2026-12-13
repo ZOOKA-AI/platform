@@ -198,7 +198,8 @@ test("a refused oldest task leaves the queue so the next task runs on pass two",
     });
   });
 
-  const first = await runScheduler();
+  // One task per pass, so the refusal of the oldest is what frees the next.
+  const first = await runScheduler({ perOrganizationLimit: 1 });
   expect(first.outcomes[0]).toMatchObject({
     taskId: taskA,
     status: "rejected",
@@ -210,7 +211,7 @@ test("a refused oldest task leaves the queue so the next task runs on pass two",
   });
   expect((await taskRow(taskB)).status).toBe("pending");
 
-  const second = await runScheduler();
+  const second = await runScheduler({ perOrganizationLimit: 1 });
   expect(second.outcomes[0]).toMatchObject({
     taskId: taskB,
     status: "completed",
@@ -254,7 +255,8 @@ test.each([
       status: "failed",
       evidence: `Rejected before claim: ${error}`,
     });
-    expect(state.scopes).toEqual([ORG_A, ORG_A]);
+    // One scope for the queue read, one for the dispatch and one for the failure.
+    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
     expect(state.runTask).not.toHaveBeenCalled();
   }
 );
@@ -271,7 +273,7 @@ test.each([
     status: "failed",
     evidence: `Rejected before claim: ${error}`,
   });
-  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
+  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A]);
 });
 
 test.each([
@@ -295,7 +297,7 @@ test.each([
       status: "pending",
       evidence: null,
     });
-    expect(state.scopes).toEqual([ORG_A, ORG_A]);
+    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
   }
 );
 

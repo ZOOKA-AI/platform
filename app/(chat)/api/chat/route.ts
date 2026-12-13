@@ -41,6 +41,7 @@ import {
 } from "@/lib/ai/provider-diagnostics";
 import {
   allowedModelIds,
+  chatModels,
   modelSupportsTools,
   normalizeModelId,
   paidModelIds,
@@ -711,6 +712,10 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     }
 
     const isReasoningModel = !supportsTools;
+    // The picker's reasoning group keeps its tools and also shows its thinking to the user.
+    const showsReasoning =
+      isReasoningModel ||
+      chatModels.some((model) => model.id === selectedChatModel && model.provider === "reasoning");
 
     const modelMessages = await convertToModelMessages(
       await resolvePrivateImageMessages(
@@ -1158,7 +1163,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         // below lands inside the same assistant message, after every model chunk.
         const pipeRound = async (round: ReturnType<typeof runRound>, first: boolean) => {
           const uiStream = round.toUIMessageStream({
-            sendReasoning: isReasoningModel,
+            sendReasoning: showsReasoning,
             sendStart: first,
             sendFinish: false,
             onError: handleModelError,
