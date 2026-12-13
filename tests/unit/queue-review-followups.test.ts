@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
  * Follow-ups to the review of the queue release (#582):
  * (the flag-off queue read is fixed separately, in #583);
  * - only the latest approval request of a task decides whether it waits;
- * - the chat path starts a run only while the workspace is under its running limit;
+ * - the chat path leaves the running limit to the atomic admission in runOwnedTask;
  * - a dispatch that never settles is cut off by a deadline.
  */
 
@@ -51,7 +51,7 @@ vi.mock("@/lib/agents/command-center", () => ({
 }));
 
 import { workspaceQueue } from "@/lib/agents/queue-candidates";
-import { startInBackground, workspaceHasRoom } from "@/lib/agents/in-process-dispatch";
+import { startInBackground } from "@/lib/agents/in-process-dispatch";
 import { DispatchDeadline, withDeadline } from "@/lib/agents/scheduler";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -133,45 +133,16 @@ describe("only the latest approval request decides", () => {
   });
 });
 
-describe("the chat path obeys the workspace's running limit", () => {
-  async function running(n: number) {
-    for (let i = 0; i < n; i += 1) {
-      const id = await task(`running ${i}`);
-      await pg.query(
-        `insert into "AgentExecution" ("taskId", "organizationId", tool, status) values ($1, $2, 'workspace_readiness_inspect', 'running')`,
-        [id, ORG]
-      );
-    }
-  }
-
-  test("room is counted from running executions, the same rows the scheduler counts", async () => {
+describe("the chat path leaves the limit to the atomic admission", () => {
+  test("every chat start goes to runOwnedTask, which admits it together with its claim", async () => {
     process.env.TENANT_RLS_ENABLED = "on";
-    process.env.SCHEDULER_PER_ORG_LIMIT = "2";
-    const { withCommanderScope } = await import("@/lib/agents/commander-scope");
-    await running(1);
-    expect(await withCommanderScope(ORG, () => workspaceHasRoom(ORG))).toBe(true);
-    await running(1);
-    expect(await withCommanderScope(ORG, () => workspaceHasRoom(ORG))).toBe(false);
-  });
-
-  test("a workspace at its limit keeps the task pending instead of starting it", async () => {
-    process.env.TENANT_RLS_ENABLED = "on";
-    process.env.SCHEDULER_PER_ORG_LIMIT = "2";
-    await running(2);
     const id = await task("chat task");
-    startInBackground(ORG, id, null);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(state.runOwnedTask).not.toHaveBeenCalled();
-  });
-
-  test("a workspace below its limit starts the task", async () => {
-    process.env.TENANT_RLS_ENABLED = "on";
-    process.env.SCHEDULER_PER_ORG_LIMIT = "2";
-    await running(1);
-    const id = await task("chat task");
+    state.runOwnedTask.mockResolvedValue({ ok: false, status: "rejected", error: "workspace_at_capacity" });
     startInBackground(ORG, id, null);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(state.runOwnedTask).toHaveBeenCalledWith(ORG, id, null);
+    // A full workspace is not a final refusal: the task stays pending for the next pass.
+    expect(state.settled).toHaveBeenCalledWith(ORG, id, expect.objectContaining({ error: "workspace_at_capacity" }));
   });
 });
 

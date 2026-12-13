@@ -6,6 +6,7 @@ import {
   getTask,
   settleRefusedTask,
 } from "@/lib/agents/command-center";
+import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
@@ -27,7 +28,13 @@ export async function runOwnedTask(
   | WorkerOutcome
   | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
-  const work = await withCommanderScope(
+  type Refusal = { ok: false; status: "rejected"; taskId: string; error: string };
+  type Admitted = {
+    kind: "run";
+    agent: unknown;
+    toolInput: { taskId: string; tool: string; payload: ReturnType<typeof toolPayloadFor> };
+  };
+  const work = await withCommanderScope<Refusal | Admitted>(
     organizationId,
     async () => {
       const task = await getTask({ organizationId, taskId });
@@ -65,34 +72,25 @@ export async function runOwnedTask(
           error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
         };
       }
-      const toolInput = {
-        taskId,
-        tool,
-        payload: toolPayloadFor(tool, payload),
+      return {
+        kind: "run" as const,
+        agent,
+        toolInput: { taskId, tool, payload: toolPayloadFor(tool, payload) },
       };
-      // skill_run includes the readiness read, so it takes the same committed-step path.
-      if (tool !== "workspace_readiness_inspect" && tool !== "skill_run") {
-        return {
-          kind: "inline" as const,
-          outcome: await runTask(agent as never, toolInput),
-        };
-      }
-      return { kind: "inspection" as const, agent, toolInput };
     },
     userId
   );
 
-  if (work.kind !== "inline" && work.kind !== "inspection") {
+  if ("ok" in work) {
     return work;
   }
-  if (work.kind === "inline") {
-    return work.outcome;
-  }
-  // Commit an inspector attempt before its independent read. If PostgreSQL
-  // aborts that read, record the failure in a fresh tenant-scoped transaction.
+  // Every step is its own short tenant transaction, so the claim, lease and heartbeats commit as
+  // they happen and an inspector attempt commits before its independent read. The claim step also
+  // takes the workspace's admission decision: a full workspace leaves the task pending.
   return runTask(work.agent as never, {
     ...work.toolInput,
-    step: (perform) => withCommanderScope(organizationId, perform, userId),
+    step: admittedStep(organizationId, userId),
+    admission: () => admitWorkspaceRun(organizationId),
   });
 }
 

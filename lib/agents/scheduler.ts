@@ -4,6 +4,7 @@ import {
   failPendingTask,
   firstAgentIdentityWithTool,
 } from "@/lib/agents/command-center";
+import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
@@ -467,19 +468,22 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
             error: "named_secret_not_supported",
           };
         }
-        const outcome = await withCommanderScope(task.organizationId, () =>
-          runTask(agent as never, {
-            taskId: task.id,
-            tool,
-            fetchImpl: config.fetchImpl,
-            payload: task.payload?.tool === "github_repo_probe"
-              ? task.payload
-              : toolPayloadFor(tool, {
-                  ...(task.payload?.tool === "load_skill" ? {} : argumentsFromText(tool, task)),
-                  ...(task.payload ?? {}),
-                }),
-          })
-        );
+        // Each step is its own short workspace transaction, and the claim step takes the same
+        // admission decision as the chat path, so a chat start racing this pass cannot push the
+        // workspace past its limit.
+        const outcome = await runTask(agent as never, {
+          taskId: task.id,
+          tool,
+          fetchImpl: config.fetchImpl,
+          payload: task.payload?.tool === "github_repo_probe"
+            ? task.payload
+            : toolPayloadFor(tool, {
+                ...(task.payload?.tool === "load_skill" ? {} : argumentsFromText(tool, task)),
+                ...(task.payload ?? {}),
+              }),
+          step: admittedStep(task.organizationId),
+          admission: () => admitWorkspaceRun(task.organizationId, config.perOrganizationLimit),
+        });
         if (isPermanentPreClaimRefusal(outcome)) {
           await failPreClaimRejection(task, outcome.error);
         }

@@ -292,7 +292,11 @@ test.each([
     status: "failed",
     evidence: `Rejected before claim: ${error}`,
   });
-  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A]);
+  // The run itself opens its own short scope per step, so it adds no outer scope here.
+  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
+  const [, input] = state.runTask.mock.calls[0] as [unknown, { step?: unknown; admission?: unknown }];
+  expect(typeof input.step).toBe("function");
+  expect(typeof input.admission).toBe("function");
 });
 
 test.each([
@@ -316,7 +320,7 @@ test.each([
       status: "pending",
       evidence: null,
     });
-    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
+    expect(state.scopes).toEqual([ORG_A, ORG_A]);
   }
 );
 

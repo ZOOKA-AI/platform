@@ -167,6 +167,12 @@ export async function runTask(
      * their own tenant scope, leave it unset and nothing changes for them.
      */
     step?: <T>(work: () => Promise<T>) => Promise<T>;
+    /**
+     * Whether the workspace may start one more run, decided in the same step as the claim. Callers
+     * that pass it also pass a `step` that is one real transaction (`admittedStep`), so the decision
+     * and the claim it admits commit together.
+     */
+    admission?: () => Promise<boolean>;
   }
 ): Promise<WorkerOutcome> {
   const tool = WORKER_TOOLS[input.tool];
@@ -296,6 +302,10 @@ export async function runTask(
     // a stopped workspace's queued tasks stay queued and untouched.
     if (await isEmergencyStopped(agent.organizationId)) {
       return { kind: "rejected" as const, error: "emergency_stop" };
+    }
+    // A full workspace leaves the task pending; the next pass or start tries again.
+    if (input.admission && !(await input.admission())) {
+      return { kind: "rejected" as const, error: "workspace_at_capacity" };
     }
     const claim = await claimTask(agent as never, input.taskId);
     if (!claim.ok) {

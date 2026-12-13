@@ -710,6 +710,8 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("the scheduler recovers its pending evolution task on the next tick", async () => {
+    // Earlier tests leave live runs in this workspace on purpose; this one needs a free place.
+    await admin`update "AgentExecution" set status = 'failed' where status = 'running'`;
     const { enqueueDailyEvolution } = await import("@/lib/evolution/daily-trigger");
     const { dubaiDate, EVOLUTION_TOOL, evolutionTaskTitle } = await import("@/lib/evolution/daily-cycle");
     const when = new Date();
@@ -767,6 +769,8 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("the daily cron runs today's cycles and recovers only existing work from the preceding Dubai day", async () => {
+    // Earlier tests leave live runs in this workspace on purpose; this one needs a free place.
+    await admin`update "AgentExecution" set status = 'failed' where status = 'running'`;
     const { enqueueDailyEvolution } = await import("@/lib/evolution/daily-trigger");
     const { dubaiDate, EVOLUTION_TOOL, evolutionTaskTitle } = await import("@/lib/evolution/daily-cycle");
     const older = new Date("2026-12-29T20:15:00Z");
@@ -857,6 +861,8 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("runOwnedTask runs a known task inside its own workspace only, without the cross-tenant scheduler", async () => {
+    // Earlier tests leave live runs in this workspace on purpose; this one needs a free place.
+    await admin`update "AgentExecution" set status = 'failed' where status = 'running'`;
     const { runOwnedTask } = await import("@/lib/agents/run-owned-task");
     const [project] = await admin`insert into "AgentProject" ("organizationId", name) values (${ORG_A}, ${`Owned ${Date.now()}`}) returning id`;
     const date = new Date(Date.UTC(1990, 0, 1) + (Math.floor(Date.now() / 1000) % 3_000) * 86_400_000).toISOString().slice(0, 10);
