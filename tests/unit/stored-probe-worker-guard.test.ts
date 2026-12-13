@@ -36,6 +36,7 @@ vi.mock("@/lib/agents/agent-tools", () => ({
 vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderTenant: (handler: unknown) => handler }));
 vi.mock("@/lib/agents/worker-lease", () => ({
   HEARTBEAT_MS: 30000,
+  LEASE_MS: 90000,
   heartbeat: async () => true,
   idempotencyKey: () => "idempotency",
   leaseDeadline: () => new Date(),

@@ -66,7 +66,7 @@ export async function reclaimExpiredLeases(
             eq(agentExecution.id, row.executionId),
             eq(agentExecution.organizationId, row.organizationId),
             eq(agentExecution.status, "running"),
-            lt(agentExecution.leaseExpiresAt, new Date())
+            lt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
           )
         )
         .returning({ id: agentExecution.id });

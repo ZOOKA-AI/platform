@@ -19,7 +19,7 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 import { settleWorkerSuccess } from "@/lib/agents/command-center";
-import { heartbeat } from "@/lib/agents/worker-lease";
+import { heartbeat, reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 
 const taskId = "11111111-1111-4111-8111-111111111111";
 const executionId = "22222222-2222-4222-8222-222222222222";
@@ -156,6 +156,15 @@ describe.skipIf(!permitted)("atomic worker completion", () => {
       await tx.execute(query`SELECT pg_sleep(0.2)`);
       expect(await heartbeat(executionId, "org-a")).toBeNull();
     }));
+  });
+  test("recovery uses database clock even if application clock is ahead", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2099-01-01T00:00:00Z"));
+    try {
+      const repaired = await reclaimExpiredLeases(async (_org, fn) => fn(), [{ executionId, taskId, organizationId: "org-a", tool: "github_repo_inspect" }], () => true);
+      expect(repaired).toEqual([]);
+      expect(await statuses()).toEqual({ task: "in_progress", execution: "running" });
+    } finally { vi.useRealTimers(); }
   });
   test("cannot report cancelled task", async () => {
     await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'`);

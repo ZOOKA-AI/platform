@@ -33,6 +33,7 @@ vi.mock("@/lib/agents/command-center", () => ({
 }));
 vi.mock("@/lib/agents/worker-lease", () => ({
   HEARTBEAT_MS: 30_000,
+  LEASE_MS: 90_000,
   heartbeat: async () => ({ id: "execution-a" }),
   idempotencyKey: () => "key",
   leaseDeadline: () => new Date(),

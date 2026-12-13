@@ -914,7 +914,7 @@ export async function startExecution(input: {
   agentId: string;
   tool: string;
   attempt: number;
-  leaseExpiresAt?: Date | null;
+  leaseDurationMs?: number | null;
   idempotencyKey?: string | null;
 }) {
   // Check first: once a statement fails inside the tenant transaction the whole
@@ -945,8 +945,10 @@ export async function startExecution(input: {
         tool: input.tool,
         attempt: input.attempt,
         status: "running",
-        leaseExpiresAt: input.leaseExpiresAt ?? null,
-        heartbeatAt: new Date(),
+        leaseExpiresAt: input.leaseDurationMs != null
+          ? sql`clock_timestamp() + ${input.leaseDurationMs} * interval '1 millisecond'`
+          : null,
+        heartbeatAt: sql`clock_timestamp()`,
         idempotencyKey: input.idempotencyKey ?? null,
       })
       .returning();

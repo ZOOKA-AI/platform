@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never",
   beats: 0,
   settleRejected: false,
+  cancelAtSettlement: false,
   cancelled: false,
   ownsLease: true,
   slowSettlement: false,
@@ -77,6 +78,7 @@ vi.mock("@/lib/agents/command-center", () => ({
   },
   reportLoadedSkill: async () => true,
   settleWorkerSuccess: async (_agent: unknown, input: { summary: string }) => {
+    if (state.cancelAtSettlement) { state.cancelled = true; return false; }
     if (!state.ownsLease || state.settleRejected) return false;
     state.reports.push({ status: "completed" });
     state.finished.push({ status: "succeeded", resultSummary: input.summary });
@@ -92,6 +94,7 @@ vi.mock("@/lib/agents/agent-tools", () => ({
 }));
 vi.mock("@/lib/agents/worker-lease", () => ({
   HEARTBEAT_MS: 30_000,
+  LEASE_MS: 90_000,
   heartbeat: async () => { state.beats += 1; return state.ownsLease ? { id: "execution-a" } : null; },
   idempotencyKey: () => "attempt-a",
   leaseDeadline: () => new Date(),
@@ -134,6 +137,7 @@ beforeEach(() => {
   state.behavior = "success";
   state.beats = 0;
   state.settleRejected = false;
+  state.cancelAtSettlement = false;
   state.cancelled = false;
   state.ownsLease = true;
   state.slowSettlement = false;
@@ -191,6 +195,13 @@ describe("worker tool deadline and settlement", () => {
     void runTask(agent, input);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(state.beats).toBe(0);
+  });
+
+  test("cancellation during settlement closes execution as cancelled", async () => {
+    state.cancelAtSettlement = true;
+    expect(await runTask(agent, input)).toMatchObject({ ok: false, status: "cancelled", error: "cancelled_during_settlement" });
+    expect(state.finished).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    expect(state.reports).toEqual([]);
   });
 
   test("a rejected durable settlement never returns success", async () => {

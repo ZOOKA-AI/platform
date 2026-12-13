@@ -19,9 +19,9 @@ import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
 import {
   HEARTBEAT_MS,
+  LEASE_MS,
   heartbeat,
   idempotencyKey,
-  leaseDeadline,
 } from "@/lib/agents/worker-lease";
 import { dailyEvolutionCycle } from "@/lib/agents/worker-tools/daily-evolution";
 import {
@@ -318,7 +318,7 @@ export async function runTask(
       agentId: agent.id,
       tool: tool.name,
       attempt: attempts + 1,
-      leaseExpiresAt: leaseDeadline(),
+      leaseDurationMs: LEASE_MS,
       idempotencyKey: idempotencyKey(input.taskId, tool.name, attempts + 1),
     });
     if (!started.ok) {
@@ -506,6 +506,20 @@ export async function runTask(
       evidence: result.evidence,
     }));
     if (!settled) {
+      const currentTask = await step(() => getTask({
+        organizationId: agent.organizationId,
+        taskId: input.taskId,
+      }));
+      if (currentTask?.status === "cancelled") {
+        await step(() => finishExecution({
+          organizationId: agent.organizationId,
+          executionId,
+          status: "cancelled",
+          durationMs,
+          error: "cancelled_during_settlement",
+        }));
+        return { ok: false, taskId: input.taskId, executionId, status: "cancelled", tool: tool.name, error: "cancelled_during_settlement" };
+      }
       return {
         ok: false,
         taskId: input.taskId,
