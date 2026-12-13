@@ -1,10 +1,9 @@
 import { and, asc, count, eq, not, sql } from "drizzle-orm";
 
 import { isEmergencyStopped } from "@/lib/agents/emergency";
-import { db as sharedDb } from "@/lib/db/queries";
+import type { db as sharedDb } from "@/lib/db/queries";
 import { agentApproval, agentTask } from "@/lib/db/schema";
-import { tenantScopeEnabled } from "@/lib/db/tenant";
-import { commanderActiveDb, commanderContextEnded } from "@/lib/db/tenant-context";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
 
 /**
  * One workspace's runnable queue, read inside that workspace's own tenant scope.
@@ -41,19 +40,13 @@ export type WorkspaceQueue = {
 
 function tenantDb(): typeof sharedDb {
   const scoped = commanderActiveDb() as typeof sharedDb | null;
-  if (scoped) return scoped;
-  if (commanderContextEnded()) {
-    // A finished transaction leaked into this async context: never fall through to another handle.
+  if (!scoped) {
+    // Outside a database scope this would run on the shared connection, which under tenant RLS
+    // sees nothing (and without RLS sees every tenant). Refuse instead of guessing. The flag-off
+    // scheduler path opens its own scoped phase (#583).
     throw new Error("workspace_queue_requires_commander_scope");
   }
-  if (!tenantScopeEnabled()) {
-    // Flag off, withCommanderScope runs the work directly on the shared connection, exactly like
-    // every other Commander read. Each query below is filtered to this one organisation.
-    return sharedDb;
-  }
-  // Flag on but no tenant transaction: the shared connection would see nothing under RLS, and
-  // reading it would hide the mistake. Refuse instead of guessing.
-  throw new Error("workspace_queue_requires_commander_scope");
+  return scoped;
 }
 
 /**
