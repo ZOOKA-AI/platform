@@ -23,6 +23,8 @@ import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { toolCatalog } from "@/lib/agents/agent-tools";
 import { SELECTABLE_MODEL_PROVIDERS, modelCredentialStatus } from "@/lib/agents/agent-config";
 import { isUniqueViolation } from "@/lib/db/errors";
+import { AGENT_TEMPLATES } from "@/lib/agents/agent-templates";
+import { isSystemAgent } from "@/lib/agents/agent-visibility";
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
@@ -35,7 +37,10 @@ async function GETHandler(request: Request) {
   // Both come from the server: a tool the worker does not implement, or a provider with no
   // credential, must not appear as a choice the customer can make and then fail at.
   return json({
-    agents: agents.map((agent) => ({ ...agent, spendWithoutApproval: false })),
+    // `system` marks the platform's own identities (inspector, probes, test runners) so the page
+    // can keep them out of a customer's default view; they are listed, never hidden server-side.
+    agents: agents.map((agent) => ({ ...agent, spendWithoutApproval: false, system: isSystemAgent(agent) })),
+    templates: AGENT_TEMPLATES,
     tools: toolCatalog(),
     providers: SELECTABLE_MODEL_PROVIDERS.map((provider) => ({
       id: provider,

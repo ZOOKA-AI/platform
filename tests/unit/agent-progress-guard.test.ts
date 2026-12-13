@@ -165,7 +165,8 @@ describe("bounded read continuation", () => {
       "progressGuard(steps, activeToolNames)"
     );
     expect(route).toContain(
-      "stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5)"
+      "const stepLimit = agentAccessAuthorized ? AGENT_STEP_LIMIT : PLAIN_CHAT_STEP_LIMIT;"
     );
+    expect(route).toContain("stopWhen: [stepCountIs(stepLimit),");
   });
 });

@@ -595,8 +595,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     providerId: "hubspot",
     label: "HubSpot",
     labelAr: "هبسبوت",
-    hintEn: "Private app access token (pat-…)",
-    hintAr: "توكن تطبيق خاص (pat-…)",
+    hintEn: "Connect with HubSpot, or paste a private app access token (pat-…)",
+    hintAr: "اربط عبر HubSpot، أو الصق توكن تطبيق خاص (pat-…)",
     verifyUrl: () => "https://api.hubapi.com/crm/v3/objects/contacts?limit=1",
     describe: (payload) => {
       if (!Array.isArray(payload.results)) {
@@ -631,7 +631,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
       },
     ],
     blockers: [
-      "A private app must be created in the tenant's portal and given the crm.objects scopes.",
+      "Without ZOOKA's HubSpot app, a private app must be created in the tenant's portal and given the crm.objects scopes.",
     ],
     scopes: ["crm.objects.contacts.read", "crm.objects.deals.read"],
     docsUrl: "https://developers.hubspot.com/docs/api/overview",
@@ -641,10 +641,12 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     label: "Airtable",
     labelAr: "إيرتيبل",
     credentialType: "token",
-    credentialHintEn: "Personal access token, base id and table id, pasted as TOKEN|app…|tbl…",
-    credentialHintAr: "توكن شخصي ومعرّف القاعدة والجدول بصيغة TOKEN|app…|tbl…",
+    credentialHintEn: "Connect with Airtable, or paste a personal access token (optionally TOKEN|app…|tbl… to name one table)",
+    credentialHintAr: "اربط عبر Airtable، أو الصق توكن شخصي (واختياريًا TOKEN|app…|tbl… لتحديد جدول)",
+    // A one-click connection stores the token alone; a base and table are only needed to list records.
     parse: (raw) => {
       const [token, baseId, tableId] = splitCredential(raw);
+      if (!baseId && !tableId) return requireFields({ token: token ?? "" }, ["token"]);
       return requireFields(
         { token: token ?? "", baseId: baseId ?? "", tableId: tableId ?? "" },
         ["token", "baseId", "tableId"]
@@ -684,6 +686,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         titleAr: "سرد السجلات",
         kind: "read",
         method: "GET",
+        requiredCredentialField: "tableId",
         url: (f) =>
           `https://api.airtable.com/v0/${connectorPathSegment(f.baseId)}/${connectorPathSegment(f.tableId)}?maxRecords=10`,
         collectionPath: "records",

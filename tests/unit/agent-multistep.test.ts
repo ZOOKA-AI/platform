@@ -53,8 +53,11 @@ describe("the task plan is visible, structured and harmless", () => {
 });
 
 describe("multi-step runs: budget, workflow and approval continuation", () => {
-  it("Agent runs get 16 steps, plain chat keeps 5", () => {
-    expect(ROUTE).toContain("stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5)");
+  it("Agent runs get 16 steps, plain chat gets 8", () => {
+    expect(ROUTE).toContain("const AGENT_STEP_LIMIT = 16;");
+    expect(ROUTE).toContain("const PLAIN_CHAT_STEP_LIMIT = 8;");
+    expect(ROUTE).toContain("const stepLimit = agentAccessAuthorized ? AGENT_STEP_LIMIT : PLAIN_CHAT_STEP_LIMIT;");
+    expect(ROUTE).toContain("stopWhen: [stepCountIs(stepLimit),");
   });
 
   it("the prompt asks for plan, autonomous reads, approval through the tool and continuation", () => {

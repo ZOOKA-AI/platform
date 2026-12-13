@@ -115,7 +115,26 @@ describe.skipIf(!ready)("chat bridge and scheduler endpoint", () => {
     assert.equal(queued[0].n, 0, "nothing was queued by the refusal");
   });
 
+  test("with no live executor the owner is told nothing was queued", async () => {
+    await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_A}`;
+    const tools = createCommanderTools({ organizationId: ORG_A, userId: "u-owner", canManage: true });
+    const result = (await tools.createExecutionTask.execute!(
+      { title: "Nobody to run this", instruction: "Read the repository metadata and package.json" },
+      { toolCallId: "t-none", messages: [] } as never
+    )) as { ok?: boolean; queued?: boolean; reason?: string; taskId?: string };
+    assert.equal(result.ok, false);
+    assert.equal(result.queued, false);
+    assert.equal(result.reason, "no_live_executor");
+    assert.equal(result.taskId, undefined, "no task id the model could quote as queued");
+    const queued = await admin`select count(*)::int as n from "AgentTask" where "organizationId" = ${ORG_A}`;
+    assert.equal(queued[0].n, 0, "nothing was queued without an executor");
+  });
+
   test("an owner queues work through the chat tool and it is pending, not done", async () => {
+    // A worker that reported in a minute ago: the only state in which queueing is honest.
+    await admin`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId", status, "lastSeenAt")
+      values ('acceptance-live-worker', 'Live worker', 'executor', ${"0".repeat(64)}, ${ORG_A}, 'active', now() - interval '1 minute')
+      on conflict (slug) do update set "lastSeenAt" = excluded."lastSeenAt", "organizationId" = excluded."organizationId", status = 'active'`;
     const tools = createCommanderTools({ organizationId: ORG_A, userId: "u-owner", canManage: true });
     const result = (await tools.createExecutionTask.execute!(
       {

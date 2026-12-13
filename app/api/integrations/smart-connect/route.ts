@@ -51,6 +51,16 @@ function connectAction(providerId: string, googleConfigured: boolean) {
   return "advanced";
 }
 
+/**
+ * The provider has a one-tap sign-in flow in the code, but ZOOKA's app for it is not registered
+ * yet, so the card can only offer the advanced key for now. The dialog says so plainly and keeps
+ * the key behind an "advanced" fold instead of presenting it as the way to connect.
+ */
+function oneTapPending(providerId: string, action: string) {
+  if (action !== "token") return false;
+  return isAppConnectProviderId(providerId) || isOAuthProviderId(providerId);
+}
+
 function tokenHint(providerId: string) {
   const spec = CONNECTOR_SPECS.find((entry) => entry.providerId === providerId);
   if (spec) return { ar: spec.credentialHintAr, en: spec.credentialHintEn, docsUrl: spec.docsUrl };
@@ -88,9 +98,11 @@ async function GETImpl(request: Request) {
         .map(({ id, name, nameAr, category }) => ({ providerId: id, name, nameAr, category })),
       plans: directory.ids.map((providerId) => {
         const entry = directory.catalog.find((item) => item.id === providerId);
+        const action = connectAction(providerId, googleConfigured);
         return {
           ...connectPlanFor(providerId, returnTo),
-          action: connectAction(providerId, googleConfigured),
+          action,
+          oneTapPending: oneTapPending(providerId, action),
           name: entry?.name ?? null,
           nameAr: entry?.nameAr ?? null,
           description: entry?.description ?? null,

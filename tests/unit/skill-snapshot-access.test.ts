@@ -54,6 +54,7 @@ vi.mock("@/lib/agents/command-center", () => ({
   // The task page reads the attempt count to show the tool's real budget.
   countExecutions: async () => 0,
 }));
+vi.mock("@/lib/agents/executor-liveness", () => ({ liveExecutorCount: async () => 1 }));
 vi.mock("@/lib/agents/worker", () => ({
   executionReport: async () => state.execution,
 }));

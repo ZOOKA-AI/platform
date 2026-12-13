@@ -7,10 +7,14 @@ import {
   APP_CONNECT,
   type AppConnectProviderId,
   appConnectStateKey,
+  oauthTokenMetadata,
+  createPkceVerifier,
   getAppConnectClient,
   normalizeShopDomain,
+  pkceChallengeFor,
   verifyShopifyHmac,
 } from "@/lib/integrations/oauth/app-connect";
+import { lovableTokenMetadata } from "@/lib/integrations/lovable/token-refresh";
 import { getOAuthStateSecret } from "@/lib/integrations/oauth/config";
 import { notionOAuthMetadata } from "@/lib/integrations/notion/token-refresh";
 import { applyReturnTo, rememberReturnTo } from "@/lib/integrations/oauth/return-to";
@@ -67,14 +71,22 @@ export async function startAppConnect(request: Request, provider: AppConnectProv
     if (!shop) return settings(origin, provider, "shop_required");
   }
 
+  // The PKCE verifier rides inside the signed, httpOnly state cookie; only its hash leaves.
+  const codeVerifier = definition.pkce ? createPkceVerifier() : undefined;
   const { nonce, cookie } = createOAuthState(
     appConnectStateKey(provider, shop),
     context.organizationId,
     context.user.id,
-    secret
+    secret,
+    codeVerifier ? { codeVerifier } : {}
   );
   const response = NextResponse.redirect(
-    definition.authorizeUrl({ client, state: nonce, shop })
+    definition.authorizeUrl({
+      client,
+      state: nonce,
+      shop,
+      codeChallenge: codeVerifier ? pkceChallengeFor(codeVerifier) : undefined,
+    })
   );
   response.cookies.set(oauthStateCookieName(provider), cookie, {
     httpOnly: true,
@@ -132,6 +144,7 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
     secret
   );
   if (!verified) return fail("error");
+  if (definition.pkce && !verified.codeVerifier) return fail("error");
 
   // The admin who started the flow must be the one finishing it, in the same workspace.
   const context = await requireWorkspaceRole("admin");
@@ -144,9 +157,16 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
   }
 
   let credential: string | null = null;
-  let tokenMetadata: ReturnType<typeof notionOAuthMetadata> | undefined;
+  let tokenMetadata:
+    | { refreshToken?: string; expiresAt: string | null; oauthRedirectUri?: string }
+    | undefined;
   try {
-    const exchange = definition.tokenRequest({ client, code, shop });
+    const exchange = definition.tokenRequest({
+      client,
+      code,
+      shop,
+      codeVerifier: verified.codeVerifier,
+    });
     const response = await guardedFetch(exchange.url, {
       ...exchange.init,
       cache: "no-store",
@@ -155,6 +175,10 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     credential = response.ok ? definition.credentialFrom(payload, shop) : null;
     if (credential && provider === "notion") tokenMetadata = notionOAuthMetadata(payload);
+    if (credential && provider === "lovable") tokenMetadata = lovableTokenMetadata(payload);
+    if (credential && definition.refreshRequest) {
+      tokenMetadata = { ...oauthTokenMetadata(payload), oauthRedirectUri: client.redirectUri };
+    }
   } catch {
     return fail("error");
   }

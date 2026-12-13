@@ -1,5 +1,5 @@
 import { smoothStream, streamText } from "ai";
-import { updateDocumentPrompt } from "@/lib/ai/prompts";
+import { textDocumentWriterPrompt, updateDocumentPrompt } from "@/lib/ai/prompts";
 import { getArtifactModel } from "@/lib/ai/providers";
 import { createDocumentHandler } from "@/lib/artifacts/server";
 
@@ -13,8 +13,7 @@ export const textDocumentHandler = createDocumentHandler<"text">({
       abortSignal,
       maxRetries: 0,
       maxOutputTokens: 4096,
-      system:
-        "Write about the given topic. Markdown is supported. Use headings wherever appropriate.",
+      system: textDocumentWriterPrompt,
       experimental_transform: smoothStream({ chunking: "word" }),
       prompt: requestText?.trim()
         ? `Document title: ${title}\n\nUser request:\n${requestText}`

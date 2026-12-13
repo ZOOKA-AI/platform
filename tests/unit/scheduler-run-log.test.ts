@@ -30,6 +30,8 @@ vi.mock("@/lib/evolution/daily-trigger", () => ({
   evolutionWorkspaces,
   findPreviousPendingEvolution,
 }));
+// The stuck-task owner alert has its own tests; here it must not add log lines.
+vi.mock("@/lib/ops/owner-alerts", () => ({ checkStuckTasks: vi.fn() }));
 vi.mock("@/lib/agents/scheduler", () => ({
   runScheduler,
   schedulerConfig: () => ({ batchSize: 5 }),

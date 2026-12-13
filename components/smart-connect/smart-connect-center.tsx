@@ -2,7 +2,7 @@
 
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { requestConnectorJson, runConnectionChecks } from "@/lib/integrations/client-request";
-import { ChevronDown, Link2, Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
@@ -26,6 +26,8 @@ type Plan = {
   needsPastedSecret: boolean;
   /** consent: provider approval page · shop: store name, then approval · token: paste a key · advanced: full settings. */
   action?: "consent" | "shop" | "token" | "advanced";
+  /** One-tap sign-in exists for this provider but ZOOKA's app is not registered yet. */
+  oneTapPending?: boolean;
   name?: string | null;
   nameAr?: string | null;
   description?: string | null;
@@ -64,6 +66,21 @@ const FILTERS = [
   { id: "attention", ar: "تحتاج مراجعة", en: "Needs attention" },
 ] as const;
 const FILTER_ORDER = { attention: 0, connected: 1, available: 2 };
+/** Shortcut chips above the list, most-asked first; only providers the server offers are shown. */
+const POPULAR = [
+  "gmail",
+  "google_calendar",
+  "google_drive",
+  "github",
+  "slack",
+  "notion",
+  "whatsapp",
+  "lovable",
+  "shopify",
+  "stripe",
+  "hubspot",
+  "vercel",
+];
 
 function connectionFilter(state: PanelState): Exclude<ConnectionFilter, "all"> {
   switch (state) {
@@ -81,6 +98,7 @@ function connectionFilter(state: PanelState): Exclude<ConnectionFilter, "all"> {
 
 function setupMethod(plan: Plan, ar: boolean) {
   if (plan.action === "shop") return ar ? "تفويض من متجرك" : "Approve in your store";
+  if (plan.action === "token" && plan.oneTapPending) return ar ? "الربط بضغطة قيد التفعيل" : "One-tap connect coming";
   if (plan.action === "token") return ar ? "مفتاح من حسابك" : "Key from your account";
   if (plan.action === "advanced") return ar ? "دليل إعداد خاص بالخدمة" : "Provider setup guide";
   return ar ? METHOD[plan.method].ar : METHOD[plan.method].en;
@@ -143,10 +161,13 @@ export function SmartConnectCenter({
   canConnectIntegrations,
   chatId,
   lang: pageLang,
+  pageTitle,
 }: {
   canConnectIntegrations?: boolean;
   chatId?: string | null;
   lang?: "ar" | "en";
+  /** On the settings page the directory is the page itself, so its title is the page heading. */
+  pageTitle?: string;
 }) {
   const { hasAgentPlan, isGuest, lang: billingLang } = useBilling();
   // The page passes the language it rendered in, so the directory never mixes Arabic and English.
@@ -291,6 +312,55 @@ export function SmartConnectCenter({
     [ar],
   );
 
+  /** The key form, shown in full for key-only services and folded as "advanced" elsewhere. */
+  const keyPanel = (plan: Plan) => (
+    <>
+      {plan.guide && (
+        <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+          <p className="font-medium">
+            {ar ? "المطلوب: " : "You need: "}
+            {plan.guide.credential[lang]}
+          </p>
+          {plan.guide.prerequisites.length > 0 && (
+            <ul className="text-muted-foreground list-disc ps-5 text-xs">
+              {plan.guide.prerequisites.map((item) => (
+                <li key={item.en}>{item[lang]}</li>
+              ))}
+            </ul>
+          )}
+          <ol className="list-decimal ps-5 text-xs">
+            {plan.guide.steps.map((step) => (
+              <li className="py-0.5" key={step.en}>
+                {step[lang]}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {plan.tokenHint?.docsUrl && (
+          <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={plan.tokenHint.docsUrl} rel="noreferrer" target="_blank">
+            {ar ? "طريقة الحصول على المفتاح" : "How to get the key"}
+          </a>
+        )}
+        <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={connectorSettingsHref(plan.providerId)}>
+          {ar ? "دليل إعداد الخدمة" : "Provider setup guide"}
+        </a>
+      </div>
+      <TokenConnectionControl
+        allowTokenReplacement
+        canConnect={allowedByPlan}
+        canManage={canManage}
+        label={displayName(plan)}
+        lang={lang}
+        onConnectionChange={(connected) => connectionChanged(plan.providerId, connected)}
+        provider={plan.providerId}
+        showDisconnect={false}
+        tokenHint={plan.tokenHint?.[lang] ?? (ar ? "مفتاح الوصول" : "Access key")}
+      />
+    </>
+  );
+
   const connectionChanged = (provider: string, connected: boolean) => {
     setConnectionChanges((current) => ({ ...current, [provider]: connected }));
     setProbes(({ [provider]: _previous, ...remaining }) => remaining);
@@ -358,55 +428,133 @@ export function SmartConnectCenter({
       ? ar ? "الباقة الحالية لا تشمل ربط الخدمات." : "The current plan does not include service connections."
       : null;
 
+  const connectedPlans = (data.plans ?? []).filter((plan) => connectionFilter(stateOf(plan)) === "connected");
+  const attentionCount = (data.plans ?? []).filter((plan) => connectionFilter(stateOf(plan)) === "attention").length;
+  const popular = POPULAR.map((id) => data.plans.find((plan) => plan.providerId === id)).filter(
+    (plan): plan is Plan => Boolean(plan),
+  );
+  const tabs: { key: string; label: string; active: boolean; select: () => void }[] = [
+    ...FILTERS.filter(({ id }) => id !== "attention" || attentionCount > 0).map(({ id, ar: arabic, en: english }) => ({
+      key: id,
+      label: ar ? arabic : english,
+      active: filter === id && category === "all",
+      select: () => {
+        setFilter(id);
+        setCategory("all");
+      },
+    })),
+    ...categories.map((key) => ({
+      key: `category-${key}`,
+      label: CATEGORIES[key]?.[lang] ?? key,
+      active: category === key,
+      select: () => {
+        setCategory(key);
+        setFilter("all");
+      },
+    })),
+  ];
+  const jumpTo = (plan: Plan, opener: HTMLButtonElement) => {
+    const state = stateOf(plan);
+    if (connectionFilter(state) === "available" && (!setupRestriction || plan.action === "advanced")) {
+      connect(plan, opener);
+      return;
+    }
+    setQuery("");
+    setFilter("all");
+    setCategory("all");
+    requestAnimationFrame(() => {
+      document.getElementById(`connector-${plan.providerId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
+
   return (
-    <div className="flex flex-col gap-3" data-testid="smart-connect-center" dir={ar ? "rtl" : "ltr"}>
-      <div className="flex flex-col gap-2">
-        <div className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="relative min-w-0">
-            <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              aria-label={ar ? "ابحث عن موصل" : "Search connectors"}
-              className="min-h-11 w-full rounded-xl border bg-background pe-3 ps-10 text-base sm:text-sm"
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={ar ? "ابحث باسم الخدمة" : "Search by service name"}
-              type="search"
-              value={query}
-            />
-          </div>
-          <select
-            aria-label={ar ? "نوع الخدمة" : "Service category"}
-            className="min-h-11 min-w-0 rounded-xl border bg-background px-3 text-base sm:text-sm"
-            onChange={(event) => setCategory(event.target.value)}
-            value={category}
-          >
-            <option value="all">{ar ? "كل أنواع الخدمات" : "All service categories"}</option>
-            {categories.map((key) => (
-              <option key={key} value={key}>{CATEGORIES[key]?.[lang] ?? key}</option>
-            ))}
-          </select>
-        </div>
-        <div aria-label={ar ? "حالة الاتصال" : "Connection status"} className="flex flex-wrap gap-2" role="group">
-          {FILTERS.map(({ id, ar: arabic, en: english }) => (
-            <Button
-              aria-pressed={filter === id}
-              className="min-h-11 rounded-full"
-              key={id}
-              onClick={() => setFilter(id)}
-              size="sm"
-              type="button"
-              variant={filter === id ? "default" : "outline"}
-            >
-              {ar ? arabic : english}
-            </Button>
-          ))}
-        </div>
+    <div className="flex flex-col gap-4" data-testid="smart-connect-center" dir={ar ? "rtl" : "ltr"}>
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        {pageTitle ? (
+          <h1 className="font-semibold text-2xl">{pageTitle}</h1>
+        ) : (
+          <h2 className="font-semibold text-lg">{ar ? "التطبيقات" : "Apps"}</h2>
+        )}
+        <button
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border bg-card px-3 text-sm"
+          data-testid="connected-count"
+          onClick={() => {
+            setFilter("connected");
+            setCategory("all");
+          }}
+          type="button"
+        >
+          {connectedPlans.length > 0 && (
+            <span aria-hidden="true" className="flex -space-x-1.5 rtl:space-x-reverse">
+              {connectedPlans.slice(0, 3).map((plan) => (
+                <span className="rounded-md bg-background ring-2 ring-card" key={plan.providerId}>
+                  <ConnectorLogo providerId={plan.providerId} size={20} />
+                </span>
+              ))}
+            </span>
+          )}
+          <span className="font-medium">
+            {ar ? `${connectedPlans.length} متصل` : `${connectedPlans.length} connected`}
+          </span>
+        </button>
       </div>
+
+      {popular.length > 0 && (
+        <section aria-label={ar ? "الأكثر استخدامًا" : "Popular"}>
+          <ul className="-mx-3 flex snap-x gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none]">
+            {popular.map((plan) => (
+              <li className="shrink-0 snap-start" key={plan.providerId}>
+                <button
+                  className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full border bg-card px-3 text-sm hover:bg-accent"
+                  data-popular={plan.providerId}
+                  onClick={(event) => jumpTo(plan, event.currentTarget)}
+                  type="button"
+                >
+                  <ConnectorLogo providerId={plan.providerId} size={22} />
+                  {displayName(plan)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div
+        aria-label={ar ? "تصفية الموصلات" : "Filter connectors"}
+        className="-mx-3 flex gap-1 overflow-x-auto px-3 [scrollbar-width:none]"
+        role="group"
+      >
+        {tabs.map((tab) => (
+          <button
+            aria-pressed={tab.active}
+            className={`min-h-11 shrink-0 whitespace-nowrap rounded-full px-4 text-sm transition-colors ${
+              tab.active ? "bg-foreground font-medium text-background" : "text-muted-foreground hover:text-foreground"
+            }`}
+            key={tab.key}
+            onClick={tab.select}
+            type="button"
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <h3 className="font-semibold text-base">
+        {filter === "connected"
+          ? ar ? "المتصلة" : "Connected"
+          : filter === "attention"
+            ? ar ? "تحتاج مراجعة" : "Needs attention"
+            : query.trim()
+              ? ar ? "نتائج البحث" : "Search results"
+              : ar ? "ابدأ من هنا" : "Start here"}
+      </h3>
+
       {rows.length === 0 && upcoming.length === 0 && (
         <p className="text-sm text-muted-foreground" role="status">
           {ar ? "لا توجد خدمات تطابق البحث أو عوامل التصفية." : "No services match the search or filters."}
         </p>
       )}
-      <ul className="grid gap-3 sm:grid-cols-2">
+      <ul className="flex flex-col divide-y">
         {rows.map(({ plan, state }) => {
           const provider = plan.providerId;
           const result = probes[provider];
@@ -418,70 +566,84 @@ export function SmartConnectCenter({
           const setupLabel = reconnect
             ? ar ? "إعادة الربط" : "Reconnect"
             : plan.action === "advanced"
-              ? ar ? "افتح دليل الإعداد" : "Open setup guide"
-              : plan.action === "token"
-                ? ar ? "خيارات الربط" : "Connection options"
-                : ar ? "ربط" : "Connect";
+              ? ar ? "دليل الإعداد" : "Setup guide"
+              : ar ? "ربط" : "Connect";
           const testFailed = probe?.state === "PROVIDER_UNAVAILABLE" && probe.code !== "no_probe";
+          const actionClass = "min-h-11 shrink-0 rounded-full px-4";
           return (
-            <li className="min-w-0 rounded-2xl border bg-card p-4" data-provider={provider} data-state={state} key={provider}>
-              <div className="flex min-w-0 items-start gap-3">
-                <ConnectorLogo providerId={provider} size={40} />
-                <div className="min-w-0 space-y-1">
-                  <h3 className="break-words font-semibold leading-tight">{displayName(plan)}</h3>
-                  {description && <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>}
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className={`rounded-md border px-2 py-0.5 text-xs ${TONE[state]}`}>
-                  {PANEL_STATE_LABELS[state][lang]}
+            <li
+              className="min-w-0 scroll-mt-24 py-3"
+              data-provider={provider}
+              data-state={state}
+              id={`connector-${provider}`}
+              key={provider}
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="shrink-0 overflow-hidden rounded-xl">
+                  <ConnectorLogo providerId={provider} size={44} />
                 </span>
-                <span className="text-xs text-muted-foreground">{setupMethod(plan, ar)}</span>
-              </div>
-              <div className="mt-4 space-y-2">
+                <div className="min-w-0 flex-1">
+                  <h4 className="truncate font-medium leading-tight">{displayName(plan)}</h4>
+                  {description && <p className="line-clamp-2 text-muted-foreground text-sm leading-snug">{description}</p>}
+                  {state !== "NOT_CONFIGURED" && (
+                    <span className={`mt-1 inline-block rounded-md border px-2 py-0.5 text-xs ${TONE[state]}`}>
+                      {PANEL_STATE_LABELS[state][lang]}
+                    </span>
+                  )}
+                </div>
                 {linked && data.canTest && (
-                  <Button className="min-h-11 w-full" disabled={busy[provider]} onClick={() => void test(provider)} size="sm" variant="outline">
-                    {busy[provider] ? (ar ? "جارٍ الاختبار…" : "Testing…") : ar ? "اختبار الاتصال" : "Test connection"}
+                  <Button className={actionClass} disabled={busy[provider]} onClick={() => void test(provider)} size="sm" variant="outline">
+                    {busy[provider] ? (ar ? "جارٍ الاختبار…" : "Testing…") : ar ? "اختبار" : "Test"}
                   </Button>
                 )}
                 {!linked && (!setupRestriction || plan.action === "advanced") && (
                   guideHref ? (
-                    <Button asChild className="min-h-11 w-full" size="sm">
+                    <Button asChild className={actionClass} size="sm" variant="outline">
                       <Link href={guideHref} prefetch={false}>
-                        <Link2 aria-hidden="true" />
                         {setupLabel}
                       </Link>
                     </Button>
                   ) : (
-                    <Button className="min-h-11 w-full" onClick={(event) => connect(plan, event.currentTarget)} size="sm">
-                      <Link2 aria-hidden="true" />
+                    <Button className={actionClass} onClick={(event) => connect(plan, event.currentTarget)} size="sm" variant="outline">
                       {setupLabel}
                     </Button>
                   )
                 )}
-                {!linked && setupRestriction && plan.action !== "advanced" && (
-                  <p className="text-xs text-muted-foreground">{setupRestriction}</p>
-                )}
-                {testFailed && (
-                  <p className="text-xs text-muted-foreground" role="status">
-                    {ar ? "تعذّر التحقق الآن. جرّب اختبار الاتصال مجددًا." : "Could not verify now. Try testing the connection again."}
-                  </p>
-                )}
-                {state === "INVALID_CREDENTIAL" && (
-                  <p className="text-xs text-muted-foreground" role="status">
-                    {ar
-                      ? "صيغة بيانات الاتصال المحفوظة غير صحيحة. اختر إعادة الربط لتصحيحها."
-                      : "The saved connection details have an invalid format. Choose Reconnect to correct them."}
-                    {plan.tokenHint && <> {ar ? plan.tokenHint.ar : plan.tokenHint.en}</>}
-                  </p>
-                )}
               </div>
+              {!linked && setupRestriction && plan.action !== "advanced" && (
+                <p className="mt-1 ps-14 text-xs text-muted-foreground">{setupRestriction}</p>
+              )}
+              {testFailed && (
+                <p className="mt-1 ps-14 text-xs text-muted-foreground" role="status">
+                  {ar ? "تعذّر التحقق الآن. جرّب اختبار الاتصال مجددًا." : "Could not verify now. Try testing the connection again."}
+                </p>
+              )}
+              {state === "INVALID_CREDENTIAL" && (
+                <p className="mt-1 ps-14 text-xs text-muted-foreground" role="status">
+                  {ar
+                    ? "صيغة بيانات الاتصال المحفوظة غير صحيحة. اختر إعادة الربط لتصحيحها."
+                    : "The saved connection details have an invalid format. Choose Reconnect to correct them."}
+                  {plan.tokenHint && <> {ar ? plan.tokenHint.ar : plan.tokenHint.en}</>}
+                </p>
+              )}
 
-              <details className="group mt-2 border-t">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
-                  {ar ? "تفاصيل الاتصال" : "Connection details"}
-                  <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+              <details className="group mt-1 ps-14">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
+                  {ar ? "الصلاحيات والتفاصيل" : "Permissions and details"}
+                  <ChevronDown aria-hidden="true" className="size-3.5 transition-transform group-open:rotate-180" />
                 </summary>
+                {plan.scopes.length > 0 && (
+                  <ul className="mb-2 flex flex-col gap-1 text-xs">
+                    {plan.scopes.map((line) => (
+                      <li className="flex items-center justify-between gap-2" key={line.scope}>
+                        <span>{ar ? line.ar : line.en}</span>
+                        <span className={`rounded border px-1.5 text-[10px] ${line.write ? "border-amber-500/40 text-amber-700 dark:text-amber-300" : "border-emerald-500/40 text-emerald-700 dark:text-emerald-300"}`}>
+                          {line.write ? (ar ? "كتابة" : "write") : ar ? "قراءة" : "read"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <div className="mb-2 flex flex-wrap gap-2">
                   {linked && (!setupRestriction || plan.action === "advanced") && (
                     <Button className="min-h-11" onClick={(event) => connect(plan, event.currentTarget)} size="sm" variant="outline">
@@ -518,7 +680,7 @@ export function SmartConnectCenter({
                 </div>
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-words text-xs" data-testid={`diagnostics-${provider}`}>
                   <dt className="text-muted-foreground">{ar ? "الطريقة" : "Method"}</dt>
-                  <dd>{ar ? METHOD[plan.method].ar : METHOD[plan.method].en}</dd>
+                  <dd>{setupMethod(plan, ar)}</dd>
                   <dt className="text-muted-foreground">{ar ? "الحالة" : "State"}</dt>
                   <dd dir="ltr">{probe?.state ?? state}</dd>
                   <dt className="text-muted-foreground">HTTP</dt>
@@ -554,11 +716,13 @@ export function SmartConnectCenter({
       </ul>
       {upcoming.length > 0 && (
         <section aria-label={ar ? "قريبًا" : "Coming soon"}>
-          <h3 className="mb-2 text-sm font-semibold">{ar ? "قريبًا" : "Coming soon"}</h3>
-          <ul className="grid gap-2 sm:grid-cols-2">
+          <h3 className="mb-1 font-semibold text-base">{ar ? "قريبًا" : "Coming soon"}</h3>
+          <ul className="flex flex-col divide-y">
             {upcoming.map((plan) => (
-              <li className="flex items-center gap-3 rounded-xl border p-3" data-provider={plan.providerId} key={plan.providerId}>
-                <ConnectorLogo providerId={plan.providerId} size={28} />
+              <li className="flex items-center gap-3 py-3 text-muted-foreground" data-provider={plan.providerId} key={plan.providerId}>
+                <span className="shrink-0 overflow-hidden rounded-xl opacity-70">
+                  <ConnectorLogo providerId={plan.providerId} size={36} />
+                </span>
                 {(ar ? plan.nameAr : plan.name) ?? plan.providerId}
               </li>
             ))}
@@ -566,6 +730,23 @@ export function SmartConnectCenter({
         </section>
       )}
 
+      <div className="sticky bottom-3 z-10 mt-2">
+        <div className="relative rounded-full bg-background/90 shadow-lg backdrop-blur">
+          <Search aria-hidden="true" className="pointer-events-none absolute start-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            aria-label={ar ? "ابحث عن موصل" : "Search connectors"}
+            className="min-h-12 w-full rounded-full border bg-transparent pe-4 ps-11 text-base sm:text-sm"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={
+              ar
+                ? `ابحث في ${data.plans.length} موصل`
+                : `Search ${data.plans.length} connectors`
+            }
+            type="search"
+            value={query}
+          />
+        </div>
+      </div>
       <Dialog onOpenChange={(value) => !value && setConsent(null)} open={Boolean(consent)}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" dir={ar ? "rtl" : "ltr"}>
           {consent && (
@@ -677,54 +858,29 @@ export function SmartConnectCenter({
               <DialogHeader className="text-start sm:text-start">
                 <DialogTitle>{ar ? `خيارات ربط ${displayName(tokenFor)}` : `${displayName(tokenFor)} connection options`}</DialogTitle>
                 <DialogDescription>
-                  {ar
-                    ? "يتوفر حاليًا الربط المتقدم بمفتاح وصول من حساب الخدمة. يتحقق زوكا منه قبل حفظه مشفرًا."
-                    : "This service currently uses an access key for advanced setup. ZOOKA verifies the key before storing it encrypted."}
+                  {tokenFor.oneTapPending
+                    ? ar
+                      ? `ربط ${displayName(tokenFor)} بضغطة واحدة وتسجيل دخولك على صفحته الرسمية قيد التفعيل. أول ما يجهز هيظهر زر "ربط" هنا، من غير مفاتيح.`
+                      : `One-tap ${displayName(tokenFor)} sign-in on its own page is being switched on. Once it's ready a Connect button appears here, with no keys.`
+                    : ar
+                      ? "الخدمة دي بتتربط بمفتاح من حسابك عليها. زوكا بيتحقق منه قبل ما يحفظه مشفر."
+                      : "This service connects with a key from your account. ZOOKA checks it before storing it encrypted."}
                 </DialogDescription>
               </DialogHeader>
-              {tokenFor.guide && (
-                <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
-                  <p className="font-medium">
-                    {ar ? "المطلوب: " : "You need: "}
-                    {tokenFor.guide.credential[lang]}
-                  </p>
-                  {tokenFor.guide.prerequisites.length > 0 && (
-                    <ul className="text-muted-foreground list-disc ps-5 text-xs">
-                      {tokenFor.guide.prerequisites.map((item) => (
-                        <li key={item.en}>{item[lang]}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <ol className="list-decimal ps-5 text-xs">
-                    {tokenFor.guide.steps.map((step) => (
-                      <li className="py-0.5" key={step.en}>
-                        {step[lang]}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
+              {tokenFor.oneTapPending ? (
+                <details className="rounded-lg border p-3">
+                  <summary className="min-h-11 cursor-pointer text-sm font-medium">
+                    {ar ? "ربط متقدم بمفتاح (للمطورين)" : "Advanced: connect with a key (developers)"}
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-3">
+                    {keyPanel(tokenFor)}
+                  </div>
+                </details>
+              ) : (
+                <>
+                  {keyPanel(tokenFor)}
+                </>
               )}
-              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                {tokenFor.tokenHint?.docsUrl && (
-                  <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={tokenFor.tokenHint.docsUrl} rel="noreferrer" target="_blank">
-                    {ar ? "طريقة الحصول على المفتاح" : "How to get the key"}
-                  </a>
-                )}
-                <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={connectorSettingsHref(tokenFor.providerId)}>
-                  {ar ? "دليل إعداد الخدمة" : "Provider setup guide"}
-                </a>
-              </div>
-              <TokenConnectionControl
-                allowTokenReplacement
-                canConnect={allowedByPlan}
-                canManage={canManage}
-                label={displayName(tokenFor)}
-                lang={lang}
-                onConnectionChange={(connected) => connectionChanged(tokenFor.providerId, connected)}
-                provider={tokenFor.providerId}
-                showDisconnect={false}
-                tokenHint={tokenFor.tokenHint?.[lang] ?? (ar ? "مفتاح الوصول" : "Access key")}
-              />
             </>
           )}
         </DialogContent>

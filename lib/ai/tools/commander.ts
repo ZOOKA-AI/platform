@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { createTask, getTask, listTasks } from "@/lib/agents/command-center";
+import { liveExecutorCount } from "@/lib/agents/executor-liveness";
+import { checkStuckTasks } from "@/lib/ops/owner-alerts";
 import { executionReport } from "@/lib/agents/worker";
 import { completedSkillSnapshot } from "@/lib/agents/skill-snapshot";
 import { declaredTaskPayload, type DeclaredTaskPayload } from "@/lib/agents/tool-payload";
@@ -34,7 +36,7 @@ export function createCommanderTools(input: {
   return {
     createExecutionTask: tool({
       description:
-        "Put real work into this workspace's execution queue, where an agent claims and runs it. Use it whenever the user asks for something to be done rather than explained and no permitted direct tool does that work; prefer the direct tool when one does. For an existing task or approval follow-up, use getExecutionStatus instead of creating a duplicate. Never include a raw credential in the title, instruction, or payload. It returns the created task's id and its true status, which is always 'pending' at this point: nothing has run yet, so never report the work as finished after calling this. Tell the user the task is queued and give them the id.",
+        "Put real work into this workspace's execution queue, where an agent claims and runs it. Use it whenever the user asks for something to be done rather than explained and no permitted direct tool does that work; prefer the direct tool when one does. For an existing task or approval follow-up, use getExecutionStatus instead of creating a duplicate. Never include a raw credential in the title, instruction, or payload. It returns the created task's id and its true status, which is always 'pending' at this point, and output: null because nothing has run yet: never report the work as finished, never show an output or result for it, and tell the user the task is queued and give them the id. When it returns ok: false with reason no_live_executor, no task was created: say plainly that the work was not run and not queued, and give the reason.",
       inputSchema: z.object({
         title: z.string().min(3).max(200).describe("Short imperative title, e.g. 'Run the test suite'"),
         instruction: z
@@ -72,6 +74,25 @@ export function createCommanderTools(input: {
         if (payload !== undefined && !declaredTaskPayload.safeParse(payload).success) {
           return { ok: false, error: "Invalid execution task payload." };
         }
+        // A task nobody can claim is not "queued", it is lost: check for a live executor first.
+        // Tasks left pending with nobody to claim them alert the owner (throttled per instance).
+        void checkStuckTasks().catch(() => undefined);
+        let liveExecutors = 0;
+        try {
+          liveExecutors = await scoped(() => liveExecutorCount(input.organizationId));
+        } catch {
+          liveExecutors = 0;
+        }
+        if (liveExecutors === 0) {
+          return {
+            ok: false,
+            queued: false,
+            reason: "no_live_executor",
+            output: null,
+            error:
+              "No task was created: no execution agent or worker has reported in for this workspace in the last 10 minutes, so nothing could pick the work up. Tell the user the work was NOT run and NOT queued; do not show any output or claim a result. If the request was to run code, say that code execution is not available here right now.",
+          };
+        }
         const task = await scoped(() =>
           createTask({
             organizationId: input.organizationId,
@@ -88,6 +109,8 @@ export function createCommanderTools(input: {
           taskId: task.id,
           status: task.status,
           approvalRequired: task.approvalRequired,
+          // Nothing has run, so there is no output; an explicit null leaves no gap to fill in.
+          output: null,
           // Spelled out so the model has no room to describe this as finished.
           note: task.approvalRequired
             ? "Queued and gated: it will not run until an owner or admin approves it in the Commander approvals screen."

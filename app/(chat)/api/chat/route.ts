@@ -62,6 +62,9 @@ import {
   modelIdentityLine,
 } from "@/lib/ai/providers";
 import { createExecutionLedger } from "@/lib/ai/execution-ledger";
+import { assessExecutionHonesty } from "@/lib/ai/execution-honesty";
+import { repairToolCallInput } from "@/lib/ai/tool-call-repair";
+import { recordModelOutcome } from "@/lib/ops/owner-alerts";
 import { recordToolExecution, recordToolSuccess } from "@/lib/integrations/executable";
 import { recordChatFailure } from "@/lib/saas/chat-failure";
 import type { RunReport } from "@/lib/ai/execution-status";
@@ -156,6 +159,23 @@ import { CHAT_TEXT_TOO_LONG } from "@/lib/chat-input-limit";
  * route budget is 300 s; the timer sits below it with room to write the message.
  */
 const RESPONSE_TIMEOUT_MS = 285_000;
+
+/**
+ * Step limits per model request. Plain chat had 5, which stopped simple questions that needed two or
+ * three reads plus an answer; Agent mode keeps 16 per round.
+ */
+const PLAIN_CHAT_STEP_LIMIT = 8;
+const AGENT_STEP_LIMIT = 16;
+/**
+ * When a round stops at its step limit with the plan still calling tools, the server continues the
+ * same reply itself, up to this many extra rounds and only while enough of the route budget is
+ * left. Beyond that the client is told to continue once on its own, so the user is not asked to
+ * type "continue". Both are bounded so a runaway plan cannot burn tokens.
+ */
+const MAX_CONTINUATION_ROUNDS = 2;
+const CONTINUATION_START_BUDGET_MS = 150_000;
+/** Steps stop starting after this, so the reply ends at a step boundary instead of the hard abort. */
+const SOFT_STOP_MS = 240_000;
 
 /** The read-only connector health tools, offered outside Agent mode (no content, no writes). */
 const CONNECTOR_STATUS_TOOL_NAMES = ["listConnectorMatrix", "testConnectorConnection", "describeConnector"] as const;
@@ -713,6 +733,8 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
     // any output must not be billed as a chat message (see lib/saas/turn-usage.ts).
     let modelFailed = false;
     let modelErrorText: string | undefined;
+    // Set when the turn hit the route's time budget: the client continues once on its own.
+    let modelTimedOut = false;
 
     // What actually answers, decided by the server and reported with the reply. The selector
     // only says what was asked for; the route can change it, and the gateway can fall back.
@@ -725,6 +747,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
       modelFailed = true;
       modelErrorText = describeModelProviderFailure(error, lang);
       logModelProviderFailure(error, selectedChatModel, "chat");
+      recordModelOutcome(selectedChatModel, false);
       // The deployment log rotates and the row used to say only "chat_failed". The cause is now
       // kept with the turn, classified and sanitised, so a retry can be explained later.
       void recordChatFailure({
@@ -746,6 +769,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         error instanceof Error &&
         (error.name === "TimeoutError" || error.name === "AbortError")
       ) {
+        modelTimedOut = true;
         return lang === "ar"
           ? 'المهمة خدت وقت أطول من الحد المسموح لرد واحد. الجزء اللي وصل محفوظ — اطلب "كمّل" وأنا أكمل من نفس النقطة.'
           : 'The task ran past the time allowed for a single reply. The part that arrived is kept — say "continue" and I will pick up from there.';
@@ -1001,7 +1025,12 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         const activeToolNames = isReasoningModel ? [] : (focusedToolNames ?? Object.keys(tools));
         const tracing = createChatTracing();
         after(tracing.flush);
-        const result = tracing.streamText({
+        const turnStartedAt = Date.now();
+        // One deadline for the whole turn, shared by every round, inside the route budget.
+        const turnDeadline = AbortSignal.timeout(RESPONSE_TIMEOUT_MS);
+        const stepLimit = agentAccessAuthorized ? AGENT_STEP_LIMIT : PLAIN_CHAT_STEP_LIMIT;
+        let continuationRound = 0;
+        const runRound = (roundMessages: typeof modelMessages) => tracing.streamText({
           model: getLanguageModel(selectedChatModel, {
             admittedModels: routeDecision?.candidates,
             onFallback: (event) => {
@@ -1037,7 +1066,7 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           // Long agent runs and reasoning models routinely need more than a
           // minute; a tight timeout was cutting replies mid-stream and showing
           // "the reply was interrupted" on otherwise healthy requests.
-          abortSignal: AbortSignal.timeout(RESPONSE_TIMEOUT_MS),
+          abortSignal: turnDeadline,
           maxRetries: 2,
           system: `${modelIdentityLine(modelRoute.expected)}\n\n${systemPrompt({ selectedChatModel, requestHints })}${
             agentMemory.length > 0
@@ -1053,16 +1082,20 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             agentAccessAuthorized
               ? "You are in Agent mode. Do not write a plan, your reasoning or notes about earlier turns in the reply: call the right tool directly, then answer from its result with what actually succeeded and what remains. When the request can be done with an authorized tool, do it instead of asking for clarification. Keep the final reply short: report the actual result and at most one actionable blocker unless the user asks for detail. Never repeat setup instructions or ask again for an approval already confirmed by the server. A successful listPendingApprovals call proves only that the list was read: match the exact task ID before stating its approval status; if absent or unreadable, say the state is unverified. A chat message alone is not a recorded approval. Do not claim a queued task will automatically resume unless the tool confirms that scheduling. Use existing authorized connections and server-managed credential references; never request, echo or send raw credentials to tools, never interpret a redacted credential as an approval, and never broaden permissions. If a ZOOKA MCP credential was redacted, briefly advise rotation in Settings and continue any independent permitted work. Do not invent a secret store, available tool, task state or completion. Tool routing (use these, not runConnectorRead, for these providers): GitHub repositories listGitHubRepos; Calendar events listCalendarEvents; Google Drive file names listGoogleDriveFiles (searchGoogleDrive only to find a name); Vercel projects listVercelProjects; Gmail account address getGmailAccount (searchGmail reads mail, only when the user asks about messages); n8n workflows listN8nWorkflows; connection health for any provider testConnectorConnection. GitHub engineering: PR details inspectGitHubPullRequest, changed-file diff excerpts listGitHubPullRequestFiles, CI status listGitHubCheckRuns and listGitHubCommitStatuses (use the exact head SHA, never call these job logs); readGitHubFile for actual source; commitGitHubFiles for one approved multi-file commit to an existing non-default branch with an expected head SHA (never claim this ran tests); Multi-step tasks: when a goal needs two or more tool steps, call showTaskProgress first with every step 'pending' and its tool name when known, run the reads yourself without asking, call each write through its own tool (the chat shows the user Approve/Deny; never ask for approval in text), call showTaskProgress again as steps finish (status 'done' with the executionId the tool returned, 'failed' with the reason, 'needs_approval' while a write waits), and keep going after an approval from where you stopped without asking the user to repeat the request. If a step fails, say so and continue with the steps that do not depend on it. End with the result and the executionIds. Report tool errors honestly, distinguish verified results from assumptions, and cite sources returned by tools. Google Drive is read-only and Gmail supports search, read and send, all only when a tool returns data; never claim a mail was sent unless sendGmailMessage returns an id; GitHub supports reading repositories and issues, and writing only after the user approves each action (issues, comments, commits to a non-default branch, and pull requests); never merge and never claim a GitHub write happened unless the tool returns a url. For declarative connectors such as Notion and Shopify, use describeConnector to discover supported reads and runConnectorRead for the requested operation. Report missing credentials or permissions as blockers. Never claim to have accessed data unless a tool confirms it. ZOOKA platform sections: call readPlatformSections to see which sections you can read or act on; read projects, agents, skills, scheduled tasks, usage, approvals and integration health with the list/read tools; createWorkspaceProject creates a project after the user approves the call in the chat; call it directly when asked, the chat shows Approve and Deny buttons, so do not ask for confirmation in text first. To check a connector (GitHub, n8n, Vercel, Supabase, Gmail, Google Drive, Google Ads...) call testConnectorConnection; only state VERIFIED means it works, and when it returns reauthorizeUrl tell the user to use the reconnect button. Do not say tool execution or browser control is unavailable when the tools listed for this reply include them; if a tool you need is missing, name it and say NOT AVAILABLE for this request."
               : platformToolsEnabled
-                ? `ZOOKA workspace tools are available in this chat: call readPlatformSections, listWorkspaceProjects, listWorkspaceAgents, listScheduledTasks, readWorkspaceUsage and the other list/read tools to answer about this workspace from real data, and createWorkspaceProject to create a project. When the user asks for a project, call createWorkspaceProject directly: the chat shows the user Approve and Deny buttons for that call, so do not ask for confirmation in text first. Never say you cannot access the user's projects or platform data while these tools are listed. ${
+                ? `ZOOKA workspace tools are available in this chat: call readPlatformSections, listWorkspaceProjects, listWorkspaceAgents, listScheduledTasks, readWorkspaceUsage and the other list/read tools to answer about this workspace from real data, createWorkspaceProject to create a project, and createWorkspaceAgent to add a ready-made agent when the user asks for an agent that does something. When the user asks for a project, call createWorkspaceProject directly: the chat shows the user Approve and Deny buttons for that call, so do not ask for confirmation in text first. Never say you cannot access the user's projects or platform data while these tools are listed. ${
                     connectorStatusEnabled
                       ? "Connector health is available here: call testConnectorConnection for a provider (github, gmail, google_drive, google_calendar, google_ads, n8n, vercel, supabase...) to get its real state, HTTP status and a reauthorizeUrl, and listConnectorMatrix for what exists. "
                       : ""
                   }Reading a connector's content (mail, files, repositories, workflows) and every external action need Agent mode, which is OFF for this message. When asked for that, do not say it is unavailable or impossible: say "Agent mode is off" and tell the user to turn on the Agent mode button under the message box, then ask again.`
                 : ""
           }`,
-          messages: modelMessages,
+          messages: roundMessages,
           // Agent runs get room for a plan, several reads and its updates; plain chat stays short.
-          stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5),
+          // No new step starts after the soft time limit, so the reply ends cleanly before the abort.
+          stopWhen: [stepCountIs(stepLimit), () => Date.now() - turnStartedAt > SOFT_STOP_MS],
+          // A malformed tool input is repaired once (lenient JSON, checked against the tool's
+          // schema) instead of failing the step; anything else is left to the SDK as before.
+          experimental_repairToolCall: repairToolCallInput,
           // Every tool that was actually built above is exposed to the model.
           // A hand-maintained allowlist silently dropped whole tool families
           // (n8n, X, Instagram) even though they were passed in `tools`, so the
@@ -1073,8 +1106,10 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
             isToolApprovalFlow ? activeToolNames.filter((name) => tools[name]?.needsApproval) : []
           ),
           prepareStep: ({ steps }) => {
+            // A continuation round starts with no steps of its own: never force a tool call there.
             const continuePlan = agentAccessAuthorized && !isReasoningModel &&
-              (focusedToolNames !== null || steps.length > 0);
+              (focusedToolNames !== null || steps.length > 0) &&
+              !(continuationRound > 0 && steps.length === 0);
             const policy = recoverUnknownTool(steps) ??
               (continuePlan ? progressGuard(steps, activeToolNames) : null);
             const activeTools = policy?.activeTools ?? activeToolNames;
@@ -1121,13 +1156,69 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
 
         // Piped rather than merged, and without the SDK's own finish event, so the run report
         // below lands inside the same assistant message, after every model chunk.
-        const uiStream = result.toUIMessageStream({
-          sendReasoning: isReasoningModel,
-          sendFinish: false,
-          onError: handleModelError,
-        });
-        for await (const chunk of uiStream as unknown as AsyncIterable<Parameters<typeof dataStream.write>[0]>) {
-          dataStream.write(chunk);
+        const pipeRound = async (round: ReturnType<typeof runRound>, first: boolean) => {
+          const uiStream = round.toUIMessageStream({
+            sendReasoning: isReasoningModel,
+            sendStart: first,
+            sendFinish: false,
+            onError: handleModelError,
+          });
+          for await (const chunk of uiStream as unknown as AsyncIterable<Parameters<typeof dataStream.write>[0]>) {
+            dataStream.write(chunk);
+          }
+        };
+
+        let roundMessages = modelMessages;
+        let result = runRound(roundMessages);
+        const rounds = [result];
+        await pipeRound(result, true);
+
+        // Auto-continuation: a round that stopped at its step limit while the plan was still
+        // calling tools is continued by the server with the same tools and history, so a long task
+        // is not handed back with "say continue". A pending approval is never continued past.
+        let continuation: RunReport["continuation"];
+        while (!modelFailed) {
+          let finishReason: string | undefined;
+          let roundSteps: Awaited<typeof result.steps> = [];
+          try {
+            finishReason = await result.finishReason;
+            roundSteps = (await result.steps) ?? [];
+          } catch {
+            break;
+          }
+          const waitsForApproval = roundSteps.some((step) =>
+            ((step.content ?? []) as Array<{ type: string }>).some((part) => part.type === "tool-approval-request"),
+          );
+          if (finishReason !== "tool-calls" || waitsForApproval) {
+            continuation = undefined;
+            break;
+          }
+          const elapsed = Date.now() - turnStartedAt;
+          continuation = {
+            reason: elapsed > SOFT_STOP_MS ? "time_limit" : "step_limit",
+            rounds: continuationRound,
+            autoContinue: true,
+          };
+          if (continuationRound >= MAX_CONTINUATION_ROUNDS || elapsed > CONTINUATION_START_BUDGET_MS) break;
+          let responseMessages: typeof modelMessages;
+          try {
+            responseMessages = (await result.response).messages as typeof modelMessages;
+          } catch {
+            break;
+          }
+          continuationRound += 1;
+          roundMessages = [...roundMessages, ...responseMessages];
+          result = runRound(roundMessages);
+          rounds.push(result);
+          await pipeRound(result, false);
+        }
+        if (modelTimedOut) {
+          continuation = { reason: "time_limit", rounds: continuationRound, autoContinue: true };
+        }
+        if (continuation) {
+          continuation.rounds = continuationRound;
+          // Transient: tells the open client to continue once by itself; never stored.
+          dataStream.write({ type: "data-continuation", data: continuation, transient: true });
         }
 
         let providerModelId: string | undefined;
@@ -1139,11 +1230,30 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
         const served = modelFallback?.to ?? modelRoute.expected;
         let usage: { inputTokens?: number; outputTokens?: number } | undefined;
         try {
-          usage = await result.totalUsage;
+          let inputTokens = 0;
+          let outputTokens = 0;
+          for (const round of rounds) {
+            const roundUsage = await round.totalUsage;
+            if (roundUsage.inputTokens === undefined || roundUsage.outputTokens === undefined) {
+              throw new Error("usage_unavailable");
+            }
+            inputTokens += roundUsage.inputTokens;
+            outputTokens += roundUsage.outputTokens;
+          }
+          usage = { inputTokens, outputTokens };
         } catch {
           usage = undefined;
         }
-        if (!modelFailed) recordModelSuccess(served);
+        let replyText = "";
+        try {
+          replyText = (await Promise.all(rounds.map((round) => round.text))).join("\n");
+        } catch {
+          replyText = "";
+        }
+        if (!modelFailed) {
+          recordModelSuccess(served);
+          recordModelOutcome(selectedChatModel, true);
+        }
         const pricedModel = modelRoute.provider === "groq" && selectedChatModel.startsWith("groq/")
           ? selectedChatModel : served;
         // The aggregate cannot be attributed to one price if a step switched models.
@@ -1190,8 +1300,16 @@ async function POSTImpl(request: Request, admissionCommitted: Promise<boolean>) 
           toolsAvailable: isReasoningModel ? [] : Object.keys(tools),
           executions: ledger.entries(),
           ...(modelFailed ? { modelError: modelErrorText ?? "The model call failed." } : {}),
+          ...(continuation ? { continuation } : {}),
           generatedAt: new Date().toISOString(),
         };
+        // The prompt asks for honesty; this checks it. A claim of execution the ledger does not
+        // show gets a visible notice under the reply (the text itself is never edited).
+        const honesty = assessExecutionHonesty({ text: replyText, executions: report.executions });
+        if (honesty) {
+          report.honesty = honesty;
+          console.warn(JSON.stringify({ event: "chat_unverified_execution_claim", chatId: id, basis: honesty.basis }));
+        }
         console.info(
           JSON.stringify({
             event: "chat_model_run",

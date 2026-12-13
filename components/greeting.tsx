@@ -23,11 +23,11 @@ export const Greeting = ({
       key="overview"
     >
       <div className="flex min-h-[46dvh] w-full flex-col items-center justify-center pt-4 md:pt-10">
-        {/* The orbit's outer ring is 224px wide (globe 104 + 120); the box reserves that
-            space so its badges circle the globe instead of covering the heading below. */}
+        {/* The orbit's ring is 284px wide (globe 104 + 180); the box reserves that space so
+            its chips circle the globe instead of covering the heading below or each other. */}
         <motion.div
           animate={{ opacity: 1, scale: 1 }}
-          className="zk-neon-orb relative mb-1 flex h-[236px] w-[236px] items-center justify-center"
+          className="zk-neon-orb relative mb-1 flex h-[300px] w-[300px] max-w-full items-center justify-center"
           exit={{ opacity: 0, scale: 0.96 }}
           initial={{ opacity: 0, scale: 0.96 }}
           transition={{ delay: 0.2, duration: 0.6 }}

@@ -70,6 +70,14 @@ const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
   "team:read": { ar: "قراءة بيانات مساحة العمل", en: "Read workspace info", write: false },
   "chat:write": { ar: "إرسال رسائل (بموافقتك)", en: "Send messages (you approve each)", write: true },
   read_content: { ar: "قراءة الصفحات التي تختارها", en: "Read the pages you choose", write: false },
+  offline: { ar: "البقاء متصلاً دون إعادة الدخول", en: "Stay connected without signing in again", write: false },
+  "workspaces:read": { ar: "قراءة مساحات العمل", en: "Read workspaces", write: false },
+  "projects:read": { ar: "قراءة المشاريع", en: "Read projects", write: false },
+  oauth: { ar: "ربط الحساب بزوكا", en: "Link the account to ZOOKA", write: false },
+  "crm.objects.contacts.read": { ar: "قراءة جهات الاتصال", en: "Read contacts", write: false },
+  "crm.objects.deals.read": { ar: "قراءة الصفقات", en: "Read deals", write: false },
+  "data.records:read": { ar: "قراءة سجلات الجداول التي تختارها", en: "Read records in the bases you choose", write: false },
+  "schema.bases:read": { ar: "قراءة أسماء القواعد والجداول", en: "Read base and table names", write: false },
 };
 
 function lines(scopes: string[]): ScopeLine[] {
