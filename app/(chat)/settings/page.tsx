@@ -18,6 +18,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LanguageToggle } from "@/components/language-toggle";
+import { History } from "@/components/settings/history";
+import { Preference, ProfileEditor } from "@/components/settings/personal";
 import { BackgroundChoice } from "@/components/settings/background-choice";
 import { ThemeChoice } from "@/components/settings/theme-choice";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -51,10 +53,10 @@ const SECTIONS: Section[] = [
     icon: UserRound,
     title: { ar: "الملف الشخصي", en: "Profile" },
     body: {
-      ar: "الاسم والصورة يأتيان حاليًا من طريقة الدخول (Google أو Facebook أو الهاتف). محرر الملف الشخصي قيد التخطيط.",
-      en: "Name and picture currently come from your sign-in method (Google, Facebook or phone). A profile editor is planned.",
+      ar: "خصّص الاسم والصورة في القائمة الجانبية لهذا الحساب على هذا المتصفح فقط.",
+      en: "Customize the sidebar name and photo for this account in this browser only.",
     },
-    status: "soon",
+    status: "limited",
   },
   {
     id: "account",
@@ -78,8 +80,8 @@ const SECTIONS: Section[] = [
     icon: Lock,
     title: { ar: "الأمان", en: "Security" },
     body: {
-      ar: "تغيير كلمة المرور عبر رابط الاستعادة، وصفحة فحوص الأمان لمساحة العمل. التحقق بخطوتين وسجل الجلسات غير متاحين بعد.",
-      en: "Change your password through the reset link, and the workspace security checks page. Two-factor sign-in and session history are not available yet.",
+      ar: "غيّر كلمة المرور وراجع آخر عمليات تسجيل الدخول المسجّلة وفحوص مساحة العمل. التحقق بخطوتين غير مفعّل بعد.",
+      en: "Change your password and review recorded sign-ins and workspace checks. Two-step verification is not active yet.",
     },
     status: "limited",
     links: [
@@ -118,10 +120,10 @@ const SECTIONS: Section[] = [
     icon: Bell,
     title: { ar: "الإشعارات", en: "Notifications" },
     body: {
-      ar: "تفضيلات الإشعارات غير متاحة بعد.",
-      en: "Notification preferences are not available yet.",
+      ar: "أظهر نقطة في عنوان تبويب المحادثة عند انتهاء بث الرد وأنت في تبويب آخر. لهذا الحساب على هذا المتصفح.",
+      en: "Mark the chat tab when streaming ends while you are away. Applies to this account in this browser.",
     },
-    status: "soon",
+    status: "limited",
   },
   {
     id: "workspace",
@@ -165,8 +167,8 @@ const SECTIONS: Section[] = [
     icon: Code2,
     title: { ar: "المطور", en: "Developer" },
     body: {
-      ar: "ربط MCP وكتالوج الأدوات. الويب هوك العام غير متاح بعد.",
-      en: "MCP connection and the tool catalog. Public webhooks are not available yet.",
+      ar: "استقبل أحداثًا في سجل مساحة العمل باستخدام مفتاح MCP على الخادم فقط. الاستقبال لا يشغّل أي إجراء.",
+      en: "Receive workspace events using an MCP key on your server only. Receipt does not trigger actions.",
     },
     status: "limited",
     links: [
@@ -208,8 +210,8 @@ const SECTIONS: Section[] = [
     icon: Eye,
     title: { ar: "الخصوصية", en: "Privacy" },
     body: {
-      ar: "سياسة الخصوصية وسياسة ملفات تعريف الارتباط.",
-      en: "Privacy policy and cookie policy.",
+      ar: "تحكّم في التحليلات الاختيارية لهذا المتصفح. عند سحب الموافقة يُعاد تحميل الصفحات المفتوحة.",
+      en: "Control optional analytics in this browser. Withdrawing consent reloads open pages.",
     },
     status: "limited",
     links: [
@@ -224,8 +226,8 @@ const SECTIONS: Section[] = [
     icon: Database,
     title: { ar: "إدارة البيانات", en: "Data management" },
     body: {
-      ar: "بيانات العملاء المحتملين، وحذف الحساب وكل بياناته (يطلب تأكيدًا ولا يمكن التراجع عنه).",
-      en: "Lead data, and deleting the account with all its data (asks for confirmation and cannot be undone).",
+      ar: "نزّل نسخة من بيانات حسابك، أو راجع العملاء المحتملين. حذف الحساب نهائي ويتطلب تأكيدًا.",
+      en: "Download an account data export or review leads. Deletion is permanent and requires confirmation.",
     },
     status: "limited",
     links: [
@@ -323,6 +325,23 @@ export default async function SettingsHubPage() {
               <p className="text-muted-foreground text-sm leading-relaxed">
                 {section.body[lang]}
               </p>
+              {section.id === "profile" && <ProfileEditor ar={ar} id={context.user.id} key={context.user.id} />}
+              {section.id === "notifications" && <Preference ar={ar} id={context.user.id} />}
+              {section.id === "privacy" && <Preference analytics ar={ar} id={context.user.id} />}
+              {section.id === "security" && <History ar={ar} events={false} />}
+              {section.id === "developer" && <>
+                <code className="break-all text-xs" dir="ltr">POST /api/webhooks/workspace<br />
+                  Authorization: Bearer &lt;MCP&gt;<br />Content-Type: application/json<br />
+                  {'{"id":"<UUID>","event":"ping"}'}<br />
+                  ping | job.completed | job.failed
+                </code>
+                <History ar={ar} events />
+              </>}
+              {section.id === "data" && (
+                <a className="inline-flex min-h-11 w-fit items-center rounded-lg border px-4 text-sm hover:bg-muted" download href="/api/account/export">
+                  {ar ? "تنزيل بياناتي (JSON)" : "Download my data (JSON)"}
+                </a>
+              )}
               {section.inline === "theme" ? (
                 <>
                   <ThemeChoice lang={lang} />

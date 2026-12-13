@@ -3,10 +3,10 @@
 import { Analytics } from "@vercel/analytics/next";
 import Link from "next/link";
 import Script from "next/script";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Lang } from "@/lib/i18n";
 
-const CONSENT_KEY = "zooka-cookie-consent";
+import { consentKey, read, save, watch } from "@/lib/settings/preferences";
 // GA4 measurement ID. Override with NEXT_PUBLIC_GA_MEASUREMENT_ID so a new
 // owner can point the site at their own property without a code change.
 const GA_MEASUREMENT_ID =
@@ -15,16 +15,19 @@ const GA_MEASUREMENT_ID =
 export function CookieConsent({ lang }: { lang: Lang }) {
   const [consent, setConsent] = useState<"accepted" | "rejected" | null>(null);
 
-  useEffect(() => {
-    const savedConsent = localStorage.getItem(CONSENT_KEY);
-    if (savedConsent === "accepted" || savedConsent === "rejected") {
-      setConsent(savedConsent);
+  const loaded = useRef(false);
+  useEffect(() => watch(() => {
+    const value = read(consentKey);
+    if (loaded.current && value !== "accepted") {
+      window.location.reload();
+      return;
     }
-  }, []);
+    loaded.current = value === "accepted";
+    setConsent(value === "accepted" || value === "rejected" ? value : null);
+  }), []);
 
   const saveConsent = (value: "accepted" | "rejected") => {
-    localStorage.setItem(CONSENT_KEY, value);
-    setConsent(value);
+    if (!save(consentKey, value)) setConsent("rejected");
   };
 
   return (

@@ -1,3 +1,4 @@
+import { platformAuditLog } from "@/lib/db/schema";
 import { compare } from "bcrypt-ts";
 import NextAuth, { type DefaultSession } from "next-auth";
 import type { DefaultJWT } from "next-auth/jwt";
@@ -9,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { DUMMY_PASSWORD } from "@/lib/auth/dummy-password";
 import { loginAttemptAllowed, loginSucceeded } from "@/lib/auth/throttle";
 import {
+  adminDb,
   createGuestUser,
   createUser,
   ensureUserWorkspace,
@@ -236,6 +238,18 @@ export const {
         token.organizationRole = workspace.role as OrganizationRole;
       }
 
+      if (user && token.id && token.type === "regular") {
+        try {
+          await adminDb().insert(platformAuditLog).values({
+            actorUserId: token.id,
+            action: "account.sign_in",
+            target: account?.provider ?? "account",
+            outcome: "allowed",
+          });
+        } catch {
+          console.warn("Sign-in history unavailable");
+        }
+      }
       return token;
     },
     session({ session, token }) {
