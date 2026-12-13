@@ -1,4 +1,6 @@
 import { withPlatformClient } from "@/lib/db/platform-client";
+import { tenantScopeEnabled } from "@/lib/db/tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
   agentIdentityForTask,
   failPendingTask,
@@ -227,6 +229,14 @@ async function failPreClaimRejection(task: Candidate, error: string | undefined)
   );
 }
 
+/** Read one workspace queue with an explicit transaction in both rollout modes. */
+export async function readWorkspaceQueue(organizationId: string, limit: number) {
+  const read = () => workspaceQueue(organizationId, limit);
+  return tenantScopeEnabled()
+    ? withCommanderScope(organizationId, read)
+    : runInTenantPhase({ organizationId, userId: null }, read);
+}
+
 export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Promise<SchedulerResult> {
   const config = schedulerConfig(overrides);
 
@@ -318,7 +328,7 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
         // Enough workspaces have work to fill the batch one task each; the rest wait their turn.
         if (queueSummary.withRunnable >= limit) break;
         const room = Math.max(0, config.perOrganizationLimit - (runningByOrg.get(organizationId) ?? 0));
-        const queue = await withCommanderScope(organizationId, () => workspaceQueue(organizationId, room));
+        const queue = await readWorkspaceQueue(organizationId, room);
         queueSummary.workspaces += 1;
         queueSummary.waitingApproval += queue.waitingApproval;
         if (queue.stopped) queueSummary.stopped += 1;
