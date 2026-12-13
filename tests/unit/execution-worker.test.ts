@@ -894,4 +894,24 @@ describe.skipIf(!ready)("execution worker", () => {
     },
     60_000
   );
+  test("completion rolls back if execution result cannot be saved", async () => {
+    const task = await newTask();
+    await admin.unsafe(`CREATE OR REPLACE FUNCTION test_fail_success_settlement() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.status = 'succeeded' THEN RAISE EXCEPTION 'injected_success_write_failure'; END IF; RETURN NEW; END $$`);
+    await admin.unsafe(`CREATE TRIGGER test_fail_success_settlement BEFORE UPDATE ON "AgentExecution" FOR EACH ROW EXECUTE FUNCTION test_fail_success_settlement()`);
+    try {
+      const outcome = await withCommanderScope(ORG_A, () => runTask(agentA, {
+        taskId: task.id, tool: "github_repo_inspect",
+        payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub(),
+      }));
+      assert.equal(outcome.ok, false);
+      const [row] = await admin`select t.status as task, e.status as execution from "AgentTask" t join "AgentExecution" e on e."taskId" = t.id where t.id = ${task.id}`;
+      assert.notEqual(row.task, "completed");
+      assert.notEqual(row.execution, "succeeded");
+    } finally {
+      await admin.unsafe(`DROP TRIGGER IF EXISTS test_fail_success_settlement ON "AgentExecution"`);
+      await admin.unsafe(`DROP FUNCTION IF EXISTS test_fail_success_settlement()`);
+    }
+  });
+
 });
