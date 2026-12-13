@@ -7,6 +7,7 @@ import {
   APP_CONNECT,
   type AppConnectProviderId,
   appConnectStateKey,
+  oauthTokenMetadata,
   createPkceVerifier,
   getAppConnectClient,
   normalizeShopDomain,
@@ -156,7 +157,9 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
   }
 
   let credential: string | null = null;
-  let tokenMetadata: { refreshToken?: string; expiresAt: string | null } | undefined;
+  let tokenMetadata:
+    | { refreshToken?: string; expiresAt: string | null; oauthRedirectUri?: string }
+    | undefined;
   try {
     const exchange = definition.tokenRequest({
       client,
@@ -173,6 +176,9 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
     credential = response.ok ? definition.credentialFrom(payload, shop) : null;
     if (credential && provider === "notion") tokenMetadata = notionOAuthMetadata(payload);
     if (credential && provider === "lovable") tokenMetadata = lovableTokenMetadata(payload);
+    if (credential && definition.refreshRequest) {
+      tokenMetadata = { ...oauthTokenMetadata(payload), oauthRedirectUri: client.redirectUri };
+    }
   } catch {
     return fail("error");
   }

@@ -171,6 +171,64 @@ export async function saveIntegrationConnection(input: {
 }
 
 /**
+ * The stored credential of an active connection, with its ciphertext, read without touching
+ * last_used_at. A renewal keeps the ciphertext as the version it read, so the write that
+ * follows can tell whether the connection changed while the provider was being asked.
+ */
+export async function readActiveTokenSnapshot(
+  workspaceId: string,
+  providerId: string
+): Promise<{ encrypted: string; tokens: IntegrationTokens } | null> {
+  const rows = (await db.execute(sql`
+    select encrypted_tokens
+    from integration_connection
+    where workspace_id = ${workspaceId}
+      and provider = ${providerId}
+      and revoked_at is null
+      and status <> 'revoked'
+    limit 1
+  `)) as unknown as Record<string, unknown>[];
+  const encrypted = rows[0]?.encrypted_tokens;
+  if (typeof encrypted !== "string" || encrypted.length === 0) return null;
+  try {
+    return { encrypted, tokens: decryptTokens(encrypted) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stores a renewed credential only if the connection is still the one that was read: still
+ * active, and holding exactly the ciphertext the renewal started from. It never inserts a row
+ * and never clears a revocation, so a disconnect or a new connection made during the provider
+ * exchange is never overwritten by an older refresh. Scopes, account and who connected it are
+ * left as they are. Returns whether this write won.
+ */
+export async function replaceTokensIfUnchanged(input: {
+  workspaceId: string;
+  providerId: string;
+  previousEncrypted: string;
+  tokens: IntegrationTokens;
+  expiresAt: Date | null;
+}): Promise<boolean> {
+  const rows = (await db.execute(sql`
+    update integration_connection
+    set encrypted_tokens = ${encryptTokens(input.tokens)},
+        expires_at = ${input.expiresAt},
+        status = 'connected',
+        last_error = null,
+        updated_at = now()
+    where workspace_id = ${input.workspaceId}
+      and provider = ${input.providerId}
+      and revoked_at is null
+      and status <> 'revoked'
+      and encrypted_tokens = ${input.previousEncrypted}
+    returning provider
+  `)) as unknown as Record<string, unknown>[];
+  return rows.length === 1;
+}
+
+/**
  * Read-only check used by status badges. Expired or revoked connections need
  * reconnection even if an old token is still stored. Unlike getIntegrationTokens
  * this does not update last_used_at.

@@ -1,13 +1,10 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
-  saveIntegrationConnection,
-} from "@/lib/integrations/catalog";
-import {
   inCurrentIntegrationScope,
   type IntegrationDbPhase,
 } from "@/lib/integrations/db-phase";
+import { renewStoredGrant } from "@/lib/integrations/oauth/stored-grant-renewal";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 export const LOVABLE_TOKEN_ENDPOINT = "https://lovable.dev/oauth/token";
@@ -44,8 +41,8 @@ export function lovableTokenMetadata(
 /**
  * Renews a Lovable OAuth access token with the stored refresh token. Returns the new access
  * token, or null when there is nothing to renew (a pasted API key, no refresh token, ZOOKA's
- * Lovable app not configured, or Lovable refused). The caller then reports the connection as
- * needing a reconnect; nothing is retried in a loop.
+ * Lovable app not configured, Lovable refused, or the connection changed during the exchange).
+ * The caller then reports the connection as needing a reconnect; nothing is retried in a loop.
  */
 export async function renewLovableAccessToken(
   workspaceId: string,
@@ -54,51 +51,31 @@ export async function renewLovableAccessToken(
   const clientId = process.env.LOVABLE_CLIENT_ID;
   const clientSecret = process.env.LOVABLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return null;
-  const tokens = await runDb(() =>
-    getIntegrationTokens(workspaceId, "lovable")
-  );
-  const refreshToken = text(tokens?.refreshToken);
-  if (!tokens || tokens.connectedVia !== "oauth" || !refreshToken) return null;
-  try {
-    const response = await guardedFetch(LOVABLE_TOKEN_ENDPOINT, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-      }).toString(),
-      cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) return null;
-    const payload = (await response.json()) as Record<string, unknown>;
-    const accessToken = text(payload.access_token);
-    if (!accessToken) return null;
-    const metadata = lovableTokenMetadata(payload);
-    const { accessToken: _old, ...kept } = tokens;
-    await runDb(() =>
-      saveIntegrationConnection({
-        workspaceId,
-        providerId: "lovable",
-        tokens: {
-          ...kept,
-          accessToken,
-          tokenType: "bearer",
-          connectedVia: "oauth",
-          refreshToken: metadata.refreshToken ?? refreshToken,
-          expiresAt: metadata.expiresAt,
+  return renewStoredGrant({
+    workspaceId,
+    providerId: "lovable",
+    runDb,
+    exchange: async (refreshToken) => {
+      const response = await guardedFetch(LOVABLE_TOKEN_ENDPOINT, {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
         },
-        scopes: LOVABLE_SCOPES,
-        displayName: null,
-        expiresAt: metadata.expiresAt ? new Date(metadata.expiresAt) : null,
-      })
-    );
-    return accessToken;
-  } catch {
-    return null;
-  }
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        }).toString(),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) return null;
+      const payload = (await response.json()) as Record<string, unknown>;
+      const accessToken = text(payload.access_token);
+      if (!accessToken) return null;
+      const metadata = lovableTokenMetadata(payload);
+      return { accessToken, refreshToken: metadata.refreshToken, expiresAt: metadata.expiresAt };
+    },
+  });
 }

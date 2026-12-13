@@ -20,6 +20,7 @@ import {
   recordIntegrationUsage,
 } from "@/lib/integrations/catalog";
 import { NotionRefreshError, readWithNotionRefresh, withNotionConnectionTransaction } from "@/lib/integrations/notion/token-refresh";
+import { getTokenRenewer, renewProviderToken } from "@/lib/integrations/connectors/token-refresh";
 
 /**
  * The only place connectors touch the network.
@@ -155,7 +156,7 @@ async function fetchOperation(
   };
 }
 
-type ConnectorScope = { workspaceId: string; userId?: string | null };
+type ConnectorScope = { workspaceId: string; userId?: string | null; runDb?: IntegrationDbPhase };
 
 async function loadConnectorTokens(
   input: ConnectorScope,
@@ -191,14 +192,37 @@ async function recordConnectorError(
   else if (isUuid(input.userId)) await withNotionConnectionTransaction(input, write);
 }
 
-function fetchConnectorRead(
+async function fetchConnectorRead(
   input: ConnectorScope,
   providerId: string,
   tokens: IntegrationTokens,
   url: string,
   init: RequestInit,
+  /** Rebuilds the auth headers from a renewed credential, for one retry after a 401. */
+  authFor?: (credential: string) => Record<string, string>,
 ) {
-  if (providerId !== "notion") return fetchOperation(providerId, url, init);
+  if (providerId !== "notion") {
+    const first = await fetchOperation(providerId, url, init);
+    // A one-click connection's access token is short-lived (HubSpot 30 min, Airtable and
+    // Lovable 60): an expired one is renewed with the stored refresh token and retried once,
+    // instead of telling the user to reconnect an hour after they connected.
+    if (first.status !== 401 || !authFor || !getTokenRenewer(providerId)) return first;
+    const fresh = await renewProviderToken(
+      providerId,
+      input.workspaceId,
+      input.runDb ?? inCurrentIntegrationScope
+    );
+    if (!fresh) return first;
+    let auth: Record<string, string>;
+    try {
+      auth = authFor(fresh);
+    } catch {
+      return first;
+    }
+    const headers = new Headers(init.headers);
+    for (const [key, value] of Object.entries(auth)) headers.set(key, value);
+    return fetchOperation(providerId, url, { ...init, headers });
+  }
   return readWithNotionRefresh(input, tokens, (accessToken) => {
     if (!accessToken) return fetchOperation(providerId, url, init);
     const headers = new Headers(init.headers);
@@ -313,11 +337,14 @@ export async function runConnectorOperation(input: {
   }
 
   try {
-    const result = await fetchConnectorRead(input, spec.providerId, tokens, url, {
-      method: operation.method,
-      headers,
-      body,
-    });
+    const result = await fetchConnectorRead(
+      input,
+      spec.providerId,
+      tokens,
+      url,
+      { method: operation.method, headers, body },
+      (fresh) => buildHeaders(spec, credentialFields(fresh, spec.parse, stored))
+    );
     let payload: Record<string, unknown> | undefined;
     let failure = result.ok ? null : `provider returned ${result.status}`;
     if (!failure && operation.mapResponse) {
@@ -442,7 +469,12 @@ export async function verifyConnectorConnection(input: {
     return invalidCredentialResult(spec, null);
   }
   try {
-    const result = await fetchConnectorRead(input, spec.providerId, tokens, url, {
+    const result = await fetchConnectorRead(
+      input,
+      spec.providerId,
+      tokens,
+      url,
+      {
       method: spec.verify.method,
       signal: input.signal,
       headers: {
@@ -454,7 +486,9 @@ export async function verifyConnectorConnection(input: {
           : {}),
       },
       body: spec.verify.body?.(fields),
-    });
+      },
+      (fresh) => buildHeaders(spec, credentialFields(fresh, spec.parse, stored))
+    );
     if (!result.ok) {
       if (spec.providerId !== "notion" || result.status === 401) {
         await recordConnectorError(

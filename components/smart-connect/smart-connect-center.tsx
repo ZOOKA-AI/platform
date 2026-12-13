@@ -26,6 +26,8 @@ type Plan = {
   needsPastedSecret: boolean;
   /** consent: provider approval page · shop: store name, then approval · token: paste a key · advanced: full settings. */
   action?: "consent" | "shop" | "token" | "advanced";
+  /** One-tap sign-in exists for this provider but ZOOKA's app is not registered yet. */
+  oneTapPending?: boolean;
   name?: string | null;
   nameAr?: string | null;
   description?: string | null;
@@ -96,6 +98,7 @@ function connectionFilter(state: PanelState): Exclude<ConnectionFilter, "all"> {
 
 function setupMethod(plan: Plan, ar: boolean) {
   if (plan.action === "shop") return ar ? "تفويض من متجرك" : "Approve in your store";
+  if (plan.action === "token" && plan.oneTapPending) return ar ? "الربط بضغطة قيد التفعيل" : "One-tap connect coming";
   if (plan.action === "token") return ar ? "مفتاح من حسابك" : "Key from your account";
   if (plan.action === "advanced") return ar ? "دليل إعداد خاص بالخدمة" : "Provider setup guide";
   return ar ? METHOD[plan.method].ar : METHOD[plan.method].en;
@@ -307,6 +310,55 @@ export function SmartConnectCenter({
   const displayName = useCallback(
     (plan: Plan) => (ar ? plan.nameAr : plan.name) ?? plan.name ?? NAMES[plan.providerId] ?? plan.providerId,
     [ar],
+  );
+
+  /** The key form, shown in full for key-only services and folded as "advanced" elsewhere. */
+  const keyPanel = (plan: Plan) => (
+    <>
+      {plan.guide && (
+        <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+          <p className="font-medium">
+            {ar ? "المطلوب: " : "You need: "}
+            {plan.guide.credential[lang]}
+          </p>
+          {plan.guide.prerequisites.length > 0 && (
+            <ul className="text-muted-foreground list-disc ps-5 text-xs">
+              {plan.guide.prerequisites.map((item) => (
+                <li key={item.en}>{item[lang]}</li>
+              ))}
+            </ul>
+          )}
+          <ol className="list-decimal ps-5 text-xs">
+            {plan.guide.steps.map((step) => (
+              <li className="py-0.5" key={step.en}>
+                {step[lang]}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {plan.tokenHint?.docsUrl && (
+          <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={plan.tokenHint.docsUrl} rel="noreferrer" target="_blank">
+            {ar ? "طريقة الحصول على المفتاح" : "How to get the key"}
+          </a>
+        )}
+        <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={connectorSettingsHref(plan.providerId)}>
+          {ar ? "دليل إعداد الخدمة" : "Provider setup guide"}
+        </a>
+      </div>
+      <TokenConnectionControl
+        allowTokenReplacement
+        canConnect={allowedByPlan}
+        canManage={canManage}
+        label={displayName(plan)}
+        lang={lang}
+        onConnectionChange={(connected) => connectionChanged(plan.providerId, connected)}
+        provider={plan.providerId}
+        showDisconnect={false}
+        tokenHint={plan.tokenHint?.[lang] ?? (ar ? "مفتاح الوصول" : "Access key")}
+      />
+    </>
   );
 
   const connectionChanged = (provider: string, connected: boolean) => {
@@ -806,54 +858,29 @@ export function SmartConnectCenter({
               <DialogHeader className="text-start sm:text-start">
                 <DialogTitle>{ar ? `خيارات ربط ${displayName(tokenFor)}` : `${displayName(tokenFor)} connection options`}</DialogTitle>
                 <DialogDescription>
-                  {ar
-                    ? "يتوفر حاليًا الربط المتقدم بمفتاح وصول من حساب الخدمة. يتحقق زوكا منه قبل حفظه مشفرًا."
-                    : "This service currently uses an access key for advanced setup. ZOOKA verifies the key before storing it encrypted."}
+                  {tokenFor.oneTapPending
+                    ? ar
+                      ? `ربط ${displayName(tokenFor)} بضغطة واحدة وتسجيل دخولك على صفحته الرسمية قيد التفعيل. أول ما يجهز هيظهر زر "ربط" هنا، من غير مفاتيح.`
+                      : `One-tap ${displayName(tokenFor)} sign-in on its own page is being switched on. Once it's ready a Connect button appears here, with no keys.`
+                    : ar
+                      ? "الخدمة دي بتتربط بمفتاح من حسابك عليها. زوكا بيتحقق منه قبل ما يحفظه مشفر."
+                      : "This service connects with a key from your account. ZOOKA checks it before storing it encrypted."}
                 </DialogDescription>
               </DialogHeader>
-              {tokenFor.guide && (
-                <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
-                  <p className="font-medium">
-                    {ar ? "المطلوب: " : "You need: "}
-                    {tokenFor.guide.credential[lang]}
-                  </p>
-                  {tokenFor.guide.prerequisites.length > 0 && (
-                    <ul className="text-muted-foreground list-disc ps-5 text-xs">
-                      {tokenFor.guide.prerequisites.map((item) => (
-                        <li key={item.en}>{item[lang]}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <ol className="list-decimal ps-5 text-xs">
-                    {tokenFor.guide.steps.map((step) => (
-                      <li className="py-0.5" key={step.en}>
-                        {step[lang]}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
+              {tokenFor.oneTapPending ? (
+                <details className="rounded-lg border p-3">
+                  <summary className="min-h-11 cursor-pointer text-sm font-medium">
+                    {ar ? "ربط متقدم بمفتاح (للمطورين)" : "Advanced: connect with a key (developers)"}
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-3">
+                    {keyPanel(tokenFor)}
+                  </div>
+                </details>
+              ) : (
+                <>
+                  {keyPanel(tokenFor)}
+                </>
               )}
-              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                {tokenFor.tokenHint?.docsUrl && (
-                  <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={tokenFor.tokenHint.docsUrl} rel="noreferrer" target="_blank">
-                    {ar ? "طريقة الحصول على المفتاح" : "How to get the key"}
-                  </a>
-                )}
-                <a className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={connectorSettingsHref(tokenFor.providerId)}>
-                  {ar ? "دليل إعداد الخدمة" : "Provider setup guide"}
-                </a>
-              </div>
-              <TokenConnectionControl
-                allowTokenReplacement
-                canConnect={allowedByPlan}
-                canManage={canManage}
-                label={displayName(tokenFor)}
-                lang={lang}
-                onConnectionChange={(connected) => connectionChanged(tokenFor.providerId, connected)}
-                provider={tokenFor.providerId}
-                showDisconnect={false}
-                tokenHint={tokenFor.tokenHint?.[lang] ?? (ar ? "مفتاح الوصول" : "Access key")}
-              />
             </>
           )}
         </DialogContent>
