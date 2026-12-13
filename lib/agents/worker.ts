@@ -517,7 +517,7 @@ export async function runTask(
         (result.evidence as Record<string, unknown> | undefined) ?? null,
       summary: result.summary,
     };
-  } catch (error) {
+  } catch {
     const durationMs = Date.now() - beganAt;
     if (!toolReturned) {
       aborted = controller.signal.aborted || performance.now() >= toolDeadline;
@@ -526,11 +526,11 @@ export async function runTask(
     // Driver errors can contain SQL and bound parameters. The inspection is
     // user-visible, so surface a stable reason rather than the raw query.
     const inspectionFailed = tool.name === "workspace_readiness_inspect";
+    // Tool and database exceptions can include SQL parameters or credentials.
+    // Persist a stable reason, never arbitrary exception text.
     const message = inspectionFailed
       ? "workspace_readiness_unavailable"
-      : error instanceof Error
-        ? error.message
-        : String(error);
+      : "worker_execution_failed";
     const settled = await step(() => settleWorkerFailure(agent as never, {
       taskId: input.taskId, executionId, durationMs,
       status: aborted ? "timed_out" : "failed",

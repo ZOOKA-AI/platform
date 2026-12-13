@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // Exercise the real worker, with deterministic provider and persistence doubles.
 // No credentials, external calls, or production database are needed.
 const state = vi.hoisted(() => ({
-  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never",
+  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never" | "throw_secret",
   beats: 0,
   settleRejected: false,
+  settleThrows: false,
+  failureThrows: 0,
   cancelAtSettlement: false,
   cancelled: false,
   ownsLease: true,
@@ -32,6 +34,9 @@ const tool = vi.hoisted(() => (name: string) => ({
       await new Promise<void>((resolve) => {
         signal.addEventListener("abort", () => resolve(), { once: true });
       });
+    }
+    if (state.behavior === "throw_secret") {
+      throw new Error("private_marker_must_not_escape");
     }
     if (state.behavior === "late_throw") {
       throw new Error("late exception");
@@ -78,12 +83,14 @@ vi.mock("@/lib/agents/command-center", () => ({
   },
   reportLoadedSkill: async () => true,
   settleWorkerFailure: async (_agent: unknown, input: { status: string; error: string; evidence: string; summary?: string }) => {
+    if (state.failureThrows > 0) { state.failureThrows -= 1; throw new Error("private_marker_must_not_escape"); }
     if (!state.ownsLease) return false;
     state.finished.push({ status: input.status, error: input.error, resultSummary: input.summary });
     state.reports.push({ status: "failed", evidence: input.evidence });
     return true;
   },
   settleWorkerSuccess: async (_agent: unknown, input: { summary: string }) => {
+    if (state.settleThrows) throw new Error("private_marker_must_not_escape");
     if (state.cancelAtSettlement) { state.cancelled = true; return false; }
     if (!state.ownsLease || state.settleRejected) return false;
     state.reports.push({ status: "completed" });
@@ -143,6 +150,8 @@ beforeEach(() => {
   state.behavior = "success";
   state.beats = 0;
   state.settleRejected = false;
+  state.settleThrows = false;
+  state.failureThrows = 0;
   state.cancelAtSettlement = false;
   state.cancelled = false;
   state.ownsLease = true;
@@ -227,6 +236,33 @@ describe("worker tool deadline and settlement", () => {
     state.slowSettlement = true;
     expect(await runTimed()).toMatchObject({ ok: true, status: "completed" });
     expect(state.finished).toEqual([expect.objectContaining({ status: "succeeded" })]);
+  });
+
+  test("transient failure settlement does not rerun the tool", async () => {
+    state.behavior = "failure";
+    state.failureThrows = 1;
+    const outcome = await runTask(agent, input);
+    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "tool_error" });
+    expect(state.ran).toBe(1);
+    expect(state.finished).toHaveLength(1);
+    expect(state.reports).toHaveLength(1);
+    expect(JSON.stringify({ outcome, reports: state.reports, finished: state.finished })).not.toContain("private_marker_must_not_escape");
+  });
+
+  test("database settlement exceptions do not leak sensitive text", async () => {
+    state.settleThrows = true;
+    const outcome = await runTask(agent, input);
+    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "tool_error" });
+    expect(JSON.stringify({ outcome, reports: state.reports, finished: state.finished })).not.toContain("private_marker_must_not_escape");
+    expect(state.finished[0].error).toBe("worker_execution_failed");
+  });
+
+  test("thrown errors do not leak sensitive text into evidence", async () => {
+    state.behavior = "throw_secret";
+    const outcome = await runTask(agent, input);
+    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "tool_error" });
+    expect(JSON.stringify({ outcome, reports: state.reports, finished: state.finished })).not.toContain("private_marker_must_not_escape");
+    expect(state.finished[0].error).toBe("worker_execution_failed");
   });
 
   test("a normal failure is not misclassified as a timeout", async () => {
