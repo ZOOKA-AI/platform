@@ -162,6 +162,24 @@ function safeToolFailureCode(value: string): string {
     ? value : "tool_failed";
 }
 
+function safeFailureSummary(tool: string, code: string, summary: string): string {
+  if (tool !== "skill_run" || code !== "skill_steps_failed") return "The tool reported a failure.";
+  const match = /^\[platform-audit\] Platform Audit: ([0-4])\/4 steps passed\. (.+)$/.exec(summary);
+  if (!match) return "The tool reported a failure.";
+  const allowed = new Set(["workspace_readiness_inspect", "vercel_deployment_inspect", "github_repo_inspect", "connector_status"]);
+  const failures = match[2].split("; ");
+  const seen = new Set<string>();
+  const safe = [] as string[];
+  for (const failure of failures) {
+    const item = /^([a-z_]+): ([^;\r\n]+)$/.exec(failure);
+    if (!item || !allowed.has(item[1]) || seen.has(item[1])) return "The tool reported a failure.";
+    seen.add(item[1]);
+    safe.push(`${item[1]}: ${safeToolFailureCode(item[2])}`);
+  }
+  if (safe.length !== 4 - Number(match[1])) return "The tool reported a failure.";
+  return `[platform-audit] Platform Audit: ${match[1]}/4 steps passed. ${safe.join("; ")}`;
+}
+
 /** Attempts lost to a dead worker that are not charged to the tool's attempt budget. */
 export const FREE_CRASH_RETRIES = 2;
 
@@ -463,7 +481,7 @@ export async function runTask(
 
     if (!result.ok) {
       const code = safeToolFailureCode(result.error);
-      const summary = "The tool reported a failure.";
+      const summary = safeFailureSummary(tool.name, code, result.summary);
       const settled = await step(() => settleWorkerFailure(agent as never, {
         taskId: input.taskId, executionId, status: "failed", durationMs,
         summary, error: code,

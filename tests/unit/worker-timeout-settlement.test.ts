@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // Exercise the real worker, with deterministic provider and persistence doubles.
 // No credentials, external calls, or production database are needed.
 const state = vi.hoisted(() => ({
-  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never" | "throw_secret" | "failure_secret" | "late_failure_secret",
+  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never" | "throw_secret" | "failure_secret" | "late_failure_secret" | "audit_partial",
   beats: 0,
   settleRejected: false,
   settleThrows: false,
@@ -34,6 +34,9 @@ const tool = vi.hoisted(() => (name: string) => ({
       await new Promise<void>((resolve) => {
         signal.addEventListener("abort", () => resolve(), { once: true });
       });
+    }
+    if (state.behavior === "audit_partial") {
+      return { ok: false as const, error: "skill_steps_failed", summary: "[platform-audit] Platform Audit: 2/4 steps passed. github_repo_inspect: private_marker_must_not_escape; vercel_deployment_inspect: not_connected" };
     }
     if (state.behavior === "failure_secret" || state.behavior === "late_failure_secret") {
       return { ok: false as const, summary: "private_marker_must_not_escape", error: "private_marker_must_not_escape" };
@@ -247,6 +250,13 @@ describe("worker tool deadline and settlement", () => {
     state.slowSettlement = true;
     expect(await runTimed()).toMatchObject({ ok: true, status: "completed" });
     expect(state.finished).toEqual([expect.objectContaining({ status: "succeeded" })]);
+  });
+
+  test("partial platform audit keeps validated step names and redacts unknown errors", async () => {
+    state.behavior = "audit_partial";
+    const outcome = await runTask({ ...agent, allowedTools: ["skill_run"] }, { taskId: "task-a", tool: "skill_run" });
+    expect(outcome).toMatchObject({ ok: false, error: "skill_steps_failed", summary: "[platform-audit] Platform Audit: 2/4 steps passed. github_repo_inspect: tool_failed; vercel_deployment_inspect: not_connected" });
+    expect(JSON.stringify(outcome)).not.toContain("private_marker_must_not_escape");
   });
 
   test("failed tool results do not disclose returned provider text", async () => {
