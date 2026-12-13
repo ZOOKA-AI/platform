@@ -141,6 +141,27 @@ export interface WorkerOutcome {
   evidence?: Record<string, unknown> | null;
 }
 
+// Tool-returned failure text may contain provider responses or SQL parameters.
+// Only known fixed codes and bounded HTTP status codes cross the evidence boundary.
+const SAFE_TOOL_FAILURE_CODES = new Set([
+  "aborted", "approval_rejected", "approval_required", "asset_not_found", "audio_not_found",
+  "bad_repo_name", "cancelled", "consequential_step_requires_approval", "download_failed",
+  "duplicate_in_flight", "emergency_stop", "empty_script", "future_date", "github_probe_failed",
+  "image_not_found", "instruction_understood_as_nothing", "invalid_brief", "invalid_label",
+  "invalid_output_count", "invalid_payload", "invalid_steps", "invalid_title", "logo_not_found",
+  "mode_not_allowed", "named_secret_not_supported", "no_connect_route", "no_output", "no_scenes",
+  "not_configured", "not_connected", "credential_missing", "credential_malformed",
+  "credential_unreadable", "platform_credential_not_enabled", "skill_not_found", "project_required", "prompt_required", "provider_failed", "provider_missing",
+  "quote_mismatch", "repo_not_authorized", "repo_not_found", "repo_not_in_installation",
+  "skill_not_ready", "skill_steps_failed", "skill_tools_not_assigned", "spend_not_authorized",
+  "start_url_required", "still_running", "submit_requires_task", "tool_refused", "unknown_operation",
+  "unknown_project", "unknown_provider", "unknown_skill", "unsafe_output_url",
+]);
+function safeToolFailureCode(value: string): string {
+  return SAFE_TOOL_FAILURE_CODES.has(value) || /^(github|vercel)_[1-5][0-9]{2}$/.test(value)
+    ? value : "tool_failed";
+}
+
 /** Attempts lost to a dead worker that are not charged to the tool's attempt budget. */
 export const FREE_CRASH_RETRIES = 2;
 
@@ -442,10 +463,12 @@ export async function runTask(
     }
 
     if (!result.ok) {
+      const code = safeToolFailureCode(result.error);
+      const summary = "The tool reported a failure.";
       const settled = await step(() => settleWorkerFailure(agent as never, {
         taskId: input.taskId, executionId, status: "failed", durationMs,
-        summary: result.summary, error: result.error,
-        evidence: `${tool.name} failed: ${result.error}. ${result.summary}`.slice(0, 4000),
+        summary, error: code,
+        evidence: `${tool.name} failed: ${code}.`,
       }));
       if (!settled) {
         return await rejectedSettlement(durationMs);
@@ -456,8 +479,8 @@ export async function runTask(
         executionId,
         status: "failed",
         tool: tool.name,
-        error: result.error,
-        summary: result.summary,
+        error: code,
+        summary,
       };
     }
 
@@ -528,14 +551,14 @@ export async function runTask(
     const inspectionFailed = tool.name === "workspace_readiness_inspect";
     // Tool and database exceptions can include SQL parameters or credentials.
     // Persist a stable reason, never arbitrary exception text.
-    const message = inspectionFailed
-      ? "workspace_readiness_unavailable"
-      : "worker_execution_failed";
+    const message = toolReturned
+      ? "settlement_failed"
+      : inspectionFailed ? "workspace_readiness_unavailable" : "worker_execution_failed";
     const settled = await step(() => settleWorkerFailure(agent as never, {
       taskId: input.taskId, executionId, durationMs,
       status: aborted ? "timed_out" : "failed",
       error: aborted ? `timeout_after_${tool.timeoutMs}ms` : message.slice(0, 2000),
-      evidence: aborted ? `${tool.name} timed out after ${tool.timeoutMs}ms.` : `${tool.name} threw: ${message}`.slice(0, 4000),
+      evidence: aborted ? `${tool.name} timed out after ${tool.timeoutMs}ms.` : toolReturned ? `Worker settlement failed: ${message}.` : `${tool.name} threw: ${message}`.slice(0, 4000),
     }));
     if (!settled) {
       return await rejectedSettlement(durationMs);
@@ -548,9 +571,9 @@ export async function runTask(
       tool: tool.name,
       error: aborted
         ? "timeout"
-        : inspectionFailed
-          ? "workspace_readiness_unavailable"
-          : "tool_error",
+        : toolReturned
+          ? "settlement_failed"
+          : inspectionFailed ? "workspace_readiness_unavailable" : "tool_error",
     };
   } finally {
     clearTimeout(timer);

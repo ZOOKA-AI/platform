@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // Exercise the real worker, with deterministic provider and persistence doubles.
 // No credentials, external calls, or production database are needed.
 const state = vi.hoisted(() => ({
-  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never" | "throw_secret",
+  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never" | "throw_secret" | "failure_secret",
   beats: 0,
   settleRejected: false,
   settleThrows: false,
@@ -34,6 +34,9 @@ const tool = vi.hoisted(() => (name: string) => ({
       await new Promise<void>((resolve) => {
         signal.addEventListener("abort", () => resolve(), { once: true });
       });
+    }
+    if (state.behavior === "failure_secret") {
+      return { ok: false as const, summary: "private_marker_must_not_escape", error: "private_marker_must_not_escape" };
     }
     if (state.behavior === "throw_secret") {
       throw new Error("private_marker_must_not_escape");
@@ -238,11 +241,18 @@ describe("worker tool deadline and settlement", () => {
     expect(state.finished).toEqual([expect.objectContaining({ status: "succeeded" })]);
   });
 
+  test("failed tool results do not disclose returned provider text", async () => {
+    state.behavior = "failure_secret";
+    const outcome = await runTask(agent, input);
+    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "tool_failed" });
+    expect(JSON.stringify({ outcome, reports: state.reports, finished: state.finished })).not.toContain("private_marker_must_not_escape");
+  });
+
   test("transient failure settlement does not rerun the tool", async () => {
     state.behavior = "failure";
     state.failureThrows = 1;
     const outcome = await runTask(agent, input);
-    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "tool_error" });
+    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "settlement_failed" });
     expect(state.ran).toBe(1);
     expect(state.finished).toHaveLength(1);
     expect(state.reports).toHaveLength(1);
@@ -252,9 +262,9 @@ describe("worker tool deadline and settlement", () => {
   test("database settlement exceptions do not leak sensitive text", async () => {
     state.settleThrows = true;
     const outcome = await runTask(agent, input);
-    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "tool_error" });
+    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "settlement_failed" });
     expect(JSON.stringify({ outcome, reports: state.reports, finished: state.finished })).not.toContain("private_marker_must_not_escape");
-    expect(state.finished[0].error).toBe("worker_execution_failed");
+    expect(state.finished[0].error).toBe("settlement_failed");
   });
 
   test("thrown errors do not leak sensitive text into evidence", async () => {
@@ -267,7 +277,7 @@ describe("worker tool deadline and settlement", () => {
 
   test("a normal failure is not misclassified as a timeout", async () => {
     state.behavior = "failure";
-    expect(await runTask(agent, input)).toMatchObject({ ok: false, status: "failed", error: "provider_failure" });
+    expect(await runTask(agent, input)).toMatchObject({ ok: false, status: "failed", error: "tool_failed" });
     expect(state.finished).toEqual([expect.objectContaining({ status: "failed" })]);
   });
 
