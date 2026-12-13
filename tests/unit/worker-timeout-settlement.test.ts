@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // Exercise the real worker, with deterministic provider and persistence doubles.
 // No credentials, external calls, or production database are needed.
 const state = vi.hoisted(() => ({
-  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw",
+  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never",
+  beats: 0,
   cancelled: false,
   ownsLease: true,
   slowSettlement: false,
@@ -22,6 +23,9 @@ const tool = vi.hoisted(() => (name: string) => ({
   description: name,
   async run({ signal }: { signal: AbortSignal }) {
     state.ran += 1;
+    if (state.behavior === "never") {
+      await new Promise<void>(() => {});
+    }
     if (state.behavior.startsWith("late") && !signal.aborted) {
       await new Promise<void>((resolve) => {
         signal.addEventListener("abort", () => resolve(), { once: true });
@@ -81,7 +85,7 @@ vi.mock("@/lib/agents/agent-tools", () => ({
 }));
 vi.mock("@/lib/agents/worker-lease", () => ({
   HEARTBEAT_MS: 30_000,
-  heartbeat: async () => state.ownsLease ? { id: "execution-a" } : null,
+  heartbeat: async () => { state.beats += 1; return state.ownsLease ? { id: "execution-a" } : null; },
   idempotencyKey: () => "attempt-a",
   leaseDeadline: () => new Date(),
 }));
@@ -121,6 +125,7 @@ const input = { taskId: "task-a", tool: "github_repo_inspect" };
 beforeEach(() => {
   vi.useFakeTimers();
   state.behavior = "success";
+  state.beats = 0;
   state.cancelled = false;
   state.ownsLease = true;
   state.slowSettlement = false;
@@ -171,6 +176,13 @@ describe("worker tool deadline and settlement", () => {
     expect(await runTimed()).toMatchObject({ ok: false, status: "timed_out" });
     expect(state.finished).toEqual([]);
     expect(state.reports).toEqual([]);
+  });
+
+  test("a tool that ignores abort stops renewing its lease", async () => {
+    state.behavior = "never";
+    void runTask(agent, input);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(state.beats).toBe(0);
   });
 
   test("a normal successful tool still completes", async () => {
