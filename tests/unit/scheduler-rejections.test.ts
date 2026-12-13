@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   materialiseDueSchedules: vi.fn(),
   runTask: vi.fn(),
   scopes: [] as string[],
+  failedRunError: null as unknown,
 }));
 
 vi.mock("@/lib/db/queries", () => ({
@@ -58,6 +59,10 @@ vi.mock("@/lib/db/platform-client", () => ({
         }
         if (text.includes('insert into "SchedulerRun"')) {
           return [{ id: "run" }];
+        }
+        if (text.includes('update "SchedulerRun"') && text.includes("status='failed'")) {
+          state.failedRunError = values[0];
+          return [];
         }
         if (text.includes('from "AgentTask"')) {
           if (!state.pg) {
@@ -107,6 +112,7 @@ beforeEach(async () => {
   await pg.exec('DELETE FROM "AgentTask"; DELETE FROM "AgentIdentity"');
   state.agent = { id: "agent", organizationId: ORG_A };
   state.scopes = [];
+  state.failedRunError = null;
   state.materialiseDueSchedules
     .mockReset()
     .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
@@ -326,3 +332,10 @@ test.each(["in_progress", "completed", "cancelled", "failed"])(
     expect(await taskRow(taskId)).toEqual({ status, evidence: "existing" });
   }
 );
+
+test("scheduler stores and returns a fixed reason for database errors", async () => {
+  await queue();
+  state.runTask.mockRejectedValue(new Error("private_marker_must_not_escape"));
+  await expect(runScheduler()).rejects.toThrow("scheduler_execution_failed");
+  expect(state.failedRunError).toBe("scheduler_execution_failed");
+});

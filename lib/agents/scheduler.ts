@@ -247,10 +247,10 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
     let materialiseError: string | null = null;
     try {
       materialised = await materialiseDueSchedules({});
-    } catch (error) {
-      // A schedule that cannot be materialised must not stop execution of the tasks that
-      // already exist; it is reported in the run row instead.
-      materialiseError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    } catch {
+      // A schedule that cannot be materialised must not stop existing work.
+      // Persist only a fixed reason, because exceptions can contain private data.
+      materialiseError = "schedule_materialisation_failed";
       console.error(JSON.stringify({ event: "schedule_materialisation_failed" }));
     }
 
@@ -379,11 +379,12 @@ export async function runScheduler(overrides: Partial<SchedulerConfig> = {}): Pr
         skipped,
         outcomes,
       };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      await sql`update "SchedulerRun" set status='failed', "finishedAt"=now(), error=${message.slice(0, 2000)}
+    } catch {
+      // Driver/provider exceptions can contain SQL parameters and credentials.
+      const message = "scheduler_execution_failed";
+      await sql`update "SchedulerRun" set status='failed', "finishedAt"=now(), error=${message}
                 where id = ${runId}`.catch(() => {});
-      throw error;
+      throw new Error(message);
     } finally {
       await sql`select pg_advisory_unlock(${LOCK_KEY})`.catch(() => {});
     }

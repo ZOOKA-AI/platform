@@ -553,14 +553,20 @@ export async function runTask(
     const message = toolReturned
       ? "settlement_failed"
       : inspectionFailed ? "workspace_readiness_unavailable" : "worker_execution_failed";
-    const settled = await step(() => settleWorkerFailure(agent as never, {
-      taskId: input.taskId, executionId, durationMs,
-      status: aborted ? "timed_out" : "failed",
-      error: aborted ? `timeout_after_${tool.timeoutMs}ms` : message.slice(0, 2000),
-      evidence: aborted ? `${tool.name} timed out after ${tool.timeoutMs}ms.` : toolReturned ? `Worker settlement failed: ${message}.` : `${tool.name} threw: ${message}`.slice(0, 4000),
-    }));
-    if (!settled) {
-      return await rejectedSettlement(durationMs);
+    try {
+      const settled = await step(() => settleWorkerFailure(agent as never, {
+        taskId: input.taskId, executionId, durationMs,
+        status: aborted ? "timed_out" : "failed",
+        error: aborted ? `timeout_after_${tool.timeoutMs}ms` : message.slice(0, 2000),
+        evidence: aborted ? `${tool.name} timed out after ${tool.timeoutMs}ms.` : toolReturned ? `Worker settlement failed: ${message}.` : `${tool.name} threw: ${message}`.slice(0, 4000),
+      }));
+      if (!settled) {
+        return await rejectedSettlement(durationMs);
+      }
+    } catch {
+      // The database may still be unavailable. Do not leak its exception or
+      // claim durable settlement; the live lease remains available for recovery.
+      return { ok: false, taskId: input.taskId, executionId, status: "failed", tool: tool.name, error: "settlement_failed" };
     }
     return {
       ok: false,

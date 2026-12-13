@@ -256,6 +256,17 @@ describe("worker tool deadline and settlement", () => {
     expect(JSON.stringify({ outcome, reports: state.reports, finished: state.finished })).not.toContain("private_marker_must_not_escape");
   });
 
+  test("persistent settlement errors return a fixed failure without leaking", async () => {
+    state.behavior = "failure";
+    state.failureThrows = 2;
+    const outcome = await runTask(agent, input);
+    expect(outcome).toMatchObject({ ok: false, status: "failed", error: "settlement_failed" });
+    expect(state.ran).toBe(1);
+    expect(state.finished).toHaveLength(0);
+    expect(state.reports).toHaveLength(0);
+    expect(JSON.stringify(outcome)).not.toContain("private_marker_must_not_escape");
+  });
+
   test("transient failure settlement does not rerun the tool", async () => {
     state.behavior = "failure";
     state.failureThrows = 1;

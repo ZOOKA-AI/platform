@@ -920,10 +920,13 @@ describe.skipIf(!ready)("execution worker", () => {
       BEGIN IF NEW.status = 'failed' THEN RAISE EXCEPTION 'injected_task_report_failure'; END IF; RETURN NEW; END $$`);
     await admin.unsafe(`CREATE TRIGGER test_fail_task_failure_report BEFORE UPDATE ON "AgentTask" FOR EACH ROW EXECUTE FUNCTION test_fail_task_failure_report()`);
     try {
-      await assert.rejects(runTask(agentA, {
+      const outcome = await runTask(agentA, {
         taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" },
         fetchImpl: fetchStub({ repoStatus: 500 }), step: (fn) => withCommanderScope(ORG_A, fn),
-      }));
+      });
+      assert.equal(outcome.ok, false);
+      assert.equal(outcome.error, "settlement_failed");
+      assert.doesNotMatch(JSON.stringify(outcome), /injected_task_report_failure/);
       const [row] = await admin`select t.status as task, e.status as execution from "AgentTask" t join "AgentExecution" e on e."taskId" = t.id where t.id = ${task.id}`;
       assert.equal(row.task, "in_progress");
       assert.equal(row.execution, "running");
