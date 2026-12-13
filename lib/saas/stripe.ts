@@ -10,9 +10,9 @@ export function getStripe() {
   if (!process.env.STRIPE_SECRET_KEY) {
     throw new Error("STRIPE_SECRET_KEY is not configured");
   }
-  // Test mode (a Sandbox) only, unless the owner switched live billing on: no real charge by accident.
+  // Live keys are for Production only; a preview or development run cannot take a real payment.
   if (stripeKeyMode(process.env.STRIPE_SECRET_KEY) === "live" && !liveStripeAllowed()) {
-    throw new Error("stripe_live_not_enabled");
+    throw new Error("stripe_live_key_outside_production");
   }
 
   stripeClient ??= new Stripe(process.env.STRIPE_SECRET_KEY, {

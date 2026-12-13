@@ -3,14 +3,14 @@ type StripeMode = "live" | "test";
 type Env = Record<string, string | undefined>;
 
 /**
- * Live Stripe keys are refused unless the owner switched live billing on for production.
+ * Live Stripe keys belong to Production only.
  *
- * Until then Stripe runs in test mode (a Sandbox) only: a live key pasted by mistake, or one an
- * integration adds, cannot take a real payment. Turning it on is the owner's decision:
- * `STRIPE_LIVE_ENABLED=true` in Production, with a live key.
+ * Production keeps taking real payments with its live key, unchanged. Previews and development run
+ * in test mode (a Stripe Sandbox): a live key there, pasted by mistake or added by an integration,
+ * is refused, so a test run can never take a real payment.
  */
 export function liveStripeAllowed(env: Env = process.env): boolean {
-  return env.VERCEL_ENV === "production" && env.STRIPE_LIVE_ENABLED === "true";
+  return env.VERCEL_ENV === "production";
 }
 
 export function stripeKeyMode(secret: string | undefined): StripeMode | null {
@@ -24,19 +24,8 @@ export function stripeKeyMode(secret: string | undefined): StripeMode | null {
 /** The deployment and its Stripe credentials must agree before billing can write. */
 export function configuredStripeMode(
   secret = process.env.STRIPE_SECRET_KEY,
-  environment = process.env.VERCEL_ENV,
-  liveEnabled = process.env.STRIPE_LIVE_ENABLED
+  environment = process.env.VERCEL_ENV
 ): StripeMode | null {
   const expected = environment === "production" ? "live" : "test";
-  if (stripeKeyMode(secret) !== expected) return null;
-  if (
-    expected === "live" &&
-    !liveStripeAllowed({
-      VERCEL_ENV: environment,
-      STRIPE_LIVE_ENABLED: liveEnabled,
-    })
-  ) {
-    return null;
-  }
-  return expected;
+  return stripeKeyMode(secret) === expected ? expected : null;
 }

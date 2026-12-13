@@ -104,20 +104,6 @@ test("GET never reads Stripe or mutates wallets", async () => {
   expect(mocks.list).not.toHaveBeenCalled();
   expect(mocks.grant).not.toHaveBeenCalled();
 });
-
-test("a live key in production is refused until the owner switches live billing on", async () => {
-  vi.stubEnv("VERCEL_ENV", "production");
-  vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_fixture");
-  vi.stubEnv("STRIPE_LIVE_ENABLED", "");
-  vi.stubEnv("STRIPE_WEBHOOK_SECRET", randomBytes(32).toString("hex"));
-  const response = await webhook(new Request("https://example.test/api/stripe/webhook", {
-    method: "POST",
-    headers: { "stripe-signature": "t=1,v1=x" },
-    body: "{}",
-  }));
-  expect(response.status).toBe(503);
-  expect(mocks.grant).not.toHaveBeenCalled();
-});
 test("unauthorized or cross-origin POST cannot reconcile", async () => {
   mocks.auth.mockResolvedValue(null);
   expect((await POST(request())).status).toBe(403);
@@ -265,8 +251,6 @@ test.each([
   const secret = randomBytes(32).toString("hex");
   vi.stubEnv("VERCEL_ENV", environment);
   vi.stubEnv("STRIPE_SECRET_KEY", key);
-  // Live billing switched on, so the event's own mode is what gets refused here.
-  vi.stubEnv("STRIPE_LIVE_ENABLED", "true");
   vi.stubEnv("STRIPE_WEBHOOK_SECRET", secret);
   const payload = JSON.stringify({
     id: "evt_wrong_mode",

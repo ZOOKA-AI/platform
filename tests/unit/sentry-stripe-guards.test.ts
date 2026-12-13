@@ -78,7 +78,7 @@ describe("Sentry, sized for the free plan", () => {
   });
 });
 
-describe("Stripe, test mode unless the owner switched live on", () => {
+describe("Stripe: live in Production only, a Sandbox everywhere else", () => {
   test("key modes are read from the prefix only", () => {
     expect(stripeKeyMode(LIVE)).toBe("live");
     expect(stripeKeyMode(TEST)).toBe("test");
@@ -86,41 +86,31 @@ describe("Stripe, test mode unless the owner switched live on", () => {
     expect(stripeKeyMode(undefined)).toBeNull();
   });
 
+  test("Production keeps billing with its live key, with no new setting", () => {
+    expect(configuredStripeMode(LIVE, "production")).toBe("live");
+    expect(liveStripeAllowed({ VERCEL_ENV: "production" })).toBe(true);
+  });
+
   test("a Sandbox key works in previews and development", () => {
-    expect(configuredStripeMode(TEST, "preview", undefined)).toBe("test");
-    expect(configuredStripeMode(TEST, undefined, undefined)).toBe("test");
+    expect(configuredStripeMode(TEST, "preview")).toBe("test");
+    expect(configuredStripeMode(TEST, undefined)).toBe("test");
   });
 
-  test("a live key is refused outside production, and in production until live is switched on", () => {
-    expect(configuredStripeMode(LIVE, "preview", "true")).toBeNull();
-    expect(configuredStripeMode(LIVE, "production", undefined)).toBeNull();
-    expect(configuredStripeMode(LIVE, "production", "1")).toBeNull();
-    expect(configuredStripeMode(LIVE, "production", "true")).toBe("live");
+  test("a live key is refused outside Production, and Production never bills against a Sandbox key", () => {
+    expect(configuredStripeMode(LIVE, "preview")).toBeNull();
+    expect(configuredStripeMode(LIVE, undefined)).toBeNull();
+    expect(liveStripeAllowed({ VERCEL_ENV: "preview" })).toBe(false);
+    expect(liveStripeAllowed({})).toBe(false);
+    expect(configuredStripeMode(TEST, "production")).toBeNull();
   });
 
-  test("production never bills against a Sandbox key", () => {
-    expect(configuredStripeMode(TEST, "production", "true")).toBeNull();
-  });
-
-  test("live is allowed only in production with the explicit switch", () => {
-    expect(
-      liveStripeAllowed({
-        VERCEL_ENV: "production",
-        STRIPE_LIVE_ENABLED: "true",
-      })
-    ).toBe(true);
-    expect(
-      liveStripeAllowed({ VERCEL_ENV: "preview", STRIPE_LIVE_ENABLED: "true" })
-    ).toBe(false);
-    expect(liveStripeAllowed({ VERCEL_ENV: "production" })).toBe(false);
-  });
-
-  test("the shared client refuses a live key unless live is switched on", async () => {
-    vi.stubEnv("STRIPE_SECRET_KEY", LIVE);
-    vi.stubEnv("VERCEL_ENV", "production");
-    vi.stubEnv("STRIPE_LIVE_ENABLED", "");
+  test("the shared client refuses a live key outside Production and accepts it in Production", async () => {
     const { getStripe } = await import("@/lib/saas/stripe");
-    expect(() => getStripe()).toThrow("stripe_live_not_enabled");
+    vi.stubEnv("STRIPE_SECRET_KEY", LIVE);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect(() => getStripe()).toThrow("stripe_live_key_outside_production");
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(() => getStripe()).not.toThrow();
     vi.unstubAllEnvs();
   });
 });
