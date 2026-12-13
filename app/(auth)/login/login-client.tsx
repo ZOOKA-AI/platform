@@ -136,6 +136,7 @@ export function LoginClient({
     // calling the callback route directly: it sets __Secure-authjs.session-token.
     void signIn("credentials", {
       email: String(formData.get("email") ?? ""),
+      factorCode: String(formData.get("factorCode") ?? ""),
       password: String(formData.get("password") ?? ""),
       redirect: false,
     }).then((result) => {
@@ -183,6 +184,12 @@ export function LoginClient({
             defaultEmail={email}
             labels={{ email: t.email, password: t.password }}
           >
+            <details className="text-sm">
+              <summary className="cursor-pointer py-2">{isArabic ? "رمز التحقق بخطوتين إذا كان مفعّلًا" : "Two-step code if enabled"}</summary>
+              <label>{isArabic ? "رمز التطبيق أو رمز الاسترداد الذي يلغي التحقق بخطوتين" : "Authenticator code or recovery code (resets two-step verification)"}
+                <input autoComplete="one-time-code" className="block w-full rounded-md border bg-transparent p-2" dir="ltr" maxLength={32} name="factorCode" type="password" />
+              </label>
+            </details>
             <SubmitButton isSuccessful={isSuccessful}>{t.submit}</SubmitButton>
             <Link
               className="inline-flex min-h-11 items-center justify-center self-center px-2 text-muted-foreground text-sm underline underline-offset-4"

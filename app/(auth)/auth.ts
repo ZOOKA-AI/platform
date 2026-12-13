@@ -1,3 +1,4 @@
+import { checkPasswordFactor } from "@/lib/auth/password-factor";
 import { platformAuditLog } from "@/lib/db/schema";
 import { compare } from "bcrypt-ts";
 import NextAuth, { type DefaultSession } from "next-auth";
@@ -116,7 +117,7 @@ export const {
       : []),
     Credentials({
       credentials: {},
-      async authorize({ email: rawEmail, password }: any, request?: Request) {
+      async authorize({ email: rawEmail, password, factorCode }: any, request?: Request) {
         // Registration stores normalized addresses. Apply the same casing and
         // whitespace rules here, including direct credentials callbacks.
         const email = String(rawEmail ?? "").trim().toLowerCase();
@@ -149,6 +150,9 @@ export const {
           return null;
         }
 
+        if (!(await checkPasswordFactor(user.id, String(factorCode ?? "").trim()))) {
+          return null;
+        }
         loginSucceeded(String(email ?? ""));
         return { ...user, type: "regular" };
       },

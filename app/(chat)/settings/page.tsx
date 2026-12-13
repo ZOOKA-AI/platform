@@ -1,3 +1,5 @@
+import { PasswordFactor } from "@/components/settings/factor";
+import { factorState } from "@/lib/auth/password-factor";
 import {
   Bell,
   Code2,
@@ -80,8 +82,8 @@ const SECTIONS: Section[] = [
     icon: Lock,
     title: { ar: "الأمان", en: "Security" },
     body: {
-      ar: "غيّر كلمة المرور وراجع آخر عمليات تسجيل الدخول المسجّلة وفحوص مساحة العمل. التحقق بخطوتين غير مفعّل بعد.",
-      en: "Change your password and review recorded sign-ins and workspace checks. Two-step verification is not active yet.",
+      ar: "غيّر كلمة المرور وراجع آخر عمليات تسجيل الدخول المسجّلة وفحوص مساحة العمل.",
+      en: "Change your password and review recorded sign-ins and workspace checks.",
     },
     status: "limited",
     links: [
@@ -265,6 +267,8 @@ export default async function SettingsHubPage() {
   }
   const lang = await getLang();
   const ar = lang === "ar";
+  const factor = await factorState(context.user.id).catch(() => "unavailable");
+  const canEnroll = Boolean(process.env.WORKSPACE_SECRETS_ENCRYPTION_KEY);
 
   return (
     <main
@@ -328,6 +332,9 @@ export default async function SettingsHubPage() {
               {section.id === "profile" && <ProfileEditor ar={ar} id={context.user.id} key={context.user.id} />}
               {section.id === "notifications" && <Preference ar={ar} id={context.user.id} />}
               {section.id === "privacy" && <Preference analytics ar={ar} id={context.user.id} />}
+              {section.id === "security" && (factor === "enabled" || (factor === "disabled" && canEnroll)
+                ? <PasswordFactor enabled={factor === "enabled"} ar={ar} key={context.user.id} />
+                : <p className="text-sm">{ar ? "إعداد التحقق بخطوتين غير متاح حاليًا." : "Two-step setup currently unavailable."}</p>)}
               {section.id === "security" && <History ar={ar} events={false} />}
               {section.id === "developer" && <>
                 <code className="break-all text-xs" dir="ltr">POST /api/webhooks/workspace<br />
