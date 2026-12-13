@@ -21,13 +21,13 @@ export function leaseDeadline(from: Date = new Date()) {
 export async function heartbeat(executionId: string, organizationId: string) {
   const [row] = await db
     .update(agentExecution)
-    .set({ heartbeatAt: sql`now()`, leaseExpiresAt: sql`now() + ${LEASE_MS} * interval '1 millisecond'` })
+    .set({ heartbeatAt: sql`clock_timestamp()`, leaseExpiresAt: sql`clock_timestamp() + ${LEASE_MS} * interval '1 millisecond'` })
     .where(
       and(
         eq(agentExecution.id, executionId),
         eq(agentExecution.organizationId, organizationId),
         eq(agentExecution.status, "running"),
-        gt(agentExecution.leaseExpiresAt, sql`now()`)
+        gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
       )
     )
     .returning({ id: agentExecution.id });

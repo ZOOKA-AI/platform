@@ -999,7 +999,7 @@ export async function finishExecution(input: {
         // outcome that recovery already recorded.
         or(
           isNull(agentExecution.leaseExpiresAt),
-          gt(agentExecution.leaseExpiresAt, sql`now()`)
+          gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
         )
       )
     )
@@ -1354,7 +1354,7 @@ export async function settleWorkerSuccess(
           eq(agentExecution.agentId, agent.id),
           eq(agentExecution.organizationId, agent.organizationId),
           eq(agentExecution.status, "running"),
-          gt(agentExecution.leaseExpiresAt, sql`now()`),
+          gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`),
         )).for("update").limit(1);
       if (!attempt) {
         throw new WorkerSettlementRejected();

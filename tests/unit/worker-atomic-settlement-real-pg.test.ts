@@ -1,4 +1,6 @@
 import postgres from "postgres";
+import { sql as query } from "drizzle-orm";
+import { runWithCommanderDb } from "@/lib/db/tenant-context";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -147,6 +149,13 @@ describe.skipIf(!permitted)("atomic worker completion", () => {
     const results = await Promise.all([settleWorkerSuccess(agent, input), settleWorkerSuccess(agent, input)]);
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(await statuses()).toEqual({ task: "completed", execution: "succeeded" });
+  });
+  test("lease fencing uses current database time inside a long transaction", async () => {
+    await state.db!.transaction(async (tx) => runWithCommanderDb(tx, async () => {
+      await tx.execute(query`UPDATE "AgentExecution" SET "leaseExpiresAt" = clock_timestamp() + interval '100 milliseconds'`);
+      await tx.execute(query`SELECT pg_sleep(0.2)`);
+      expect(await heartbeat(executionId, "org-a")).toBeNull();
+    }));
   });
   test("cannot report cancelled task", async () => {
     await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'`);
