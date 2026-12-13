@@ -1409,6 +1409,32 @@ export async function settleWorkerSuccess(
   }
 }
 
+/** Close a failed or timed-out attempt and its task atomically. */
+export async function settleWorkerFailure(
+  agent: AgentIdentity,
+  input: { taskId: string; executionId: string; durationMs: number; status: "failed" | "timed_out"; error: string; summary?: string; evidence: string }
+) {
+  try {
+    return await db.transaction((tx) => runWithCommanderDb(tx, async () => {
+      // Close first to take the execution lock before the task lock, as recovery does.
+      const finished = await finishExecution({ organizationId: agent.organizationId, executionId: input.executionId,
+        status: input.status, durationMs: input.durationMs, resultSummary: input.summary, error: input.error });
+      if (!finished || finished.taskId !== input.taskId || finished.agentId !== agent.id) throw new WorkerSettlementRejected();
+      const [task] = await db.select({ id: agentTask.id }).from(agentTask).where(and(
+        eq(agentTask.id, input.taskId), eq(agentTask.organizationId, agent.organizationId),
+        eq(agentTask.ownerAgentId, agent.id), eq(agentTask.status, "in_progress")
+      )).for("update").limit(1);
+      if (!task) throw new WorkerSettlementRejected();
+      const reported = await reportTask(agent, { taskId: input.taskId, status: "failed", evidence: input.evidence });
+      if (!reported) throw new WorkerSettlementRejected();
+      return true;
+    }));
+  } catch (error) {
+    if (error instanceof WorkerSettlementRejected) return false;
+    throw error;
+  }
+}
+
 export async function listDecisions(organizationId: string, limit = 50) {
   return db
     .select()

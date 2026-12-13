@@ -18,7 +18,7 @@ vi.mock("@/lib/db/queries", () => ({
     return state.db;
   },
 }));
-import { finishExecution, settleWorkerSuccess } from "@/lib/agents/command-center";
+import { finishExecution, settleWorkerFailure, settleWorkerSuccess } from "@/lib/agents/command-center";
 import { heartbeat, reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 
 const taskId = "11111111-1111-4111-8111-111111111111";
@@ -40,7 +40,7 @@ beforeEach(async () => {
   sql = postgres(testUrl as string, { max: 5 });
   pg = { exec: async (text) => { await sql.unsafe(text); }, query: async (text) => ({ rows: await sql.unsafe(text) }), close: async () => { await sql.end(); } };
   state.db = drizzle(sql);
-  await pg.exec('DROP TABLE IF EXISTS "AgentExecution"; DROP TABLE IF EXISTS "AgentTask"; DROP FUNCTION IF EXISTS fail_finish() CASCADE;');
+  await pg.exec('DROP TABLE IF EXISTS "AgentExecution"; DROP TABLE IF EXISTS "AgentTask"; DROP FUNCTION IF EXISTS fail_finish() CASCADE; DROP FUNCTION IF EXISTS fail_task_report() CASCADE;');
   await pg.exec(`
     CREATE TABLE "AgentTask" (
       id uuid primary key, title text, instruction text, "organizationId" text, "ownerAgentId" uuid,
@@ -192,6 +192,15 @@ describe.skipIf(!permitted)("atomic worker completion", () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
     expect(await closing).toBeNull();
+  });
+  test("failure settlement rolls execution back when task report fails", async () => {
+    await pg.exec(`CREATE FUNCTION fail_task_report() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.status = 'failed' THEN RAISE EXCEPTION 'injected_task_report_failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_task_report BEFORE UPDATE ON "AgentTask" FOR EACH ROW EXECUTE FUNCTION fail_task_report();`);
+    await expect(settleWorkerFailure(agent, { taskId, executionId, status: "failed", durationMs: 7, error: "tool_failure", evidence: "failure" })).rejects.toThrow();
+    expect(await statuses()).toEqual({ task: "in_progress", execution: "running" });
+  });
+  test("failure settlement persists task and timeout together", async () => {
+    expect(await settleWorkerFailure(agent, { taskId, executionId, status: "timed_out", durationMs: 7, error: "timeout", evidence: "timeout" })).toBe(true);
+    expect(await statuses()).toEqual({ task: "failed", execution: "timed_out" });
   });
   test("cannot report cancelled task", async () => {
     await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'`);

@@ -914,4 +914,23 @@ describe.skipIf(!ready)("execution worker", () => {
     }
   });
 
+  test("failed task report cannot leave execution terminal without its task", async () => {
+    const task = await newTask();
+    await admin.unsafe(`CREATE OR REPLACE FUNCTION test_fail_task_failure_report() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.status = 'failed' THEN RAISE EXCEPTION 'injected_task_report_failure'; END IF; RETURN NEW; END $$`);
+    await admin.unsafe(`CREATE TRIGGER test_fail_task_failure_report BEFORE UPDATE ON "AgentTask" FOR EACH ROW EXECUTE FUNCTION test_fail_task_failure_report()`);
+    try {
+      await assert.rejects(runTask(agentA, {
+        taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" },
+        fetchImpl: fetchStub({ repoStatus: 500 }), step: (fn) => withCommanderScope(ORG_A, fn),
+      }));
+      const [row] = await admin`select t.status as task, e.status as execution from "AgentTask" t join "AgentExecution" e on e."taskId" = t.id where t.id = ${task.id}`;
+      assert.equal(row.task, "in_progress");
+      assert.equal(row.execution, "running");
+    } finally {
+      await admin.unsafe(`DROP TRIGGER IF EXISTS test_fail_task_failure_report ON "AgentTask"`);
+      await admin.unsafe(`DROP FUNCTION IF EXISTS test_fail_task_failure_report()`);
+    }
+  });
+
 });

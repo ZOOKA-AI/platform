@@ -77,6 +77,12 @@ vi.mock("@/lib/agents/command-center", () => ({
     return true;
   },
   reportLoadedSkill: async () => true,
+  settleWorkerFailure: async (_agent: unknown, input: { status: string; error: string; evidence: string; summary?: string }) => {
+    if (!state.ownsLease) return false;
+    state.finished.push({ status: input.status, error: input.error, resultSummary: input.summary });
+    state.reports.push({ status: "failed", evidence: input.evidence });
+    return true;
+  },
   settleWorkerSuccess: async (_agent: unknown, input: { summary: string }) => {
     if (state.cancelAtSettlement) { state.cancelled = true; return false; }
     if (!state.ownsLease || state.settleRejected) return false;
@@ -185,7 +191,7 @@ describe("worker tool deadline and settlement", () => {
   test("a recovered lease is not settled by an old worker", async () => {
     state.behavior = "late_success";
     state.ownsLease = false;
-    expect(await runTimed()).toMatchObject({ ok: false, status: "timed_out" });
+    expect(await runTimed()).toMatchObject({ ok: false, status: "failed", error: "settlement_rejected" });
     expect(state.finished).toEqual([]);
     expect(state.reports).toEqual([]);
   });

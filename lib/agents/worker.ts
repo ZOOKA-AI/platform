@@ -13,6 +13,7 @@ import {
   reportTask,
   requestTaskApproval,
   settleWorkerSuccess,
+  settleWorkerFailure,
   startExecution,
 } from "@/lib/agents/command-center";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
@@ -373,6 +374,15 @@ export async function runTask(
     );
   }, HEARTBEAT_MS);
 
+  const rejectedSettlement = async (durationMs: number): Promise<WorkerOutcome> => {
+    const currentTask = await step(() => getTask({ organizationId: agent.organizationId, taskId: input.taskId }));
+    if (currentTask?.status === "cancelled") {
+      await step(() => finishExecution({ organizationId: agent.organizationId, executionId, status: "cancelled", durationMs, error: "cancelled_during_settlement" }));
+      return { ok: false, taskId: input.taskId, executionId, status: "cancelled", tool: tool.name, error: "cancelled_during_settlement" };
+    }
+    return { ok: false, taskId: input.taskId, executionId, status: "failed", tool: tool.name, error: "settlement_rejected" };
+  };
+
   let aborted = false;
   let toolReturned = false;
   try {
@@ -432,30 +442,13 @@ export async function runTask(
     }
 
     if (!result.ok) {
-      const closed = await step(() =>
-        finishExecution({
-          organizationId: agent.organizationId,
-          executionId,
-          status: "failed",
-          durationMs,
-          resultSummary: result.summary,
-          error: result.error,
-        })
-      );
-      // Only the worker that still owned the attempt may settle the task. A stale worker whose
-      // lease expired would otherwise fail a task recovery has already requeued for someone else.
-      if (closed) {
-        await step(() =>
-          reportTask(agent as never, {
-            taskId: input.taskId,
-            status: "failed",
-            evidence:
-              `${tool.name} failed: ${result.error}. ${result.summary}`.slice(
-                0,
-                4000
-              ),
-          })
-        );
+      const settled = await step(() => settleWorkerFailure(agent as never, {
+        taskId: input.taskId, executionId, status: "failed", durationMs,
+        summary: result.summary, error: result.error,
+        evidence: `${tool.name} failed: ${result.error}. ${result.summary}`.slice(0, 4000),
+      }));
+      if (!settled) {
+        return await rejectedSettlement(durationMs);
       }
       return {
         ok: false,
@@ -506,28 +499,7 @@ export async function runTask(
       evidence: result.evidence,
     }));
     if (!settled) {
-      const currentTask = await step(() => getTask({
-        organizationId: agent.organizationId,
-        taskId: input.taskId,
-      }));
-      if (currentTask?.status === "cancelled") {
-        await step(() => finishExecution({
-          organizationId: agent.organizationId,
-          executionId,
-          status: "cancelled",
-          durationMs,
-          error: "cancelled_during_settlement",
-        }));
-        return { ok: false, taskId: input.taskId, executionId, status: "cancelled", tool: tool.name, error: "cancelled_during_settlement" };
-      }
-      return {
-        ok: false,
-        taskId: input.taskId,
-        executionId,
-        status: "failed",
-        tool: tool.name,
-        error: "settlement_rejected",
-      };
+      return await rejectedSettlement(durationMs);
     }
 
     return {
@@ -559,27 +531,14 @@ export async function runTask(
       : error instanceof Error
         ? error.message
         : String(error);
-    const closed = await step(() =>
-      finishExecution({
-        organizationId: agent.organizationId,
-        executionId,
-        status: aborted ? "timed_out" : "failed",
-        durationMs,
-        error: aborted
-          ? `timeout_after_${tool.timeoutMs}ms`
-          : message.slice(0, 2000),
-      })
-    );
-    if (closed) {
-      await step(() =>
-        reportTask(agent as never, {
-          taskId: input.taskId,
-          status: "failed",
-          evidence: aborted
-            ? `${tool.name} timed out after ${tool.timeoutMs}ms.`
-            : `${tool.name} threw: ${message}`.slice(0, 4000),
-        })
-      );
+    const settled = await step(() => settleWorkerFailure(agent as never, {
+      taskId: input.taskId, executionId, durationMs,
+      status: aborted ? "timed_out" : "failed",
+      error: aborted ? `timeout_after_${tool.timeoutMs}ms` : message.slice(0, 2000),
+      evidence: aborted ? `${tool.name} timed out after ${tool.timeoutMs}ms.` : `${tool.name} threw: ${message}`.slice(0, 4000),
+    }));
+    if (!settled) {
+      return await rejectedSettlement(durationMs);
     }
     return {
       ok: false,
