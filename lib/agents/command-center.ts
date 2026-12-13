@@ -25,7 +25,7 @@ import {
   agentIdentity,
   agentTask,
 } from "@/lib/db/schema";
-import { commanderActiveDb } from "@/lib/db/tenant-context";
+import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 import type { Cursor } from "./pagination";
 import { encodeCursor } from "./pagination";
 import { type SkillSnapshot, skillSnapshotSchema } from "./skill-snapshot";
@@ -999,7 +999,7 @@ export async function finishExecution(input: {
         // outcome that recovery already recorded.
         or(
           isNull(agentExecution.leaseExpiresAt),
-          gt(agentExecution.leaseExpiresAt, new Date())
+          gt(agentExecution.leaseExpiresAt, sql`now()`)
         )
       )
     )
@@ -1327,6 +1327,75 @@ async function reportTaskInternal(
     .limit(1);
 
   return recorded ?? null;
+}
+
+class WorkerSettlementRejected extends Error {}
+
+/** Complete the exact live execution and its task in one transaction. */
+export async function settleWorkerSuccess(
+  agent: AgentIdentity,
+  input: {
+    taskId: string;
+    executionId: string;
+    durationMs: number;
+    tool: string;
+    summary: string;
+    evidence: unknown;
+  }
+) {
+  try {
+    return await db.transaction((tx) => runWithCommanderDb(tx, async () => {
+      // Lock the execution first, matching recovery's execution -> task order.
+      const [attempt] = await db.select({ id: agentExecution.id })
+        .from(agentExecution)
+        .where(and(
+          eq(agentExecution.id, input.executionId),
+          eq(agentExecution.taskId, input.taskId),
+          eq(agentExecution.agentId, agent.id),
+          eq(agentExecution.organizationId, agent.organizationId),
+          eq(agentExecution.status, "running"),
+          gt(agentExecution.leaseExpiresAt, sql`now()`),
+        )).for("update").limit(1);
+      if (!attempt) {
+        throw new WorkerSettlementRejected();
+      }
+      const [task] = await db.select({ id: agentTask.id })
+        .from(agentTask)
+        .where(and(
+          eq(agentTask.id, input.taskId),
+          eq(agentTask.organizationId, agent.organizationId),
+          eq(agentTask.ownerAgentId, agent.id),
+          eq(agentTask.status, "in_progress"),
+        )).for("update").limit(1);
+      if (!task) {
+        throw new WorkerSettlementRejected();
+      }
+      const reported = input.tool === "load_skill"
+        ? await reportLoadedSkill(agent, { taskId: input.taskId, ...(input.evidence as SkillSnapshot) })
+        : await reportTask(agent, {
+            taskId: input.taskId,
+            status: "completed",
+            evidence: JSON.stringify({ tool: input.tool, summary: input.summary, result: input.evidence }).slice(0, 8000),
+          });
+      if (!reported) {
+        throw new WorkerSettlementRejected();
+      }
+      const finished = await finishExecution({
+        organizationId: agent.organizationId, executionId: input.executionId,
+        status: "succeeded", durationMs: input.durationMs,
+        resultSummary: input.summary, evidenceRef: `execution:${input.executionId}`,
+      });
+      if (!finished) {
+        throw new WorkerSettlementRejected();
+      }
+      return true;
+    }));
+  } catch (error) {
+    if (error instanceof WorkerSettlementRejected) {
+      return false;
+    }
+    throw error;
+  }
 }
 
 export async function listDecisions(organizationId: string, limit = 50) {

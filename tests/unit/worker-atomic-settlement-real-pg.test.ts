@@ -1,0 +1,159 @@
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+const testUrl = process.env.ZOOKA_TEST_ATOMIC_PG;
+const permitted = Boolean(testUrl && process.env.ZOOKA_DISPOSABLE_PG === "1" && (() => {
+  try { const url = new URL(testUrl); return ["127.0.0.1", "localhost", "::1"].includes(url.hostname) && url.pathname === "/zooka_atomic_test"; } catch { return false; }
+})());
+
+const state = vi.hoisted(() => ({
+  db: null as ReturnType<typeof drizzle> | null,
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db/queries", () => ({
+  get db() {
+    return state.db;
+  },
+}));
+import { settleWorkerSuccess } from "@/lib/agents/command-center";
+import { heartbeat } from "@/lib/agents/worker-lease";
+
+const taskId = "11111111-1111-4111-8111-111111111111";
+const executionId = "22222222-2222-4222-8222-222222222222";
+const agentId = "33333333-3333-4333-8333-333333333333";
+const agent = { id: agentId, organizationId: "org-a" } as never;
+const input = {
+  taskId,
+  executionId,
+  durationMs: 5,
+  tool: "github_repo_inspect",
+  summary: "ok",
+  evidence: { verified: true },
+};
+let sql: ReturnType<typeof postgres>;
+let pg: { exec: (text: string) => Promise<unknown>; query: (text: string) => Promise<{ rows: unknown[] }>; close: () => Promise<void> };
+
+beforeEach(async () => {
+  sql = postgres(testUrl as string, { max: 5 });
+  pg = { exec: async (text) => { await sql.unsafe(text); }, query: async (text) => ({ rows: await sql.unsafe(text) }), close: async () => { await sql.end(); } };
+  state.db = drizzle(sql);
+  await pg.exec('DROP TABLE IF EXISTS "AgentExecution"; DROP TABLE IF EXISTS "AgentTask"; DROP FUNCTION IF EXISTS fail_finish() CASCADE;');
+  await pg.exec(`
+    CREATE TABLE "AgentTask" (
+      id uuid primary key, title text, instruction text, "organizationId" text, "ownerAgentId" uuid,
+      priority text, dependencies json, environment text, status text, evidence text, "scheduleId" uuid,
+      "scheduledFor" timestamptz, payload json, "approvalRequired" boolean, "projectId" uuid,
+      "rollbackPlan" text, "claimedAt" timestamp, "reportedAt" timestamp, "createdBy" text, "createdAt" timestamp
+    );
+    CREATE TABLE "AgentExecution" (
+      id uuid primary key, "taskId" uuid, "organizationId" text, "agentId" uuid, tool text, attempt integer,
+      status text, "startedAt" timestamp, "finishedAt" timestamp, "durationMs" integer, "resultSummary" text,
+      "evidenceRef" text, error text, "leaseExpiresAt" timestamp, "heartbeatAt" timestamp,
+      "idempotencyKey" text, "recoveredFrom" uuid
+    );
+    INSERT INTO "AgentTask" (id,"organizationId","ownerAgentId",status,"approvalRequired") VALUES ('${taskId}','org-a','${agentId}','in_progress',false);
+    INSERT INTO "AgentExecution" (id,"taskId","organizationId","agentId",tool,attempt,status,"leaseExpiresAt") VALUES ('${executionId}','${taskId}','org-a','${agentId}','github_repo_inspect',1,'running',now() + interval '1 minute');
+  `);
+});
+afterEach(async () => {
+  await pg.close();
+  state.db = null;
+});
+
+async function statuses() {
+  return (
+    await pg.query(
+      `SELECT t.status task, e.status execution FROM "AgentTask" t JOIN "AgentExecution" e ON e."taskId"=t.id`
+    )
+  ).rows[0];
+}
+describe.skipIf(!permitted)("atomic worker completion", () => {
+  test("persists both rows together", async () => {
+    expect(await settleWorkerSuccess(agent, input)).toBe(true);
+    expect(await statuses()).toEqual({
+      task: "completed",
+      execution: "succeeded",
+    });
+  });
+  test("rolls task back when execution write fails", async () => {
+    await pg.exec(
+      `CREATE FUNCTION fail_finish() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.status = 'succeeded' THEN RAISE EXCEPTION 'injected_failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_finish BEFORE UPDATE ON "AgentExecution" FOR EACH ROW EXECUTE FUNCTION fail_finish();`
+    );
+    await expect(settleWorkerSuccess(agent, input)).rejects.toThrow();
+    expect(await statuses()).toEqual({
+      task: "in_progress",
+      execution: "running",
+    });
+  });
+  test("refuses expired lease and different tenant", async () => {
+    await pg.exec(
+      `UPDATE "AgentExecution" SET "leaseExpiresAt" = now() - interval '1 second'`
+    );
+    expect(await settleWorkerSuccess(agent, input)).toBe(false);
+    expect(
+      await settleWorkerSuccess(
+        { id: agentId, organizationId: "org-b" } as never,
+        input
+      )
+    ).toBe(false);
+    expect(await statuses()).toEqual({
+      task: "in_progress",
+      execution: "running",
+    });
+  });
+  test("expired lease cannot be renewed", async () => {
+    await pg.exec(
+      `UPDATE "AgentExecution" SET "leaseExpiresAt" = now() - interval '1 second'`
+    );
+    expect(await heartbeat(executionId, "org-a")).toBeNull();
+    const row = (
+      await pg.query(
+        `SELECT "leaseExpiresAt" < now() AS expired FROM "AgentExecution"`
+      )
+    ).rows[0];
+    expect(row).toEqual({ expired: true });
+  });
+  test("replay cannot resettle a completed execution", async () => {
+    expect(await settleWorkerSuccess(agent, input)).toBe(true);
+    expect(await settleWorkerSuccess(agent, input)).toBe(false);
+    expect(await statuses()).toEqual({
+      task: "completed",
+      execution: "succeeded",
+    });
+  });
+  test("refuses another agent or tenant with a valid lease", async () => {
+    expect(
+      await settleWorkerSuccess(
+        {
+          id: "44444444-4444-4444-8444-444444444444",
+          organizationId: "org-a",
+        } as never,
+        input
+      )
+    ).toBe(false);
+    expect(
+      await settleWorkerSuccess(
+        { id: agentId, organizationId: "org-b" } as never,
+        input
+      )
+    ).toBe(false);
+    expect(await statuses()).toEqual({
+      task: "in_progress",
+      execution: "running",
+    });
+  });
+  test("concurrent completion permits only one settlement", async () => {
+    const results = await Promise.all([settleWorkerSuccess(agent, input), settleWorkerSuccess(agent, input)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await statuses()).toEqual({ task: "completed", execution: "succeeded" });
+  });
+  test("cannot report cancelled task", async () => {
+    await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'`);
+    expect(await settleWorkerSuccess(agent, input)).toBe(false);
+    expect(await statuses()).toEqual({
+      task: "cancelled",
+      execution: "running",
+    });
+  });
+});

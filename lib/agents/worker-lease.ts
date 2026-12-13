@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 
 import { commanderDb as db } from "@/lib/agents/command-center";
 import { agentExecution, agentTask } from "@/lib/db/schema";
@@ -21,12 +21,13 @@ export function leaseDeadline(from: Date = new Date()) {
 export async function heartbeat(executionId: string, organizationId: string) {
   const [row] = await db
     .update(agentExecution)
-    .set({ heartbeatAt: new Date(), leaseExpiresAt: leaseDeadline() })
+    .set({ heartbeatAt: sql`now()`, leaseExpiresAt: sql`now() + ${LEASE_MS} * interval '1 millisecond'` })
     .where(
       and(
         eq(agentExecution.id, executionId),
         eq(agentExecution.organizationId, organizationId),
-        eq(agentExecution.status, "running")
+        eq(agentExecution.status, "running"),
+        gt(agentExecution.leaseExpiresAt, sql`now()`)
       )
     )
     .returning({ id: agentExecution.id });

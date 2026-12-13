@@ -28,6 +28,7 @@ vi.mock("@/lib/agents/command-center", () => ({
     state.reported = input;
     return true;
   },
+  settleWorkerSuccess: async (_agent: unknown, input: { taskId: string; evidence: object }) => { state.reported = { taskId: input.taskId, ...input.evidence }; return true; },
   latestExecution: async () => null,
 }));
 vi.mock("@/lib/agents/worker-lease", () => ({

@@ -10,14 +10,13 @@ import {
   finishExecution,
   getTask,
   latestExecution,
-  reportLoadedSkill,
   reportTask,
   requestTaskApproval,
+  settleWorkerSuccess,
   startExecution,
 } from "@/lib/agents/command-center";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
-import type { SkillSnapshot } from "@/lib/agents/skill-snapshot";
 import {
   HEARTBEAT_MS,
   heartbeat,
@@ -366,7 +365,9 @@ export async function runTask(
   // Proof of life while the tool works, so a six-second read does not look like
   // a dead worker, and a frozen one stops looking alive within the lease.
   const beat = setInterval(() => {
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted) {
+      return;
+    }
     step(() => heartbeat(executionId, agent.organizationId)).catch(
       () => undefined
     );
@@ -496,58 +497,24 @@ export async function runTask(
       };
     }
 
-    const reported =
-      tool.name === loadSkill.name
-        ? await step(() =>
-            reportLoadedSkill(agent as never, {
-              taskId: input.taskId,
-              ...(result.evidence as SkillSnapshot),
-            })
-          )
-        : await step(() =>
-            reportTask(agent as never, {
-              taskId: input.taskId,
-              status: "completed",
-              evidence: JSON.stringify({
-                tool: tool.name,
-                summary: result.summary,
-                result: result.evidence,
-              }).slice(0, 8000),
-            })
-          );
-    if (!reported) {
-      // The task moved out from under us (cancelled or already settled). The
-      // execution is recorded as cancelled; nothing claims a completion.
-      await step(() =>
-        finishExecution({
-          organizationId: agent.organizationId,
-          executionId,
-          status: "cancelled",
-          durationMs,
-          resultSummary: result.summary,
-          error: "task_settled_before_report",
-        })
-      );
+    const settled = await step(() => settleWorkerSuccess(agent as never, {
+      taskId: input.taskId,
+      executionId,
+      durationMs,
+      tool: tool.name,
+      summary: result.summary,
+      evidence: result.evidence,
+    }));
+    if (!settled) {
       return {
         ok: false,
         taskId: input.taskId,
         executionId,
-        status: "cancelled",
+        status: "failed",
         tool: tool.name,
-        error: "task_settled_before_report",
+        error: "settlement_rejected",
       };
     }
-
-    await step(() =>
-      finishExecution({
-        organizationId: agent.organizationId,
-        executionId,
-        status: "succeeded",
-        durationMs,
-        resultSummary: result.summary,
-        evidenceRef: `execution:${executionId}`,
-      })
-    );
 
     return {
       ok: true,

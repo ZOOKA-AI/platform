@@ -22,6 +22,7 @@ vi.mock("@/lib/agents/command-center", () => ({
   startExecution: async () => ({ ok: true, execution: { id: "execution-1" } }),
   reportTask: async () => true,
   reportLoadedSkill: async () => true,
+  settleWorkerSuccess: async () => true,
   finishExecution: async () => {},
   latestExecution: async () => null,
   authenticateAgent: async () => ({ id: "agent-1", organizationId: "org-a", allowedTools: null }),

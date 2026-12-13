@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const state = vi.hoisted(() => ({
   behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never",
   beats: 0,
+  settleRejected: false,
   cancelled: false,
   ownsLease: true,
   slowSettlement: false,
@@ -75,6 +76,12 @@ vi.mock("@/lib/agents/command-center", () => ({
     return true;
   },
   reportLoadedSkill: async () => true,
+  settleWorkerSuccess: async (_agent: unknown, input: { summary: string }) => {
+    if (!state.ownsLease || state.settleRejected) return false;
+    state.reports.push({ status: "completed" });
+    state.finished.push({ status: "succeeded", resultSummary: input.summary });
+    return true;
+  },
   requestTaskApproval: async () => ({ outcome: "approved" }),
   latestExecution: async () => null,
 }));
@@ -126,6 +133,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   state.behavior = "success";
   state.beats = 0;
+  state.settleRejected = false;
   state.cancelled = false;
   state.ownsLease = true;
   state.slowSettlement = false;
@@ -183,6 +191,13 @@ describe("worker tool deadline and settlement", () => {
     void runTask(agent, input);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(state.beats).toBe(0);
+  });
+
+  test("a rejected durable settlement never returns success", async () => {
+    state.settleRejected = true;
+    expect(await runTask(agent, input)).toMatchObject({ ok: false, status: "failed", error: "settlement_rejected" });
+    expect(state.reports).toEqual([]);
+    expect(state.finished).toEqual([]);
   });
 
   test("a normal successful tool still completes", async () => {
