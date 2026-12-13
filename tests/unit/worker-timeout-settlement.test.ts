@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // Exercise the real worker, with deterministic provider and persistence doubles.
 // No credentials, external calls, or production database are needed.
 const state = vi.hoisted(() => ({
-  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never" | "throw_secret" | "failure_secret",
+  behavior: "success" as "success" | "failure" | "late_success" | "late_failure" | "late_throw" | "never" | "throw_secret" | "failure_secret" | "late_failure_secret",
   beats: 0,
   settleRejected: false,
   settleThrows: false,
@@ -35,7 +35,7 @@ const tool = vi.hoisted(() => (name: string) => ({
         signal.addEventListener("abort", () => resolve(), { once: true });
       });
     }
-    if (state.behavior === "failure_secret") {
+    if (state.behavior === "failure_secret" || state.behavior === "late_failure_secret") {
       return { ok: false as const, summary: "private_marker_must_not_escape", error: "private_marker_must_not_escape" };
     }
     if (state.behavior === "throw_secret") {
@@ -198,6 +198,14 @@ describe("worker tool deadline and settlement", () => {
     expect(await runTimed()).toMatchObject({ ok: false, status: "cancelled" });
     expect(state.finished).toEqual([expect.objectContaining({ status: "cancelled" })]);
     expect(state.reports).toEqual([]);
+  });
+
+  test("cancelled late tool results do not leak their summary", async () => {
+    state.behavior = "late_failure_secret";
+    state.cancelled = true;
+    const outcome = await runTimed();
+    expect(outcome).toMatchObject({ ok: false, status: "cancelled" });
+    expect(JSON.stringify({ outcome, reports: state.reports, finished: state.finished })).not.toContain("private_marker_must_not_escape");
   });
 
   test("a recovered lease is not settled by an old worker", async () => {

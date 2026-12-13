@@ -442,7 +442,6 @@ export async function runTask(
           executionId,
           status: "cancelled",
           durationMs,
-          resultSummary: result.summary,
           error: "cancelled_during_execution",
         })
       );
