@@ -166,6 +166,23 @@ describe.skipIf(!permitted)("atomic worker completion", () => {
       expect(await statuses()).toEqual({ task: "in_progress", execution: "running" });
     } finally { vi.useRealTimers(); }
   });
+  test("cancelled task remains cancelled if lease expires before execution close", async () => {
+    await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'; UPDATE "AgentExecution" SET "leaseExpiresAt" = clock_timestamp() - interval '1 second'`);
+    expect(await settleWorkerSuccess(agent, input)).toBe(false);
+    expect(await heartbeat(executionId, "org-a")).toBeNull();
+    await reclaimExpiredLeases(async (_org, fn) => fn(), [{ executionId, taskId, organizationId: "org-a", tool: "github_repo_inspect" }], () => true);
+    expect(await statuses()).toEqual({ task: "cancelled", execution: "timed_out" });
+  });
+  test("heartbeat waiting on row lock cannot renew a lease that expires while waiting", async () => {
+    await pg.exec(`UPDATE "AgentExecution" SET "leaseExpiresAt" = clock_timestamp() + interval '200 milliseconds'`);
+    let renewal: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      await tx`SELECT id FROM "AgentExecution" WHERE id = ${executionId} FOR UPDATE`;
+      renewal = heartbeat(executionId, "org-a");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(await renewal).toBeNull();
+  });
   test("cannot report cancelled task", async () => {
     await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'`);
     expect(await settleWorkerSuccess(agent, input)).toBe(false);
