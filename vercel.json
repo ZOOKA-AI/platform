@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "codex/queue-integration-ci-only": false,
-      "codex/settings-six-controls": false
+      "codex/settings-six-controls": false,
+      "codex/586-lint-review-4a012357": false
     }
   },
   "crons": [

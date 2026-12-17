@@ -1,0 +1,102 @@
+name: Review lint for the 586 integration
+on:
+  push:
+    branches: ['codex/586-lint-review-4a012357']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 4a01235705d16e5c25c6aab9016a9d60d6ea5a7d
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install the pinned toolchain without install scripts
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Inspect safe lint fixes in the disposable checkout
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = '4a01235705d16e5c25c6aab9016a9d60d6ea5a7d'
+          files=(
+            'app/(auth)/auth.ts'
+            'app/(auth)/login/login-client.tsx'
+            'app/(chat)/settings/page.tsx'
+            'app/api/agents/scheduler/route.ts'
+            'app/api/agents/worker/route.ts'
+            'app/api/webhooks/workspace/route.ts'
+            'components/cookie-consent.tsx'
+            'components/settings/factor.tsx'
+            'components/settings/history.tsx'
+            'components/settings/personal.tsx'
+            'components/settings/use-profile.ts'
+            'components/sidebar-user-nav.tsx'
+            'components/workspace-navigation-search.tsx'
+            'hooks/use-messages.tsx'
+            'lib/agents/admission.ts'
+            'lib/agents/command-center.ts'
+            'lib/agents/in-process-dispatch.ts'
+            'lib/agents/queue-candidates.ts'
+            'lib/agents/run-owned-task.ts'
+            'lib/agents/scheduler.ts'
+            'lib/agents/worker-lease.ts'
+            'lib/agents/worker-tools/skill-run.ts'
+            'lib/agents/worker.ts'
+            'lib/ai/tools/commander.ts'
+            'lib/auth/authenticator.ts'
+            'lib/auth/password-factor.ts'
+            'lib/navigation.ts'
+            'lib/settings/events.ts'
+            'lib/settings/factor-action.ts'
+            'lib/settings/preferences.ts'
+            'lib/settings/profile-action.ts'
+            'lib/webhooks/events.ts'
+            'scripts/selfhost/execute-worker-task.ts'
+            'scripts/selfhost/worker-loop.ts'
+            'tests/e2e/unified-workspace-navigation.test.ts'
+            'tests/unit/auth-credentials-email.test.ts'
+            'tests/unit/commander-live-executor.test.ts'
+            'tests/unit/commander-route-scope-guard.test.ts'
+            'tests/unit/execution-worker.test.ts'
+            'tests/unit/queue-context-lifetime-pg.test.ts'
+            'tests/unit/queue-disposable-pg.ts'
+            'tests/unit/queue-flag-off-independent.test.ts'
+            'tests/unit/queue-flag-off-real-pg.test.ts'
+            'tests/unit/queue-flag-off-rls-pg.test.ts'
+            'tests/unit/queue-review-followups.test.ts'
+            'tests/unit/run-owned-task-agent.test.ts'
+            'tests/unit/scheduler-http-preview.test.ts'
+            'tests/unit/scheduler-rejections.test.ts'
+            'tests/unit/scheduler.test.ts'
+            'tests/unit/settings-authenticator.test.ts'
+            'tests/unit/settings-factor-store.test.ts'
+            'tests/unit/settings-migration-real-pg.test.ts'
+            'tests/unit/settings-migration-replay.test.ts'
+            'tests/unit/settings-postgres.test.ts'
+            'tests/unit/settings-preferences.test.ts'
+            'tests/unit/skill-run.test.ts'
+            'tests/unit/stored-probe-worker-guard.test.ts'
+            'tests/unit/unified-workspace-navigation.test.ts'
+            'tests/unit/worker-atomic-settlement-real-pg.test.ts'
+            'tests/unit/worker-atomic-settlement.test.ts'
+            'tests/unit/worker-authorization.test.ts'
+            'tests/unit/worker-load-skill.test.ts'
+            'tests/unit/worker-payload-default.test.ts'
+            'tests/unit/worker-timeout-settlement.test.ts'
+            'tests/unit/workspace-admission.test.ts'
+            'tests/unit/workspace-settings-webhook.test.ts'
+          )
+          echo "Checking ${#files[@]} files"
+          pnpm exec biome check --write --max-diagnostics=none --reporter=summary "${files[@]}" || echo "Manual lint findings pending"
+          git diff --stat -- "${files[@]}"
+          echo 'BEGIN_PROPOSED_DIFF'
+          git diff --no-ext-diff --no-color --unified=2 -- "${files[@]}"
+          echo 'END_PROPOSED_DIFF'
+          pnpm exec biome check --max-diagnostics=none --reporter=github "${files[@]}"
