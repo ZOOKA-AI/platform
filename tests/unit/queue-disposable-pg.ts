@@ -1,10 +1,13 @@
 import postgres from "postgres";
 
-// Only the existing gate job provisions its own disposable Postgres service.
-// Other runs must explicitly opt in using the per-test database URLs.
+// Full Gate uses a disposable PostgreSQL service. The focused studio suite
+// can also opt in on loopback with the same CI role and fresh database checks.
 export const inQueueGate =
   process.env.GITHUB_ACTIONS === "true" &&
   process.env.GITHUB_WORKFLOW === "gate";
+
+export const focusedStudioTest =
+  process.env.ZOOKA_STUDIO_TEST_PG === "new-loopback-only";
 
 const databases = [
   "zooka_queue_test",
@@ -41,7 +44,8 @@ function gateUrl(value: string | undefined, role: "ci" | "zooka_runtime") {
 export async function createGateQueueDatabase(
   name: (typeof databases)[number]
 ) {
-  if (!inQueueGate || !databases.includes(name)) {
+  const studioOnly = focusedStudioTest && name === "zooka_studio_approval_test";
+  if (!(inQueueGate || studioOnly) || !databases.includes(name)) {
     throw new Error("Gate-only queue database required");
   }
   const admin = gateUrl(process.env.ZOOKA_TEST_PG_ADMIN, "ci");

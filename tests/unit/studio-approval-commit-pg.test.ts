@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { expect, test, vi } from "vitest";
-import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
+import {
+  createGateQueueDatabase,
+  focusedStudioTest,
+  inQueueGate,
+} from "./queue-disposable-pg";
 
 const provider = vi.hoisted(() => ({
   id: "runcomfy-cloud",
@@ -41,6 +45,7 @@ async function prepare(db: ReturnType<typeof postgres>) {
   for (const migration of [
     "0027_agent_command_center.sql",
     "pending/0028_agent_tenant_scope.sql",
+    "pending/0030_agent_rls_policies.sql",
     "pending/0034_agent_execution.sql",
     "pending/0035_worker_lease_and_scheduler.sql",
     "pending/0038_schedule_and_agent_model.sql",
@@ -61,7 +66,7 @@ async function prepare(db: ReturnType<typeof postgres>) {
 }
 
 test("a studio approval commits before submission and survives a lost provider response", {
-  skip: !inQueueGate,
+  skip: !(inQueueGate || focusedStudioTest),
   timeout: 60_000,
 }, async () => {
   const { adminUrl, runtimeUrl } = await createGateQueueDatabase(
@@ -93,33 +98,39 @@ test("a studio approval commits before submission and survives a lost provider r
       vi.stubEnv("TENANT_RLS_ENABLED", mode);
       const org = randomUUID();
       const step = admittedStep(org);
-      const { id } = await step(() =>
-        requestApproval({
-          organizationId: org,
-          requestedBy: "fixture",
-          provider: provider.id,
-          modelId: "fixture",
-          capability: "image_generate",
-          operation: "generate",
-          quotedCostUsd: 0.1,
-          idempotencyKey: randomUUID(),
-        })
-      );
-      await step(() =>
-        approveApproval({ organizationId: org, id, approvedBy: "owner" })
-      );
-      const observe = async () => {
+      const offer = {
+        provider: provider.id,
+        modelId: "fixture",
+        capability: "image_generate",
+      };
+      const approve = async (target: typeof offer, quotedCostUsd: number) => {
+        const { id } = await step(() =>
+          requestApproval({
+            organizationId: org,
+            requestedBy: "fixture",
+            ...target,
+            operation: "generate",
+            quotedCostUsd,
+            idempotencyKey: randomUUID(),
+          })
+        );
+        return step(() =>
+          approveApproval({ organizationId: org, id, approvedBy: "owner" })
+        );
+      };
+      const { id } = await approve(offer, 0.1);
+      const observe = async (approvalId = id) => {
         const [row] = await observer`SELECT status, "consumedByJobId" AS job,
             "consumedAt" IS NOT NULL AS spent FROM "StudioSpendApproval"
-            WHERE id=${id} AND "organizationId"=${org}`;
+            WHERE id=${approvalId} AND "organizationId"=${org}`;
         return row;
       };
       // Use fresh tasks and agents so neither retry limits nor process-local
       // deduplication can be mistaken for the durable spend gate.
-      const attempt = async (organizationId: string) => {
+      const attempt = async (organizationId: string, approvalId = id) => {
         const agent = randomUUID();
         const taskId = randomUUID();
-        const payload = { tool, approvalId: id, prompt: taskId };
+        const payload = { tool, approvalId, prompt: taskId };
         await observer`INSERT INTO "AgentIdentity"
             (id,"organizationId",slug,"displayName",role,"keyHash","allowedTools")
             VALUES (${agent},${organizationId},${agent},'Fixture','worker',${randomUUID()},'["studio_ai_generate"]')`;
@@ -137,9 +148,17 @@ test("a studio approval commits before submission and survives a lost provider r
             }
           );
         const pending = await start();
-        if (pending.status !== "awaiting_approval") {
-          throw new Error("The worker skipped task approval");
-        }
+        expect({
+          mode,
+          status: pending.status,
+          error: pending.error,
+          execution: pending.executionId,
+        }).toEqual({
+          mode,
+          status: "awaiting_approval",
+          error: "approval_required",
+          execution: null,
+        });
         await observer`UPDATE "AgentApproval" SET status='approved',
             "decidedBy"='owner', "decidedAt"=now() WHERE "taskId"=${taskId}
             AND "organizationId"=${organizationId} AND status='pending'`;
@@ -156,6 +175,30 @@ test("a studio approval commits before submission and survives a lost provider r
         observations.push([commanderActiveDb() === null, await observe()]);
         throw new Error("lost response after acceptance");
       });
+      // Each offer differs in just one field. The selected job costs less
+      // than every approved ceiling, so price alone cannot reject it.
+      for (const mismatch of [
+        { provider: "other-provider" },
+        { modelId: "other-model" },
+        { capability: "video_generate" },
+      ]) {
+        const other = await approve({ ...offer, ...mismatch }, 0.2);
+        generation.mockClear();
+        expect((await attempt(org, other.id)).status).toBe("failed");
+        expect(generation).toHaveBeenCalledTimes(1);
+        await expect(generation.mock.results[0].value).resolves.toMatchObject({
+          ok: false,
+          error: "approval_generation_mismatch",
+        });
+        expect(provider.submit).not.toHaveBeenCalled();
+        expect(provider.status).not.toHaveBeenCalled();
+        expect(await observe(other.id)).toEqual({
+          status: "approved",
+          job: null,
+          spent: false,
+        });
+      }
+
       generation.mockClear();
       expect((await attempt(randomUUID())).status).toBe("failed");
       await expect(generation.mock.results[0].value).resolves.toMatchObject({

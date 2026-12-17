@@ -1,10 +1,10 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db/queries";
-import * as schema from "@/lib/db/schema";
+import { studioSpendApproval } from "@/lib/db/schema";
 import { studioSpendUsd } from "./spend-precision";
 
 /**
@@ -24,21 +24,26 @@ import { studioSpendUsd } from "./spend-precision";
  *   auditable    approvedBy, consumedAt and consumedByJobId are written and never cleared
  */
 
-export type ApprovalStatus = "pending" | "approved" | "consumed" | "revoked" | "uncertain";
+export type ApprovalStatus =
+  | "pending"
+  | "approved"
+  | "consumed"
+  | "revoked"
+  | "uncertain";
 
-export type SpendApproval = InferSelectModel<typeof schema.studioSpendApproval>;
+export type SpendApproval = InferSelectModel<typeof studioSpendApproval>;
 
 export class ApprovalError extends Error {
-  constructor(
-    public code: string,
-    message?: string
-  ) {
+  code: string;
+
+  constructor(code: string, message?: string) {
     super(message ?? code);
+    this.code = code;
     this.name = "ApprovalError";
   }
 }
 
-export type RequestApprovalInput = {
+export interface RequestApprovalInput {
   organizationId: string;
   requestedBy: string;
   projectId?: string | null;
@@ -53,12 +58,14 @@ export type RequestApprovalInput = {
   idempotencyKey: string;
   ttlMinutes?: number;
   note?: string | null;
-};
+}
 
 const DEFAULT_TTL_MINUTES = 60;
 
 function money(value: number, direction: "up" | "down"): string {
-  if (!Number.isFinite(value) || value < 0) throw new ApprovalError("invalid_cost");
+  if (!Number.isFinite(value) || value < 0) {
+    throw new ApprovalError("invalid_cost");
+  }
   return studioSpendUsd(value, direction).toFixed(4);
 }
 
@@ -68,20 +75,27 @@ function money(value: number, direction: "up" | "down"): string {
  * Unknown cost is refused here and not carried forward as zero: a quote that cannot be named cannot be
  * authorised.
  */
-export async function requestApproval(input: RequestApprovalInput): Promise<SpendApproval> {
+export async function requestApproval(
+  input: RequestApprovalInput
+): Promise<SpendApproval> {
   if (!Number.isFinite(input.quotedCostUsd) || input.quotedCostUsd <= 0) {
     throw new ApprovalError("cost_unknown", "an approval needs a named cost");
   }
   const ceiling = input.maxCostUsd ?? input.quotedCostUsd;
   const quotedCostUsd = money(input.quotedCostUsd, "up");
   if (!Number.isFinite(ceiling) || ceiling < Number(quotedCostUsd)) {
-    throw new ApprovalError("ceiling_below_quote", "the ceiling cannot be below the quoted cost");
+    throw new ApprovalError(
+      "ceiling_below_quote",
+      "the ceiling cannot be below the quoted cost"
+    );
   }
   const ttl = input.ttlMinutes ?? DEFAULT_TTL_MINUTES;
-  if (!Number.isFinite(ttl) || ttl <= 0) throw new ApprovalError("invalid_ttl");
+  if (!Number.isFinite(ttl) || ttl <= 0) {
+    throw new ApprovalError("invalid_ttl");
+  }
 
   const [row] = await db
-    .insert(schema.studioSpendApproval)
+    .insert(studioSpendApproval)
     .values({
       organizationId: input.organizationId,
       requestedBy: input.requestedBy,
@@ -97,23 +111,30 @@ export async function requestApproval(input: RequestApprovalInput): Promise<Spen
       note: input.note ?? null,
     })
     .onConflictDoNothing({
-      target: [schema.studioSpendApproval.organizationId, schema.studioSpendApproval.idempotencyKey],
+      target: [
+        studioSpendApproval.organizationId,
+        studioSpendApproval.idempotencyKey,
+      ],
     })
     .returning();
 
-  if (row) return row;
+  if (row) {
+    return row;
+  }
 
   const [existing] = await db
     .select()
-    .from(schema.studioSpendApproval)
+    .from(studioSpendApproval)
     .where(
       and(
-        eq(schema.studioSpendApproval.organizationId, input.organizationId),
-        eq(schema.studioSpendApproval.idempotencyKey, input.idempotencyKey)
+        eq(studioSpendApproval.organizationId, input.organizationId),
+        eq(studioSpendApproval.idempotencyKey, input.idempotencyKey)
       )
     )
     .limit(1);
-  if (!existing) throw new ApprovalError("request_failed");
+  if (!existing) {
+    throw new ApprovalError("request_failed");
+  }
   return existing;
 }
 
@@ -139,51 +160,80 @@ export async function approveApproval(input: {
   }
 
   const [row] = await db
-    .update(schema.studioSpendApproval)
+    .update(studioSpendApproval)
     .set(patch)
     .where(
       and(
-        eq(schema.studioSpendApproval.id, input.id),
-        eq(schema.studioSpendApproval.organizationId, input.organizationId),
-        eq(schema.studioSpendApproval.status, "pending"),
+        eq(studioSpendApproval.id, input.id),
+        eq(studioSpendApproval.organizationId, input.organizationId),
+        eq(studioSpendApproval.status, "pending"),
         // A ceiling typed by an approver can never be below what was quoted; the CHECK protects the rest.
         input.maxCostUsd === undefined
           ? sql`true`
-          : sql`${schema.studioSpendApproval.quotedCostUsd} <= ${money(input.maxCostUsd, "down")}`
+          : sql`${studioSpendApproval.quotedCostUsd} <= ${money(input.maxCostUsd, "down")}`
       )
     )
     .returning();
 
-  if (row) return row;
-  throw new ApprovalError(await whyNot( input.organizationId, input.id, "approve"));
+  if (row) {
+    return row;
+  }
+  throw new ApprovalError(
+    await whyNot(input.organizationId, input.id, "approve")
+  );
 }
 
 /** Why a state change did not happen, so the caller reports a reason instead of a shrug. */
-async function whyNot(organizationId: string, id: string, action: string): Promise<string> {
+async function whyNot(
+  organizationId: string,
+  id: string,
+  action: string
+): Promise<string> {
   const [row] = await db
     .select()
-    .from(schema.studioSpendApproval)
-    .where(eq(schema.studioSpendApproval.id, id))
+    .from(studioSpendApproval)
+    .where(eq(studioSpendApproval.id, id))
     .limit(1);
-  if (!row) return "approval_not_found";
-  if (row.organizationId !== organizationId) return "approval_not_in_workspace";
-  if (row.status === "consumed") return "approval_already_consumed";
-  if (row.status === "revoked") return "approval_revoked";
-  if (row.status === "uncertain") return "approval_outcome_uncertain";
-  if (new Date(row.expiresAt).getTime() <= Date.now()) return "approval_expired";
-  if (action === "approve" && row.status !== "pending") return `approval_not_pending:${row.status}`;
-  if (action === "consume" && row.status !== "approved") return `approval_not_approved:${row.status}`;
+  if (!row) {
+    return "approval_not_found";
+  }
+  if (row.organizationId !== organizationId) {
+    return "approval_not_in_workspace";
+  }
+  if (row.status === "consumed") {
+    return "approval_already_consumed";
+  }
+  if (row.status === "revoked") {
+    return "approval_revoked";
+  }
+  if (row.status === "uncertain") {
+    return "approval_outcome_uncertain";
+  }
+  if (new Date(row.expiresAt).getTime() <= Date.now()) {
+    return "approval_expired";
+  }
+  if (action === "approve" && row.status !== "pending") {
+    return `approval_not_pending:${row.status}`;
+  }
+  if (action === "consume" && row.status !== "approved") {
+    return `approval_not_approved:${row.status}`;
+  }
   return "approval_state_unexpected";
 }
 
-export type ConsumeInput = {
+export interface ConsumeInput {
   organizationId: string;
   id: string;
   /** The provider's job id, when it is known before submission. The approval is bound to it. */
   jobId: string;
   /** What the job is expected to cost now. Above the ceiling is a refusal. */
   costUsd: number;
-};
+  /** A generation worker must match the entire offer selected by the gateway. */
+  generation?: Pick<
+    RequestApprovalInput,
+    "provider" | "modelId" | "capability"
+  >;
+}
 
 /**
  * Spends the approval, exactly once.
@@ -192,10 +242,13 @@ export type ConsumeInput = {
  * workspace, status, expiry and ceiling, and a second caller sees zero rows changed. That is the whole
  * concurrency story, and it does not depend on the application remembering to check first.
  */
-export async function consumeApproval(input: ConsumeInput): Promise<SpendApproval> {
+export async function consumeApproval(
+  input: ConsumeInput
+): Promise<SpendApproval> {
   const cost = money(input.costUsd, "up");
+  const { generation } = input;
   const [row] = await db
-    .update(schema.studioSpendApproval)
+    .update(studioSpendApproval)
     .set({
       status: "consumed",
       consumedAt: sql`now()`,
@@ -204,32 +257,56 @@ export async function consumeApproval(input: ConsumeInput): Promise<SpendApprova
     })
     .where(
       and(
-        eq(schema.studioSpendApproval.id, input.id),
-        eq(schema.studioSpendApproval.organizationId, input.organizationId),
-        eq(schema.studioSpendApproval.status, "approved"),
-        sql`${schema.studioSpendApproval.expiresAt} > now()`,
-        sql`${schema.studioSpendApproval.maxCostUsd} >= ${cost}`
+        eq(studioSpendApproval.id, input.id),
+        eq(studioSpendApproval.organizationId, input.organizationId),
+        eq(studioSpendApproval.status, "approved"),
+        generation === undefined
+          ? undefined
+          : and(
+              eq(studioSpendApproval.provider, generation.provider),
+              eq(studioSpendApproval.modelId, generation.modelId),
+              eq(studioSpendApproval.capability, generation.capability)
+            ),
+        sql`${studioSpendApproval.expiresAt} > now()`,
+        sql`${studioSpendApproval.maxCostUsd} >= ${cost}`
       )
     )
     .returning();
 
-  if (row) return row;
+  if (row) {
+    return row;
+  }
 
-  // Name the ceiling when that is what stopped it, rather than reporting an unexplained state.
+  // Diagnose only after the conditional update refused the job.
   const [existing] = await db
     .select()
-    .from(schema.studioSpendApproval)
+    .from(studioSpendApproval)
     .where(
       and(
-        eq(schema.studioSpendApproval.id, input.id),
-        eq(schema.studioSpendApproval.organizationId, input.organizationId)
+        eq(studioSpendApproval.id, input.id),
+        eq(studioSpendApproval.organizationId, input.organizationId)
       )
     )
     .limit(1);
-  if (existing && existing.status === "approved" && Number(existing.maxCostUsd) < input.costUsd) {
+  if (
+    existing &&
+    existing.status === "approved" &&
+    Number(existing.maxCostUsd) < input.costUsd
+  ) {
     throw new ApprovalError("approval_above_ceiling");
   }
-  throw new ApprovalError(await whyNot(input.organizationId, input.id, "consume"));
+  if (
+    existing?.status === "approved" &&
+    generation &&
+    (existing.provider !== generation.provider ||
+      existing.modelId !== generation.modelId ||
+      existing.capability !== generation.capability)
+  ) {
+    throw new ApprovalError("approval_generation_mismatch");
+  }
+  throw new ApprovalError(
+    await whyNot(input.organizationId, input.id, "consume")
+  );
 }
 
 /**
@@ -245,7 +322,7 @@ export async function markUncertain(input: {
   note?: string;
 }): Promise<SpendApproval> {
   const [row] = await db
-    .update(schema.studioSpendApproval)
+    .update(studioSpendApproval)
     .set({
       status: "uncertain",
       consumedByJobId: input.jobId ?? null,
@@ -255,14 +332,18 @@ export async function markUncertain(input: {
     })
     .where(
       and(
-        eq(schema.studioSpendApproval.id, input.id),
-        eq(schema.studioSpendApproval.organizationId, input.organizationId),
-        eq(schema.studioSpendApproval.status, "consumed")
+        eq(studioSpendApproval.id, input.id),
+        eq(studioSpendApproval.organizationId, input.organizationId),
+        eq(studioSpendApproval.status, "consumed")
       )
     )
     .returning();
-  if (row) return row;
-  throw new ApprovalError(await whyNot(input.organizationId, input.id, "uncertain"));
+  if (row) {
+    return row;
+  }
+  throw new ApprovalError(
+    await whyNot(input.organizationId, input.id, "uncertain")
+  );
 }
 
 /**
@@ -278,17 +359,19 @@ export async function bindProviderJob(input: {
   jobId: string;
 }): Promise<SpendApproval> {
   const [row] = await db
-    .update(schema.studioSpendApproval)
+    .update(studioSpendApproval)
     .set({ consumedByJobId: input.jobId, updatedAt: sql`now()` })
     .where(
       and(
-        eq(schema.studioSpendApproval.id, input.id),
-        eq(schema.studioSpendApproval.organizationId, input.organizationId),
-        eq(schema.studioSpendApproval.status, "consumed")
+        eq(studioSpendApproval.id, input.id),
+        eq(studioSpendApproval.organizationId, input.organizationId),
+        eq(studioSpendApproval.status, "consumed")
       )
     )
     .returning();
-  if (row) return row;
+  if (row) {
+    return row;
+  }
   throw new ApprovalError(await whyNot(input.organizationId, input.id, "bind"));
 }
 
@@ -299,28 +382,35 @@ export async function revokeApproval(input: {
   note?: string | null;
 }): Promise<SpendApproval> {
   const [row] = await db
-    .update(schema.studioSpendApproval)
+    .update(studioSpendApproval)
     .set({ status: "revoked", note: input.note ?? null, updatedAt: sql`now()` })
     .where(
       and(
-        eq(schema.studioSpendApproval.id, input.id),
-        eq(schema.studioSpendApproval.organizationId, input.organizationId),
-        sql`${schema.studioSpendApproval.status} in ('pending', 'approved')`
+        eq(studioSpendApproval.id, input.id),
+        eq(studioSpendApproval.organizationId, input.organizationId),
+        sql`${studioSpendApproval.status} in ('pending', 'approved')`
       )
     )
     .returning();
-  if (row) return row;
-  throw new ApprovalError(await whyNot(input.organizationId, input.id, "revoke"));
+  if (row) {
+    return row;
+  }
+  throw new ApprovalError(
+    await whyNot(input.organizationId, input.id, "revoke")
+  );
 }
 
-export async function getApproval(organizationId: string, id: string): Promise<SpendApproval | null> {
+export async function getApproval(
+  organizationId: string,
+  id: string
+): Promise<SpendApproval | null> {
   const [row] = await db
     .select()
-    .from(schema.studioSpendApproval)
+    .from(studioSpendApproval)
     .where(
       and(
-        eq(schema.studioSpendApproval.id, id),
-        eq(schema.studioSpendApproval.organizationId, organizationId)
+        eq(studioSpendApproval.id, id),
+        eq(studioSpendApproval.organizationId, organizationId)
       )
     )
     .limit(1);
@@ -333,15 +423,15 @@ export async function listApprovals(
 ): Promise<SpendApproval[]> {
   const where = options.status
     ? and(
-        eq(schema.studioSpendApproval.organizationId, organizationId),
-        eq(schema.studioSpendApproval.status, options.status)
+        eq(studioSpendApproval.organizationId, organizationId),
+        eq(studioSpendApproval.status, options.status)
       )
-    : eq(schema.studioSpendApproval.organizationId, organizationId);
+    : eq(studioSpendApproval.organizationId, organizationId);
   return db
     .select()
-    .from(schema.studioSpendApproval)
+    .from(studioSpendApproval)
     .where(where)
-    .orderBy(desc(schema.studioSpendApproval.createdAt))
+    .orderBy(desc(studioSpendApproval.createdAt))
     .limit(Math.min(options.limit ?? 50, 200));
 }
 
@@ -349,10 +439,21 @@ export async function listApprovals(
  * Whether this approval may pay for this job, without spending it.
  * Used to show the approval screen the truth without consuming anything.
  */
-export function approvalUsable(row: SpendApproval, costUsd: number): { ok: boolean; reason?: string } {
-  if (row.status !== "approved") return { ok: false, reason: `not_approved:${row.status}` };
-  if (new Date(row.expiresAt).getTime() <= Date.now()) return { ok: false, reason: "expired" };
-  if (!Number.isFinite(costUsd) || costUsd < 0) return { ok: false, reason: "invalid_cost" };
-  if (studioSpendUsd(costUsd, "up") > Number(row.maxCostUsd)) return { ok: false, reason: "above_ceiling" };
+export function approvalUsable(
+  row: SpendApproval,
+  costUsd: number
+): { ok: boolean; reason?: string } {
+  if (row.status !== "approved") {
+    return { ok: false, reason: `not_approved:${row.status}` };
+  }
+  if (new Date(row.expiresAt).getTime() <= Date.now()) {
+    return { ok: false, reason: "expired" };
+  }
+  if (!Number.isFinite(costUsd) || costUsd < 0) {
+    return { ok: false, reason: "invalid_cost" };
+  }
+  if (studioSpendUsd(costUsd, "up") > Number(row.maxCostUsd)) {
+    return { ok: false, reason: "above_ceiling" };
+  }
   return { ok: true };
 }
