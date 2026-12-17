@@ -130,18 +130,44 @@ describe("Sentry, sized for the free plan", () => {
     }
   );
 
-  test("rejects attachments, internal exceptions and non-error events before delivery", () => {
+  test("rejects attachments and non-error events", () => {
     const options = sentryOptions("server", { SENTRY_DSN: "fixture" });
-    const filter = options.integrations[0];
     const hint = {
       attachments: [{ filename: "private.txt", data: "private_fixture" }],
     };
-    expect(filter.processEvent({}, hint)).toBeNull();
     expect(options.beforeSend({}, hint)).toBeNull();
-    expect(filter.processEvent({}, { data: { __sentry__: true } })).toBeNull();
-    expect(filter.processEvent({ type: "transaction" }, {})).toBeNull();
-    expect(filter.processEvent({ type: "replay_event" }, {})).toBeNull();
-    expect(filter.processEvent({}, {})).not.toBeNull();
+    expect(options.beforeSend({ type: "transaction" })).toBeNull();
+    expect(options.beforeSend({ type: "replay_event" })).toBeNull();
+  });
+
+  test("only the approved snapshot survives SDK changes and late attachments", () => {
+    const options = sentryOptions("server", { SENTRY_DSN: "fixture" });
+    const on = vi.fn();
+    options.integrations[0].setup({ on });
+    expect(on).toHaveBeenCalledWith("beforeEnvelope", expect.any(Function));
+    const filter = on.mock.calls[0][1];
+    const event = options.beforeSend({});
+    const expected = structuredClone(event);
+    const extra = { message: "private_fixture" };
+    const payload = Object.assign(event ?? {}, extra);
+    const envelope = [extra, [[{ type: "event", ...extra }, payload]]];
+    filter(envelope);
+    expect(envelope).toEqual([
+      { event_id: event?.event_id, sent_at: expect.any(String) },
+      [[{ type: "event" }, expected]],
+    ]);
+    const internal = [extra, [[{ type: "event" }, extra]]];
+    filter(internal);
+    expect(internal).toEqual([{}, []]);
+    const attached = [
+      extra,
+      [
+        [{ type: "event" }, options.beforeSend({})],
+        [{ type: "attachment" }, "private_fixture"],
+      ],
+    ];
+    filter(attached);
+    expect(attached).toEqual([{}, []]);
   });
 
   test("discards untrusted types and build labels", () => {

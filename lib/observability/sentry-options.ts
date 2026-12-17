@@ -1,10 +1,14 @@
 import type {
-  EventHint,
   ErrorEvent as SentryError,
   Event as SentryEvent,
+  EventHint,
 } from "@sentry/nextjs";
 
 type Env = Record<string, string | undefined>;
+type Envelope = [unknown, [unknown, unknown][]];
+type EnvelopeClient = {
+  on: (hook: "beforeEnvelope", filter: (envelope: Envelope) => void) => void;
+};
 
 const errorTypes = new Set([
   "AbortError",
@@ -43,16 +47,6 @@ export function sanitizeEvent(event: SentryEvent): SentryError {
   };
 }
 
-function blocked(event: SentryEvent, hint?: EventHint) {
-  // The SDK appends attachments to the envelope after beforeSend. Internal
-  // SDK exceptions bypass beforeSend entirely, so filter them earlier too.
-  return (
-    event.type !== undefined ||
-    Boolean(hint?.attachments?.length) ||
-    hint?.data?.__sentry__ === true
-  );
-}
-
 /** At most `limit` events per minute from this process; the rest are dropped, not queued. */
 export function minuteBudget(limit: number, now: () => number = Date.now) {
   let windowStart = 0;
@@ -83,12 +77,12 @@ export function sentryOptions(
     deployment === "production" || deployment === "preview"
       ? deployment
       : "development";
-  const sha =
-    env.VERCEL_GIT_COMMIT_SHA ?? env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA;
+  const sha = env.VERCEL_GIT_COMMIT_SHA ?? env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA;
   const release = sha && /^[a-f0-9]{40}$/i.test(sha) ? sha : undefined;
   const allow = minuteBudget(
     bounded(env.SENTRY_MAX_EVENTS_PER_MINUTE, 10, 0, 100)
   );
+  const approved = new WeakMap<object, SentryError>();
   return {
     dsn: dsn || undefined,
     enabled: Boolean(dsn),
@@ -96,6 +90,7 @@ export function sentryOptions(
     release,
     sampleRate: bounded(env.SENTRY_SAMPLE_RATE, 1, 0, 1),
     sendDefaultPii: false,
+    sendClientReports: false,
     maxBreadcrumbs: 0,
     dataCollection: {
       userInfo: false,
@@ -114,13 +109,38 @@ export function sentryOptions(
     integrations: [
       {
         name: "ErrorEventsOnly",
-        processEvent(event: SentryEvent, hint: EventHint) {
-          return blocked(event, hint) ? null : event;
+        setup(client: EnvelopeClient) {
+          // In Sentry 11 internal errors skip processors and beforeSend, and
+          // attachments are appended later. Only forward a snapshot we approved.
+          // The SDK skips sending envelopes with no items.
+          client.on("beforeEnvelope", (envelope) => {
+            const items = envelope[1];
+            const payload = items.length === 1 ? items[0][1] : undefined;
+            envelope[0] = {};
+            items.length = 0;
+            if (!payload || typeof payload !== "object") {
+              return;
+            }
+            const safe = approved.get(payload);
+            if (safe) {
+              approved.delete(payload);
+              envelope[0] = {
+                event_id: safe.event_id,
+                sent_at: new Date().toISOString(),
+              };
+              items.push([{ type: "event" }, safe]);
+            }
+          });
         },
       },
     ],
     beforeSend(event: SentryEvent, hint?: EventHint): SentryError | null {
-      if (!dsn || blocked(event, hint) || !allow()) {
+      if (
+        !dsn ||
+        event.type !== undefined ||
+        hint?.attachments?.length ||
+        !allow()
+      ) {
         return null;
       }
       const safe = sanitizeEvent(event);
@@ -130,6 +150,7 @@ export function sentryOptions(
       safe.environment = environment;
       safe.release = release;
       safe.fingerprint = [side, safe.exception?.values?.[0]?.type ?? "Error"];
+      approved.set(safe, structuredClone(safe));
       return safe;
     },
   };
