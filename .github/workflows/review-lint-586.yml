@@ -1,4 +1,4 @@
-name: Review lint for the 586 integration
+name: Isolated HTTP timings for the unified 587 release
 on:
   push:
     branches: ['codex/586-lint-review-4a012357']
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: a6a95a472e0546986d88f879edc5146f8d61b92b
+          ref: 856c23904f1b90df153f700ad9244989f287f936
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -44,7 +44,7 @@ jobs:
       - name: Build the unified revision and migrate only the disposable database
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "a6a95a472e0546986d88f879edc5146f8d61b92b"
+          test "$(git rev-parse HEAD)" = "856c23904f1b90df153f700ad9244989f287f936"
           pnpm build
           pnpm exec tsx scripts/selfhost/migrate.ts
       - name: Check the compiled application and time local idle scheduler requests
