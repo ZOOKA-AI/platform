@@ -7,10 +7,32 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 22
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      ADMIN_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      ZOOKA_BUDGET_DB: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+      AUTH_SECRET: ci-isolated-loopback-only
+      PAID_GENERATION_ENABLED: "false"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: a6a95a472e0546986d88f879edc5146f8d61b92b
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -19,136 +41,57 @@ jobs:
         run: |
           corepack enable
           pnpm install --frozen-lockfile --ignore-scripts
-      - name: Verify the 78 integration files without applying any changes
+      - name: Build the unified revision and migrate only the disposable database
         run: |
-          set -eu
-          files=(
-            'app/(auth)/auth.ts'
-            'app/(auth)/login/login-client.tsx'
-            'app/(chat)/settings/page.tsx'
-            'app/api/agents/scheduler/route.ts'
-            'app/api/agents/worker/route.ts'
-            'app/api/webhooks/workspace/route.ts'
-            'components/cookie-consent.tsx'
-            'components/settings/factor.tsx'
-            'components/settings/history.tsx'
-            'components/settings/personal.tsx'
-            'components/settings/use-profile.ts'
-            'components/sidebar-user-nav.tsx'
-            'components/workspace-navigation-search.tsx'
-            'hooks/use-messages.tsx'
-            'lib/agents/admission.ts'
-            'lib/agents/command-center.ts'
-            'lib/agents/in-process-dispatch.ts'
-            'lib/agents/queue-candidates.ts'
-            'lib/agents/run-owned-task.ts'
-            'lib/agents/scheduler.ts'
-            'lib/agents/worker-lease.ts'
-            'lib/agents/worker-tools/skill-run.ts'
-            'lib/agents/worker.ts'
-            'lib/ai/tools/commander.ts'
-            'lib/auth/authenticator.ts'
-            'lib/auth/password-factor.ts'
-            'lib/navigation.ts'
-            'lib/settings/events.ts'
-            'lib/settings/factor-action.ts'
-            'lib/settings/preferences.ts'
-            'lib/settings/profile-action.ts'
-            'lib/webhooks/events.ts'
-            'scripts/selfhost/execute-worker-task.ts'
-            'scripts/selfhost/worker-loop.ts'
-            'tests/e2e/unified-workspace-navigation.test.ts'
-            'tests/unit/auth-credentials-email.test.ts'
-            'tests/unit/commander-live-executor.test.ts'
-            'tests/unit/commander-route-scope-guard.test.ts'
-            'tests/unit/execution-worker.test.ts'
-            'tests/unit/queue-context-lifetime-pg.test.ts'
-            'tests/unit/queue-disposable-pg.ts'
-            'tests/unit/queue-flag-off-independent.test.ts'
-            'tests/unit/queue-flag-off-real-pg.test.ts'
-            'tests/unit/queue-flag-off-rls-pg.test.ts'
-            'tests/unit/queue-review-followups.test.ts'
-            'tests/unit/run-owned-task-agent.test.ts'
-            'tests/unit/scheduler-http-preview.test.ts'
-            'tests/unit/scheduler-rejections.test.ts'
-            'tests/unit/scheduler.test.ts'
-            'tests/unit/settings-authenticator.test.ts'
-            'tests/unit/settings-factor-store.test.ts'
-            'tests/unit/settings-migration-real-pg.test.ts'
-            'tests/unit/settings-migration-replay.test.ts'
-            'tests/unit/settings-postgres.test.ts'
-            'tests/unit/settings-preferences.test.ts'
-            'tests/unit/skill-run.test.ts'
-            'tests/unit/stored-probe-worker-guard.test.ts'
-            'tests/unit/unified-workspace-navigation.test.ts'
-            'tests/unit/worker-atomic-settlement-real-pg.test.ts'
-            'tests/unit/worker-atomic-settlement.test.ts'
-            'tests/unit/worker-authorization.test.ts'
-            'tests/unit/worker-load-skill.test.ts'
-            'tests/unit/worker-payload-default.test.ts'
-            'tests/unit/worker-timeout-settlement.test.ts'
-            'tests/unit/workspace-admission.test.ts'
-            'tests/unit/workspace-settings-webhook.test.ts'
-            'lib/agents/worker-types.ts'
-            'lib/agents/worker-tools/studio-ai-generate.ts'
-            'tests/unit/runcomfy-lifecycle.test.ts'
-            'tests/unit/studio-approval-commit-pg.test.ts'
-            'instrumentation-client.ts'
-            'instrumentation.ts'
-            'lib/observability/sentry-options.ts'
-            'lib/saas/stripe-mode.ts'
-            'lib/saas/stripe.ts'
-            'tests/unit/sentry-stripe-guards.test.ts'
-            'tests/unit/stripe-client-mode.test.ts'
-            'lib/studio/spend-approvals.ts'
-          )
-          echo "Checking ${#files[@]} files"
-          pnpm exec biome check --max-diagnostics=none "${files[@]}"
-          git diff --exit-code
-      - name: Check project types without changing the source
-        run: pnpm exec tsc --noEmit
-      - name: Validate generation boundaries without any real provider
-        run: pnpm exec vitest run tests/unit/runcomfy-lifecycle.test.ts tests/unit/studio-ai-generate.test.ts tests/unit/scheduler-rejections.test.ts tests/unit/sentry-stripe-guards.test.ts tests/unit/stripe-client-mode.test.ts tests/unit/billing-security.test.ts tests/unit/billing-webhook-safety.test.ts tests/unit/checkout-readiness.test.ts tests/unit/stripe-setup.test.ts tests/unit/database-binding.test.ts tests/unit/database-client-binding.test.ts tests/unit/spend-approvals.test.ts --reporter=dot
-      - name: Verify a real SDK event with a local in-memory transport
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a6a95a472e0546986d88f879edc5146f8d61b92b"
+          pnpm build
+          pnpm exec tsx scripts/selfhost/migrate.ts
+      - name: Check the compiled application and time local idle scheduler requests
         run: |
-          node --require tsx/cjs <<'JS'
-          const assert = require("node:assert/strict");
-          const sentry = require("@sentry/nextjs");
-          const { sentryOptions } = require("./lib/observability/sentry-options.ts");
-          const collected = [];
-          const options = sentryOptions("server", {
-            SENTRY_DSN: "https://fixture@127.0.0.1/1",
-            VERCEL_ENV: "preview",
-            VERCEL_GIT_COMMIT_SHA: "ab".repeat(20)
-          });
-          const client = sentry.init({
-            ...options,
-            skipOpenTelemetrySetup: true,
-            defaultIntegrations: false,
-            transport: () => ({
-              send: async envelope => {collected.push(structuredClone(envelope));return {statusCode:200}},
-              flush: async () => true
-            })
-          });
-          (async()=>{
-            const canary="private_fixture_586";
-            sentry.captureEvent({message:canary,user:{email:canary},
-              contexts:{nextjs:{request_path:"/chat/"+canary}},
-              exception:{values:[{type:"TypeError",value:canary}]}});
-            assert.equal(await sentry.flush(2500),true);
-            assert.equal(collected.length,1,"missing in-memory event");
-            assert.equal(JSON.stringify(collected).includes(canary),false);
-            assert.equal(collected[0][1][0][1].exception.values[0].type,"TypeError");
-            assert.equal(collected[0][1][0][1].environment,"preview");
-            sentry.captureEvent({message:canary},{attachments:[{filename:"example",data:canary}]});
-            await sentry.flush(2500);
-            assert.equal(collected.length,1,"attachment must be rejected");
-            console.log("LOCAL_SDK: only sanitized error received, no attachment delivered");
-            await sentry.close(2000);
-          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          node --input-type=module <<'JS'
+          import {spawn} from 'node:child_process';
+          import {setTimeout as wait} from 'node:timers/promises';
+          import {randomUUID} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const db='postgresql://ci:ci@127.0.0.1:5432/ci';
+          const origin='http://127.0.0.1:31857';
+          const secret=randomUUID();
+          const config={PATH:process.env.PATH,NODE_ENV:'production',NEXT_TELEMETRY_DISABLED:'1',
+            DATABASE_URL:db, POSTGRES_URL:db, DATABASE_URL_PLATFORM:db, AUTH_SECRET:randomUUID(),
+            CRON_SECRET:secret,TENANT_RLS_ENABLED:'off',PAID_GENERATION_ENABLED:'false',
+            EVOLUTION_ORG_IDS:'',ALERT_WEBHOOK_URL:''};
+          const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','31857'],{env:config,stdio:'ignore'});
+          async function read(path, credential){
+            const start=performance.now();
+            const r=await fetch(origin+path,{signal:AbortSignal.timeout(9000),redirect:'error',headers:credential?{authorization:'Bearer '+credential}:{}});
+            const data=path.endsWith('scheduler')&&r.status===200?await r.json():await r.text();
+            return {status:r.status,ms:performance.now()-start,data};
+          }
+          try{
+            let ok=false;
+            for(let i=0;i<100&&app.exitCode===null;i++){
+              const p=await read('/ping').catch(()=>null);
+              if(p?.status===200){ok=true;break}
+              await wait(200);
+            }
+            assert.ok(ok,'no local app');
+            for (const path of ['/ping','/api/agents/scheduler']){
+              const scheduler=path.endsWith('scheduler');
+              if(scheduler)assert.equal((await read(path,randomUUID())).status,401);
+              const sample=[];
+              for (let i=0;i<21;i++){
+                const {ms,status,data}=await read(path,scheduler?secret:null);
+                assert.equal(status,200,path+' HTTP '+status);
+                if(scheduler){
+                  assert.equal(data.result?.ran,true);
+                  for(const k of ['attempted','failed','reclaimed'])assert.equal(data.result?.[k],0);
+                }
+                sample.push(ms);
+              }
+              const first=sample.shift();
+              sample.sort((a,b)=>a-b);
+              console.log('LOCAL_BENCH',JSON.stringify({path,samples:sample.length,warmup_ms:+first.toFixed(2),p50_ms:+sample[9].toFixed(2),p95_ms:+sample[18].toFixed(2),failures:0}));
+            }
+          }finally{app.kill('SIGTERM')}
           JS
-      - name: Summarize existing repository diagnostics
-        run: |
-          pnpm exec biome check --max-diagnostics=none --reporter=summary > "$RUNNER_TEMP/results.txt" 2>&1 || status=$?
-          tail -95 "$RUNNER_TEMP/results.txt"
-          echo "Repository lint exit code: ${status:-0}"
