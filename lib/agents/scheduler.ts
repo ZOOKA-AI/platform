@@ -1,3 +1,4 @@
+import { sql as statement } from "drizzle-orm";
 import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import {
   agentIdentityForTask,
@@ -8,6 +9,7 @@ import { workspaceQueue } from "@/lib/agents/queue-candidates";
 import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 import { withPlatformClient } from "@/lib/db/platform-client";
+import { serviceConnectionAvailable, serviceDb } from "@/lib/db/service-client";
 import { skillBundleNames, skillName } from "@/lib/workspace/skills/validation";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
@@ -66,6 +68,24 @@ function validKey(value: unknown): WorkspaceKey | null {
 }
 
 type PlatformSql = Parameters<Parameters<typeof withPlatformClient>[0]>[0];
+
+// In restricted deployments, platform may update telemetry but can only
+// SELECT the run id. Use the existing reporting role for this projection
+// alone. Queue reads, locks and writes stay on their original connections.
+async function resumeKey(sql: PlatformSql, runId: string) {
+  if (serviceConnectionAvailable()) {
+    const [row] = await serviceDb().execute<{ resume: unknown }>(statement`
+      select detail->'queue'->'resumeAfter' as resume from public."SchedulerRun"
+      where status = 'finished' and id <> ${runId}
+      order by "startedAt" desc, id desc limit 1`);
+    return validKey(row?.resume);
+  }
+  const [row] = await sql<{ resume: unknown }[]>`
+    select detail->'queue'->'resumeAfter' as resume from "SchedulerRun"
+    where status = 'finished' and id <> ${runId}
+    order by "startedAt" desc, id desc limit 1`;
+  return validKey(row?.resume);
+}
 
 /**
  * Workspaces with pending work, ordered by their oldest pending task, read in pages.
@@ -535,11 +555,10 @@ export async function runScheduler(
             : 100
         );
         const pageSize = Math.min(Math.max(20, config.batchSize * 10), maxScan);
-        const previous = await sql<{ resume: WorkspaceKey | null }[]>`
-          select detail->'queue'->'resumeAfter' as resume from "SchedulerRun"
-          where status = 'finished' and id <> ${runId}
-          order by "startedAt" desc limit 1`.catch(() => []);
-        const resumeFrom = validKey(previous[0]?.resume);
+        const resumeFrom = await resumeKey(sql, runId).catch(() => {
+          console.warn(JSON.stringify({ event: "scheduler_cursor_unavailable" }));
+          return null;
+        });
         const scan = workspaceScan(resumeFrom);
         let last: WorkspaceKey | null = null;
         let exhausted = false;

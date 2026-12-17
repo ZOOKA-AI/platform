@@ -14,6 +14,14 @@ const state = vi.hoisted(() => ({
   scopes: [] as string[],
   failedRunError: null as unknown,
   failQueueScan: false,
+  reporting: false,
+  platformCursorReads: 0,
+  reportingRead: vi.fn(),
+}));
+
+vi.mock("@/lib/db/service-client", () => ({
+  serviceConnectionAvailable: () => state.reporting,
+  serviceDb: () => ({ execute: state.reportingRead }),
 }));
 
 vi.mock("@/lib/db/queries", () => ({
@@ -96,6 +104,12 @@ vi.mock("@/lib/db/platform-client", () => ({
       if (text.includes('insert into "SchedulerRun"')) {
         return [{ id: "run" }];
       }
+      if (text.includes('from "SchedulerRun"')) {
+        state.platformCursorReads++;
+        if (state.reporting) {
+          throw new Error("no platform SELECT grant on detail");
+        }
+      }
       if (
         text.includes('update "SchedulerRun"') &&
         text.includes("status='failed'")
@@ -166,6 +180,9 @@ beforeEach(async () => {
   state.scopes = [];
   state.failedRunError = null;
   state.failQueueScan = false;
+  state.reporting = false;
+  state.platformCursorReads = 0;
+  state.reportingRead.mockReset();
   state.materialiseDueSchedules
     .mockReset()
     .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
@@ -211,6 +228,40 @@ function workerOutcome(
     ...overrides,
   };
 }
+
+test("a restricted platform resumes past a held workspace using only the reporting cursor", async () => {
+  state.reporting = true;
+  state.agent = { id: "agent", organizationId: ORG_B };
+  const first = await queue();
+  const second = await queue(ORG_B);
+  await pg.query(
+    `UPDATE "AgentTask" SET "createdAt" = '2000-01-01', "approvalRequired" = true WHERE id = $1`,
+    [first]
+  );
+  await pg.exec(`CREATE TABLE public."SchedulerRun" (
+      id text PRIMARY KEY, "startedAt" timestamp, status text, detail jsonb
+    );
+    INSERT INTO public."SchedulerRun" VALUES
+      ('prior', '2000-01-01', 'finished',
+        '{"queue":{"resumeAfter":{"oldest":"2000-01-01T00:00:00.000000","organizationId":"workspace-a"}}}'),
+      ('failed', '2000-01-02', 'failed', '{}')`);
+  state.reportingRead.mockImplementation(async (query) => {
+    const result = await drizzle(pg).execute(query);
+    return result.rows;
+  });
+  state.runTask.mockResolvedValueOnce(
+    workerOutcome(second, { ok: true, status: "completed", error: undefined })
+  );
+  try {
+    const result = await runScheduler({ globalLimit: 1, maxWorkspaceScan: 1 });
+    expect(state.platformCursorReads).toBe(0);
+    expect(state.reportingRead).toHaveBeenCalledTimes(1);
+    expect(result.outcomes).toMatchObject([{ taskId: second }]);
+    expect((await taskRow(first))?.status).toBe("pending");
+  } finally {
+    await pg.exec('DROP TABLE public."SchedulerRun"');
+  }
+});
 
 test("a schedule materialisation failure emits a fixed event and dispatches existing tasks", async () => {
   const taskId = await queue();
