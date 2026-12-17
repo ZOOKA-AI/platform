@@ -37,19 +37,18 @@ vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 
 import { readWorkspaceQueue } from "@/lib/agents/scheduler";
 
-test(
-  "tenant context is cleared on the same pooled PostgreSQL connection",
-  { skip: !inQueueGate && !permitted },
-  async () => {
-    const { adminUrl, runtimeUrl } = inQueueGate
-      ? await createGateQueueDatabase("zooka_queue_lifetime_test")
-      : { adminUrl: localAdminUrl, runtimeUrl: localRuntimeUrl };
-    vi.stubEnv("TENANT_RLS_ENABLED", "off");
-    const admin = postgres(adminUrl as string, { max: 1 });
-    const runtime = postgres(runtimeUrl as string, { max: 1 });
-    holder.db = drizzle(runtime);
-    try {
-      await admin.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision";
+test("tenant context is cleared on the same pooled PostgreSQL connection", {
+  skip: !inQueueGate && !permitted,
+}, async () => {
+  const { adminUrl, runtimeUrl } = inQueueGate
+    ? await createGateQueueDatabase("zooka_queue_lifetime_test")
+    : { adminUrl: localAdminUrl, runtimeUrl: localRuntimeUrl };
+  vi.stubEnv("TENANT_RLS_ENABLED", "off");
+  const admin = postgres(adminUrl as string, { max: 1 });
+  const runtime = postgres(runtimeUrl as string, { max: 1 });
+  holder.db = drizzle(runtime);
+  try {
+    await admin.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision";
       CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text);
       CREATE TABLE "AgentApproval" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "taskId" uuid, "organizationId" text, status text, "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "AgentDecision" ("organizationId" text, state text, "createdAt" timestamp);
@@ -60,23 +59,22 @@ test(
       CREATE POLICY task_policy ON "AgentTask" USING ("organizationId" = current_setting('app.organization_id', true));
       CREATE POLICY approval_policy ON "AgentApproval" USING ("organizationId" = current_setting('app.organization_id', true));
       CREATE POLICY decision_policy ON "AgentDecision" USING ("organizationId" = current_setting('app.organization_id', true));`);
-      await grantQueueFixtureRead(admin);
-      const before =
-        await runtime`select pg_backend_pid() as pid, nullif(current_setting('app.organization_id', true), '') as tenant`;
-      expect(before[0].tenant).toBeNull();
-      expect((await readWorkspaceQueue("org-a", 10)).runnable).toHaveLength(1);
-      const after =
-        await runtime`select pg_backend_pid() as pid, nullif(current_setting('app.organization_id', true), '') as tenant`;
-      expect(after[0].pid).toBe(before[0].pid);
-      expect(after[0].tenant).toBeNull();
-      expect(
-        (await runtime`select count(*)::int as n from "AgentTask"`)[0].n
-      ).toBe(0);
-    } finally {
-      await runtime.end();
-      await admin.end();
-      holder.db = null;
-      vi.unstubAllEnvs();
-    }
+    await grantQueueFixtureRead(admin);
+    const before =
+      await runtime`select pg_backend_pid() as pid, nullif(current_setting('app.organization_id', true), '') as tenant`;
+    expect(before[0].tenant).toBeNull();
+    expect((await readWorkspaceQueue("org-a", 10)).runnable).toHaveLength(1);
+    const after =
+      await runtime`select pg_backend_pid() as pid, nullif(current_setting('app.organization_id', true), '') as tenant`;
+    expect(after[0].pid).toBe(before[0].pid);
+    expect(after[0].tenant).toBeNull();
+    expect(
+      (await runtime`select count(*)::int as n from "AgentTask"`)[0].n
+    ).toBe(0);
+  } finally {
+    await runtime.end();
+    await admin.end();
+    holder.db = null;
+    vi.unstubAllEnvs();
   }
-);
+});

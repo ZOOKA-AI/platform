@@ -26,20 +26,19 @@ const permitted =
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 
-test(
-  "flag-off queue sets tenant context for an RLS-limited role",
-  { skip: !inQueueGate && !permitted },
-  async () => {
-    const { adminUrl, runtimeUrl } = inQueueGate
-      ? await createGateQueueDatabase("zooka_queue_rls_test")
-      : { adminUrl: localAdminUrl, runtimeUrl: localRuntimeUrl };
-    vi.stubEnv("TENANT_RLS_ENABLED", "off");
-    vi.stubEnv("DATABASE_URL", runtimeUrl as string);
-    vi.stubEnv("POSTGRES_URL", runtimeUrl as string);
-    const admin = postgres(adminUrl as string, { max: 1 });
-    const runtime = postgres(runtimeUrl as string, { max: 1 });
-    try {
-      await admin.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision"; DROP TABLE IF EXISTS "OrganizationMember";
+test("flag-off queue sets tenant context for an RLS-limited role", {
+  skip: !inQueueGate && !permitted,
+}, async () => {
+  const { adminUrl, runtimeUrl } = inQueueGate
+    ? await createGateQueueDatabase("zooka_queue_rls_test")
+    : { adminUrl: localAdminUrl, runtimeUrl: localRuntimeUrl };
+  vi.stubEnv("TENANT_RLS_ENABLED", "off");
+  vi.stubEnv("DATABASE_URL", runtimeUrl as string);
+  vi.stubEnv("POSTGRES_URL", runtimeUrl as string);
+  const admin = postgres(adminUrl as string, { max: 1 });
+  const runtime = postgres(runtimeUrl as string, { max: 1 });
+  try {
+    await admin.unsafe(`DROP TABLE IF EXISTS "AgentApproval"; DROP TABLE IF EXISTS "AgentTask"; DROP TABLE IF EXISTS "AgentDecision"; DROP TABLE IF EXISTS "OrganizationMember";
       CREATE TABLE "AgentTask" (id uuid primary key, "organizationId" text, "createdAt" timestamp, payload json, title text, instruction text, "ownerAgentId" uuid, status text);
       CREATE TABLE "AgentApproval" (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "taskId" uuid, "organizationId" text, status text, "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "AgentDecision" ("organizationId" text, state text, "createdAt" timestamp);
@@ -59,23 +58,22 @@ test(
       CREATE POLICY queue_task ON "AgentTask" USING ("organizationId" = current_setting('app.organization_id', true) AND public.app_is_org_member(current_setting('app.organization_id', true)));
       CREATE POLICY queue_approval ON "AgentApproval" USING ("organizationId" = current_setting('app.organization_id', true) AND public.app_is_org_member(current_setting('app.organization_id', true)));
       CREATE POLICY queue_decision ON "AgentDecision" USING ("organizationId" = current_setting('app.organization_id', true) AND public.app_is_org_member(current_setting('app.organization_id', true)));`);
-      await grantQueueFixtureRead(admin);
-      const rows = await runtime`select count(*)::int as n from "AgentTask"`;
-      expect(rows[0].n).toBe(0);
-      const { readWorkspaceQueue } = await import("@/lib/agents/scheduler");
-      const [a, b] = await Promise.all([
-        readWorkspaceQueue("org-a", 10),
-        readWorkspaceQueue("org-b", 10),
-      ]);
-      expect(a.runnable.map((task) => task.organizationId)).toEqual(["org-a"]);
-      expect(b.stopped).toBe(true);
-      expect(b.runnable).toHaveLength(0);
-      const after = await runtime`select count(*)::int as n from "AgentTask"`;
-      expect(after[0].n).toBe(0);
-    } finally {
-      await runtime.end();
-      await admin.end();
-      vi.unstubAllEnvs();
-    }
+    await grantQueueFixtureRead(admin);
+    const rows = await runtime`select count(*)::int as n from "AgentTask"`;
+    expect(rows[0].n).toBe(0);
+    const { readWorkspaceQueue } = await import("@/lib/agents/scheduler");
+    const [a, b] = await Promise.all([
+      readWorkspaceQueue("org-a", 10),
+      readWorkspaceQueue("org-b", 10),
+    ]);
+    expect(a.runnable.map((task) => task.organizationId)).toEqual(["org-a"]);
+    expect(b.stopped).toBe(true);
+    expect(b.runnable).toHaveLength(0);
+    const after = await runtime`select count(*)::int as n from "AgentTask"`;
+    expect(after[0].n).toBe(0);
+  } finally {
+    await runtime.end();
+    await admin.end();
+    vi.unstubAllEnvs();
   }
-);
+});

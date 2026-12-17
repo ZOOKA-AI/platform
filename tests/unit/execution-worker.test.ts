@@ -1187,37 +1187,33 @@ describe.skipIf(!ready)("execution worker", () => {
     );
   });
 
-  test(
-    "LIVE: reads the real authorised repository through the real tool",
-    { skip: process.env.WORKER_LIVE !== "1", timeout: 60_000 },
-    async () => {
-      const task = await newTask();
-      const outcome = await withCommanderScope(ORG_A, () =>
-        runTask(agentA, {
-          taskId: task.id,
-          tool: "github_repo_inspect",
-          payload: { repo: "zooka-ai/platform", paths: ["package.json"] },
-          // real fetch, real api.github.com, read-only
-        })
-      );
-      const report = await withCommanderScope(ORG_A, () =>
-        executionReport(ORG_A, task.id)
-      );
-      console.log(
-        "LIVE_EVIDENCE",
-        JSON.stringify({ outcome, report }, null, 2)
-      );
+  test("LIVE: reads the real authorised repository through the real tool", {
+    skip: process.env.WORKER_LIVE !== "1",
+    timeout: 60_000,
+  }, async () => {
+    const task = await newTask();
+    const outcome = await withCommanderScope(ORG_A, () =>
+      runTask(agentA, {
+        taskId: task.id,
+        tool: "github_repo_inspect",
+        payload: { repo: "zooka-ai/platform", paths: ["package.json"] },
+        // real fetch, real api.github.com, read-only
+      })
+    );
+    const report = await withCommanderScope(ORG_A, () =>
+      executionReport(ORG_A, task.id)
+    );
+    console.log("LIVE_EVIDENCE", JSON.stringify({ outcome, report }, null, 2));
 
-      assert.equal(outcome.ok, true, `live call failed: ${outcome.error}`);
-      assert.equal(outcome.status, "completed");
-      assert.match(report?.resultSummary ?? "", /branch main/);
+    assert.equal(outcome.ok, true, `live call failed: ${outcome.error}`);
+    assert.equal(outcome.status, "completed");
+    assert.match(report?.resultSummary ?? "", /branch main/);
 
-      const [row] =
-        await admin`select status, evidence from "AgentTask" where id = ${task.id}`;
-      assert.equal(row.status, "completed");
-      assert.ok(row.evidence.length > 40);
-    }
-  );
+    const [row] =
+      await admin`select status, evidence from "AgentTask" where id = ${task.id}`;
+    assert.equal(row.status, "completed");
+    assert.ok(row.evidence.length > 40);
+  });
   test("completion rolls back if execution result cannot be saved", async () => {
     const task = await newTask();
     await admin.unsafe(`CREATE OR REPLACE FUNCTION test_fail_success_settlement() RETURNS trigger LANGUAGE plpgsql AS $$

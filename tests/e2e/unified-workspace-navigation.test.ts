@@ -291,15 +291,13 @@ test.describe("workspace navigation browser coverage", () => {
       baseURL,
     }) => {
       await signIn(page);
-      await page
-        .context()
-        .addCookies([
-          {
-            name: "zooka_lang",
-            value: lang,
-            url: baseURL ?? "http://localhost:3000",
-          },
-        ]);
+      await page.context().addCookies([
+        {
+          name: "zooka_lang",
+          value: lang,
+          url: baseURL ?? "http://localhost:3000",
+        },
+      ]);
       await page.setViewportSize({ width: 390, height: 844 });
       const origin = baseURL ?? "http://localhost:3000";
       const id = "b8c09c41-0db7-43ad-a9fc-d780ef91a198";
@@ -604,13 +602,11 @@ test.describe("workspace navigation browser coverage", () => {
     );
     await page.goto("/workspace/studio");
     await page.getByRole("button", { name: "الصوت", exact: true }).click();
-    await page
-      .getByLabel("إضافة صوت", { exact: true })
-      .setInputFiles({
-        name: track.label,
-        mimeType: "audio/x-wav",
-        buffer: wav,
-      });
+    await page.getByLabel("إضافة صوت", { exact: true }).setInputFiles({
+      name: track.label,
+      mimeType: "audio/x-wav",
+      buffer: wav,
+    });
     const preview = page.getByLabel(`معاينة ${track.label}`, { exact: true });
     await expect(preview).toBeVisible();
     expect(received).not.toBeNull();
