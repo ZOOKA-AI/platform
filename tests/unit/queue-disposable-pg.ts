@@ -14,6 +14,7 @@ const databases = [
   "zooka_recovery_ledger_test",
   "zooka_scheduler_http_test",
   "zooka_settings_replay_test",
+  "zooka_studio_approval_test",
 ] as const;
 
 function gateUrl(value: string | undefined, role: "ci" | "zooka_runtime") {

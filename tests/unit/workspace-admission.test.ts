@@ -296,6 +296,12 @@ describe.skipIf(!ready)("workspace admission", () => {
         assert.equal((await next(1))[0].id, held);
         await run(held);
         assert.equal(request.mock.calls.length, 0);
+        const approvals =
+          await admin`select status from "AgentApproval" where "organizationId"=${ORG} and "taskId"=${held}`;
+        assert.deepEqual(
+          approvals.map((row) => row.status),
+          ["pending"]
+        );
         const waiting =
           await admin`select id from "AgentTask" where id in (${id},${held}) and status='pending'
         and not exists(select 1 from "AgentExecution" where "taskId"="AgentTask".id)`;
@@ -395,8 +401,8 @@ describe.skipIf(!ready)("workspace admission", () => {
           values (${tie ? low : high},${taskId},${ORG},'prior',${prior},now() - ${tie ? 0 : 1}::int * interval '1 hour'),
                  (${tie ? high : low},${taskId},${ORG},'latest',${latest},now())`;
         }
-        await admin`update "AgentTask" set payload='{"tool":"load_skill"}' where id=${wrong}`;
-        await admin`update "AgentTask" set environment='preview' where id=${other}`;
+        await admin`update "AgentTask" set "approvalRequired"=true, payload='{"tool":"load_skill"}' where id=${wrong}`;
+        await admin`update "AgentTask" set "approvalRequired"=true, environment='preview' where id=${other}`;
         await admin`update "AgentTask" set "createdAt"=now() + interval '1 hour' where id in (${a},${b})`;
         for (const unavailable of [
           held,
@@ -419,6 +425,25 @@ describe.skipIf(!ready)("workspace admission", () => {
         assert.equal(request.mock.calls.length, 0);
         assert.equal(await runningCount(), 2);
         await admin`update "AgentExecution" set status='succeeded' where id=(select id from "AgentExecution" where "organizationId"=${ORG} limit 1)`;
+        // A manual gate has no approval row until the first admitted poll.
+        // Target the newer task explicitly, then let FIFO select the older one.
+        const [fifoGate, namedGate] = await pending(2, {
+          tool,
+          repo: "zooka-ai/chatbot",
+        });
+        await admin`update "AgentTask" set "approvalRequired"=true where id in (${fifoGate},${namedGate})`;
+        await admin`update "AgentTask" set "createdAt"=now() - interval '1 hour' where id=${fifoGate}`;
+        for (const id of [namedGate, fifoGate]) {
+          const result = await post(id === namedGate ? id : undefined);
+          assert.equal(result.status, 409);
+          assert.equal(result.body.outcome.taskId, id);
+          assert.equal(result.body.outcome.error, "approval_required");
+          assert.equal(result.body.outcome.executionId, null);
+          assert.equal(result.body.execution, null);
+          assert.equal((await post(id)).body.error, "task_unavailable");
+        }
+        assert.equal(request.mock.calls.length, 0);
+        assert.equal(await runningCount(), 1);
         for (const expected of [explicit, first, ...[a, b].sort()]) {
           const result = await post(
             expected === explicit ? explicit : undefined
@@ -438,6 +463,23 @@ describe.skipIf(!ready)("workspace admission", () => {
         const waiting =
           await admin`select id from "AgentTask" where id in (${held},${latestPending},${latestRejected}) and status='pending'`;
         assert.equal(waiting.length, 3);
+        const approvals =
+          await admin`select a."taskId", a.status, a."requestedBy", a."organizationId",
+            t.status as task_status, e.id as execution
+          from "AgentApproval" a join "AgentTask" t on t.id=a."taskId"
+          left join "AgentExecution" e on e."taskId"=t.id
+          where a."taskId" in (${fifoGate},${namedGate},${wrong},${other})`;
+        assert.deepEqual(
+          approvals.map((row) => row.taskId).sort(),
+          [fifoGate, namedGate].sort()
+        );
+        for (const row of approvals) {
+          assert.equal(row.organizationId, ORG);
+          assert.equal(row.requestedBy, AGENT);
+          assert.equal(row.status, "pending");
+          assert.equal(row.task_status, "pending");
+          assert.equal(row.execution, null);
+        }
       } finally {
         shared.db = null;
         vi.unstubAllGlobals();
