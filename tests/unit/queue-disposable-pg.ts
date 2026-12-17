@@ -3,7 +3,8 @@ import postgres from "postgres";
 // Only the existing gate job provisions its own disposable Postgres service.
 // Other runs must explicitly opt in using the per-test database URLs.
 export const inQueueGate =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_WORKFLOW === "gate";
+  process.env.GITHUB_ACTIONS === "true" &&
+  process.env.GITHUB_WORKFLOW === "gate";
 
 const databases = [
   "zooka_queue_test",
@@ -29,12 +30,16 @@ function gateUrl(value: string | undefined, role: "ci" | "zooka_runtime") {
       u.password &&
       !u.search &&
       !u.hash
-    ) return u;
+    ) {
+      return u;
+    }
   }
   throw new Error("Invalid gate queue database configuration");
 }
 
-export async function createGateQueueDatabase(name: (typeof databases)[number]) {
+export async function createGateQueueDatabase(
+  name: (typeof databases)[number]
+) {
   if (!inQueueGate || !databases.includes(name)) {
     throw new Error("Gate-only queue database required");
   }
@@ -49,18 +54,22 @@ export async function createGateQueueDatabase(name: (typeof databases)[number]) 
           WHERE rolname = 'zooka_runtime' AND rolcanlogin
             AND NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole)
         ) AS ok`;
-    if (!check?.ok) throw new Error("Unsafe gate queue database roles");
+    if (!check?.ok) {
+      throw new Error("Unsafe gate queue database roles");
+    }
     // A pre-existing database is an error. Never reuse or drop it.
     await sql`CREATE DATABASE ${sql(name)}`;
   } finally {
     await sql.end({ timeout: 5 });
   }
-  admin.pathname = "/" + name;
-  runtime.pathname = "/" + name;
+  admin.pathname = `/${name}`;
+  runtime.pathname = `/${name}`;
   return { adminUrl: admin.href, runtimeUrl: runtime.href };
 }
 
-export async function grantQueueFixtureRead(admin: ReturnType<typeof postgres>) {
+export async function grantQueueFixtureRead(
+  admin: ReturnType<typeof postgres>
+) {
   if (inQueueGate) {
     await admin`GRANT SELECT ON "AgentTask", "AgentApproval", "AgentDecision" TO zooka_runtime`;
   } else {

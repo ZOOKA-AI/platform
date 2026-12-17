@@ -15,20 +15,20 @@ type Authorize = (
   credentials: Record<string, unknown>,
   request?: Request
 ) => Promise<Record<string, unknown> | null>;
-type Provider = {
+interface Provider {
   id: string;
   authorize?: Authorize;
   options?: { id?: string; authorize?: Authorize };
-};
+}
 type JwtCallback = (params: {
   token: Record<string, unknown>;
   user?: { id: string; email: string; type: "regular" | "guest" };
   account?: { provider: string };
 }) => Promise<Record<string, unknown> | null>;
-type AuthConfiguration = {
+interface AuthConfiguration {
   providers: Provider[];
   callbacks: { jwt: JwtCallback };
-};
+}
 
 const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
@@ -88,7 +88,9 @@ function authorizer(id = "credentials") {
     (entry) => (entry.options?.id ?? entry.id) === id
   );
   const authorize = provider?.options?.authorize ?? provider?.authorize;
-  if (!authorize) throw new Error(`Missing provider: ${id}`);
+  if (!authorize) {
+    throw new Error(`Missing provider: ${id}`);
+  }
   return authorize;
 }
 
@@ -106,7 +108,9 @@ function attempt(email: string, password = PASSWORD) {
 }
 
 function jwtCallback() {
-  if (!mocks.config) throw new Error("Auth configuration was not captured");
+  if (!mocks.config) {
+    throw new Error("Auth configuration was not captured");
+  }
   return mocks.config.callbacks.jwt;
 }
 
@@ -122,7 +126,9 @@ afterAll(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.execute.mockReset().mockResolvedValue([{ installed: false, filtered: null }]);
+  mocks.execute
+    .mockReset()
+    .mockResolvedValue([{ installed: false, filtered: null }]);
   for (const email of [EMAIL, UNKNOWN_EMAIL]) {
     loginThrottle.reset(`login:${email}`);
   }
@@ -145,7 +151,8 @@ beforeEach(() => {
 
 describe("credentials email normalization", () => {
   it("requires a second factor after a normalized password login when enrolled", async () => {
-    mocks.execute.mockResolvedValueOnce([{ installed: true, filtered: false }])
+    mocks.execute
+      .mockResolvedValueOnce([{ installed: true, filtered: false }])
       .mockResolvedValueOnce([{ user_id: user.id }]);
     expect(await attempt(EMAIL)).toBeNull();
   });

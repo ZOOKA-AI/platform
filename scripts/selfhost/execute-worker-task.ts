@@ -13,7 +13,11 @@ import type postgres from "postgres";
 export function candidateReader(sql: postgres.Sql, tool: string) {
   // A held task must not monopolise a single-slot poll. Keep the exact database
   // timestamp and UUID so equal timestamps also progress. Restarting resets order only.
-  type Task = { id: string; organizationId: string; stamp: string };
+  interface Task {
+    id: string;
+    organizationId: string;
+    stamp: string;
+  }
   let cursor: Task | undefined;
   return async (limit: number): Promise<Task[]> => {
     const rows = await sql<Task[]>`
@@ -40,8 +44,19 @@ export async function executeWorkerTask(
   log: (event: string, detail: Record<string, unknown>) => void
 ) {
   const { runTask } = await import("../../lib/agents/worker");
-  const { admittedStep, admitWorkspaceRun } = await import("../../lib/agents/admission");
-  const [agent] = await sql<{ id: string; organizationId: string; allowedTools: unknown; updateWithoutApproval: boolean; deleteWithoutApproval: boolean; sendMessagesWithoutApproval: boolean }[]>`
+  const { admittedStep, admitWorkspaceRun } = await import(
+    "../../lib/agents/admission"
+  );
+  const [agent] = await sql<
+    {
+      id: string;
+      organizationId: string;
+      allowedTools: unknown;
+      updateWithoutApproval: boolean;
+      deleteWithoutApproval: boolean;
+      sendMessagesWithoutApproval: boolean;
+    }[]
+  >`
     select a.id, a."organizationId", a."allowedTools", a."updateWithoutApproval",
            a."deleteWithoutApproval", a."sendMessagesWithoutApproval"
       from "AgentTask" t
@@ -84,7 +99,7 @@ export async function executeWorkerTask(
     // live lease and recovery can take over a dead one.
     const outcome = await runTask(agent, {
       taskId: task.id,
-      tool: tool,
+      tool,
       step: admittedStep(task.organizationId),
       admission: () => admitWorkspaceRun(task.organizationId),
     });
@@ -97,11 +112,16 @@ export async function executeWorkerTask(
       // the normal outcome when several are polling. The observed string is
       // `task_already_claimed`, so this matches by pattern rather than by one guess.
       const lost = /already_claimed|not_pending|task_not_found/.test(reason);
-      const deferred = reason === "workspace_at_capacity" || reason === "emergency_stop" || reason === "approval_required";
+      const deferred =
+        reason === "workspace_at_capacity" ||
+        reason === "emergency_stop" ||
+        reason === "approval_required";
       if (!lost && !deferred) {
         // tool_not_authorized and friends are configuration errors: park the task where a
         // person will see it rather than leaving it looking busy.
-        await sql`update "AgentTask" set status='blocked', evidence=${reason} where id=${task.id} and "organizationId"=${task.organizationId} and status='pending' and payload->>'tool' = ${tool}`.catch(() => {});
+        await sql`update "AgentTask" set status='blocked', evidence=${reason} where id=${task.id} and "organizationId"=${task.organizationId} and status='pending' and payload->>'tool' = ${tool}`.catch(
+          () => undefined
+        );
       }
       log("task_not_run", { taskId: task.id, reason });
       return;

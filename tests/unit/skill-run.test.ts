@@ -179,18 +179,21 @@ describe("skill_run rejects interrupted results", () => {
     ["platform-audit", "connector_status", AUDIT_TOOLS],
     ["connector-probe-matrix", "connector_status", ["connector_status"]],
     ["platform-audit", "vercel_deployment_inspect", AUDIT_TOOLS.slice(0, 2)],
-  ] as const)("rejects a late successful step in %s (%s)", async (skillId, abortAt, expected) => {
-    calls.controller = new AbortController();
-    calls.abortAt = abortAt;
-    const result = await run(
-      { skillId },
-      ["skill_run", ...AUDIT_TOOLS],
-      calls.controller.signal
-    );
-    expect(result).toMatchObject({ ok: false, error: "aborted" });
-    expect(result.evidence).toBeUndefined();
-    expect(calls.ran).toEqual(expected);
-  });
+  ] as const)(
+    "rejects a late successful step in %s (%s)",
+    async (skillId, abortAt, expected) => {
+      calls.controller = new AbortController();
+      calls.abortAt = abortAt;
+      const result = await run(
+        { skillId },
+        ["skill_run", ...AUDIT_TOOLS],
+        calls.controller.signal
+      );
+      expect(result).toMatchObject({ ok: false, error: "aborted" });
+      expect(result.evidence).toBeUndefined();
+      expect(calls.ran).toEqual(expected);
+    }
+  );
 
   test("a pre-aborted skill runs no tools", async () => {
     const controller = new AbortController();
@@ -230,7 +233,9 @@ describe("each step gets the same payload a direct task would", () => {
 describe("skill_run is a read, not a spend", () => {
   test("it needs no approval and is not classed as spending", async () => {
     vi.doUnmock("@/lib/agents/worker");
-    const { permissionsForTool, permissionsRequiringApproval } = await import("@/lib/agents/agent-tools");
+    const { permissionsForTool, permissionsRequiringApproval } = await import(
+      "@/lib/agents/agent-tools"
+    );
     expect(permissionsForTool("skill_run")).toEqual(["read"]);
     expect(permissionsRequiringApproval("skill_run", {}, null)).toEqual([]);
   });

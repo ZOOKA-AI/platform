@@ -92,7 +92,9 @@ describe("unified workspace navigation", () => {
       isStudioProviderNotReady([{ provider: "local-ffmpeg", ready: true }])
     ).toBe(false);
     expect(isStudioProviderNotReady(undefined)).toBe(false);
-    expect(isStudioProviderNotReady([{ provider: "another-provider", ready: false }])).toBe(false);
+    expect(
+      isStudioProviderNotReady([{ provider: "another-provider", ready: false }])
+    ).toBe(false);
 
     const english = renderToStaticMarkup(
       createElement(CapabilityGrid, { lang: "en", studioNotReady: true })
@@ -109,18 +111,24 @@ describe("unified workspace navigation", () => {
     );
 
     expect(english).toContain("Video processing unavailable");
-    expect(english.match(/data-testid="capability-studio-not-ready"/g)).toHaveLength(1);
+    expect(
+      english.match(/data-testid="capability-studio-not-ready"/g)
+    ).toHaveLength(1);
     expect(english).toContain('href="/studio"');
     expect(english).toContain(">Agents</h2>");
     expect(english).toContain(">Studio</h2>");
     expect(english).toContain(">Settings</h2>");
     expect(arabic).toContain("معالجة الفيديو غير متاحة");
-    expect(arabic.match(/data-testid="capability-studio-not-ready"/g)).toHaveLength(1);
+    expect(
+      arabic.match(/data-testid="capability-studio-not-ready"/g)
+    ).toHaveLength(1);
     expect(arabic).toContain('dir="rtl"');
     expect(ready).not.toContain("Video processing unavailable");
     expect(readyArabic).not.toContain("معالجة الفيديو غير متاحة");
     expect(ready).not.toContain('data-testid="capability-studio-not-ready"');
-    expect(readyArabic).not.toContain('data-testid="capability-studio-not-ready"');
+    expect(readyArabic).not.toContain(
+      'data-testid="capability-studio-not-ready"'
+    );
   });
 
   it("keeps app navigation off marketing routes", () => {
@@ -250,18 +258,39 @@ describe("no orphaned app pages", () => {
 
 describe("ten centers", () => {
   it("navigation is grouped into exactly the ten approved centers, each with an icon", async () => {
-    const { navigationSections, workspaceNavigation } = await import("@/lib/navigation");
+    const { navigationSections, workspaceNavigation } = await import(
+      "@/lib/navigation"
+    );
     expect(navigationSections.map((s) => s.id)).toEqual([
-      "chat", "skills", "agents", "integrations", "studio", "projects", "automation", "usage", "settings", "admin",
+      "chat",
+      "skills",
+      "agents",
+      "integrations",
+      "studio",
+      "projects",
+      "automation",
+      "usage",
+      "settings",
+      "admin",
     ]);
-    for (const s of navigationSections) expect(s.icon).toBeTruthy();
+    for (const s of navigationSections) {
+      expect(s.icon).toBeTruthy();
+    }
     const centers = new Set(navigationSections.map((s) => s.id));
-    for (const item of workspaceNavigation) expect(centers.has(item.section)).toBe(true);
+    for (const item of workspaceNavigation) {
+      expect(centers.has(item.section)).toBe(true);
+    }
     // Both studios stay separate destinations inside the Studio center.
-    const studio = workspaceNavigation.filter((i) => i.section === "studio").map((i) => i.href);
-    expect(studio).toEqual(expect.arrayContaining(["/studio", "/workspace/studio"]));
+    const studio = workspaceNavigation
+      .filter((i) => i.section === "studio")
+      .map((i) => i.href);
+    expect(studio).toEqual(
+      expect.arrayContaining(["/studio", "/workspace/studio"])
+    );
     // Admin entries live only in the admin center and are platform-admin gated.
-    for (const i of workspaceNavigation.filter((x) => x.href === "/admin" || x.href.startsWith("/workspace/admin/growth"))) {
+    for (const i of workspaceNavigation.filter(
+      (x) => x.href === "/admin" || x.href.startsWith("/workspace/admin/growth")
+    )) {
       expect(i.section).toBe("admin");
     }
   });

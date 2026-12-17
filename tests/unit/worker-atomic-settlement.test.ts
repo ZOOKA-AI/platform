@@ -11,6 +11,7 @@ vi.mock("@/lib/db/queries", () => ({
     return state.db;
   },
 }));
+
 import { settleWorkerSuccess } from "@/lib/agents/command-center";
 import { heartbeat } from "@/lib/agents/worker-lease";
 
@@ -136,9 +137,15 @@ describe("atomic worker completion", () => {
     });
   });
   test("concurrent completion permits only one settlement", async () => {
-    const results = await Promise.all([settleWorkerSuccess(agent, input), settleWorkerSuccess(agent, input)]);
+    const results = await Promise.all([
+      settleWorkerSuccess(agent, input),
+      settleWorkerSuccess(agent, input),
+    ]);
     expect(results.filter(Boolean)).toHaveLength(1);
-    expect(await statuses()).toEqual({ task: "completed", execution: "succeeded" });
+    expect(await statuses()).toEqual({
+      task: "completed",
+      execution: "succeeded",
+    });
   });
   test("cannot report cancelled task", async () => {
     await pg.exec(`UPDATE "AgentTask" SET status = 'cancelled'`);

@@ -946,9 +946,10 @@ export async function startExecution(input: {
         tool: input.tool,
         attempt: input.attempt,
         status: "running",
-        leaseExpiresAt: input.leaseDurationMs != null
-          ? sql`clock_timestamp() + ${input.leaseDurationMs} * interval '1 millisecond'`
-          : null,
+        leaseExpiresAt:
+          input.leaseDurationMs == null
+            ? null
+            : sql`clock_timestamp() + ${input.leaseDurationMs} * interval '1 millisecond'`,
         heartbeatAt: sql`clock_timestamp()`,
         idempotencyKey: input.idempotencyKey ?? null,
       })
@@ -982,39 +983,48 @@ export async function finishExecution(input: {
 }) {
   return db.transaction(async (tx) => {
     // The lease check must happen after a possible row-lock wait.
-    const [locked] = await tx.select({ id: agentExecution.id }).from(agentExecution)
-      .where(and(eq(agentExecution.id, input.executionId), eq(agentExecution.organizationId, input.organizationId), eq(agentExecution.status, "running")))
-      .for("update").limit(1);
+    const [locked] = await tx
+      .select({ id: agentExecution.id })
+      .from(agentExecution)
+      .where(
+        and(
+          eq(agentExecution.id, input.executionId),
+          eq(agentExecution.organizationId, input.organizationId),
+          eq(agentExecution.status, "running")
+        )
+      )
+      .for("update")
+      .limit(1);
     if (!locked) {
       return null;
     }
     const [row] = await tx
-    .update(agentExecution)
-    .set({
-      status: input.status,
-      finishedAt: new Date(),
-      durationMs: input.durationMs,
-      resultSummary: input.resultSummary?.slice(0, 8000) ?? null,
-      evidenceRef: input.evidenceRef?.slice(0, 512) ?? null,
-      error: input.error?.slice(0, 2000) ?? null,
-      // A closed attempt holds no lease: nothing may think it is still alive.
-      leaseExpiresAt: null,
-    })
-    .where(
-      and(
-        eq(agentExecution.id, input.executionId),
-        eq(agentExecution.organizationId, input.organizationId),
-        eq(agentExecution.status, "running"),
-        // The closer must still own the attempt. A worker whose lease expired has
-        // been declared dead by recovery, and its late answer must not overwrite the
-        // outcome that recovery already recorded.
-        or(
-          isNull(agentExecution.leaseExpiresAt),
-          gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
+      .update(agentExecution)
+      .set({
+        status: input.status,
+        finishedAt: new Date(),
+        durationMs: input.durationMs,
+        resultSummary: input.resultSummary?.slice(0, 8000) ?? null,
+        evidenceRef: input.evidenceRef?.slice(0, 512) ?? null,
+        error: input.error?.slice(0, 2000) ?? null,
+        // A closed attempt holds no lease: nothing may think it is still alive.
+        leaseExpiresAt: null,
+      })
+      .where(
+        and(
+          eq(agentExecution.id, input.executionId),
+          eq(agentExecution.organizationId, input.organizationId),
+          eq(agentExecution.status, "running"),
+          // The closer must still own the attempt. A worker whose lease expired has
+          // been declared dead by recovery, and its late answer must not overwrite the
+          // outcome that recovery already recorded.
+          or(
+            isNull(agentExecution.leaseExpiresAt),
+            gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
+          )
         )
       )
-    )
-    .returning();
+      .returning();
     return row ?? null;
   });
 }
@@ -1088,27 +1098,38 @@ export async function getTask(input: {
 }
 
 /** Only the worker polls FIFO. The task list remains newest first. */
-export function workerCandidates(agent: AgentIdentity, tool: string, requestedId?: string) {
-  return db.select({ id: agentTask.id }).from(agentTask)
-    .where(and(
-      eq(agentTask.organizationId, agent.organizationId),
-      eq(agentTask.environment, agent.environment),
-      eq(agentTask.status, "pending"),
-      or(isNull(agentTask.ownerAgentId), eq(agentTask.ownerAgentId, agent.id)),
-      requestedId ? eq(agentTask.id, requestedId) : undefined,
-      // A caller can supply the tool for an explicitly named legacy task.
-      requestedId
-        ? sql`(${agentTask.payload}->>'tool' is null or ${agentTask.payload}->>'tool' = ${tool})`
-        : sql`${agentTask.payload}->>'tool' = ${tool}`,
-      sql`not exists (select 1 from "AgentExecution" e
+export function workerCandidates(
+  agent: AgentIdentity,
+  tool: string,
+  requestedId?: string
+) {
+  return db
+    .select({ id: agentTask.id })
+    .from(agentTask)
+    .where(
+      and(
+        eq(agentTask.organizationId, agent.organizationId),
+        eq(agentTask.environment, agent.environment),
+        eq(agentTask.status, "pending"),
+        or(
+          isNull(agentTask.ownerAgentId),
+          eq(agentTask.ownerAgentId, agent.id)
+        ),
+        requestedId ? eq(agentTask.id, requestedId) : undefined,
+        // A caller can supply the tool for an explicitly named legacy task.
+        requestedId
+          ? sql`(${agentTask.payload}->>'tool' is null or ${agentTask.payload}->>'tool' = ${tool})`
+          : sql`${agentTask.payload}->>'tool' = ${tool}`,
+        sql`not exists (select 1 from "AgentExecution" e
         where e."organizationId" = ${agent.organizationId} and e."taskId" = ${agentTask.id}
           and e.status = 'running')`,
-      // A superseded pending request must not hide a newer decision.
-      // Use the same deterministic order as the approval and claim paths.
-      sql`coalesce((select a.status = 'approved' from "AgentApproval" a
+        // A superseded pending request must not hide a newer decision.
+        // Use the same deterministic order as the approval and claim paths.
+        sql`coalesce((select a.status = 'approved' from "AgentApproval" a
         where a."organizationId" = ${agent.organizationId} and a."taskId" = ${agentTask.id}
         order by a."createdAt" desc, a.id desc limit 1), not ${agentTask.approvalRequired})`
-    ))
+      )
+    )
     .orderBy(asc(agentTask.createdAt), asc(agentTask.id))
     .limit(1);
 }
@@ -1179,12 +1200,18 @@ export async function claimTask(
     // A manually gated task can arrive without an approval row. The admitted
     // worker holds its row lock through commit. Create one visible request, so
     // the next pass skips it and work behind it can progress even at limit 1.
-    if (options.ensureManualApproval && commanderActiveDb() && state === null &&
-        target.status === "pending" && (!target.ownerAgentId || target.ownerAgentId === agent.id)) {
+    if (
+      options.ensureManualApproval &&
+      commanderActiveDb() &&
+      state === null &&
+      target.status === "pending" &&
+      (!target.ownerAgentId || target.ownerAgentId === agent.id)
+    ) {
       await requestApproval(agent, {
         organizationId: agent.organizationId,
         taskId,
-        reason: "This task was queued with an explicit requirement for owner approval.",
+        reason:
+          "This task was queued with an explicit requirement for owner approval.",
       });
     }
     return {
@@ -1399,52 +1426,75 @@ export async function settleWorkerSuccess(
   }
 ) {
   try {
-    return await db.transaction((tx) => runWithCommanderDb(tx, async () => {
-      // Lock the execution first, matching recovery's execution -> task order.
-      const [attempt] = await db.select({ id: agentExecution.id })
-        .from(agentExecution)
-        .where(and(
-          eq(agentExecution.id, input.executionId),
-          eq(agentExecution.taskId, input.taskId),
-          eq(agentExecution.agentId, agent.id),
-          eq(agentExecution.organizationId, agent.organizationId),
-          eq(agentExecution.status, "running"),
-          gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`),
-        )).for("update").limit(1);
-      if (!attempt) {
-        throw new WorkerSettlementRejected();
-      }
-      const [task] = await db.select({ id: agentTask.id })
-        .from(agentTask)
-        .where(and(
-          eq(agentTask.id, input.taskId),
-          eq(agentTask.organizationId, agent.organizationId),
-          eq(agentTask.ownerAgentId, agent.id),
-          eq(agentTask.status, "in_progress"),
-        )).for("update").limit(1);
-      if (!task) {
-        throw new WorkerSettlementRejected();
-      }
-      const reported = input.tool === "load_skill"
-        ? await reportLoadedSkill(agent, { taskId: input.taskId, ...(input.evidence as SkillSnapshot) })
-        : await reportTask(agent, {
-            taskId: input.taskId,
-            status: "completed",
-            evidence: JSON.stringify({ tool: input.tool, summary: input.summary, result: input.evidence }).slice(0, 8000),
-          });
-      if (!reported) {
-        throw new WorkerSettlementRejected();
-      }
-      const finished = await finishExecution({
-        organizationId: agent.organizationId, executionId: input.executionId,
-        status: "succeeded", durationMs: input.durationMs,
-        resultSummary: input.summary, evidenceRef: `execution:${input.executionId}`,
-      });
-      if (!finished) {
-        throw new WorkerSettlementRejected();
-      }
-      return true;
-    }));
+    return await db.transaction((tx) =>
+      runWithCommanderDb(tx, async () => {
+        // Lock the execution first, matching recovery's execution -> task order.
+        const [attempt] = await db
+          .select({ id: agentExecution.id })
+          .from(agentExecution)
+          .where(
+            and(
+              eq(agentExecution.id, input.executionId),
+              eq(agentExecution.taskId, input.taskId),
+              eq(agentExecution.agentId, agent.id),
+              eq(agentExecution.organizationId, agent.organizationId),
+              eq(agentExecution.status, "running"),
+              gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
+            )
+          )
+          .for("update")
+          .limit(1);
+        if (!attempt) {
+          throw new WorkerSettlementRejected();
+        }
+        const [task] = await db
+          .select({ id: agentTask.id })
+          .from(agentTask)
+          .where(
+            and(
+              eq(agentTask.id, input.taskId),
+              eq(agentTask.organizationId, agent.organizationId),
+              eq(agentTask.ownerAgentId, agent.id),
+              eq(agentTask.status, "in_progress")
+            )
+          )
+          .for("update")
+          .limit(1);
+        if (!task) {
+          throw new WorkerSettlementRejected();
+        }
+        const reported =
+          input.tool === "load_skill"
+            ? await reportLoadedSkill(agent, {
+                taskId: input.taskId,
+                ...(input.evidence as SkillSnapshot),
+              })
+            : await reportTask(agent, {
+                taskId: input.taskId,
+                status: "completed",
+                evidence: JSON.stringify({
+                  tool: input.tool,
+                  summary: input.summary,
+                  result: input.evidence,
+                }).slice(0, 8000),
+              });
+        if (!reported) {
+          throw new WorkerSettlementRejected();
+        }
+        const finished = await finishExecution({
+          organizationId: agent.organizationId,
+          executionId: input.executionId,
+          status: "succeeded",
+          durationMs: input.durationMs,
+          resultSummary: input.summary,
+          evidenceRef: `execution:${input.executionId}`,
+        });
+        if (!finished) {
+          throw new WorkerSettlementRejected();
+        }
+        return true;
+      })
+    );
   } catch (error) {
     if (error instanceof WorkerSettlementRejected) {
       return false;
@@ -1456,25 +1506,66 @@ export async function settleWorkerSuccess(
 /** Close a failed or timed-out attempt and its task atomically. */
 export async function settleWorkerFailure(
   agent: AgentIdentity,
-  input: { taskId: string; executionId: string; durationMs: number; status: "failed" | "timed_out"; error: string; summary?: string; evidence: string }
+  input: {
+    taskId: string;
+    executionId: string;
+    durationMs: number;
+    status: "failed" | "timed_out";
+    error: string;
+    summary?: string;
+    evidence: string;
+  }
 ) {
   try {
-    return await db.transaction((tx) => runWithCommanderDb(tx, async () => {
-      // Close first to take the execution lock before the task lock, as recovery does.
-      const finished = await finishExecution({ organizationId: agent.organizationId, executionId: input.executionId,
-        status: input.status, durationMs: input.durationMs, resultSummary: input.summary, error: input.error });
-      if (!finished || finished.taskId !== input.taskId || finished.agentId !== agent.id) throw new WorkerSettlementRejected();
-      const [task] = await db.select({ id: agentTask.id }).from(agentTask).where(and(
-        eq(agentTask.id, input.taskId), eq(agentTask.organizationId, agent.organizationId),
-        eq(agentTask.ownerAgentId, agent.id), eq(agentTask.status, "in_progress")
-      )).for("update").limit(1);
-      if (!task) throw new WorkerSettlementRejected();
-      const reported = await reportTask(agent, { taskId: input.taskId, status: "failed", evidence: input.evidence });
-      if (!reported) throw new WorkerSettlementRejected();
-      return true;
-    }));
+    return await db.transaction((tx) =>
+      runWithCommanderDb(tx, async () => {
+        // Close first to take the execution lock before the task lock, as recovery does.
+        const finished = await finishExecution({
+          organizationId: agent.organizationId,
+          executionId: input.executionId,
+          status: input.status,
+          durationMs: input.durationMs,
+          resultSummary: input.summary,
+          error: input.error,
+        });
+        if (
+          !finished ||
+          finished.taskId !== input.taskId ||
+          finished.agentId !== agent.id
+        ) {
+          throw new WorkerSettlementRejected();
+        }
+        const [task] = await db
+          .select({ id: agentTask.id })
+          .from(agentTask)
+          .where(
+            and(
+              eq(agentTask.id, input.taskId),
+              eq(agentTask.organizationId, agent.organizationId),
+              eq(agentTask.ownerAgentId, agent.id),
+              eq(agentTask.status, "in_progress")
+            )
+          )
+          .for("update")
+          .limit(1);
+        if (!task) {
+          throw new WorkerSettlementRejected();
+        }
+        const reported = await reportTask(agent, {
+          taskId: input.taskId,
+          status: "failed",
+          evidence: input.evidence,
+        });
+        if (!reported) {
+          throw new WorkerSettlementRejected();
+        }
+        return true;
+      })
+    );
   } catch (error) {
-    if (error instanceof WorkerSettlementRejected) return false;
+    if (error instanceof WorkerSettlementRejected) {
+      return false;
+    }
     throw error;
   }
 }

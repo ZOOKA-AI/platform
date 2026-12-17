@@ -3,13 +3,27 @@ import { expect, test, vi } from "vitest";
 import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
 
 const localUrl = process.env.ZOOKA_TEST_QUEUE_PG;
-const permitted = Boolean(localUrl && process.env.ZOOKA_DISPOSABLE_PG === "1" && (() => {
-  try { const u = new URL(localUrl); return ["127.0.0.1", "localhost"].includes(u.hostname) && u.pathname === "/zooka_queue_test"; } catch { return false; }
-})());
+const permitted = Boolean(
+  localUrl &&
+    process.env.ZOOKA_DISPOSABLE_PG === "1" &&
+    (() => {
+      try {
+        const u = new URL(localUrl);
+        return (
+          ["127.0.0.1", "localhost"].includes(u.hostname) &&
+          u.pathname === "/zooka_queue_test"
+        );
+      } catch {
+        return false;
+      }
+    })()
+);
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 
-test.skipIf(!inQueueGate && !permitted)("flag-off queue respects workspace and emergency state concurrently on PostgreSQL", async () => {
+test("flag-off queue respects workspace and emergency state concurrently on PostgreSQL", {
+  skip: !inQueueGate && !permitted,
+}, async () => {
   const url = inQueueGate
     ? (await createGateQueueDatabase("zooka_queue_test")).adminUrl
     : localUrl;
@@ -24,13 +38,24 @@ test.skipIf(!inQueueGate && !permitted)("flag-off queue respects workspace and e
       CREATE TABLE "AgentDecision" ("organizationId" text, state text, "createdAt" timestamp);
       INSERT INTO "AgentTask" VALUES ('11111111-1111-4111-8111-111111111111','org-a',now(),NULL,'a','a',NULL,'pending'), ('22222222-2222-4222-8222-222222222222','org-b',now(),NULL,'b','b',NULL,'pending');`);
     const { readWorkspaceQueue } = await import("@/lib/agents/scheduler");
-    const [a, b] = await Promise.all([readWorkspaceQueue("org-a", 10), readWorkspaceQueue("org-b", 10)]);
+    const [a, b] = await Promise.all([
+      readWorkspaceQueue("org-a", 10),
+      readWorkspaceQueue("org-b", 10),
+    ]);
     expect(a.runnable.map((task) => task.organizationId)).toEqual(["org-a"]);
     expect(b.runnable.map((task) => task.organizationId)).toEqual(["org-b"]);
-    await pg.unsafe(`INSERT INTO "AgentDecision" VALUES ('org-b', 'EMERGENCY_STOP', now())`);
-    const [active, stopped] = await Promise.all([readWorkspaceQueue("org-a", 10), readWorkspaceQueue("org-b", 10)]);
+    await pg.unsafe(
+      `INSERT INTO "AgentDecision" VALUES ('org-b', 'EMERGENCY_STOP', now())`
+    );
+    const [active, stopped] = await Promise.all([
+      readWorkspaceQueue("org-a", 10),
+      readWorkspaceQueue("org-b", 10),
+    ]);
     expect(active.runnable).toHaveLength(1);
     expect(stopped.stopped).toBe(true);
     expect(stopped.runnable).toHaveLength(0);
-  } finally { await pg.end(); vi.unstubAllEnvs(); }
+  } finally {
+    await pg.end();
+    vi.unstubAllEnvs();
+  }
 });

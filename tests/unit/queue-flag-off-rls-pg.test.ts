@@ -1,17 +1,34 @@
 import postgres from "postgres";
 import { expect, test, vi } from "vitest";
-import { createGateQueueDatabase, grantQueueFixtureRead, inQueueGate } from "./queue-disposable-pg";
+import {
+  createGateQueueDatabase,
+  grantQueueFixtureRead,
+  inQueueGate,
+} from "./queue-disposable-pg";
 
 const localAdminUrl = process.env.ZOOKA_TEST_QUEUE_ADMIN;
 const localRuntimeUrl = process.env.ZOOKA_TEST_QUEUE_RUNTIME;
 function disposable(value: string | undefined) {
-  try { const u = new URL(value ?? ""); return ["127.0.0.1", "localhost"].includes(u.hostname) && u.pathname === "/zooka_queue_rls_test"; } catch { return false; }
+  try {
+    const u = new URL(value ?? "");
+    return (
+      ["127.0.0.1", "localhost"].includes(u.hostname) &&
+      u.pathname === "/zooka_queue_rls_test"
+    );
+  } catch {
+    return false;
+  }
 }
-const permitted = process.env.ZOOKA_DISPOSABLE_PG === "1" && disposable(localAdminUrl) && disposable(localRuntimeUrl);
+const permitted =
+  process.env.ZOOKA_DISPOSABLE_PG === "1" &&
+  disposable(localAdminUrl) &&
+  disposable(localRuntimeUrl);
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 
-test.skipIf(!inQueueGate && !permitted)("flag-off queue sets tenant context for an RLS-limited role", async () => {
+test("flag-off queue sets tenant context for an RLS-limited role", {
+  skip: !inQueueGate && !permitted,
+}, async () => {
   const { adminUrl, runtimeUrl } = inQueueGate
     ? await createGateQueueDatabase("zooka_queue_rls_test")
     : { adminUrl: localAdminUrl, runtimeUrl: localRuntimeUrl };
@@ -45,11 +62,18 @@ test.skipIf(!inQueueGate && !permitted)("flag-off queue sets tenant context for 
     const rows = await runtime`select count(*)::int as n from "AgentTask"`;
     expect(rows[0].n).toBe(0);
     const { readWorkspaceQueue } = await import("@/lib/agents/scheduler");
-    const [a,b] = await Promise.all([readWorkspaceQueue("org-a", 10),readWorkspaceQueue("org-b", 10)]);
-    expect(a.runnable.map(task => task.organizationId)).toEqual(["org-a"]);
+    const [a, b] = await Promise.all([
+      readWorkspaceQueue("org-a", 10),
+      readWorkspaceQueue("org-b", 10),
+    ]);
+    expect(a.runnable.map((task) => task.organizationId)).toEqual(["org-a"]);
     expect(b.stopped).toBe(true);
     expect(b.runnable).toHaveLength(0);
     const after = await runtime`select count(*)::int as n from "AgentTask"`;
     expect(after[0].n).toBe(0);
-  } finally { await runtime.end(); await admin.end(); vi.unstubAllEnvs(); }
+  } finally {
+    await runtime.end();
+    await admin.end();
+    vi.unstubAllEnvs();
+  }
 });

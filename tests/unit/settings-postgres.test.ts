@@ -1,21 +1,32 @@
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { hashSync } from "bcrypt-ts";
 import { drizzle } from "drizzle-orm/pglite";
-import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { checkPasswordFactor, factorState, manageFactor } from "@/lib/auth/password-factor";
+import {
+  checkPasswordFactor,
+  factorState,
+  manageFactor,
+} from "@/lib/auth/password-factor";
 import { loadProfile, writeProfile } from "@/lib/settings/profile-action";
 
-vi.mock("node:crypto", async importOriginal => {
+vi.mock("node:crypto", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:crypto")>();
-  return { ...real, randomBytes: (size: number) => size === 20
-    ? Buffer.from("12345678901234567890") : real.randomBytes(size) };
+  return {
+    ...real,
+    randomBytes: (size: number) =>
+      size === 20
+        ? Buffer.from("12345678901234567890")
+        : real.randomBytes(size),
+  };
 });
 const state = vi.hoisted(() => ({ caller: "", db: null as unknown }));
 vi.mock("@/lib/db/queries", () => ({ adminDb: () => state.db }));
 vi.mock("@/lib/auth/workspace", () => ({
-  getWorkspaceContext: async () => ({ user: { id: state.caller, type: "regular" } }),
+  getWorkspaceContext: async () => ({
+    user: { id: state.caller, type: "regular" },
+  }),
 }));
 
 const a = "10000000-0000-4000-8000-000000000001";
@@ -24,23 +35,42 @@ const pg = new PGlite();
 const password = randomBytes(24).toString("hex");
 
 beforeAll(async () => {
-  vi.stubEnv("WORKSPACE_SECRETS_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
+  vi.stubEnv(
+    "WORKSPACE_SECRETS_ENCRYPTION_KEY",
+    randomBytes(32).toString("base64")
+  );
   const db = drizzle(pg);
-  state.db = { execute: async (query: Parameters<typeof db.execute>[0]) => (await db.execute(query)).rows };
+  state.db = {
+    execute: async (query: Parameters<typeof db.execute>[0]) =>
+      (await db.execute(query)).rows,
+  };
   await pg.exec('CREATE TABLE "User" (id uuid PRIMARY KEY, password text)');
-  await pg.query('INSERT INTO "User" VALUES ($1, $3), ($2, $3)', [a,b,hashSync(password,4)]);
-  expect(await factorState(a)).toBe("unavailable");
-  for (const migration of ["0091_password_factor", "0092_account_profile"]) {
-    await pg.exec(readFileSync("lib/db/migrations/pending/" + migration + ".sql", "utf8"));
+  await pg.query('INSERT INTO "User" VALUES ($1, $3), ($2, $3)', [
+    a,
+    b,
+    hashSync(password, 4),
+  ]);
+  if ((await factorState(a)) !== "unavailable") {
+    throw new Error("Expected unavailable factor state before migration");
   }
-}, 60000);
-afterAll(async () => { vi.unstubAllEnvs(); await pg.close(); });
+  for (const migration of ["0091_password_factor", "0092_account_profile"]) {
+    await pg.exec(
+      readFileSync(`lib/db/migrations/pending/${migration}.sql`, "utf8")
+    );
+  }
+}, 60_000);
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await pg.close();
+});
 
 it("round trips a profile under the authenticated account only", async () => {
   state.caller = a;
   const value = { name: "مستخدم تجريبي", photo: "" };
   expect(await writeProfile(a, value)).toEqual(value);
-  expect(await writeProfile(a, { ...value, photo: "https://example.org" })).toBeNull();
+  expect(
+    await writeProfile(a, { ...value, photo: "https://example.org" })
+  ).toBeNull();
   state.caller = b;
   expect(await loadProfile(a)).toBeNull();
   expect(await writeProfile(a, { name: "", photo: "" })).toBeNull();
@@ -52,19 +82,27 @@ it("round trips a profile under the authenticated account only", async () => {
 });
 
 it("enrolls, rejects reused and cross-account codes, and resets only on recovery", async () => {
-  const now = vi.spyOn(Date, "now").mockReturnValue(59000);
+  const now = vi.spyOn(Date, "now").mockReturnValue(59_000);
   try {
     const setup = await manageFactor(a, "begin", password, "", "");
-    if (setup?.state !== "setup") throw new Error("setup failed");
-    expect(await manageFactor(a, "enable", password, "287082", setup.proof)).toEqual({state:"enabled"});
+    if (setup?.state !== "setup") {
+      throw new Error("setup failed");
+    }
+    expect(
+      await manageFactor(a, "enable", password, "287082", setup.proof)
+    ).toEqual({ state: "enabled" });
     expect(await checkPasswordFactor(a, "287082")).toBe(false);
     expect(await checkPasswordFactor(a, "")).toBe(false);
-    expect(await manageFactor(b, "disable", password, setup.recovery, "")).toBeNull();
+    expect(
+      await manageFactor(b, "disable", password, setup.recovery, "")
+    ).toBeNull();
     expect(await factorState(a)).toBe("enabled");
-    now.mockReturnValue(1111111109000);
+    now.mockReturnValue(1_111_111_109_000);
     expect(await checkPasswordFactor(a, "081804")).toBe(true);
     expect(await checkPasswordFactor(a, "081804")).toBe(false);
     expect(await checkPasswordFactor(a, setup.recovery)).toBe(true);
     expect(await factorState(a)).toBe("disabled");
-  } finally { now.mockRestore(); }
+  } finally {
+    now.mockRestore();
+  }
 });
