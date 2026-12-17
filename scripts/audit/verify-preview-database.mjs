@@ -140,6 +140,10 @@ export async function verifyPreviewSchema(sql, stage = "--post-settings") {
     SELECT c.relname, c.relrowsecurity,
       CASE WHEN c.relname = 'User' THEN
         ${SETTINGS_BOOTSTRAP_ACCESS}
+        -- Authentication loads the user row, not only the password factor.
+        AND NOT EXISTS (SELECT FROM pg_catalog.pg_attribute a
+          WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+            AND NOT pg_catalog.has_column_privilege('zooka_service', c.oid, a.attnum, 'SELECT'))
       WHEN c.relname IN ('account_password_factor', 'account_profile') THEN
         c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c.relispartition
         AND NOT c.relforcerowsecurity

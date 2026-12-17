@@ -3,11 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 const execute = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
-  adminDb: () => ({
+  adminDb: vi.fn(() => ({
     execute,
     transaction: (fn: (db: { execute: typeof execute }) => unknown) =>
       fn({ execute }),
-  }),
+  })),
 }));
 vi.mock("@/lib/workspace/secrets/crypto", () => ({
   decryptWorkspaceSecret: () =>
@@ -15,7 +15,8 @@ vi.mock("@/lib/workspace/secrets/crypto", () => ({
   encryptWorkspaceSecret: vi.fn(),
 }));
 
-import { checkPasswordFactor } from "@/lib/auth/password-factor";
+import { checkPasswordFactor, factorState } from "@/lib/auth/password-factor";
+import { adminDb } from "@/lib/db/queries";
 
 beforeEach(() => {
   execute.mockReset();
@@ -51,4 +52,18 @@ it("requires a successful atomic step claim and denies replay", async () => {
   } finally {
     now.mockRestore();
   }
+});
+
+it("reports a missing service binding to the settings page and denies login", async () => {
+  const missing = () => {
+    throw new Error("service binding unavailable");
+  };
+  vi.mocked(adminDb)
+    .mockImplementationOnce(missing)
+    .mockImplementationOnce(missing);
+  expect(await factorState("a").catch(() => "unavailable")).toBe("unavailable");
+  await expect(checkPasswordFactor("a", "")).rejects.toThrow(
+    "service binding unavailable"
+  );
+  expect(execute).not.toHaveBeenCalled();
 });

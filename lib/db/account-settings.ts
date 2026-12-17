@@ -7,7 +7,7 @@ export type SettingsStore = Pick<ReturnType<typeof adminDb>, "execute">;
 
 // The caller supplies the authenticated session id or the user id selected by
 // password verification. A request body is never the source of this setting.
-export function withAccountSettings<T>(
+export async function withAccountSettings<T>(
   actor: string,
   kind: "factor" | "profile",
   work: (store: SettingsStore) => Promise<T>,
@@ -20,7 +20,7 @@ export function withAccountSettings<T>(
     kind === "factor"
       ? "factor_store_unavailable"
       : "profile_store_unavailable";
-  return adminDb().transaction(async (tx) => {
+  return await adminDb().transaction(async (tx) => {
     const [schema] = await tx.execute<{ installed: boolean }>(sql`
       SELECT pg_catalog.to_regclass(${relation}) IS NOT NULL AS installed
     `);

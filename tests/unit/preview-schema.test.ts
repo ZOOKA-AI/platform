@@ -22,7 +22,7 @@ beforeAll(async () => {
         return `CREATE TABLE ${table} (id uuid PRIMARY KEY); ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;`;
       })
       .join("\n")}
-    ALTER TABLE public."User" ADD COLUMN password text;
+    ALTER TABLE public."User" ADD COLUMN password text, ADD COLUMN email text;
     GRANT SELECT ON public."User" TO zooka_service;
     CREATE POLICY service_server_select ON public."User" FOR SELECT TO zooka_service USING (true);`);
 }, 60_000);
@@ -83,6 +83,8 @@ it.each([
   'DROP POLICY service_server_select ON public."User"',
   'CREATE POLICY deny_read ON public."User" AS RESTRICTIVE FOR SELECT TO PUBLIC USING (false)',
   'REVOKE SELECT ON public."User" FROM zooka_service',
+  'REVOKE SELECT ON public."User" FROM zooka_service; GRANT SELECT(id, password) ON public."User" TO zooka_service',
+  "REVOKE USAGE ON SCHEMA public FROM PUBLIC",
   "GRANT zooka_service TO authenticated",
   "ALTER TABLE public.personal_integration_connection RENAME TO unexpected",
   "ALTER TABLE public.account_password_factor DISABLE ROW LEVEL SECURITY",
