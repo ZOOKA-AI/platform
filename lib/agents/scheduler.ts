@@ -556,7 +556,9 @@ export async function runScheduler(
         );
         const pageSize = Math.min(Math.max(20, config.batchSize * 10), maxScan);
         const resumeFrom = await resumeKey(sql, runId).catch(() => {
-          console.warn(JSON.stringify({ event: "scheduler_cursor_unavailable" }));
+          console.warn(
+            JSON.stringify({ event: "scheduler_cursor_unavailable" })
+          );
           return null;
         });
         const scan = workspaceScan(resumeFrom);
