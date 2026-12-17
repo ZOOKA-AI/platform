@@ -3,7 +3,8 @@ import "server-only";
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { Agent } from "undici";
+import { domainToASCII } from "node:url";
+import { Client } from "undici";
 
 import { assessUrl } from "@/lib/browser/url-policy";
 
@@ -226,12 +227,14 @@ async function safeResolve(
  * connection with 169.254.169.254 or 10.x (DNS rebinding / TOCTOU). The Host
  * header and TLS SNI still carry the original hostname, so certificates verify.
  */
-export function pinnedDispatcher(addresses: string[], hostname: string): Agent {
+export function pinnedDispatcher(addresses: string[], target: URL): Client {
+  const { hostname, origin } = target;
   const vetted: LookupAddress[] = addresses.map((address) => {
     const canonical = normalizeAddress(address);
     return { address: canonical, family: isIP(canonical) === 6 ? 6 : 4 };
   });
-  return new Agent({
+  // One Client per approved origin, never a multi-origin pool.
+  return new Client(origin, {
     connect: {
       lookup: (
         requestedHost: string,
@@ -251,6 +254,33 @@ export function pinnedDispatcher(addresses: string[], hostname: string): Agent {
       },
     } as never,
   });
+}
+
+// Rebuild the transport URL from the approved authority. Assign the resource
+// as path and query data so even a path beginning with // cannot select a host.
+function transportTarget(approved: string): URL {
+  const source = new URL(approved);
+  source.hash = "";
+  const host = domainToASCII(source.hostname);
+  if (
+    !host ||
+    host !== source.hostname ||
+    (source.protocol !== "https:" && source.protocol !== "http:") ||
+    source.username ||
+    source.password ||
+    source.port === "0"
+  ) {
+    throw new OutboundBlocked("invalid_authority", approved);
+  }
+  const scheme = source.protocol === "https:" ? "https" : "http";
+  const target = new URL(`${scheme}://${host}/`);
+  target.port = source.port;
+  target.pathname = source.pathname;
+  target.search = source.search || (source.href.endsWith("?") ? "?" : "");
+  if (target.href !== source.href) {
+    throw new OutboundBlocked("target_mismatch", approved);
+  }
+  return target;
 }
 
 export async function guardedFetch(
@@ -289,17 +319,11 @@ export async function guardedFetch(
 
     // Send only the canonical URL approved for this hop. Neither the caller nor
     // a redirect can supply a different Host header for the pinned connection.
-    const target = new URL(verdict.url);
-    target.hash = "";
-    if (
-      (target.protocol !== "https:" && target.protocol !== "http:") ||
-      target.username ||
-      target.password ||
-      new Headers(hopInit.headers).has("host")
-    ) {
+    const target = transportTarget(verdict.url);
+    if (new Headers(hopInit.headers).has("host")) {
       throw new OutboundBlocked("invalid_authority", current);
     }
-    const dispatcher = pinnedDispatcher(verdict.addresses, target.hostname);
+    const dispatcher = pinnedDispatcher(verdict.addresses, target);
     let response: Response;
     try {
       response = await doFetch(target.href, {

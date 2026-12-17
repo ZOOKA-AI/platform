@@ -46,6 +46,18 @@ export async function applySettingsMigration(tx, name, contents) {
   );
   if (!prior.present) {
     await tx.unsafe(contents);
+    // The pinned SQL handles PUBLIC, anon and authenticated. Restrict the
+    // remaining known default grants only on the table we just created.
+    await tx.unsafe(`
+      DO $$
+      BEGIN
+        IF current_user <> 'service_role' AND pg_catalog.to_regrole('service_role') IS NOT NULL THEN
+          REVOKE ALL ON TABLE ${table} FROM service_role;
+        END IF;
+        IF current_user <> 'engineer_ro' AND pg_catalog.to_regrole('engineer_ro') IS NOT NULL THEN
+          REVOKE ALL ON TABLE ${table} FROM engineer_ro;
+        END IF;
+      END $$;`);
   }
   await tx.unsafe(`LOCK TABLE ONLY ${table} IN SHARE ROW EXCLUSIVE MODE`);
   const [shape] = await tx.unsafe(`

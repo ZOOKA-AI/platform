@@ -113,6 +113,29 @@ describe("assessing an endpoint", () => {
 });
 
 describe("fetching with redirects", () => {
+  test("path data stays under the approved origin and preserves signed queries", async () => {
+    const url =
+      "https://gpu.example.com:8443//other.example.com/a%2Fb?item=a%20b&item=2";
+    const fetchImpl: typeof fetch = async (input) => {
+      assert.equal(String(input), url);
+      return new Response("ok");
+    };
+    await guardedFetch(url, {}, { env: {}, resolve: publicResolve, fetchImpl });
+  });
+
+  test("port zero is refused before dispatch", async () => {
+    const fetchImpl = vi.fn(async () => new Response("unexpected"));
+    await assert.rejects(
+      guardedFetch(
+        "https://gpu.example.com:0/",
+        {},
+        { env: {}, resolve: publicResolve, fetchImpl }
+      ),
+      /outbound_blocked:invalid_authority/
+    );
+    assert.equal(fetchImpl.mock.calls.length, 0);
+  });
+
   test("only the canonical URL approved for each hop reaches the transport", async () => {
     const requested: string[] = [];
     const fetchImpl: typeof fetch = async (input) => {
