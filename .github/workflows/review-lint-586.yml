@@ -16,7 +16,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-          package-manager-cache: false
       - name: Install the pinned toolchain without install scripts
         run: |
           corepack enable
@@ -94,9 +93,13 @@ jobs:
             'tests/unit/workspace-settings-webhook.test.ts'
           )
           echo "Checking ${#files[@]} files"
+          pnpm exec biome lint --only=style/useBlockStatements --only=style/useConsistentTypeDefinitions --only=style/useConsistentArrayType --only=style/useTemplate --write --unsafe --max-diagnostics=none "${files[@]}" || echo "Inspect suggested edits"
           pnpm exec biome check --write --max-diagnostics=none --reporter=summary "${files[@]}" || echo "Manual lint findings pending"
           git diff --stat -- "${files[@]}"
           echo 'BEGIN_PROPOSED_DIFF'
           git diff --no-ext-diff --no-color --unified=2 -- "${files[@]}"
           echo 'END_PROPOSED_DIFF'
-          pnpm exec biome check --max-diagnostics=none --reporter=github "${files[@]}"
+          status=0
+          pnpm exec biome check --max-diagnostics=none --reporter=github "${files[@]}" > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
+          sed 's/^/DIAGNOSTIC /' "$RUNNER_TEMP/lint.txt"
+          exit "$status"
