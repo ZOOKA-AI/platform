@@ -17,8 +17,13 @@ describe("resumableEndpoint", () => {
   });
 
   it("returns the configured endpoint, trimmed", () => {
-    vi.stubEnv("BROWSER_CDP_URL", "  ws://127.0.0.1:9333/devtools/browser/abc  ");
-    expect(resumableEndpoint()).toBe("ws://127.0.0.1:9333/devtools/browser/abc");
+    vi.stubEnv(
+      "BROWSER_CDP_URL",
+      "  ws://127.0.0.1:9333/devtools/browser/abc  "
+    );
+    expect(resumableEndpoint()).toBe(
+      "ws://127.0.0.1:9333/devtools/browser/abc"
+    );
   });
 });
 
@@ -43,7 +48,9 @@ describe("ensureLiveBrowser", () => {
       organizationId: "no-such-org",
     });
     expect(outcome.ok).toBe(false);
-    if (outcome.ok === false) expect(outcome.code).toBe("reattach_failed");
+    if (outcome.ok === false) {
+      expect(outcome.code).toBe("reattach_failed");
+    }
   }, 20_000);
 
   it("never adopts a session that belongs to another workspace", async () => {

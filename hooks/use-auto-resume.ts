@@ -5,12 +5,12 @@ import { useEffect } from "react";
 import { useDataStream } from "@/components/data-stream-provider";
 import type { ChatMessage } from "@/lib/types";
 
-export type UseAutoResumeParams = {
+export interface UseAutoResumeParams {
   autoResume: boolean;
   initialMessages: ChatMessage[];
   resumeStream: UseChatHelpers<ChatMessage>["resumeStream"];
   setMessages: UseChatHelpers<ChatMessage>["setMessages"];
-};
+}
 
 export function useAutoResume({
   autoResume,

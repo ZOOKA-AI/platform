@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 
-import { chatCompletion, resolveModel } from "@/lib/platform/models";
 import type { PlatformConfig } from "@/lib/platform/config";
+import { chatCompletion, resolveModel } from "@/lib/platform/models";
 
-const base = (overrides: Partial<PlatformConfig["models"]> = {}): Pick<PlatformConfig, "models"> => ({
+const base = (
+  overrides: Partial<PlatformConfig["models"]> = {}
+): Pick<PlatformConfig, "models"> => ({
   models: {
     provider: "openai-compatible",
     modelId: "local-model",
@@ -37,14 +40,26 @@ describe("choosing a model provider", () => {
   });
 
   test("native providers are labelled as such rather than mis-signed", async () => {
-    const model = resolveModel(base({ provider: "anthropic", apiKey: "k", baseUrl: "https://api.anthropic.com/v1/messages" }));
+    const model = resolveModel(
+      base({
+        provider: "anthropic",
+        apiKey: "k",
+        baseUrl: "https://api.anthropic.com/v1/messages",
+      })
+    );
     assert.equal(model.wireFormat, "native");
     assert.equal(model.headers["x-api-key"], "k");
-    await assert.rejects(() => chatCompletion(model, [{ role: "user", content: "hi" }]), /own wire format/);
+    await assert.rejects(
+      () => chatCompletion(model, [{ role: "user", content: "hi" }]),
+      /own wire format/
+    );
   });
 
   test("a missing base URL is an error, not a silent default", () => {
-    assert.throws(() => resolveModel(base({ baseUrl: null })), /MODEL_BASE_URL is required/);
+    assert.throws(
+      () => resolveModel(base({ baseUrl: null })),
+      /MODEL_BASE_URL is required/
+    );
   });
 });
 
@@ -52,13 +67,19 @@ describe("speaking to an OpenAI-compatible endpoint", () => {
   let server: Server | undefined;
 
   afterEach(async () => {
-    if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
+    if (server) {
+      await new Promise<void>((resolve) =>
+        requireTestFixture(server).close(() => resolve())
+      );
+    }
     server = undefined;
   });
 
   async function serve(handler: Parameters<typeof createServer>[1]) {
     server = createServer(handler);
-    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", () => resolve()));
+    await new Promise<void>((resolve) =>
+      requireTestFixture(server).listen(0, "127.0.0.1", () => resolve())
+    );
     const address = server.address();
     const port = typeof address === "object" && address ? address.port : 0;
     return `http://127.0.0.1:${port}/v1`;
@@ -72,12 +93,19 @@ describe("speaking to an OpenAI-compatible endpoint", () => {
       req.on("end", () => {
         seen = JSON.parse(body);
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ model: seen.model, choices: [{ message: { content: "pong" } }] }));
+        res.end(
+          JSON.stringify({
+            model: seen.model,
+            choices: [{ message: { content: "pong" } }],
+          })
+        );
       });
     });
 
     const model = resolveModel(base({ baseUrl }));
-    const result = await chatCompletion(model, [{ role: "user", content: "ping" }]);
+    const result = await chatCompletion(model, [
+      { role: "user", content: "ping" },
+    ]);
     assert.equal(result.text, "pong");
     assert.equal(seen.model, "local-model");
   });
@@ -89,7 +117,10 @@ describe("speaking to an OpenAI-compatible endpoint", () => {
     });
 
     await assert.rejects(
-      () => chatCompletion(resolveModel(base({ baseUrl })), [{ role: "user", content: "x" }]),
+      () =>
+        chatCompletion(resolveModel(base({ baseUrl })), [
+          { role: "user", content: "x" },
+        ]),
       /context length exceeded/
     );
   });
@@ -99,6 +130,12 @@ describe("speaking to an OpenAI-compatible endpoint", () => {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ choices: [] }));
     });
-    await assert.rejects(() => chatCompletion(resolveModel(base({ baseUrl })), [{ role: "user", content: "x" }]), /no choices/);
+    await assert.rejects(
+      () =>
+        chatCompletion(resolveModel(base({ baseUrl })), [
+          { role: "user", content: "x" },
+        ]),
+      /no choices/
+    );
   });
 });

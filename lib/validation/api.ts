@@ -22,12 +22,18 @@ export const fields = {
     .trim()
     .min(2)
     .max(64)
-    .regex(/^[a-z0-9][a-z0-9-_]*$/, "lowercase letters, digits, hyphen or underscore"),
+    .regex(
+      /^[a-z0-9][a-z0-9-_]*$/,
+      "lowercase letters, digits, hyphen or underscore"
+    ),
   name: z.string().trim().min(1).max(120),
   shortText: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(8000),
   reason: z.string().trim().min(3).max(4000),
-  commitSha: z.string().trim().regex(/^[0-9a-f]{7,40}$/i),
+  commitSha: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{7,40}$/i),
   environment: z.enum(["production", "preview", "development"]).optional(),
   limit: z.coerce.number().int().min(1).max(200),
   offset: z.coerce.number().int().min(0).max(1_000_000),
@@ -36,7 +42,8 @@ export const fields = {
   list: z.array(z.string().trim().min(1).max(64)).max(50),
 } as const;
 
-export type Validated<T> = { ok: true; data: T } | { ok: false; reason: string; detail: string };
+export type Validated<T> =
+  { ok: true; data: T } | { ok: false; reason: string; detail: string };
 
 function fail<T>(reason: string, detail: string): Validated<T> {
   return { ok: false, reason, detail };
@@ -50,7 +57,10 @@ export function describeIssues(error: z.ZodError): string {
     .join(", ");
 }
 
-export function validate<T extends z.ZodTypeAny>(schema: T, raw: unknown): Validated<z.infer<T>> {
+export function validate<T extends z.ZodTypeAny>(
+  schema: T,
+  raw: unknown
+): Validated<z.infer<T>> {
   const parsed = schema.safeParse(raw);
   return parsed.success
     ? { ok: true, data: parsed.data }

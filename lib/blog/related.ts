@@ -1,17 +1,47 @@
-type RelatedPost = {
+interface RelatedPost {
   slug: string;
   lang: "ar" | "en";
   title: string;
   keyword: string | null;
   publishedAt: string;
-};
+}
 
 // Ignore boilerplate that appears in nearly every article.
 const genericTerms = new Set([
-  "about", "and", "are", "automation", "with", "for", "from", "how", "the",
-  "this", "what", "why", "your", "ai", "artificial", "intelligence", "zooka",
-  "الي", "اليك", "عن", "علي", "عند", "غير", "في", "كيف", "لماذا", "لكن",
-  "من", "هذه", "هذا", "ذكاء", "اصطناعي", "زوكا", "اتمته",
+  "about",
+  "and",
+  "are",
+  "automation",
+  "with",
+  "for",
+  "from",
+  "how",
+  "the",
+  "this",
+  "what",
+  "why",
+  "your",
+  "ai",
+  "artificial",
+  "intelligence",
+  "zooka",
+  "الي",
+  "اليك",
+  "عن",
+  "علي",
+  "عند",
+  "غير",
+  "في",
+  "كيف",
+  "لماذا",
+  "لكن",
+  "من",
+  "هذه",
+  "هذا",
+  "ذكاء",
+  "اصطناعي",
+  "زوكا",
+  "اتمته",
 ]);
 
 function terms(input: string): Set<string> {
@@ -37,14 +67,18 @@ function weights(post: RelatedPost): Map<string, number> {
     [post.title, 2],
     [post.keyword ?? "", 4],
   ] as const) {
-    for (const term of terms(text)) weightsByTerm.set(term, weight);
+    for (const term of terms(text)) {
+      weightsByTerm.set(term, weight);
+    }
   }
   return weightsByTerm;
 }
 
 function compareRecency(a: RelatedPost, b: RelatedPost): number {
   const difference = Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
-  if (difference) return difference;
+  if (difference) {
+    return difference;
+  }
   return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
 }
 
@@ -59,7 +93,8 @@ export function selectRelatedPosts<T extends RelatedPost>(
     .map((post) => ({
       post,
       score: Array.from(weights(post)).reduce(
-        (total, [term, weight]) => total + Math.min(weight, currentTerms.get(term) ?? 0),
+        (total, [term, weight]) =>
+          total + Math.min(weight, currentTerms.get(term) ?? 0),
         0
       ),
     }))
@@ -67,5 +102,7 @@ export function selectRelatedPosts<T extends RelatedPost>(
 
   const relevant = candidates.filter(({ score }) => score > 0);
   // Do not pad a good recommendation with weak ones; when none match, provide discovery.
-  return (relevant.length ? relevant : candidates).slice(0, 3).map(({ post }) => post);
+  return (relevant.length ? relevant : candidates)
+    .slice(0, 3)
+    .map(({ post }) => post);
 }

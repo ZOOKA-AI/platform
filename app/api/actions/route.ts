@@ -1,7 +1,12 @@
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
-import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { ACTION_CATALOG_VERSION, listActions } from "@/lib/actions/catalog";
-import { listProjects, listProjectAgents } from "@/lib/projects/store";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
+import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { listProjectAgents, listProjects } from "@/lib/projects/store";
 
 /**
  * The catalog, as this workspace can actually use it.
@@ -13,7 +18,9 @@ import { listProjects, listProjectAgents } from "@/lib/projects/store";
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
 
   const organizationId = callerOrganizationId(caller);
   const projects = await listProjects(organizationId, 100);
@@ -21,19 +28,34 @@ async function GETHandler(request: Request) {
   const readiness = new Map<string, boolean>();
   for (const project of projects) {
     const agents = await listProjectAgents(organizationId, project.id);
-    for (const actionTool of new Set(listActions().flatMap((action) => action.requiredTools))) {
-      const able = agents.some((agent) => agent.status === "active" && Array.isArray(agent.allowedTools) && agent.allowedTools.includes(actionTool));
-      if (able) readiness.set(actionTool, true);
+    for (const actionTool of new Set(
+      listActions().flatMap((action) => action.requiredTools)
+    )) {
+      const able = agents.some(
+        (agent) =>
+          agent.status === "active" &&
+          Array.isArray(agent.allowedTools) &&
+          agent.allowedTools.includes(actionTool)
+      );
+      if (able) {
+        readiness.set(actionTool, true);
+      }
     }
   }
 
   const actions = listActions().map((action) => ({
     ...action,
     /** Whether some active agent on some project of this workspace holds the action's tool. */
-    ready: action.executable && action.requiredTools.every((tool) => readiness.get(tool) === true),
+    ready:
+      action.executable &&
+      action.requiredTools.every((tool) => readiness.get(tool) === true),
   }));
 
-  return json({ catalogVersion: ACTION_CATALOG_VERSION, actions, count: actions.length });
+  return json({
+    catalogVersion: ACTION_CATALOG_VERSION,
+    actions,
+    count: actions.length,
+  });
 }
 
 export const GET = withCommanderTenant(GETHandler);

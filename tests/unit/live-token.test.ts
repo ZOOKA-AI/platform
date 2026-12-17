@@ -20,7 +20,7 @@ describe("live config", () => {
       readLiveConfig({
         LIVEKIT_URL: "wss://example.invalid",
         LIVEKIT_API_KEY: "key",
-      }),
+      })
     ).toEqual({ configured: false, reason: "live_not_configured" });
   });
 
@@ -30,17 +30,24 @@ describe("live config", () => {
     "wss://media.example.invalid/#fragment",
     "not-a-provider-url",
   ])("refuses to mint a token for invalid production endpoint %s", (url) => {
-    expect(readLiveConfig({ LIVEKIT_URL: url, LIVEKIT_API_KEY: "key", LIVEKIT_API_SECRET: "secret" }))
-      .toEqual({ configured: false, reason: "live_invalid_endpoint" });
+    expect(
+      readLiveConfig({
+        LIVEKIT_URL: url,
+        LIVEKIT_API_KEY: "key",
+        LIVEKIT_API_SECRET: "secret",
+      })
+    ).toEqual({ configured: false, reason: "live_invalid_endpoint" });
   });
 
   test("allows a local plaintext LiveKit service only in development", () => {
-    expect(readLiveConfig({
-      LIVEKIT_URL: "ws://127.0.0.1:7880",
-      LIVEKIT_API_KEY: "key",
-      LIVEKIT_API_SECRET: "secret",
-      NODE_ENV: "development",
-    })).toMatchObject({ configured: true });
+    expect(
+      readLiveConfig({
+        LIVEKIT_URL: "ws://127.0.0.1:7880",
+        LIVEKIT_API_KEY: "key",
+        LIVEKIT_API_SECRET: "secret",
+        NODE_ENV: "development",
+      })
+    ).toMatchObject({ configured: true });
   });
 
   test("is configured only with all three values", () => {
@@ -49,7 +56,7 @@ describe("live config", () => {
         LIVEKIT_URL: "wss://example.invalid",
         LIVEKIT_API_KEY: "key",
         LIVEKIT_API_SECRET: "secret",
-      }),
+      })
     ).toEqual({
       configured: true,
       url: "wss://example.invalid",
@@ -71,7 +78,9 @@ describe("room naming", () => {
   });
 
   test("refuses to build a room without a workspace", () => {
-    expect(() => roomNameFor("  ", "standup")).toThrow("room_requires_workspace");
+    expect(() => roomNameFor("  ", "standup")).toThrow(
+      "room_requires_workspace"
+    );
   });
 });
 
@@ -101,22 +110,26 @@ describe("access token", () => {
 
   test("cannot be verified with another secret", () => {
     expect(() => verifyAccessToken(token.token, "another-secret")).toThrow(
-      "token_signature_invalid",
+      "token_signature_invalid"
     );
   });
 
   test("rejects a tampered payload", () => {
     const [header, , signature] = token.token.split(".");
     const forgedPayload = Buffer.from(
-      JSON.stringify({ iss: "test-key", sub: "someone-else", exp: 9_999_999_999 }),
+      JSON.stringify({
+        iss: "test-key",
+        sub: "someone-else",
+        exp: 9_999_999_999,
+      })
     )
       .toString("base64")
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
       .replace(/=+$/, "");
-    expect(() => verifyAccessToken(`${header}.${forgedPayload}.${signature}`, secret)).toThrow(
-      "token_signature_invalid",
-    );
+    expect(() =>
+      verifyAccessToken(`${header}.${forgedPayload}.${signature}`, secret)
+    ).toThrow("token_signature_invalid");
   });
 
   test("expires within the allowed window", () => {
@@ -127,7 +140,7 @@ describe("access token", () => {
 
   test("refuses to sign without credentials", () => {
     expect(() =>
-      createAccessToken({ apiKey: "", apiSecret: "", room: "r", identity: "i" }),
+      createAccessToken({ apiKey: "", apiSecret: "", room: "r", identity: "i" })
     ).toThrow("live_credentials_missing");
   });
 });

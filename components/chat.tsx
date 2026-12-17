@@ -4,12 +4,14 @@ import { useChat } from "@ai-sdk/react";
 import { captureException } from "@sentry/nextjs";
 import { DefaultChatTransport } from "ai";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
 import { useBilling } from "@/components/billing-provider";
 import { ChatHeader } from "@/components/chat-header";
 import { GuestPaywallDialog } from "@/components/guest-paywall-dialog";
+import { NeuralBackground } from "@/components/neural-background";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,21 +26,32 @@ import { useArtifactSelector } from "@/hooks/use-artifact";
 import { useAutoResume } from "@/hooks/use-auto-resume";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
+import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
+import {
+  readAgentModePreference,
+  writeAgentModePreference,
+} from "@/lib/agent/agent-mode-preference";
+import {
+  checkReturningConnection,
+  rememberLastUserMessage,
+} from "@/lib/agent/pending-task";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
-import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
-import { useSession } from "next-auth/react";
-import { readAgentModePreference, writeAgentModePreference } from "@/lib/agent/agent-mode-preference";
-import { checkReturningConnection, rememberLastUserMessage } from "@/lib/agent/pending-task";
 import { modelSupportsTools } from "@/lib/ai/models";
-import { templateChatPrompt } from "@/lib/studio";
+import { placeRecoveredReply, pollSavedReply } from "@/lib/chat/reply-recovery";
+import {
+  CHAT_TEXT_TOO_LONG,
+  chatTextLimitMessage,
+} from "@/lib/chat-input-limit";
 import type { Vote } from "@/lib/db/schema";
-import { WRITE_RETRY_CODE, WRITE_RETRY_MESSAGE } from "@/lib/db/write-retry-message";
+import {
+  WRITE_RETRY_CODE,
+  WRITE_RETRY_MESSAGE,
+} from "@/lib/db/write-retry-message";
 import { ChatbotError } from "@/lib/errors";
+import { templateChatPrompt } from "@/lib/studio";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { fetcher, fetchWithErrorHandlers, generateUUID } from "@/lib/utils";
-import { placeRecoveredReply, pollSavedReply } from "@/lib/chat/reply-recovery";
-import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import { AgentActivity } from "./agent-activity";
 import { Artifact } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
@@ -47,7 +60,6 @@ import { MultimodalInput } from "./multimodal-input";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
 import { toast } from "./toast";
 import type { VisibilityType } from "./visibility-selector";
-import { NeuralBackground } from "@/components/neural-background";
 
 export function Chat({
   id,
@@ -102,7 +114,7 @@ export function Chat({
     () =>
       searchParams.get("mode") === "work" &&
       canUseAgentMode &&
-      modelSupportsTools(initialChatModel),
+      modelSupportsTools(initialChatModel)
   );
   const currentModelIdRef = useRef(currentModelId);
   const agentModeRef = useRef(agentMode);
@@ -127,24 +139,42 @@ export function Chat({
       setAgentMode(false);
     }
   }, [agentMode, canUseAgentMode]);
+  const restoredPreference = useRef<{ chatId: string; userId: string } | null>(
+    null
+  );
   // Restore the user's own choice after mount (never during render: storage is browser-only).
   // The server still decides on every request whether Agent mode may run.
   useEffect(() => {
-    if (searchParams.get("mode") === "work") return;
-    if (!sessionUserId) return;
+    if (!sessionUserId) {
+      restoredPreference.current = null;
+      return;
+    }
+    // Once per chat and user: later changes must come from the user's toggle.
+    if (
+      restoredPreference.current?.chatId === id &&
+      restoredPreference.current.userId === sessionUserId
+    ) {
+      return;
+    }
+    restoredPreference.current = { chatId: id, userId: sessionUserId };
+    if (isWorkAssistant) {
+      return;
+    }
     const remembered = readAgentModePreference(sessionUserId, id);
-    if (remembered && canUseAgentMode && modelSupportsTools(currentModelIdRef.current)) {
+    if (
+      remembered &&
+      canUseAgentMode &&
+      modelSupportsTools(currentModelIdRef.current)
+    ) {
       setAgentMode(true);
     }
-    // Once per chat and user (the session loads after mount): later changes come from the toggle.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, sessionUserId]);
+  }, [id, sessionUserId, isWorkAssistant, canUseAgentMode]);
   const changeAgentMode = useCallback(
     (next: boolean) => {
       setAgentMode(next);
       writeAgentModePreference(sessionUserId, id, next);
     },
-    [id, sessionUserId],
+    [id, sessionUserId]
   );
 
   const {
@@ -168,7 +198,7 @@ export function Chat({
             "state" in part &&
             part.state === "approval-responded" &&
             "approval" in part &&
-            (part.approval as { approved?: boolean })?.approved === true,
+            (part.approval as { approved?: boolean })?.approved === true
         ) ?? false;
       return shouldContinue;
     },
@@ -185,7 +215,7 @@ export function Chat({
               return (
                 state === "approval-responded" || state === "output-denied"
               );
-            }),
+            })
           );
 
         return {
@@ -211,12 +241,19 @@ export function Chat({
         return;
       }
       if (dataPart.type === "data-redacted-messages") {
-        const redacted = new Map(dataPart.data.map((message) => [message.id, message.parts]));
-        setMessages((current) => current.map((message) =>
-          redacted.has(message.id)
-            ? { ...message, parts: redacted.get(message.id) as ChatMessage["parts"] }
-            : message,
-        ));
+        const redacted = new Map(
+          dataPart.data.map((message) => [message.id, message.parts])
+        );
+        setMessages((current) =>
+          current.map((message) =>
+            redacted.has(message.id)
+              ? {
+                  ...message,
+                  parts: redacted.get(message.id) as ChatMessage["parts"],
+                }
+              : message
+          )
+        );
         return;
       }
       setDataStream((ds) => (ds ? [...ds, dataPart] : []));
@@ -224,7 +261,8 @@ export function Chat({
     onFinish: ({ isAbort, isDisconnect, isError }) => {
       const interrupted = isAbort || isDisconnect || isError;
       setResponseStopped(interrupted);
-      const continueNow = pendingContinuationRef.current && !isAbort && !isDisconnect;
+      const continueNow =
+        pendingContinuationRef.current && !isAbort && !isDisconnect;
       pendingContinuationRef.current = false;
       if (continueNow && !isGuest && autoContinuesRef.current < 1) {
         // One automatic "continue" per message the user sent, so a long task is not handed back
@@ -239,7 +277,7 @@ export function Chat({
       agentRunPendingRef.current = false;
       refreshAgentQuotaIfNeeded({
         refresh: () => {
-          void refreshAgentUsage().catch(() => undefined);
+          refreshAgentUsage().catch(() => undefined);
         },
         agentMode: completedAgentRun,
         completed: !interrupted,
@@ -259,7 +297,7 @@ export function Chat({
       agentRunPendingRef.current = false;
       refreshAgentQuotaIfNeeded({
         refresh: () => {
-          void refreshAgentUsage().catch(() => undefined);
+          refreshAgentUsage().catch(() => undefined);
         },
         agentMode: failedAgentRun,
         error,
@@ -267,9 +305,15 @@ export function Chat({
       captureException(new Error("Chat stream failed"), {
         tags: { area: "chat-stream" },
       });
-      if (error.message === WRITE_RETRY_CODE || error.cause === WRITE_RETRY_CODE) {
+      if (
+        error.message === WRITE_RETRY_CODE ||
+        error.cause === WRITE_RETRY_CODE
+      ) {
         toast({ type: "error", description: WRITE_RETRY_MESSAGE[lang] });
-      } else if (error instanceof ChatbotError && error.type === "payment_required") {
+      } else if (
+        error instanceof ChatbotError &&
+        error.type === "payment_required"
+      ) {
         guestQuota.markExhausted();
         setShowPaywall(true);
       } else if (
@@ -318,16 +362,23 @@ export function Chat({
       if (!isGuest && agentModeRef.current) {
         agentRunPendingRef.current = true;
       }
-      const sent = args[0] as { parts?: Array<{ type: string; text?: string }> } | undefined;
-      const sentText = (sent?.parts ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");
-      if (sentText) rememberLastUserMessage(id, sentText);
+      const sent = args[0] as
+        | { parts?: Array<{ type: string; text?: string }> }
+        | undefined;
+      const sentText = (sent?.parts ?? [])
+        .filter((part) => part.type === "text")
+        .map((part) => part.text ?? "")
+        .join("\n");
+      if (sentText) {
+        rememberLastUserMessage(id, sentText);
+      }
       return rawSendMessage(...args);
     },
-    [isGuest, guestQuota, rawSendMessage, id],
+    [isGuest, guestQuota, rawSendMessage, id]
   );
 
   continueRef.current = () => {
-    void sendMessage({
+    sendMessage({
       role: "user",
       parts: [{ type: "text", text: lang === "ar" ? "كمّل" : "continue" }],
     });
@@ -338,13 +389,24 @@ export function Chat({
     recoveryRef.current?.abort();
     const controller = new AbortController();
     recoveryRef.current = controller;
-    void pollSavedReply({ chatId: id, notBefore: lastSendAtRef.current, signal: controller.signal }).then((saved) => {
-      if (!saved || controller.signal.aborted) return;
-      setMessages((current) => placeRecoveredReply(current, saved as unknown as ChatMessage));
+    pollSavedReply({
+      chatId: id,
+      notBefore: lastSendAtRef.current,
+      signal: controller.signal,
+    }).then((saved) => {
+      if (!saved || controller.signal.aborted) {
+        return;
+      }
+      setMessages((current) =>
+        placeRecoveredReply(current, saved as unknown as ChatMessage)
+      );
       setResponseStopped(false);
       toast({
         type: "success",
-        description: lang === "ar" ? "اكتمل الرد على الخادم وأعدنا عرضه." : "The reply finished on the server and is shown again.",
+        description:
+          lang === "ar"
+            ? "اكتمل الرد على الخادم وأعدنا عرضه."
+            : "The reply finished on the server and is shown again.",
       });
     });
   };
@@ -357,32 +419,48 @@ export function Chat({
   useEffect(() => {
     const connected = searchParams.get("connected");
     const failed = searchParams.get("connect_error");
-    if (resumedRef.current || (!connected && !failed)) return;
+    if (resumedRef.current || (!connected && !failed)) {
+      return;
+    }
     resumedRef.current = true;
     window.history.replaceState({}, "", `/chat/${id}`);
     if (failed) {
       toast({
         type: "error",
-        description: lang === "ar" ? `لم يكتمل ربط ${failed}. استخدم «إصلاح الاتصال» من لوحة الموصلات.` : `Connecting ${failed} did not complete. Use Repair connection in the Connectors panel.`,
+        description:
+          lang === "ar"
+            ? `لم يكتمل ربط ${failed}. استخدم «إصلاح الاتصال» من لوحة الموصلات.`
+            : `Connecting ${failed} did not complete. Use Repair connection in the Connectors panel.`,
       });
       return;
     }
-    void checkReturningConnection(id, connected as string).then(({ verified, provider, task, state, httpStatus }) => {
-      if (verified) {
-        toast({
-          type: "success",
-          description: lang === "ar" ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}` : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
-        });
-        if (task) {
-          sendMessage({ role: "user", parts: [{ type: "text", text: task.text }] });
+    checkReturningConnection(id, connected as string).then(
+      ({ verified, provider, task, state, httpStatus }) => {
+        if (verified) {
+          toast({
+            type: "success",
+            description:
+              lang === "ar"
+                ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}`
+                : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
+          });
+          if (task) {
+            sendMessage({
+              role: "user",
+              parts: [{ type: "text", text: task.text }],
+            });
+          }
+          return;
         }
-        return;
+        toast({
+          type: "error",
+          description:
+            lang === "ar"
+              ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.`
+              : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
+        });
       }
-      toast({
-        type: "error",
-        description: lang === "ar" ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.` : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
-      });
-    });
+    );
   }, [searchParams, id, lang, sendMessage]);
 
   const urlQuery = searchParams.get("query");
@@ -430,7 +508,7 @@ export function Chat({
 
   const { data: votes } = useSWR<Vote[]>(
     messages.length >= 2 && !isGuest ? `/api/vote?chatId=${id}` : null,
-    fetcher,
+    fetcher
   );
 
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -477,7 +555,7 @@ export function Chat({
   return (
     <>
       <div
-        className="overscroll-behavior-contain relative isolate flex h-dvh min-w-0 touch-pan-y flex-col bg-background"
+        className="overscroll-behavior-contain bg-background relative isolate flex h-dvh min-w-0 touch-pan-y flex-col"
         data-app-shell
       >
         <NeuralBackground />
@@ -498,11 +576,13 @@ export function Chat({
           lang={lang}
           messages={messages}
           onRetryDraft={(draft) =>
-            setInput((current) => current.trim() ? `${current}\n\n${draft}` : draft)
+            setInput((current) =>
+              current.trim() ? `${current}\n\n${draft}` : draft
+            )
           }
           onSelectWorkPrompt={setInput}
-          responseStopped={responseStopped}
           regenerate={regenerate}
+          responseStopped={responseStopped}
           selectedModelId={initialChatModel}
           setMessages={setMessages}
           status={status}
@@ -534,7 +614,7 @@ export function Chat({
           votes={votes}
         />
 
-        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] md:px-4 md:pb-4">
+        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] md:px-4 md:pb-4">
           {!isReadonly && (
             <MultimodalInput
               agentMode={agentMode}
@@ -589,7 +669,7 @@ export function Chat({
               onClick={() => {
                 window.open(
                   "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%3Fmodal%3Dadd-credit-card",
-                  "_blank",
+                  "_blank"
                 );
                 window.location.href = "/";
               }}

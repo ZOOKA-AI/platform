@@ -158,15 +158,11 @@ describe("bounded read continuation", () => {
       join(process.cwd(), "app/(chat)/api/chat/route.ts"),
       "utf8"
     );
-    expect(route).toContain(
-      "focusedToolNames !== null || steps.length > 0"
+    expect(route).toContain("focusedToolNames !== null || steps.length > 0");
+    expect(route).toContain("progressGuard(steps, activeToolNames)");
+    expect(route).toMatch(
+      /const stepLimit = agentAccessAuthorized\s*\?\s*AGENT_STEP_LIMIT\s*:\s*PLAIN_CHAT_STEP_LIMIT;/
     );
-    expect(route).toContain(
-      "progressGuard(steps, activeToolNames)"
-    );
-    expect(route).toContain(
-      "const stepLimit = agentAccessAuthorized ? AGENT_STEP_LIMIT : PLAIN_CHAT_STEP_LIMIT;"
-    );
-    expect(route).toContain("stopWhen: [stepCountIs(stepLimit),");
+    expect(route).toMatch(/stopWhen: \[\s*stepCountIs\(stepLimit\),/);
   });
 });

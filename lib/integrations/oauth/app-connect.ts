@@ -1,4 +1,9 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 
 /**
  * One-click connect for the connector apps that used to need a pasted token
@@ -15,12 +20,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
  * works today is taken away.
  */
 export type AppConnectProviderId =
-  | "shopify"
-  | "slack"
-  | "notion"
-  | "lovable"
-  | "hubspot"
-  | "airtable";
+  "shopify" | "slack" | "notion" | "lovable" | "hubspot" | "airtable";
 
 export interface AppConnectClient {
   clientId: string;
@@ -53,10 +53,10 @@ export interface AppConnectDefinition {
    * providers whose access token expires (HubSpot: 30 minutes, Airtable: 60)
    * define it; the generic renewer then keeps the connection alive unattended.
    */
-  refreshRequest?(input: {
-    client: AppConnectClient;
-    refreshToken: string;
-  }): { url: string; init: RequestInit };
+  refreshRequest?(input: { client: AppConnectClient; refreshToken: string }): {
+    url: string;
+    init: RequestInit;
+  };
   /** Turns the token response into the stored connector credential. */
   credentialFrom(
     payload: Record<string, unknown>,
@@ -72,11 +72,17 @@ const SHOP_PATTERN = /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/;
  * ever contacted, so the store field cannot be turned into a request to an
  * arbitrary host.
  */
-export function normalizeShopDomain(raw: string | null | undefined): string | null {
-  if (!raw) return null;
+export function normalizeShopDomain(
+  raw: string | null | undefined
+): string | null {
+  if (!raw) {
+    return null;
+  }
   let value = raw.trim().toLowerCase();
   value = value.replace(/^https?:\/\//, "").split(/[/?#]/)[0] ?? "";
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
   const host = value.includes(".") ? value : `${value}.myshopify.com`;
   return SHOP_PATTERN.test(host) ? host : null;
 }
@@ -85,9 +91,14 @@ export function normalizeShopDomain(raw: string | null | undefined): string | nu
  * Shopify signs every callback with the app secret. The check covers all query
  * parameters except the signature itself, sorted, as Shopify documents.
  */
-export function verifyShopifyHmac(params: URLSearchParams, secret: string): boolean {
+export function verifyShopifyHmac(
+  params: URLSearchParams,
+  secret: string
+): boolean {
   const received = params.get("hmac");
-  if (!received || !/^[a-f0-9]{64}$/i.test(received)) return false;
+  if (!received || !/^[a-f0-9]{64}$/i.test(received)) {
+    return false;
+  }
   const message = [...params.entries()]
     .filter(([key]) => key !== "hmac" && key !== "signature")
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -157,7 +168,10 @@ export const APP_CONNECT: Record<AppConnectProviderId, AppConnectDefinition> = {
       url: `https://${shop}/admin/oauth/access_token`,
       init: {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
         body: JSON.stringify({
           client_id: client.clientId,
           client_secret: client.clientSecret,
@@ -245,7 +259,14 @@ export const APP_CONNECT: Record<AppConnectProviderId, AppConnectDefinition> = {
     id: "lovable",
     envPrefix: "LOVABLE",
     // Read-only: who signed in, a refresh token, and reading workspaces and projects.
-    scopes: ["openid", "profile", "email", "offline", "workspaces:read", "projects:read"],
+    scopes: [
+      "openid",
+      "profile",
+      "email",
+      "offline",
+      "workspaces:read",
+      "projects:read",
+    ],
     needsShop: false,
     pkce: true,
     authorizeUrl: ({ client, state, codeChallenge }) => {
@@ -377,7 +398,9 @@ export const APP_CONNECT: Record<AppConnectProviderId, AppConnectDefinition> = {
   },
 };
 
-export function isAppConnectProviderId(value: string): value is AppConnectProviderId {
+export function isAppConnectProviderId(
+  value: string
+): value is AppConnectProviderId {
   return Object.hasOwn(APP_CONNECT, value);
 }
 
@@ -398,11 +421,16 @@ export function getAppConnectClient(
   const clientId = env[`${prefix}_CLIENT_ID`];
   const clientSecret = env[`${prefix}_CLIENT_SECRET`];
   const redirectUri =
-    env[`${prefix}_REDIRECT_URI`] ?? `${origin}/api/integrations/${provider}/callback`;
-  if (!clientId || !clientSecret) return null;
+    env[`${prefix}_REDIRECT_URI`] ??
+    `${origin}/api/integrations/${provider}/callback`;
+  if (!clientId || !clientSecret) {
+    return null;
+  }
   try {
     const url = new URL(redirectUri);
-    if (url.protocol !== "https:" && url.hostname !== "localhost") return null;
+    if (url.protocol !== "https:" && url.hostname !== "localhost") {
+      return null;
+    }
   } catch {
     return null;
   }
@@ -410,6 +438,9 @@ export function getAppConnectClient(
 }
 
 /** The state signature binds the store, so a callback for another shop fails. */
-export function appConnectStateKey(provider: AppConnectProviderId, shop: string | null) {
+export function appConnectStateKey(
+  provider: AppConnectProviderId,
+  shop: string | null
+) {
   return shop ? `${provider}@${shop}` : provider;
 }

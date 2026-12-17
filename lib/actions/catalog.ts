@@ -112,13 +112,25 @@ const DRAFTS: TemplateDraft[] = [
     requiredIntegrations: ["github"],
     approval: "none",
     workflow: [
-      { ar: "التحقق من أن المستودع ضمن القائمة المصرّح بها", en: "Confirm the repository is on the authorised list" },
-      { ar: "قراءة الفروع وآخر الالتزامات وطلبات الدمج المفتوحة", en: "Read branches, recent commits and open pull requests" },
-      { ar: "حفظ القراءة كدليل تنفيذ في قاعدة البيانات", en: "Store the reading as execution evidence in the database" },
+      {
+        ar: "التحقق من أن المستودع ضمن القائمة المصرّح بها",
+        en: "Confirm the repository is on the authorised list",
+      },
+      {
+        ar: "قراءة الفروع وآخر الالتزامات وطلبات الدمج المفتوحة",
+        en: "Read branches, recent commits and open pull requests",
+      },
+      {
+        ar: "حفظ القراءة كدليل تنفيذ في قاعدة البيانات",
+        en: "Store the reading as execution evidence in the database",
+      },
     ],
     outputs: [
       { ar: "ملخص حالة المستودع", en: "Repository status summary" },
-      { ar: "دليل تنفيذ محفوظ يمكن مراجعته", en: "Stored execution evidence you can re-read" },
+      {
+        ar: "دليل تنفيذ محفوظ يمكن مراجعته",
+        en: "Stored execution evidence you can re-read",
+      },
     ],
   },
   {
@@ -164,14 +176,32 @@ const DRAFTS: TemplateDraft[] = [
     responsibleRole: "owner",
     approval: "none",
     workflow: [
-      { ar: "فتح جلسة متصفح خاصة بمساحتك", en: "Open a browser session owned by your workspace" },
-      { ar: "التحقق من العنوان ورفض الشبكات الداخلية", en: "Check the address and refuse internal networks" },
-      { ar: "تنفيذ الخطوات وتسجيل كل خطوة في السجل", en: "Run the steps and record each one in the timeline" },
-      { ar: "حفظ لقطات الشاشة وإغلاق الجلسة", en: "Save screenshots and close the session" },
+      {
+        ar: "فتح جلسة متصفح خاصة بمساحتك",
+        en: "Open a browser session owned by your workspace",
+      },
+      {
+        ar: "التحقق من العنوان ورفض الشبكات الداخلية",
+        en: "Check the address and refuse internal networks",
+      },
+      {
+        ar: "تنفيذ الخطوات وتسجيل كل خطوة في السجل",
+        en: "Run the steps and record each one in the timeline",
+      },
+      {
+        ar: "حفظ لقطات الشاشة وإغلاق الجلسة",
+        en: "Save screenshots and close the session",
+      },
     ],
     outputs: [
-      { ar: "جلسة متصفح بسجل خطوات ولقطات شاشة", en: "A browser session with a step timeline and screenshots" },
-      { ar: "ملخص نتيجة يمكن مراجعته لاحقًا", en: "A result summary you can review later" },
+      {
+        ar: "جلسة متصفح بسجل خطوات ولقطات شاشة",
+        en: "A browser session with a step timeline and screenshots",
+      },
+      {
+        ar: "ملخص نتيجة يمكن مراجعته لاحقًا",
+        en: "A result summary you can review later",
+      },
     ],
   },
   {
@@ -208,7 +238,8 @@ const DRAFTS: TemplateDraft[] = [
           ar: "اكتب الهدف وما يجب إنجازه والموعد والميزانية إن وُجدت، من ٢٠ إلى ٢٠٠٠ حرف. كل جملة تكتبها تصبح بندًا في المستند.",
           en: "Write the objective, what must be delivered, any deadline or budget, 20 to 2000 characters. Each sentence you write becomes an item in the document.",
         },
-        placeholder: "نريد متجرًا إلكترونيًا لبيع منتجات التنظيف. الإطلاق قبل نهاية الربع. الميزانية محددة. الشحن داخل الإمارات فقط.",
+        placeholder:
+          "نريد متجرًا إلكترونيًا لبيع منتجات التنظيف. الإطلاق قبل نهاية الربع. الميزانية محددة. الشحن داخل الإمارات فقط.",
         pattern: "^[\\s\\S]{20,2000}$",
       },
     ],
@@ -218,12 +249,24 @@ const DRAFTS: TemplateDraft[] = [
     approval: "none",
     workflow: [
       { ar: "التحقق من العنوان والموجز", en: "Validate the title and brief" },
-      { ar: "التأكد أن المشروع يخص مساحتك", en: "Confirm the project belongs to your workspace" },
-      { ar: "بناء المستند من جملك بالترتيب وحفظه في المشروع", en: "Assemble the document from your sentences, in order, and file it in the project" },
+      {
+        ar: "التأكد أن المشروع يخص مساحتك",
+        en: "Confirm the project belongs to your workspace",
+      },
+      {
+        ar: "بناء المستند من جملك بالترتيب وحفظه في المشروع",
+        en: "Assemble the document from your sentences, in order, and file it in the project",
+      },
     ],
     outputs: [
-      { ar: "مستند منظم يمكن فتحه وتنزيله", en: "A structured document you can open and download" },
-      { ar: "سجل يربط المستند بالمهمة التي أنشأته", en: "A record tying the document to the task that created it" },
+      {
+        ar: "مستند منظم يمكن فتحه وتنزيله",
+        en: "A structured document you can open and download",
+      },
+      {
+        ar: "سجل يربط المستند بالمهمة التي أنشأته",
+        en: "A record tying the document to the task that created it",
+      },
     ],
   },
   {
@@ -260,12 +303,24 @@ const DRAFTS: TemplateDraft[] = [
     approval: "none",
     workflow: [
       { ar: "التحقق من اسم التقرير", en: "Validate the report label" },
-      { ar: "قراءة سجلات مساحتك من قاعدة البيانات", en: "Read your workspace records from the database" },
-      { ar: "حفظ القراءة كدليل تنفيذ يمكن مراجعته", en: "Store the reading as evidence you can re-read" },
+      {
+        ar: "قراءة سجلات مساحتك من قاعدة البيانات",
+        en: "Read your workspace records from the database",
+      },
+      {
+        ar: "حفظ القراءة كدليل تنفيذ يمكن مراجعته",
+        en: "Store the reading as evidence you can re-read",
+      },
     ],
     outputs: [
-      { ar: "ملخص مكتوب لما يحتاج انتباهك", en: "A written summary of what needs attention" },
-      { ar: "أرقام مقروءة من سجلاتك الفعلية مع وقت القياس", en: "Counts read from your real records, with the time measured" },
+      {
+        ar: "ملخص مكتوب لما يحتاج انتباهك",
+        en: "A written summary of what needs attention",
+      },
+      {
+        ar: "أرقام مقروءة من سجلاتك الفعلية مع وقت القياس",
+        en: "Counts read from your real records, with the time measured",
+      },
     ],
   },
   {
@@ -298,13 +353,28 @@ const DRAFTS: TemplateDraft[] = [
     requiredIntegrations: ["vercel"],
     approval: "none",
     workflow: [
-      { ar: "قراءة آخر نشر للمشروع من فيرسل", en: "Read the project's latest deployment from Vercel" },
-      { ar: "قراءة حالة البناء ونتيجته", en: "Read the build state and its result" },
-      { ar: "حفظ القراءة كدليل تنفيذ في قاعدة البيانات", en: "Store the reading as execution evidence in the database" },
+      {
+        ar: "قراءة آخر نشر للمشروع من فيرسل",
+        en: "Read the project's latest deployment from Vercel",
+      },
+      {
+        ar: "قراءة حالة البناء ونتيجته",
+        en: "Read the build state and its result",
+      },
+      {
+        ar: "حفظ القراءة كدليل تنفيذ في قاعدة البيانات",
+        en: "Store the reading as execution evidence in the database",
+      },
     ],
     outputs: [
-      { ar: "حالة النشر ونتيجة البناء", en: "Deployment state and build result" },
-      { ar: "دليل تنفيذ محفوظ يمكن مراجعته", en: "Stored execution evidence you can re-read" },
+      {
+        ar: "حالة النشر ونتيجة البناء",
+        en: "Deployment state and build result",
+      },
+      {
+        ar: "دليل تنفيذ محفوظ يمكن مراجعته",
+        en: "Stored execution evidence you can re-read",
+      },
     ],
   },
   {
@@ -322,7 +392,10 @@ const DRAFTS: TemplateDraft[] = [
         type: "text",
         required: true,
         label: { ar: "الصورة", en: "Image" },
-        help: { ar: "اسم الصورة كما رفعتها أو معرّفها.", en: "The image's name as you uploaded it, or its id." },
+        help: {
+          ar: "اسم الصورة كما رفعتها أو معرّفها.",
+          en: "The image's name as you uploaded it, or its id.",
+        },
         placeholder: "صورة-المتجر",
         pattern: "^[A-Za-z0-9\\u0600-\\u06FF _:.\\-]{2,80}$",
       },
@@ -344,13 +417,28 @@ const DRAFTS: TemplateDraft[] = [
     requiredIntegrations: [],
     approval: "none",
     workflow: [
-      { ar: "إيجاد الصورة داخل مساحتك بالاسم أو المعرّف", en: "Find the image in your workspace by name or id" },
-      { ar: "قراءة طلبك وتحديد التعديل المطلوب", en: "Read your request and identify the edit" },
-      { ar: "تنفيذ التعديل وحفظ الناتج كملف جديد قابل للتنزيل", en: "Run the edit and store the result as a new downloadable file" },
+      {
+        ar: "إيجاد الصورة داخل مساحتك بالاسم أو المعرّف",
+        en: "Find the image in your workspace by name or id",
+      },
+      {
+        ar: "قراءة طلبك وتحديد التعديل المطلوب",
+        en: "Read your request and identify the edit",
+      },
+      {
+        ar: "تنفيذ التعديل وحفظ الناتج كملف جديد قابل للتنزيل",
+        en: "Run the edit and store the result as a new downloadable file",
+      },
     ],
     outputs: [
-      { ar: "صورة معدّلة بمقاساتها الحقيقية", en: "An edited image with its real dimensions" },
-      { ar: "سجل يربط الناتج بأصله", en: "A record tying the result to its original" },
+      {
+        ar: "صورة معدّلة بمقاساتها الحقيقية",
+        en: "An edited image with its real dimensions",
+      },
+      {
+        ar: "سجل يربط الناتج بأصله",
+        en: "A record tying the result to its original",
+      },
     ],
   },
   {
@@ -378,13 +466,28 @@ const DRAFTS: TemplateDraft[] = [
     requiredIntegrations: [],
     approval: "none",
     workflow: [
-      { ar: "إيجاد الصورة داخل مساحتك", en: "Find the image in your workspace" },
-      { ar: "التحقق من رخصة النموذج قبل التشغيل", en: "Check the model licence before running" },
-      { ar: "إزالة الخلفية وحفظ PNG بشفافية مؤكدة", en: "Remove the background and store a PNG with verified transparency" },
+      {
+        ar: "إيجاد الصورة داخل مساحتك",
+        en: "Find the image in your workspace",
+      },
+      {
+        ar: "التحقق من رخصة النموذج قبل التشغيل",
+        en: "Check the model licence before running",
+      },
+      {
+        ar: "إزالة الخلفية وحفظ PNG بشفافية مؤكدة",
+        en: "Remove the background and store a PNG with verified transparency",
+      },
     ],
     outputs: [
-      { ar: "صورة PNG بخلفية شفافة", en: "A PNG with a transparent background" },
-      { ar: "اسم النموذج ورخصته محفوظان مع الملف", en: "The model name and licence stored with the file" },
+      {
+        ar: "صورة PNG بخلفية شفافة",
+        en: "A PNG with a transparent background",
+      },
+      {
+        ar: "اسم النموذج ورخصته محفوظان مع الملف",
+        en: "The model name and licence stored with the file",
+      },
     ],
   },
   {
@@ -414,7 +517,10 @@ const DRAFTS: TemplateDraft[] = [
         type: "text",
         required: false,
         label: { ar: "المقاس", en: "Aspect" },
-        help: { ar: "9:16 للستوري، 1:1 للمربع، 16:9 للأفقي. الافتراضي 9:16.", en: "9:16 for stories, 1:1 for square, 16:9 for landscape. Default 9:16." },
+        help: {
+          ar: "9:16 للستوري، 1:1 للمربع، 16:9 للأفقي. الافتراضي 9:16.",
+          en: "9:16 for stories, 1:1 for square, 16:9 for landscape. Default 9:16.",
+        },
         placeholder: "9:16",
         pattern: "^(9:16|1:1|16:9)$",
       },
@@ -423,7 +529,10 @@ const DRAFTS: TemplateDraft[] = [
         type: "text",
         required: false,
         label: { ar: "تعليق صوتي عربي", en: "Arabic narration" },
-        help: { ar: "اكتب النص وسيُحوَّل إلى صوت على الخادم. اتركه فارغًا لفيديو بلا تعليق.", en: "Type the script and it becomes speech on your server. Leave empty for a silent film." },
+        help: {
+          ar: "اكتب النص وسيُحوَّل إلى صوت على الخادم. اتركه فارغًا لفيديو بلا تعليق.",
+          en: "Type the script and it becomes speech on your server. Leave empty for a silent film.",
+        },
         placeholder: "شركة تنظيف في الإمارات، جودة تستحق الثقة.",
         pattern: "^[\\s\\S]{0,600}$",
       },
@@ -433,20 +542,38 @@ const DRAFTS: TemplateDraft[] = [
     requiredIntegrations: [],
     approval: "none",
     workflow: [
-      { ar: "إيجاد كل مشهد داخل مساحتك والتحقق من مدته", en: "Find every scene in your workspace and validate its duration" },
-      { ar: "توليد التعليق الصوتي إن كتبته", en: "Synthesise the narration if you wrote one" },
-      { ar: "تركيب الفيديو بـffmpeg وقياس الناتج قبل تسليمه", en: "Assemble the film with ffmpeg and measure the output before delivery" },
+      {
+        ar: "إيجاد كل مشهد داخل مساحتك والتحقق من مدته",
+        en: "Find every scene in your workspace and validate its duration",
+      },
+      {
+        ar: "توليد التعليق الصوتي إن كتبته",
+        en: "Synthesise the narration if you wrote one",
+      },
+      {
+        ar: "تركيب الفيديو بـffmpeg وقياس الناتج قبل تسليمه",
+        en: "Assemble the film with ffmpeg and measure the output before delivery",
+      },
     ],
     outputs: [
-      { ar: "ملف MP4 قابل للتشغيل والتنزيل", en: "A playable, downloadable MP4" },
-      { ar: "مدته ومقاسه مقروءان من الملف نفسه", en: "Its duration and size read from the file itself" },
+      {
+        ar: "ملف MP4 قابل للتشغيل والتنزيل",
+        en: "A playable, downloadable MP4",
+      },
+      {
+        ar: "مدته ومقاسه مقروءان من الملف نفسه",
+        en: "Its duration and size read from the file itself",
+      },
     ],
   },
   {
     id: "studio_ai_generate",
     version: 1,
     category: "creative",
-    title: { ar: "توليد صورة أو فيديو بالذكاء الاصطناعي", en: "AI image or video generation" },
+    title: {
+      ar: "توليد صورة أو فيديو بالذكاء الاصطناعي",
+      en: "AI image or video generation",
+    },
     description: {
       ar: "يولّد صورة أو فيديو بموديل سحابي عبر RunComfy Model API v2. هذا الإجراء مدفوع لكل طلب، فلا يعمل إلا بعد: تشغيل المزوّد من المشغّل، وموافقة صريحة على هذه المهمة، وعرض التقدير، وبقاء الطلب داخل سقف الإنفاق، ووجود رصيد. أي شرط ناقص يعني رفضًا قبل الإرسال، ولا يُرسل شيء أبدًا بدون موافقة.",
       en: "Generates an image or video with a cloud model through the RunComfy Model API v2. This action is billed per request, so it runs only when: the operator has enabled the provider, an explicit approval for this job exists, the estimate has been displayed, the job stays inside the spend cap, and the wallet covers it. A missing condition is a refusal before submission, and nothing is ever sent without approval.",
@@ -456,12 +583,16 @@ const DRAFTS: TemplateDraft[] = [
         key: "prompt",
         type: "text",
         required: true,
-        label: { ar: "وصف الصورة أو الفيديو", en: "Image or video description" },
+        label: {
+          ar: "وصف الصورة أو الفيديو",
+          en: "Image or video description",
+        },
         help: {
           ar: "وصف تفصيلي لما تريد توليده، من 3 إلى 800 حرف. يُرسل كما كتبته إلى الموديل.",
           en: "A detailed description of what to generate, 3 to 800 characters. Sent verbatim to the model.",
         },
-        placeholder: "صورة إعلانية احترافية لشركة تنظيف في أبوظبي، إضاءة طبيعية، جودة عالية",
+        placeholder:
+          "صورة إعلانية احترافية لشركة تنظيف في أبوظبي، إضاءة طبيعية، جودة عالية",
         pattern: "^[\\s\\S]{3,800}$",
       },
       {
@@ -469,7 +600,10 @@ const DRAFTS: TemplateDraft[] = [
         type: "text",
         required: false,
         label: { ar: "النوع", en: "Kind" },
-        help: { ar: "image أو video. الافتراضي image.", en: "image or video. Default image." },
+        help: {
+          ar: "image أو video. الافتراضي image.",
+          en: "image or video. Default image.",
+        },
         placeholder: "image",
         pattern: "^(image|video)$",
       },
@@ -490,7 +624,10 @@ const DRAFTS: TemplateDraft[] = [
         type: "text",
         required: false,
         label: { ar: "المقاس", en: "Aspect" },
-        help: { ar: "المقاس المطلوب إن كان الموديل يدعمه.", en: "Requested aspect, when the model supports it." },
+        help: {
+          ar: "المقاس المطلوب إن كان الموديل يدعمه.",
+          en: "Requested aspect, when the model supports it.",
+        },
         placeholder: "9:16",
         pattern: "^(9:16|1:1|16:9)?$",
       },
@@ -501,20 +638,38 @@ const DRAFTS: TemplateDraft[] = [
     // Billable: the catalog itself marks this action as needing a decision, and the tool re-checks it.
     approval: "required",
     workflow: [
-      { ar: "التحقق من وجود رمز المزوّد ثم اختيار موديل من الكتالوج الحقيقي", en: "Check the credential, then choose a model from the live catalogue" },
-      { ar: "تقدير التكلفة وقراءة الرصيد ثم تطبيق بوابة الإنفاق", en: "Estimate the cost, read the wallet and apply the spend gate" },
-      { ar: "الإرسال بعد الموافقة فقط، ثم المتابعة وتنزيل الناتج وتخزينه في مكتبة المساحة", en: "Submit only after approval, then poll, download the output and store it in the workspace library" },
+      {
+        ar: "التحقق من وجود رمز المزوّد ثم اختيار موديل من الكتالوج الحقيقي",
+        en: "Check the credential, then choose a model from the live catalogue",
+      },
+      {
+        ar: "تقدير التكلفة وقراءة الرصيد ثم تطبيق بوابة الإنفاق",
+        en: "Estimate the cost, read the wallet and apply the spend gate",
+      },
+      {
+        ar: "الإرسال بعد الموافقة فقط، ثم المتابعة وتنزيل الناتج وتخزينه في مكتبة المساحة",
+        en: "Submit only after approval, then poll, download the output and store it in the workspace library",
+      },
     ],
     outputs: [
-      { ar: "ملف صورة أو فيديو حقيقي مخزّن في مكتبتك", en: "A real image or video stored in your library" },
-      { ar: "التكلفة الفعلية كما أفاد بها المزوّد", en: "The actual charge as reported by the provider" },
+      {
+        ar: "ملف صورة أو فيديو حقيقي مخزّن في مكتبتك",
+        en: "A real image or video stored in your library",
+      },
+      {
+        ar: "التكلفة الفعلية كما أفاد بها المزوّد",
+        en: "The actual charge as reported by the provider",
+      },
     ],
   },
   {
     id: "studio_promo_video",
     version: 1,
     category: "creative",
-    title: { ar: "فيديو ترويجي بتعليق عربي ولوجو", en: "Promo film with Arabic narration and logo" },
+    title: {
+      ar: "فيديو ترويجي بتعليق عربي ولوجو",
+      en: "Promo film with Arabic narration and logo",
+    },
     description: {
       ar: "ينتج فيديو ترويجيًا قصيرًا من نص عربي تكتبه: مشاهد بهوية شركتك، ولوجو الشركة على كل مشهد، وتعليق صوتي عربي حقيقي، ثم ملف MP4 قابل للتشغيل. الإنتاج حتمي على خادمك بـffmpeg وPiper، بلا أي توليد صور بالذكاء الاصطناعي وبلا مزوّد مدفوع.",
       en: "Produces a short promo film from your Arabic script: brand scene cards, your company logo on every scene, a real Arabic narration, and a playable MP4. Deterministic production on your own server with ffmpeg and Piper, with no AI image generation and no paid provider.",
@@ -561,7 +716,10 @@ const DRAFTS: TemplateDraft[] = [
         type: "text",
         required: false,
         label: { ar: "المقاس", en: "Aspect" },
-        help: { ar: "9:16 للستوري، 1:1 للمربع، 16:9 للأفقي. الافتراضي 9:16.", en: "9:16 for stories, 1:1 for square, 16:9 for landscape. Default 9:16." },
+        help: {
+          ar: "9:16 للستوري، 1:1 للمربع، 16:9 للأفقي. الافتراضي 9:16.",
+          en: "9:16 for stories, 1:1 for square, 16:9 for landscape. Default 9:16.",
+        },
         placeholder: "9:16",
         pattern: "^(9:16|1:1|16:9)$",
       },
@@ -571,13 +729,28 @@ const DRAFTS: TemplateDraft[] = [
     requiredIntegrations: [],
     approval: "none",
     workflow: [
-      { ar: "توليد التعليق الصوتي العربي أولًا وقياس مدته", en: "Synthesise the Arabic narration first and measure its length" },
-      { ar: "رسم مشهد لكل عنوان بهوية الشركة ولوجوها", en: "Draw one frame per title in the brand style with the logo" },
-      { ar: "تقسيم مدة الصوت على المشاهد وتركيب MP4 ثم قياس الناتج", en: "Divide the voice across the scenes, render the MP4 and measure it" },
+      {
+        ar: "توليد التعليق الصوتي العربي أولًا وقياس مدته",
+        en: "Synthesise the Arabic narration first and measure its length",
+      },
+      {
+        ar: "رسم مشهد لكل عنوان بهوية الشركة ولوجوها",
+        en: "Draw one frame per title in the brand style with the logo",
+      },
+      {
+        ar: "تقسيم مدة الصوت على المشاهد وتركيب MP4 ثم قياس الناتج",
+        en: "Divide the voice across the scenes, render the MP4 and measure it",
+      },
     ],
     outputs: [
-      { ar: "ملف MP4 قابل للتشغيل والتنزيل", en: "A playable, downloadable MP4" },
-      { ar: "ملف الصوت العربي منفصلًا إن أردت إعادة الاستخدام", en: "The Arabic audio on its own, reusable" },
+      {
+        ar: "ملف MP4 قابل للتشغيل والتنزيل",
+        en: "A playable, downloadable MP4",
+      },
+      {
+        ar: "ملف الصوت العربي منفصلًا إن أردت إعادة الاستخدام",
+        en: "The Arabic audio on its own, reusable",
+      },
     ],
   },
   {
@@ -595,7 +768,10 @@ const DRAFTS: TemplateDraft[] = [
         type: "text",
         required: true,
         label: { ar: "النص العربي", en: "Arabic script" },
-        help: { ar: "من ٢ إلى ١٢٠٠ حرف. التشكيل والرموز تُنظَّف تلقائيًا قبل النطق.", en: "2 to 1200 characters. Diacritics and markup are cleaned before speaking." },
+        help: {
+          ar: "من ٢ إلى ١٢٠٠ حرف. التشكيل والرموز تُنظَّف تلقائيًا قبل النطق.",
+          en: "2 to 1200 characters. Diacritics and markup are cleaned before speaking.",
+        },
         placeholder: "تقنية بإيمان، تقدم بأخلاق.",
         pattern: "^[\\s\\S]{2,1200}$",
       },
@@ -605,13 +781,25 @@ const DRAFTS: TemplateDraft[] = [
     requiredIntegrations: [],
     approval: "none",
     workflow: [
-      { ar: "تنظيف النص والتحقق من وجود حروف عربية", en: "Clean the script and confirm it contains Arabic" },
-      { ar: "توليد الصوت على الخادم", en: "Synthesise the audio on your server" },
-      { ar: "تحويله إلى AAC وقياس مدته", en: "Convert it to AAC and measure its duration" },
+      {
+        ar: "تنظيف النص والتحقق من وجود حروف عربية",
+        en: "Clean the script and confirm it contains Arabic",
+      },
+      {
+        ar: "توليد الصوت على الخادم",
+        en: "Synthesise the audio on your server",
+      },
+      {
+        ar: "تحويله إلى AAC وقياس مدته",
+        en: "Convert it to AAC and measure its duration",
+      },
     ],
     outputs: [
       { ar: "ملف صوتي بمدة حقيقية", en: "An audio file with a real duration" },
-      { ar: "مسار جاهز للدمج في فيديو", en: "A track ready to be muxed into a video" },
+      {
+        ar: "مسار جاهز للدمج في فيديو",
+        en: "A track ready to be muxed into a video",
+      },
     ],
   },
 ];
@@ -626,8 +814,11 @@ function publish(draft: TemplateDraft): ActionTemplate {
 }
 
 /** Reads specifically. Sorted by category then id so the catalog is stable between renders. */
-export const ACTION_TEMPLATES: ActionTemplate[] = DRAFTS.map(publish).sort((a, b) =>
-  a.category === b.category ? a.id.localeCompare(b.id) : a.category.localeCompare(b.category)
+export const ACTION_TEMPLATES: ActionTemplate[] = DRAFTS.map(publish).sort(
+  (a, b) =>
+    a.category === b.category
+      ? a.id.localeCompare(b.id)
+      : a.category.localeCompare(b.category)
 );
 
 export function listActions(): ActionTemplate[] {
@@ -640,7 +831,9 @@ export function findAction(actionId: string): ActionTemplate | null {
 
 export function actionsExecutableBy(assignedTools: string[]): ActionTemplate[] {
   return ACTION_TEMPLATES.filter(
-    (template) => template.executable && template.requiredTools.every((tool) => assignedTools.includes(tool))
+    (template) =>
+      template.executable &&
+      template.requiredTools.every((tool) => assignedTools.includes(tool))
   );
 }
 
@@ -653,8 +846,13 @@ export function actionsExecutableBy(assignedTools: string[]): ActionTemplate[] {
 export function parseActionInputs(
   template: ActionTemplate,
   raw: unknown
-): { ok: true; inputs: Record<string, string> } | { ok: false; reason: string; detail?: unknown } {
-  if (raw !== undefined && (typeof raw !== "object" || raw === null || Array.isArray(raw))) {
+):
+  | { ok: true; inputs: Record<string, string> }
+  | { ok: false; reason: string; detail?: unknown } {
+  if (
+    raw !== undefined &&
+    (typeof raw !== "object" || raw === null || Array.isArray(raw))
+  ) {
     return { ok: false, reason: "inputs_must_be_an_object" };
   }
   const provided = (raw ?? {}) as Record<string, unknown>;
@@ -667,21 +865,32 @@ export function parseActionInputs(
   const inputs: Record<string, string> = {};
   for (const input of template.inputs) {
     const value = provided[input.key];
-    const missing = value === undefined || value === null || String(value).trim() === "";
+    const missing =
+      value === undefined || value === null || String(value).trim() === "";
     if (missing) {
-      if (input.required) return { ok: false, reason: `missing_${input.key}` };
+      if (input.required) {
+        return { ok: false, reason: `missing_${input.key}` };
+      }
       continue;
     }
     const text = String(value).trim();
-    if (text.length > 500) return { ok: false, reason: `too_long_${input.key}` };
+    if (text.length > 500) {
+      return { ok: false, reason: `too_long_${input.key}` };
+    }
     if (input.pattern && !new RegExp(input.pattern).test(text)) {
       return { ok: false, reason: `invalid_${input.key}` };
     }
     if (input.type === "number") {
       const numeric = Number(text);
-      if (!Number.isFinite(numeric)) return { ok: false, reason: `invalid_${input.key}` };
-      if (input.min !== undefined && numeric < input.min) return { ok: false, reason: `invalid_${input.key}` };
-      if (input.max !== undefined && numeric > input.max) return { ok: false, reason: `invalid_${input.key}` };
+      if (!Number.isFinite(numeric)) {
+        return { ok: false, reason: `invalid_${input.key}` };
+      }
+      if (input.min !== undefined && numeric < input.min) {
+        return { ok: false, reason: `invalid_${input.key}` };
+      }
+      if (input.max !== undefined && numeric > input.max) {
+        return { ok: false, reason: `invalid_${input.key}` };
+      }
     }
     inputs[input.key] = text;
   }
@@ -723,10 +932,19 @@ export function actionPayload(
   }
   if (tool === "project_document_create") {
     // projectId is added by the runner from the project the customer chose, never from the form.
-    return { tool, payload: { title: inputs.title ?? "", brief: inputs.brief ?? "" } };
+    return {
+      tool,
+      payload: { title: inputs.title ?? "", brief: inputs.brief ?? "" },
+    };
   }
   if (tool === "studio_image_edit") {
-    return { tool, payload: { asset: inputs.asset ?? "", instruction: inputs.instruction ?? "" } };
+    return {
+      tool,
+      payload: {
+        asset: inputs.asset ?? "",
+        instruction: inputs.instruction ?? "",
+      },
+    };
   }
   if (tool === "studio_background_remove") {
     return { tool, payload: { asset: inputs.asset ?? "" } };
@@ -770,7 +988,10 @@ export function actionPayload(
       .filter(Boolean)
       .map((part) => {
         const [title, subtitle] = part.split(/[:：]/);
-        return { title: (title ?? "").trim(), subtitle: (subtitle ?? "").trim() || null };
+        return {
+          title: (title ?? "").trim(),
+          subtitle: (subtitle ?? "").trim() || null,
+        };
       });
     return {
       tool,
@@ -801,24 +1022,48 @@ export function actionPayload(
 const REQUEST_KEYWORDS: Array<{ action: string; match: RegExp }> = [
   // Ordered by what the request is *about*. A film made of photos is about the film, and a caption
   // inside it is a step, so the video wins over the image; a cutout is about the background.
-  { action: "studio_background_remove", match: /خلفي|خلفية|اقتطع|افصل|background/i },
+  {
+    action: "studio_background_remove",
+    match: /خلفي|خلفية|اقتطع|افصل|background/i,
+  },
   // A film that also names a voice or a logo is the promo composition, not a bare render: it is the
   // action that actually produces the voice and the logo the customer asked for.
   // A request that names AI generation is the billable path, so it is matched before the deterministic
   // edit and render routes that would otherwise claim the same sentence.
-  { action: "studio_ai_generate", match: /بالذكاء الاصطناعي|ذكاء اصطناعي|ai (image|video|photo)|generate (an? )?(image|video)|text[- ]to[- ](image|video)/i },
-  { action: "studio_promo_video", match: /(فيديو|مقطع|ريلز|video|reel).*(تعليق صوتي|صوت| narration|voice|لوجو|logo)|(تعليق صوتي|لوجو|logo).*(فيديو|video)/i },
-  { action: "studio_video_render", match: /فيديو|مقطع|ريلز|موشن|video|reel|mp4/i },
-  { action: "studio_narration", match: /تعليق صوتي|نطق|تسجيل صوتي|voiceover|narration|tts/i },
-  { action: "studio_image_edit", match: /صورة|صور|قص|تكبير|تصغير|مقاس|طباعة|نص على|image|photo|resize|crop/i },
+  {
+    action: "studio_ai_generate",
+    match:
+      /بالذكاء الاصطناعي|ذكاء اصطناعي|ai (image|video|photo)|generate (an? )?(image|video)|text[- ]to[- ](image|video)/i,
+  },
+  {
+    action: "studio_promo_video",
+    match:
+      /(فيديو|مقطع|ريلز|video|reel).*(تعليق صوتي|صوت| narration|voice|لوجو|logo)|(تعليق صوتي|لوجو|logo).*(فيديو|video)/i,
+  },
+  {
+    action: "studio_video_render",
+    match: /فيديو|مقطع|ريلز|موشن|video|reel|mp4/i,
+  },
+  {
+    action: "studio_narration",
+    match: /تعليق صوتي|نطق|تسجيل صوتي|voiceover|narration|tts/i,
+  },
+  {
+    action: "studio_image_edit",
+    match: /صورة|صور|قص|تكبير|تصغير|مقاس|طباعة|نص على|image|photo|resize|crop/i,
+  },
 ];
 
 export function matchActionsForRequest(text: string): string[] {
   const request = text.trim();
-  if (request.length < 2) return [];
+  if (request.length < 2) {
+    return [];
+  }
   // One answer, not a pile: the first intention that matches is the one the customer is asking for.
   // Returning every keyword hit would offer "edit an image" to somebody who asked for a film.
   const winner = REQUEST_KEYWORDS.find((entry) => entry.match.test(request));
-  if (!winner) return [];
+  if (!winner) {
+    return [];
+  }
   return findAction(winner.action)?.executable === true ? [winner.action] : [];
 }

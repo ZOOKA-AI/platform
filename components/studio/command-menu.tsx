@@ -70,7 +70,9 @@ export function CommandMenu({
               className={styles.commandSearch}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && matches[0]) navigate(matches[0].id);
+                if (e.key === "Enter" && matches[0]) {
+                  navigate(matches[0].id);
+                }
               }}
               placeholder="المهام، الصوت، التسجيل… Ctrl / ⌘ K"
               ref={input}

@@ -57,7 +57,9 @@ describe("engineer access rules", () => {
       "revoke insert, update, delete, truncate, references, trigger on all tables in schema public from engineer_ro"
     );
     expect(statements.join(" ")).not.toContain("default privileges");
-    expect(statements.at(-1)).toContain("revoke all on public.%I from engineer_ro");
+    expect(statements.at(-1)).toContain(
+      "revoke all on public.%I from engineer_ro"
+    );
     expect(statements.join(" ")).not.toMatch(
       /grant (all|insert|update|delete)/
     );

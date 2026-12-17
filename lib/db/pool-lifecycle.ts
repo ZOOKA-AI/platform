@@ -26,7 +26,9 @@ export const POOL_IDLE_TIMEOUT_SECONDS = 5;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let release: (() => void) | null = null;
 
-export function holdUntilIdle(idleSeconds: number = POOL_IDLE_TIMEOUT_SECONDS): void {
+export function holdUntilIdle(
+  idleSeconds: number = POOL_IDLE_TIMEOUT_SECONDS
+): void {
   if (!process.env.VERCEL) {
     return;
   }
@@ -38,10 +40,13 @@ export function holdUntilIdle(idleSeconds: number = POOL_IDLE_TIMEOUT_SECONDS): 
     release = resolve;
   });
   // A little longer than the idle timeout, so postgres.js has closed the sockets first.
-  timer = setTimeout(() => {
-    timer = null;
-    release?.();
-  }, idleSeconds * 1000 + 500);
+  timer = setTimeout(
+    () => {
+      timer = null;
+      release?.();
+    },
+    idleSeconds * 1000 + 500
+  );
   try {
     waitUntil(settled);
   } catch {
@@ -50,7 +55,9 @@ export function holdUntilIdle(idleSeconds: number = POOL_IDLE_TIMEOUT_SECONDS): 
 }
 
 /** Connection options every module-level postgres.js pool in the app should share. */
-export function poolLifecycleOptions(idleSeconds: number = POOL_IDLE_TIMEOUT_SECONDS) {
+export function poolLifecycleOptions(
+  idleSeconds: number = POOL_IDLE_TIMEOUT_SECONDS
+) {
   return {
     idle_timeout: idleSeconds,
     // Never reuse a connection for long: a stale one is replaced instead of trusted.
@@ -68,21 +75,32 @@ export function poolLifecycleOptions(idleSeconds: number = POOL_IDLE_TIMEOUT_SEC
 export const QUERY_STUCK_AFTER_MS = 6000;
 
 /** The pieces of a postgres.js client this module touches. */
-type PoolLike = {
+interface PoolLike {
   (...args: never[]): unknown;
   unsafe: (...args: never[]) => unknown;
   begin: (...args: never[]) => unknown;
   end: (options?: { timeout?: number }) => Promise<void>;
-  options: { parsers: Record<string, unknown>; serializers: Record<string, unknown> };
-};
+  options: {
+    parsers: Record<string, unknown>;
+    serializers: Record<string, unknown>;
+  };
+}
 
-type QueryLike = PromiseLike<unknown> & { isRaw?: boolean | "values"; values?: () => unknown; raw?: () => unknown };
+type QueryLike = PromiseLike<unknown> & {
+  isRaw?: boolean | "values";
+  values?: () => unknown;
+  raw?: () => unknown;
+};
 
 const READ = /^\s*\(?\s*select\b/i;
 
-export type PoolEvents = {
-  onStuck?: (info: { label: string; retried: boolean; decision: StuckDecision }) => void;
-};
+export interface PoolEvents {
+  onStuck?: (info: {
+    label: string;
+    retried: boolean;
+    decision: StuckDecision;
+  }) => void;
+}
 
 /**
  * Pools are not swapped more often than this. A read stuck on a pool younger than this points at a
@@ -95,9 +113,14 @@ export const MAX_CONCURRENT_RETRIES = 10;
 /** How long a replaced pool may finish its own work before its sockets are destroyed. */
 const OLD_POOL_GRACE_SECONDS = 5;
 
-export type StuckDecision = "swap_and_retry" | "retry_on_fresh_pool" | "fail_database_slow" | "fail_retry_budget" | "fail_after_retry";
+export type StuckDecision =
+  | "swap_and_retry"
+  | "retry_on_fresh_pool"
+  | "fail_database_slow"
+  | "fail_retry_budget"
+  | "fail_after_retry";
 
-export type PoolStats = {
+export interface PoolStats {
   label: string;
   generation: number;
   swaps: number;
@@ -105,7 +128,7 @@ export type PoolStats = {
   retriesInFlight: number;
   failedStuck: number;
   poolsClosing: number;
-};
+}
 
 const registry = new Map<string, () => PoolStats>();
 
@@ -130,9 +153,13 @@ const log = (event: string, fields: Record<string, unknown>) => {
   // One JSON line per event: searchable in runtime logs, never carries SQL text or values.
   const line = JSON.stringify({ msg: `db.${event}`, ...fields });
   const level = DB_LOG_LEVELS[event] ?? "error";
-  if (level === "info") console.info(line);
-  else if (level === "warn") console.warn(line);
-  else console.error(line);
+  if (level === "info") {
+    console.info(line);
+  } else if (level === "warn") {
+    console.warn(line);
+  } else {
+    console.error(line);
+  }
 };
 
 /**
@@ -163,7 +190,13 @@ export function attachPostgresPool<T>(
   /** When the last swap happened; the first pool was not created by one. */
   let lastSwapAt: number | null = null;
   let firstQueryLogged = false;
-  const stats = { swaps: 0, retries: 0, retriesInFlight: 0, failedStuck: 0, poolsClosing: 0 };
+  const stats = {
+    swaps: 0,
+    retries: 0,
+    retriesInFlight: 0,
+    failedStuck: 0,
+    poolsClosing: 0,
+  };
   registry.set(label, () => ({ label, generation, ...stats }));
 
   const swap = () => {
@@ -180,37 +213,51 @@ export function attachPostgresPool<T>(
     stats.poolsClosing++;
     old
       .end({ timeout: OLD_POOL_GRACE_SECONDS })
-      .catch(() => {})
+      .catch(() => undefined)
       .finally(() => {
         stats.poolsClosing--;
       });
   };
 
   /** What to do with a read that did not answer in time. Pure apart from the swap it may cause. */
-  const swappedRecently = () => lastSwapAt !== null && clock() - lastSwapAt < MIN_SWAP_INTERVAL_MS;
+  const swappedRecently = () =>
+    lastSwapAt !== null && clock() - lastSwapAt < MIN_SWAP_INTERVAL_MS;
 
   const decide = (issuedOn: number, retried: boolean): StuckDecision => {
     if (retried) {
-      if (issuedOn === generation && !swappedRecently()) swap();
+      if (issuedOn === generation && !swappedRecently()) {
+        swap();
+      }
       return "fail_after_retry";
     }
-    if (stats.retriesInFlight >= MAX_CONCURRENT_RETRIES) return "fail_retry_budget";
-    if (issuedOn !== generation) return "retry_on_fresh_pool";
+    if (stats.retriesInFlight >= MAX_CONCURRENT_RETRIES) {
+      return "fail_retry_budget";
+    }
+    if (issuedOn !== generation) {
+      return "retry_on_fresh_pool";
+    }
     // Stuck on a pool that a swap made moments ago: the database is slow, not the connection dead.
-    if (swappedRecently()) return "fail_database_slow";
+    if (swappedRecently()) {
+      return "fail_database_slow";
+    }
     swap();
     return "swap_and_retry";
   };
 
   const replay = (args: unknown[], mode: QueryLike["isRaw"]) => {
     const again = (current.unsafe as (...a: unknown[]) => QueryLike)(...args);
-    if (mode === "values") again.values?.();
-    else if (mode === true) again.raw?.();
+    if (mode === "values") {
+      again.values?.();
+    } else if (mode === true) {
+      again.raw?.();
+    }
     return again;
   };
 
   const noteFirstQuery = (issuedOn: number, startedAt: number) => {
-    if (firstQueryLogged || issuedOn !== generation) return;
+    if (firstQueryLogged || issuedOn !== generation) {
+      return;
+    }
     firstQueryLogged = true;
     // Connect + first round trip on a new pool: the cost a cold instance or a swap adds.
     log("pool.first_query", {
@@ -234,24 +281,36 @@ export function attachPostgresPool<T>(
     new Promise((resolve, reject) => {
       let done = false;
       const timer = setTimeout(() => {
-        if (done) return;
+        if (done) {
+          return;
+        }
         done = true;
         const decision = decide(issuedOn, retried);
         events.onStuck?.({ label, retried, decision });
-        log("watchdog", { label, decision, waitedMs: clock() - startedAt, generation, ...stats });
-        if (decision === "swap_and_retry" || decision === "retry_on_fresh_pool") {
+        log("watchdog", {
+          label,
+          decision,
+          waitedMs: clock() - startedAt,
+          generation,
+          ...stats,
+        });
+        if (
+          decision === "swap_and_retry" ||
+          decision === "retry_on_fresh_pool"
+        ) {
           stats.retries++;
           stats.retriesInFlight++;
           const retryStartedAt = clock();
           const again = replay(args, query.isRaw);
           watch(again, args, again.then, true, generation, retryStartedAt)
-            .then(
-              (value) => {
-                log("watchdog.retry_ok", { label, retryMs: clock() - retryStartedAt, totalMs: clock() - startedAt });
-                resolve(value);
-              },
-              reject
-            )
+            .then((value) => {
+              log("watchdog.retry_ok", {
+                label,
+                retryMs: clock() - retryStartedAt,
+                totalMs: clock() - startedAt,
+              });
+              resolve(value);
+            }, reject)
             .finally(() => {
               stats.retriesInFlight--;
             });
@@ -271,14 +330,18 @@ export function attachPostgresPool<T>(
       originalThen.call(
         query,
         (value: unknown) => {
-          if (done) return;
+          if (done) {
+            return;
+          }
           done = true;
           clearTimeout(timer);
           noteFirstQuery(issuedOn, startedAt);
           resolve(value);
         },
         (error: unknown) => {
-          if (done) return;
+          if (done) {
+            return;
+          }
           done = true;
           clearTimeout(timer);
           reject(error);
@@ -290,19 +353,29 @@ export function attachPostgresPool<T>(
     holdUntilIdle();
     const issuedOn = generation;
     const query = (current.unsafe as (...a: unknown[]) => QueryLike)(...args);
-    if (typeof args[0] !== "string" || !READ.test(args[0])) return query;
+    if (typeof args[0] !== "string" || !READ.test(args[0])) {
+      return query;
+    }
     const originalThen = query.then;
     let settled: Promise<unknown> | null = null;
     // postgres.js queries run when first awaited; .values()/.raw() are set before that, so the
     // replay can repeat them. catch/finally go through then.
-    Object.defineProperty(query, "then", {
-      configurable: true,
-      value(onFulfilled?: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) {
-        settled ??= watch(query, args, originalThen, false, issuedOn, clock());
-        return settled.then(onFulfilled, onRejected);
+    function subscribe(
+      onFulfilled?: (v: unknown) => unknown,
+      onRejected?: (e: unknown) => unknown
+    ) {
+      settled ??= watch(query, args, originalThen, false, issuedOn, clock());
+      return settled.then(onFulfilled, onRejected);
+    }
+    // Intercept the existing Promise continuation without mutating the driver's
+    // Query. Chained row selectors return their receiver and stay monitored.
+    return new Proxy(query, {
+      get(target, property, receiver) {
+        return property === "then"
+          ? subscribe
+          : Reflect.get(target, property, receiver);
       },
     });
-    return query;
   };
 
   const begin = (...args: unknown[]) => {
@@ -310,23 +383,32 @@ export function attachPostgresPool<T>(
     return (current.begin as (...a: unknown[]) => unknown)(...args);
   };
 
-  const handle = new Proxy(function pool() {} as unknown as PoolLike, {
-    apply(_target, _this, args: unknown[]) {
-      holdUntilIdle();
-      return (current as unknown as (...a: unknown[]) => unknown)(...args);
-    },
-    get(_target, prop) {
-      if (prop === "unsafe") return unsafe;
-      if (prop === "begin") return begin;
-      const value = Reflect.get(current as object, prop);
-      return typeof value === "function" ? value.bind(current) : value;
-    },
-    set(_target, prop, value) {
-      return Reflect.set(current as object, prop, value);
-    },
-    has(_target, prop) {
-      return Reflect.has(current as object, prop);
-    },
-  });
+  const handle = new Proxy(
+    function pool() {
+      return undefined;
+    } as unknown as PoolLike,
+    {
+      apply(_target, _this, args: unknown[]) {
+        holdUntilIdle();
+        return (current as unknown as (...a: unknown[]) => unknown)(...args);
+      },
+      get(_target, prop) {
+        if (prop === "unsafe") {
+          return unsafe;
+        }
+        if (prop === "begin") {
+          return begin;
+        }
+        const value = Reflect.get(current as object, prop);
+        return typeof value === "function" ? value.bind(current) : value;
+      },
+      set(_target, prop, value) {
+        return Reflect.set(current as object, prop, value);
+      },
+      has(_target, prop) {
+        return Reflect.has(current as object, prop);
+      },
+    }
+  );
   return handle as unknown as T;
 }

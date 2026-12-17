@@ -1,7 +1,7 @@
+import { MetricGrid, SectionView } from "@/components/admin/ui";
+import { getCommandOverview } from "@/lib/admin/overview";
 import { AdminDenied, adminPageContext } from "@/lib/admin/page-guard";
 import { getBrowserSessions, getDevelopment } from "@/lib/admin/sections";
-import { getCommandOverview } from "@/lib/admin/overview";
-import { MetricGrid, SectionView } from "@/components/admin/ui";
 import type { Metric } from "@/lib/admin/types";
 
 export const metadata = { title: "الأمان — ZOOKA-AI" };
@@ -15,7 +15,9 @@ export const metadata = { title: "الأمان — ZOOKA-AI" };
  */
 export default async function SecurityPage() {
   const admin = await adminPageContext();
-  if (!admin) return <AdminDenied />;
+  if (!admin) {
+    return <AdminDenied />;
+  }
   const lang = admin.lang;
 
   // These three loaders are awaited one after another, not together.
@@ -29,7 +31,8 @@ export default async function SecurityPage() {
   const development = await getDevelopment(admin.organizationId);
   const browser = await getBrowserSessions(admin.organizationId);
 
-  const pick = (metrics: Metric[], key: string) => metrics.find((metric) => metric.key === key);
+  const pick = (metrics: Metric[], key: string) =>
+    metrics.find((metric) => metric.key === key);
   const failed = pick(overview.metrics, "executions_failed");
   const approvals = pick(development.metrics, "approvals_waiting");
   const browserErrors = pick(browser.metrics, "browser_errors");
@@ -72,23 +75,37 @@ export default async function SecurityPage() {
 
   return (
     <SectionView
-      lang={lang}
-      title={lang === "ar" ? "الأمان" : "Security"}
       description={
         lang === "ar"
           ? "ما يستطيع التطبيق إثباته عن نفسه: تنفيذات فاشلة، موافقات معلّقة، وجلسات متصفح بأخطاء. ما لا يُقرأ من هنا يُعلن أنه غير مهيّأ."
           : "What the app can prove about itself: failed executions, pending approvals, browser sessions with errors. Anything not readable from here is declared not configured."
       }
+      lang={lang}
+      title={lang === "ar" ? "الأمان" : "Security"}
     >
-      <MetricGrid metrics={metrics} lang={lang} />
+      <MetricGrid lang={lang} metrics={metrics} />
       <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-white/60">
         <p className="font-medium text-white/80">
-          {lang === "ar" ? "ضوابط ثابتة في هذه اللوحة" : "Controls fixed in this panel"}
+          {lang === "ar"
+            ? "ضوابط ثابتة في هذه اللوحة"
+            : "Controls fixed in this panel"}
         </p>
         <ul className="mt-1 list-inside list-disc space-y-0.5">
-          <li>{lang === "ar" ? "الوصول مرفوض افتراضيًا: بلا جلسة → تسجيل الدخول، ودون دور أدمن → منع." : "Fail-closed access: no session goes to login, any role below admin is refused."}</li>
-          <li>{lang === "ar" ? "كل قراءة مقيّدة بمساحة العمل الحالية." : "Every read is scoped to the current workspace."}</li>
-          <li>{lang === "ar" ? "لا دفع، ولا تغيير قاعدة إنتاج، ولا نشر من هذه اللوحة." : "No payment, no production database change, no release from this panel."}</li>
+          <li>
+            {lang === "ar"
+              ? "الوصول مرفوض افتراضيًا: بلا جلسة → تسجيل الدخول، ودون دور أدمن → منع."
+              : "Fail-closed access: no session goes to login, any role below admin is refused."}
+          </li>
+          <li>
+            {lang === "ar"
+              ? "كل قراءة مقيّدة بمساحة العمل الحالية."
+              : "Every read is scoped to the current workspace."}
+          </li>
+          <li>
+            {lang === "ar"
+              ? "لا دفع، ولا تغيير قاعدة إنتاج، ولا نشر من هذه اللوحة."
+              : "No payment, no production database change, no release from this panel."}
+          </li>
         </ul>
       </div>
     </SectionView>

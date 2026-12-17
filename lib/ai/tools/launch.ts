@@ -1,7 +1,11 @@
 import { tool } from "ai";
 import { z } from "zod";
 
-import { createStoredPlan, getStoredPlan, listStoredPlans } from "@/lib/agents/launch-store";
+import {
+  createStoredPlan,
+  getStoredPlan,
+  listStoredPlans,
+} from "@/lib/agents/launch-store";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
@@ -13,20 +17,43 @@ import { runInTenantPhase } from "@/lib/db/tenant-client";
  */
 
 const briefSchema = z.object({
-  businessName: z.string().min(2).max(120).describe("The business name the customer wants to trade under"),
-  industry: z.string().min(2).max(120).describe("What the business does, e.g. 'cleaning services'"),
+  businessName: z
+    .string()
+    .min(2)
+    .max(120)
+    .describe("The business name the customer wants to trade under"),
+  industry: z
+    .string()
+    .min(2)
+    .max(120)
+    .describe("What the business does, e.g. 'cleaning services'"),
   city: z.string().min(2).max(80),
   country: z.string().min(2).max(80).describe("ISO code or name, e.g. 'AE'"),
-  languages: z.array(z.enum(["ar", "en"])).min(1).describe("Site languages the customer needs"),
-  services: z.array(z.string()).optional().describe("The services to build pages for"),
+  languages: z
+    .array(z.enum(["ar", "en"]))
+    .min(1)
+    .describe("Site languages the customer needs"),
+  services: z
+    .array(z.string())
+    .optional()
+    .describe("The services to build pages for"),
   desiredDomain: z.string().optional(),
-  existingAccounts: z.array(z.string()).optional().describe("Social platforms the customer already owns"),
+  existingAccounts: z
+    .array(z.string())
+    .optional()
+    .describe("Social platforms the customer already owns"),
 });
 
-export function createLaunchTools(input: { organizationId: string; userId: string; canManage: boolean }) {
-  const runDb = <T,>(work: () => Promise<T>) => runInTenantPhase(
-    { organizationId: input.organizationId, userId: input.userId }, work
-  );
+export function createLaunchTools(input: {
+  organizationId: string;
+  userId: string;
+  canManage: boolean;
+}) {
+  const runDb = <T>(work: () => Promise<T>) =>
+    runInTenantPhase(
+      { organizationId: input.organizationId, userId: input.userId },
+      work
+    );
   return {
     createBusinessLaunchPlan: tool({
       description:
@@ -34,9 +61,14 @@ export function createLaunchTools(input: { organizationId: string; userId: strin
       inputSchema: z.object({ brief: briefSchema }),
       execute: async ({ brief }) => {
         if (!input.canManage) {
-          return { error: "forbidden", reason: "only an owner or admin can create a launch plan" };
+          return {
+            error: "forbidden",
+            reason: "only an owner or admin can create a launch plan",
+          };
         }
-        const plan = await runDb(() => createStoredPlan({ organizationId: input.organizationId, brief }));
+        const plan = await runDb(() =>
+          createStoredPlan({ organizationId: input.organizationId, brief })
+        );
         return {
           planId: plan.id,
           status: plan.status,
@@ -58,13 +90,24 @@ export function createLaunchTools(input: { organizationId: string; userId: strin
       inputSchema: z.object({ planId: z.string().uuid().optional() }),
       execute: async ({ planId }) => {
         if (planId) {
-          const plan = await runDb(() => getStoredPlan({ organizationId: input.organizationId, planId }));
-          if (!plan) return { error: "not_found" };
+          const plan = await runDb(() =>
+            getStoredPlan({ organizationId: input.organizationId, planId })
+          );
+          if (!plan) {
+            return { error: "not_found" };
+          }
           return { plan };
         }
-        const plans = await runDb(() => listStoredPlans({ organizationId: input.organizationId, limit: 5 }));
+        const plans = await runDb(() =>
+          listStoredPlans({ organizationId: input.organizationId, limit: 5 })
+        );
         return {
-          plans: plans.map((plan) => ({ id: plan.id, title: plan.title, status: plan.status, createdAt: plan.createdAt })),
+          plans: plans.map((plan) => ({
+            id: plan.id,
+            title: plan.title,
+            status: plan.status,
+            createdAt: plan.createdAt,
+          })),
           count: plans.length,
         };
       },

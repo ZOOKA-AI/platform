@@ -1,5 +1,6 @@
 "use client";
 
+import Cookies from "js-cookie";
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import {
@@ -62,9 +63,15 @@ export function LanguageToggle({
       href={href}
       hrefLang={target}
       onClick={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented) {
+          return;
+        }
         const navigation = syncNavigation(event.currentTarget);
-        document.cookie = `zooka_lang=${navigation.target}; path=/; max-age=31536000; samesite=lax`;
+        Cookies.set("zooka_lang", navigation.target, {
+          path: "/",
+          expires: 365,
+          sameSite: "lax",
+        });
         if (
           event.metaKey ||
           event.ctrlKey ||

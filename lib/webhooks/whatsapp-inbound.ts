@@ -17,12 +17,12 @@ import { readDeliveryStatuses } from "@/lib/webhooks/whatsapp-status";
  * request object.
  */
 
-type InboundMessage = {
+interface InboundMessage {
   id: string;
   from: string;
   text: string;
   profileName: string | null;
-};
+}
 
 /** Reads only plain text messages; every other type is ignored, never guessed. */
 export function extractInboundMessages(rawBody: string): InboundMessage[] {
@@ -51,7 +51,12 @@ export function extractInboundMessages(rawBody: string): InboundMessage[] {
         | { wa_id?: string; profile?: { name?: string } }[]
         | undefined;
       const messages = value.messages as
-        | { id?: string; from?: string; type?: string; text?: { body?: string } }[]
+        | {
+            id?: string;
+            from?: string;
+            type?: string;
+            text?: { body?: string };
+          }[]
         | undefined;
       if (!Array.isArray(messages)) {
         continue;
@@ -114,9 +119,9 @@ export async function sendWhatsAppText(
     }
     // Meta returns the wamid of the message it accepted; storing it is what lets
     // a later `delivered` or `failed` status find this exact row.
-    const payload = (await response.json().catch(() => null)) as
-      | { messages?: { id?: string }[] }
-      | null;
+    const payload = (await response.json().catch(() => null)) as {
+      messages?: { id?: string }[];
+    } | null;
     return { ok: true, messageId: payload?.messages?.[0]?.id ?? null };
   } catch (error) {
     captureException(error, { tags: { area: "whatsapp-gateway-send" } });
@@ -169,4 +174,3 @@ export async function processInbound(rawBody: string): Promise<void> {
     }
   }
 }
-

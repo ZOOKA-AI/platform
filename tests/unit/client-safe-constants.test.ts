@@ -8,7 +8,9 @@ describe("lib/constants stays safe for the browser", () => {
   const source = readFileSync("lib/constants.ts", "utf8");
 
   test("imports nothing from the database, auth or node built-ins", () => {
-    expect(source).not.toMatch(/from\s+["'](\.\/db|@\/lib\/db|node:|crypto|bcrypt)/);
+    expect(source).not.toMatch(
+      /from\s+["'](\.\/db|@\/lib\/db|node:|crypto|bcrypt)/
+    );
   });
 
   test("computes nothing at load time beyond plain values", () => {

@@ -1,6 +1,10 @@
-import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
 
 /**
@@ -30,14 +34,28 @@ const listInputSchema = z.object({
 
 const createInputSchema = z.object({
   summary: z.string().trim().min(2).max(200).describe("Event title."),
-  start: z.string().trim().min(10).max(64).describe("Start, ISO 8601 with timezone, for example 2026-11-02T10:00:00+04:00."),
-  end: z.string().trim().min(10).max(64).describe("End, ISO 8601 with the same timezone."),
+  start: z
+    .string()
+    .trim()
+    .min(10)
+    .max(64)
+    .describe(
+      "Start, ISO 8601 with timezone, for example 2026-11-02T10:00:00+04:00."
+    ),
+  end: z
+    .string()
+    .trim()
+    .min(10)
+    .max(64)
+    .describe("End, ISO 8601 with the same timezone."),
   description: z.string().trim().max(2000).optional(),
   attendeeEmails: z
     .array(z.string().trim().email().max(320))
     .max(10)
     .optional()
-    .describe("Optional guest emails. Invitations are sent by Google, not by the agent."),
+    .describe(
+      "Optional guest emails. Invitations are sent by Google, not by the agent."
+    ),
 });
 
 const eventsSchema = z.object({
@@ -97,10 +115,18 @@ async function fetchCalendar(
  */
 export const GOOGLE_CALENDAR_WRITE_TOOLS = ["createCalendarEvent"] as const;
 
-export function createCalendarTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
-  const calendarFetch = (org: string, path: string, init?: { method: string; body: unknown }) =>
-    fetchCalendar(org, path, init, runDb);
+export function createCalendarTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
+  const calendarFetch = (
+    org: string,
+    path: string,
+    init?: { method: string; body: unknown }
+  ) => fetchCalendar(org, path, init, runDb);
   return {
     listCalendarEvents: tool({
       description:

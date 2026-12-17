@@ -32,14 +32,20 @@ const CONNECTOR_CHECK_TOOLS = [
  * process, and the audit row itself carries the id for de-duplication downstream.
  */
 const writtenExecutions = new Set<string>();
-const WRITTEN_LIMIT = 5_000;
+const WRITTEN_LIMIT = 5000;
 const THROTTLE_MS = 10 * 60_000;
 const lastWrite = new Map<string, number>();
 
-export function shouldRecordToolSuccess(workspaceId: string, providerId: string, now: number = Date.now()): boolean {
+export function shouldRecordToolSuccess(
+  workspaceId: string,
+  providerId: string,
+  now: number = Date.now()
+): boolean {
   const key = `${workspaceId}:${providerId}`;
   const previous = lastWrite.get(key);
-  if (previous !== undefined && now - previous < THROTTLE_MS) return false;
+  if (previous !== undefined && now - previous < THROTTLE_MS) {
+    return false;
+  }
   lastWrite.set(key, now);
   return true;
 }
@@ -59,7 +65,7 @@ export function recordToolSuccess(input: {
   ) {
     return;
   }
-  void appendAudit({
+  appendAudit({
     workspaceId: input.workspaceId,
     providerId: input.providerId,
     userId: input.userId ?? null,
@@ -69,7 +75,9 @@ export function recordToolSuccess(input: {
 }
 
 /** Last successful tool run per provider for one workspace, within the last 7 days. */
-export async function executableProviders(workspaceId: string): Promise<Record<string, string>> {
+export async function executableProviders(
+  workspaceId: string
+): Promise<Record<string, string>> {
   try {
     const query = sql`
       select provider, max(created_at) as at
@@ -91,7 +99,9 @@ export async function executableProviders(workspaceId: string): Promise<Record<s
       ? await db.transaction((tx) => tx.execute(query))
       : await db.execute(query);
     return Object.fromEntries(
-      (rows as unknown as { provider: string; at: string | Date }[]).map((r) => [r.provider, new Date(r.at).toISOString()])
+      (rows as unknown as { provider: string; at: string | Date }[]).map(
+        (r) => [r.provider, new Date(r.at).toISOString()]
+      )
     );
   } catch {
     return {};
@@ -118,11 +128,17 @@ export async function recordToolExecution(input: {
   approved?: boolean;
   attempts?: number | null;
 }): Promise<boolean> {
-  if (!input.executionId) return false;
-  if (writtenExecutions.has(input.executionId)) return false;
+  if (!input.executionId) {
+    return false;
+  }
+  if (writtenExecutions.has(input.executionId)) {
+    return false;
+  }
   if (writtenExecutions.size >= WRITTEN_LIMIT) {
     const oldest = writtenExecutions.values().next().value;
-    if (oldest !== undefined) writtenExecutions.delete(oldest);
+    if (oldest !== undefined) {
+      writtenExecutions.delete(oldest);
+    }
   }
   writtenExecutions.add(input.executionId);
   try {

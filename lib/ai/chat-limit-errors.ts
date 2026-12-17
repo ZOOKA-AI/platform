@@ -12,9 +12,17 @@ import type { Lang } from "@/lib/i18n";
  */
 export type ChatLimitKind = "ip_hourly" | "user_hourly" | "monthly_messages";
 
-export type ChatLimitInfo = { limit?: number; used?: number; retryAfterSeconds?: number };
+export interface ChatLimitInfo {
+  limit?: number;
+  used?: number;
+  retryAfterSeconds?: number;
+}
 
-export function chatLimitMessage(kind: ChatLimitKind, lang: Lang, info: ChatLimitInfo = {}): string {
+export function chatLimitMessage(
+  kind: ChatLimitKind,
+  lang: Lang,
+  info: ChatLimitInfo = {}
+): string {
   const limit = info.limit;
   if (lang === "ar") {
     switch (kind) {
@@ -24,6 +32,8 @@ export function chatLimitMessage(kind: ChatLimitKind, lang: Lang, info: ChatLimi
         return `وصلت إلى حد الرسائل في الساعة${limit ? ` (${limit} رسائل)` : ""} لخطتك. يتجدد الحد تلقائيًا خلال أقل من ساعة.`;
       case "monthly_messages":
         return `وصلت مساحة العمل إلى حد الرسائل الشهري${limit ? ` (${limit})` : ""}. يتجدد مع بداية الدورة القادمة أو بترقية الخطة.`;
+      default:
+        throw new Error("Unknown chat limit");
     }
   }
   switch (kind) {
@@ -33,12 +43,26 @@ export function chatLimitMessage(kind: ChatLimitKind, lang: Lang, info: ChatLimi
       return `You reached your plan's hourly message limit${limit ? ` (${limit} messages)` : ""}. It resets automatically within the hour.`;
     case "monthly_messages":
       return `This workspace reached its monthly message limit${limit ? ` (${limit})` : ""}. It resets next billing cycle, or upgrade the plan.`;
+    default:
+      throw new Error("Unknown chat limit");
   }
 }
 
-export function chatLimitResponse(kind: ChatLimitKind, lang: Lang, info: ChatLimitInfo = {}): Response {
-  const retryAfter = info.retryAfterSeconds ?? (kind === "monthly_messages" ? undefined : 3600);
-  console.info(JSON.stringify({ event: "chat_limit_refused", kind, limit: info.limit ?? null, used: info.used ?? null }));
+export function chatLimitResponse(
+  kind: ChatLimitKind,
+  lang: Lang,
+  info: ChatLimitInfo = {}
+): Response {
+  const retryAfter =
+    info.retryAfterSeconds ?? (kind === "monthly_messages" ? undefined : 3600);
+  console.info(
+    JSON.stringify({
+      event: "chat_limit_refused",
+      kind,
+      limit: info.limit ?? null,
+      used: info.used ?? null,
+    })
+  );
   return Response.json(
     {
       code: "rate_limit:chat",
@@ -46,6 +70,9 @@ export function chatLimitResponse(kind: ChatLimitKind, lang: Lang, info: ChatLim
       cause: chatLimitMessage(kind, lang, info),
       limit: { kind, max: info.limit ?? null, used: info.used ?? null },
     },
-    { status: 429, headers: retryAfter ? { "Retry-After": String(retryAfter) } : undefined },
+    {
+      status: 429,
+      headers: retryAfter ? { "Retry-After": String(retryAfter) } : undefined,
+    }
   );
 }

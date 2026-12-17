@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
-type ProbeResult = {
+interface ProbeResult {
   code: string;
   ok: boolean;
   account: string | null;
@@ -11,7 +11,7 @@ type ProbeResult = {
   latencyMs: number;
   checkedAt: string;
   error: string | null;
-};
+}
 
 const CODE_AR: Record<string, string> = {
   ok: "نجح",
@@ -89,10 +89,13 @@ export function ConnectorProbeButton({
   }
 
   const time = result
-    ? new Date(result.checkedAt).toLocaleTimeString(isArabic ? "ar-AE" : "en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
+    ? new Date(result.checkedAt).toLocaleTimeString(
+        isArabic ? "ar-AE" : "en-GB",
+        {
+          hour: "2-digit",
+          minute: "2-digit",
+        }
+      )
     : null;
 
   return (
@@ -131,7 +134,9 @@ export function ConnectorProbeButton({
         </p>
       ) : null}
       {failure ? (
-        <p className="text-[11px] text-amber-600 dark:text-amber-400">{failure}</p>
+        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+          {failure}
+        </p>
       ) : null}
     </div>
   );

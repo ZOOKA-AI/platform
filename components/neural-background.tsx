@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-type Node = {
+interface Node {
   x: number;
   y: number;
   vx: number;
@@ -10,7 +10,7 @@ type Node = {
   phase: number;
   /** 0 = theme colour, 1 = neon cyan, 2 = neon violet */
   tone: 0 | 1 | 2;
-};
+}
 
 const NEON: Record<1 | 2, string> = { 1: "34, 211, 238", 2: "167, 139, 250" };
 
@@ -189,8 +189,9 @@ export function NeuralBackground({ className = "" }: { className?: string }) {
   return (
     <canvas
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 -z-10 size-full text-primary opacity-70 dark:opacity-80 ${className}`}
+      className={`text-primary pointer-events-none absolute inset-0 -z-10 size-full opacity-70 dark:opacity-80 ${className}`}
       ref={canvasRef}
+      tabIndex={-1}
     />
   );
 }

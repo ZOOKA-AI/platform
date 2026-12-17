@@ -3,13 +3,13 @@ import { tool } from "ai";
 import { z } from "zod";
 import { requestOrigin } from "@/lib/app-origin";
 import { absoluteFileUrl, blobPathToUrl } from "@/lib/blob-path";
+import { runMetered } from "@/lib/computer/metering";
+import { computerMeteringDeps } from "@/lib/computer/metering-store";
 import {
   COMPUTER_LIMITS,
   runInComputer,
   vercelSandboxFactory,
 } from "@/lib/computer/runtime";
-import { runMetered } from "@/lib/computer/metering";
-import { computerMeteringDeps } from "@/lib/computer/metering-store";
 import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
 
 /**
@@ -46,7 +46,9 @@ export function createRunCode({
     ) => {
       const timeoutMs = Math.min(
         Math.max(
-          timeoutSeconds ? timeoutSeconds * 1000 : COMPUTER_LIMITS.defaultTimeoutMs,
+          timeoutSeconds
+            ? timeoutSeconds * 1000
+            : COMPUTER_LIMITS.defaultTimeoutMs,
           1000
         ),
         COMPUTER_LIMITS.maxTimeoutMs
@@ -55,25 +57,26 @@ export function createRunCode({
       // budget reserved for an internal workspace. Settled to the measured cost afterwards.
       const metered = await runMetered(
         { organizationId, userId, key: toolCallId, timeoutMs },
-        () => runInComputer(
-        {
-          organizationId,
-          language,
-          code,
-          files,
-          allowedDomains,
-          timeoutMs,
-        },
-        {
-          createSandbox: vercelSandboxFactory(),
-          store: (pathname, body, contentType) =>
-            put(pathname, body, {
-              access: "private",
-              contentType,
-              addRandomSuffix: false,
-            }),
-        }
-      ),
+        () =>
+          runInComputer(
+            {
+              organizationId,
+              language,
+              code,
+              files,
+              allowedDomains,
+              timeoutMs,
+            },
+            {
+              createSandbox: vercelSandboxFactory(),
+              store: (pathname, body, contentType) =>
+                put(pathname, body, {
+                  access: "private",
+                  contentType,
+                  addRandomSuffix: false,
+                }),
+            }
+          ),
         computerMeteringDeps((work) =>
           runAfterResponseInTenant({ organizationId, userId }, work)
         )
@@ -81,10 +84,15 @@ export function createRunCode({
       if (!metered.ok) {
         return {
           error: metered.error,
-          ...(metered.neededCredits !== undefined
-            ? { neededCredits: metered.neededCredits, balance: metered.balance }
+          ...(metered.neededCredits === undefined
+            ? {}
+            : {
+                neededCredits: metered.neededCredits,
+                balance: metered.balance,
+              }),
+          ...(metered.billingReference
+            ? { billingReference: metered.billingReference }
             : {}),
-          ...(metered.billingReference ? { billingReference: metered.billingReference } : {}),
           message:
             metered.error === "insufficient_credits"
               ? "The workspace does not have enough ZOOKA Credits for this run. Nothing ran and nothing was charged. Tell the user how many credits are needed and that they can top up from Billing."
@@ -97,10 +105,13 @@ export function createRunCode({
       const billingEvidence = {
         billingStatus: billing.status,
         creditsCharged: billing.credits,
-        estimatedProviderCostUsd: result.durationMs > 0 ? billing.costUsd : null,
+        estimatedProviderCostUsd:
+          result.durationMs > 0 ? billing.costUsd : null,
         costBasis: "runtime_rate_estimate" as const,
         providerCostVerified: false,
-        ...(billing.status === "unconfirmed" ? { creditReservation: billing.reservation } : {}),
+        ...(billing.status === "unconfirmed"
+          ? { creditReservation: billing.reservation }
+          : {}),
       };
       if (!result.ok) {
         return {

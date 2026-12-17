@@ -5,7 +5,10 @@ import { belongsToOtherProject } from "../../lib/integrations/project-isolation"
 describe("workspace project isolation", () => {
   test("the other business's connected assets are recognised", () => {
     const royal = [
-      { displayName: "شركة تنظيف في الإمارات - رويال هارون", accountEmail: null },
+      {
+        displayName: "شركة تنظيف في الإمارات - رويال هارون",
+        accountEmail: null,
+      },
       { displayName: "@royal_cleaning_uae", accountEmail: null },
       { displayName: "royalharoon.com email routing", accountEmail: null },
       { displayName: null, accountEmail: "info@royalharoon.com" },

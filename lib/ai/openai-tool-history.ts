@@ -136,22 +136,39 @@ export function dropPriorTurnReasoning(
   let changed = false;
   const next: LanguageModelV3Prompt = [];
   prompt.forEach((message, index) => {
-    if (index >= lastUser || (message.role !== "assistant" && message.role !== "tool")) {
+    if (
+      index >= lastUser ||
+      (message.role !== "assistant" && message.role !== "tool")
+    ) {
       next.push(message);
       return;
     }
     // Earlier turns: no reasoning, and no OpenAI item ids on what remains. An id (msg_…, fc_…)
     // refers to an item stored by the provider that wrote it; sent to another provider it fails
     // the same way, or as "provided without its required reasoning item".
-    const content = (message.content as Array<{ type: string; providerOptions?: Record<string, unknown> }>)
+    const content = (
+      message.content as Array<{
+        type: string;
+        providerOptions?: Record<string, unknown>;
+      }>
+    )
       .filter((part) => part.type !== "reasoning")
       .map((part) => {
-        const openai = part.providerOptions?.openai as Record<string, unknown> | undefined;
-        if (!openai || !("itemId" in openai)) return part;
+        const openai = part.providerOptions?.openai as
+          | Record<string, unknown>
+          | undefined;
+        if (!openai || !("itemId" in openai)) {
+          return part;
+        }
         const { itemId: _itemId, ...rest } = openai;
-        return { ...part, providerOptions: { ...part.providerOptions, openai: rest } };
+        return {
+          ...part,
+          providerOptions: { ...part.providerOptions, openai: rest },
+        };
       });
-    const same = content.length === message.content.length && content.every((part, i) => part === message.content[i]);
+    const same =
+      content.length === message.content.length &&
+      content.every((part, i) => part === message.content[i]);
     if (same) {
       next.push(message);
       return;
@@ -166,6 +183,11 @@ export function dropPriorTurnReasoning(
 }
 
 /** For a fallback model: no reasoning from the requested model is replayed, current turn included. */
-export function dropAllReasoning(prompt: LanguageModelV3Prompt): LanguageModelV3Prompt {
-  return dropPriorTurnReasoning([...prompt, { role: "user", content: [] }]).slice(0, -1);
+export function dropAllReasoning(
+  prompt: LanguageModelV3Prompt
+): LanguageModelV3Prompt {
+  return dropPriorTurnReasoning([
+    ...prompt,
+    { role: "user", content: [] },
+  ]).slice(0, -1);
 }

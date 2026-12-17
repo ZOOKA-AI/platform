@@ -36,7 +36,7 @@ export function AuthForm({
         <Input
           autoComplete="email"
           autoFocus
-          className="h-12 bg-muted text-base md:h-11 md:text-sm"
+          className="bg-muted h-12 text-base md:h-11 md:text-sm"
           defaultValue={defaultEmail}
           dir="ltr"
           id="email"
@@ -57,8 +57,8 @@ export function AuthForm({
         </Label>
 
         <Input
-          className="h-12 bg-muted text-base md:h-11 md:text-sm"
           autoComplete={passwordAutoComplete}
+          className="bg-muted h-12 text-base md:h-11 md:text-sm"
           dir="ltr"
           id="password"
           name="password"

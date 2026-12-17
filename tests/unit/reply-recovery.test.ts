@@ -26,7 +26,7 @@ describe("an interrupted reply is recovered from the server, not re-requested", 
       notBefore: now,
       signal: new AbortController().signal,
       fetchImpl: fetchImpl as never,
-      sleep: async () => {},
+      sleep: async () => undefined,
       delays: [1, 1, 1, 1],
     });
     expect(found?.id).toBe("a2");
@@ -44,7 +44,7 @@ describe("an interrupted reply is recovered from the server, not re-requested", 
         notBefore: 0,
         signal: new AbortController().signal,
         fetchImpl: refused as never,
-        sleep: async () => {},
+        sleep: async () => undefined,
         delays: [1, 1],
       })
     ).toBeNull();
@@ -56,7 +56,7 @@ describe("an interrupted reply is recovered from the server, not re-requested", 
         notBefore: 0,
         signal: new AbortController().signal,
         fetchImpl: empty as never,
-        sleep: async () => {},
+        sleep: async () => undefined,
         delays: [1, 1, 1],
       })
     ).toBeNull();

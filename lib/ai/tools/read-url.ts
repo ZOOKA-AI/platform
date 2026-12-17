@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { checkQuota, recordUsage } from "@/lib/saas/quota";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { checkQuota, recordUsage } from "@/lib/saas/quota";
 import { webQuotaRefusal } from "@/lib/saas/quota-messages";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
@@ -20,7 +20,9 @@ function isPublicHttpUrl(value: string) {
   } catch {
     return false;
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return false;
+  }
 
   const host = parsed.hostname.toLowerCase();
   if (
@@ -45,7 +47,9 @@ function isPublicHttpUrl(value: string) {
       return false;
     }
   }
-  if (host.startsWith("[") || host.includes(":")) return false; // IPv6 literals
+  if (host.startsWith("[") || host.includes(":")) {
+    return false; // IPv6 literals
+  }
   return true;
 }
 
@@ -134,7 +138,12 @@ export function createReadUrl({
         return { error: "هذا الرابط غير مسموح بقراءته." };
       }
 
-      const quota = await checkQuota(userId, "web_search", organizationId, (work) => runInTenantPhase({ organizationId, userId }, work));
+      const quota = await checkQuota(
+        userId,
+        "web_search",
+        organizationId,
+        (work) => runInTenantPhase({ organizationId, userId }, work)
+      );
       if (!quota.allowed) {
         return webQuotaRefusal(quota, "read_url");
       }
@@ -154,7 +163,9 @@ export function createReadUrl({
           ? htmlToText(page.body)
           : { title: null, description: null, text: page.body.trim() };
 
-        await runInTenantPhase({ organizationId, userId }, () => recordUsage(userId, "web_search", organizationId));
+        await runInTenantPhase({ organizationId, userId }, () =>
+          recordUsage(userId, "web_search", organizationId)
+        );
 
         return {
           url: page.finalUrl,

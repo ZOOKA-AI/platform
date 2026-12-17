@@ -21,7 +21,9 @@ function redirectTarget(call: () => unknown): string {
     // Next signals a redirect by throwing; the digest carries the destination.
     const digest = (error as { digest?: string }).digest ?? "";
     const match = /NEXT_REDIRECT;[^;]*;([^;]+)/.exec(digest);
-    if (match) return match[1];
+    if (match) {
+      return match[1];
+    }
     throw error;
   }
   throw new Error("the page rendered instead of redirecting");
@@ -29,18 +31,26 @@ function redirectTarget(call: () => unknown): string {
 
 describe("workspace redirect routes", () => {
   test("/workspace/automations lands on the read-only n8n overview", () => {
-    assert.equal(redirectTarget(() => WorkspaceAutomationsPage()), "/workspace/admin/n8n");
+    assert.equal(
+      redirectTarget(() => WorkspaceAutomationsPage()),
+      "/workspace/admin/n8n"
+    );
   });
 
   test("/workspace/integrations lands on the single integration catalogue", () => {
-    assert.equal(redirectTarget(() => WorkspaceIntegrationsPage()), "/settings/integrations");
+    assert.equal(
+      redirectTarget(() => WorkspaceIntegrationsPage()),
+      "/settings/integrations"
+    );
   });
 
   test("both destinations are authenticated surfaces, not public pages", () => {
     // A redirect into a public page would leak the entry point to an anonymous visitor; both targets
     // live under the workspace/settings trees that middleware protects.
     for (const target of ["/workspace/admin/n8n", "/settings/integrations"]) {
-      expect(target.startsWith("/workspace") || target.startsWith("/settings")).toBe(true);
+      expect(
+        target.startsWith("/workspace") || target.startsWith("/settings")
+      ).toBe(true);
       expect(target.startsWith("/login")).toBe(false);
     }
   });

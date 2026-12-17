@@ -3,10 +3,16 @@ import { test } from "vitest";
 import { jsonLd } from "@/lib/seo/json-ld";
 
 test("structured data cannot close its own script tag", () => {
-  const out = jsonLd({ name: '</script><script>alert(1)</script>', note: "a & b > c" });
+  const out = jsonLd({
+    name: "</script><script>alert(1)</script>",
+    note: "a & b > c",
+  });
   assert.equal(out.includes("</script>"), false);
   assert.equal(out.includes("<"), false);
-  assert.deepEqual(JSON.parse(out), { name: '</script><script>alert(1)</script>', note: "a & b > c" });
+  assert.deepEqual(JSON.parse(out), {
+    name: "</script><script>alert(1)</script>",
+    note: "a & b > c",
+  });
 });
 
 test("line separators are escaped and round-trip", () => {

@@ -1,20 +1,21 @@
 import { beforeEach, expect, it, vi } from "vitest";
+
 const db = vi.hoisted(() => ({
   saveDocument: vi.fn(),
   getDocumentById: vi.fn(),
 }));
 vi.mock("@/lib/db/queries", () => db);
 vi.mock("@/lib/db/tenant-client", () => ({
-  runAfterResponseInTenant: (
-    _context: unknown,
-    work: () => Promise<unknown>
-  ) => work(),
+  runAfterResponseInTenant: (_context: unknown, work: () => Promise<unknown>) =>
+    work(),
 }));
 vi.mock("@/artifacts/code/server", () => ({ codeDocumentHandler: {} }));
 vi.mock("@/artifacts/sheet/server", () => ({ sheetDocumentHandler: {} }));
 vi.mock("@/artifacts/text/server", () => ({ textDocumentHandler: {} }));
-import { createDocumentHandler } from "@/lib/artifacts/server";
+
 import type { CreateDocumentCallbackProps } from "@/lib/artifacts/server";
+import { createDocumentHandler } from "@/lib/artifacts/server";
+
 const args = {
   id: "doc-a",
   title: "تقرير",

@@ -7,7 +7,8 @@ const mediaPermissions = {
 };
 const chatMediaPermissions = {
   ...mediaPermissions,
-  value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
+  value:
+    "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
 };
 
 const nextConfig: NextConfig = {

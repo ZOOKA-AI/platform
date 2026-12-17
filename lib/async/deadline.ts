@@ -1,7 +1,11 @@
 /** Raised when work does not settle in time; carries the label so the log names what was slow. */
 export class DeadlineExceeded extends Error {
-  constructor(readonly label: string, readonly ms: number) {
+  readonly label: string;
+  readonly ms: number;
+  constructor(label: string, ms: number) {
     super(`${label} did not settle within ${ms}ms`);
+    this.label = label;
+    this.ms = ms;
     this.name = "DeadlineExceeded";
   }
 }
@@ -12,7 +16,11 @@ export class DeadlineExceeded extends Error {
  * The work itself is not cancelled (a pending query cannot be), but the caller stops waiting, so a
  * page renders an error state instead of streaming until the function's 300-second limit.
  */
-export async function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+export async function withDeadline<T>(
+  work: Promise<T>,
+  ms: number,
+  label: string
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([

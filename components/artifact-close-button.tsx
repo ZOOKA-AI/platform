@@ -1,6 +1,6 @@
-import { hideDocument } from "@/lib/artifacts/stream-state";
 import { memo } from "react";
 import { useArtifact } from "@/hooks/use-artifact";
+import { hideDocument } from "@/lib/artifacts/stream-state";
 import { CrossIcon } from "./icons";
 import { Button } from "./ui/button";
 
@@ -9,9 +9,9 @@ function PureArtifactCloseButton() {
 
   return (
     <Button
+      aria-label="تصغير المستند / Minimize document"
       className="h-fit p-2 dark:hover:bg-zinc-700"
       data-testid="artifact-close-button"
-      aria-label="تصغير المستند / Minimize document"
       onClick={() => {
         setArtifact(hideDocument);
       }}

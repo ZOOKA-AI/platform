@@ -191,7 +191,10 @@ export async function routeGeneration(
           });
           return false;
         }
-        if (provider.paid && exceedsStudioSpend(committed, entry.cost.usd, cap)) {
+        if (
+          provider.paid &&
+          exceedsStudioSpend(committed, entry.cost.usd, cap)
+        ) {
           refused.push({
             providerId: provider.id,
             modelId: entry.offer.id,

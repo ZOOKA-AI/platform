@@ -2,14 +2,13 @@ import type { ToolExecutionOptions, ToolSet } from "ai";
 
 import { providerForTool } from "@/lib/agent/connector-status";
 import { actionForTool } from "@/lib/agent/permissions";
-import { type Proof, proofFor } from "@/lib/proof/evidence";
-
 import {
   classifyToolOutput,
-  executionEvidence,
   type ExecutionLogEntry,
+  executionEvidence,
   outcomeForError,
 } from "@/lib/ai/execution-status";
+import { type Proof, proofFor } from "@/lib/proof/evidence";
 
 /**
  * The record of what the server actually executed during one assistant turn.
@@ -33,9 +32,20 @@ export function describeOutput(output: unknown): {
     return { httpStatus: null, errorCode: null, connectorState: null };
   }
   const record = output as Record<string, unknown>;
-  const status = typeof record.httpStatus === "number" ? record.httpStatus : typeof record.status === "number" ? record.status : null;
-  const code = typeof record.code === "string" && record.code.length <= 64 ? record.code : null;
-  const state = typeof record.state === "string" && /^[A-Z_]{3,32}$/.test(record.state) ? record.state : null;
+  const status =
+    typeof record.httpStatus === "number"
+      ? record.httpStatus
+      : typeof record.status === "number"
+        ? record.status
+        : null;
+  const code =
+    typeof record.code === "string" && record.code.length <= 64
+      ? record.code
+      : null;
+  const state =
+    typeof record.state === "string" && /^[A-Z_]{3,32}$/.test(record.state)
+      ? record.state
+      : null;
   return { httpStatus: status, errorCode: code, connectorState: state };
 }
 
@@ -43,17 +53,41 @@ export function describeOutput(output: unknown): {
  * A failure worth one more try: rate limits, provider 5xx, timeouts and dropped connections. Auth,
  * permission, not-found and validation failures are never retried: the answer would be the same.
  */
-export function isTransientFailure(input: { httpStatus?: number | null; errorCode?: string | null; error?: string | null }): boolean {
+export function isTransientFailure(input: {
+  httpStatus?: number | null;
+  errorCode?: string | null;
+  error?: string | null;
+}): boolean {
   const status = input.httpStatus ?? null;
   if (status !== null) {
-    if (status === 429 || status >= 500) return true;
-    if (status >= 400) return false;
+    if (status === 429 || status >= 500) {
+      return true;
+    }
+    if (status >= 400) {
+      return false;
+    }
   }
-  if (input.errorCode && ["timeout", "network_error", "rate_limited"].includes(input.errorCode)) return true;
-  if (input.errorCode && ["unauthorized", "auth_expired", "permission_denied", "not_connected", "not_found"].includes(input.errorCode)) {
+  if (
+    input.errorCode &&
+    ["timeout", "network_error", "rate_limited"].includes(input.errorCode)
+  ) {
+    return true;
+  }
+  if (
+    input.errorCode &&
+    [
+      "unauthorized",
+      "auth_expired",
+      "permission_denied",
+      "not_connected",
+      "not_found",
+    ].includes(input.errorCode)
+  ) {
     return false;
   }
-  return /time(d)? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|fetch failed|socket hang up|\b(429|502|503|504)\b/i.test(input.error ?? "");
+  return /time(d)? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|fetch failed|socket hang up|\b(429|502|503|504)\b/i.test(
+    input.error ?? ""
+  );
 }
 
 export const RETRY_DELAY_MS = 400;
@@ -74,7 +108,12 @@ const defaultLogger: Logger = (line) => {
  * Arrays, primitives and streams are returned untouched.
  */
 export function withExecutionId(output: unknown, id: string): unknown {
-  if (!output || typeof output !== "object" || Array.isArray(output) || Symbol.asyncIterator in output) {
+  if (
+    !output ||
+    typeof output !== "object" ||
+    Array.isArray(output) ||
+    Symbol.asyncIterator in output
+  ) {
     return output;
   }
   return { ...(output as Record<string, unknown>), executionId: id };
@@ -113,7 +152,14 @@ export function createExecutionLedger(
       ...options.context,
       ...loggable,
       ...(proof
-        ? { proof: { status: proof.status, kind: proof.kind, verification: proof.verification, reason: proof.reason } }
+        ? {
+            proof: {
+              status: proof.status,
+              kind: proof.kind,
+              verification: proof.verification,
+              reason: proof.reason,
+            },
+          }
         : {}),
     });
     if (options.onExecution) {
@@ -134,7 +180,8 @@ export function createExecutionLedger(
         continue;
       }
       const allowed = (context: unknown) =>
-        !options.enforceStepToolScope || (context instanceof Set && context.has(name));
+        !options.enforceStepToolScope ||
+        (context instanceof Set && context.has(name));
       const approval = definition.needsApproval;
       wrapped[name] = {
         ...definition,
@@ -143,10 +190,15 @@ export function createExecutionLedger(
               // An off-list call must return a refusal, never a prompt that could resume later.
               needsApproval: (input: unknown, opts: ToolExecutionOptions) =>
                 allowed(opts.experimental_context) &&
-                (typeof approval === "function" ? approval(input, opts) : approval),
+                (typeof approval === "function"
+                  ? approval(input, opts)
+                  : approval),
             }
           : {}),
-        execute: async (input: unknown, callOptions: { toolCallId?: string } & Record<string, unknown>) => {
+        execute: async (
+          input: unknown,
+          callOptions: { toolCallId?: string } & Record<string, unknown>
+        ) => {
           const started = Date.now();
           const permitted = allowed(callOptions?.experimental_context);
           const base = {
@@ -179,24 +231,56 @@ export function createExecutionLedger(
           // Reads only, one extra attempt, transient failures only. A write is never repeated: a
           // second send, post or commit is not a retry, it is a duplicate.
           const retryable = base.action === "READ";
-          const aborted = () => Boolean((callOptions?.abortSignal as AbortSignal | undefined)?.aborted);
+          const aborted = () =>
+            Boolean(
+              (callOptions?.abortSignal as AbortSignal | undefined)?.aborted
+            );
           let attempts = 1;
-          const run = () => (execute as (i: unknown, o: unknown) => unknown)(input, callOptions);
+          const run = () =>
+            (execute as (i: unknown, o: unknown) => unknown)(
+              input,
+              callOptions
+            );
           try {
             let output: unknown;
             try {
               output = await run();
             } catch (firstError) {
-              const message = firstError instanceof Error ? firstError.message : String(firstError);
-              if (!retryable || aborted() || !isTransientFailure({ error: message })) throw firstError;
-              await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+              const message =
+                firstError instanceof Error
+                  ? firstError.message
+                  : String(firstError);
+              if (
+                !retryable ||
+                aborted() ||
+                !isTransientFailure({ error: message })
+              ) {
+                throw firstError;
+              }
+              await new Promise((resolve) =>
+                setTimeout(resolve, RETRY_DELAY_MS)
+              );
               attempts = 2;
               output = await run();
             }
-            if (attempts === 1 && retryable && !aborted() && !(output && typeof output === "object" && Symbol.asyncIterator in output)) {
-              const first = { ...describeOutput(output), ...classifyToolOutput(output) };
+            if (
+              attempts === 1 &&
+              retryable &&
+              !aborted() &&
+              !(
+                output &&
+                typeof output === "object" &&
+                Symbol.asyncIterator in output
+              )
+            ) {
+              const first = {
+                ...describeOutput(output),
+                ...classifyToolOutput(output),
+              };
               if (first.status === "FAILED" && isTransientFailure(first)) {
-                await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+                await new Promise((resolve) =>
+                  setTimeout(resolve, RETRY_DELAY_MS)
+                );
                 attempts = 2;
                 output = await run();
               }
@@ -204,10 +288,16 @@ export function createExecutionLedger(
             // Streaming tools return an async iterable; it is consumed by the SDK, not here, so the
             // call is recorded as having produced a result without inspecting it.
             const outcome =
-              output && typeof output === "object" && Symbol.asyncIterator in output
+              output &&
+              typeof output === "object" &&
+              Symbol.asyncIterator in output
                 ? { status: "SUCCESS" as const }
                 : classifyToolOutput(output);
-            const streamed = Boolean(output && typeof output === "object" && Symbol.asyncIterator in output);
+            const streamed = Boolean(
+              output &&
+                typeof output === "object" &&
+                Symbol.asyncIterator in output
+            );
             const entry = {
               ...base,
               attempts,
@@ -215,13 +305,19 @@ export function createExecutionLedger(
               ...describeOutput(output),
               ...outcome,
               evidence: executionEvidence(name, output),
-              proof: streamed ? ({ status: "NOT_REQUIRED" } as Proof) : proofFor(base.action, outcome.status, output),
+              proof: streamed
+                ? ({ status: "NOT_REQUIRED" } as Proof)
+                : proofFor(base.action, outcome.status, output),
             };
             if (entry.proof.status === "PROVEN" && options.verifyProof) {
               try {
                 entry.proof = await options.verifyProof(entry.proof);
               } catch {
-                entry.proof = { ...entry.proof, verification: "CLAIMED", reason: "check_unavailable" };
+                entry.proof = {
+                  ...entry.proof,
+                  verification: "CLAIMED",
+                  reason: "check_unavailable",
+                };
               }
             }
             record(entry);
@@ -233,13 +329,19 @@ export function createExecutionLedger(
               }
             }
             return withExecutionId(
-              output && typeof output === "object" && !Array.isArray(output) && !(Symbol.asyncIterator in output)
-                ? { ...output, executionEvidence: entry.evidence } : output,
-              base.executionId,
+              output &&
+                typeof output === "object" &&
+                !Array.isArray(output) &&
+                !(Symbol.asyncIterator in output)
+                ? { ...output, executionEvidence: entry.evidence }
+                : output,
+              base.executionId
             );
           } catch (error) {
             const message =
-              error instanceof Error && error.message ? error.message.slice(0, 500) : "The tool threw an error.";
+              error instanceof Error && error.message
+                ? error.message.slice(0, 500)
+                : "The tool threw an error.";
             record({
               ...base,
               attempts,

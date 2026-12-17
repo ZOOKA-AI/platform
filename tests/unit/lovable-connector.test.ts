@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -92,29 +93,48 @@ describe("Lovable connector spec", () => {
     ]);
     expect(spec?.auth).toEqual({
       kind: "headers",
-      headers: { Authorization: "Bearer {token}", "Lovable-Version": "2026-09-11" },
+      headers: {
+        Authorization: "Bearer {token}",
+        "Lovable-Version": "2026-09-11",
+      },
     });
   });
 
   test("an API key verifies against /v1/token, an OAuth token against userinfo", () => {
-    const key = spec!.parse("lov_abcdefghijklmnopqrstuvwxyz|ws_123");
-    expect(key).toEqual({ token: "lov_abcdefghijklmnopqrstuvwxyz", workspaceId: "ws_123" });
-    expect(spec!.verify.url(key)).toBe("https://api.lovable.dev/v1/token");
-    expect(spec!.verify.url(spec!.parse("eyJhbGciOiJSUzI1NiJ9.oauth"))).toBe(
-      "https://lovable.dev/oauth/userinfo"
+    const key = requireTestFixture(spec).parse(
+      "lov_abcdefghijklmnopqrstuvwxyz|ws_123"
     );
+    expect(key).toEqual({
+      token: "lov_abcdefghijklmnopqrstuvwxyz",
+      workspaceId: "ws_123",
+    });
+    expect(requireTestFixture(spec).verify.url(key)).toBe(
+      "https://api.lovable.dev/v1/token"
+    );
+    expect(
+      requireTestFixture(spec).verify.url(
+        requireTestFixture(spec).parse("eyJhbGciOiJSUzI1NiJ9.oauth")
+      )
+    ).toBe("https://lovable.dev/oauth/userinfo");
   });
 
   test("names the account from either identity shape", () => {
-    expect(spec!.describe({ owner: { id: "u1", name: "Rana" } }).accountName).toBe("Rana");
-    expect(spec!.describe({ sub: "u2", email: "a@example.test" })).toMatchObject({
+    expect(
+      requireTestFixture(spec).describe({ owner: { id: "u1", name: "Rana" } })
+        .accountName
+    ).toBe("Rana");
+    expect(
+      requireTestFixture(spec).describe({ sub: "u2", email: "a@example.test" })
+    ).toMatchObject({
       accountId: "u2",
       accountName: "a@example.test",
     });
   });
 
   test("project listing needs a workspace and encodes it", () => {
-    const projects = spec!.operations.find((op) => op.id === "list_projects");
+    const projects = requireTestFixture(spec).operations.find(
+      (op) => op.id === "list_projects"
+    );
     expect(projects?.requiredCredentialField).toBe("workspaceId");
     expect(projects?.url({ token: "t", workspaceId: "ws/1" })).toBe(
       "https://api.lovable.dev/v1/projects?workspace_id=ws%2F1&limit=50"
@@ -139,29 +159,42 @@ describe("Lovable one-click connect", () => {
       "lovable"
     );
     const location = new URL(start.headers.get("location") ?? "");
-    expect(location.origin + location.pathname).toBe("https://lovable.dev/oauth/authorize");
+    expect(location.origin + location.pathname).toBe(
+      "https://lovable.dev/oauth/authorize"
+    );
     expect(location.searchParams.get("code_challenge_method")).toBe("S256");
     expect(location.searchParams.get("scope")).toBe(
       "openid profile email offline workspaces:read projects:read"
     );
     const challenge = location.searchParams.get("code_challenge") ?? "";
     const cookie =
-      /oauth_state_lovable=([^;]+)/.exec(start.headers.get("set-cookie") ?? "")?.[1] ?? "";
+      /oauth_state_lovable=([^;]+)/.exec(
+        start.headers.get("set-cookie") ?? ""
+      )?.[1] ?? "";
     const verifier = decodeURIComponent(cookie).split(".")[4] ?? "";
     expect(verifier).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
     expect(pkceChallengeFor(verifier)).toBe(challenge);
-    expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
+    expect(createHash("sha256").update(verifier).digest("base64url")).toBe(
+      challenge
+    );
 
     guardedFetch
       .mockResolvedValueOnce(
-        json({ access_token: "oauth-access", refresh_token: "oauth-refresh", expires_in: 3600 })
+        json({
+          access_token: "oauth-access",
+          refresh_token: "oauth-refresh",
+          expires_in: 3600,
+        })
       )
       .mockResolvedValueOnce(json({ sub: "u1", name: "Rana" }));
     const state = location.searchParams.get("state") ?? "";
     const response = await finishAppConnect(
-      new Request(`${ORIGIN}/api/integrations/lovable/callback?code=c1&state=${state}`, {
-        headers: { cookie: `oauth_state_lovable=${cookie}` },
-      }),
+      new Request(
+        `${ORIGIN}/api/integrations/lovable/callback?code=c1&state=${state}`,
+        {
+          headers: { cookie: `oauth_state_lovable=${cookie}` },
+        }
+      ),
       "lovable"
     );
     expect(response.headers.get("location")).toContain("lovable=success");
@@ -170,7 +203,9 @@ describe("Lovable one-click connect", () => {
     const body = new URLSearchParams(String(exchange[1].body));
     expect(body.get("code_verifier")).toBe(verifier);
     expect(body.get("grant_type")).toBe("authorization_code");
-    expect(guardedFetch.mock.calls[1][0]).toBe("https://lovable.dev/oauth/userinfo");
+    expect(guardedFetch.mock.calls[1][0]).toBe(
+      "https://lovable.dev/oauth/userinfo"
+    );
     expect(saveIntegrationConnection).toHaveBeenCalledWith(
       expect.objectContaining({
         providerId: "lovable",
@@ -186,9 +221,12 @@ describe("Lovable one-click connect", () => {
 
   test("refuses a callback whose state carries no verifier", async () => {
     const response = await finishAppConnect(
-      new Request(`${ORIGIN}/api/integrations/lovable/callback?code=c1&state=abc`, {
-        headers: { cookie: "oauth_state_lovable=org-a.user-a.abc.sig" },
-      }),
+      new Request(
+        `${ORIGIN}/api/integrations/lovable/callback?code=c1&state=abc`,
+        {
+          headers: { cookie: "oauth_state_lovable=org-a.user-a.abc.sig" },
+        }
+      ),
       "lovable"
     );
     expect(response.headers.get("location")).toContain("lovable=error");
@@ -199,11 +237,16 @@ describe("Lovable one-click connect", () => {
 
 describe("Lovable token renewal", () => {
   test("reads the refresh token and never invents an expiry", () => {
-    expect(lovableTokenMetadata({ refresh_token: "r", expires_in: 60 }, 0)).toEqual({
+    expect(
+      lovableTokenMetadata({ refresh_token: "r", expires_in: 60 }, 0)
+    ).toEqual({
       refreshToken: "r",
       expiresAt: new Date(60_000).toISOString(),
     });
-    expect(lovableTokenMetadata({})).toEqual({ refreshToken: undefined, expiresAt: null });
+    expect(lovableTokenMetadata({})).toEqual({
+      refreshToken: undefined,
+      expiresAt: null,
+    });
   });
 
   test("does nothing for a pasted API key or without ZOOKA's app", async () => {
@@ -228,7 +271,10 @@ describe("Lovable token renewal", () => {
     expect(replaceTokensIfUnchanged).toHaveBeenCalledWith(
       expect.objectContaining({
         previousEncrypted: "v1.stored",
-        tokens: expect.objectContaining({ accessToken: "new", refreshToken: "r2" }),
+        tokens: expect.objectContaining({
+          accessToken: "new",
+          refreshToken: "r2",
+        }),
       })
     );
   });

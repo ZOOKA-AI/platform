@@ -15,7 +15,9 @@ export default async function WorkspaceAgentsPage() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
       <header dir={lang === "ar" ? "rtl" : "ltr"}>
-        <h1 className="text-lg font-semibold">{lang === "ar" ? "الوكلاء" : "Agents"}</h1>
+        <h1 className="text-lg font-semibold">
+          {lang === "ar" ? "الوكلاء" : "Agents"}
+        </h1>
         <p className="text-sm opacity-70">
           {lang === "ar"
             ? "كل وكيل بيشتغل بالأدوات اللي تديهاله بس. الحذف والرسائل باسمك والصرف بيستنوا موافقتك."

@@ -70,5 +70,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const summary = await getSupportSummary();
-  return NextResponse.json(summary, { headers: { "cache-control": "no-store" } });
+  return NextResponse.json(summary, {
+    headers: { "cache-control": "no-store" },
+  });
 }

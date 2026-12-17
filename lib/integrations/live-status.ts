@@ -1,24 +1,29 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import {
   hasIntegrationAccessToken,
   listWorkspaceIntegrations,
 } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 import { getGoogleConnectionHealth } from "@/lib/integrations/google-drive/server";
 import { isN8nConnected } from "@/lib/integrations/n8n/store";
-import { isOAuthProviderId, OAUTH_PROVIDERS } from "@/lib/integrations/oauth/config";
+import {
+  isOAuthProviderId,
+  OAUTH_PROVIDERS,
+} from "@/lib/integrations/oauth/config";
 import { getOAuthConnection } from "@/lib/integrations/oauth/store";
 
 const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
 
-export type LiveIntegrationStatus = {
+export interface LiveIntegrationStatus {
   /** Providers whose stored credential is present and usable right now. */
   connected: Set<string>;
   /** Providers that were connected once but must be re-authorised. */
   needsReconnect: Set<string>;
-};
+}
 
 /**
  * Single source of truth for "is this integration connected?".

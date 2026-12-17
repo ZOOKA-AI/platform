@@ -1,6 +1,5 @@
 "use client";
 
-import { ZookaLogoV2 } from "@/components/brand/zooka-logo";
 import {
   Cable,
   ChevronDown,
@@ -18,6 +17,7 @@ import { toast } from "sonner";
 import { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
 import { useBilling } from "@/components/billing-provider";
+import { ZookaLogoV2 } from "@/components/brand/zooka-logo";
 import { PlusIcon, TrashIcon } from "@/components/icons";
 import { ManageAccountButton } from "@/components/manage-account-button";
 import { RenameWorkspaceDialog } from "@/components/rename-workspace-dialog";
@@ -195,9 +195,7 @@ export function AppSidebar({
           ? "حُذفت كل المحادثات بنجاح"
           : "All chats deleted successfully";
       },
-      error: isArabic
-        ? "تعذّر حذف كل المحادثات"
-        : "Failed to delete all chats",
+      error: isArabic ? "تعذّر حذف كل المحادثات" : "Failed to delete all chats",
     });
   };
 

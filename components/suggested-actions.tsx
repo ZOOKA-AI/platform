@@ -7,11 +7,11 @@ import type { ChatMessage } from "@/lib/types";
 import { Suggestion } from "./elements/suggestion";
 import type { VisibilityType } from "./visibility-selector";
 
-type SuggestedActionsProps = {
+interface SuggestedActionsProps {
   chatId: string;
   sendMessage: UseChatHelpers<ChatMessage>["sendMessage"];
   selectedVisibilityType: VisibilityType;
-};
+}
 
 const SUGGESTIONS_AR = [
   "اكتب لي رد احترافي على عميل يشتكي من تأخر الطلب",
@@ -38,12 +38,11 @@ function PureSuggestedActions({ chatId, sendMessage }: SuggestedActionsProps) {
     setLang(savedLang === "en" ? "en" : "ar");
   }, []);
 
-  const suggestedActions =
-    lang === "en" ? SUGGESTIONS_EN : SUGGESTIONS_AR;
+  const suggestedActions = lang === "en" ? SUGGESTIONS_EN : SUGGESTIONS_AR;
 
   return (
     <div
-      className="flex w-full gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="flex w-full [scrollbar-width:none] gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden"
       data-testid="suggested-actions"
     >
       {suggestedActions.map((suggestedAction, index) => (
@@ -56,7 +55,7 @@ function PureSuggestedActions({ chatId, sendMessage }: SuggestedActionsProps) {
           transition={{ delay: 0.04 * index }}
         >
           <Suggestion
-            className="zk-neon-hover h-8 max-w-[18rem] truncate rounded-full bg-background/70 px-3 text-xs backdrop-blur"
+            className="zk-neon-hover bg-background/70 h-8 max-w-[18rem] truncate rounded-full px-3 text-xs backdrop-blur"
             onClick={(suggestion) => {
               window.history.pushState({}, "", `/chat/${chatId}`);
               sendMessage({

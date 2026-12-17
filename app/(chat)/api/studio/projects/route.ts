@@ -1,17 +1,20 @@
-import { auth } from "@/app/(auth)/auth";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { db } from "@/lib/db/queries";
-import { studioProject } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { auth } from "@/app/(auth)/auth";
+import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { db } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { studioProject } from "@/lib/db/schema";
 
 async function GETImpl() {
   const session = await auth();
-  if (!session?.user)
+  if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const context = await getWorkspaceContext();
-  if (!context) return NextResponse.json({ projects: [] });
+  if (!context) {
+    return NextResponse.json({ projects: [] });
+  }
 
   const projects = await db
     .select()
@@ -23,19 +26,22 @@ async function GETImpl() {
 
 async function POSTImpl(request: Request) {
   const session = await auth();
-  if (!session?.user)
+  if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const context = await getWorkspaceContext();
-  if (!context)
+  if (!context) {
     return NextResponse.json({ error: "No workspace" }, { status: 400 });
+  }
 
   const body = await request.json();
   const { name, html } = body;
-  if (!name || !html)
+  if (!name || !html) {
     return NextResponse.json(
       { error: "name and html required" },
-      { status: 400 },
+      { status: 400 }
     );
+  }
 
   const cleanName = String(name).slice(0, 200);
 
@@ -46,8 +52,8 @@ async function POSTImpl(request: Request) {
     .where(
       and(
         eq(studioProject.organizationId, context.organizationId),
-        eq(studioProject.name, cleanName),
-      ),
+        eq(studioProject.name, cleanName)
+      )
     )
     .limit(1);
 

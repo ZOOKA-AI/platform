@@ -15,7 +15,7 @@ vi.mock("next/headers", () => ({
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: (task: () => unknown) => {
-    void Promise.resolve().then(task);
+    Promise.resolve().then(task);
   },
 }));
 vi.mock("@/lib/affiliate", () => ({
@@ -80,7 +80,9 @@ test("oversized account emails fail validation before database access", async ()
 
 test("registration gives the same answer whether or not the address is taken", async () => {
   // First read: no account. Second read (after createUser): the new row.
-  mocks.getUser.mockResolvedValueOnce([]).mockResolvedValue([{ id: "u2", email: "user@example.test" }]);
+  mocks.getUser
+    .mockResolvedValueOnce([])
+    .mockResolvedValue([{ id: "u2", email: "user@example.test" }]);
   const fresh = await register({ status: "idle" }, form());
 
   mocks.createUser.mockReset();
@@ -96,15 +98,21 @@ test("a cookie store that cannot be read never fails a sign-up", async () => {
   // The attribution read is optional: outside a request scope `cookies()` throws, and
   // registration must still create the account rather than returning an error.
   const { cookies } = await import("next/headers");
-  (cookies as unknown as { mockImplementationOnce: (fn: () => never) => void }).mockImplementationOnce(
-    () => {
-      throw new Error("cookies() was called outside a request scope");
-    }
-  );
+  (
+    cookies as unknown as { mockImplementationOnce: (fn: () => never) => void }
+  ).mockImplementationOnce(() => {
+    throw new Error("cookies() was called outside a request scope");
+  });
   mocks.getUser
     .mockResolvedValueOnce([])
     .mockResolvedValue([{ id: "u9", email: "user@example.test" }]);
 
-  expect(await register({ status: "idle" }, form())).toEqual({ status: "check_email" });
-  expect(mocks.createUser).toHaveBeenCalledWith("user@example.test", "valid-password", null);
+  expect(await register({ status: "idle" }, form())).toEqual({
+    status: "check_email",
+  });
+  expect(mocks.createUser).toHaveBeenCalledWith(
+    "user@example.test",
+    "valid-password",
+    null
+  );
 });

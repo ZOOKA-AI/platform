@@ -26,18 +26,26 @@ export function createDocumentFailureReporter(
 ): DocumentFailureReporter {
   let reported = false;
   return (stage, error) => {
-    if (reported) return;
+    if (reported) {
+      return;
+    }
     reported = true;
 
-    let code: string = `${stage}_failed`;
-    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+    let code = `${stage}_failed`;
+    if (
+      signal?.aborted ||
+      (error instanceof Error && error.name === "AbortError")
+    ) {
       code =
         signal?.reason instanceof Error && signal.reason.name === "TimeoutError"
           ? "document_timed_out"
           : "document_aborted";
     } else if (error instanceof Error && error.name === "TimeoutError") {
       code = "document_timed_out";
-    } else if (error instanceof Error && SAFE_FAILURE_CODES.has(error.message)) {
+    } else if (
+      error instanceof Error &&
+      SAFE_FAILURE_CODES.has(error.message)
+    ) {
       code = error.message;
     }
 

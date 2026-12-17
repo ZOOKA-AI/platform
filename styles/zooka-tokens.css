@@ -13,8 +13,18 @@
  */
 
 :root {
-  --zk-gradient-reference: radial-gradient(1100px 560px at 12% -8%, rgba(100, 56, 250, 0.3), transparent 62%),
-    radial-gradient(900px 520px at 108% 4%, rgba(125, 41, 254, 0.22), transparent 58%), #0d1324;
+  --zk-gradient-reference:
+    radial-gradient(
+      1100px 560px at 12% -8%,
+      rgba(100, 56, 250, 0.3),
+      transparent 62%
+    ),
+    radial-gradient(
+      900px 520px at 108% 4%,
+      rgba(125, 41, 254, 0.22),
+      transparent 58%
+    ),
+    #0d1324;
   /* brand */
   --zk-color-brand-blue: #2e86ab;
   --zk-color-brand-plum: #a23b72;
@@ -40,12 +50,9 @@
   --zk-color-glow-plum: rgba(162, 59, 114, 0.35);
 
   /* gradients */
-  --zk-gradient-brand: linear-gradient(
-    135deg,
-    #2e86ab 0%,
-    #a23b72 100%
-  );
-  --zk-gradient-neural: radial-gradient(
+  --zk-gradient-brand: linear-gradient(135deg, #2e86ab 0%, #a23b72 100%);
+  --zk-gradient-neural:
+    radial-gradient(
       1200px 600px at 15% -10%,
       rgba(46, 134, 171, 0.28),
       transparent 60%
@@ -58,10 +65,11 @@
     #0b1020;
 
   /* typography */
-  --zk-font-latin: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter,
-    Roboto, Arial, sans-serif;
-  --zk-font-arabic: "Cairo", "Noto Kufi Arabic", "Segoe UI", Tahoma,
-    ui-sans-serif, sans-serif;
+  --zk-font-latin:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Roboto, Arial,
+    sans-serif;
+  --zk-font-arabic:
+    "Cairo", "Noto Kufi Arabic", "Segoe UI", Tahoma, ui-sans-serif, sans-serif;
   --zk-text-xs: 0.75rem;
   --zk-text-sm: 0.875rem;
   --zk-text-base: 1rem;
@@ -95,10 +103,10 @@
   --zk-radius-lg: 1rem;
   --zk-radius-xl: 1.5rem;
   --zk-radius-pill: 999px;
-  --zk-elevation-card: 0 1px 2px rgba(11, 16, 32, 0.06),
-    0 8px 24px rgba(11, 16, 32, 0.06);
-  --zk-elevation-raised: 0 2px 6px rgba(11, 16, 32, 0.08),
-    0 18px 48px rgba(11, 16, 32, 0.1);
+  --zk-elevation-card:
+    0 1px 2px rgba(11, 16, 32, 0.06), 0 8px 24px rgba(11, 16, 32, 0.06);
+  --zk-elevation-raised:
+    0 2px 6px rgba(11, 16, 32, 0.08), 0 18px 48px rgba(11, 16, 32, 0.1);
 
   /* motion */
   --zk-motion-fast: 120ms;
@@ -131,7 +139,8 @@
   background: var(--zk-gradient-neural);
   color: var(--zk-color-snow);
   border-color: var(--zk-color-border-on-dark);
-  box-shadow: 0 0 0 1px var(--zk-color-border-on-dark),
+  box-shadow:
+    0 0 0 1px var(--zk-color-border-on-dark),
     0 12px 40px var(--zk-color-glow-blue);
 }
 
@@ -159,7 +168,6 @@
     border-radius: var(--zk-radius-md);
   }
 }
-
 
 /*
  * The approved workspace surface: static violet glow over deep navy.

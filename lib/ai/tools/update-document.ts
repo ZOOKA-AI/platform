@@ -1,27 +1,27 @@
-import { operationalRequestWithoutDocument } from "@/lib/artifacts/request-intent";
+import { tool, type UIMessageStreamWriter } from "ai";
+import type { Session } from "next-auth";
+import { z } from "zod";
+import {
+  createDocumentFailureReporter,
+  withDocumentFailureStage,
+} from "@/lib/artifacts/document-diagnostics";
 import {
   awaitDocumentOperation,
   documentAttemptCache,
   documentSignal,
 } from "@/lib/artifacts/document-lifecycle";
-import { tool, type UIMessageStreamWriter } from "ai";
-import type { Session } from "next-auth";
-import { z } from "zod";
+import { operationalRequestWithoutDocument } from "@/lib/artifacts/request-intent";
 import { documentHandlersByArtifactKind } from "@/lib/artifacts/server";
 import { getDocumentById } from "@/lib/db/queries";
 import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
-import {
-  createDocumentFailureReporter,
-  withDocumentFailureStage,
-} from "@/lib/artifacts/document-diagnostics";
 import type { ChatMessage } from "@/lib/types";
 
-type UpdateDocumentProps = {
+interface UpdateDocumentProps {
   session: Session;
   requestSignal?: AbortSignal;
   requestText?: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
-};
+}
 
 export const updateDocument = ({
   session,
@@ -56,7 +56,11 @@ export const updateDocument = ({
         if (!session?.user?.id || !session.user.organizationId) {
           throw new Error("document_session_required");
         }
-        const reportFailure = createDocumentFailureReporter("update", "unknown", signal);
+        const reportFailure = createDocumentFailureReporter(
+          "update",
+          "unknown",
+          signal
+        );
         // This lookup also runs after the streaming request's transaction closes.
         // Complete its short scope before starting document generation.
         let document: Awaited<ReturnType<typeof getDocumentById>>;

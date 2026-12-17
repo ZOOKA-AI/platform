@@ -3,27 +3,37 @@ import { createHash } from "node:crypto";
 // Only these two previously executed SQL files may take this path. A change
 // in their source, target schema or access policy requires explicit review.
 const targets = new Map([
-  ["pending/0091_password_factor.sql", {
-    id: 91,
-    table: "account_password_factor",
-    digest: "83ea18ff86652455d09e2da978eadae0a0cb65526d8a8a047cbf1960c27a1afd",
-    columns: "user_id:uuid,envelope:text,recovery_hash:text,last_step:bigint",
-    checks: "",
-  }],
-  ["pending/0092_account_profile.sql", {
-    id: 92,
-    table: "account_profile",
-    digest: "3eff54856ea3abaabbae5de06c6645397833ce65849f5c2afdcfa315dcc87ac6",
-    columns: "user_id:uuid,display_name:text,photo:text",
-    checks: "(length(display_name) <= 60),(length(photo) <= 48000)",
-  }],
+  [
+    "pending/0091_password_factor.sql",
+    {
+      id: 91,
+      table: "account_password_factor",
+      digest:
+        "83ea18ff86652455d09e2da978eadae0a0cb65526d8a8a047cbf1960c27a1afd",
+      columns: "user_id:uuid,envelope:text,recovery_hash:text,last_step:bigint",
+      checks: "",
+    },
+  ],
+  [
+    "pending/0092_account_profile.sql",
+    {
+      id: 92,
+      table: "account_profile",
+      digest:
+        "3eff54856ea3abaabbae5de06c6645397833ce65849f5c2afdcfa315dcc87ac6",
+      columns: "user_id:uuid,display_name:text,photo:text",
+      checks: "(length(display_name) <= 60),(length(photo) <= 48000)",
+    },
+  ],
 ]);
 
 // Caller owns the file transaction. Never infer a successful migration from
 // relation existence alone. Do not repair drift, alter roles or read user rows.
 export async function applySettingsMigration(tx, name, contents) {
   const target = targets.get(name.replace(/^lib\/db\/migrations\//, ""));
-  if (!target) return null;
+  if (!target) {
+    return null;
+  }
   if (createHash("sha256").update(contents).digest("hex") !== target.digest) {
     throw new Error("settings_migration_source_changed");
   }
@@ -31,8 +41,12 @@ export async function applySettingsMigration(tx, name, contents) {
   const table = `public.${target.table}`;
   await tx.unsafe("SET LOCAL lock_timeout = '5s'");
   await tx.unsafe(`SELECT pg_catalog.pg_advisory_xact_lock(579, ${target.id})`);
-  const [prior] = await tx.unsafe(`SELECT pg_catalog.to_regclass('${table}') IS NOT NULL AS present`);
-  if (!prior.present) await tx.unsafe(contents);
+  const [prior] = await tx.unsafe(
+    `SELECT pg_catalog.to_regclass('${table}') IS NOT NULL AS present`
+  );
+  if (!prior.present) {
+    await tx.unsafe(contents);
+  }
   await tx.unsafe(`LOCK TABLE ONLY ${table} IN SHARE ROW EXCLUSIVE MODE`);
   const [shape] = await tx.unsafe(`
     WITH target AS (
@@ -71,7 +85,11 @@ export async function applySettingsMigration(tx, name, contents) {
             AND f.confrelid = 'public."User"'::regclass AND f.confkey = ARRAY[u.attnum]
             AND f.confdeltype = 'c' AND f.confupdtype = 'a' AND f.confmatchtype = 's') AS compatible
     FROM target c`);
-  if (!shape?.compatible || shape.columns !== target.columns || shape.checks !== target.checks) {
+  if (
+    !shape?.compatible ||
+    shape.columns !== target.columns ||
+    shape.checks !== target.checks
+  ) {
     throw new Error("settings_migration_incompatible");
   }
   return prior.present ? "verified" : "applied";

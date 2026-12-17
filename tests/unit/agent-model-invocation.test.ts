@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
-import * as schema from "@/lib/db/schema";
+import { schema } from "./drizzle-fixture";
 
 /**
  * The worker's model path, tested for the two properties that make it a real path and not a claim:
@@ -13,7 +13,9 @@ import * as schema from "@/lib/db/schema";
  * A real provider call is a separate, explicitly authorised step and is not asserted anywhere in this file.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof drizzle>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
@@ -92,7 +94,9 @@ async function makeAgent(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
   const columns = Object.keys(values).join('","');
-  const placeholders = Object.keys(values).map((_, i) => `$${i + 1}`).join(",");
+  const placeholders = Object.keys(values)
+    .map((_, i) => `$${i + 1}`)
+    .join(",");
   const [row] = (
     await pg.query<{ id: string }>(
       `INSERT INTO "AgentIdentity" ("${columns}") VALUES (${placeholders}) RETURNING "id"`,
@@ -130,26 +134,46 @@ describe("provider configuration", () => {
 
 describe("resolving the model", () => {
   test("an unconfigured model is refused, not defaulted", () => {
-    assert.deepEqual(resolveAgentModel({ modelProvider: null, modelId: null }), { error: "model_not_configured" });
+    assert.deepEqual(
+      resolveAgentModel({ modelProvider: null, modelId: null }),
+      { error: "model_not_configured" }
+    );
   });
 
   test("a model outside the registry is refused by name", () => {
-    const verdict = resolveAgentModel({ modelProvider: "groq", modelId: "someone/unknown-model" });
-    assert.ok("error" in verdict && verdict.error.startsWith("model_not_allowed:"));
+    const verdict = resolveAgentModel({
+      modelProvider: "groq",
+      modelId: "someone/unknown-model",
+    });
+    assert.ok(
+      "error" in verdict && verdict.error.startsWith("model_not_allowed:")
+    );
   });
 
   test("a provider-catalogue model resolves without touching the shared registry", () => {
-    assert.deepEqual(resolveAgentModel({ modelProvider: "groq", modelId: "openai/gpt-oss-120b" }), {
-      provider: "groq",
-      model: "openai/gpt-oss-120b",
-    });
+    assert.deepEqual(
+      resolveAgentModel({
+        modelProvider: "groq",
+        modelId: "openai/gpt-oss-120b",
+      }),
+      {
+        provider: "groq",
+        model: "openai/gpt-oss-120b",
+      }
+    );
   });
 
   test("a registry model resolves to its provider and id", () => {
-    assert.deepEqual(resolveAgentModel({ modelProvider: "groq", modelId: "openai/gpt-4.1-mini" }), {
-      provider: "groq",
-      model: "openai/gpt-4.1-mini",
-    });
+    assert.deepEqual(
+      resolveAgentModel({
+        modelProvider: "groq",
+        modelId: "openai/gpt-4.1-mini",
+      }),
+      {
+        provider: "groq",
+        model: "openai/gpt-4.1-mini",
+      }
+    );
   });
 });
 
@@ -168,12 +192,19 @@ describe("invoking", () => {
     );
     assert.equal(result.ok, false);
     assert.equal(!result.ok && result.code, "agent_not_found");
-    assert.equal(called, false, "a cross-tenant call must not reach the provider");
+    assert.equal(
+      called,
+      false,
+      "a cross-tenant call must not reach the provider"
+    );
   });
 
   test("a disabled agent is refused by its own state", async () => {
     const id = await makeAgent({ status: "disabled" });
-    const result = await invokeAgentModel({ organizationId: ORG_A, agentId: id, prompt: "hi" }, { env });
+    const result = await invokeAgentModel(
+      { organizationId: ORG_A, agentId: id, prompt: "hi" },
+      { env }
+    );
     assert.equal(!result.ok && result.code, "agent_disabled");
   });
 
@@ -182,7 +213,13 @@ describe("invoking", () => {
     let called = false;
     const result = await invokeAgentModel(
       { organizationId: ORG_A, agentId: id, prompt: "hi" },
-      { env: {}, fetchImpl: (async () => { called = true; return okResponse("x"); }) as unknown as typeof fetch }
+      {
+        env: {},
+        fetchImpl: (async () => {
+          called = true;
+          return okResponse("x");
+        }) as unknown as typeof fetch,
+      }
     );
     assert.equal(!result.ok && result.code, "credential_missing");
     assert.equal(called, false);
@@ -193,7 +230,11 @@ describe("invoking", () => {
     const seen: Array<{ url: string; body: unknown; auth: string | null }> = [];
     const fetchImpl = (async (url: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers as HeadersInit);
-      seen.push({ url, body: JSON.parse(String(init.body)), auth: headers.get("authorization") });
+      seen.push({
+        url,
+        body: JSON.parse(String(init.body)),
+        auth: headers.get("authorization"),
+      });
       return okResponse("مرحباً، هذه إجابة حقيقية من المزوّد.");
     }) as unknown as typeof fetch;
 
@@ -203,11 +244,17 @@ describe("invoking", () => {
     );
 
     assert.equal(result.ok, true);
-    assert.equal(result.ok && result.text, "مرحباً، هذه إجابة حقيقية من المزوّد.");
+    assert.equal(
+      result.ok && result.text,
+      "مرحباً، هذه إجابة حقيقية من المزوّد."
+    );
     assert.equal(seen.length, 1);
     assert.ok(seen[0].url.endsWith("/chat/completions"));
     assert.equal(seen[0].auth, "Bearer test-key-not-real");
-    const body = seen[0].body as { model: string; messages: Array<{ role: string; content: string }> };
+    const body = seen[0].body as {
+      model: string;
+      messages: Array<{ role: string; content: string }>;
+    };
     assert.equal(body.model, "openai/gpt-4.1-mini");
     assert.equal(body.messages.at(-1)?.content, "اكتب سطراً");
     assert.equal(result.ok && result.usage?.totalTokens, 17);
@@ -215,16 +262,30 @@ describe("invoking", () => {
 
   test("a provider error is a failure that says a call happened", async () => {
     const id = await makeAgent();
-    const fetchImpl = (async () => new Response("upstream boom", { status: 500 })) as unknown as typeof fetch;
-    const result = await invokeAgentModel({ organizationId: ORG_A, agentId: id, prompt: "hi" }, { env, fetchImpl });
+    const fetchImpl = (async () =>
+      new Response("upstream boom", {
+        status: 500,
+      })) as unknown as typeof fetch;
+    const result = await invokeAgentModel(
+      { organizationId: ORG_A, agentId: id, prompt: "hi" },
+      { env, fetchImpl }
+    );
     assert.equal(!result.ok && result.code, "provider_http_500");
-    assert.equal(!result.ok && result.invoked, true, "a 500 means the provider was reached");
+    assert.equal(
+      !result.ok && result.invoked,
+      true,
+      "a 500 means the provider was reached"
+    );
   });
 
   test("an empty completion is not passed off as an answer", async () => {
     const id = await makeAgent();
-    const fetchImpl = (async () => okResponse("   ")) as unknown as typeof fetch;
-    const result = await invokeAgentModel({ organizationId: ORG_A, agentId: id, prompt: "hi" }, { env, fetchImpl });
+    const fetchImpl = (async () =>
+      okResponse("   ")) as unknown as typeof fetch;
+    const result = await invokeAgentModel(
+      { organizationId: ORG_A, agentId: id, prompt: "hi" },
+      { env, fetchImpl }
+    );
     assert.equal(!result.ok && result.code, "empty_completion");
   });
 
@@ -235,7 +296,10 @@ describe("invoking", () => {
       error.name = "AbortError";
       throw error;
     }) as unknown as typeof fetch;
-    const result = await invokeAgentModel({ organizationId: ORG_A, agentId: id, prompt: "hi" }, { env, fetchImpl });
+    const result = await invokeAgentModel(
+      { organizationId: ORG_A, agentId: id, prompt: "hi" },
+      { env, fetchImpl }
+    );
     assert.equal(!result.ok && result.code, "model_timeout");
   });
 
@@ -244,7 +308,10 @@ describe("invoking", () => {
     const fetchImpl = (async () => {
       throw new Error("socket hang up");
     }) as unknown as typeof fetch;
-    const result = await invokeAgentModel({ organizationId: ORG_A, agentId: id, prompt: "hi" }, { env, fetchImpl });
+    const result = await invokeAgentModel(
+      { organizationId: ORG_A, agentId: id, prompt: "hi" },
+      { env, fetchImpl }
+    );
     assert.equal(!result.ok && result.code, "model_transport_failed");
   });
 
@@ -253,7 +320,13 @@ describe("invoking", () => {
     let called = false;
     const result = await invokeAgentModel(
       { organizationId: ORG_A, agentId: id, prompt: "  " },
-      { env, fetchImpl: (async () => { called = true; return okResponse("x"); }) as unknown as typeof fetch }
+      {
+        env,
+        fetchImpl: (async () => {
+          called = true;
+          return okResponse("x");
+        }) as unknown as typeof fetch,
+      }
     );
     assert.equal(!result.ok && result.code, "empty_prompt");
     assert.equal(called, false);

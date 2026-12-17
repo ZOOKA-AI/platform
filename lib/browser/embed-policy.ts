@@ -13,7 +13,7 @@
  */
 export type EmbedReason = "allowed" | "x_frame_options" | "frame_ancestors";
 
-export type EmbedVerdict = {
+export interface EmbedVerdict {
   embeddable: boolean;
   reason: EmbedReason;
   detail: string | null;
@@ -21,20 +21,26 @@ export type EmbedVerdict = {
   sameOrigin: boolean;
   /** How the decision was reached, for the panel to explain itself honestly. */
   via: "none" | "same_origin" | "wildcard" | "listed" | "denied";
-};
+}
 
 export function frameAncestors(
   policy: string | null | undefined
 ): string | null {
-  if (!policy) return null;
+  if (!policy) {
+    return null;
+  }
   const match = policy.match(/frame-ancestors([^;]*)/i);
   return match ? match[1].trim() : null;
 }
 
 function originOf(value: string | null | undefined): string | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
   const raw = value.trim();
-  if (!raw || raw === "null") return null;
+  if (!raw || raw === "null") {
+    return null;
+  }
   try {
     const url = new URL(
       /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`

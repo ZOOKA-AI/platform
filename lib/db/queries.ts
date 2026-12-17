@@ -1,23 +1,7 @@
 import "server-only";
 
-import type { Attribution } from "@/lib/growth/attribution";
-import { accountDatabaseError } from "./diagnostics";
-import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
-import { serviceConnectionAvailable, serviceDb } from "./service-client";
-import { tenantScopeEnabled } from "./tenant";
-
-import {
-  agentApproval,
-  agentDecision,
-  agentExecution,
-  agentMessage,
-  agentSchedule,
-  agentTask,
-  browserSession,
-} from "./schema";
-
-import { del as deleteBlob, list as listBlobs } from "@vercel/blob";
 import { randomBytes } from "node:crypto";
+import { del as deleteBlob, list as listBlobs } from "@vercel/blob";
 import {
   and,
   asc,
@@ -37,27 +21,44 @@ import {
   sql,
   sum,
 } from "drizzle-orm";
-import { drizzleDateSafe } from "@/lib/db/date-params";
-import { attachPostgresPool, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
 import postgres from "postgres";
 import type { ArtifactKind } from "@/components/artifact";
 import type { VisibilityType } from "@/components/visibility-selector";
+import { claimPasswordResetToken } from "@/lib/auth/verification";
+import { drizzleDateSafe } from "@/lib/db/date-params";
+import {
+  attachPostgresPool,
+  poolLifecycleOptions,
+} from "@/lib/db/pool-lifecycle";
+import type { Attribution } from "@/lib/growth/attribution";
 import { ChatbotError } from "../errors";
 import { defaultWorkspaceNameForEmail } from "../workspace-name";
+import { primaryDatabaseUrl } from "./connection-policy";
+import { accountDatabaseError } from "./diagnostics";
+import { pgError } from "./errors";
+import { type MediaJobUpdate, mediaJobUpdateQuery } from "./media-job-state";
 import {
+  agentApproval,
+  agentDecision,
+  agentExecution,
+  agentMessage,
+  agentSchedule,
+  agentTask,
+  browserSession,
   type Chat,
   chat,
   type DBMessage,
   document,
   googleDriveConnection,
-  oauthConnection,
-  passwordResetToken,
   guestUsage,
   invitation,
+  mediaJob,
   message,
   messageDeprecated,
+  oauthConnection,
   organization,
   organizationMember,
+  passwordResetToken,
   type Suggestion,
   stream,
   subscription,
@@ -67,14 +68,12 @@ import {
   user,
   vote,
   voteDeprecated,
-  mediaJob,
 } from "./schema";
-import { generateHashedPassword } from "./utils";
-import { claimPasswordResetToken } from "@/lib/auth/verification";
-import { mediaJobUpdateQuery, type MediaJobUpdate } from "./media-job-state";
-import { pgError } from "./errors";
-import { primaryDatabaseUrl } from "./connection-policy";
+import { serviceConnectionAvailable, serviceDb } from "./service-client";
+import { tenantScopeEnabled } from "./tenant";
+import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
 import { postgresTlsOptions } from "./tls-options.mjs";
+import { generateHashedPassword } from "./utils";
 
 // Optionally, if not using email/pass login, you can
 // use the Drizzle adapter for Auth.js / NextAuth
@@ -91,13 +90,13 @@ const connectionString = primaryDatabaseUrl() as string;
 const client = attachPostgresPool(
   () =>
     postgres(connectionString, {
-    prepare: false,
-    max: 5,
-    connect_timeout: 10,
-    ...poolLifecycleOptions(),
-    ...postgresTlsOptions(connectionString),
-  }),
-    "main"
+      prepare: false,
+      max: 5,
+      connect_timeout: 10,
+      ...poolLifecycleOptions(),
+      ...postgresTlsOptions(connectionString),
+    }),
+  "main"
 );
 const sharedDb = drizzleDateSafe(client);
 
@@ -139,7 +138,10 @@ export const db = new Proxy(sharedDb as unknown as object, {
     if (commanderContextEnded()) {
       throw new Error("tenant_transaction_closed");
     }
-    const active = commanderActiveDb() as Record<string | symbol, unknown> | null;
+    const active = commanderActiveDb() as Record<
+      string | symbol,
+      unknown
+    > | null;
     const resolved = (active ?? target) as Record<string | symbol, unknown>;
     const value = Reflect.get(resolved, property, resolved);
     return typeof value === "function" ? value.bind(resolved) : value;
@@ -245,16 +247,32 @@ export function deleteAccountData(userId: string) {
     // failures before any external file operation, using this transaction's
     // actual role, including the runtime role's audit/account DELETE denials.
     const deleteTables = [
-      suggestion, invitation, usageEvent, document, agentMessage, organizationMember, user,
-      ...(chatIds.length > 0 ? [vote, voteDeprecated, message, messageDeprecated, stream, chat] : []),
-      ...(ownedOrganizationIds.length > 0 ? [
-        subscription, agentApproval, agentExecution, agentDecision, browserSession,
-        agentSchedule, agentTask, organization,
-      ] : []),
+      suggestion,
+      invitation,
+      usageEvent,
+      document,
+      agentMessage,
+      organizationMember,
+      user,
+      ...(chatIds.length > 0
+        ? [vote, voteDeprecated, message, messageDeprecated, stream, chat]
+        : []),
+      ...(ownedOrganizationIds.length > 0
+        ? [
+            subscription,
+            agentApproval,
+            agentExecution,
+            agentDecision,
+            browserSession,
+            agentSchedule,
+            agentTask,
+            organization,
+          ]
+        : []),
     ];
     const relations = sql.join(
       deleteTables.map((table) => sql`(${`public."${getTableName(table)}"`})`),
-      sql`, `,
+      sql`, `
     );
     const [permissions] = await tx.execute<{ allowed: boolean }>(sql`
       SELECT coalesce(bool_and(coalesce(
@@ -263,7 +281,10 @@ export function deleteAccountData(userId: string) {
       FROM (VALUES ${relations}) AS needed(relation)
     `);
     if (permissions?.allowed !== true) {
-      return { deleted: false as const, reason: "deletion_unavailable" as const };
+      return {
+        deleted: false as const,
+        reason: "deletion_unavailable" as const,
+      };
     }
 
     const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
@@ -639,7 +660,9 @@ export async function reserveWorkspaceUsage(input: {
   quantity?: number;
 }): Promise<UsageReservation> {
   const quantity =
-    Number.isSafeInteger(input.quantity) && (input.quantity as number) > 0 ? (input.quantity as number) : 1;
+    Number.isSafeInteger(input.quantity) && (input.quantity as number) > 0
+      ? (input.quantity as number)
+      : 1;
   return await db.transaction(async (tx) => {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`usage:${input.organizationId}:${input.event}`}))`
@@ -885,7 +908,12 @@ export async function pruneDemoMinuteLimits() {
   const cutoff = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
   await adminDb()
     .delete(guestUsage)
-    .where(and(like(guestUsage.key, "demo-minute:%"), lt(guestUsage.updatedAt, cutoff)));
+    .where(
+      and(
+        like(guestUsage.key, "demo-minute:%"),
+        lt(guestUsage.updatedAt, cutoff)
+      )
+    );
 }
 
 /* Hand a claimed unit back, e.g. when the reply failed before its first token. */
@@ -1046,7 +1074,9 @@ export async function saveChat({
       .onConflictDoNothing({ target: chat.id })
       .returning({ id: chat.id });
   } catch (error) {
-    if (pgError(error).code === "25006") throw error;
+    if (pgError(error).code === "25006") {
+      throw error;
+    }
     throw new ChatbotError("bad_request:database", "Failed to save chat");
   }
   if (inserted.length === 0) {
@@ -1336,7 +1366,9 @@ export async function saveMessages({
       chatIds,
       messageCount: uniqueMessages.length,
     });
-    if (details.code === "25006") throw error;
+    if (details.code === "25006") {
+      throw error;
+    }
     if (details.code === "23503") {
       throw new ChatbotError("bad_request:database", "Chat not found");
     }
@@ -2154,7 +2186,9 @@ export async function deleteGrowthOAuthConnection({
     eq(oauthConnection.provider, "google_growth"),
   ];
   if (previousEncryptedTokens) {
-    conditions.push(eq(oauthConnection.encryptedTokens, previousEncryptedTokens));
+    conditions.push(
+      eq(oauthConnection.encryptedTokens, previousEncryptedTokens)
+    );
   }
   const deleted = await db
     .delete(oauthConnection)
@@ -2163,12 +2197,15 @@ export async function deleteGrowthOAuthConnection({
   return deleted.length > 0;
 }
 
-
-
-export async function createPasswordResetToken(userId: string, tokenHash: string) {
+export async function createPasswordResetToken(
+  userId: string,
+  tokenHash: string
+) {
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
   // Bootstrap-only table (0052): issued before any session exists.
-  await adminDb().insert(passwordResetToken).values({ tokenHash, userId, expiresAt });
+  await adminDb()
+    .insert(passwordResetToken)
+    .values({ tokenHash, userId, expiresAt });
 }
 
 /**
@@ -2203,7 +2240,10 @@ export async function consumePasswordResetToken(
     .update(passwordResetToken)
     .set({ usedAt: new Date() })
     .where(
-      and(eq(passwordResetToken.userId, userId), isNull(passwordResetToken.usedAt))
+      and(
+        eq(passwordResetToken.userId, userId),
+        isNull(passwordResetToken.usedAt)
+      )
     );
 
   return true;
@@ -2214,7 +2254,9 @@ export async function getWorkspaceUsageDetail(
   limit = 25
 ) {
   const now = new Date();
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const monthStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  );
 
   const breakdown = await db
     .select({
@@ -2280,7 +2322,9 @@ export async function getMediaJob(id: string, organizationId: string) {
   const [row] = await db
     .select()
     .from(mediaJob)
-    .where(and(eq(mediaJob.id, id), eq(mediaJob.organizationId, organizationId)))
+    .where(
+      and(eq(mediaJob.id, id), eq(mediaJob.organizationId, organizationId))
+    )
     .limit(1);
   return row ?? null;
 }
@@ -2454,7 +2498,9 @@ export async function getWorkspaceOwnerId(organizationId: string) {
 
 /** db.execute hands back a row array on this driver; tolerate a wrapped shape too. */
 function rowsOf(result: unknown): Record<string, unknown>[] {
-  if (Array.isArray(result)) return result as Record<string, unknown>[];
+  if (Array.isArray(result)) {
+    return result as Record<string, unknown>[];
+  }
   const wrapped = (result as { rows?: unknown } | null)?.rows;
   return Array.isArray(wrapped) ? (wrapped as Record<string, unknown>[]) : [];
 }

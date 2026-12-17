@@ -1,5 +1,10 @@
+import {
+  forbidden,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { hasScope, heartbeat } from "@/lib/agents/command-center";
-import { forbidden, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 
 async function POSTHandler(request: Request) {

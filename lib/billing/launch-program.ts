@@ -45,7 +45,9 @@ export async function launchSlotsClaimed(): Promise<number> {
  * Never throws: a claim problem must not fail a registration.
  */
 export async function claimLaunchSlot(userId: string): Promise<number | null> {
-  if (!isLaunchProgramOpen()) return null;
+  if (!isLaunchProgramOpen()) {
+    return null;
+  }
   try {
     const rows = (await adminDb().execute(sql`
       insert into "LaunchTestingClaim" ("slot", "userId")
@@ -64,8 +66,12 @@ export async function claimLaunchSlot(userId: string): Promise<number | null> {
   }
 }
 
-export async function hasLaunchSlot(userId: string | null | undefined): Promise<boolean> {
-  if (!userId) return false;
+export async function hasLaunchSlot(
+  userId: string | null | undefined
+): Promise<boolean> {
+  if (!userId) {
+    return false;
+  }
   try {
     const rows = (await adminDb().execute(
       sql`select 1 as ok from "LaunchTestingClaim" where "userId" = ${userId}::uuid limit 1`

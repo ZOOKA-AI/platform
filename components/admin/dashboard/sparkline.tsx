@@ -4,8 +4,16 @@ import type { Trend } from "@/lib/admin/command-center";
  * A tiny SVG trend line. No chart dependency, so the dashboard ships no new
  * bundle weight and cannot break a build for a library upgrade.
  */
-export function Sparkline({ series, tone = "violet" }: { series: Trend[]; tone?: "violet" | "rose" }) {
-  if (series.length < 2) return null;
+export function Sparkline({
+  series,
+  tone = "violet",
+}: {
+  series: Trend[];
+  tone?: "violet" | "rose";
+}) {
+  if (series.length < 2) {
+    return null;
+  }
 
   const values = series.map((point) => point.value);
   const max = Math.max(...values, 1);
@@ -22,12 +30,27 @@ export function Sparkline({ series, tone = "violet" }: { series: Trend[]; tone?:
   });
 
   const stroke = tone === "rose" ? "#FB7185" : "#A78BFA";
-  const fill = tone === "rose" ? "rgba(251,113,133,0.18)" : "rgba(167,139,250,0.18)";
+  const fill =
+    tone === "rose" ? "rgba(251,113,133,0.18)" : "rgba(167,139,250,0.18)";
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-8 w-full" role="img" aria-label="trend">
-      <polygon points={`0,${height} ${points.join(" ")} ${width},${height}`} fill={fill} />
-      <polyline points={points.join(" ")} fill="none" stroke={stroke} strokeWidth="1.6" strokeLinejoin="round" />
+    <svg
+      aria-label="trend"
+      className="h-8 w-full"
+      role="img"
+      viewBox={`0 0 ${width} ${height}`}
+    >
+      <polygon
+        fill={fill}
+        points={`0,${height} ${points.join(" ")} ${width},${height}`}
+      />
+      <polyline
+        fill="none"
+        points={points.join(" ")}
+        stroke={stroke}
+        strokeLinejoin="round"
+        strokeWidth="1.6"
+      />
     </svg>
   );
 }

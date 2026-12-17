@@ -2,12 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-vi.mock("next/font/google", () => ({
-  Cairo: () => ({ variable: "font-cairo" }),
-  Geist: () => ({ variable: "font-geist" }),
-  Geist_Mono: () => ({ variable: "font-geist-mono" }),
-}));
-
 const navigation = vi.hoisted(() => ({ suspended: false }));
 const language = vi.hoisted(() => ({ value: "ar" }));
 
@@ -77,7 +71,9 @@ describe("root tooltip context during prerendering", () => {
     language.value = "en";
     try {
       const html = renderToStaticMarkup(
-        await RootLayout({ children: createElement("main", null, "English page") })
+        await RootLayout({
+          children: createElement("main", null, "English page"),
+        })
       );
 
       expect(html).toContain('dir="ltr" lang="en"');

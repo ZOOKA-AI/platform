@@ -5,6 +5,7 @@ import {
   isTransientProviderError,
   restrictedModelFallbackMiddleware,
 } from "@/lib/ai/providers";
+import { requireTestMethod } from "./require-test-fixture";
 
 const invalidToolName = Object.assign(
   new Error(
@@ -68,7 +69,10 @@ describe("model failures recover instead of stopping the reply", () => {
       fallback,
       () => []
     );
-    const out = await middleware.wrapStream!({
+    const out = await requireTestMethod(
+      middleware,
+      "wrapStream"
+    )({
       doStream: async () => {
         throw invalidToolName;
       },
@@ -94,7 +98,10 @@ describe("model failures recover instead of stopping the reply", () => {
       () => ({ doStream: fallbackStream }) as never,
       () => []
     );
-    const out = await middleware.wrapStream!({
+    const out = await requireTestMethod(
+      middleware,
+      "wrapStream"
+    )({
       doStream: async () => {
         throw encryptedReasoning;
       },
@@ -127,7 +134,10 @@ describe("model failures recover instead of stopping the reply", () => {
         },
       ]
     );
-    const out = await middleware.wrapStream!({
+    const out = await requireTestMethod(
+      middleware,
+      "wrapStream"
+    )({
       doStream: async () => {
         throw overloaded;
       },
@@ -152,7 +162,10 @@ describe("model failures recover instead of stopping the reply", () => {
       () => [{ id: "groq/gpt-oss-120b", model: groq }]
     );
     await expect(
-      middleware.wrapStream!({
+      requireTestMethod(
+        middleware,
+        "wrapStream"
+      )({
         doStream: async () => {
           throw overloaded;
         },
@@ -190,7 +203,9 @@ describe("model failures recover instead of stopping the reply", () => {
         params: { prompt: [], abortSignal: controller.signal },
       } as never;
       const run =
-        mode === "stream" ? middleware.wrapStream!(options) : middleware.wrapGenerate!(options);
+        mode === "stream"
+          ? requireTestMethod(middleware, "wrapStream")(options)
+          : requireTestMethod(middleware, "wrapGenerate")(options);
       await expect(run).rejects.toBe(abortError);
       expect(groq).not.toHaveBeenCalled();
     }
@@ -208,7 +223,10 @@ describe("model failures recover instead of stopping the reply", () => {
       () => [{ id: "groq/gpt-oss-120b", model: groq }]
     );
     await expect(
-      middleware.wrapStream!({
+      requireTestMethod(
+        middleware,
+        "wrapStream"
+      )({
         doStream: async () => {
           throw overloaded;
         },
@@ -234,7 +252,10 @@ describe("model failures recover instead of stopping the reply", () => {
       () => [{ id: "groq/gpt-oss-120b", model: groq }]
     );
     await expect(
-      middleware.wrapStream!({
+      requireTestMethod(
+        middleware,
+        "wrapStream"
+      )({
         doStream: async () => {
           throw overloaded;
         },

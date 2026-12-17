@@ -5,16 +5,16 @@
  * times and never re-sends the request (no duplicate POST, no extra model call or charge).
  */
 
-export type RecoveredMessage = {
+export interface RecoveredMessage {
   id: string;
   role: string;
   parts: unknown[];
   metadata?: { createdAt?: string };
-};
+}
 
 /** Total wait just above the route budget (300 s), in widening steps. */
 export const RECOVERY_DELAYS_MS = [
-  2_000, 3_000, 5_000, 5_000, 10_000, 15_000, 20_000, 30_000, 30_000, 60_000,
+  2000, 3000, 5000, 5000, 10_000, 15_000, 20_000, 30_000, 30_000, 60_000,
   60_000, 70_000,
 ];
 
@@ -33,7 +33,9 @@ export async function pollSavedReply(input: {
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   for (const delay of input.delays ?? RECOVERY_DELAYS_MS) {
     await sleep(delay);
-    if (input.signal.aborted) return null;
+    if (input.signal.aborted) {
+      return null;
+    }
     try {
       const response = await fetchImpl(
         `/api/chat/${encodeURIComponent(input.chatId)}/stream?recover=1`,
@@ -46,21 +48,29 @@ export async function pollSavedReply(input: {
         response.status === 401 ||
         response.status === 403 ||
         response.status === 404
-      )
+      ) {
         return null;
-      if (!response.ok) continue;
+      }
+      if (!response.ok) {
+        continue;
+      }
       const body = (await response.json()) as {
         message?: RecoveredMessage | null;
       };
       const message = body.message;
-      if (!message || message.role !== "assistant") continue;
+      if (!message || message.role !== "assistant") {
+        continue;
+      }
       const createdAt = Date.parse(message.metadata?.createdAt ?? "");
       // Clock skew allowance: the server stamps the row, the client the send.
-      if (Number.isFinite(createdAt) && createdAt + 30_000 < input.notBefore)
+      if (Number.isFinite(createdAt) && createdAt + 30_000 < input.notBefore) {
         continue;
+      }
       return message;
     } catch {
-      if (input.signal.aborted) return null;
+      if (input.signal.aborted) {
+        return null;
+      }
     }
   }
   return null;

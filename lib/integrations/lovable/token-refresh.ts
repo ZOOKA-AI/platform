@@ -1,8 +1,8 @@
 import "server-only";
 
 import {
-  inCurrentIntegrationScope,
   type IntegrationDbPhase,
+  inCurrentIntegrationScope,
 } from "@/lib/integrations/db-phase";
 import { renewStoredGrant } from "@/lib/integrations/oauth/stored-grant-renewal";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
@@ -50,7 +50,9 @@ export async function renewLovableAccessToken(
 ): Promise<string | null> {
   const clientId = process.env.LOVABLE_CLIENT_ID;
   const clientSecret = process.env.LOVABLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) return null;
+  if (!clientId || !clientSecret) {
+    return null;
+  }
   return renewStoredGrant({
     workspaceId,
     providerId: "lovable",
@@ -70,12 +72,20 @@ export async function renewLovableAccessToken(
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
       });
-      if (!response.ok) return null;
+      if (!response.ok) {
+        return null;
+      }
       const payload = (await response.json()) as Record<string, unknown>;
       const accessToken = text(payload.access_token);
-      if (!accessToken) return null;
+      if (!accessToken) {
+        return null;
+      }
       const metadata = lovableTokenMetadata(payload);
-      return { accessToken, refreshToken: metadata.refreshToken, expiresAt: metadata.expiresAt };
+      return {
+        accessToken,
+        refreshToken: metadata.refreshToken,
+        expiresAt: metadata.expiresAt,
+      };
     },
   });
 }

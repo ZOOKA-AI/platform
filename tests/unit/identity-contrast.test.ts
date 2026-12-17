@@ -5,11 +5,15 @@ import { color } from "@/lib/design/tokens";
 
 const channel = (v: number) => {
   const c = v / 255;
-  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  return c <= 0.039_28 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 };
 const lum = (hex: string) => {
   const n = Number.parseInt(hex.replace("#", ""), 16);
-  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+  return (
+    0.2126 * channel((n >> 16) & 255) +
+    0.7152 * channel((n >> 8) & 255) +
+    0.0722 * channel(n & 255)
+  );
 };
 const ratio = (a: string, b: string) => {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
@@ -25,6 +29,9 @@ test("body text on the reference surfaces meets WCAG AA (4.5:1)", () => {
 
 test("violet is an accent, not a paragraph colour: it only clears the large-text bar", () => {
   const r = ratio(color.violet, color.navy);
-  assert.ok(r >= 3, `violet on navy is ${r.toFixed(2)}, below the 3:1 non-text bar`);
+  assert.ok(
+    r >= 3,
+    `violet on navy is ${r.toFixed(2)}, below the 3:1 non-text bar`
+  );
   assert.ok(r < 4.5, "if this ever passes 4.5, the accent rule can be relaxed");
 });

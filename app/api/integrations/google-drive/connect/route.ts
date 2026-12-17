@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { assertCanConnect } from "@/lib/billing/assert-entitlement";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import {
   createGoogleDriveCodeChallenge,
   createGoogleDriveCodeVerifier,
@@ -15,10 +17,8 @@ import {
   GOOGLE_GMAIL_SCOPE,
   GOOGLE_GMAIL_SEND_SCOPE,
 } from "@/lib/integrations/google-drive/token-response";
-import { assertCanConnect } from "@/lib/billing/assert-entitlement";
-import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 function readOnlyRequested(request: Request): boolean {
   return new URL(request.url).searchParams.get("access") === "read";

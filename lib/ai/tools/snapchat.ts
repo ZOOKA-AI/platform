@@ -1,6 +1,9 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import {
   getSnapchatCampaignStats,
   getSnapchatOverview,
@@ -12,8 +15,13 @@ import {
  * the organization, its ad accounts, and campaign status. Nothing here spends
  * money or edits a campaign.
  */
-export function createSnapchatTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createSnapchatTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   return {
     readSnapchatOverview: tool({
       description:
@@ -45,10 +53,14 @@ export function createSnapchatTools(organizationId: string, userId?: string | nu
           .describe("How many campaigns to return (default 10)."),
       }),
       execute: async ({ adAccountId, limit }) => {
-        const result = await listSnapchatCampaigns(organizationId, {
-          adAccountId,
-          limit,
-        }, runDb);
+        const result = await listSnapchatCampaigns(
+          organizationId,
+          {
+            adAccountId,
+            limit,
+          },
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }
@@ -73,10 +85,14 @@ export function createSnapchatTools(organizationId: string, userId?: string | nu
           .describe("Restrict to one ad account id from readSnapchatOverview."),
       }),
       execute: async ({ days, adAccountId }) => {
-        const result = await getSnapchatCampaignStats(organizationId, {
-          days,
-          adAccountId,
-        }, runDb);
+        const result = await getSnapchatCampaignStats(
+          organizationId,
+          {
+            days,
+            adAccountId,
+          },
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }

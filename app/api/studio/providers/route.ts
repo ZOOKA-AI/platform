@@ -1,4 +1,9 @@
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { providerStatuses } from "@/lib/studio/providers";
 
@@ -10,8 +15,10 @@ import { providerStatuses } from "@/lib/studio/providers";
  */
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
-  void callerOrganizationId(caller);
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
+  callerOrganizationId(caller);
   const providers = await providerStatuses();
   return json({ providers });
 }

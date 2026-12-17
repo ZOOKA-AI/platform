@@ -1,4 +1,9 @@
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { studioFileResponse } from "@/lib/studio/asset-file";
 import { getReadyAsset, StudioError } from "@/lib/studio/media";
@@ -10,9 +15,14 @@ import { getReadyAsset, StudioError } from "@/lib/studio/media";
  * workspace. Another workspace's id is a 404, the same answer as an id that never existed.
  */
 
-async function GETHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+async function GETHandler(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
   const { id } = await context.params;
 
   try {
@@ -21,7 +31,12 @@ async function GETHandler(request: Request, context: { params: Promise<{ id: str
   } catch (error) {
     if (error instanceof StudioError) {
       // A legacy row whose local file did not survive a redeploy is gone, not "not found".
-      const status = error.code === "asset_not_found" ? 404 : error.code === "asset_bytes_missing" ? 410 : 409;
+      const status =
+        error.code === "asset_not_found"
+          ? 404
+          : error.code === "asset_bytes_missing"
+            ? 410
+            : 409;
       return json({ error: error.code }, status);
     }
     return json({ error: "read_failed" }, 500);

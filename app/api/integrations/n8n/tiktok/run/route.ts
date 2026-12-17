@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { runInTenantTransaction } from "@/lib/db/tenant-client";
-import { fetchPublishStatus, initInboxUpload, putChunk } from "@/lib/integrations/tiktok/api";
+import {
+  fetchPublishStatus,
+  initInboxUpload,
+  putChunk,
+} from "@/lib/integrations/tiktok/api";
 import { fetchMedia } from "@/lib/integrations/tiktok/media";
 import {
   applyReconciliation,
@@ -9,8 +13,8 @@ import {
   finishJob,
   listTenantsWithDueWork,
   MAX_ATTEMPTS,
-  rateLimitDelayMs,
   RECONCILE_STATUS,
+  rateLimitDelayMs,
   recordEvent,
   releaseForRateLimit,
 } from "@/lib/integrations/tiktok/queue";
@@ -53,14 +57,19 @@ const SETTLED_STATUSES = new Set([
   "PROCESSING_DOWNLOAD",
 ]);
 
-type JobResult = {
+interface JobResult {
   id: string;
-  status: "UPLOADED" | "FAILED" | "DEAD" | "RECONCILED" | "NEEDS_RECONCILIATION";
+  status:
+    | "UPLOADED"
+    | "FAILED"
+    | "DEAD"
+    | "RECONCILED"
+    | "NEEDS_RECONCILIATION";
   publishId?: string | null;
   error?: string | null;
   attempts: number;
   retryable: boolean;
-};
+}
 
 export async function POST(request: Request) {
   const secret = process.env.N8N_WEBHOOK_SECRET;
@@ -74,9 +83,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const body = (await request.json().catch(() => null)) as
-    | { organizationId?: unknown; limit?: unknown }
-    | null;
+  const body = (await request.json().catch(() => null)) as {
+    organizationId?: unknown;
+    limit?: unknown;
+  } | null;
   // Tenant-agnostic by design: the scheduler is not configured with an
   // organization id. With none supplied, the server finds the tenants that have
   // due work and opens a separate tenant transaction for each. An explicit id is
@@ -84,7 +94,10 @@ export async function POST(request: Request) {
   const requested =
     typeof body?.organizationId === "string" ? body.organizationId : null;
   if (requested && !/^[0-9a-f-]{36}$/i.test(requested)) {
-    return NextResponse.json({ error: "organizationId_malformed" }, { status: 400 });
+    return NextResponse.json(
+      { error: "organizationId_malformed" },
+      { status: 400 }
+    );
   }
   const limit = typeof body?.limit === "number" ? body.limit : 5;
   let tenants: string[];
@@ -102,7 +115,12 @@ export async function POST(request: Request) {
     }
   }
   if (tenants.length === 0) {
-    return NextResponse.json({ tenants: 0, claimed: 0, results: [], note: "no_due_work" });
+    return NextResponse.json({
+      tenants: 0,
+      claimed: 0,
+      results: [],
+      note: "no_due_work",
+    });
   }
 
   const results: JobResult[] = [];
@@ -129,7 +147,10 @@ export async function POST(request: Request) {
  * One tenant, one transaction scope. Reconciliation runs before new work so a
  * held job is resolved rather than left behind, and it only ever reads status.
  */
-async function drainTenant(organizationId: string, limit: number): Promise<JobResult[]> {
+async function drainTenant(
+  organizationId: string,
+  limit: number
+): Promise<JobResult[]> {
   const inTenant = <T>(work: () => Promise<T>) =>
     runInTenantTransaction({ organizationId, userId: null }, work);
   const results: JobResult[] = [];
@@ -159,11 +180,11 @@ async function drainTenant(organizationId: string, limit: number): Promise<JobRe
     const known = job.publishId
       ? await fetchPublishStatus(access.accessToken, job.publishId)
       : { ok: false as const, error: "no_publish_id" };
-    const outcome = !known.ok
-      ? ("unknown" as const)
-      : SETTLED_STATUSES.has(known.value.status)
+    const outcome = known.ok
+      ? SETTLED_STATUSES.has(known.value.status)
         ? ("settled" as const)
-        : ("failed" as const);
+        : ("failed" as const)
+      : ("unknown" as const);
     const status = await inTenant(() =>
       applyReconciliation({
         id: job.id,
@@ -289,7 +310,9 @@ async function drainTenant(organizationId: string, limit: number): Promise<JobRe
           type: "not_connected",
         })
       );
-      results.push(await fail("not_connected_or_refresh_failed", { retryable: true }));
+      results.push(
+        await fail("not_connected_or_refresh_failed", { retryable: true })
+      );
       continue;
     }
 

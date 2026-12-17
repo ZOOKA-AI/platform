@@ -36,11 +36,17 @@ const bodySchema = z
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
-  if (!canManage(caller)) return forbidden("owner_or_admin_required");
+  if (!caller) {
+    return unauthorized();
+  }
+  if (!canManage(caller)) {
+    return forbidden("owner_or_admin_required");
+  }
 
   const parsed = await validateJson(request, bodySchema);
-  if (!parsed.ok) return badRequest(parsed.reason);
+  if (!parsed.ok) {
+    return badRequest(parsed.reason);
+  }
 
   const limit = parsed.data.limit ?? 1;
   const organizationId = callerOrganizationId(caller);

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { SiteHeader } from "@/components/marketing/site-header";
 import Link from "next/link";
+import { SiteHeader } from "@/components/marketing/site-header";
 
 const CONTACT_EMAIL = "info@zooka-ai.com";
 
@@ -34,79 +34,78 @@ export default function ContactPage() {
     <>
       <SiteHeader lang="ar" />
       <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 p-6 py-16">
-      <header className="flex flex-col gap-3 text-center">
-        <span className="mx-auto w-fit rounded-full border px-3 py-1 text-muted-foreground text-xs">
-          B2B · للأعمال والشركات
-        </span>
-        <h1 className="font-semibold text-3xl">تواصل مع فريق الأعمال</h1>
-        <p className="text-muted-foreground">
-          زوكا AI منصة أعمال للشركات — الخدمة مدفوعة وليست مجانية. كل ما
-          نقدّمه للاستخدام التجاري يتم عبر باقة اشتراك، والتجربة القصيرة على
-          الموقع للتعريف بالمنتج فقط.
-        </p>
-      </header>
+        <header className="flex flex-col gap-3 text-center">
+          <span className="text-muted-foreground mx-auto w-fit rounded-full border px-3 py-1 text-xs">
+            B2B · للأعمال والشركات
+          </span>
+          <h1 className="text-3xl font-semibold">تواصل مع فريق الأعمال</h1>
+          <p className="text-muted-foreground">
+            زوكا AI منصة أعمال للشركات — الخدمة مدفوعة وليست مجانية. كل ما نقدّمه
+            للاستخدام التجاري يتم عبر باقة اشتراك، والتجربة القصيرة على الموقع
+            للتعريف بالمنتج فقط.
+          </p>
+        </header>
 
-      <section className="flex flex-col gap-4 rounded-xl border p-6">
-        <h2 className="font-semibold text-lg">
-          ماذا تشمل خدمة الشركات؟
-        </h2>
-        <ul className="flex flex-col gap-2 text-sm">
-          {B2B_POINTS.map((point) => (
-            <li className="flex gap-2" key={point.en}>
-              <span aria-hidden="true" className="text-green-500">
-                ✓
-              </span>
-              <span>{point.ar}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+        <section className="flex flex-col gap-4 rounded-xl border p-6">
+          <h2 className="text-lg font-semibold">ماذا تشمل خدمة الشركات؟</h2>
+          <ul className="flex flex-col gap-2 text-sm">
+            {B2B_POINTS.map((point) => (
+              <li className="flex gap-2" key={point.en}>
+                <span aria-hidden="true" className="text-green-500">
+                  ✓
+                </span>
+                <span>{point.ar}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-      <section className="flex flex-col items-center gap-4 rounded-xl border bg-muted/30 p-6 text-center">
-        <p className="text-muted-foreground text-sm">
-          للاستفسار عن الباقات، أو عرض سعر لفريق كامل، أو عقد سنوي وفاتورة
-          رسمية — كلّمنا على واتساب وسنرد في أوقات العمل (الأحد إلى الخميس).
-        </p>
-        <a
-          className="rounded-md bg-primary px-5 py-2.5 font-medium text-primary-foreground"
-          href="/wa"
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          تواصل على واتساب
-        </a>
-        <p className="text-muted-foreground text-xs">
-          النموذج مجاني؟ لا. الاشتراك مطلوب للاستخدام التجاري. / Is it free? No.
-          A paid plan is required for business use.
-        </p>
-        <div className="flex flex-wrap justify-center gap-3 text-sm">
-          <Link className="underline" href="/pricing">
-            اطّلع على الباقات والأسعار
-          </Link>
-          <a className="underline" href={`mailto:${CONTACT_EMAIL}`}>
-            {CONTACT_EMAIL}
+        <section className="bg-muted/30 flex flex-col items-center gap-4 rounded-xl border p-6 text-center">
+          <p className="text-muted-foreground text-sm">
+            للاستفسار عن الباقات، أو عرض سعر لفريق كامل، أو عقد سنوي وفاتورة
+            رسمية — كلّمنا على واتساب وسنرد في أوقات العمل (الأحد إلى الخميس).
+          </p>
+          <a
+            className="bg-primary text-primary-foreground rounded-md px-5 py-2.5 font-medium"
+            href="/wa"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            تواصل على واتساب
           </a>
-        </div>
-      </section>
+          <p className="text-muted-foreground text-xs">
+            النموذج مجاني؟ لا. الاشتراك مطلوب للاستخدام التجاري. / Is it free?
+            No. A paid plan is required for business use.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 text-sm">
+            <Link className="underline" href="/pricing">
+              اطّلع على الباقات والأسعار
+            </Link>
+            <a className="underline" href={`mailto:${CONTACT_EMAIL}`}>
+              {CONTACT_EMAIL}
+            </a>
+          </div>
+        </section>
 
-      <section className="flex flex-col gap-2 rounded-xl border p-5 text-sm">
-        <h2 className="font-semibold text-base">English</h2>
-        <p className="text-muted-foreground">
-          ZOOKA-AI is a business platform sold to companies as a paid
-          subscription — there is no free tier for commercial use. The short
-          preview on the website exists only to show the product. Message us on
-          WhatsApp for plan details, team pricing, annual agreements and company
-          invoicing; we reply during UAE business hours (Sunday to Thursday).
-        </p>
-      </section>
+        <section className="flex flex-col gap-2 rounded-xl border p-5 text-sm">
+          <h2 className="text-base font-semibold">English</h2>
+          <p className="text-muted-foreground">
+            ZOOKA-AI is a business platform sold to companies as a paid
+            subscription — there is no free tier for commercial use. The short
+            preview on the website exists only to show the product. Message us
+            on WhatsApp for plan details, team pricing, annual agreements and
+            company invoicing; we reply during UAE business hours (Sunday to
+            Thursday).
+          </p>
+        </section>
 
-      <nav className="flex flex-wrap justify-center gap-4 text-muted-foreground text-sm">
-        <Link href="/pricing">الأسعار</Link>
-        <Link href="/privacy">سياسة الخصوصية</Link>
-        <Link href="/terms">شروط الخدمة</Link>
-        <Link href="/">الرئيسية</Link>
-      </nav>
-    </main>
+        <nav className="text-muted-foreground flex flex-wrap justify-center gap-4 text-sm">
+          <Link href="/pricing">الأسعار</Link>
+          <Link href="/privacy">سياسة الخصوصية</Link>
+          <Link href="/terms">شروط الخدمة</Link>
+          <Link href="/">الرئيسية</Link>
+        </nav>
+      </main>
     </>
   );
 }

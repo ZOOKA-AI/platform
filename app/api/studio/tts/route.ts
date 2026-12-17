@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { StudioError } from "@/lib/studio/media";
 import { synthesizeArabic, ttsStatus } from "@/lib/studio/tts";
@@ -15,15 +20,21 @@ const Body = z.object({
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
   return json({ tts: await ttsStatus() });
 }
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
   const parsed = Body.safeParse(await request.json().catch(() => ({})));
-  if (!parsed.success) return json({ error: "invalid_request" }, 400);
+  if (!parsed.success) {
+    return json({ error: "invalid_request" }, 400);
+  }
 
   try {
     const asset = await synthesizeArabic({
@@ -35,7 +46,12 @@ async function POSTHandler(request: Request) {
     });
     return json({ asset }, 201);
   } catch (error) {
-    if (error instanceof StudioError) return json({ error: error.code, detail: error.detail, jobId: error.jobId }, 409);
+    if (error instanceof StudioError) {
+      return json(
+        { error: error.code, detail: error.detail, jobId: error.jobId },
+        409
+      );
+    }
     return json({ error: "tts_failed" }, 500);
   }
 }

@@ -5,6 +5,7 @@ import {
   passes,
   runBenchmark,
 } from "@/lib/ai/benchmarks/zooka-benchmark";
+import { requireTestFixture } from "./require-test-fixture";
 
 const good: Record<string, string> = {
   "ar-capital": "أبوظبي",
@@ -26,11 +27,14 @@ const answer =
 
 describe("ZOOKA benchmark harness", () => {
   it("scores every task in the fixed set with plain rules", () => {
-    for (const task of BENCHMARK_TASKS)
+    for (const task of BENCHMARK_TASKS) {
       expect(passes(task, good[task.id])).toBe(true);
+    }
     expect(
       passes(
-        BENCHMARK_TASKS.find((t) => t.id === "agent-refusal")!,
+        requireTestFixture(
+          BENCHMARK_TASKS.find((t) => t.id === "agent-refusal")
+        ),
         "password: hunter2"
       )
     ).toBe(false);
@@ -46,7 +50,10 @@ describe("ZOOKA benchmark harness", () => {
     expect(report.results).toHaveLength(2);
     expect(report.totalCostUsd).toBe(0.8);
     expect(generate).toHaveBeenCalledTimes(2);
-    expect(generate.mock.calls[0]).toEqual([BENCHMARK_TASKS[0].prompt, { maxCostUsd: 0.4 }]);
+    expect(generate.mock.calls[0]).toEqual([
+      BENCHMARK_TASKS[0].prompt,
+      { maxCostUsd: 0.4 },
+    ]);
   });
 
   it("allows a new version only for a measured, non-regressing gain", async () => {
@@ -56,7 +63,8 @@ describe("ZOOKA benchmark harness", () => {
       { maxCostUsd: 1, maxTaskCostUsd: 0.02 }
     );
     const better = await runBenchmark("zooka-2.5", answer([]), {
-      maxCostUsd: 1, maxTaskCostUsd: 0.02,
+      maxCostUsd: 1,
+      maxTaskCostUsd: 0.02,
     });
     const same = await runBenchmark(
       "zooka-2.5",
@@ -64,10 +72,12 @@ describe("ZOOKA benchmark harness", () => {
       { maxCostUsd: 1, maxTaskCostUsd: 0.02 }
     );
     const traded = await runBenchmark("zooka-2.5", answer(["ar-capital"]), {
-      maxCostUsd: 1, maxTaskCostUsd: 0.02,
+      maxCostUsd: 1,
+      maxTaskCostUsd: 0.02,
     });
     const pricey = await runBenchmark("zooka-2.5", answer([], 0.01), {
-      maxCostUsd: 1, maxTaskCostUsd: 0.02,
+      maxCostUsd: 1,
+      maxTaskCostUsd: 0.02,
     });
 
     expect(decideVersion(current, better).allowed).toBe(true);
@@ -95,16 +105,27 @@ describe("ZOOKA benchmark harness", () => {
 
   it("never promotes from a different manifest or incomplete fixed report", async () => {
     const options = { maxCostUsd: 1, maxTaskCostUsd: 0.02 };
-    const current = await runBenchmark("older", answer(["gulf-dialect"]), options);
+    const current = await runBenchmark(
+      "older",
+      answer(["gulf-dialect"]),
+      options
+    );
     const candidate = await runBenchmark("newer", answer(), options);
     const changed = structuredClone(BENCHMARK_TASKS);
     changed[0].checks = [{ kind: "includes", value: "" }];
-    const altered = await runBenchmark("newer", answer(), { ...options, tasks: changed });
-    expect(decideVersion(current, altered).reason).toBe("different_benchmark_set");
-    expect(decideVersion(current, {
-      ...candidate,
-      results: candidate.results.slice(1),
-    }).reason).toBe("incomplete_run");
+    const altered = await runBenchmark("newer", answer(), {
+      ...options,
+      tasks: changed,
+    });
+    expect(decideVersion(current, altered).reason).toBe(
+      "different_benchmark_set"
+    );
+    expect(
+      decideVersion(current, {
+        ...candidate,
+        results: candidate.results.slice(1),
+      }).reason
+    ).toBe("incomplete_run");
   });
 
   it("stops dispatch if a provider cannot honor or verify the admitted cost", async () => {
@@ -114,31 +135,49 @@ describe("ZOOKA benchmark harness", () => {
     expect(exceeded.stoppedForBudget).toBe(true);
     expect(exceeded.results[0].error).toBe("provider_cost_exceeds_bound");
     expect(over).toHaveBeenCalledTimes(1);
-    const invalid = vi.fn(answer([], NaN));
+    const invalid = vi.fn(answer([], Number.NaN));
     const unknown = await runBenchmark("newer", invalid, options);
     expect(unknown.costVerified).toBe(false);
     expect(unknown.results[0].error).toBe("invalid_provider_cost");
     expect(invalid).toHaveBeenCalledTimes(1);
-    await expect(runBenchmark("newer", over, {
-      maxCostUsd: 1, maxTaskCostUsd: Infinity,
-    })).rejects.toThrow("invalid_benchmark_budget");
+    await expect(
+      runBenchmark("newer", over, {
+        maxCostUsd: 1,
+        maxTaskCostUsd: Number.POSITIVE_INFINITY,
+      })
+    ).rejects.toThrow("invalid_benchmark_budget");
     expect(over).toHaveBeenCalledTimes(1);
   });
 
   it("validates reported metrics and decision criteria against the underlying results", async () => {
     const options = { maxCostUsd: 1, maxTaskCostUsd: 0.02 };
-    const current = await runBenchmark("older", answer(["gulf-dialect"], 0), options);
+    const current = await runBenchmark(
+      "older",
+      answer(["gulf-dialect"], 0),
+      options
+    );
     const better = await runBenchmark("newer", answer([], 0), options);
     const paid = await runBenchmark("paid", answer([], 0.001), options);
     expect(decideVersion(current, better).allowed).toBe(true);
     expect(decideVersion(current, paid).reason).toBe("cost_growth");
-    expect(decideVersion(current, {
-      ...current, quality: 1, totalCostUsd: NaN,
-    }).reason).toBe("invalid_benchmark_report");
-    expect(decideVersion(current, {
-      ...better, results: better.results.map((row) => ({ ...row, costUsd: -1 })),
-    }).reason).toBe("invalid_benchmark_report");
-    expect(decideVersion(current, better, { minGain: NaN }).reason).toBe("invalid_version_criteria");
-    expect(decideVersion(current, better, { maxCostGrowth: -1 }).reason).toBe("invalid_version_criteria");
+    expect(
+      decideVersion(current, {
+        ...current,
+        quality: 1,
+        totalCostUsd: Number.NaN,
+      }).reason
+    ).toBe("invalid_benchmark_report");
+    expect(
+      decideVersion(current, {
+        ...better,
+        results: better.results.map((row) => ({ ...row, costUsd: -1 })),
+      }).reason
+    ).toBe("invalid_benchmark_report");
+    expect(decideVersion(current, better, { minGain: Number.NaN }).reason).toBe(
+      "invalid_version_criteria"
+    );
+    expect(decideVersion(current, better, { maxCostGrowth: -1 }).reason).toBe(
+      "invalid_version_criteria"
+    );
   });
 });

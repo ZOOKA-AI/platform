@@ -26,13 +26,13 @@ export type CommitLookup = (
 
 const COMMIT_REF = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+):([0-9a-f]{7,40})$/i;
 
-export type VerifyOptions = {
+export interface VerifyOptions {
   organizationId: string;
   head: BlobHead;
   commit?: CommitLookup;
   timeoutMs?: number;
   now?: () => Date;
-};
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -57,7 +57,9 @@ export async function verifyProof(
   proof: Proof,
   options: VerifyOptions
 ): Promise<Proof> {
-  if (proof.status !== "PROVEN" || !proof.ref) return proof;
+  if (proof.status !== "PROVEN" || !proof.ref) {
+    return proof;
+  }
   const checkedAt = (options.now ?? (() => new Date()))().toISOString();
 
   if (proof.kind === "commit") {
@@ -80,20 +82,22 @@ export async function verifyProof(
     } catch {
       found = null;
     }
-    if (found === null)
+    if (found === null) {
       return {
         ...proof,
         verification: "CLAIMED",
         reason: "check_unavailable",
         checkedAt,
       };
-    if (!found.exists)
+    }
+    if (!found.exists) {
       return {
         ...proof,
         verification: "REJECTED",
         reason: "commit_not_found",
         checkedAt,
       };
+    }
     return {
       ...proof,
       verification: "VERIFIED",
@@ -161,13 +165,14 @@ export async function verifyProof(
           checkedAt,
         };
   }
-  if (!meta)
+  if (!meta) {
     return {
       ...proof,
       verification: "REJECTED",
       reason: "file_not_found",
       checkedAt,
     };
+  }
   if (!(meta.size > 0)) {
     return {
       ...proof,

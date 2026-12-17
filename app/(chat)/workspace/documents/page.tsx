@@ -13,7 +13,9 @@ import { listWorkspaceDocuments } from "@/lib/projects/documents";
  */
 export default async function DocumentsPage() {
   const context = await getWorkspaceContext();
-  if (!context) redirect("/login");
+  if (!context) {
+    redirect("/login");
+  }
 
   const documents = await listWorkspaceDocuments(context.organizationId);
 
@@ -53,17 +55,22 @@ export default async function DocumentsPage() {
                   {document.title}
                 </Link>
                 <span className="text-xs opacity-60">
-                  {new Date(document.createdAt).toLocaleString("ar-AE")} · {document.bytes} حرف
+                  {new Date(document.createdAt).toLocaleString("ar-AE")} ·{" "}
+                  {document.bytes} حرف
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap gap-3 text-xs opacity-70">
-                <Link href={`/workspace/projects?project=${document.projectId}`}>
+                <Link
+                  href={`/workspace/projects?project=${document.projectId}`}
+                >
                   المشروع / Project
                 </Link>
                 <a href={`/api/workspace/documents/${document.id}?download=1`}>
                   تنزيل / Download
                 </a>
-                {document.taskId ? <span>مهمة / Task {document.taskId.slice(0, 8)}</span> : null}
+                {document.taskId ? (
+                  <span>مهمة / Task {document.taskId.slice(0, 8)}</span>
+                ) : null}
               </div>
             </li>
           ))}

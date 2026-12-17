@@ -1,8 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-type Turn = { role: "user" | "agent"; text: string; credits?: number };
+interface Turn {
+  id: string;
+  role: "user" | "agent";
+  text: string;
+  credits?: number;
+}
 
 export function AgentConsole({
   canUseAgent,
@@ -11,6 +16,7 @@ export function AgentConsole({
   canUseAgent: boolean;
   plan: string;
 }) {
+  const turnSequence = useRef(0);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,11 +25,18 @@ export function AgentConsole({
 
   async function send() {
     const message = input.trim();
-    if (!message || busy) return;
+    if (!message || busy) {
+      return;
+    }
 
+    turnSequence.current += 1;
+    const requestId = String(turnSequence.current);
     setBusy(true);
     setError(null);
-    setTurns((current) => [...current, { role: "user", text: message }]);
+    setTurns((current) => [
+      ...current,
+      { id: requestId, role: "user", text: message },
+    ]);
     setInput("");
 
     try {
@@ -48,6 +61,7 @@ export function AgentConsole({
       setTurns((current) => [
         ...current,
         {
+          id: requestId,
           role: "agent",
           text: data.reply || "…",
           credits: data.usage?.creditsCharged ?? 0,
@@ -65,7 +79,7 @@ export function AgentConsole({
     <section className="flex flex-col gap-4">
       <div className="text-muted-foreground flex items-center gap-3 text-xs">
         <span>الخطة: {plan}</span>
-        {spent !== null ? <span>استهلاكك هذا الشهر: {spent} كريدت</span> : null}
+        {spent === null ? null : <span>استهلاكك هذا الشهر: {spent} كريدت</span>}
         <span>{canUseAgent ? "الوكيل مفعّل" : "الوكيل يتطلب ترقية"}</span>
       </div>
 
@@ -75,14 +89,14 @@ export function AgentConsole({
             اكتب مهمتك وسينفذها وكيل Base44 ويُحسب استهلاكك حسب الاستخدام.
           </p>
         ) : null}
-        {turns.map((turn, index) => (
+        {turns.map((turn) => (
           <div
             className={
               turn.role === "user"
-                ? "ml-auto max-w-[85%] rounded-lg bg-primary/10 px-3 py-2 text-sm"
-                : "mr-auto max-w-[85%] rounded-lg bg-muted px-3 py-2 text-sm"
+                ? "bg-primary/10 ml-auto max-w-[85%] rounded-lg px-3 py-2 text-sm"
+                : "bg-muted mr-auto max-w-[85%] rounded-lg px-3 py-2 text-sm"
             }
-            key={`${turn.role}-${index}`}
+            key={`${turn.role}-${turn.id}`}
           >
             <p className="whitespace-pre-wrap">{turn.text}</p>
             {typeof turn.credits === "number" ? (
@@ -102,7 +116,7 @@ export function AgentConsole({
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void send();
+          send();
         }}
       >
         <input

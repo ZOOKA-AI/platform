@@ -31,7 +31,9 @@ describe("general knowledge is allowed", () => {
   });
 
   test("legal, medical and financial answers carry the general-information caveat", () => {
-    expect(regularPrompt).toMatch(/not a substitute for a licensed professional/i);
+    expect(regularPrompt).toMatch(
+      /not a substitute for a licensed professional/i
+    );
   });
 });
 
@@ -43,7 +45,9 @@ describe("inventing the customer's own facts is still forbidden", () => {
   });
 
   test("no invented company names, customers, licences or legal claims", () => {
-    expect(regularPrompt).toMatch(/Never invent a company name, a customer name, a licence number/i);
+    expect(regularPrompt).toMatch(
+      /Never invent a company name, a customer name, a licence number/i
+    );
   });
 
   test("public facts are explicitly excluded from that rule", () => {
@@ -54,6 +58,8 @@ describe("inventing the customer's own facts is still forbidden", () => {
 describe("answers are answers", () => {
   test("a question is not turned into a pitch or a needless clarifying question", () => {
     expect(regularPrompt).toMatch(/When asked a question, answer it/i);
-    expect(regularPrompt).toMatch(/do not ask a clarifying question you can answer yourself/i);
+    expect(regularPrompt).toMatch(
+      /do not ask a clarifying question you can answer yourself/i
+    );
   });
 });

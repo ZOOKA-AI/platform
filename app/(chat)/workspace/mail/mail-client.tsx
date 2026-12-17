@@ -12,34 +12,46 @@ import {
   summarizeAction,
 } from "./actions";
 
-type Mailbox = { id: string; address: string; status: string; provider: string };
-type Message = {
+interface Mailbox {
+  id: string;
+  address: string;
+  status: string;
+  provider: string;
+}
+interface Message {
   id: string;
   fromAddress: string;
   fromName: string | null;
   subject: string | null;
   snippet: string | null;
-  bodyHtml: string;
+  body: React.ReactNode;
   receivedAt: string;
   isRead: boolean;
   aiSummary: string | null;
-};
-type Draft = { id: string; subject: string | null; to: string; aiGenerated: boolean; updatedAt: string };
-type Provider = {
+}
+interface Draft {
+  id: string;
+  subject: string | null;
+  to: string;
+  aiGenerated: boolean;
+  updatedAt: string;
+}
+interface Provider {
   id: string;
   label: string;
   status: "available" | "not_activated";
   read: boolean;
   send: boolean;
   requirement: string;
-};
+}
 
 const FOLDERS = ["inbox", "sent", "drafts", "archive"] as const;
 
 const COPY = {
   ar: {
     title: "بريد ZOOKA",
-    subtitle: "صندوق موحّد على نطاق zooka-ai.com، مع مساعد يلخّص ويقترح ولا يرسل.",
+    subtitle:
+      "صندوق موحّد على نطاق zooka-ai.com، مع مساعد يلخّص ويقترح ولا يرسل.",
     reserve: "احجز عنوانك",
     reserveHint: "حروف إنجليزية وأرقام ونقطة أو شرطة، من 3 إلى 32 حرفًا.",
     check: "تحقّق من التوفر",
@@ -60,9 +72,12 @@ const COPY = {
     availableNow: "متاح",
     readOnly: "قراءة فقط",
     sendBlocked: "الإرسال غير مُفعّل",
-    notReadyTables: "جداول البريد غير موجودة في هذه البيئة بعد (الهجرة 0060 غير مطبّقة). الواجهة جاهزة، والبيانات فارغة.",
-    notReadyService: "هذه البيئة لا تملك اتصال خدمة بقاعدة البيانات (DATABASE_URL_SERVICE)، فتعذّر قراءة البريد.",
-    notReadyUnknown: "تعذّر قراءة البريد في هذه البيئة. السبب غير مصنّف، والتفاصيل في سجل الخادم.",
+    notReadyTables:
+      "جداول البريد غير موجودة في هذه البيئة بعد (الهجرة 0060 غير مطبّقة). الواجهة جاهزة، والبيانات فارغة.",
+    notReadyService:
+      "هذه البيئة لا تملك اتصال خدمة بقاعدة البيانات (DATABASE_URL_SERVICE)، فتعذّر قراءة البريد.",
+    notReadyUnknown:
+      "تعذّر قراءة البريد في هذه البيئة. السبب غير مصنّف، والتفاصيل في سجل الخادم.",
     compose: "مسودة جديدة",
     intent: "اكتب ما تريد قوله باختصار",
     suggest: "اقترح صياغة",
@@ -72,7 +87,8 @@ const COPY = {
   },
   en: {
     title: "ZOOKA Mail",
-    subtitle: "One inbox on zooka-ai.com, with an assistant that summarises and suggests, never sends.",
+    subtitle:
+      "One inbox on zooka-ai.com, with an assistant that summarises and suggests, never sends.",
     reserve: "Reserve your address",
     reserveHint: "Letters, digits, dot or hyphen, 3 to 32 characters.",
     check: "Check availability",
@@ -93,9 +109,12 @@ const COPY = {
     availableNow: "Available",
     readOnly: "Read only",
     sendBlocked: "Sending is not activated",
-    notReadyTables: "The mail tables are not in this environment yet (migration 0060 is unapplied). The interface is ready; the data is empty.",
-    notReadyService: "This environment has no service connection to the database (DATABASE_URL_SERVICE), so mail cannot be read.",
-    notReadyUnknown: "Mail could not be read in this environment. The cause is unclassified; details are in the server log.",
+    notReadyTables:
+      "The mail tables are not in this environment yet (migration 0060 is unapplied). The interface is ready; the data is empty.",
+    notReadyService:
+      "This environment has no service connection to the database (DATABASE_URL_SERVICE), so mail cannot be read.",
+    notReadyUnknown:
+      "Mail could not be read in this environment. The cause is unclassified; details are in the server log.",
     compose: "New draft",
     intent: "Say what you want in one line",
     suggest: "Suggest wording",
@@ -126,7 +145,8 @@ export function MailClient(props: {
   const [draftBody, setDraftBody] = useState("");
   const [pending, startTransition] = useTransition();
 
-  const activeMailbox = props.mailboxes.find((entry) => entry.id === props.activeMailboxId) ?? null;
+  const activeMailbox =
+    props.mailboxes.find((entry) => entry.id === props.activeMailboxId) ?? null;
 
   function check() {
     setFeedback(null);
@@ -150,7 +170,9 @@ export function MailClient(props: {
       data.set("localPart", localPart);
       const result = await reserveAddressAction(data);
       setFeedback(result.message ?? null);
-      if (result.ok) setAvailability(null);
+      if (result.ok) {
+        setAvailability(null);
+      }
     });
   }
 
@@ -160,7 +182,10 @@ export function MailClient(props: {
       const result = await summarizeAction(messageId);
       setSummaryFor(null);
       if (result.ok && result.text) {
-        setSummaries((current) => ({ ...current, [messageId]: result.text as string }));
+        setSummaries((current) => ({
+          ...current,
+          [messageId]: result.text as string,
+        }));
       } else {
         setFeedback(result.message ?? null);
       }
@@ -169,9 +194,15 @@ export function MailClient(props: {
 
   function suggest() {
     startTransition(async () => {
-      const result = await suggestDraftAction(intent, activeMailbox?.address ?? "");
-      if (result.ok && result.text) setDraftBody(result.text);
-      else setFeedback(result.message ?? null);
+      const result = await suggestDraftAction(
+        intent,
+        activeMailbox?.address ?? ""
+      );
+      if (result.ok && result.text) {
+        setDraftBody(result.text);
+      } else {
+        setFeedback(result.message ?? null);
+      }
     });
   }
 
@@ -200,7 +231,9 @@ export function MailClient(props: {
   }
 
   function archive(messageId: string) {
-    if (!activeMailbox) return;
+    if (!activeMailbox) {
+      return;
+    }
     startTransition(async () => {
       const data = new FormData();
       data.set("mailAddressId", activeMailbox.id);
@@ -211,7 +244,7 @@ export function MailClient(props: {
   }
 
   return (
-    <div dir={dir} className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8" dir={dir}>
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold text-white">{t.title}</h1>
         <p className="text-sm text-neutral-400">{t.subtitle}</p>
@@ -228,52 +261,60 @@ export function MailClient(props: {
       )}
 
       <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
-        <h2 className="mb-1 text-sm font-medium text-neutral-200">{t.reserve}</h2>
+        <h2 className="mb-1 text-sm font-medium text-neutral-200">
+          {t.reserve}
+        </h2>
         <p className="mb-3 text-xs text-neutral-500">{t.reserveHint}</p>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-1 items-center gap-1 rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2">
             <input
-              value={localPart}
+              autoComplete="off"
+              className="min-h-9 w-full bg-transparent text-sm text-white outline-none placeholder:text-neutral-600"
               onChange={(event) => {
                 setLocalPart(event.target.value);
                 setAvailability(null);
               }}
               placeholder="yourname"
-              className="min-h-9 w-full bg-transparent text-sm text-white outline-none placeholder:text-neutral-600"
-              autoComplete="off"
               spellCheck={false}
+              value={localPart}
             />
-            <span className="whitespace-nowrap text-sm text-neutral-500">@zooka-ai.com</span>
+            <span className="text-sm whitespace-nowrap text-neutral-500">
+              @zooka-ai.com
+            </span>
           </div>
           <button
-            type="button"
-            onClick={check}
-            disabled={pending || localPart.length === 0}
             className="min-h-11 rounded-xl border border-neutral-700 px-4 text-sm text-neutral-200 disabled:opacity-40"
+            disabled={pending || localPart.length === 0}
+            onClick={check}
+            type="button"
           >
             {t.check}
           </button>
           <button
-            type="button"
-            onClick={reserve}
-            disabled={pending || localPart.length === 0}
             className="min-h-11 rounded-xl bg-[#2E86AB] px-4 text-sm font-medium text-white disabled:opacity-40"
+            disabled={pending || localPart.length === 0}
+            onClick={reserve}
+            type="button"
           >
             {t.take}
           </button>
         </div>
         {availability !== null && (
-          <p className={`mt-2 text-sm ${availability ? "text-emerald-400" : "text-rose-400"}`}>
+          <p
+            className={`mt-2 text-sm ${availability ? "text-emerald-400" : "text-rose-400"}`}
+          >
             {availability ? t.available : t.taken}
           </p>
         )}
-        {feedback && <p className="mt-2 text-sm text-neutral-300">{feedback}</p>}
+        {feedback && (
+          <p className="mt-2 text-sm text-neutral-300">{feedback}</p>
+        )}
         {props.mailboxes.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2">
             {props.mailboxes.map((mailbox) => (
               <li
-                key={mailbox.id}
                 className="rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1 text-xs text-neutral-300"
+                key={mailbox.id}
               >
                 {mailbox.address} · {mailbox.provider}
               </li>
@@ -285,13 +326,13 @@ export function MailClient(props: {
       <nav className="flex gap-2">
         {FOLDERS.map((folder) => (
           <a
-            key={folder}
-            href={`/workspace/mail?folder=${folder}${activeMailbox ? `&box=${activeMailbox.id}` : ""}`}
             className={`min-h-11 rounded-xl px-4 py-2 text-sm ${
               props.activeFolder === folder
                 ? "bg-[#A23B72] text-white"
                 : "border border-neutral-800 text-neutral-300"
             }`}
+            href={`/workspace/mail?folder=${folder}${activeMailbox ? `&box=${activeMailbox.id}` : ""}`}
+            key={folder}
           >
             {t[folder]}
           </a>
@@ -304,8 +345,13 @@ export function MailClient(props: {
             <p className="text-sm text-neutral-500">{t.emptyDrafts}</p>
           ) : (
             props.drafts.map((draft) => (
-              <article key={draft.id} className="rounded-xl border border-neutral-800 p-3">
-                <p className="text-sm text-white">{draft.subject || "(no subject)"}</p>
+              <article
+                className="rounded-xl border border-neutral-800 p-3"
+                key={draft.id}
+              >
+                <p className="text-sm text-white">
+                  {draft.subject || "(no subject)"}
+                </p>
                 <p className="text-xs text-neutral-500">
                   {draft.to || "—"} · {draft.aiGenerated ? "AI" : "manual"}
                 </p>
@@ -319,41 +365,46 @@ export function MailClient(props: {
             <p className="text-sm text-neutral-500">{t.empty}</p>
           ) : (
             props.messages.map((message) => (
-              <article key={message.id} className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4">
+              <article
+                className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4"
+                key={message.id}
+              >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="text-sm font-medium text-white">{message.subject || "(no subject)"}</p>
+                  <p className="text-sm font-medium text-white">
+                    {message.subject || "(no subject)"}
+                  </p>
                   <p className="text-xs text-neutral-500">
-                    {new Date(message.receivedAt).toLocaleString(props.lang === "ar" ? "ar-AE" : "en-GB")}
+                    {new Date(message.receivedAt).toLocaleString(
+                      props.lang === "ar" ? "ar-AE" : "en-GB"
+                    )}
                   </p>
                 </div>
                 <p className="text-xs text-neutral-400">
                   {message.fromName ? `${message.fromName} · ` : ""}
                   {message.fromAddress}
                 </p>
-                <div
-                  className="prose prose-invert mt-3 max-w-none text-sm text-neutral-300 [&_a]:text-[#2E86AB]"
-                  // Sanitised on the server twice: on ingest and on render.
-                  dangerouslySetInnerHTML={{ __html: message.bodyHtml }}
-                />
+                <div className="prose prose-invert mt-3 max-w-none text-sm text-neutral-300 [&_a]:text-[#2E86AB]">
+                  {message.body}
+                </div>
                 {(summaries[message.id] ?? message.aiSummary) && (
-                  <p className="mt-3 whitespace-pre-line rounded-xl border border-[#2E86AB]/30 bg-[#2E86AB]/5 p-3 text-sm text-neutral-200">
+                  <p className="mt-3 rounded-xl border border-[#2E86AB]/30 bg-[#2E86AB]/5 p-3 text-sm whitespace-pre-line text-neutral-200">
                     {summaries[message.id] ?? message.aiSummary}
                   </p>
                 )}
                 <div className="mt-3 flex gap-2">
                   <button
-                    type="button"
-                    onClick={() => summarize(message.id)}
-                    disabled={pending}
                     className="min-h-11 rounded-xl border border-neutral-700 px-4 text-sm text-neutral-200 disabled:opacity-40"
+                    disabled={pending}
+                    onClick={() => summarize(message.id)}
+                    type="button"
                   >
                     {summaryFor === message.id ? t.summarizing : t.summarize}
                   </button>
                   <button
-                    type="button"
-                    onClick={() => archive(message.id)}
-                    disabled={pending}
                     className="min-h-11 rounded-xl border border-neutral-700 px-4 text-sm text-neutral-200 disabled:opacity-40"
+                    disabled={pending}
+                    onClick={() => archive(message.id)}
+                    type="button"
                   >
                     {t.archiveIt}
                   </button>
@@ -365,57 +416,71 @@ export function MailClient(props: {
       )}
 
       <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
-        <h2 className="mb-2 text-sm font-medium text-neutral-200">{t.compose}</h2>
+        <h2 className="mb-2 text-sm font-medium text-neutral-200">
+          {t.compose}
+        </h2>
         <textarea
-          value={intent}
+          className="w-full rounded-xl border border-neutral-700 bg-neutral-950 p-3 text-sm text-white outline-none placeholder:text-neutral-600"
           onChange={(event) => setIntent(event.target.value)}
           placeholder={t.intent}
           rows={2}
-          className="w-full rounded-xl border border-neutral-700 bg-neutral-950 p-3 text-sm text-white outline-none placeholder:text-neutral-600"
+          value={intent}
         />
         <div className="mt-2 flex flex-wrap gap-2">
           <button
-            type="button"
-            onClick={suggest}
-            disabled={pending || intent.trim().length < 3}
             className="min-h-11 rounded-xl border border-neutral-700 px-4 text-sm text-neutral-200 disabled:opacity-40"
+            disabled={pending || intent.trim().length < 3}
+            onClick={suggest}
+            type="button"
           >
             {t.suggest}
           </button>
           <button
-            type="button"
-            onClick={saveDraft}
-            disabled={pending}
             className="min-h-11 rounded-xl border border-neutral-700 px-4 text-sm text-neutral-200 disabled:opacity-40"
+            disabled={pending}
+            onClick={saveDraft}
+            type="button"
           >
             {t.saveDraft}
           </button>
           <button
-            type="button"
-            onClick={send}
-            disabled={pending}
-            title={t.sendBlocked}
             className="min-h-11 rounded-xl border border-rose-500/40 px-4 text-sm text-rose-300 disabled:opacity-40"
+            disabled={pending}
+            onClick={send}
+            title={t.sendBlocked}
+            type="button"
           >
             {t.send} · {t.sendBlocked}
           </button>
         </div>
         {draftBody && (
-          <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-sm text-neutral-200">
+          <pre className="mt-3 rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-sm whitespace-pre-wrap text-neutral-200">
             {draftBody}
           </pre>
         )}
       </section>
 
       <section className="rounded-2xl border border-neutral-800 p-4">
-        <h2 className="mb-2 text-sm font-medium text-neutral-200">{t.providers}</h2>
+        <h2 className="mb-2 text-sm font-medium text-neutral-200">
+          {t.providers}
+        </h2>
         <ul className="space-y-2">
           {props.providers.map((provider) => (
-            <li key={provider.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <li
+              className="flex flex-wrap items-center justify-between gap-2 text-sm"
+              key={provider.id}
+            >
               <span className="text-neutral-200">{provider.label}</span>
               <span className="text-xs text-neutral-400">
-                {provider.status === "available" ? t.availableNow : t.notActivated} ·{" "}
-                {provider.read ? (provider.send ? "read+send" : t.readOnly) : "—"}
+                {provider.status === "available"
+                  ? t.availableNow
+                  : t.notActivated}{" "}
+                ·{" "}
+                {provider.read
+                  ? provider.send
+                    ? "read+send"
+                    : t.readOnly
+                  : "—"}
               </span>
             </li>
           ))}

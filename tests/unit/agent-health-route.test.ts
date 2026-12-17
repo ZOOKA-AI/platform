@@ -8,9 +8,11 @@ vi.mock("@/lib/agents/auth", () => ({
   resolveCaller: async () => caller.value,
   callerOrganizationId: (c: { organizationId: string }) => c.organizationId,
   canManage: (c: { role: string }) => c.role === "owner" || c.role === "admin",
-  json: (data: unknown, status = 200) => Response.json(data as object, { status }),
+  json: (data: unknown, status = 200) =>
+    Response.json(data as object, { status }),
   unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
-  forbidden: (reason: string) => Response.json({ error: reason }, { status: 403 }),
+  forbidden: (reason: string) =>
+    Response.json({ error: reason }, { status: 403 }),
 }));
 
 const healthResult = { value: null as unknown };
@@ -35,7 +37,13 @@ beforeEach(() => {
     verdict: "ok",
     generatedAt: new Date().toISOString(),
     signals: [{ name: "queue", status: "ok", detail: "nothing is waiting" }],
-    counts: { pending: 0, running: 0, failedLastHour: 0, stuckLeases: 0, approvalsWaiting: 0 },
+    counts: {
+      pending: 0,
+      running: 0,
+      failedLastHour: 0,
+      stuckLeases: 0,
+      approvalsWaiting: 0,
+    },
   };
 });
 
@@ -64,8 +72,20 @@ describe("who may read execution health", () => {
     healthResult.value = {
       verdict: "critical",
       generatedAt: new Date().toISOString(),
-      signals: [{ name: "leases", status: "critical", detail: "1 execution(s) expired without a heartbeat" }],
-      counts: { pending: 0, running: 1, failedLastHour: 0, stuckLeases: 1, approvalsWaiting: 0 },
+      signals: [
+        {
+          name: "leases",
+          status: "critical",
+          detail: "1 execution(s) expired without a heartbeat",
+        },
+      ],
+      counts: {
+        pending: 0,
+        running: 1,
+        failedLastHour: 0,
+        stuckLeases: 1,
+        approvalsWaiting: 0,
+      },
     };
     const response = await GET(request());
     assert.equal(response.status, 503);

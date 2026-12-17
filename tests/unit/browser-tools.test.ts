@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import * as sessions from "@/lib/browser/sessions";
 import { createBrowserTools } from "@/lib/ai/tools/browser";
+import {
+  appendEvent,
+  controlSession,
+  createSession,
+  getSession,
+  listSessions,
+  recordEvidence,
+} from "@/lib/browser/sessions";
 
 /**
  * The tool wrappers, without a database or a browser.
@@ -24,12 +30,28 @@ const live = {
 const runtime = {
   has: vi.fn(() => true),
   engine: vi.fn(() => "local_chromium"),
-  navigate: vi.fn(async () => ({ ok: true as const, url: "https://example.com", title: "Example", status: 200 })),
-  read: vi.fn(async () => ({ ok: true as const, url: "https://example.com", title: "Example", text: "hello" })),
+  navigate: vi.fn(async () => ({
+    ok: true as const,
+    url: "https://example.com",
+    title: "Example",
+    status: 200,
+  })),
+  read: vi.fn(async () => ({
+    ok: true as const,
+    url: "https://example.com",
+    title: "Example",
+    text: "hello",
+  })),
   click: vi.fn(async () => ({ ok: true as const })),
   type: vi.fn(async () => ({ ok: true as const })),
   scroll: vi.fn(async () => ({ ok: true as const })),
-  screenshot: vi.fn(async () => ({ ok: true as const, path: "/tmp/x.png", bytes: 2048, url: "https://example.com", title: "Example" })),
+  screenshot: vi.fn(async () => ({
+    ok: true as const,
+    path: "/tmp/x.png",
+    bytes: 2048,
+    url: "https://example.com",
+    title: "Example",
+  })),
 };
 
 vi.mock("@/lib/browser/runtime", () => ({ browserRuntime: () => runtime }));
@@ -37,7 +59,9 @@ vi.mock("@/lib/db/tenant-client", () => ({
   runInTenantPhase: (_context: unknown, work: () => Promise<unknown>) => work(),
 }));
 vi.mock("@/lib/browser/sessions", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/browser/sessions")>("@/lib/browser/sessions");
+  const actual = await vi.importActual<typeof import("@/lib/browser/sessions")>(
+    "@/lib/browser/sessions"
+  );
   return {
     ...actual,
     listSessions: vi.fn(),
@@ -49,21 +73,36 @@ vi.mock("@/lib/browser/sessions", async () => {
   };
 });
 
-const mocked = vi.mocked(sessions);
+const mocked = vi.mocked({
+  listSessions,
+  getSession,
+  createSession,
+  controlSession,
+  appendEvent,
+  recordEvidence,
+});
 
 /** AI SDK types mark execute as optional; these tools always have one. */
-const run = (name: keyof ReturnType<typeof createBrowserTools>, input: unknown) =>
-  (tools[name].execute as unknown as (i: unknown, o: never) => Promise<Record<string, unknown>>)(
-    input,
-    {} as never
-  );
+const run = (
+  name: keyof ReturnType<typeof createBrowserTools>,
+  input: unknown
+) =>
+  (
+    tools[name].execute as unknown as (
+      i: unknown,
+      o: never
+    ) => Promise<Record<string, unknown>>
+  )(input, {} as never);
 const tools = createBrowserTools({ organizationId: "org-1", userId: "user-1" });
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocked.listSessions.mockResolvedValue([live as never]);
   mocked.getSession.mockResolvedValue(live as never);
-  mocked.createSession.mockResolvedValue({ ...live, status: "created" } as never);
+  mocked.createSession.mockResolvedValue({
+    ...live,
+    status: "created",
+  } as never);
   mocked.appendEvent.mockResolvedValue({} as never);
   mocked.recordEvidence.mockResolvedValue({ id: "ev-1" } as never);
 });
@@ -73,9 +112,17 @@ describe("browser tools", () => {
     const result = await run("browserNavigate", { url: "https://example.com" });
     expect(result).toMatchObject({ ok: true, sessionId: "sess-1" });
     expect(mocked.createSession).not.toHaveBeenCalled();
-    expect(runtime.navigate).toHaveBeenCalledWith("sess-1", "org-1", "https://example.com");
+    expect(runtime.navigate).toHaveBeenCalledWith(
+      "sess-1",
+      "org-1",
+      "https://example.com"
+    );
     expect(mocked.appendEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: "sess-1", kind: "navigate", organizationId: "org-1" })
+      expect.objectContaining({
+        sessionId: "sess-1",
+        kind: "navigate",
+        organizationId: "org-1",
+      })
     );
   });
 
@@ -93,7 +140,9 @@ describe("browser tools", () => {
   });
 
   it("refuses to act while a person holds control", async () => {
-    mocked.listSessions.mockResolvedValue([{ ...live, controlHolder: "human" } as never]);
+    mocked.listSessions.mockResolvedValue([
+      { ...live, controlHolder: "human" } as never,
+    ]);
     const result = await run("browserClick", { selector: "#buy" });
     expect(result).toMatchObject({ ok: false, reason: "human_has_control" });
     expect(runtime.click).not.toHaveBeenCalled();
@@ -107,13 +156,22 @@ describe("browser tools", () => {
       "/api/workspace/browser/sessions/sess-1/evidence/ev-1"
     );
     expect(mocked.recordEvidence).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: "sess-1", label: "checkout", bytes: 2048 })
+      expect.objectContaining({
+        sessionId: "sess-1",
+        label: "checkout",
+        bytes: 2048,
+      })
     );
   });
 
   it("returns the browser state without opening anything", async () => {
     const result = await run("browserStatus", {});
-    expect(result).toMatchObject({ ok: true, open: true, sessionId: "sess-1", engine: "local_chromium" });
+    expect(result).toMatchObject({
+      ok: true,
+      open: true,
+      sessionId: "sess-1",
+      engine: "local_chromium",
+    });
     expect(runtime.navigate).not.toHaveBeenCalled();
   });
 });

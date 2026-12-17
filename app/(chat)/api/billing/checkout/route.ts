@@ -1,11 +1,14 @@
-import { launchDecision, publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
 import { cookies } from "next/headers";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { REFERRAL_COOKIE, normalizeCode } from "@/lib/affiliate";
+import { normalizeCode, REFERRAL_COOKIE } from "@/lib/affiliate";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { getWorkspaceBilling } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import {
+  launchDecision,
+  publicCheckoutEnabled,
+} from "@/lib/saas/commercial-launch";
 import { getStripePriceId, paidWorkspacePlans } from "@/lib/saas/plans";
 import { getStripe } from "@/lib/saas/stripe";
 import { configuredStripeMode } from "@/lib/saas/stripe-mode";
@@ -90,14 +93,18 @@ async function POSTImpl(request: Request) {
     const storedSubId = billing.subscription?.externalSubscriptionId;
     if (
       storedSubId &&
-      ["active", "trialing", "past_due"].includes(billing.subscription?.status ?? "")
+      ["active", "trialing", "past_due"].includes(
+        billing.subscription?.status ?? ""
+      )
     ) {
       let liveSubActive = false;
       try {
         const sub = await stripe.subscriptions.retrieve(storedSubId);
         liveSubActive = ["active", "trialing", "past_due"].includes(sub.status);
       } catch (error) {
-        if (!isMissingStripeResource(error)) throw error;
+        if (!isMissingStripeResource(error)) {
+          throw error;
+        }
       }
       if (liveSubActive) {
         return NextResponse.json(
@@ -117,7 +124,9 @@ async function POSTImpl(request: Request) {
           reusableCustomerId = billing.subscription.externalCustomerId;
         }
       } catch (error) {
-        if (!isMissingStripeResource(error)) throw error;
+        if (!isMissingStripeResource(error)) {
+          throw error;
+        }
       }
     }
     const configuredOrigin =
@@ -138,7 +147,9 @@ async function POSTImpl(request: Request) {
 
     let affiliateCode: string | null = null;
     try {
-      affiliateCode = normalizeCode((await cookies()).get(REFERRAL_COOKIE)?.value);
+      affiliateCode = normalizeCode(
+        (await cookies()).get(REFERRAL_COOKIE)?.value
+      );
     } catch {
       affiliateCode = null;
     }
@@ -185,9 +196,14 @@ async function POSTImpl(request: Request) {
 }
 
 function isMissingStripeResource(error: unknown): boolean {
-  return typeof error === "object" && error !== null &&
-    "code" in error && error.code === "resource_missing" &&
-    "statusCode" in error && error.statusCode === 404;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "resource_missing" &&
+    "statusCode" in error &&
+    error.statusCode === 404
+  );
 }
 
 // Tenant-scoped wrappers: query work runs inside the caller's tenant transaction.

@@ -16,7 +16,7 @@ export const ACCOUNT_EXPORT_LIMITS = {
 
 type Row = Record<string, unknown>;
 
-export type AccountExportInput = {
+export interface AccountExportInput {
   user: Row;
   memberships: Row[];
   chats: Row[];
@@ -24,7 +24,7 @@ export type AccountExportInput = {
   documents: Row[];
   usageEvents: Row[];
   memories: Row[];
-};
+}
 
 const USER_FIELDS = [
   "id",
@@ -78,7 +78,14 @@ export function buildAccountExport(
       pick(row, ["id", "chatId", "role", "parts", "attachments", "createdAt"])
     ),
     documents: documents.map((row) =>
-      pick(row, ["id", "title", "kind", "content", "organizationId", "createdAt"])
+      pick(row, [
+        "id",
+        "title",
+        "kind",
+        "content",
+        "organizationId",
+        "createdAt",
+      ])
     ),
     usageEvents: usageEvents.map((row) =>
       pick(row, ["event", "quantity", "organizationId", "createdAt"])

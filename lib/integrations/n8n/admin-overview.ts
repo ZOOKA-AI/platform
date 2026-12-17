@@ -1,8 +1,11 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 
-import { OutboundBlocked, guardedFetch } from "@/lib/studio/outbound-guard";
+import { guardedFetch, OutboundBlocked } from "@/lib/studio/outbound-guard";
 import { isInScope, workflowScope } from "./scope";
 import { getN8nCredentials, type N8nCredentials } from "./store";
 
@@ -20,34 +23,30 @@ import { getN8nCredentials, type N8nCredentials } from "./store";
  */
 
 export type N8nStage =
-  | "not_configured"
-  | "configured"
-  | "connected"
-  | "operational"
-  | "agent_ready";
+  "not_configured" | "configured" | "connected" | "operational" | "agent_ready";
 
-export type N8nStageInput = {
+export interface N8nStageInput {
   configured: boolean;
   probeOk: boolean;
   activeWorkflows: number;
   lastSuccessAt: string | null;
   agentWebhookConfigured: boolean;
   now?: Date;
-};
+}
 
 /** How long a successful run keeps an instance "operational" before it is merely "connected". */
 const OPERATIONAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type N8nWorkflowSummary = {
+export interface N8nWorkflowSummary {
   id: string;
   name: string;
   active: boolean;
   updatedAt: string | null;
   /** n8n's own UI route for the workflow. Opening it is a normal browser navigation, not an API call. */
   deepLink: string;
-};
+}
 
-export type N8nExecutionSummary = {
+export interface N8nExecutionSummary {
   id: string;
   workflowId: string | null;
   workflowName: string | null;
@@ -56,9 +55,9 @@ export type N8nExecutionSummary = {
   startedAt: string | null;
   stoppedAt: string | null;
   finished: boolean;
-};
+}
 
-export type N8nAdminOverview = {
+export interface N8nAdminOverview {
   stage: N8nStage;
   baseUrl: string | null;
   /** Why the stage is not higher. Empty when the instance is operational. */
@@ -70,14 +69,22 @@ export type N8nAdminOverview = {
   errors: N8nExecutionSummary[];
   lastSuccessAt: string | null;
   probedAt: string;
-  probeError: "unreachable" | "unauthorized" | "bad_response" | "blocked_destination" | null;
-};
+  probeError:
+    | "unreachable"
+    | "unauthorized"
+    | "bad_response"
+    | "blocked_destination"
+    | null;
+}
 
 /**
  * Pure: the whole status model in one place so it can be tested without a network or a database.
  * Each stage requires the one before it, so nothing can skip from "configured" to "operational".
  */
-export function classifyN8nStage(input: N8nStageInput): { stage: N8nStage; reasons: string[] } {
+export function classifyN8nStage(input: N8nStageInput): {
+  stage: N8nStage;
+  reasons: string[];
+} {
   if (!input.configured) {
     return { stage: "not_configured", reasons: ["no_credentials_stored"] };
   }
@@ -88,9 +95,13 @@ export function classifyN8nStage(input: N8nStageInput): { stage: N8nStage; reaso
     return { stage: "connected", reasons: ["no_active_workflows"] };
   }
   const now = (input.now ?? new Date()).getTime();
-  const last = input.lastSuccessAt ? Date.parse(input.lastSuccessAt) : Number.NaN;
+  const last = input.lastSuccessAt
+    ? Date.parse(input.lastSuccessAt)
+    : Number.NaN;
   const recentSuccess =
-    Number.isFinite(last) && now - last <= OPERATIONAL_WINDOW_MS && last <= now + 60_000;
+    Number.isFinite(last) &&
+    now - last <= OPERATIONAL_WINDOW_MS &&
+    last <= now + 60_000;
   if (!recentSuccess) {
     return { stage: "connected", reasons: ["no_recent_successful_execution"] };
   }
@@ -105,7 +116,14 @@ export function classifyN8nStage(input: N8nStageInput): { stage: N8nStage; reaso
 
 type FetchOutcome =
   | { ok: true; payload: unknown }
-  | { ok: false; error: "unreachable" | "unauthorized" | "bad_response" | "blocked_destination" };
+  | {
+      ok: false;
+      error:
+        | "unreachable"
+        | "unauthorized"
+        | "bad_response"
+        | "blocked_destination";
+    };
 
 async function getJson(url: string, apiKey: string): Promise<FetchOutcome> {
   try {
@@ -115,7 +133,7 @@ async function getJson(url: string, apiKey: string): Promise<FetchOutcome> {
       method: "GET",
       headers: { "X-N8N-API-KEY": apiKey, accept: "application/json" },
       cache: "no-store",
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(8000),
     });
     if (response.status === 401 || response.status === 403) {
       return { ok: false, error: "unauthorized" };
@@ -135,7 +153,12 @@ async function getJson(url: string, apiKey: string): Promise<FetchOutcome> {
         "protocol_not_allowed",
         "credentials_in_url",
       ]);
-      return { ok: false, error: refusals.has(error.reason) ? "blocked_destination" : "unreachable" };
+      return {
+        ok: false,
+        error: refusals.has(error.reason)
+          ? "blocked_destination"
+          : "unreachable",
+      };
     }
     return { ok: false, error: "unreachable" };
   }
@@ -144,7 +167,10 @@ async function getJson(url: string, apiKey: string): Promise<FetchOutcome> {
 function asArray(payload: unknown): Record<string, unknown>[] {
   const data = (payload as { data?: unknown } | null)?.data;
   return Array.isArray(data)
-    ? data.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object")
+    ? data.filter(
+        (row): row is Record<string, unknown> =>
+          Boolean(row) && typeof row === "object"
+      )
     : [];
 }
 
@@ -155,7 +181,9 @@ function text(row: Record<string, unknown>, key: string): string | null {
 
 function normaliseStatus(row: Record<string, unknown>): string {
   const status = text(row, "status");
-  if (status) return status;
+  if (status) {
+    return status;
+  }
   // Older instances omit status. Say so rather than guessing success from `finished`.
   return row.finished === true ? "finished_unknown" : "unknown";
 }
@@ -170,7 +198,9 @@ export async function buildN8nAdminOverview(
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<N8nAdminOverview> {
   const probedAt = now.toISOString();
-  const credentials: N8nCredentials | null = await runDb(() => getN8nCredentials(organizationId));
+  const credentials: N8nCredentials | null = await runDb(() =>
+    getN8nCredentials(organizationId)
+  );
   const base = {
     baseUrl: credentials?.baseUrl ?? null,
     workflowCount: 0,
@@ -214,7 +244,9 @@ export async function buildN8nAdminOverview(
   const workflows: N8nWorkflowSummary[] = asArray(workflowsOutcome.payload)
     .map((row) => {
       const id = text(row, "id");
-      if (!id) return null;
+      if (!id) {
+        return null;
+      }
       return {
         id,
         name: text(row, "name") ?? "(unnamed workflow)",
@@ -225,23 +257,32 @@ export async function buildN8nAdminOverview(
     })
     .filter((row): row is N8nWorkflowSummary => row !== null)
     .filter((row) => isInScope(row.id, scope))
-    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        Number(b.active) - Number(a.active) || a.name.localeCompare(b.name)
+    );
 
   const executionsOutcome = await getJson(
     `${credentials.baseUrl}/api/v1/executions?limit=40`,
     credentials.apiKey
   );
-  const nameById = new Map(workflows.map((workflow) => [workflow.id, workflow.name]));
+  const nameById = new Map(
+    workflows.map((workflow) => [workflow.id, workflow.name])
+  );
   const executions: N8nExecutionSummary[] = executionsOutcome.ok
     ? asArray(executionsOutcome.payload)
         .map((row) => {
           const id = text(row, "id");
-          if (!id) return null;
+          if (!id) {
+            return null;
+          }
           const workflowId = text(row, "workflowId");
           return {
             id,
             workflowId,
-            workflowName: workflowId ? (nameById.get(workflowId) ?? null) : null,
+            workflowName: workflowId
+              ? (nameById.get(workflowId) ?? null)
+              : null,
             status: normaliseStatus(row),
             startedAt: text(row, "startedAt"),
             stoppedAt: text(row, "stoppedAt"),
@@ -251,12 +292,17 @@ export async function buildN8nAdminOverview(
         .filter((row): row is N8nExecutionSummary => row !== null)
         // An execution with no workflow id cannot be attributed to this workspace, so it is not
         // counted as this workspace's activity either.
-        .filter((row) => (row.workflowId ? isInScope(row.workflowId, scope) : false))
+        .filter((row) =>
+          row.workflowId ? isInScope(row.workflowId, scope) : false
+        )
         .sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""))
     : [];
 
   const errors = executions.filter(
-    (execution) => execution.status === "error" || execution.status === "crashed" || execution.status === "failed"
+    (execution) =>
+      execution.status === "error" ||
+      execution.status === "crashed" ||
+      execution.status === "failed"
   );
   const lastSuccessAt =
     executions

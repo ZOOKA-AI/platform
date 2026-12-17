@@ -128,7 +128,7 @@ export function decryptGrowthTokens(encryptedTokens: string) {
   );
 }
 
-export type GrowthConnectionStatus = {
+export interface GrowthConnectionStatus {
   /** Server-side credentials needed to run an OAuth flow are present. */
   configured: boolean;
   connected: boolean;
@@ -146,7 +146,7 @@ export type GrowthConnectionStatus = {
     | "not_connected"
     | "missing_scopes"
     | "refresh_failed";
-};
+}
 
 /** Stores the granted tokens. Only ciphertext ever reaches the database. */
 export async function saveGrowthTokens({
@@ -265,7 +265,9 @@ export async function getGrowthAccessToken(
     }
     try {
       const currentTokens = decryptGrowthTokens(current.encryptedTokens);
-      return isGrowthTokenFresh(currentTokens) ? currentTokens.accessToken : null;
+      return isGrowthTokenFresh(currentTokens)
+        ? currentTokens.accessToken
+        : null;
     } catch {
       return null;
     }

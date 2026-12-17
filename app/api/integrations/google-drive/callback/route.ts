@@ -1,6 +1,6 @@
-import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import {
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
@@ -40,7 +40,12 @@ function finish(result: string, stage?: string) {
 export async function GET(request: Request) {
   // Back to the chat that asked for this connection, when one did.
   const done = (result: string, stage?: string) =>
-    applyReturnTo(finish(result, stage), request, "google_drive", result === "connected");
+    applyReturnTo(
+      finish(result, stage),
+      request,
+      "google_drive",
+      result === "connected"
+    );
   const requestUrl = new URL(request.url);
   const context = await requireWorkspaceRole("admin");
   const config = getGoogleDriveOAuthConfig();
@@ -118,7 +123,9 @@ export async function GET(request: Request) {
     try {
       await saveGoogleDriveTokens(stateBinding.organizationId, tokens);
     } catch (error) {
-      if (await reportReadOnlyWrite(error, "google_drive")) return done("retry");
+      if (await reportReadOnlyWrite(error, "google_drive")) {
+        return done("retry");
+      }
       console.error("Google Drive token storage failed", {
         reason: error instanceof Error ? error.message : "unknown",
       });

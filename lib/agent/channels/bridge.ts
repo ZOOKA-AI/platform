@@ -8,11 +8,19 @@ import "server-only";
  */
 function configuredTarget() {
   const preview = process.env.VERCEL_ENV === "preview";
-  const rawUrl = preview ? process.env.AGENT_WEBHOOK_URL_PREVIEW : process.env.AGENT_WEBHOOK_URL;
-  const key = preview ? process.env.AGENT_WEBHOOK_KEY_PREVIEW : process.env.AGENT_WEBHOOK_KEY;
-  if (!rawUrl || !key?.trim() || !URL.canParse(rawUrl)) return null;
+  const rawUrl = preview
+    ? process.env.AGENT_WEBHOOK_URL_PREVIEW
+    : process.env.AGENT_WEBHOOK_URL;
+  const key = preview
+    ? process.env.AGENT_WEBHOOK_KEY_PREVIEW
+    : process.env.AGENT_WEBHOOK_KEY;
+  if (!rawUrl || !key?.trim() || !URL.canParse(rawUrl)) {
+    return null;
+  }
   const url = new URL(rawUrl);
-  if (url.protocol !== "https:" || url.username || url.password) return null;
+  if (url.protocol !== "https:" || url.username || url.password) {
+    return null;
+  }
   return { url, key };
 }
 
@@ -20,7 +28,12 @@ export function channelBridgeConfigured(): boolean {
   return configuredTarget() !== null;
 }
 
-export type ChannelAgentReply = { ok: true; reply: string } | { ok: false; error: "not_configured" | "unreachable" | "agent_error" | "empty" };
+export type ChannelAgentReply =
+  | { ok: true; reply: string }
+  | {
+      ok: false;
+      error: "not_configured" | "unreachable" | "agent_error" | "empty";
+    };
 
 export async function askAgentForChannel(args: {
   userId: string;
@@ -39,13 +52,17 @@ export async function askAgentForChannel(args: {
   try {
     upstream = await doFetch(target.url, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-solas-key": target.key },
+      headers: {
+        "content-type": "application/json",
+        "x-solas-key": target.key,
+      },
       redirect: "error",
       body: JSON.stringify({
         userId: args.userId,
-        message: args.replyLanguage === "ar"
-          ? `أجب بالعربية.\n\nرسالة المستخدم:\n${args.text.slice(0, 2000)}`
-          : args.text.slice(0, 2000),
+        message:
+          args.replyLanguage === "ar"
+            ? `أجب بالعربية.\n\nرسالة المستخدم:\n${args.text.slice(0, 2000)}`
+            : args.text.slice(0, 2000),
         history: [],
         channel: { provider: args.provider, senderId: args.senderId },
       }),
@@ -58,7 +75,9 @@ export async function askAgentForChannel(args: {
   if (!upstream.ok) {
     return { ok: false, error: "agent_error" };
   }
-  const payload = (await upstream.json().catch(() => null)) as { reply?: unknown } | null;
+  const payload = (await upstream.json().catch(() => null)) as {
+    reply?: unknown;
+  } | null;
   const reply = typeof payload?.reply === "string" ? payload.reply.trim() : "";
   if (!reply) {
     return { ok: false, error: "empty" };

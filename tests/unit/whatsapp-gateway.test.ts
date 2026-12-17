@@ -80,7 +80,10 @@ describe("whatsapp secure gateway", () => {
       { rawBody: body, signature: signed(body), clientKey: "1.1.1.1" },
       d.base
     );
-    expect(outcome).toMatchObject({ action: "forward", messageIds: ["wamid.TEST1"] });
+    expect(outcome).toMatchObject({
+      action: "forward",
+      messageIds: ["wamid.TEST1"],
+    });
     expect(d.forward).toHaveBeenCalledTimes(1);
     expect(d.forward).toHaveBeenCalledWith(body, ["wamid.TEST1"]);
   });
@@ -89,10 +92,18 @@ describe("whatsapp secure gateway", () => {
     const body = payload();
     const d = deps();
     const outcome = await processDelivery(
-      { rawBody: body, signature: signed(body, "wrong-secret"), clientKey: "1.1.1.1" },
+      {
+        rawBody: body,
+        signature: signed(body, "wrong-secret"),
+        clientKey: "1.1.1.1",
+      },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 401, reason: "signature_invalid" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 401,
+      reason: "signature_invalid",
+    });
     expect(d.forward).not.toHaveBeenCalled();
     expect(d.onRejected).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "signature_invalid" })
@@ -106,7 +117,11 @@ describe("whatsapp secure gateway", () => {
       { rawBody: body, signature: null, clientKey: "1.1.1.1" },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 401, reason: "signature_missing" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 401,
+      reason: "signature_missing",
+    });
     expect(d.forward).not.toHaveBeenCalled();
   });
 
@@ -118,7 +133,11 @@ describe("whatsapp secure gateway", () => {
       { rawBody: tampered, signature: signed(original), clientKey: "1.1.1.1" },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 401, reason: "signature_invalid" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 401,
+      reason: "signature_invalid",
+    });
     expect(d.forward).not.toHaveBeenCalled();
   });
 
@@ -134,7 +153,10 @@ describe("whatsapp secure gateway", () => {
       d.base
     );
     expect(first.action).toBe("forward");
-    expect(second).toEqual({ action: "duplicate", messageIds: ["wamid.REPLAY"] });
+    expect(second).toEqual({
+      action: "duplicate",
+      messageIds: ["wamid.REPLAY"],
+    });
     expect(d.forward).toHaveBeenCalledTimes(1);
   });
 
@@ -145,7 +167,11 @@ describe("whatsapp secure gateway", () => {
       { rawBody: body, signature: signed(body), clientKey: "1.1.1.1" },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 403, reason: "sender_mismatch" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 403,
+      reason: "sender_mismatch",
+    });
     expect(d.forward).not.toHaveBeenCalled();
     expect(d.claimed.size).toBe(0);
   });
@@ -157,7 +183,11 @@ describe("whatsapp secure gateway", () => {
       { rawBody: body, signature: signed(body), clientKey: "1.1.1.1" },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 503, reason: "secret_missing" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 503,
+      reason: "secret_missing",
+    });
     expect(d.forward).not.toHaveBeenCalled();
   });
 
@@ -168,7 +198,11 @@ describe("whatsapp secure gateway", () => {
       { rawBody: body, signature: signed(body), clientKey: "1.1.1.1" },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 503, reason: "sender_config_missing" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 503,
+      reason: "sender_config_missing",
+    });
     expect(d.forward).not.toHaveBeenCalled();
   });
 
@@ -179,17 +213,29 @@ describe("whatsapp secure gateway", () => {
       { rawBody: body, signature: signed(body), clientKey: "9.9.9.9" },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 429, reason: "rate_limited" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 429,
+      reason: "rate_limited",
+    });
     expect(d.forward).not.toHaveBeenCalled();
   });
 
   it("rejects an oversized body without parsing it", async () => {
     const d = deps({ maxBodyBytes: 10 });
     const outcome = await processDelivery(
-      { rawBody: payload(), signature: signed(payload()), clientKey: "1.1.1.1" },
+      {
+        rawBody: payload(),
+        signature: signed(payload()),
+        clientKey: "1.1.1.1",
+      },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 413, reason: "payload_too_large" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 413,
+      reason: "payload_too_large",
+    });
   });
 
   it("releases the claim when the n8n hop fails so the retry is processed", async () => {
@@ -199,7 +245,11 @@ describe("whatsapp secure gateway", () => {
       { rawBody: body, signature: signed(body), clientKey: "1.1.1.1" },
       d.base
     );
-    expect(outcome).toEqual({ action: "reject", status: 502, reason: "forward_failed" });
+    expect(outcome).toEqual({
+      action: "reject",
+      status: 502,
+      reason: "forward_failed",
+    });
     expect(d.released).toEqual(["wamid.TEST1"]);
     expect(d.claimed.size).toBe(0);
   });
@@ -214,7 +264,13 @@ describe("whatsapp secure gateway", () => {
               field: "messages",
               value: {
                 metadata: { phone_number_id: PHONE_ID },
-                statuses: [{ id: "wamid.S1", status: "delivered", recipient_id: "971500000001" }],
+                statuses: [
+                  {
+                    id: "wamid.S1",
+                    status: "delivered",
+                    recipient_id: "971500000001",
+                  },
+                ],
               },
             },
           ],

@@ -28,8 +28,13 @@ function cookieOptions(maxAge: number) {
 }
 
 /** Called by a connect route on its redirect to the provider. */
-export function rememberReturnTo(response: NextResponse, request: Request): NextResponse {
-  const path = safeReturnPath(new URL(request.url).searchParams.get("returnTo"));
+export function rememberReturnTo(
+  response: NextResponse,
+  request: Request
+): NextResponse {
+  const path = safeReturnPath(
+    new URL(request.url).searchParams.get("returnTo")
+  );
   if (path) {
     response.cookies.set(RETURN_TO_COOKIE, path, cookieOptions(600));
   }
@@ -40,7 +45,9 @@ function readCookie(request: Request): string | null {
   const header = request.headers.get("cookie") ?? "";
   for (const part of header.split(/;\s*/)) {
     if (part.startsWith(`${RETURN_TO_COOKIE}=`)) {
-      return safeReturnPath(decodeURIComponent(part.slice(RETURN_TO_COOKIE.length + 1)));
+      return safeReturnPath(
+        decodeURIComponent(part.slice(RETURN_TO_COOKIE.length + 1))
+      );
     }
   }
   return null;
@@ -54,14 +61,17 @@ export function applyReturnTo(
   response: NextResponse,
   request: Request,
   providerId: string,
-  succeeded: boolean,
+  succeeded: boolean
 ): NextResponse {
   const path = readCookie(request);
   if (!path) {
     return response;
   }
   const target = new URL(path, new URL(request.url).origin);
-  target.searchParams.set(succeeded ? "connected" : "connect_error", providerId);
+  target.searchParams.set(
+    succeeded ? "connected" : "connect_error",
+    providerId
+  );
   response.headers.set("location", target.toString());
   response.cookies.set(RETURN_TO_COOKIE, "", cookieOptions(0));
   return response;

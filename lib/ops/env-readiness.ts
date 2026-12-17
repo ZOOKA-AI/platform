@@ -4,14 +4,14 @@
  * 2026-12-12: previews ran without database and search settings that production had, and nobody
  * could see that until a chat failed.
  */
-export type EnvCheck = {
+export interface EnvCheck {
   name: string;
   present: boolean;
   /** required: the feature is broken without it; optional: the feature is off or degraded. */
   level: "required" | "optional";
   purposeAr: string;
   purposeEn: string;
-};
+}
 
 const CHECKS: Omit<EnvCheck, "present">[] = [
   {

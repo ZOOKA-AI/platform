@@ -1,14 +1,15 @@
 import "server-only";
 
 import { desc, eq } from "drizzle-orm";
-
+import type { ControlSurface, EmergencyState } from "@/lib/admin/control-types";
+import { limited } from "@/lib/admin/db-limit";
 import { decideApproval } from "@/lib/agents/command-center";
 import { adminDb } from "@/lib/db/queries";
 import { agentApproval, agentTask, platformAuditLog } from "@/lib/db/schema";
-import { pgError } from "@/lib/db/errors";
-import { readEmergencyStop, writeEmergencyStop } from "@/lib/platform/emergency-stop";
-import { limited } from "@/lib/admin/db-limit";
-import type { ApprovalRow, ControlSurface, EventRow, EmergencyState } from "@/lib/admin/control-types";
+import {
+  readEmergencyStop,
+  writeEmergencyStop,
+} from "@/lib/platform/emergency-stop";
 
 /**
  * The command center's control surface: what the quick actions act on.
@@ -21,12 +22,14 @@ import type { ApprovalRow, ControlSurface, EventRow, EmergencyState } from "@/li
  */
 
 const PROBE_TIMEOUT_MS = 8000;
-const GITHUB_REPO = "ZOOKA-AI/platform";
 
 function withTimeout<T>(run: () => Promise<T>, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${PROBE_TIMEOUT_MS / 1000}s`)),
+      () =>
+        reject(
+          new Error(`${label} timed out after ${PROBE_TIMEOUT_MS / 1000}s`)
+        ),
       PROBE_TIMEOUT_MS
     );
     run().then(
@@ -159,9 +162,13 @@ export async function decideApprovalFromAdmin(input: {
   await decideApproval(input);
   await auditAction({
     actorUserId: input.decidedBy,
-    action: input.decision === "approved" ? "approval.approve" : "approval.reject",
+    action:
+      input.decision === "approved" ? "approval.approve" : "approval.reject",
     target: input.approvalId,
     outcome: "success",
-    metadata: { organizationId: input.organizationId, reason: input.reason ?? null },
+    metadata: {
+      organizationId: input.organizationId,
+      reason: input.reason ?? null,
+    },
   });
 }

@@ -382,16 +382,24 @@ async function route(request: NextRequest, requestId: string) {
   // identifies the actor; workspace roles or role claims in the cookie do not
   // confer platform access. The existing layout/page/API checks remain in place.
   if (token && isAdminPagePath(pathname)) {
-    const { getPlatformRole, recordPlatformAudit } = await import("@/lib/auth/platform-role");
+    const { getPlatformRole, recordPlatformAudit } = await import(
+      "@/lib/auth/platform-role"
+    );
     const denied = await adminPageDenial(
       pathname,
       token.id,
       getPlatformRole,
       async (actorUserId) => {
-        await recordPlatformAudit({ actorUserId, action: "admin.page.proxy", outcome: "denied" });
+        await recordPlatformAudit({
+          actorUserId,
+          action: "admin.page.proxy",
+          outcome: "denied",
+        });
       }
     );
-    if (denied) return denied;
+    if (denied) {
+      return denied;
+    }
   }
 
   const isGuest = guestRegex.test(token?.email ?? "");

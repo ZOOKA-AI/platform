@@ -17,11 +17,17 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 
 const UP = readFileSync(
-  new URL("../../lib/db/migrations/pending/0057_runtime_coverage_gaps.sql", import.meta.url),
+  new URL(
+    "../../lib/db/migrations/pending/0057_runtime_coverage_gaps.sql",
+    import.meta.url
+  ),
   "utf8"
 );
 const DOWN = readFileSync(
-  new URL("../../lib/db/migrations/pending/0057_runtime_coverage_gaps.down.sql", import.meta.url),
+  new URL(
+    "../../lib/db/migrations/pending/0057_runtime_coverage_gaps.down.sql",
+    import.meta.url
+  ),
   "utf8"
 );
 
@@ -30,10 +36,14 @@ let failures = 0;
 
 function check(label, actual, expected) {
   const ok = JSON.stringify(actual) === JSON.stringify(expected);
-  if (!ok) failures++;
+  if (!ok) {
+    failures++;
+  }
   console.log(
     `${ok ? "PASS" : "FAIL"}  ${label}` +
-      (ok ? "" : ` -> got ${JSON.stringify(actual)} want ${JSON.stringify(expected)}`)
+      (ok
+        ? ""
+        : ` -> got ${JSON.stringify(actual)} want ${JSON.stringify(expected)}`)
   );
 }
 
@@ -70,23 +80,38 @@ await db.exec(`
 
 console.log("--- before ---");
 check("ReferralReward ungated", await state("ReferralReward"), {
-  rls: false, policies: 0, can_select: false, can_insert: false,
+  rls: false,
+  policies: 0,
+  can_select: false,
+  can_insert: false,
 });
 check("WebhookEvent ungated", await state("WebhookEvent"), {
-  rls: false, policies: 0, can_select: false, can_insert: false,
+  rls: false,
+  policies: 0,
+  can_select: false,
+  can_insert: false,
 });
 
 await db.exec(UP);
 
 console.log("--- after first up ---");
 check("ReferralReward gated + granted", await state("ReferralReward"), {
-  rls: true, policies: 1, can_select: true, can_insert: true,
+  rls: true,
+  policies: 1,
+  can_select: true,
+  can_insert: true,
 });
 check("WebhookEvent left closed (skip list)", await state("WebhookEvent"), {
-  rls: false, policies: 0, can_select: false, can_insert: false,
+  rls: false,
+  policies: 0,
+  can_select: false,
+  can_insert: false,
 });
 check("Chat untouched, no duplicate policy", await state("Chat"), {
-  rls: true, policies: 1, can_select: true, can_insert: true,
+  rls: true,
+  policies: 1,
+  can_select: true,
+  can_insert: true,
 });
 
 // The tenant policy must isolate for real: org A cannot see org B's row.
@@ -97,24 +122,45 @@ await db.exec(`
   SET ROLE zooka_runtime;
   SET app.organization_id = '11111111-1111-4111-8111-111111111111';
 `);
-check("runtime sees only its own tenant", await one(`SELECT count(*)::int AS n FROM "ReferralReward"`), { n: 1 });
-await db.exec(`RESET ROLE;`);
+check(
+  "runtime sees only its own tenant",
+  await one(`SELECT count(*)::int AS n FROM "ReferralReward"`),
+  { n: 1 }
+);
+await db.exec("RESET ROLE;");
 
 await db.exec(UP);
 console.log("--- after second up (idempotent) ---");
-check("ReferralReward still one policy", (await state("ReferralReward")).policies, 1);
+check(
+  "ReferralReward still one policy",
+  (await state("ReferralReward")).policies,
+  1
+);
 
 await db.exec(DOWN);
 console.log("--- after down ---");
-check("tenant_coverage removed, RLS off, grant kept", await state("ReferralReward"), {
-  rls: false, policies: 0, can_select: true, can_insert: true,
-});
-check("Chat policy preserved (pre-existing)", (await state("Chat")).policies, 1);
+check(
+  "tenant_coverage removed, RLS off, grant kept",
+  await state("ReferralReward"),
+  {
+    rls: false,
+    policies: 0,
+    can_select: true,
+    can_insert: true,
+  }
+);
+check(
+  "Chat policy preserved (pre-existing)",
+  (await state("Chat")).policies,
+  1
+);
 
 await db.exec(UP);
 console.log("--- after re-up ---");
 check("ReferralReward re-gated", (await state("ReferralReward")).policies, 1);
 
 await db.close();
-console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
+console.log(
+  failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`
+);
 process.exit(failures === 0 ? 0 : 1);

@@ -56,7 +56,7 @@ async function replyToMessage(
       {
         method: "POST",
         headers: {
-          authorization: "Bearer " + accessToken,
+          authorization: `Bearer ${accessToken}`,
           "content-type": "application/json",
         },
         body: JSON.stringify({

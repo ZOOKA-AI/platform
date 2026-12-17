@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { CSSProperties } from "react";
 
 /**
@@ -47,7 +48,11 @@ export function ZookaMark({
         stroke={stroke}
         strokeLinejoin="round"
         strokeWidth={6}
-        style={glow && !mono ? { filter: "drop-shadow(0 0 6px rgba(16,212,255,.55))" } : undefined}
+        style={
+          glow && !mono
+            ? { filter: "drop-shadow(0 0 6px rgba(16,212,255,.55))" }
+            : undefined
+        }
       />
       <path
         d="M42 46 H78 L44 84 H80"
@@ -64,14 +69,31 @@ export function ZookaMark({
   );
 }
 
-export function ZookaWordmark({ size = 28, subtitle }: { size?: number; subtitle?: string }) {
+export function ZookaWordmark({
+  size = 28,
+  subtitle,
+}: {
+  size?: number;
+  subtitle?: string;
+}) {
   return (
     <span className="inline-flex items-center gap-2">
       <ZookaMark size={size} />
       <span className="flex flex-col leading-tight">
-        <span style={{ fontSize: size * 0.5, fontWeight: 700, letterSpacing: "0.02em" }}>ZOOKA-AI</span>
+        <span
+          style={{
+            fontSize: size * 0.5,
+            fontWeight: 700,
+            letterSpacing: "0.02em",
+          }}
+        >
+          ZOOKA-AI
+        </span>
         {subtitle ? (
-          <span className="text-[0.62rem] text-[#10D4FF]" style={{ letterSpacing: "0.08em" }}>
+          <span
+            className="text-[0.62rem] text-[#10D4FF]"
+            style={{ letterSpacing: "0.08em" }}
+          >
             {subtitle}
           </span>
         ) : null}
@@ -79,7 +101,6 @@ export function ZookaWordmark({ size = 28, subtitle }: { size?: number; subtitle
     </span>
   );
 }
-
 
 /**
  * The approved ZOOKA-AI mark: a Z built from a neural network with a rocket,
@@ -100,12 +121,35 @@ export function ZookaLogoV2({
 }) {
   const markWidth = Math.round(height * (305 / 263));
   return (
-    <span aria-label="ZOOKA-AI" className={className} role="img" style={{ alignItems: "center", display: "inline-flex", gap: Math.round(height * 0.25) }}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img alt="" decoding="async" height={height} src="/brand/v2/zooka-mark.png" width={markWidth} />
+    <span
+      aria-label="ZOOKA-AI"
+      className={className}
+      role="img"
+      style={{
+        alignItems: "center",
+        display: "inline-flex",
+        gap: Math.round(height * 0.25),
+      }}
+    >
+      <Image
+        alt=""
+        decoding="async"
+        height={height}
+        loading="eager"
+        src="/brand/v2/zooka-mark.png"
+        unoptimized
+        width={markWidth}
+      />
       {withWordmark ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img alt="" decoding="async" height={Math.round(height * 0.5)} src="/brand/v2/zooka-wordmark.png" width={Math.round(height * 0.5 * (342 / 66))} />
+        <Image
+          alt=""
+          decoding="async"
+          height={Math.round(height * 0.5)}
+          loading="eager"
+          src="/brand/v2/zooka-wordmark.png"
+          unoptimized
+          width={Math.round(height * 0.5 * (342 / 66))}
+        />
       ) : null}
     </span>
   );

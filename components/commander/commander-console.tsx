@@ -1,8 +1,7 @@
 "use client";
 
-import { TaskExecutionPanel } from "@/components/commander/task-execution-panel";
-
 import { useCallback, useMemo, useState } from "react";
+import { TaskExecutionPanel } from "@/components/commander/task-execution-panel";
 
 import {
   AlertDialog,
@@ -36,7 +35,7 @@ import { canOffer } from "./permissions";
  * role. A disabled button that can never work is the thing this screen avoids.
  */
 
-export type CommanderTask = {
+export interface CommanderTask {
   id: string;
   title: string;
   instruction: string;
@@ -49,9 +48,9 @@ export type CommanderTask = {
   createdAt: string | Date;
   claimedAt: string | Date | null;
   reportedAt: string | Date | null;
-};
+}
 
-export type CommanderApproval = {
+export interface CommanderApproval {
   id: string;
   taskId: string | null;
   reason: string;
@@ -60,26 +59,26 @@ export type CommanderApproval = {
   decidedBy: string | null;
   decidedAt: string | Date | null;
   createdAt: string | Date;
-};
+}
 
-export type CommanderDecision = {
+export interface CommanderDecision {
   id: string;
   taskId: string | null;
   title: string;
   body: string;
   state: string;
   createdAt: string | Date;
-};
+}
 
-export type CommanderAgent = {
+export interface CommanderAgent {
   id: string;
   slug: string;
   displayName: string;
   role: string;
   lastSeenAt: string | Date | null;
-};
+}
 
-type Props = {
+interface Props {
   lang: Lang;
   canManage: boolean;
   currentUserId: string;
@@ -88,7 +87,7 @@ type Props = {
   initialApprovals: CommanderApproval[];
   initialDecisions: CommanderDecision[];
   agents: CommanderAgent[];
-};
+}
 
 type Pending =
   | { kind: "cancel"; task: CommanderTask }
@@ -96,7 +95,10 @@ type Pending =
   | { kind: "approve"; approval: CommanderApproval }
   | { kind: "reject"; approval: CommanderApproval };
 
-type ApiFailure = { status: number; reason?: string };
+interface ApiFailure {
+  status: number;
+  reason?: string;
+}
 
 async function callApi(path: string, init?: RequestInit): Promise<unknown> {
   let response: Response;
@@ -115,7 +117,11 @@ async function callApi(path: string, init?: RequestInit): Promise<unknown> {
       status: response.status,
       reason:
         (body as { reason?: string }).reason ??
-        (response.status === 401 ? "unauthorized" : response.status === 403 ? "forbidden" : undefined),
+        (response.status === 401
+          ? "unauthorized"
+          : response.status === 403
+            ? "forbidden"
+            : undefined),
     } satisfies ApiFailure;
   }
   return body;
@@ -138,10 +144,14 @@ export function CommanderConsole({
 }: Props) {
   const copy = copyOf(lang);
   const [tasks, setTasks] = useState<CommanderTask[]>(initialTasks);
-  const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
+  const [nextCursor, setNextCursor] = useState<string | null>(
+    initialNextCursor
+  );
   const [loadingMore, setLoadingMore] = useState(false);
-  const [approvals, setApprovals] = useState<CommanderApproval[]>(initialApprovals);
-  const [decisions, setDecisions] = useState<CommanderDecision[]>(initialDecisions);
+  const [approvals, setApprovals] =
+    useState<CommanderApproval[]>(initialApprovals);
+  const [decisions, setDecisions] =
+    useState<CommanderDecision[]>(initialDecisions);
 
   const [tab, setTab] = useState<"history" | "approvals" | "create">("history");
   const [busy, setBusy] = useState<string | null>(null);
@@ -160,12 +170,12 @@ export function CommanderConsole({
 
   const agentName = useMemo(() => {
     const map = new Map(agents.map((a) => [a.id, a.displayName || a.slug]));
-    return (id: string | null) => (id ? map.get(id) ?? id.slice(0, 8) : "—");
+    return (id: string | null) => (id ? (map.get(id) ?? id.slice(0, 8)) : "—");
   }, [agents]);
 
   const taskTitle = useMemo(() => {
     const map = new Map(tasks.map((t) => [t.id, t.title]));
-    return (id: string | null) => (id ? map.get(id) ?? id.slice(0, 8) : "—");
+    return (id: string | null) => (id ? (map.get(id) ?? id.slice(0, 8)) : "—");
   }, [tasks]);
 
   const refresh = useCallback(async () => {
@@ -177,11 +187,18 @@ export function CommanderConsole({
         callApi("/api/agents/approvals?limit=100"),
         callApi("/api/agents/decisions?limit=200"),
       ]);
-      const first = taskBody as { tasks: CommanderTask[]; nextCursor?: string | null };
+      const first = taskBody as {
+        tasks: CommanderTask[];
+        nextCursor?: string | null;
+      };
       setTasks(first.tasks ?? []);
       setNextCursor(first.nextCursor ?? null);
-      setApprovals((approvalBody as { approvals: CommanderApproval[] }).approvals ?? []);
-      setDecisions((decisionBody as { decisions: CommanderDecision[] }).decisions ?? []);
+      setApprovals(
+        (approvalBody as { approvals: CommanderApproval[] }).approvals ?? []
+      );
+      setDecisions(
+        (decisionBody as { decisions: CommanderDecision[] }).decisions ?? []
+      );
     } catch (error) {
       setFailure(errorText(lang, (error as ApiFailure).reason));
     } finally {
@@ -212,7 +229,9 @@ export function CommanderConsole({
    * comes from the server and is passed back untouched.
    */
   const loadMore = useCallback(async () => {
-    if (!nextCursor || loadingMore) return;
+    if (!nextCursor || loadingMore) {
+      return;
+    }
     setLoadingMore(true);
     setFailure(null);
     try {
@@ -221,7 +240,10 @@ export function CommanderConsole({
       )) as { tasks: CommanderTask[]; nextCursor: string | null };
       setTasks((current) => {
         const seen = new Set(current.map((task) => task.id));
-        return [...current, ...(body.tasks ?? []).filter((task) => !seen.has(task.id))];
+        return [
+          ...current,
+          ...(body.tasks ?? []).filter((task) => !seen.has(task.id)),
+        ];
       });
       setNextCursor(body.nextCursor ?? null);
     } catch (error) {
@@ -231,25 +253,49 @@ export function CommanderConsole({
     }
   }, [nextCursor, loadingMore, lang]);
 
-  const openTask = openTaskId ? tasks.find((t) => t.id === openTaskId) ?? null : null;
+  const openTask = openTaskId
+    ? (tasks.find((t) => t.id === openTaskId) ?? null)
+    : null;
 
   function confirmTitle() {
-    if (!pending) return "";
-    if (pending.kind === "cancel") return copy.confirm.cancelTitle;
-    if (pending.kind === "retry") return copy.confirm.retryTitle;
-    return pending.kind === "approve" ? copy.confirm.approveTitle : copy.confirm.rejectTitle;
+    if (!pending) {
+      return "";
+    }
+    if (pending.kind === "cancel") {
+      return copy.confirm.cancelTitle;
+    }
+    if (pending.kind === "retry") {
+      return copy.confirm.retryTitle;
+    }
+    return pending.kind === "approve"
+      ? copy.confirm.approveTitle
+      : copy.confirm.rejectTitle;
   }
 
   function confirmBody() {
-    if (!pending) return "";
-    if (pending.kind === "cancel") return copy.confirm.cancelBody;
-    if (pending.kind === "retry") return copy.confirm.retryBody;
-    return pending.kind === "approve" ? copy.confirm.approveBody : copy.confirm.rejectBody;
+    if (!pending) {
+      return "";
+    }
+    if (pending.kind === "cancel") {
+      return copy.confirm.cancelBody;
+    }
+    if (pending.kind === "retry") {
+      return copy.confirm.retryBody;
+    }
+    return pending.kind === "approve"
+      ? copy.confirm.approveBody
+      : copy.confirm.rejectBody;
   }
 
   async function confirm() {
-    if (!pending) return;
-    const why = reason.trim() || (pending.kind === "cancel" ? "cancelled from the console" : "from the console");
+    if (!pending) {
+      return;
+    }
+    const why =
+      reason.trim() ||
+      (pending.kind === "cancel"
+        ? "cancelled from the console"
+        : "from the console");
     const target = pending;
     setPending(null);
     setReason("");
@@ -282,7 +328,9 @@ export function CommanderConsole({
         method: "POST",
         body: JSON.stringify({ decision }),
       });
-      return decision === "approved" ? copy.resultOk.approved : copy.resultOk.rejected;
+      return decision === "approved"
+        ? copy.resultOk.approved
+        : copy.resultOk.rejected;
     });
   }
 
@@ -298,7 +346,12 @@ export function CommanderConsole({
           approvalRequired: form.approvalRequired,
         }),
       });
-      setForm({ title: "", instruction: "", priority: "normal", approvalRequired: false });
+      setForm({
+        title: "",
+        instruction: "",
+        priority: "normal",
+        approvalRequired: false,
+      });
       setTab("history");
       return copy.resultOk.created;
     });
@@ -314,37 +367,57 @@ export function CommanderConsole({
           : "secondary";
 
   return (
-    <div dir={lang === "ar" ? "rtl" : "ltr"} className="flex w-full flex-col gap-4">
+    <div
+      className="flex w-full flex-col gap-4"
+      dir={lang === "ar" ? "rtl" : "ltr"}
+    >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="text-start">
-          <h1 className="text-2xl font-semibold tracking-tight">{copy.title}</h1>
-          <p className="text-sm text-muted-foreground">{copy.subtitle}</p>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {copy.title}
+          </h1>
+          <p className="text-muted-foreground text-sm">{copy.subtitle}</p>
         </div>
-        <Button variant="outline" onClick={refresh} disabled={busy !== null} aria-busy={busy === "refresh"}>
+        <Button
+          aria-busy={busy === "refresh"}
+          disabled={busy !== null}
+          onClick={refresh}
+          variant="outline"
+        >
           {busy === "refresh" ? copy.loading : copy.refresh}
         </Button>
       </header>
 
-      {!canManage ? <p className="text-sm text-muted-foreground">{copy.readOnly}</p> : null}
+      {canManage ? null : (
+        <p className="text-muted-foreground text-sm">{copy.readOnly}</p>
+      )}
 
       {/* One live region for every outcome, so a screen reader hears the result
           of an action without the focus moving. */}
-      <div aria-live="polite" role="status" className="min-h-5 text-sm">
-        {failure ? <span className="text-destructive">{failure}</span> : notice ? <span>{notice}</span> : null}
+      <div aria-live="polite" className="min-h-5 text-sm" role="status">
+        {failure ? (
+          <span className="text-destructive">{failure}</span>
+        ) : notice ? (
+          <span>{notice}</span>
+        ) : null}
       </div>
 
-      <div role="tablist" aria-label={copy.title} className="flex flex-wrap gap-2">
+      <div
+        aria-label={copy.title}
+        className="flex flex-wrap gap-2"
+        role="tablist"
+      >
         {(["history", "approvals", "create"] as const).map((key) => (
           <Button
-            key={key}
-            role="tab"
             aria-selected={tab === key}
-            variant={tab === key ? "default" : "outline"}
+            key={key}
             onClick={() => setTab(key)}
+            role="tab"
+            variant={tab === key ? "default" : "outline"}
           >
             {copy.tabs[key]}
             {key === "approvals" && pendingApprovals.length > 0 ? (
-              <span className="ms-2 rounded-full bg-primary-foreground/20 px-2 text-xs">
+              <span className="bg-primary-foreground/20 ms-2 rounded-full px-2 text-xs">
                 {pendingApprovals.length}
               </span>
             ) : null}
@@ -353,111 +426,166 @@ export function CommanderConsole({
       </div>
 
       {tab === "history" ? (
-        <section role="tabpanel" aria-label={copy.tabs.history} className="flex flex-col gap-3">
+        <section
+          aria-label={copy.tabs.history}
+          className="flex flex-col gap-3"
+          role="tabpanel"
+        >
           {tasks.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{copy.empty.tasks}</p>
+            <p className="text-muted-foreground text-sm">{copy.empty.tasks}</p>
           ) : (
             <>
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[44rem] text-start text-sm" aria-label={copy.tabs.history}>
-                <thead className="bg-muted/50">
-                  <tr>
-                    <th scope="col" className="p-3 text-start font-medium">{copy.columns.task}</th>
-                    <th scope="col" className="p-3 text-start font-medium">{copy.columns.status}</th>
-                    <th scope="col" className="p-3 text-start font-medium">{copy.columns.agent}</th>
-                    <th scope="col" className="p-3 text-start font-medium">{copy.columns.created}</th>
-                    <th scope="col" className="p-3 text-start font-medium">{copy.columns.reported}</th>
-                    <th scope="col" className="p-3 text-start font-medium">{copy.actions.view}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tasks.map((task) => (
-                    <tr key={task.id} className="border-t align-top">
-                      <td className="p-3 font-medium">{task.title}</td>
-                      <td className="p-3">
-                        <Badge variant={statusTone(task.status)}>{statusLabel(lang, task.status)}</Badge>
-                      </td>
-                      <td className="p-3 text-muted-foreground">{agentName(task.ownerAgentId)}</td>
-                      <td className="p-3 text-muted-foreground">{formatStamp(task.createdAt, lang)}</td>
-                      <td className="p-3 text-muted-foreground">{formatStamp(task.reportedAt, lang)}</td>
-                      <td className="p-3">
-                        <Button size="sm" variant="outline" onClick={() => setOpenTaskId(task.id)}>
-                          {copy.actions.view}
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {nextCursor ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={loadMore}
-                  disabled={loadingMore}
-                  aria-busy={loadingMore}
-                  aria-label={copy.paging.loadMore}
+              <div className="overflow-x-auto rounded-lg border">
+                <table
+                  aria-label={copy.tabs.history}
+                  className="w-full min-w-[44rem] text-start text-sm"
                 >
-                  {loadingMore ? copy.paging.loadingMore : copy.paging.loadMore}
-                </Button>
-              ) : (
-                <p className="text-xs text-muted-foreground">{copy.paging.allLoaded}</p>
-              )}
-              <p className="text-xs text-muted-foreground" aria-live="polite">
-                {tasks.length} {copy.paging.shown}
-              </p>
-            </div>
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="p-3 text-start font-medium" scope="col">
+                        {copy.columns.task}
+                      </th>
+                      <th className="p-3 text-start font-medium" scope="col">
+                        {copy.columns.status}
+                      </th>
+                      <th className="p-3 text-start font-medium" scope="col">
+                        {copy.columns.agent}
+                      </th>
+                      <th className="p-3 text-start font-medium" scope="col">
+                        {copy.columns.created}
+                      </th>
+                      <th className="p-3 text-start font-medium" scope="col">
+                        {copy.columns.reported}
+                      </th>
+                      <th className="p-3 text-start font-medium" scope="col">
+                        {copy.actions.view}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tasks.map((task) => (
+                      <tr className="border-t align-top" key={task.id}>
+                        <td className="p-3 font-medium">{task.title}</td>
+                        <td className="p-3">
+                          <Badge variant={statusTone(task.status)}>
+                            {statusLabel(lang, task.status)}
+                          </Badge>
+                        </td>
+                        <td className="text-muted-foreground p-3">
+                          {agentName(task.ownerAgentId)}
+                        </td>
+                        <td className="text-muted-foreground p-3">
+                          {formatStamp(task.createdAt, lang)}
+                        </td>
+                        <td className="text-muted-foreground p-3">
+                          {formatStamp(task.reportedAt, lang)}
+                        </td>
+                        <td className="p-3">
+                          <Button
+                            onClick={() => setOpenTaskId(task.id)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            {copy.actions.view}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {nextCursor ? (
+                  <Button
+                    aria-busy={loadingMore}
+                    aria-label={copy.paging.loadMore}
+                    disabled={loadingMore}
+                    onClick={loadMore}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {loadingMore
+                      ? copy.paging.loadingMore
+                      : copy.paging.loadMore}
+                  </Button>
+                ) : (
+                  <p className="text-muted-foreground text-xs">
+                    {copy.paging.allLoaded}
+                  </p>
+                )}
+                <p aria-live="polite" className="text-muted-foreground text-xs">
+                  {tasks.length} {copy.paging.shown}
+                </p>
+              </div>
             </>
           )}
         </section>
       ) : null}
 
       {tab === "approvals" ? (
-        <section role="tabpanel" aria-label={copy.tabs.approvals} className="flex flex-col gap-3">
+        <section
+          aria-label={copy.tabs.approvals}
+          className="flex flex-col gap-3"
+          role="tabpanel"
+        >
           {pendingApprovals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{copy.empty.approvals}</p>
+            <p className="text-muted-foreground text-sm">
+              {copy.empty.approvals}
+            </p>
           ) : (
             pendingApprovals.map((approval) => (
-              <Card key={approval.id} className="flex flex-col gap-2 p-4">
+              <Card className="flex flex-col gap-2 p-4" key={approval.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium">{taskTitle(approval.taskId)}</p>
-                  <Badge variant="secondary">{statusLabel(lang, approval.status)}</Badge>
+                  <Badge variant="secondary">
+                    {statusLabel(lang, approval.status)}
+                  </Badge>
                 </div>
-                <p className="text-sm text-muted-foreground">{approval.reason}</p>
-                <dl className="grid grid-cols-1 gap-1 text-xs text-muted-foreground sm:grid-cols-3">
+                <p className="text-muted-foreground text-sm">
+                  {approval.reason}
+                </p>
+                <dl className="text-muted-foreground grid grid-cols-1 gap-1 text-xs sm:grid-cols-3">
                   <div>
-                    <dt className="inline font-medium">{copy.approval.requestedBy}: </dt>
-                    <dd className="inline">{agentName(approval.requestedBy)}</dd>
+                    <dt className="inline font-medium">
+                      {copy.approval.requestedBy}:{" "}
+                    </dt>
+                    <dd className="inline">
+                      {agentName(approval.requestedBy)}
+                    </dd>
                   </div>
                   <div>
-                    <dt className="inline font-medium">{copy.columns.created}: </dt>
-                    <dd className="inline">{formatStamp(approval.createdAt, lang)}</dd>
+                    <dt className="inline font-medium">
+                      {copy.columns.created}:{" "}
+                    </dt>
+                    <dd className="inline">
+                      {formatStamp(approval.createdAt, lang)}
+                    </dd>
                   </div>
                 </dl>
                 {canOffer("decide", { canManage, status: approval.status }) ? (
                   <div className="flex flex-wrap gap-2">
                     <Button
-                      size="sm"
-                      disabled={busy !== null}
                       aria-busy={busy === `approved:${approval.id}`}
+                      disabled={busy !== null}
                       onClick={() => setPending({ kind: "approve", approval })}
+                      size="sm"
                     >
                       {copy.actions.approve}
                     </Button>
                     <Button
+                      aria-busy={busy === `rejected:${approval.id}`}
+                      disabled={busy !== null}
+                      onClick={() => setPending({ kind: "reject", approval })}
                       size="sm"
                       variant="destructive"
-                      disabled={busy !== null}
-                      aria-busy={busy === `rejected:${approval.id}`}
-                      onClick={() => setPending({ kind: "reject", approval })}
                     >
                       {copy.actions.reject}
                     </Button>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">{copy.errors.owner_or_admin_required}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {copy.errors.owner_or_admin_required}
+                  </p>
                 )}
               </Card>
             ))
@@ -466,40 +594,46 @@ export function CommanderConsole({
       ) : null}
 
       {tab === "create" ? (
-        <section role="tabpanel" aria-label={copy.tabs.create}>
+        <section aria-label={copy.tabs.create} role="tabpanel">
           <Card className="p-4">
             <form className="flex flex-col gap-3" onSubmit={createTask}>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="cmdr-title">{copy.form.title}</Label>
                 <Input
-                  id="cmdr-title"
-                  value={form.title}
-                  maxLength={200}
-                  required
                   disabled={!canManage || busy !== null}
+                  id="cmdr-title"
+                  maxLength={200}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  required
+                  value={form.title}
                 />
               </div>
               <div className="flex flex-col gap-1">
-                <Label htmlFor="cmdr-instruction">{copy.form.instruction}</Label>
+                <Label htmlFor="cmdr-instruction">
+                  {copy.form.instruction}
+                </Label>
                 <textarea
+                  className="focus-visible:ring-ring w-full rounded-md border bg-transparent p-2 text-sm focus-visible:ring-2 focus-visible:outline-none"
+                  disabled={!canManage || busy !== null}
                   id="cmdr-instruction"
-                  value={form.instruction}
+                  onChange={(e) =>
+                    setForm({ ...form, instruction: e.target.value })
+                  }
                   required
                   rows={4}
-                  disabled={!canManage || busy !== null}
-                  onChange={(e) => setForm({ ...form, instruction: e.target.value })}
-                  className="w-full rounded-md border bg-transparent p-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={form.instruction}
                 />
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="cmdr-priority">{copy.form.priority}</Label>
                 <select
-                  id="cmdr-priority"
-                  value={form.priority}
-                  disabled={!canManage || busy !== null}
-                  onChange={(e) => setForm({ ...form, priority: e.target.value })}
                   className="w-full rounded-md border bg-transparent p-2 text-sm sm:w-48"
+                  disabled={!canManage || busy !== null}
+                  id="cmdr-priority"
+                  onChange={(e) =>
+                    setForm({ ...form, priority: e.target.value })
+                  }
+                  value={form.priority}
                 >
                   {(["low", "normal", "high"] as const).map((p) => (
                     <option key={p} value={p}>
@@ -510,19 +644,29 @@ export function CommanderConsole({
               </div>
               <div className="flex items-start gap-2">
                 <input
-                  id="cmdr-approval"
-                  type="checkbox"
                   checked={form.approvalRequired}
-                  disabled={!canManage || busy !== null}
-                  onChange={(e) => setForm({ ...form, approvalRequired: e.target.checked })}
                   className="mt-1 size-4"
+                  disabled={!canManage || busy !== null}
+                  id="cmdr-approval"
+                  onChange={(e) =>
+                    setForm({ ...form, approvalRequired: e.target.checked })
+                  }
+                  type="checkbox"
                 />
                 <div className="text-start">
-                  <Label htmlFor="cmdr-approval">{copy.form.approvalRequired}</Label>
-                  <p className="text-xs text-muted-foreground">{copy.form.approvalRequiredHint}</p>
+                  <Label htmlFor="cmdr-approval">
+                    {copy.form.approvalRequired}
+                  </Label>
+                  <p className="text-muted-foreground text-xs">
+                    {copy.form.approvalRequiredHint}
+                  </p>
                 </div>
               </div>
-              <Button type="submit" disabled={!canManage || busy !== null} aria-busy={busy === "create"}>
+              <Button
+                aria-busy={busy === "create"}
+                disabled={!canManage || busy !== null}
+                type="submit"
+              >
                 {busy === "create" ? copy.saving : copy.actions.submit}
               </Button>
             </form>
@@ -535,47 +679,73 @@ export function CommanderConsole({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="text-start">
               <h2 className="text-lg font-semibold">{openTask.title}</h2>
-              <p className="text-sm text-muted-foreground">{openTask.instruction}</p>
+              <p className="text-muted-foreground text-sm">
+                {openTask.instruction}
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={statusTone(openTask.status)}>{statusLabel(lang, openTask.status)}</Badge>
-              <Button size="sm" variant="outline" onClick={() => setOpenTaskId(null)}>
+              <Badge variant={statusTone(openTask.status)}>
+                {statusLabel(lang, openTask.status)}
+              </Badge>
+              <Button
+                onClick={() => setOpenTaskId(null)}
+                size="sm"
+                variant="outline"
+              >
                 {copy.actions.close}
               </Button>
             </div>
           </div>
 
-          <TaskExecutionPanel taskId={openTask.id} lang={lang} canManage={canManage} onChanged={refresh} />
+          <TaskExecutionPanel
+            canManage={canManage}
+            lang={lang}
+            onChanged={refresh}
+            taskId={openTask.id}
+          />
 
           <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
             <div>
               <dt className="font-medium">{copy.columns.agent}</dt>
-              <dd className="text-muted-foreground">{agentName(openTask.ownerAgentId)}</dd>
+              <dd className="text-muted-foreground">
+                {agentName(openTask.ownerAgentId)}
+              </dd>
             </div>
             <div>
               <dt className="font-medium">{copy.columns.created}</dt>
-              <dd className="text-muted-foreground">{formatStamp(openTask.createdAt, lang)}</dd>
+              <dd className="text-muted-foreground">
+                {formatStamp(openTask.createdAt, lang)}
+              </dd>
             </div>
             <div>
               <dt className="font-medium">{copy.columns.claimed}</dt>
-              <dd className="text-muted-foreground">{formatStamp(openTask.claimedAt, lang)}</dd>
+              <dd className="text-muted-foreground">
+                {formatStamp(openTask.claimedAt, lang)}
+              </dd>
             </div>
             <div>
               <dt className="font-medium">{copy.columns.reported}</dt>
-              <dd className="text-muted-foreground">{formatStamp(openTask.reportedAt, lang)}</dd>
+              <dd className="text-muted-foreground">
+                {formatStamp(openTask.reportedAt, lang)}
+              </dd>
             </div>
           </dl>
 
           <div>
             <p className="text-sm font-medium">{copy.detail.history}</p>
             {historyOf(decisions, openTask.id).length === 0 ? (
-              <p className="text-sm text-muted-foreground">{copy.empty.history}</p>
+              <p className="text-muted-foreground text-sm">
+                {copy.empty.history}
+              </p>
             ) : (
               <ul className="flex flex-col gap-1">
                 {historyOf(decisions, openTask.id).map((event) => (
-                  <li key={event.id} className="rounded-md border p-2 text-sm">
+                  <li className="rounded-md border p-2 text-sm" key={event.id}>
                     <span className="font-medium">{event.title}</span>
-                    <span className="text-muted-foreground"> — {formatStamp(event.createdAt, lang)}</span>
+                    <span className="text-muted-foreground">
+                      {" "}
+                      — {formatStamp(event.createdAt, lang)}
+                    </span>
                     <p className="text-muted-foreground">{event.body}</p>
                   </li>
                 ))}
@@ -587,20 +757,20 @@ export function CommanderConsole({
             <div className="flex flex-wrap gap-2">
               {canOffer("cancel", { canManage, status: openTask.status }) ? (
                 <Button
-                  variant="destructive"
-                  disabled={busy !== null}
                   aria-busy={busy === `cancel:${openTask.id}`}
+                  disabled={busy !== null}
                   onClick={() => setPending({ kind: "cancel", task: openTask })}
+                  variant="destructive"
                 >
                   {copy.actions.cancel}
                 </Button>
               ) : null}
               {canOffer("retry", { canManage, status: openTask.status }) ? (
                 <Button
-                  variant="outline"
-                  disabled={busy !== null}
                   aria-busy={busy === `retry:${openTask.id}`}
+                  disabled={busy !== null}
                   onClick={() => setPending({ kind: "retry", task: openTask })}
+                  variant="outline"
                 >
                   {copy.actions.retry}
                 </Button>
@@ -610,7 +780,10 @@ export function CommanderConsole({
         </Card>
       ) : null}
 
-      <AlertDialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
+      <AlertDialog
+        onOpenChange={(open) => !open && setPending(null)}
+        open={pending !== null}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirmTitle()}</AlertDialogTitle>
@@ -620,14 +793,14 @@ export function CommanderConsole({
             <Label htmlFor="cmdr-reason">{copy.confirm.reasonLabel}</Label>
             <Input
               id="cmdr-reason"
-              value={reason}
-              placeholder={copy.confirm.reasonPlaceholder}
               onChange={(e) => setReason(e.target.value)}
+              placeholder={copy.confirm.reasonPlaceholder}
+              value={reason}
             />
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel>{copy.actions.close}</AlertDialogCancel>
-            <AlertDialogAction onClick={confirm} disabled={busy !== null}>
+            <AlertDialogAction disabled={busy !== null} onClick={confirm}>
               {busy ? copy.saving : copy.actions.confirm}
             </AlertDialogAction>
           </AlertDialogFooter>

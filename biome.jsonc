@@ -27,6 +27,12 @@
       "!!**/*.yaml"
     ]
   },
+  "overrides": [
+    {
+      "includes": ["**/*.module.css"],
+      "css": { "parser": { "cssModules": true } }
+    }
+  ],
   "linter": {
     "rules": {
       "suspicious": {

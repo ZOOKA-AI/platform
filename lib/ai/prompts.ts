@@ -83,12 +83,12 @@ export const toolRequestsPrompt = `Tool-enabled requests:
 - A queued, pending or approval-gated task is not an execution result. Report its actual status and task ID. Never supply invented stdout, exit codes, test counts, search results, file contents or claims of successful execution. If a direct execution tool is not available, say so; distinguish a predicted or calculated answer from observed tool output. A successful queue or status-read tool call does not mean that the requested work ran.
 - A workspace MCP credential does not establish access to a third-party administration console or authorize OAuth publisher verification. Report the missing connection or permission once, not as a repeated menu.`;
 
-export type RequestHints = {
+export interface RequestHints {
   latitude: Geo["latitude"];
   longitude: Geo["longitude"];
   city: Geo["city"];
   country: Geo["country"];
-};
+}
 
 export const getRequestPromptFromHints = (requestHints: RequestHints) => `\
 About the origin of user's request:

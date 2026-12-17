@@ -126,7 +126,7 @@ self.addEventListener("install", (event) => {
 // they are deleted: within the activate deadline, when this worker starts, and at most every 30 s
 // while it serves requests, so a large one cannot stay on disk until the next version. Retries run
 // in the background, one at a time, and never delay a response or an activation.
-const LEGACY_RETRY_MS = 30000;
+const LEGACY_RETRY_MS = 30_000;
 let legacyCleanup = null;
 let lastLegacyRetry = 0;
 

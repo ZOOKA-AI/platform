@@ -3,12 +3,12 @@ import { registryModel } from "./routing/registry";
 
 export const DEFAULT_CHAT_MODEL = "openai/gpt-4.1-mini";
 
-export type ChatModel = {
+export interface ChatModel {
   id: string;
   name: string;
   provider: string;
   description: string;
-};
+}
 
 export const chatModels: ChatModel[] = [
   // Anthropic
@@ -90,13 +90,17 @@ export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {
 };
 
 export function normalizeModelId(modelId: string): string {
-  return Object.hasOwn(LEGACY_MODEL_ALIASES, modelId) ? LEGACY_MODEL_ALIASES[modelId] : modelId;
+  return Object.hasOwn(LEGACY_MODEL_ALIASES, modelId)
+    ? LEGACY_MODEL_ALIASES[modelId]
+    : modelId;
 }
 
 export function modelSupportsTools(modelId: string) {
   // The registry records tool support per model, from the gateway's own tags.
   const known = registryModel(modelId);
-  if (known) return known.tools;
+  if (known) {
+    return known.tools;
+  }
   return (
     !modelId.endsWith("-thinking") &&
     !(modelId.includes("reasoning") && !modelId.includes("non-reasoning"))

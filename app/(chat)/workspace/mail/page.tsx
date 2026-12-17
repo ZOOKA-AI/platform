@@ -1,15 +1,14 @@
 import { redirect } from "next/navigation";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { pgError } from "@/lib/db/errors";
 import { getLang } from "@/lib/i18n";
 import { listFolder } from "@/lib/mail/isolation";
 import { MAIL_PROVIDERS } from "@/lib/mail/providers";
+import { renderMailBody } from "@/lib/mail/render-body";
 import { createMailRepository } from "@/lib/mail/repository";
-import { sanitizeHtml } from "@/lib/mail/sanitize";
 import { isMailFolder, type MailFolder } from "@/lib/mail/types";
-
 import { MailClient } from "./mail-client";
-import { pgError } from "@/lib/db/errors";
 
 /**
  * Names the failure so the panel can say something true.
@@ -18,11 +17,17 @@ import { pgError } from "@/lib/db/errors";
  * identical from the outside and need different fixes, so the message must not
  * guess.
  */
-function classifyFailure(error: unknown): "tables_missing" | "service_connection" | "unknown" {
+function classifyFailure(
+  error: unknown
+): "tables_missing" | "service_connection" | "unknown" {
   const details = pgError(error);
   const message = `${details.code ?? ""} ${details.message}`;
-  if (message.includes("DATABASE_URL_SERVICE")) return "service_connection";
-  if (/relation .* does not exist|undefined_table|42P01/i.test(message)) return "tables_missing";
+  if (message.includes("DATABASE_URL_SERVICE")) {
+    return "service_connection";
+  }
+  if (/relation .* does not exist|undefined_table|42P01/i.test(message)) {
+    return "tables_missing";
+  }
   return "unknown";
 }
 
@@ -44,7 +49,9 @@ export default async function MailPage({
   searchParams: Promise<{ box?: string; folder?: string }>;
 }) {
   const context = await getWorkspaceContext();
-  if (!context?.user?.organizationId || !context.user.id) redirect("/login");
+  if (!context?.user?.organizationId || !context.user.id) {
+    redirect("/login");
+  }
 
   const organizationId = context.user.organizationId;
   const userId = context.user.id;
@@ -53,7 +60,8 @@ export default async function MailPage({
   const lang = await getLang();
 
   const repo = createMailRepository();
-  let failure: "tables_missing" | "service_connection" | "unknown" | null = null;
+  let failure: "tables_missing" | "service_connection" | "unknown" | null =
+    null;
   let addresses: Awaited<ReturnType<typeof repo.listAddresses>> = [];
   let drafts: Awaited<ReturnType<typeof repo.listDrafts>> = [];
 
@@ -64,7 +72,8 @@ export default async function MailPage({
     failure = classifyFailure(error);
   }
 
-  const active = addresses.find((entry) => entry.id === box) ?? addresses[0] ?? null;
+  const active =
+    addresses.find((entry) => entry.id === box) ?? addresses[0] ?? null;
 
   let messages: Array<{
     id: string;
@@ -72,7 +81,7 @@ export default async function MailPage({
     fromName: string | null;
     subject: string | null;
     snippet: string | null;
-    bodyHtml: string;
+    body: React.ReactNode;
     receivedAt: string;
     isRead: boolean;
     aiSummary: string | null;
@@ -94,7 +103,7 @@ export default async function MailPage({
           fromName: message.fromName,
           subject: message.subject,
           snippet: message.snippet,
-          bodyHtml: sanitizeHtml(message.bodyHtml ?? message.bodyText ?? ""),
+          body: renderMailBody(message.bodyHtml ?? message.bodyText ?? ""),
           receivedAt: message.receivedAt.toISOString(),
           isRead: message.isRead,
           aiSummary: message.aiSummary,
@@ -108,17 +117,8 @@ export default async function MailPage({
 
   return (
     <MailClient
-      lang={lang === "ar" ? "ar" : "en"}
-      failure={failure}
       activeFolder={activeFolder}
-      mailboxes={addresses.map((entry) => ({
-        id: entry.id,
-        address: entry.address,
-        status: entry.status,
-        provider: entry.provider,
-      }))}
       activeMailboxId={active?.id ?? null}
-      messages={messages}
       drafts={drafts.map((draft) => ({
         id: draft.id,
         subject: draft.subject,
@@ -126,6 +126,15 @@ export default async function MailPage({
         aiGenerated: draft.aiGenerated,
         updatedAt: draft.updatedAt.toISOString(),
       }))}
+      failure={failure}
+      lang={lang === "ar" ? "ar" : "en"}
+      mailboxes={addresses.map((entry) => ({
+        id: entry.id,
+        address: entry.address,
+        status: entry.status,
+        provider: entry.provider,
+      }))}
+      messages={messages}
       providers={MAIL_PROVIDERS.map((provider) => ({
         id: provider.id,
         label: lang === "ar" ? provider.labelAr : provider.label,

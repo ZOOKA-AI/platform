@@ -9,7 +9,9 @@ import { ShareButtons } from "./share-buttons";
 
 export default async function RewardsPage() {
   const context = await getWorkspaceContext();
-  if (!context) redirect("/login");
+  if (!context) {
+    redirect("/login");
+  }
 
   const lang = await getLang();
   const ar = lang === "ar";
@@ -34,21 +36,36 @@ export default async function RewardsPage() {
       : "Points are promotional and cannot be converted to cash or payment credit.",
   };
 
-  const textAr = "انضم إلى ZOOKA-AI، منصة وكلاء الذكاء الاصطناعي لشركات الخدمات:";
+  const textAr =
+    "انضم إلى ZOOKA-AI، منصة وكلاء الذكاء الاصطناعي لشركات الخدمات:";
   const textEn = "Join ZOOKA-AI, the AI agent platform for service businesses:";
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6" dir={ar ? "rtl" : "ltr"}>
+    <div
+      className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6"
+      dir={ar ? "rtl" : "ltr"}
+    >
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold text-foreground">{labels.title}</h1>
-        <p className="text-sm text-muted-foreground">{labels.subtitle}</p>
+        <h1 className="text-foreground text-2xl font-semibold">
+          {labels.title}
+        </h1>
+        <p className="text-muted-foreground text-sm">{labels.subtitle}</p>
       </header>
 
-      <section className="rounded-2xl border bg-card p-4">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">{labels.yourLink}</p>
-        <p className="mt-1 break-all font-mono text-sm text-[#2E86AB]">{link}</p>
+      <section className="bg-card rounded-2xl border p-4">
+        <p className="text-muted-foreground text-xs tracking-wide uppercase">
+          {labels.yourLink}
+        </p>
+        <p className="mt-1 font-mono text-sm break-all text-[#2E86AB]">
+          {link}
+        </p>
         <div className="mt-4">
-          <ShareButtons link={link} textAr={textAr} textEn={textEn} lang={lang} />
+          <ShareButtons
+            lang={lang}
+            link={link}
+            textAr={textAr}
+            textEn={textEn}
+          />
         </div>
       </section>
 
@@ -58,9 +75,14 @@ export default async function RewardsPage() {
           { label: labels.pending, value: summary.pendingPoints },
           { label: labels.referrals, value: summary.verifiedReferrals },
         ].map((stat) => (
-          <div key={stat.label} className="rounded-2xl border bg-card p-4 text-center">
-            <p className="text-2xl font-semibold text-foreground">{stat.value}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{stat.label}</p>
+          <div
+            className="bg-card rounded-2xl border p-4 text-center"
+            key={stat.label}
+          >
+            <p className="text-foreground text-2xl font-semibold">
+              {stat.value}
+            </p>
+            <p className="text-muted-foreground mt-1 text-xs">{stat.label}</p>
           </div>
         ))}
       </section>
@@ -71,18 +93,25 @@ export default async function RewardsPage() {
         </p>
       ) : null}
 
-      <section className="rounded-2xl border bg-card p-4">
-        <h2 className="text-sm font-semibold text-foreground">{labels.history}</h2>
+      <section className="bg-card rounded-2xl border p-4">
+        <h2 className="text-foreground text-sm font-semibold">
+          {labels.history}
+        </h2>
         {summary.history.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">{labels.empty}</p>
+          <p className="text-muted-foreground mt-2 text-sm">{labels.empty}</p>
         ) : (
           <ul className="mt-3 divide-y">
-            {summary.history.map((row, index) => (
-              <li key={`${row.kind}-${index}`} className="flex items-center justify-between py-2 text-sm">
+            {summary.history.map((row) => (
+              <li
+                className="flex items-center justify-between py-2 text-sm"
+                key={row.id}
+              >
                 <span className="text-foreground">{row.kind}</span>
                 <span className="flex items-center gap-3">
                   <span className="text-muted-foreground">{row.status}</span>
-                  <span className="font-semibold text-foreground">{row.points}</span>
+                  <span className="text-foreground font-semibold">
+                    {row.points}
+                  </span>
                 </span>
               </li>
             ))}
@@ -90,11 +119,11 @@ export default async function RewardsPage() {
         )}
       </section>
 
-      <section className="rounded-xl border border-border p-5">
+      <section className="border-border rounded-xl border p-5">
         <InviteForm lang={lang} />
       </section>
 
-      <p className="text-xs text-muted-foreground">{labels.nonCash}</p>
+      <p className="text-muted-foreground text-xs">{labels.nonCash}</p>
     </div>
   );
 }

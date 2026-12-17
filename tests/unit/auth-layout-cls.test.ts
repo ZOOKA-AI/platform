@@ -12,14 +12,24 @@ import { test } from "vitest";
  * the form arrived and pushed the footer down. The Suspense fallback was an
  * empty div, which reserves nothing.
  */
-const layout = readFileSync(join(process.cwd(), "app/(auth)/layout.tsx"), "utf8");
+const layout = readFileSync(
+  join(process.cwd(), "app/(auth)/layout.tsx"),
+  "utf8"
+);
 
 test("the auth fallback reserves a viewport height instead of nothing", () => {
   const fallback = layout.match(/fallback=\{(<div[^}]*?)\}/);
   assert.ok(fallback, "the auth layout must declare a Suspense fallback");
-  assert.match(fallback[1], /min-h-\[100svh\]/, "the fallback must reserve the height the form will occupy");
+  assert.match(
+    fallback[1],
+    /min-h-\[100svh\]/,
+    "the fallback must reserve the height the form will occupy"
+  );
 });
 
 test("the fallback is not an empty div again", () => {
-  assert.ok(!/<div dir="rtl" \/>/.test(layout), "an empty fallback is what caused the 0.467 shift");
+  assert.ok(
+    !/<div dir="rtl" \/>/.test(layout),
+    "an empty fallback is what caused the 0.467 shift"
+  );
 });

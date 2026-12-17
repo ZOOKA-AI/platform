@@ -4,7 +4,10 @@ import { unavailableModelIds } from "@/lib/ai/model-availability";
 import { chatModels } from "@/lib/ai/models";
 import { GATEWAY_FALLBACK_MODEL, gatewayCreditProbe } from "@/lib/ai/providers";
 import { refreshGatewayCreditWithin } from "@/lib/ai/routing/gateway-credit";
-import { delistedModelIds, gatewayDeniedModelIds } from "@/lib/ai/routing/registry";
+import {
+  delistedModelIds,
+  gatewayDeniedModelIds,
+} from "@/lib/ai/routing/registry";
 import { messageUnits } from "@/lib/ai/usage-units";
 
 /**
@@ -23,7 +26,10 @@ export async function GET() {
       // model's answer under the chosen model's name.
       unavailable: [
         ...new Set([
-          ...unavailableModelIds(chatModels.map((model) => model.id), process.env),
+          ...unavailableModelIds(
+            chatModels.map((model) => model.id),
+            process.env
+          ),
           ...delistedModelIds(),
           ...credit,
         ]),
@@ -35,7 +41,12 @@ export async function GET() {
       unitsByPlan: Object.fromEntries(
         (["free", "pro", "business"] as const).map((plan) => [
           plan,
-          Object.fromEntries(chatModels.map((model) => [model.id, messageUnits(model.id, undefined, plan)])),
+          Object.fromEntries(
+            chatModels.map((model) => [
+              model.id,
+              messageUnits(model.id, undefined, plan),
+            ])
+          ),
         ])
       ),
       // The model a denied manual pick is served by, so the selector can name it honestly.

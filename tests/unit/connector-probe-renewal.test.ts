@@ -12,24 +12,37 @@ const renewProviderToken = vi.fn();
 
 vi.mock("@/lib/integrations/connectors/registry", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/integrations/connectors/registry")>();
+    await importOriginal<
+      typeof import("@/lib/integrations/connectors/registry")
+    >();
   return { ...actual, getConnectorSpec };
 });
-vi.mock("@/lib/integrations/connectors/execute", () => ({ verifyConnectorConnection }));
-vi.mock("@/lib/integrations/google-drive/server", () => ({ getGoogleConnectionHealth }));
-vi.mock("@/lib/integrations/github/token-refresh", () => ({ getFreshGitHubOAuthToken: async () => null }));
+vi.mock("@/lib/integrations/connectors/execute", () => ({
+  verifyConnectorConnection,
+}));
+vi.mock("@/lib/integrations/google-drive/server", () => ({
+  getGoogleConnectionHealth,
+}));
+vi.mock("@/lib/integrations/github/token-refresh", () => ({
+  getFreshGitHubOAuthToken: async () => null,
+}));
 vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
-vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations }));
+vi.mock("@/lib/integrations/catalog", () => ({
+  getIntegrationTokens,
+  listWorkspaceIntegrations,
+}));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials }));
 vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials }));
-vi.mock("@/lib/integrations/connectors/token-refresh", () => ({ renewProviderToken }));
+vi.mock("@/lib/integrations/connectors/token-refresh", () => ({
+  renewProviderToken,
+}));
 
-const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
+const { probeIntegration } = await import(
+  "@/lib/integrations/connectors/probe"
+);
 
 const snapPayload = {
-  organizations: [
-    { organization: { id: "org-1", name: "Royalharoon.com" } },
-  ],
+  organizations: [{ organization: { id: "org-1", name: "Royalharoon.com" } }],
 };
 
 beforeEach(() => {
@@ -40,28 +53,41 @@ beforeEach(() => {
 
 describe("pasted-token probe renewal", () => {
   it("renews an expired access token instead of reporting the connection as broken", async () => {
-    getIntegrationTokens.mockResolvedValue({ accessToken: "expired-access|refresh-half" });
+    getIntegrationTokens.mockResolvedValue({
+      accessToken: "expired-access|refresh-half",
+    });
     renewProviderToken.mockResolvedValue("fresh-access");
     const seen: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init: RequestInit) => {
         const headers = init.headers as Record<string, string>;
-        const auth = String(headers.authorization ?? headers.Authorization ?? "");
+        const auth = String(
+          headers.authorization ?? headers.Authorization ?? ""
+        );
         seen.push(auth);
         if (auth.includes("expired-access")) {
-          return new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
+          return new Response(JSON.stringify({ message: "Unauthorized" }), {
+            status: 401,
+          });
         }
         return new Response(JSON.stringify(snapPayload), { status: 200 });
       })
     );
 
-    const result = await probeIntegration({ workspaceId: "ws", providerId: "snapchat" });
+    const result = await probeIntegration({
+      workspaceId: "ws",
+      providerId: "snapchat",
+    });
 
     expect(result.ok).toBe(true);
     expect(result.account).toBe("Royalharoon.com");
     expect(result.detail.renewed).toBe(true);
-    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws", expect.any(Function));
+    expect(renewProviderToken).toHaveBeenCalledWith(
+      "snapchat",
+      "ws",
+      expect.any(Function)
+    );
     expect(seen).toHaveLength(2);
     vi.unstubAllGlobals();
   });
@@ -71,14 +97,26 @@ describe("pasted-token probe renewal", () => {
     renewProviderToken.mockResolvedValue(null);
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 }))
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ message: "Unauthorized" }), {
+            status: 401,
+          })
+      )
     );
 
-    const result = await probeIntegration({ workspaceId: "ws", providerId: "snapchat" });
+    const result = await probeIntegration({
+      workspaceId: "ws",
+      providerId: "snapchat",
+    });
 
     expect(result.ok).toBe(false);
     expect(result.code).toBe("unauthorized");
-    expect(renewProviderToken).toHaveBeenCalledWith("snapchat", "ws", expect.any(Function));
+    expect(renewProviderToken).toHaveBeenCalledWith(
+      "snapchat",
+      "ws",
+      expect.any(Function)
+    );
     vi.unstubAllGlobals();
   });
 
@@ -86,10 +124,15 @@ describe("pasted-token probe renewal", () => {
     getIntegrationTokens.mockResolvedValue({ accessToken: "live-access" });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify(snapPayload), { status: 200 }))
+      vi.fn(
+        async () => new Response(JSON.stringify(snapPayload), { status: 200 })
+      )
     );
 
-    const result = await probeIntegration({ workspaceId: "ws", providerId: "snapchat" });
+    const result = await probeIntegration({
+      workspaceId: "ws",
+      providerId: "snapchat",
+    });
 
     expect(result.ok).toBe(true);
     expect(result.detail.renewed).toBeUndefined();

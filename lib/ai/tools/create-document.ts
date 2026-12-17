@@ -1,11 +1,11 @@
-import { operationalRequestWithoutDocument } from "@/lib/artifacts/request-intent";
+import { tool, type UIMessageStreamWriter } from "ai";
+import type { Session } from "next-auth";
+import { z } from "zod";
 import {
   documentAttemptCache,
   documentSignal,
 } from "@/lib/artifacts/document-lifecycle";
-import { tool, type UIMessageStreamWriter } from "ai";
-import type { Session } from "next-auth";
-import { z } from "zod";
+import { operationalRequestWithoutDocument } from "@/lib/artifacts/request-intent";
 import {
   artifactKinds,
   documentHandlersByArtifactKind,
@@ -13,12 +13,12 @@ import {
 import type { ChatMessage } from "@/lib/types";
 import { generateUUID } from "@/lib/utils";
 
-type CreateDocumentProps = {
+interface CreateDocumentProps {
   session: Session;
   requestSignal?: AbortSignal;
   requestText?: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
-};
+}
 
 export const createDocument = ({
   session,

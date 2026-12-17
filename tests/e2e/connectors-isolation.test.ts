@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { requireAcceptanceCredentials } from "./acceptance-guard";
+import {
+  requireAcceptanceCredentials,
+  requiresFixture,
+} from "./acceptance-guard";
 
 /**
  * Cross-tenant isolation, recorded as an acceptance test against two real
@@ -26,7 +29,10 @@ const B = {
   password: process.env.ZOOKA_TEST_USER_B_PASSWORD ?? "",
 };
 
-type Status = { connected: string[]; needsReconnect: string[] };
+interface Status {
+  connected: string[];
+  needsReconnect: string[];
+}
 
 async function signInAndReadStatus(
   page: import("@playwright/test").Page,
@@ -60,19 +66,25 @@ async function signInAndReadStatus(
   return status.body;
 }
 
-requireAcceptanceCredentials(
-  [
-    { name: "A", email: process.env.ZOOKA_TEST_USER_A_EMAIL ?? "", password: process.env.ZOOKA_TEST_USER_A_PASSWORD ?? "" },
-    { name: "B", email: process.env.ZOOKA_TEST_USER_B_EMAIL ?? "", password: process.env.ZOOKA_TEST_USER_B_PASSWORD ?? "" },
-  ]
+requireAcceptanceCredentials([
+  {
+    name: "A",
+    email: process.env.ZOOKA_TEST_USER_A_EMAIL ?? "",
+    password: process.env.ZOOKA_TEST_USER_A_PASSWORD ?? "",
+  },
+  {
+    name: "B",
+    email: process.env.ZOOKA_TEST_USER_B_EMAIL ?? "",
+    password: process.env.ZOOKA_TEST_USER_B_PASSWORD ?? "",
+  },
+]);
+
+const prerequisites = requiresFixture(
+  Boolean(A.email && A.password && B.email && B.password),
+  "set ZOOKA_TEST_USER_A_* and ZOOKA_TEST_USER_B_* to run the two-account isolation test"
 );
 
-test.describe("cross-tenant integration isolation", () => {
-  test.skip(
-    !A.email || !A.password || !B.email || !B.password,
-    "set ZOOKA_TEST_USER_A_* and ZOOKA_TEST_USER_B_* to run the two-account isolation test"
-  );
-
+test.describe("cross-tenant integration isolation", prerequisites, () => {
   test("each workspace sees only its own connections", async ({ browser }) => {
     const contextA = await browser.newContext();
     const contextB = await browser.newContext();

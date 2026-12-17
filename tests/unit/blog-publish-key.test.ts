@@ -11,10 +11,12 @@ import { afterEach, beforeEach, test, vi } from "vitest";
  * length with wrong bytes, and the HMAC of a different label.
  */
 
-const publishPost = vi.hoisted(() => vi.fn(async (input: { slug: string }) => ({
-  slug: input.slug,
-  status: "published",
-})));
+const publishPost = vi.hoisted(() =>
+  vi.fn(async (input: { slug: string }) => ({
+    slug: input.slug,
+    status: "published",
+  }))
+);
 
 vi.mock("@/lib/blog/store", () => ({ publishPost }));
 
@@ -25,16 +27,26 @@ async function route() {
 }
 
 function hmacKey(secret: string) {
-  return createHmac("sha256", secret).update("zooka-blog-publish").digest("hex");
+  return createHmac("sha256", secret)
+    .update("zooka-blog-publish")
+    .digest("hex");
 }
 
 function post(key: string | null) {
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (key !== null) headers["x-blog-key"] = key;
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
+  if (key !== null) {
+    headers["x-blog-key"] = key;
+  }
   return new Request("https://zooka-ai.com/api/blog/publish", {
     method: "POST",
     headers,
-    body: JSON.stringify({ title: "عنوان تجريبي", body: "م".repeat(220), slug: "test-post" }),
+    body: JSON.stringify({
+      title: "عنوان تجريبي",
+      body: "م".repeat(220),
+      slug: "test-post",
+    }),
   });
 }
 
@@ -88,7 +100,9 @@ test("rejects a short BLOG_PUBLISH_KEY outright", async () => {
 
 test("rejects the HMAC of a different label", async () => {
   process.env.AUTH_SECRET = "a-secret-value-that-is-long-enough";
-  const other = createHmac("sha256", process.env.AUTH_SECRET).update("other").digest("hex");
+  const other = createHmac("sha256", process.env.AUTH_SECRET)
+    .update("other")
+    .digest("hex");
   const { POST } = await route();
   assert.equal((await POST(post(other))).status, 401);
 });

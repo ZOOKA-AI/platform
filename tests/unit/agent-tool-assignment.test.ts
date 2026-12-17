@@ -4,7 +4,10 @@ import { describe, test, vi } from "vitest";
 // The module under test is server-side only; the guard is meaningless in this context.
 vi.mock("server-only", () => ({}));
 
-import { agentAllowsTool, describeToolAssignment } from "@/lib/agents/agent-tools";
+import {
+  agentAllowsTool,
+  describeToolAssignment,
+} from "@/lib/agents/agent-tools";
 import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
 
 /**
@@ -22,7 +25,10 @@ describe("describeToolAssignment", () => {
   });
 
   test("null is reported as legacy_unrestricted, not as a normal configuration", () => {
-    assert.equal(describeToolAssignment({ allowedTools: null }).mode, "legacy_unrestricted");
+    assert.equal(
+      describeToolAssignment({ allowedTools: null }).mode,
+      "legacy_unrestricted"
+    );
   });
 
   // An absent field is a read that did not carry the policy, which is not the same as a stored NULL.
@@ -30,7 +36,10 @@ describe("describeToolAssignment", () => {
   test("an unloaded policy is unreadable and denies", () => {
     assert.equal(describeToolAssignment({}).mode, "unreadable");
     assert.equal(agentAllowsTool({}, "github_repo_inspect"), false);
-    assert.equal(agentAllowsTool({ allowedTools: undefined }, "github_repo_inspect"), false);
+    assert.equal(
+      agentAllowsTool({ allowedTools: undefined }, "github_repo_inspect"),
+      false
+    );
   });
 
   test("no identity at all denies", () => {
@@ -38,12 +47,21 @@ describe("describeToolAssignment", () => {
   });
 
   test("a malformed value is restricted, not legacy", () => {
-    assert.equal(describeToolAssignment({ allowedTools: "github_repo_inspect" }).mode, "restricted");
-    assert.deepEqual(describeToolAssignment({ allowedTools: { 0: "x" } }).tools, []);
+    assert.equal(
+      describeToolAssignment({ allowedTools: "github_repo_inspect" }).mode,
+      "restricted"
+    );
+    assert.deepEqual(
+      describeToolAssignment({ allowedTools: { 0: "x" } }).tools,
+      []
+    );
   });
 
   test("non-string members are dropped rather than trusted", () => {
-    assert.deepEqual(describeToolAssignment({ allowedTools: ["a", 1, null, "b"] }).tools, ["a", "b"]);
+    assert.deepEqual(
+      describeToolAssignment({ allowedTools: ["a", 1, null, "b"] }).tools,
+      ["a", "b"]
+    );
   });
 });
 
@@ -56,7 +74,10 @@ describe("agentAllowsTool with the new default", () => {
     );
     assert.equal(outcome.error, "tool_not_assigned");
     assert.equal(outcome.executionId, null);
-    assert.equal(agentAllowsTool({ allowedTools: ["load_skill"] }, "load_skill"), true);
+    assert.equal(
+      agentAllowsTool({ allowedTools: ["load_skill"] }, "load_skill"),
+      true
+    );
   });
   test("a freshly created agent may run no tool", () => {
     const fresh = { allowedTools: [] };

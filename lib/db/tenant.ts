@@ -43,17 +43,14 @@ export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }
 
-export type TenantContext = {
+export interface TenantContext {
   organizationId: string;
   /** Present when the caller is a signed-in user; null for service-initiated work. */
   userId: string | null;
-};
+}
 
 export type TenantScopeErrorCode =
-  | "missing_context"
-  | "invalid_context"
-  | "privileged_role"
-  | "flag_disabled";
+  "missing_context" | "invalid_context" | "privileged_role" | "flag_disabled";
 
 export class TenantScopeError extends Error {
   readonly code: TenantScopeErrorCode;
@@ -71,10 +68,19 @@ export class TenantScopeError extends Error {
  * deliberately ignores every other field on the object: passing a request body
  * here cannot change the answer, because the body is never read.
  */
-const REQUEST_CONTAINERS = ["body", "payload", "input", "params", "query", "searchParams"];
+const REQUEST_CONTAINERS = [
+  "body",
+  "payload",
+  "input",
+  "params",
+  "query",
+  "searchParams",
+];
 
 export function resolveTenantContext(session: unknown): TenantContext | null {
-  if (!session || typeof session !== "object") return null;
+  if (!session || typeof session !== "object") {
+    return null;
+  }
 
   const record = session as Record<string, unknown>;
 
@@ -84,7 +90,11 @@ export function resolveTenantContext(session: unknown): TenantContext | null {
   // authoritative.
   for (const key of REQUEST_CONTAINERS) {
     const container = record[key];
-    if (container && typeof container === "object" && "organizationId" in container) {
+    if (
+      container &&
+      typeof container === "object" &&
+      "organizationId" in container
+    ) {
       return null;
     }
   }
@@ -93,28 +103,33 @@ export function resolveTenantContext(session: unknown): TenantContext | null {
     (typeof record.organizationId === "string" && record.organizationId) ||
     (() => {
       const user = record.user as Record<string, unknown> | undefined;
-      return typeof user?.organizationId === "string" ? user.organizationId : "";
+      return typeof user?.organizationId === "string"
+        ? user.organizationId
+        : "";
     })();
 
-  if (!isUuid(organizationId)) return null;
+  if (!isUuid(organizationId)) {
+    return null;
+  }
 
   const user = record.user as Record<string, unknown> | undefined;
-  const userId = typeof user?.id === "string" && isUuid(user.id) ? user.id : null;
+  const userId =
+    typeof user?.id === "string" && isUuid(user.id) ? user.id : null;
 
   return { organizationId, userId };
 }
 
 /** The minimum a transaction handle must offer. Keeps this testable without a pool. */
-export type TenantTx = {
+export interface TenantTx {
   query<T = Record<string, unknown>>(
     statement: string,
     params?: unknown[]
   ): Promise<{ rows: T[] }>;
-};
+}
 
-export type TenantRunner = {
+export interface TenantRunner {
   transaction<T>(work: (tx: TenantTx) => Promise<T>): Promise<T>;
-};
+}
 
 /**
  * Refuses to run tenant work on a connection whose role can ignore RLS.
@@ -129,7 +144,10 @@ export async function assertUnprivilegedRole(tx: TenantTx) {
   );
   const role = rows[0];
   if (!role) {
-    throw new TenantScopeError("privileged_role", "cannot determine the current role");
+    throw new TenantScopeError(
+      "privileged_role",
+      "cannot determine the current role"
+    );
   }
   if (role.rolsuper || role.rolbypassrls) {
     throw new TenantScopeError(
@@ -163,10 +181,16 @@ export async function withTenantScope<T>(
   work: (tx: TenantTx) => Promise<T>
 ): Promise<T> {
   if (!context) {
-    throw new TenantScopeError("missing_context", "no authenticated organisation");
+    throw new TenantScopeError(
+      "missing_context",
+      "no authenticated organisation"
+    );
   }
   if (!isUuid(context.organizationId)) {
-    throw new TenantScopeError("invalid_context", "organisation is not a valid identifier");
+    throw new TenantScopeError(
+      "invalid_context",
+      "organisation is not a valid identifier"
+    );
   }
 
   return runner.transaction(async (tx) => {
@@ -201,7 +225,10 @@ export async function withTenantScope<T>(
       [settingName]
     );
     if (rows[0]?.current !== context.organizationId) {
-      throw new TenantScopeError("invalid_context", "tenant context did not take effect");
+      throw new TenantScopeError(
+        "invalid_context",
+        "tenant context did not take effect"
+      );
     }
 
     await assertUnprivilegedRole(tx);

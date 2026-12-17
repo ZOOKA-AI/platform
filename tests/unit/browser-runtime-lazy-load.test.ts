@@ -10,11 +10,16 @@ import { describe, expect, test } from "vitest";
 // empty body for every user while the browser was never called. The import is now
 // lazy and its specifier is still a literal, so the bundler can trace it and an
 // unrelated route cannot be taken down by it.
-const source = readFileSync(join(process.cwd(), "lib/browser/runtime.ts"), "utf8");
+const source = readFileSync(
+  join(process.cwd(), "lib/browser/runtime.ts"),
+  "utf8"
+);
 
 describe("the browser driver is loaded on demand", () => {
   test("no static import of playwright-core", () => {
-    expect(source).not.toMatch(/^\s*import\s+\{[^}]*\}\s+from\s+["']playwright-core["']/m);
+    expect(source).not.toMatch(
+      /^\s*import\s+\{[^}]*\}\s+from\s+["']playwright-core["']/m
+    );
   });
 
   test("the dynamic specifier is a literal so the bundler can still trace it", () => {

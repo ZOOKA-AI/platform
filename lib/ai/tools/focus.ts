@@ -17,31 +17,73 @@
  * Everything else keeps the full toolset.
  */
 
-type Family = {
+interface Family {
   id: string;
   /** Matches the tool name for this family. */
   tool: RegExp;
   /** Matches the user's message in English or Arabic. */
   words: RegExp;
-};
+}
 
 const FAMILIES: Family[] = [
-  { id: "github", tool: /github/i, words: /github|git ?hub|جيت ?هاب|مستودع|مستودعات|ريبو|repositor|pull ?request|\bPR\b|طلب دمج/i },
+  {
+    id: "github",
+    tool: /github/i,
+    words:
+      /github|git ?hub|جيت ?هاب|مستودع|مستودعات|ريبو|repositor|pull ?request|\bPR\b|طلب دمج/i,
+  },
   { id: "vercel", tool: /vercel/i, words: /vercel|فيرسل|فيرسيل|نشر|deploy/i },
   { id: "n8n", tool: /n8n/i, words: /n8n|ان ?8 ?n|سير عمل|workflows?/i },
-  { id: "supabase", tool: /supabase/i, words: /supabase|سوبابيس|قاعدة البيانات|database/i },
-  { id: "gmail", tool: /gmail/i, words: /gmail|جيميل|بريد|بريدي|ايميل|إيميل|ايميلات|mail|inbox|وارد|رسائل|رسائلي|رسالة|emails?/i },
+  {
+    id: "supabase",
+    tool: /supabase/i,
+    words: /supabase|سوبابيس|قاعدة البيانات|database/i,
+  },
+  {
+    id: "gmail",
+    tool: /gmail/i,
+    words:
+      /gmail|جيميل|بريد|بريدي|ايميل|إيميل|ايميلات|mail|inbox|وارد|رسائل|رسائلي|رسالة|emails?/i,
+  },
   { id: "drive", tool: /drive/i, words: /drive|درايف|جوجل درايف|ملفات|files/i },
-  { id: "calendar", tool: /calendar/i, words: /calendar|تقويم|كالندر|موعد|مواعيد|events?/i },
-  { id: "stripe", tool: /stripe/i, words: /stripe|سترایب|سترايب|فواتير|invoice|subscription|اشتراك/i },
-  { id: "instagram", tool: /instagram/i, words: /instagram|انستجرام|إنستجرام|انستقرام/i },
+  {
+    id: "calendar",
+    tool: /calendar/i,
+    words: /calendar|تقويم|كالندر|موعد|مواعيد|events?/i,
+  },
+  {
+    id: "stripe",
+    tool: /stripe/i,
+    words: /stripe|سترایب|سترايب|فواتير|invoice|subscription|اشتراك/i,
+  },
+  {
+    id: "instagram",
+    tool: /instagram/i,
+    words: /instagram|انستجرام|إنستجرام|انستقرام/i,
+  },
   { id: "facebook", tool: /facebook/i, words: /facebook|فيسبوك|فيس بوك|ميتا/i },
   { id: "linkedin", tool: /linkedin/i, words: /linkedin|لينكدان|لينكدإن/i },
   { id: "snapchat", tool: /snapchat/i, words: /snapchat|سناب/i },
-  { id: "googleads", tool: /googleads/i, words: /google ads|جوجل ادز|جوجل إعلانات|ads account|حساب إعلاني/i },
-  { id: "telegram", tool: /telegram/i, words: /telegram|تلجرام|تليجرام|تلغرام/i },
-  { id: "x", tool: /^postToX$|^readXProfile$/i, words: /\btwitter\b|\bX\b|تويتر/i },
-  { id: "browser", tool: /^browser/i, words: /browser|متصفح|لقطة|screenshot|screenshots/i },
+  {
+    id: "googleads",
+    tool: /googleads/i,
+    words: /google ads|جوجل ادز|جوجل إعلانات|ads account|حساب إعلاني/i,
+  },
+  {
+    id: "telegram",
+    tool: /telegram/i,
+    words: /telegram|تلجرام|تليجرام|تلغرام/i,
+  },
+  {
+    id: "x",
+    tool: /^postToX$|^readXProfile$/i,
+    words: /\btwitter\b|\bX\b|تويتر/i,
+  },
+  {
+    id: "browser",
+    tool: /^browser/i,
+    words: /browser|متصفح|لقطة|screenshot|screenshots/i,
+  },
 ];
 
 /**
@@ -77,7 +119,9 @@ function isConnectorTool(name: string): boolean {
 export function detectFamilies(text: string): string[] {
   const ids: string[] = [];
   for (const family of FAMILIES) {
-    if (family.words.test(text)) ids.push(family.id);
+    if (family.words.test(text)) {
+      ids.push(family.id);
+    }
   }
   return ids;
 }
@@ -93,19 +137,31 @@ export function detectFamilies(text: string): string[] {
  * document keeps createDocument; one that names Vercel and GitHub and also asks to look something
  * up keeps webSearch. Removing those would trade one silent failure for another.
  */
-export function focusToolNames(text: string, allNames: readonly string[]): string[] | null {
-  if (!text.trim()) return null;
+export function focusToolNames(
+  text: string,
+  allNames: readonly string[]
+): string[] | null {
+  if (!text.trim()) {
+    return null;
+  }
   const families = detectFamilies(text);
-  if (families.length < 2) return null;
+  if (families.length < 2) {
+    return null;
+  }
 
   const wanted = FAMILIES.filter((family) => families.includes(family.id));
   // A family the message names may have no tools in this deployment (not connected, not built).
   // Narrowing would then hide every tool that could still answer the rest of the request, so
   // keep the full set and let the model say which part is unavailable.
-  if (wanted.some((family) => !allNames.some((name) => family.tool.test(name)))) return null;
+  if (
+    wanted.some((family) => !allNames.some((name) => family.tool.test(name)))
+  ) {
+    return null;
+  }
 
   const focused = allNames.filter(
-    (name) => ALWAYS_KEEP.has(name) || wanted.some((family) => family.tool.test(name)),
+    (name) =>
+      ALWAYS_KEEP.has(name) || wanted.some((family) => family.tool.test(name))
   );
   // If nothing from the named families survived, narrowing hides more than it focuses.
   return focused.some((name) => isConnectorTool(name)) ? focused : null;

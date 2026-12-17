@@ -1,5 +1,8 @@
 import { smoothStream, streamText } from "ai";
-import { textDocumentWriterPrompt, updateDocumentPrompt } from "@/lib/ai/prompts";
+import {
+  textDocumentWriterPrompt,
+  updateDocumentPrompt,
+} from "@/lib/ai/prompts";
 import { getArtifactModel } from "@/lib/ai/providers";
 import { createDocumentHandler } from "@/lib/artifacts/server";
 
@@ -21,7 +24,9 @@ export const textDocumentHandler = createDocumentHandler<"text">({
     });
 
     for await (const delta of fullStream) {
-      if (delta.type === "error") throw delta.error;
+      if (delta.type === "error") {
+        throw delta.error;
+      }
       abortSignal?.throwIfAborted();
       const { type } = delta;
 
@@ -67,7 +72,9 @@ export const textDocumentHandler = createDocumentHandler<"text">({
     });
 
     for await (const delta of fullStream) {
-      if (delta.type === "error") throw delta.error;
+      if (delta.type === "error") {
+        throw delta.error;
+      }
       abortSignal?.throwIfAborted();
       const { type } = delta;
 

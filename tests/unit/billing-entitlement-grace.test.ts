@@ -34,21 +34,23 @@ vi.mock("@/lib/billing/launch-program", () => ({
 
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import {
-  SUBSCRIPTION_GRACE_DAYS,
   clearStripeStateCache,
   decideSubscriptionEntitlement,
+  SUBSCRIPTION_GRACE_DAYS,
 } from "@/lib/saas/subscription-state";
 
 const NOW = new Date("2026-12-03T00:30:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * DAY);
 
-function billingWith(overrides: Partial<{
-  plan: string;
-  status: string;
-  periodEnd: Date | null;
-  externalSubscriptionId: string | null;
-}>) {
+function billingWith(
+  overrides: Partial<{
+    plan: string;
+    status: string;
+    periodEnd: Date | null;
+    externalSubscriptionId: string | null;
+  }>
+) {
   return {
     subscription: {
       id: "sub_row",
@@ -175,7 +177,11 @@ describe("getWorkspaceEntitlements reconciliation", () => {
     mocks.billing.mockResolvedValue(billingWith({ periodEnd: daysAgo(9) }));
     mocks.retrieve.mockResolvedValue({
       status: "active",
-      items: { data: [{ current_period_end: Math.floor((NOW.getTime() + 20 * DAY) / 1000) }] },
+      items: {
+        data: [
+          { current_period_end: Math.floor((NOW.getTime() + 20 * DAY) / 1000) },
+        ],
+      },
     });
 
     const entitlements = await getWorkspaceEntitlements("org_one");
@@ -188,7 +194,11 @@ describe("getWorkspaceEntitlements reconciliation", () => {
     mocks.billing.mockResolvedValue(billingWith({ periodEnd: daysAgo(9) }));
     mocks.retrieve.mockResolvedValue({
       status: "active",
-      items: { data: [{ current_period_end: Math.floor((NOW.getTime() + 20 * DAY) / 1000) }] },
+      items: {
+        data: [
+          { current_period_end: Math.floor((NOW.getTime() + 20 * DAY) / 1000) },
+        ],
+      },
     });
 
     await getWorkspaceEntitlements("org_one");
@@ -229,7 +239,9 @@ describe("getWorkspaceEntitlements reconciliation", () => {
   test("when Stripe cannot answer, the grace window decides instead of a blind downgrade", async () => {
     mocks.billing.mockResolvedValue(billingWith({ periodEnd: daysAgo(1) }));
     mocks.retrieve.mockRejectedValue(
-      Object.assign(new Error("No such subscription"), { code: "resource_missing" })
+      Object.assign(new Error("No such subscription"), {
+        code: "resource_missing",
+      })
     );
 
     const entitlements = await getWorkspaceEntitlements("org_one");

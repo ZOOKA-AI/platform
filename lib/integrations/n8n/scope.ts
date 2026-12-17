@@ -14,7 +14,9 @@ import "server-only";
  * customer's own single-purpose instance. Set it, and anything not listed is
  * hidden instead of silently attributed to this workspace.
  */
-export function readWorkflowScope(value: string | undefined): Set<string> | null {
+export function readWorkflowScope(
+  value: string | undefined
+): Set<string> | null {
   const ids = (value ?? "")
     .split(",")
     .map((id) => id.trim())

@@ -1,5 +1,5 @@
-import bidiFactory from "bidi-js";
 import { ArabicShaper } from "arabic-persian-reshaper";
+import bidiFactory from "bidi-js";
 
 const bidi = bidiFactory();
 
@@ -16,7 +16,9 @@ export function hasArabic(text: string): boolean {
  * because PDF has no shaping engine of its own.
  */
 export function shapeArabic(text: string): string {
-  if (!text) return "";
+  if (!text) {
+    return "";
+  }
   return hasArabic(text) ? ArabicShaper.convertArabic(text) : text;
 }
 
@@ -24,9 +26,16 @@ export function shapeArabic(text: string): string {
  * Orders a shaped string for left-to-right drawing in a right-to-left paragraph:
  * Arabic runs are reversed, Latin and digits keep their internal order.
  */
-export function reorderForDisplay(text: string, direction: "rtl" | "ltr"): string {
-  if (!text) return "";
-  if (direction === "ltr") return text;
+export function reorderForDisplay(
+  text: string,
+  direction: "rtl" | "ltr"
+): string {
+  if (!text) {
+    return "";
+  }
+  if (direction === "ltr") {
+    return text;
+  }
   const levels = bidi.getEmbeddingLevels(text, "rtl");
   return bidi.getReorderedString(text, levels);
 }
@@ -35,9 +44,16 @@ export function reorderForDisplay(text: string, direction: "rtl" | "ltr"): strin
  * Full pipeline for a PDF text run: shape, then reorder. Latin-only text is
  * returned untouched so numbers and URLs never get reversed.
  */
-export function toPdfVisualText(text: string, direction: "rtl" | "ltr"): string {
-  if (!text) return "";
-  if (direction === "ltr" || !hasArabic(text)) return text;
+export function toPdfVisualText(
+  text: string,
+  direction: "rtl" | "ltr"
+): string {
+  if (!text) {
+    return "";
+  }
+  if (direction === "ltr" || !hasArabic(text)) {
+    return text;
+  }
   return reorderForDisplay(shapeArabic(text), "rtl");
 }
 
@@ -55,12 +71,12 @@ export function isShapedArabic(text: string): boolean {
  * as one run, because `ZOOKA AI` is a single left-to-right phrase inside the sentence and must not
  * be split and mirrored word by word.
  */
-export type LineRun = {
+export interface LineRun {
   text: string;
   rtl: boolean;
   /** Set when the next run continues the same word with no space between ("وDOCX"). */
   glue?: true;
-};
+}
 
 /**
  * Splits a word that mixes scripts with no space between them ("وDOCX", "بـZOOKA") into
@@ -69,11 +85,17 @@ export type LineRun = {
  * with the piece they touch.
  */
 /** Arabic letters only: Arabic-Indic digits (٠-٩, ۰-۹) read left to right like any number. */
-const ARABIC_LETTERS_ONLY = /[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
+const ARABIC_LETTERS_ONLY =
+  /[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
 const hasArabicLetter = (text: string) => ARABIC_LETTERS_ONLY.test(text);
 
 function splitMixedWord(word: string): string[] {
-  if (!hasArabicLetter(word) || !/[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9]/.test(word)) return [word];
+  if (
+    !hasArabicLetter(word) ||
+    !/[A-Za-z0-9\u0660-\u0669\u06F0-\u06F9]/.test(word)
+  ) {
+    return [word];
+  }
   return (
     word.match(
       /[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF]+[^A-Za-z0-9\u0660-\u0669\u06F0-\u06F9\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]*|[^\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF]+/g
@@ -88,11 +110,19 @@ export function rtlLineRuns(text: string): LineRun[] {
     pieces.forEach((piece, index) => {
       const rtl = hasArabicLetter(piece);
       const glue = index < pieces.length - 1;
-      const last = runs[runs.length - 1];
-      if (pieces.length === 1 && last && !last.glue && last.rtl === rtl && !rtl) {
+      const last = runs.at(-1);
+      if (
+        pieces.length === 1 &&
+        last &&
+        !last.glue &&
+        last.rtl === rtl &&
+        !rtl
+      ) {
         last.text = `${last.text} ${piece}`;
       } else {
-        runs.push(glue ? { text: piece, rtl, glue: true } : { text: piece, rtl });
+        runs.push(
+          glue ? { text: piece, rtl, glue: true } : { text: piece, rtl }
+        );
       }
     });
   }

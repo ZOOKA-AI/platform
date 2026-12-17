@@ -1,5 +1,9 @@
 import postgres from "postgres";
-import { assertDatabaseBinding, DatabaseBindingError, primaryDatabaseUrl } from "./connection-policy";
+import {
+  assertDatabaseBinding,
+  DatabaseBindingError,
+  primaryDatabaseUrl,
+} from "./connection-policy";
 import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
@@ -30,12 +34,16 @@ export function platformDatabaseUrl(): string | null {
     // credential. With RLS on, a platform credential is required: no fallback.
     if (process.env.TENANT_RLS_ENABLED !== "on") {
       let primary = primaryDatabaseUrl();
-      if (!primary) return null;
+      if (!primary) {
+        return null;
+      }
 
       const parsed = new URL(primary);
-      const deployed = process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview";
+      const deployed =
+        process.env.VERCEL_ENV === "production" ||
+        process.env.VERCEL_ENV === "preview";
       const sharedPooler = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(
-        parsed.hostname.toLowerCase().replace(/\.$/, ""),
+        parsed.hostname.toLowerCase().replace(/\.$/, "")
       );
       if (deployed && sharedPooler && parsed.port === "6543") {
         // primaryDatabaseUrl validated both raw aliases before this conversion.
@@ -65,11 +73,17 @@ export async function withPlatformClient<T>(
   fn: (sql: ReturnType<typeof postgres>) => Promise<T>
 ): Promise<T> {
   const url = platformDatabaseUrl();
-  if (!url) throw new PlatformUnavailable("platform_connection_required");
-  const client = postgres(url, { max: 1, idle_timeout: 5, ...postgresTlsOptions(url) });
+  if (!url) {
+    throw new PlatformUnavailable("platform_connection_required");
+  }
+  const client = postgres(url, {
+    max: 1,
+    idle_timeout: 5,
+    ...postgresTlsOptions(url),
+  });
   try {
     return await fn(client);
   } finally {
-    await client.end({ timeout: 5 }).catch(() => {});
+    await client.end({ timeout: 5 }).catch(() => undefined);
   }
 }

@@ -8,12 +8,17 @@ const WINDOW_MS = 5 * 60_000;
 const OPEN_MS = 5 * 60_000;
 const THRESHOLD = 2;
 
-type State = { failures: number[]; openUntil: number };
+interface State {
+  failures: number[];
+  openUntil: number;
+}
 const states = new Map<string, State>();
 
 export function recordModelFailure(modelId: string, now = Date.now()) {
   const state = states.get(modelId) ?? { failures: [], openUntil: 0 };
-  state.failures = state.failures.filter((at) => now - at < WINDOW_MS).concat(now);
+  state.failures = state.failures
+    .filter((at) => now - at < WINDOW_MS)
+    .concat(now);
   if (state.failures.length >= THRESHOLD) {
     state.openUntil = now + OPEN_MS;
     state.failures = [];
@@ -36,7 +41,8 @@ export function isCircuitOpen(modelId: string, now = Date.now()): boolean {
  * skipped for six hours on this instance.
  */
 const ACCESS_DENIED_MS = 6 * 60 * 60_000;
-const ACCESS_DENIED_PATTERN = /do(?:es)? not have access|not allowed to use|free tier|requires? (?:a )?(?:paid|pro)|insufficient (?:credits|funds)|top-?up/i;
+const ACCESS_DENIED_PATTERN =
+  /do(?:es)? not have access|not allowed to use|free tier|requires? (?:a )?(?:paid|pro)|insufficient (?:credits|funds)|top-?up/i;
 const denied = new Map<string, number>();
 
 export function isAccessDeniedError(reason: string): boolean {

@@ -4,6 +4,7 @@ import {
   expect,
   test,
 } from "@playwright/test";
+import { requiresFixture } from "./acceptance-guard";
 
 /**
  * Beta Tier 1 — workspace isolation, proven with direct API requests (not the UI).
@@ -61,12 +62,12 @@ async function signedIn(
 const denied = (status: number) =>
   status === 401 || status === 403 || status === 404;
 
-test.describe("workspace isolation (direct API)", () => {
-  test.skip(
-    !required && !(userA.email && userB.email),
-    "needs two acceptance users (set by the gate)"
-  );
+const prerequisites = requiresFixture(
+  required || Boolean(userA.email && userB.email),
+  "needs two acceptance users (set by the gate)"
+);
 
+test.describe("workspace isolation (direct API)", prerequisites, () => {
   test("user B cannot read, change or delete user A's project, document or secret", async ({
     browser,
     baseURL,
@@ -128,8 +129,9 @@ test.describe("workspace isolation (direct API)", () => {
           lists.length,
           `B GET ${path} → 200 must be a list`
         ).toBeGreaterThan(0);
-        for (const list of lists)
+        for (const list of lists) {
           expect(list, `B GET ${path} returned A's rows`).toEqual([]);
+        }
       } else {
         expect(denied(res.status()), `B GET ${path} → ${res.status()}`).toBe(
           true

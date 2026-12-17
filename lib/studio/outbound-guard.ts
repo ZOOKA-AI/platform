@@ -1,8 +1,8 @@
 import "server-only";
 
-import { isIP } from "node:net";
-import { lookup } from "node:dns/promises";
 import type { LookupAddress } from "node:dns";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { Agent } from "undici";
 
 import { assessUrl } from "@/lib/browser/url-policy";
@@ -40,17 +40,27 @@ const METADATA_ADDRESSES = new Set([
  */
 export function normalizeAddress(address: string): string {
   let a = address.trim().toLowerCase();
-  if (a.startsWith("[") && a.endsWith("]")) a = a.slice(1, -1);
+  if (a.startsWith("[") && a.endsWith("]")) {
+    a = a.slice(1, -1);
+  }
   const zone = a.indexOf("%");
-  if (zone !== -1) a = a.slice(0, zone);
-  if (isIP(a) !== 6) return a;
+  if (zone !== -1) {
+    a = a.slice(0, zone);
+  }
+  if (isIP(a) !== 6) {
+    return a;
+  }
   const embedded =
     a.match(/^(?:0{1,4}:){5}ffff:(.+)$/)?.[1] ??
     a.match(/^::ffff:(.+)$/)?.[1] ??
     a.match(/^64:ff9b::(.+)$/)?.[1] ??
     a.match(/^::((?:\d{1,3}\.){3}\d{1,3})$/)?.[1];
-  if (!embedded) return a;
-  if (isIP(embedded) === 4) return embedded;
+  if (!embedded) {
+    return a;
+  }
+  if (isIP(embedded) === 4) {
+    return embedded;
+  }
   const hex = embedded.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   if (hex) {
     const hi = Number.parseInt(hex[1], 16);
@@ -63,7 +73,9 @@ export function normalizeAddress(address: string): string {
 /** The metadata endpoints and the usual private ranges, named so a refusal can say which one. */
 export function isMetadataAddress(address: string): boolean {
   const normalized = normalizeAddress(address);
-  if (METADATA_ADDRESSES.has(normalized)) return true;
+  if (METADATA_ADDRESSES.has(normalized)) {
+    return true;
+  }
   return normalized.startsWith("169.254.");
 }
 
@@ -99,9 +111,13 @@ export type GuardEnv = Record<string, string | undefined>;
 
 /** Private networks are opt-in, and the opt-in is two deliberate settings, not one. */
 export function privateAllowed(env: GuardEnv = process.env): boolean {
-  if (env.COMFYUI_ALLOW_PRIVATE_NETWORK !== "1") return false;
+  if (env.COMFYUI_ALLOW_PRIVATE_NETWORK !== "1") {
+    return false;
+  }
   // A production deployment has no business reaching a LAN GPU worker through the app's own network.
-  if (env.VERCEL_ENV === "production" || env.ZOOKA_ENV === "production") return false;
+  if (env.VERCEL_ENV === "production" || env.ZOOKA_ENV === "production") {
+    return false;
+  }
   return true;
 }
 
@@ -114,7 +130,10 @@ export type GuardResult =
  */
 export async function assessOutbound(
   raw: string,
-  options: { env?: GuardEnv; resolve?: (hostname: string) => Promise<string[]> } = {}
+  options: {
+    env?: GuardEnv;
+    resolve?: (hostname: string) => Promise<string[]>;
+  } = {}
 ): Promise<GuardResult> {
   const env = options.env ?? process.env;
 
@@ -140,7 +159,11 @@ export async function assessOutbound(
     }
   }
 
-  const addresses = base.ok ? base.addresses : base.reason ? await safeResolve(raw, options.resolve) : [];
+  const addresses = base.ok
+    ? base.addresses
+    : base.reason
+      ? await safeResolve(raw, options.resolve)
+      : [];
   for (const address of addresses) {
     if (isMetadataAddress(address) || isMetadataAddress(rawHost)) {
       return { ok: false, reason: "metadata_endpoint", detail: address };
@@ -149,15 +172,27 @@ export async function assessOutbound(
 
   // Defence in depth: every resolved address is re-checked here, whatever the browser policy said.
   if (!privateAllowed(env) && addresses.some((a) => isPrivateAddress(a))) {
-    return { ok: false, reason: "private_address", detail: addresses.find((a) => isPrivateAddress(a)) };
+    return {
+      ok: false,
+      reason: "private_address",
+      detail: addresses.find((a) => isPrivateAddress(a)),
+    };
   }
 
-  if (base.ok) return { ok: true, url: base.url, addresses: base.addresses };
+  if (base.ok) {
+    return { ok: true, url: base.url, addresses: base.addresses };
+  }
 
   // The browser policy refuses private and loopback hosts outright. A self-hosted worker may legitimately
   // live there, so that specific refusal is re-considered under the acknowledgement.
-  const reconsider = base.reason === "private_address" || base.reason === "host_not_allowed";
-  if (reconsider && privateAllowed(env) && addresses.length > 0 && addresses.every((a) => !isMetadataAddress(a))) {
+  const reconsider =
+    base.reason === "private_address" || base.reason === "host_not_allowed";
+  if (
+    reconsider &&
+    privateAllowed(env) &&
+    addresses.length > 0 &&
+    addresses.every((a) => !isMetadataAddress(a))
+  ) {
     return { ok: true, url: raw, addresses };
   }
   return { ok: false, reason: base.reason, detail: base.detail };
@@ -169,8 +204,15 @@ async function safeResolve(
 ): Promise<string[]> {
   try {
     const hostname = new URL(raw).hostname;
-    if (isIP(hostname) !== 0) return [hostname];
-    const resolver = resolve ?? (async (name: string) => (await lookup(name, { all: true, verbatim: true })).map((r) => r.address));
+    if (isIP(hostname) !== 0) {
+      return [hostname];
+    }
+    const resolver =
+      resolve ??
+      (async (name: string) =>
+        (await lookup(name, { all: true, verbatim: true })).map(
+          (r) => r.address
+        ));
     return await resolver(hostname);
   } catch {
     return [];
@@ -196,9 +238,17 @@ export function pinnedDispatcher(addresses: string[]): Agent {
   });
   return new Agent({
     connect: {
-      lookup: (_hostname: string, opts: { all?: boolean }, callback: (...args: unknown[]) => void) => {
-        if (vetted.length === 0) return callback(new Error("outbound_blocked:no_vetted_address"));
-        if (opts?.all) return callback(null, vetted);
+      lookup: (
+        _hostname: string,
+        opts: { all?: boolean },
+        callback: (...args: unknown[]) => void
+      ) => {
+        if (vetted.length === 0) {
+          return callback(new Error("outbound_blocked:no_vetted_address"));
+        }
+        if (opts?.all) {
+          return callback(null, vetted);
+        }
         return callback(null, vetted[0].address, vetted[0].family);
       },
     } as never,
@@ -208,11 +258,17 @@ export function pinnedDispatcher(addresses: string[]): Agent {
 export async function guardedFetch(
   raw: string,
   init: RequestInit = {},
-  options: { env?: GuardEnv; fetchImpl?: typeof fetch; maxHops?: number; resolve?: (hostname: string) => Promise<string[]> } = {}
+  options: {
+    env?: GuardEnv;
+    fetchImpl?: typeof fetch;
+    maxHops?: number;
+    resolve?: (hostname: string) => Promise<string[]>;
+  } = {}
 ): Promise<Response> {
   // Resolved at call time so tests and instrumentation that wrap globalThis.fetch still apply;
   // Node's fetch accepts the pinned undici dispatcher below.
-  const doFetch = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+  const doFetch =
+    options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const maxHops = options.maxHops ?? 3;
   let current = raw;
   let method = init.method ?? "GET";
@@ -236,19 +292,34 @@ export async function guardedFetch(
     const dispatcher = pinnedDispatcher(verdict.addresses ?? []);
     let response: Response;
     try {
-      response = await doFetch(current, { ...hopInit, method, body, redirect: "manual", dispatcher } as RequestInit);
+      response = await doFetch(current, {
+        ...hopInit,
+        method,
+        body,
+        redirect: "manual",
+        dispatcher,
+      } as RequestInit);
     } finally {
-      void dispatcher.close().catch(() => undefined);
+      dispatcher.close().catch(() => undefined);
     }
 
-    if (response.status < 300 || response.status >= 400) return response;
+    if (response.status < 300 || response.status >= 400) {
+      return response;
+    }
 
     const location = response.headers.get("location");
-    if (!location) return response;
+    if (!location) {
+      return response;
+    }
 
     // 303, and 301/302 on POST, become a GET without a body, which is what the client would have done.
     const next = new URL(location, current).toString();
-    if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== "GET" && method !== "HEAD")) {
+    if (
+      response.status === 303 ||
+      ((response.status === 301 || response.status === 302) &&
+        method !== "GET" &&
+        method !== "HEAD")
+    ) {
       method = "GET";
       body = undefined;
     }
@@ -257,7 +328,12 @@ export async function guardedFetch(
         throw new OutboundBlocked("cross_origin_replay", current);
       }
       // Forward cancellation, never credentials, custom API headers or referrer to a new origin.
-      hopInit = { signal: init.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" };
+      hopInit = {
+        signal: init.signal,
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      };
     }
     current = next;
   }
@@ -265,12 +341,14 @@ export async function guardedFetch(
 }
 
 export class OutboundBlocked extends Error {
-  constructor(
-    public reason: string,
-    public url: string,
-    public detail?: string
-  ) {
+  reason: string;
+  url: string;
+  detail: string | undefined;
+  constructor(reason: string, url: string, detail?: string) {
     super(`outbound_blocked:${reason}`);
+    this.reason = reason;
+    this.url = url;
+    this.detail = detail;
     this.name = "OutboundBlocked";
   }
 }

@@ -21,7 +21,9 @@ const BASE = (process.env.BASE_URL || "").replace(/\/$/, "");
 const BYPASS = process.env.VERCEL_AUTOMATION_BYPASS || "";
 const EMAIL = process.env.JOURNEY_EMAIL || "";
 const PASSWORD = process.env.JOURNEY_PASSWORD || "";
-const OUT = process.argv.find((a) => a.startsWith("--out="))?.slice(6) || "/tmp/hosted-journeys.json";
+const OUT =
+  process.argv.find((a) => a.startsWith("--out="))?.slice(6) ||
+  "/tmp/hosted-journeys.json";
 
 const results = [];
 function record(journey, status, detail) {
@@ -41,7 +43,9 @@ if (!BYPASS) {
   process.exit(2);
 }
 if (!EMAIL || !PASSWORD) {
-  console.error("JOURNEY_EMAIL and JOURNEY_PASSWORD are required for the authenticated journeys");
+  console.error(
+    "JOURNEY_EMAIL and JOURNEY_PASSWORD are required for the authenticated journeys"
+  );
   process.exit(2);
 }
 
@@ -58,7 +62,9 @@ function jar() {
       for (const line of raw) {
         const [pair] = line.split(";");
         const idx = pair.indexOf("=");
-        if (idx > 0) store.set(pair.slice(0, idx).trim(), pair.slice(idx + 1).trim());
+        if (idx > 0) {
+          store.set(pair.slice(0, idx).trim(), pair.slice(idx + 1).trim());
+        }
       }
     },
     header() {
@@ -74,15 +80,23 @@ async function step(name, fn) {
   try {
     return await fn();
   } catch (error) {
-    record(name, "FAIL", `threw: ${error.message}${error?.cause ? ` [cause: ${error.cause.code || error.cause.message}]` : ""}`);
+    record(
+      name,
+      "FAIL",
+      `threw: ${error.message}${error?.cause ? ` [cause: ${error.cause.code || error.cause.message}]` : ""}`
+    );
     return null;
   }
 }
 
 let previewSql = null;
 async function previewDb() {
-  if (previewSql) return previewSql;
-  if (!process.env.PREVIEW_DB_URL) return null;
+  if (previewSql) {
+    return previewSql;
+  }
+  if (!process.env.PREVIEW_DB_URL) {
+    return null;
+  }
   const { neon } = await import("@neondatabase/serverless");
   previewSql = neon(process.env.PREVIEW_DB_URL);
   return previewSql;
@@ -93,75 +107,145 @@ const cookies = jar();
 // Journey 1 — registration. The app registers through a server action, not a REST endpoint,
 // so the honest automated measurement is that the page is reachable and renders the form.
 await step("registration", async () => {
-  const res = await fetch(`${BASE}/register`, { headers: headers(), redirect: "manual" });
+  const res = await fetch(`${BASE}/register`, {
+    headers: headers(),
+    redirect: "manual",
+  });
   cookies.absorb(res);
   const body = await res.text();
-  const hasForm = /type="email"|name="email"/i.test(body) && /password/i.test(body);
+  const hasForm =
+    /type="email"|name="email"/i.test(body) && /password/i.test(body);
   if (res.status === 200 && hasForm) {
-    record("registration", "PASS", "register page 200 and renders email + password fields (form submit itself needs the browser: server action)");
+    record(
+      "registration",
+      "PASS",
+      "register page 200 and renders email + password fields (form submit itself needs the browser: server action)"
+    );
   } else if (res.status >= 300 && res.status < 400) {
     const loc = res.headers.get("location") || "";
     const target = loc.startsWith("http") ? loc : `${BASE}${loc}`;
-    const followed = await fetch(target, { headers: headers(), redirect: "manual" });
+    const followed = await fetch(target, {
+      headers: headers(),
+      redirect: "manual",
+    });
     cookies.absorb(followed);
     const body2 = await followed.text();
-    const form2 = /type="email"|name="email"/i.test(body2) && /password/i.test(body2);
+    const form2 =
+      /type="email"|name="email"/i.test(body2) && /password/i.test(body2);
     if (followed.status === 200 && form2) {
-      record("registration", "PASS", `${res.status} -> ${loc} then 200 with email + password fields (form submit needs the browser: server action)`);
+      record(
+        "registration",
+        "PASS",
+        `${res.status} -> ${loc} then 200 with email + password fields (form submit needs the browser: server action)`
+      );
     } else {
-      record("registration", "FAIL", `redirected ${res.status} to ${loc}; followed -> ${followed.status} (form: ${form2})`);
+      record(
+        "registration",
+        "FAIL",
+        `redirected ${res.status} to ${loc}; followed -> ${followed.status} (form: ${form2})`
+      );
     }
   } else {
-    record("registration", "FAIL", `status ${res.status}, form present: ${hasForm}`);
+    record(
+      "registration",
+      "FAIL",
+      `status ${res.status}, form present: ${hasForm}`
+    );
   }
 });
 
 // Journey 2 — login, through the real NextAuth credentials flow.
 await step("login", async () => {
-  const csrfRes = await fetch(`${BASE}/api/auth/csrf`, { headers: headers({ cookie: cookies.header() }) });
+  const csrfRes = await fetch(`${BASE}/api/auth/csrf`, {
+    headers: headers({ cookie: cookies.header() }),
+  });
   cookies.absorb(csrfRes);
   const { csrfToken } = await csrfRes.json();
   if (!csrfToken) {
     record("login", "FAIL", "no csrfToken from /api/auth/csrf");
     return;
   }
-  const body = new URLSearchParams({ email: EMAIL, password: PASSWORD, csrfToken, json: "true" });
+  const body = new URLSearchParams({
+    email: EMAIL,
+    password: PASSWORD,
+    csrfToken,
+    json: "true",
+  });
   const res = await fetch(`${BASE}/api/auth/callback/credentials`, {
     method: "POST",
-    headers: headers({ "content-type": "application/x-www-form-urlencoded", cookie: cookies.header() }),
+    headers: headers({
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: cookies.header(),
+    }),
     body,
     redirect: "manual",
   });
   cookies.absorb(res);
-  const sessionRes = await fetch(`${BASE}/api/auth/session`, { headers: headers({ cookie: cookies.header() }) });
+  const sessionRes = await fetch(`${BASE}/api/auth/session`, {
+    headers: headers({ cookie: cookies.header() }),
+  });
   const session = await sessionRes.json();
   if (session?.user?.email) {
     record("login", "PASS", `session established for ${session.user.email}`);
   } else {
-    record("login", "FAIL", `callback ${res.status}, session has no user (check JOURNEY_EMAIL/PASSWORD)`);
+    record(
+      "login",
+      "FAIL",
+      `callback ${res.status}, session has no user (check JOURNEY_EMAIL/PASSWORD)`
+    );
   }
 });
 
 // Journey 3 — session persistence: a second, independent request with the same cookie only.
 await step("session persistence", async () => {
-  const first = await (await fetch(`${BASE}/api/auth/session`, { headers: headers({ cookie: cookies.header() }) })).json();
+  const first = await (
+    await fetch(`${BASE}/api/auth/session`, {
+      headers: headers({ cookie: cookies.header() }),
+    })
+  ).json();
   await new Promise((r) => setTimeout(r, 2000));
-  const second = await (await fetch(`${BASE}/api/auth/session`, { headers: headers({ cookie: cookies.header() }) })).json();
+  const second = await (
+    await fetch(`${BASE}/api/auth/session`, {
+      headers: headers({ cookie: cookies.header() }),
+    })
+  ).json();
   if (first?.user?.email && second?.user?.email === first.user.email) {
-    record("session persistence", "PASS", `same user across two requests 2s apart (${second.user.email})`);
+    record(
+      "session persistence",
+      "PASS",
+      `same user across two requests 2s apart (${second.user.email})`
+    );
   } else {
-    record("session persistence", "FAIL", "session did not persist across a second request");
+    record(
+      "session persistence",
+      "FAIL",
+      "session did not persist across a second request"
+    );
   }
 });
 
 // Journey 4 — chat: the authenticated chat page and the agent endpoint both answer for a session.
 await step("chat", async () => {
-  const page = await fetch(`${BASE}/workspace/agent`, { headers: headers({ cookie: cookies.header() }), redirect: "manual" });
-  const anon = await fetch(`${BASE}/api/agent`, { headers: headers(), method: "GET" });
+  const page = await fetch(`${BASE}/workspace/agent`, {
+    headers: headers({ cookie: cookies.header() }),
+    redirect: "manual",
+  });
+  const anon = await fetch(`${BASE}/api/agent`, {
+    headers: headers(),
+    method: "GET",
+  });
   if (page.status === 200 && (anon.status === 401 || anon.status === 405)) {
-    record("chat", "PASS", `chat page 200 with session; /api/agent anonymous = ${anon.status} (refuses without a session)`);
+    record(
+      "chat",
+      "PASS",
+      `chat page 200 with session; /api/agent anonymous = ${anon.status} (refuses without a session)`
+    );
   } else {
-    record("chat", "FAIL", `chat page ${page.status}, anonymous /api/agent ${anon.status}`);
+    record(
+      "chat",
+      "FAIL",
+      `chat page ${page.status}, anonymous /api/agent ${anon.status}`
+    );
   }
 });
 
@@ -170,61 +254,108 @@ await step("chat", async () => {
 await step("agent execution", async () => {
   const sql = await previewDb();
   const probe = `acceptance probe ${Date.now()}: reply with the single word ok`;
-  const before = sql ? Number((await sql`select count(*)::int as n from "AgentMessage"`)[0].n) : null;
+  const before = sql
+    ? Number((await sql`select count(*)::int as n from "AgentMessage"`)[0].n)
+    : null;
 
   const res = await fetch(`${BASE}/api/agent`, {
     method: "POST",
-    headers: headers({ "content-type": "application/json", cookie: cookies.header() }),
+    headers: headers({
+      "content-type": "application/json",
+      cookie: cookies.header(),
+    }),
     body: JSON.stringify({ message: probe }),
   });
   const text = await res.text();
 
   if (res.status !== 200) {
-    const reason = res.status === 429 ? "plan limit reached (429) — quota, not a defect" : `POST /api/agent ${res.status}, first 120 chars: ${text.slice(0, 120)}`;
+    const reason =
+      res.status === 429
+        ? "plan limit reached (429) — quota, not a defect"
+        : `POST /api/agent ${res.status}, first 120 chars: ${text.slice(0, 120)}`;
     record("agent execution", "FAIL", reason);
     return;
   }
 
   if (!sql) {
-    record("agent execution", "PASS", `POST /api/agent 200, ${text.length} bytes back (persistence unmeasured: PREVIEW_DB_URL unset)`);
+    record(
+      "agent execution",
+      "PASS",
+      `POST /api/agent 200, ${text.length} bytes back (persistence unmeasured: PREVIEW_DB_URL unset)`
+    );
     return;
   }
 
   const after = await sql`select count(*)::int as n from "AgentMessage"`;
-  const stored = await sql`select role, content from "AgentMessage" where content = ${probe} order by role`;
+  const stored =
+    await sql`select role, content from "AgentMessage" where content = ${probe} order by role`;
   const roles = stored.map((r) => r.role).join("+") || "none";
   const grew = Number(after[0].n) - before;
   if (grew >= 2 && stored.length === 1) {
-    record("agent execution", "PASS", `POST /api/agent 200; AgentMessage ${before}->${after[0].n} (written roles: ${roles}); assistant row confirmed`);
+    record(
+      "agent execution",
+      "PASS",
+      `POST /api/agent 200; AgentMessage ${before}->${after[0].n} (written roles: ${roles}); assistant row confirmed`
+    );
   } else {
-    record("agent execution", "FAIL", `POST /api/agent 200 but persistence unproven: rows ${before}->${after[0].n}, probe rows ${stored.length}`);
+    record(
+      "agent execution",
+      "FAIL",
+      `POST /api/agent 200 but persistence unproven: rows ${before}->${after[0].n}, probe rows ${stored.length}`
+    );
   }
 });
 
 // Journey 6 — logout, then a protected page must refuse the dead cookie.
 await step("logout", async () => {
-  const csrfRes = await fetch(`${BASE}/api/auth/csrf`, { headers: headers({ cookie: cookies.header() }) });
+  const csrfRes = await fetch(`${BASE}/api/auth/csrf`, {
+    headers: headers({ cookie: cookies.header() }),
+  });
   const { csrfToken } = await csrfRes.json();
   const out = await fetch(`${BASE}/api/auth/signout`, {
     method: "POST",
-    headers: headers({ "content-type": "application/x-www-form-urlencoded", cookie: cookies.header() }),
+    headers: headers({
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: cookies.header(),
+    }),
     body: new URLSearchParams({ csrfToken, json: "true" }),
     redirect: "manual",
   });
   cookies.absorb(out);
-  const session = await (await fetch(`${BASE}/api/auth/session`, { headers: headers({ cookie: cookies.header() }) })).json();
-  const page = await fetch(`${BASE}/workspace/agent`, { headers: headers({ cookie: cookies.header() }), redirect: "manual" });
+  const session = await (
+    await fetch(`${BASE}/api/auth/session`, {
+      headers: headers({ cookie: cookies.header() }),
+    })
+  ).json();
+  const page = await fetch(`${BASE}/workspace/agent`, {
+    headers: headers({ cookie: cookies.header() }),
+    redirect: "manual",
+  });
   const signedOut = !session?.user?.email;
   const blocked = page.status === 307 || page.status === 302;
   if (signedOut && blocked) {
-    record("logout", "PASS", `session empty after signout; /workspace/agent ${page.status} to login`);
+    record(
+      "logout",
+      "PASS",
+      `session empty after signout; /workspace/agent ${page.status} to login`
+    );
   } else {
-    record("logout", "FAIL", `session empty: ${signedOut}, protected page ${page.status}`);
+    record(
+      "logout",
+      "FAIL",
+      `session empty: ${signedOut}, protected page ${page.status}`
+    );
   }
 });
 
 const passed = results.filter((r) => r.status === "PASS").length;
-const report = { base: BASE, at: new Date().toISOString(), passed, total: results.length, results };
+const report = {
+  base: BASE,
+  at: new Date().toISOString(),
+  passed,
+  total: results.length,
+  results,
+};
 writeFileSync(OUT, JSON.stringify(report, null, 2));
 console.log(`\n${passed}/${results.length} journeys passed — report: ${OUT}`);
 process.exit(passed === results.length ? 0 : 1);

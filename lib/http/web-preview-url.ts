@@ -1,6 +1,8 @@
 /** Return an absolute HTTP(S) URL for the isolated preview frame. */
 export function safePreviewSrc(value: string | undefined): string | undefined {
-  if (!value) return undefined;
+  if (!value) {
+    return undefined;
+  }
   try {
     const parsed = new URL(value);
     if (

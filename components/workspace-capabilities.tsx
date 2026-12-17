@@ -63,7 +63,9 @@ export function CapabilityGrid({
                               className="text-muted-foreground truncate text-[10px] leading-tight"
                               data-testid="capability-studio-not-ready"
                             >
-                              {isArabic ? "معالجة الفيديو غير متاحة" : "Video processing unavailable"}
+                              {isArabic
+                                ? "معالجة الفيديو غير متاحة"
+                                : "Video processing unavailable"}
                             </span>
                           )}
                         </span>

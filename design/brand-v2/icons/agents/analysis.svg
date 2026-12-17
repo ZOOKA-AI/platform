@@ -1,1 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Analysis"><title>Analysis · تحليل</title><g fill="none" stroke="#10D4FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 42h32"/><rect x="20" y="30" width="6" height="12"/><rect x="30" y="24" width="6" height="18"/><rect x="40" y="18" width="6" height="24"/></g></svg>
+<svg
+  aria-label="Analysis"
+  height="64"
+  role="img"
+  viewBox="0 0 64 64"
+  width="64"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <title>Analysis · تحليل</title>
+  <g
+    fill="none"
+    stroke="#10D4FF"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="2.5"
+  >
+    <path d="M16 42h32" />
+    <rect height="12" width="6" x="20" y="30" />
+    <rect height="18" width="6" x="30" y="24" />
+    <rect height="24" width="6" x="40" y="18" />
+  </g>
+</svg>

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 
 import {
@@ -44,8 +45,9 @@ export function BackgroundScene() {
     const onChange = (event: Event) =>
       setSceneId((event as CustomEvent<string>).detail);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === BACKGROUND_SCENE_KEY)
+      if (event.key === BACKGROUND_SCENE_KEY) {
         setSceneId(event.newValue ?? "none");
+      }
     };
     window.addEventListener(BACKGROUND_SCENE_EVENT, onChange);
     window.addEventListener("storage", onStorage);
@@ -70,7 +72,9 @@ export function BackgroundScene() {
   }, []);
 
   const media = sceneMedia(sceneById(sceneId));
-  if (!media) return null;
+  if (!media) {
+    return null;
+  }
 
   return (
     <div
@@ -79,13 +83,17 @@ export function BackgroundScene() {
       data-bg-scene={sceneId}
     >
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          alt=""
-          className="size-full object-cover"
-          decoding="async"
-          src={media.still}
-        />
+        <div className="absolute inset-0">
+          <Image
+            alt=""
+            className="size-full object-cover"
+            decoding="async"
+            fill
+            loading="eager"
+            src={media.still}
+            unoptimized
+          />
+        </div>
         {motionOk && media.mp4 ? (
           <video
             autoPlay

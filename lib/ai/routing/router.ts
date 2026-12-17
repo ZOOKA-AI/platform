@@ -1,7 +1,12 @@
-import { gatewayCreditActive } from "./gateway-credit";
 import type { TaskClassification, TaskType } from "./classifier";
+import { gatewayCreditActive } from "./gateway-credit";
 import { isAccessDenied, isCircuitOpen } from "./health";
-import { costUsd, MODEL_REGISTRY, type ModelTier, type RegistryModel } from "./registry";
+import {
+  costUsd,
+  MODEL_REGISTRY,
+  type ModelTier,
+  type RegistryModel,
+} from "./registry";
 
 /**
  * Smart model router.
@@ -15,18 +20,35 @@ import { costUsd, MODEL_REGISTRY, type ModelTier, type RegistryModel } from "./r
  * Among candidates with a known estimate within the ceiling, the mode decides the order.
  * A refused automatic route must not become a request for the platform default.
  */
-export const ROUTING_MODES = ["auto", "fast", "balanced", "powerful", "economy", "manual"] as const;
+export const ROUTING_MODES = [
+  "auto",
+  "fast",
+  "balanced",
+  "powerful",
+  "economy",
+  "manual",
+] as const;
 export type RoutingMode = (typeof ROUTING_MODES)[number];
 
 export const ROUTE_PREFIX = "route:";
 
 export function parseRoutingSelection(selected: string): RoutingMode {
-  if (!selected.startsWith(ROUTE_PREFIX)) return "manual";
+  if (!selected.startsWith(ROUTE_PREFIX)) {
+    return "manual";
+  }
   const mode = selected.slice(ROUTE_PREFIX.length) as RoutingMode;
-  return (ROUTING_MODES as readonly string[]).includes(mode) && mode !== "manual" ? mode : "auto";
+  return (ROUTING_MODES as readonly string[]).includes(mode) &&
+    mode !== "manual"
+    ? mode
+    : "auto";
 }
 
-const TIER_RANK: Record<ModelTier, number> = { economy: 0, fast: 1, balanced: 2, powerful: 3 };
+const TIER_RANK: Record<ModelTier, number> = {
+  economy: 0,
+  fast: 1,
+  balanced: 2,
+  powerful: 3,
+};
 
 /** Output tokens expected per task type, for the cost estimate only. */
 const EXPECTED_OUTPUT: Record<TaskType, number> = {
@@ -46,7 +68,9 @@ const EXPECTED_OUTPUT: Record<TaskType, number> = {
 
 /** Tier AUTO aims for, by task and complexity. */
 function autoTier(task: TaskClassification): ModelTier {
-  if (task.complexity === "high") return "powerful";
+  if (task.complexity === "high") {
+    return "powerful";
+  }
   switch (task.type) {
     case "CODING":
     case "DEBUGGING":
@@ -65,7 +89,7 @@ function autoTier(task: TaskClassification): ModelTier {
   }
 }
 
-export type RouteInput = {
+export interface RouteInput {
   mode: RoutingMode;
   manualModelId?: string;
   task: TaskClassification;
@@ -76,20 +100,22 @@ export type RouteInput = {
   unavailable: ReadonlySet<string>;
   /** Max estimated USD for this request. */
   costCeilingUsd: number;
-};
+}
 
-export type RouteDecision = {
+export interface RouteDecision {
   mode: RoutingMode;
   modelId: string;
   reason: string;
   estimatedCostUsd: number | null;
   candidates: string[];
   rejected: Array<{ id: string; why: string }>;
-};
+}
 
 export class NoEligibleModelError extends Error {
   constructor() {
-    super("No eligible model has a verified estimate within the request ceiling.");
+    super(
+      "No eligible model has a verified estimate within the request ceiling."
+    );
   }
 }
 
@@ -99,8 +125,13 @@ export function routeModel(input: RouteInput): RouteDecision {
     return {
       mode: "manual",
       modelId: input.manualModelId,
-      reason: "manual: the user chose this model; the router does not replace it",
-      estimatedCostUsd: costUsd(input.manualModelId, input.inputTokens, outputTokens),
+      reason:
+        "manual: the user chose this model; the router does not replace it",
+      estimatedCostUsd: costUsd(
+        input.manualModelId,
+        input.inputTokens,
+        outputTokens
+      ),
       candidates: [input.manualModelId],
       rejected: [],
     };
@@ -109,31 +140,38 @@ export function routeModel(input: RouteInput): RouteDecision {
   if (!Number.isFinite(input.costCeilingUsd) || input.costCeilingUsd < 0) {
     throw new NoEligibleModelError();
   }
-  const cost = (model: RegistryModel) => costUsd(model.id, input.inputTokens, outputTokens) ?? Number.POSITIVE_INFINITY;
+  const cost = (model: RegistryModel) =>
+    costUsd(model.id, input.inputTokens, outputTokens) ??
+    Number.POSITIVE_INFINITY;
   const rejected: Array<{ id: string; why: string }> = [];
   const eligible: RegistryModel[] = [];
   for (const model of MODEL_REGISTRY) {
-    const why = !model.listed
-      ? "not served by the gateway"
-      : input.unavailable.has(model.id)
+    const why = model.listed
+      ? input.unavailable.has(model.id)
         ? "provider not configured"
-        : (model.gatewayAccess === "credit" && !gatewayCreditActive()) || isAccessDenied(model.id)
+        : (model.gatewayAccess === "credit" && !gatewayCreditActive()) ||
+            isAccessDenied(model.id)
           ? "gateway account has no credit for this model"
-        : model.paid && !input.allowPaid
-          ? "needs a paid plan"
-          : !model.tools
-            ? "no tool calling"
-            : input.task.needsVision && !model.vision
-              ? "no vision"
-              : model.contextWindow !== null && input.inputTokens > model.contextWindow * 0.8
-                ? "context too small"
-                : isCircuitOpen(model.id)
-                  ? "circuit open after recent failures"
-                  : cost(model) > input.costCeilingUsd
-                    ? "price unknown or estimate exceeds the request ceiling"
-                    : null;
-    if (why) rejected.push({ id: model.id, why });
-    else eligible.push(model);
+          : model.paid && !input.allowPaid
+            ? "needs a paid plan"
+            : model.tools
+              ? input.task.needsVision && !model.vision
+                ? "no vision"
+                : model.contextWindow !== null &&
+                    input.inputTokens > model.contextWindow * 0.8
+                  ? "context too small"
+                  : isCircuitOpen(model.id)
+                    ? "circuit open after recent failures"
+                    : cost(model) > input.costCeilingUsd
+                      ? "price unknown or estimate exceeds the request ceiling"
+                      : null
+              : "no tool calling"
+      : "not served by the gateway";
+    if (why) {
+      rejected.push({ id: model.id, why });
+    } else {
+      eligible.push(model);
+    }
   }
   if (eligible.length === 0) {
     throw new NoEligibleModelError();
@@ -147,35 +185,60 @@ export function routeModel(input: RouteInput): RouteDecision {
       why = "economy: cheapest model that supports the task";
       break;
     case "fast":
-      ordered = [...eligible].sort((a, b) => Math.abs(TIER_RANK[a.tier] - 1) - Math.abs(TIER_RANK[b.tier] - 1) || cost(a) - cost(b));
+      ordered = [...eligible].sort(
+        (a, b) =>
+          Math.abs(TIER_RANK[a.tier] - 1) - Math.abs(TIER_RANK[b.tier] - 1) ||
+          cost(a) - cost(b)
+      );
       why = "fast: speed tier first";
       break;
     case "powerful":
-      ordered = [...eligible].sort((a, b) => b.quality - a.quality || TIER_RANK[b.tier] - TIER_RANK[a.tier] || cost(a) - cost(b));
+      ordered = [...eligible].sort(
+        (a, b) =>
+          b.quality - a.quality ||
+          TIER_RANK[b.tier] - TIER_RANK[a.tier] ||
+          cost(a) - cost(b)
+      );
       why = "powerful: highest declared quality";
       break;
     case "balanced":
-      ordered = [...eligible].sort((a, b) => b.quality / Math.max(cost(a), 1e-6) - a.quality / Math.max(cost(b), 1e-6)).sort(
-        (a, b) => Math.abs(TIER_RANK[a.tier] - 2) - Math.abs(TIER_RANK[b.tier] - 2),
-      );
+      ordered = [...eligible]
+        .sort(
+          (a, b) =>
+            b.quality / Math.max(cost(a), 1e-6) -
+            a.quality / Math.max(cost(b), 1e-6)
+        )
+        .sort(
+          (a, b) =>
+            Math.abs(TIER_RANK[a.tier] - 2) - Math.abs(TIER_RANK[b.tier] - 2)
+        );
       why = "balanced: balanced tier, best quality per dollar";
       break;
     default: {
       const targetTier = autoTier(input.task);
       const target = TIER_RANK[targetTier];
-      const shortfall = (model: RegistryModel) => Math.max(0, target - TIER_RANK[model.tier]);
+      const shortfall = (model: RegistryModel) =>
+        Math.max(0, target - TIER_RANK[model.tier]);
       ordered = [...eligible].sort(
-        (a, b) => shortfall(a) - shortfall(b) || cost(a) - cost(b) || b.quality - a.quality,
+        (a, b) =>
+          shortfall(a) - shortfall(b) ||
+          cost(a) - cost(b) ||
+          b.quality - a.quality
       );
-      why = shortfall(ordered[0]) === 0
-        ? `auto: ${input.task.type} (${input.task.complexity}); cheapest model meeting the ${targetTier} tier`
-        : `auto: ${input.task.type} (${input.task.complexity}); no eligible ${targetTier} model, using the best available tier`;
+      why =
+        shortfall(ordered[0]) === 0
+          ? `auto: ${input.task.type} (${input.task.complexity}); cheapest model meeting the ${targetTier} tier`
+          : `auto: ${input.task.type} (${input.task.complexity}); no eligible ${targetTier} model, using the best available tier`;
     }
   }
 
   const chosen = ordered[0];
-  if (input.task.needsTools) why += "; needs tool calling";
-  if (input.task.needsVision) why += "; needs vision";
+  if (input.task.needsTools) {
+    why += "; needs tool calling";
+  }
+  if (input.task.needsVision) {
+    why += "; needs vision";
+  }
 
   return {
     mode: input.mode,
@@ -189,7 +252,11 @@ export function routeModel(input: RouteInput): RouteDecision {
 
 /** Per-request USD ceiling by plan. A guard against runaway cost, not a price. */
 export function costCeilingFor(plan: string): number {
-  if (plan === "business") return 0.1;
-  if (plan === "pro") return 0.05;
+  if (plan === "business") {
+    return 0.1;
+  }
+  if (plan === "pro") {
+    return 0.05;
+  }
   return 0.01;
 }

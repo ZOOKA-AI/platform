@@ -14,10 +14,16 @@ import { PLATFORM_OWNER_BOOTSTRAP_DDL } from "@/lib/platform/bootstrap-owner-ddl
 
 const OWNER = "aad414a8-46a5-4d40-b83c-c569daca8b7c";
 const SQL = readFileSync(
-  join(process.cwd(), "lib/db/migrations/pending/0066_bootstrap_platform_owner.sql"),
+  join(
+    process.cwd(),
+    "lib/db/migrations/pending/0066_bootstrap_platform_owner.sql"
+  ),
   "utf8"
 );
-const ROUTE = readFileSync(join(process.cwd(), "app/api/admin/migrate/route.ts"), "utf8");
+const ROUTE = readFileSync(
+  join(process.cwd(), "app/api/admin/migrate/route.ts"),
+  "utf8"
+);
 
 const normalise = (value: string) =>
   value
@@ -28,7 +34,10 @@ const normalise = (value: string) =>
     .trim();
 
 test("the code copy is byte-for-byte the reviewed migration file", () => {
-  assert.equal(normalise(PLATFORM_OWNER_BOOTSTRAP_DDL.join(" ")), normalise(SQL));
+  assert.equal(
+    normalise(PLATFORM_OWNER_BOOTSTRAP_DDL.join(" ")),
+    normalise(SQL)
+  );
 });
 
 test("the admin migrate route applies 0066 after 0063", () => {
@@ -37,7 +46,8 @@ test("the admin migrate route applies 0066 after 0063", () => {
     "0066 is missing from the registry, so the owner can never be granted a role"
   );
   assert.ok(
-    ROUTE.indexOf("platform_roles_0063") < ROUTE.indexOf("bootstrap_platform_owner_0066"),
+    ROUTE.indexOf("platform_roles_0063") <
+      ROUTE.indexOf("bootstrap_platform_owner_0066"),
     "0066 must run after 0063 creates the table it writes to"
   );
 });
@@ -54,13 +64,21 @@ test("it grants the owner super_admin exactly once and is re-runnable", async ()
   );`);
   await db.exec(`INSERT INTO "User" ("id") VALUES ('${OWNER}');`);
 
-  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) await db.exec(statement);
-  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) await db.exec(statement);
+  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) {
+    await db.exec(statement);
+  }
+  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) {
+    await db.exec(statement);
+  }
 
   const rows = await db.query<{ role: string; grantedBy: string }>(
     `SELECT "role", "grantedBy" FROM "PlatformRole"`
   );
-  assert.equal(rows.rows.length, 1, "a second run must not duplicate the grant");
+  assert.equal(
+    rows.rows.length,
+    1,
+    "a second run must not duplicate the grant"
+  );
   assert.equal(rows.rows[0].role, "super_admin");
   assert.equal(rows.rows[0].grantedBy, "migration:0066");
 });
@@ -81,10 +99,18 @@ test("a deliberate revoke is not undone while an administrator remains", async (
     `INSERT INTO "PlatformRole" ("userId","role","grantedBy","reason") VALUES ('${other}','super_admin','manual','another administrator')`
   );
 
-  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) await db.exec(statement);
+  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) {
+    await db.exec(statement);
+  }
 
-  const rows = await db.query<{ userId: string }>(`SELECT "userId" FROM "PlatformRole"`);
-  assert.equal(rows.rows.length, 1, "an existing super_admin must keep the bootstrap silent");
+  const rows = await db.query<{ userId: string }>(
+    `SELECT "userId" FROM "PlatformRole"`
+  );
+  assert.equal(
+    rows.rows.length,
+    1,
+    "an existing super_admin must keep the bootstrap silent"
+  );
   assert.equal(rows.rows[0].userId, other);
 });
 
@@ -102,8 +128,14 @@ test("it is silent on a database where the account does not exist yet", async ()
     "grantedAt" timestamp DEFAULT now() NOT NULL
   );`);
 
-  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) await db.exec(statement);
+  for (const statement of PLATFORM_OWNER_BOOTSTRAP_DDL) {
+    await db.exec(statement);
+  }
 
   const rows = await db.query(`SELECT "userId" FROM "PlatformRole"`);
-  assert.equal(rows.rows.length, 0, "an empty database must not receive a grant");
+  assert.equal(
+    rows.rows.length,
+    0,
+    "an empty database must not receive a grant"
+  );
 });

@@ -13,7 +13,8 @@ export const SUPABASE_DATABASE_PROJECTS = {
 } as const;
 
 type DatabaseEnvironment = Readonly<Record<string, string | undefined>>;
-export type DatabaseChannel = "main" | "alias" | "tenant" | "service" | "platform";
+export type DatabaseChannel =
+  "main" | "alias" | "tenant" | "service" | "platform";
 
 export class DatabaseBindingError extends Error {
   constructor(channel: DatabaseChannel, reason: string) {
@@ -24,8 +25,15 @@ export class DatabaseBindingError extends Error {
 }
 
 const IDENTITY_OPTIONS = new Set([
-  "host", "hostaddr", "port", "database", "dbname", "user", "username",
-  "password", "options",
+  "host",
+  "hostaddr",
+  "port",
+  "database",
+  "dbname",
+  "user",
+  "username",
+  "password",
+  "options",
 ]);
 
 function connectionIdentity(url: string, channel: DatabaseChannel) {
@@ -35,19 +43,29 @@ function connectionIdentity(url: string, channel: DatabaseChannel) {
     // validate as Preview from becoming a multi-host production URL in the driver.
     // Credentials may still contain properly percent-encoded @ and commas.
     const authority = /^[a-z]+:\/\/([^/?#]*)/i.exec(url)?.[1];
-    if (!authority || (authority.match(/@/g)?.length ?? 0) > 1) throw new Error();
+    if (!authority || (authority.match(/@/g)?.length ?? 0) > 1) {
+      throw new Error("Invalid database authority");
+    }
     const rawHost = authority.slice(authority.indexOf("@") + 1);
-    if (/[%,\s]/.test(rawHost)) throw new Error();
+    if (/[%,\s]/.test(rawHost)) {
+      throw new Error("Invalid database host");
+    }
     const parsed = new URL(url);
     if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-      throw new Error();
+      throw new Error("Unsupported database protocol");
     }
     const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
     const username = decodeURIComponent(parsed.username);
     // postgres.js uses the pathname as-is for the startup database parameter.
     const database = parsed.pathname;
-    if (parsed.hash || hostname.includes(",") || /[\u0000-\u0020]/.test(hostname + username + database)) {
-      throw new Error();
+    if (
+      parsed.hash ||
+      hostname.includes(",") ||
+      [...(hostname + username + database)].some(
+        (character) => character.charCodeAt(0) <= 32
+      )
+    ) {
+      throw new Error("Invalid database identity");
     }
     const direct = /^db\.([a-z0-9]{20})\.supabase\.co$/.exec(hostname);
     const pooled = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(hostname);
@@ -67,21 +85,23 @@ function connectionIdentity(url: string, channel: DatabaseChannel) {
 export function assertDatabaseBinding(
   url: string,
   channel: DatabaseChannel,
-  env: DatabaseEnvironment = process.env,
+  env: DatabaseEnvironment = process.env
 ): string {
   const identity = connectionIdentity(url, channel);
   if (identity.overridesIdentity) {
     throw new DatabaseBindingError(channel, "wrong_environment");
   }
   const environment = env.VERCEL_ENV;
-  const expected = environment === "production" || environment === "preview"
-    ? SUPABASE_DATABASE_PROJECTS[environment]
-    : undefined;
+  const expected =
+    environment === "production" || environment === "preview"
+      ? SUPABASE_DATABASE_PROJECTS[environment]
+      : undefined;
 
   if (expected) {
     const port = identity.port || env.PGPORT || "5432";
     if (
-      identity.project !== expected || !identity.role ||
+      identity.project !== expected ||
+      !identity.role ||
       identity.database !== "/postgres" ||
       (port !== "5432" && port !== "6543")
     ) {
@@ -98,7 +118,11 @@ export function assertDatabaseBinding(
   if (env.VERCEL === "1" || (environment && environment !== "development")) {
     throw new DatabaseBindingError(channel, "environment_required");
   }
-  if (Object.values(SUPABASE_DATABASE_PROJECTS).some((ref) => ref === identity.project)) {
+  if (
+    Object.values(SUPABASE_DATABASE_PROJECTS).some(
+      (ref) => ref === identity.project
+    )
+  ) {
     throw new DatabaseBindingError(channel, "environment_required");
   }
   return url;
@@ -108,13 +132,24 @@ export function assertDatabaseBinding(
  * DATABASE_URL keeps precedence, but a configured legacy alias must pass the
  * same deployment binding. Removing the primary must not revive an old Neon DB.
  */
-export function primaryDatabaseUrl(env: DatabaseEnvironment = process.env): string | undefined {
+export function primaryDatabaseUrl(
+  env: DatabaseEnvironment = process.env
+): string | undefined {
   const primary = env.DATABASE_URL;
   const alias = env.POSTGRES_URL;
-  if (primary) assertDatabaseBinding(primary, "main", env);
-  if (alias) assertDatabaseBinding(alias, "alias", env);
+  if (primary) {
+    assertDatabaseBinding(primary, "main", env);
+  }
+  if (alias) {
+    assertDatabaseBinding(alias, "alias", env);
+  }
   const selected = primary ?? alias;
-  if (!selected && (env.VERCEL === "1" || env.VERCEL_ENV === "production" || env.VERCEL_ENV === "preview")) {
+  if (
+    !selected &&
+    (env.VERCEL === "1" ||
+      env.VERCEL_ENV === "production" ||
+      env.VERCEL_ENV === "preview")
+  ) {
     throw new DatabaseBindingError("main", "connection_required");
   }
   return selected;

@@ -45,11 +45,17 @@ export function startTaskStatusPolling<T>(options: {
   let controller: AbortController | undefined;
 
   function schedule(delay: number) {
-    if (!stopped) scheduled = setTimeout(() => void poll(), delay);
+    if (!stopped) {
+      scheduled = setTimeout(() => {
+        poll();
+      }, delay);
+    }
   }
 
   async function poll() {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     const request = new AbortController();
     controller = request;
     try {
@@ -60,20 +66,31 @@ export function startTaskStatusPolling<T>(options: {
         }, TASK_STATUS_TIMEOUT_MS);
       });
       const value = await Promise.race([timeout, options.load(request.signal)]);
-      if (stopped) return;
+      if (stopped) {
+        return;
+      }
       const delay = options.nextDelay(value);
       failures = 0;
       options.onState({ kind: "ready", value });
-      if (delay !== null) schedule(delay);
+      if (delay !== null) {
+        schedule(delay);
+      }
     } catch (error) {
-      if (stopped) return;
+      if (stopped) {
+        return;
+      }
       failures += 1;
-      const status = error instanceof TaskStatusHttpError ? error.status : undefined;
+      const status =
+        error instanceof TaskStatusHttpError ? error.status : undefined;
       const delay = taskStatusRetryDelayMs(status, failures);
       options.onState(
-        delay === null ? { kind: "unavailable" } : { kind: "retrying", delayMs: delay }
+        delay === null
+          ? { kind: "unavailable" }
+          : { kind: "retrying", delayMs: delay }
       );
-      if (delay !== null) schedule(delay);
+      if (delay !== null) {
+        schedule(delay);
+      }
     } finally {
       clearTimeout(deadline);
       deadline = undefined;
@@ -82,7 +99,7 @@ export function startTaskStatusPolling<T>(options: {
   }
 
   options.onState({ kind: "loading" });
-  void poll();
+  poll();
   return () => {
     stopped = true;
     clearTimeout(scheduled);

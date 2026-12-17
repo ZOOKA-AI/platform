@@ -6,7 +6,7 @@ type Lang = "ar" | "en";
 
 export const DEMO_ASK_EVENT = "zooka:demo-ask";
 
-type Template = {
+interface Template {
   icon: string;
   ar: string;
   en: string;
@@ -14,7 +14,7 @@ type Template = {
   tagEn: string;
   promptAr: string;
   promptEn: string;
-};
+}
 
 const TEMPLATES: Template[] = [
   {
@@ -85,7 +85,13 @@ const TEMPLATES: Template[] = [
   },
 ];
 
-const ROUTINES: { icon: string; ar: string; en: string; whenAr: string; whenEn: string }[] = [
+const ROUTINES: {
+  icon: string;
+  ar: string;
+  en: string;
+  whenAr: string;
+  whenEn: string;
+}[] = [
   {
     icon: "🌅",
     ar: "ملخص صباحي",
@@ -122,9 +128,7 @@ export function askDemo(prompt: string) {
   }
   const panel = document.getElementById("demo");
   panel?.scrollIntoView({ behavior: "smooth", block: "center" });
-  window.dispatchEvent(
-    new CustomEvent(DEMO_ASK_EVENT, { detail: { prompt } })
-  );
+  window.dispatchEvent(new CustomEvent(DEMO_ASK_EVENT, { detail: { prompt } }));
 }
 
 export function TaskTemplates({ lang }: { lang: Lang }) {
@@ -137,23 +141,29 @@ export function TaskTemplates({ lang }: { lang: Lang }) {
       <div className="mx-auto w-full max-w-6xl px-5 py-16">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <span className="text-blue-400 text-xs uppercase tracking-widest">
+            <span className="text-xs tracking-widest text-blue-400 uppercase">
               {t("قوالب جاهزة", "Ready-made tasks")}
             </span>
-            <h2 className="mt-2 font-semibold text-3xl">
-              {t("ابدأ من مهمة… مش من صفحة بيضاء", "Start from a task, not a blank page")}
+            <h2 className="mt-2 text-3xl font-semibold">
+              {t(
+                "ابدأ من مهمة… مش من صفحة بيضاء",
+                "Start from a task, not a blank page"
+              )}
             </h2>
-            <p className="mt-3 max-w-2xl text-muted-foreground">
+            <p className="text-muted-foreground mt-3 max-w-2xl">
               {t(
                 "اختر قالبًا فيتنفّذ فورًا في التجربة فوق، بنفس اللحظة — من غير تسجيل ولا كتابة من الصفر.",
                 "Pick a template and it runs instantly in the demo above, with no sign-up and no blank-page moment."
               )}
             </p>
-            <p className="mt-2 text-blue-300 text-sm">
-              {t("اضغط أي قالب — يشتغل فوق على طول ↑", "Tap any card and it runs above ↑")}
+            <p className="mt-2 text-sm text-blue-300">
+              {t(
+                "اضغط أي قالب — يشتغل فوق على طول ↑",
+                "Tap any card and it runs above ↑"
+              )}
             </p>
           </div>
-          <span className="rounded-full border border-white/15 px-3 py-1 text-muted-foreground text-xs">
+          <span className="text-muted-foreground rounded-full border border-white/15 px-3 py-1 text-xs">
             {t("10 رسائل مجانية كل يوم", "10 free messages every day")}
           </span>
         </div>
@@ -178,7 +188,7 @@ export function TaskTemplates({ lang }: { lang: Lang }) {
               >
                 <div className="flex items-center gap-2">
                   <span className="text-lg">{template.icon}</span>
-                  <span className="rounded-full border border-white/15 px-2 py-0.5 text-[11px] text-muted-foreground">
+                  <span className="text-muted-foreground rounded-full border border-white/15 px-2 py-0.5 text-[11px]">
                     {isArabic ? template.tagAr : template.tagEn}
                   </span>
                   {active === index ? (
@@ -190,7 +200,7 @@ export function TaskTemplates({ lang }: { lang: Lang }) {
                 <h3 className="mt-3 font-medium">
                   {isArabic ? template.ar : template.en}
                 </h3>
-                <p className="mt-2 line-clamp-2 text-muted-foreground text-sm">
+                <p className="text-muted-foreground mt-2 line-clamp-2 text-sm">
                   {prompt}
                 </p>
               </button>
@@ -199,10 +209,10 @@ export function TaskTemplates({ lang }: { lang: Lang }) {
         </div>
 
         <div className="mt-12">
-          <h3 className="font-semibold text-2xl">
+          <h3 className="text-2xl font-semibold">
             {t("أو خلّيه يعملها لوحده كل مرة", "Or let it run on a schedule")}
           </h3>
-          <p className="mt-2 max-w-2xl text-muted-foreground">
+          <p className="text-muted-foreground mt-2 max-w-2xl">
             {t(
               "الروتينات دي تتظبط مرة واحدة وتشتغل من نفسها — نفس فكرة فريق بيشتغل بدون ما تطلب كل يوم.",
               "Set these once and they repeat by themselves, so the work happens without you asking every day."
@@ -210,15 +220,12 @@ export function TaskTemplates({ lang }: { lang: Lang }) {
           </p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {ROUTINES.map((routine) => (
-              <div
-                className="zk-card p-4"
-                key={routine.en}
-              >
+              <div className="zk-card p-4" key={routine.en}>
                 <span className="text-lg">{routine.icon}</span>
-                <p className="mt-2 font-medium text-sm">
+                <p className="mt-2 text-sm font-medium">
                   {isArabic ? routine.ar : routine.en}
                 </p>
-                <p className="mt-1 text-muted-foreground text-xs">
+                <p className="text-muted-foreground mt-1 text-xs">
                   {isArabic ? routine.whenAr : routine.whenEn}
                 </p>
               </div>

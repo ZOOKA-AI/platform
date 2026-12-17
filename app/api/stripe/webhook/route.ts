@@ -2,10 +2,6 @@ import { captureException } from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { recordReferralEvent } from "@/lib/affiliate";
-import {
-  claimWebhookEvent,
-  releaseWebhookEvent,
-} from "@/lib/webhooks/events";
 import { syncWorkspaceSubscription } from "@/lib/db/queries";
 import { grantPaidInvoiceTokens } from "@/lib/saas/invoice-tokens";
 import {
@@ -16,6 +12,7 @@ import {
 import { getStripe, getStripeId, mapStripeStatus } from "@/lib/saas/stripe";
 import { configuredStripeMode } from "@/lib/saas/stripe-mode";
 import { resolveWebhookSecret } from "@/lib/saas/stripe-setup";
+import { claimWebhookEvent, releaseWebhookEvent } from "@/lib/webhooks/events";
 
 function isPaidPlan(plan: WorkspacePlan): plan is "pro" | "business" {
   return plan === "pro" || plan === "business";
@@ -131,7 +128,10 @@ export async function POST(request: Request) {
   }
 
   if (event.livemode !== (mode === "live")) {
-    return NextResponse.json({ error: "Stripe event mode mismatch" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Stripe event mode mismatch" },
+      { status: 400 }
+    );
   }
 
   const isFirstDelivery = await claimWebhookEvent({

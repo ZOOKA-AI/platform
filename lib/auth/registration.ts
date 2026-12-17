@@ -13,7 +13,7 @@ import { createHash, randomBytes } from "node:crypto";
 /** One answer for every successful submission, whatever the branch. */
 export const NEUTRAL_SIGNUP_STATUS = "check_email" as const;
 
-export type RegistrationPlan = {
+export interface RegistrationPlan {
   /** What the caller is told. Identical in both branches. */
   status: typeof NEUTRAL_SIGNUP_STATUS;
   /** Create the account. False when the address is already registered. */
@@ -28,7 +28,7 @@ export type RegistrationPlan = {
    * oracle even when the wording is identical.
    */
   equalizeWork: boolean;
-};
+}
 
 export function planRegistration(state: {
   existing: boolean;
@@ -53,9 +53,13 @@ export function planRegistration(state: {
 }
 
 export function normalizeEmail(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string") {
+    return null;
+  }
   const email = raw.trim().toLowerCase();
-  if (email.length === 0 || email.length > 254) return null;
+  if (email.length === 0 || email.length > 254) {
+    return null;
+  }
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : null;
 }
 
@@ -79,8 +83,15 @@ export const TOKEN_TTL = {
 } as const;
 
 /** True when the token is well shaped and still inside its window. */
-export function tokenIsUsable(row: { usedAt: Date | null; expiresAt: Date } | null | undefined, now = Date.now()) {
-  if (!row) return false;
-  if (row.usedAt) return false;
+export function tokenIsUsable(
+  row: { usedAt: Date | null; expiresAt: Date } | null | undefined,
+  now = Date.now()
+) {
+  if (!row) {
+    return false;
+  }
+  if (row.usedAt) {
+    return false;
+  }
   return row.expiresAt.getTime() > now;
 }

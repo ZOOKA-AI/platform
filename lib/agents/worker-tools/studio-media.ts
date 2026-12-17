@@ -1,12 +1,18 @@
 import { and, desc, eq, ilike } from "drizzle-orm";
-
-import { commanderActiveDb } from "@/lib/db/tenant-context";
-import * as queriesModule from "@/lib/db/queries";
+import { db as queriesModuleDb } from "@/lib/db/queries";
 import { studioAsset } from "@/lib/db/schema";
-import type { WorkerTool } from "../worker-types";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
 import { removeBackground } from "@/lib/studio/background";
-import { editAudio, editImage, renderVideo, StudioError, type Aspect, type ImageOperation } from "@/lib/studio/media";
+import {
+  type Aspect,
+  editAudio,
+  editImage,
+  type ImageOperation,
+  renderVideo,
+  StudioError,
+} from "@/lib/studio/media";
 import { synthesizeArabic } from "@/lib/studio/tts";
+import type { WorkerTool } from "../worker-types";
 
 /**
  * The studio, as the agent can use it.
@@ -22,10 +28,11 @@ import { synthesizeArabic } from "@/lib/studio/tts";
  *    belong to this workspace, so a crafted payload cannot reach another tenant's media.
  */
 
-const db = new Proxy({} as typeof queriesModule.db, {
+const db = new Proxy({} as typeof queriesModuleDb, {
   get(_target, property) {
     const active = commanderActiveDb() as Record<PropertyKey, unknown> | null;
-    const source = active ?? (queriesModule.db as unknown as Record<PropertyKey, unknown>);
+    const source =
+      active ?? (queriesModuleDb as unknown as Record<PropertyKey, unknown>);
     const value = Reflect.get(source, property, source);
     return typeof value === "function" ? value.bind(source) : value;
   },
@@ -40,14 +47,25 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * workspace only, newest first. This is what lets an Arabic request say "الصورة" and still find the
  * file they uploaded a moment ago without exposing anyone else's library.
  */
-export async function resolveAssetRef(organizationId: string, reference: string, kind?: "image" | "video" | "audio") {
+export async function resolveAssetRef(
+  organizationId: string,
+  reference: string,
+  kind?: "image" | "video" | "audio"
+) {
   const ref = reference.trim();
-  if (!ref) return null;
+  if (!ref) {
+    return null;
+  }
   if (UUID.test(ref)) {
     const [row] = await db
       .select()
       .from(studioAsset)
-      .where(and(eq(studioAsset.id, ref), eq(studioAsset.organizationId, organizationId)))
+      .where(
+        and(
+          eq(studioAsset.id, ref),
+          eq(studioAsset.organizationId, organizationId)
+        )
+      )
       .limit(1);
     return row ?? null;
   }
@@ -55,7 +73,9 @@ export async function resolveAssetRef(organizationId: string, reference: string,
   // underscore ("edit:background_remove" became "edit:backgroundremove" and matched nothing), which is
   // how the end-to-end run found this: the SQL was right and the needle had been quietly rewritten.
   const needle = ref.replace(/[\\%_]/g, (character) => `\\${character}`);
-  if (needle.replace(/\\/g, "").trim().length < 1) return null;
+  if (needle.replace(/\\/g, "").trim().length < 1) {
+    return null;
+  }
   const [row] = await db
     .select()
     .from(studioAsset)
@@ -73,9 +93,19 @@ export async function resolveAssetRef(organizationId: string, reference: string,
 }
 
 function fail(error: unknown): { ok: false; summary: string; error: string } {
-  if (error instanceof StudioError) return { ok: false, summary: `The studio refused the operation: ${error.code}${error.jobId ? `. Media job: ${error.jobId}` : ""}`, error: error.code };
+  if (error instanceof StudioError) {
+    return {
+      ok: false,
+      summary: `The studio refused the operation: ${error.code}${error.jobId ? `. Media job: ${error.jobId}` : ""}`,
+      error: error.code,
+    };
+  }
   const message = error instanceof Error ? error.message : String(error);
-  return { ok: false, summary: "The studio operation failed.", error: message.slice(0, 120) };
+  return {
+    ok: false,
+    summary: "The studio operation failed.",
+    error: message.slice(0, 120),
+  };
 }
 
 /** The customer's media, so the agent can answer "what do I have?" without guessing. */
@@ -84,7 +114,8 @@ export const studioAssetList: WorkerTool = {
   readOnly: true,
   timeoutMs: 10_000,
   maxAttempts: 2,
-  description: "Lists the media in this workspace with its measured size and duration, newest first.",
+  description:
+    "Lists the media in this workspace with its measured size and duration, newest first.",
   async run({ organizationId }) {
     const rows = await db
       .select({
@@ -115,18 +146,38 @@ export const studioAssetList: WorkerTool = {
  * nothing recognisable is asked for, the tool says so instead of picking an edit on the customer's
  * behalf — an unrequested crop is not a helpful assumption.
  */
-export function readImageInstruction(instruction: string): ImageOperation | null {
+export function readImageInstruction(
+  instruction: string
+): ImageOperation | null {
   const text = instruction.trim();
-  if (/خلفي|خلفية|background/i.test(text)) return null; // handled by the background tool, never silently
+  if (/خلفي|خلفية|background/i.test(text)) {
+    return null; // handled by the background tool, never silently
+  }
   const size = text.match(/(\d{2,4})\s*[x×*]\s*(\d{2,4})/);
   const number = text.match(/(\d{2,4})/);
   if (/نص|عنوان|اكتب|text|caption/i.test(text)) {
-    const quoted = text.match(/["«](.{1,100}?)["»]/)?.[1] ?? text.replace(/^.*?(?:نص|عنوان|اكتب)[:\s]*/i, "");
+    const quoted =
+      text.match(/["«](.{1,100}?)["»]/)?.[1] ??
+      text.replace(/^.*?(?:نص|عنوان|اكتب)[:\s]*/i, "");
     const caption = quoted.trim();
-    return caption.length >= 2 ? { op: "text", text: caption.slice(0, 100), size: 64, color: "white", y: 40 } : null;
+    return caption.length >= 2
+      ? {
+          op: "text",
+          text: caption.slice(0, 100),
+          size: 64,
+          color: "white",
+          y: 40,
+        }
+      : null;
   }
   if (/قص|crop/i.test(text) && size) {
-    return { op: "crop", width: Number(size[1]), height: Number(size[2]), x: 0, y: 0 };
+    return {
+      op: "crop",
+      width: Number(size[1]),
+      height: Number(size[2]),
+      x: 0,
+      y: 0,
+    };
   }
   if (/كبّر|كبر|صغّر|صغر|مقاس|حجم|resize|scale/i.test(text)) {
     const width = size ? Number(size[1]) : number ? Number(number[1]) : 1080;
@@ -157,27 +208,50 @@ export const studioImageEdit: WorkerTool = {
   description:
     "Applies one deterministic edit to an image in this workspace — resize, crop, text or logo — and stores the result as a new asset that names its original.",
   async run({ organizationId, payload, signal }) {
-    if (signal.aborted) return { ok: false, summary: "The run was cancelled before the edit.", error: "aborted" };
+    if (signal.aborted) {
+      return {
+        ok: false,
+        summary: "The run was cancelled before the edit.",
+        error: "aborted",
+      };
+    }
     const reference = String(payload.asset ?? "").trim();
     const instruction = String(payload.instruction ?? "").trim();
     const asset = await resolveAssetRef(organizationId, reference, "image");
-    if (!asset) return { ok: false, summary: "No image in this workspace matches that reference.", error: "asset_not_found" };
+    if (!asset) {
+      return {
+        ok: false,
+        summary: "No image in this workspace matches that reference.",
+        error: "asset_not_found",
+      };
+    }
 
     const operation = payload.operation as ImageOperation | undefined;
     const resolved = operation ?? readImageInstruction(instruction);
     if (!resolved) {
       return {
         ok: false,
-        summary: "That instruction does not name an edit this studio performs. Available: resize, crop, text overlay, logo overlay, background removal.",
+        summary:
+          "That instruction does not name an edit this studio performs. Available: resize, crop, text overlay, logo overlay, background removal.",
         error: "instruction_understood_as_nothing",
       };
     }
     try {
-      const produced = await editImage({ organizationId, assetId: asset.id, operation: resolved, projectId: projectOf(payload) });
+      const produced = await editImage({
+        organizationId,
+        assetId: asset.id,
+        operation: resolved,
+        projectId: projectOf(payload),
+      });
       return {
         ok: true,
         summary: `Edited "${asset.label ?? asset.id.slice(0, 8)}" with ${resolved.op}. The result is ${produced.width}×${produced.height} and downloads from the studio.`,
-        evidence: { assetId: produced.id, parentAssetId: asset.id, operation: resolved, bytes: produced.bytes },
+        evidence: {
+          assetId: produced.id,
+          parentAssetId: asset.id,
+          operation: resolved,
+          bytes: produced.bytes,
+        },
       };
     } catch (error) {
       return fail(error);
@@ -195,9 +269,25 @@ export const studioBackgroundRemove: WorkerTool = {
   description:
     "Removes the background of an image in this workspace and keeps real transparency, using an on-premise segmentation model whose licence is checked first.",
   async run({ organizationId, payload, signal }) {
-    if (signal.aborted) return { ok: false, summary: "The run was cancelled before the cutout.", error: "aborted" };
-    const asset = await resolveAssetRef(organizationId, String(payload.asset ?? ""), "image");
-    if (!asset) return { ok: false, summary: "No image in this workspace matches that reference.", error: "asset_not_found" };
+    if (signal.aborted) {
+      return {
+        ok: false,
+        summary: "The run was cancelled before the cutout.",
+        error: "aborted",
+      };
+    }
+    const asset = await resolveAssetRef(
+      organizationId,
+      String(payload.asset ?? ""),
+      "image"
+    );
+    if (!asset) {
+      return {
+        ok: false,
+        summary: "No image in this workspace matches that reference.",
+        error: "asset_not_found",
+      };
+    }
     try {
       const produced = await removeBackground({
         organizationId,
@@ -205,11 +295,20 @@ export const studioBackgroundRemove: WorkerTool = {
         projectId: projectOf(payload),
         model: payload.model ? String(payload.model) : null,
       });
-      const operation = (produced.operation ?? {}) as { model?: string; license?: string };
+      const operation = (produced.operation ?? {}) as {
+        model?: string;
+        license?: string;
+      };
       return {
         ok: true,
         summary: `Background removed from "${asset.label ?? asset.id.slice(0, 8)}" using ${operation.model} (${operation.license}). The cutout keeps its alpha channel.`,
-        evidence: { assetId: produced.id, parentAssetId: asset.id, model: operation.model, license: operation.license, bytes: produced.bytes },
+        evidence: {
+          assetId: produced.id,
+          parentAssetId: asset.id,
+          model: operation.model,
+          license: operation.license,
+          bytes: produced.bytes,
+        },
       };
     } catch (error) {
       return fail(error);
@@ -227,16 +326,42 @@ export const studioVideoRender: WorkerTool = {
   description:
     "Renders 1-12 images or clips from this workspace into one MP4 with ffmpeg, at 9:16, 1:1 or 16:9, optionally with a narration track.",
   async run({ organizationId, payload, signal }) {
-    if (signal.aborted) return { ok: false, summary: "The run was cancelled before the render.", error: "aborted" };
-    const references = Array.isArray(payload.scenes) ? (payload.scenes as unknown[]) : [];
-    if (references.length === 0) {
-      return { ok: false, summary: "A render needs at least one scene.", error: "no_scenes" };
+    if (signal.aborted) {
+      return {
+        ok: false,
+        summary: "The run was cancelled before the render.",
+        error: "aborted",
+      };
     }
-    const scenes = [];
+    const references = Array.isArray(payload.scenes)
+      ? (payload.scenes as unknown[])
+      : [];
+    if (references.length === 0) {
+      return {
+        ok: false,
+        summary: "A render needs at least one scene.",
+        error: "no_scenes",
+      };
+    }
+    const scenes: { assetId: string; seconds: number; title: string | null }[] =
+      [];
     for (const entry of references.slice(0, 12)) {
-      const record = (typeof entry === "string" ? { asset: entry } : entry) as { asset?: string; seconds?: number; title?: string };
-      const asset = await resolveAssetRef(organizationId, String(record.asset ?? ""));
-      if (!asset) return { ok: false, summary: `No media in this workspace matches "${record.asset}".`, error: "asset_not_found" };
+      const record = (typeof entry === "string" ? { asset: entry } : entry) as {
+        asset?: string;
+        seconds?: number;
+        title?: string;
+      };
+      const asset = await resolveAssetRef(
+        organizationId,
+        String(record.asset ?? "")
+      );
+      if (!asset) {
+        return {
+          ok: false,
+          summary: `No media in this workspace matches "${record.asset}".`,
+          error: "asset_not_found",
+        };
+      }
       scenes.push({
         assetId: asset.id,
         seconds: Math.min(Math.max(Number(record.seconds ?? 2), 0.5), 30),
@@ -245,10 +370,22 @@ export const studioVideoRender: WorkerTool = {
     }
 
     const audioRef = payload.audio ? String(payload.audio) : "";
-    const audio = audioRef ? await resolveAssetRef(organizationId, audioRef, "audio") : null;
-    if (audioRef && !audio) return { ok: false, summary: "The narration track was not found in this workspace.", error: "audio_not_found" };
+    const audio = audioRef
+      ? await resolveAssetRef(organizationId, audioRef, "audio")
+      : null;
+    if (audioRef && !audio) {
+      return {
+        ok: false,
+        summary: "The narration track was not found in this workspace.",
+        error: "audio_not_found",
+      };
+    }
 
-    const aspect = (["9:16", "1:1", "16:9"].includes(String(payload.aspect)) ? String(payload.aspect) : "9:16") as Aspect;
+    const aspect = (
+      ["9:16", "1:1", "16:9"].includes(String(payload.aspect))
+        ? String(payload.aspect)
+        : "9:16"
+    ) as Aspect;
     try {
       const produced = await renderVideo({
         organizationId,
@@ -261,7 +398,13 @@ export const studioVideoRender: WorkerTool = {
       return {
         ok: true,
         summary: `Rendered ${scenes.length} scene${scenes.length === 1 ? "" : "s"} into a ${produced.width}×${produced.height} MP4 of ${Number(produced.durationSeconds ?? 0).toFixed(1)} seconds.`,
-        evidence: { assetId: produced.id, aspect, scenes, bytes: produced.bytes, durationSeconds: produced.durationSeconds },
+        evidence: {
+          assetId: produced.id,
+          aspect,
+          scenes,
+          bytes: produced.bytes,
+          durationSeconds: produced.durationSeconds,
+        },
       };
     } catch (error) {
       return fail(error);
@@ -279,15 +422,36 @@ export const studioNarration: WorkerTool = {
   description:
     "Synthesises an Arabic narration track offline with a local neural voice and stores it as an audio asset that a render can use.",
   async run({ organizationId, payload, signal }) {
-    if (signal.aborted) return { ok: false, summary: "The run was cancelled before the narration.", error: "aborted" };
+    if (signal.aborted) {
+      return {
+        ok: false,
+        summary: "The run was cancelled before the narration.",
+        error: "aborted",
+      };
+    }
     const text = String(payload.text ?? "").trim();
-    if (text.length < 2) return { ok: false, summary: "The narration text is empty.", error: "empty_script" };
+    if (text.length < 2) {
+      return {
+        ok: false,
+        summary: "The narration text is empty.",
+        error: "empty_script",
+      };
+    }
     try {
-      const produced = await synthesizeArabic({ organizationId, text, projectId: projectOf(payload), label: "tts:narration" });
+      const produced = await synthesizeArabic({
+        organizationId,
+        text,
+        projectId: projectOf(payload),
+        label: "tts:narration",
+      });
       return {
         ok: true,
         summary: `Narrated ${text.length} characters of Arabic into ${Number(produced.durationSeconds ?? 0).toFixed(1)} seconds of audio.`,
-        evidence: { assetId: produced.id, durationSeconds: produced.durationSeconds, engine: "piper" },
+        evidence: {
+          assetId: produced.id,
+          durationSeconds: produced.durationSeconds,
+          engine: "piper",
+        },
       };
     } catch (error) {
       return fail(error);
@@ -302,13 +466,30 @@ export const studioAudioEdit: WorkerTool = {
   internalWrite: true,
   timeoutMs: 120_000,
   maxAttempts: 1,
-  description: "Trims, adjusts the level of, or mixes a voiceover over an audio asset in this workspace.",
+  description:
+    "Trims, adjusts the level of, or mixes a voiceover over an audio asset in this workspace.",
   async run({ organizationId, payload }) {
-    const asset = await resolveAssetRef(organizationId, String(payload.asset ?? ""), "audio");
-    if (!asset) return { ok: false, summary: "No audio in this workspace matches that reference.", error: "asset_not_found" };
-    const op = (["trim", "gain", "mix"].includes(String(payload.op)) ? String(payload.op) : "trim") as "trim" | "gain" | "mix";
+    const asset = await resolveAssetRef(
+      organizationId,
+      String(payload.asset ?? ""),
+      "audio"
+    );
+    if (!asset) {
+      return {
+        ok: false,
+        summary: "No audio in this workspace matches that reference.",
+        error: "asset_not_found",
+      };
+    }
+    const op = (
+      ["trim", "gain", "mix"].includes(String(payload.op))
+        ? String(payload.op)
+        : "trim"
+    ) as "trim" | "gain" | "mix";
     const voiceRef = payload.voiceover ? String(payload.voiceover) : "";
-    const voice = voiceRef ? await resolveAssetRef(organizationId, voiceRef, "audio") : null;
+    const voice = voiceRef
+      ? await resolveAssetRef(organizationId, voiceRef, "audio")
+      : null;
     try {
       const produced = await editAudio({
         organizationId,
@@ -316,8 +497,10 @@ export const studioAudioEdit: WorkerTool = {
         projectId: projectOf(payload),
         op,
         start: payload.start === undefined ? undefined : Number(payload.start),
-        seconds: payload.seconds === undefined ? undefined : Number(payload.seconds),
-        gainDb: payload.gainDb === undefined ? undefined : Number(payload.gainDb),
+        seconds:
+          payload.seconds === undefined ? undefined : Number(payload.seconds),
+        gainDb:
+          payload.gainDb === undefined ? undefined : Number(payload.gainDb),
         voiceoverAssetId: voice?.id ?? null,
       });
       return {

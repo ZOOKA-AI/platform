@@ -1,8 +1,13 @@
 import { z } from "zod";
 
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { renderVideo, StudioError, type Aspect } from "@/lib/studio/media";
+import { type Aspect, renderVideo, StudioError } from "@/lib/studio/media";
 
 /**
  * A real MP4, rendered here with ffmpeg.
@@ -32,10 +37,20 @@ const Body = z.object({
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
 
   const parsed = Body.safeParse(await request.json().catch(() => ({})));
-  if (!parsed.success) return json({ error: "invalid_request", issues: parsed.error.issues.map((i) => i.path.join(".")) }, 400);
+  if (!parsed.success) {
+    return json(
+      {
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => i.path.join(".")),
+      },
+      400
+    );
+  }
 
   try {
     const asset = await renderVideo({
@@ -51,7 +66,10 @@ async function POSTHandler(request: Request) {
   } catch (error) {
     if (error instanceof StudioError) {
       const status = error.code === "asset_not_found" ? 404 : 400;
-      return json({ error: error.code, detail: error.detail, jobId: error.jobId }, status);
+      return json(
+        { error: error.code, detail: error.detail, jobId: error.jobId },
+        status
+      );
     }
     return json({ error: "render_failed" }, 500);
   }

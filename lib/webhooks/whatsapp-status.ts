@@ -12,7 +12,7 @@
 
 export type DeliveryStatus = "sent" | "delivered" | "read" | "failed";
 
-export type DeliveryStatusEvent = {
+export interface DeliveryStatusEvent {
   /** Meta's id of the outbound message this status belongs to. */
   messageId: string;
   status: DeliveryStatus;
@@ -20,12 +20,19 @@ export type DeliveryStatusEvent = {
   /** Meta's error code when status is `failed`, else null. */
   errorCode: number | null;
   errorTitle: string | null;
-};
+}
 
-const KNOWN: readonly DeliveryStatus[] = ["sent", "delivered", "read", "failed"];
+const KNOWN: readonly DeliveryStatus[] = [
+  "sent",
+  "delivered",
+  "read",
+  "failed",
+];
 
 function isDeliveryStatus(value: unknown): value is DeliveryStatus {
-  return typeof value === "string" && (KNOWN as readonly string[]).includes(value);
+  return (
+    typeof value === "string" && (KNOWN as readonly string[]).includes(value)
+  );
 }
 
 interface MetaStatusEntry {
@@ -66,7 +73,9 @@ export function readDeliveryStatuses(rawBody: string): DeliveryStatusEvent[] {
         if (!status?.id || !isDeliveryStatus(status.status)) {
           continue;
         }
-        const error = Array.isArray(status.errors) ? status.errors[0] : undefined;
+        const error = Array.isArray(status.errors)
+          ? status.errors[0]
+          : undefined;
         events.push({
           messageId: status.id,
           status: status.status,

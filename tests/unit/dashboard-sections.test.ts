@@ -22,9 +22,27 @@ test("a failing data source becomes an explicit unavailable section, never fake 
 
 test("agent summary counts only active agents as active", () => {
   const rows = [
-    { id: "a", displayName: "Content", role: "writer", status: "active", lastSeenAt: null },
-    { id: "b", displayName: "Research", role: "analyst", status: "paused", lastSeenAt: null },
-    { id: "c", displayName: "Support", role: "support", status: "active", lastSeenAt: null },
+    {
+      id: "a",
+      displayName: "Content",
+      role: "writer",
+      status: "active",
+      lastSeenAt: null,
+    },
+    {
+      id: "b",
+      displayName: "Research",
+      role: "analyst",
+      status: "paused",
+      lastSeenAt: null,
+    },
+    {
+      id: "c",
+      displayName: "Support",
+      role: "support",
+      status: "active",
+      lastSeenAt: null,
+    },
   ];
   const summary = summarizeAgents(rows, 2);
   expect(summary.total).toBe(3);
@@ -58,9 +76,13 @@ test("an integration needing reconnect is not also reported as connected", () =>
 
 test("relative time reads naturally in Arabic and English", () => {
   const now = Date.parse("2026-01-01T12:00:00Z");
-  expect(relativeTime(new Date(now - 5 * 60_000), "ar", now)).toBe("منذ 5 دقيقة");
+  expect(relativeTime(new Date(now - 5 * 60_000), "ar", now)).toBe(
+    "منذ 5 دقيقة"
+  );
   expect(relativeTime(new Date(now - 3 * 3_600_000), "en", now)).toBe("3h ago");
-  expect(relativeTime(new Date(now + 2 * 86_400_000), "ar", now)).toBe("بعد 2 يوم");
+  expect(relativeTime(new Date(now + 2 * 86_400_000), "ar", now)).toBe(
+    "بعد 2 يوم"
+  );
   expect(relativeTime(null, "ar", now)).toBe("لم يُسجَّل");
   expect(relativeTime(new Date(now), "en", now)).toBe("just now");
 });

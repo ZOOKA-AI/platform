@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SQL = readFileSync(
-  join(process.cwd(), "lib/db/migrations/pending/0061_mail_ledger_tenant_policies.sql"),
+  join(
+    process.cwd(),
+    "lib/db/migrations/pending/0061_mail_ledger_tenant_policies.sql"
+  ),
   "utf8"
 );
 const ROUTE = readFileSync(
@@ -46,7 +49,9 @@ describe("migration 0061", () => {
 
   it("grants the runtime role what the mail feature needs", () => {
     const flat = normalise(ROUTE);
-    expect(flat).toContain("GRANT SELECT, INSERT, UPDATE ON TABLE public.%I TO zooka_runtime");
+    expect(flat).toContain(
+      "GRANT SELECT, INSERT, UPDATE ON TABLE public.%I TO zooka_runtime"
+    );
     expect(flat).toContain("GRANT DELETE ON TABLE public.%I TO zooka_runtime");
   });
 

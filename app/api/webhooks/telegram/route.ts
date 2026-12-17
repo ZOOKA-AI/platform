@@ -1,20 +1,26 @@
-import { NextResponse, after } from "next/server";
-import { findAgentChannelBySender, recordAgentChannelMessage } from "@/lib/db/agent-channels";
-import { getWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
-import { allowsTelegramSender, parseChannelCredentials } from "@/lib/agent/channels/providers";
-import { verifyTelegramSecret } from "@/lib/agent/channels/verify";
+import { after, NextResponse } from "next/server";
 import { askAgentForChannel } from "@/lib/agent/channels/bridge";
+import {
+  allowsTelegramSender,
+  parseChannelCredentials,
+} from "@/lib/agent/channels/providers";
 import { sendChannelMessage } from "@/lib/agent/channels/send";
+import { verifyTelegramSecret } from "@/lib/agent/channels/verify";
+import {
+  findAgentChannelBySender,
+  recordAgentChannelMessage,
+} from "@/lib/db/agent-channels";
+import { getWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
 
 export const maxDuration = 60;
 
-type TelegramUpdate = {
+interface TelegramUpdate {
   message?: {
     chat?: { id?: number | string; type?: string };
     text?: string;
     from?: { id?: number | string; first_name?: string };
   };
-};
+}
 
 /**
  * Inbound Telegram updates for a linked workspace channel.
@@ -23,7 +29,10 @@ type TelegramUpdate = {
  * so an unconfigured deployment cannot be used as an open relay to the agent.
  */
 export async function POST(request: Request) {
-  const secret = verifyTelegramSecret(request.headers.get("x-telegram-bot-api-secret-token"), process.env.TELEGRAM_WEBHOOK_SECRET);
+  const secret = verifyTelegramSecret(
+    request.headers.get("x-telegram-bot-api-secret-token"),
+    process.env.TELEGRAM_WEBHOOK_SECRET
+  );
   if (!secret) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
@@ -65,14 +74,32 @@ export async function POST(request: Request) {
   after(async () => {
     const raw = await getWorkspaceSecretValue(organizationId, secretName);
     const credentials = raw ? parseChannelCredentials("telegram", raw) : null;
-    if (!credentials || !allowsTelegramSender(credentials, update.message?.chat, update.message?.from?.id)) {
+    if (
+      !credentials ||
+      !allowsTelegramSender(
+        credentials,
+        update.message?.chat,
+        update.message?.from?.id
+      )
+    ) {
       return;
     }
-    const answer = await askAgentForChannel({ userId: ownerId, provider: "telegram", senderId, text, replyLanguage: credentials.replyLanguage });
+    const answer = await askAgentForChannel({
+      userId: ownerId,
+      provider: "telegram",
+      senderId,
+      text,
+      replyLanguage: credentials.replyLanguage,
+    });
     if (!answer.ok) {
       return;
     }
-    const sent = await sendChannelMessage({ provider: "telegram", credentials, externalId: senderId, text: answer.reply });
+    const sent = await sendChannelMessage({
+      provider: "telegram",
+      credentials,
+      externalId: senderId,
+      text: answer.reply,
+    });
     if (sent.ok) {
       await recordAgentChannelMessage(channelId);
     }

@@ -14,8 +14,8 @@ import {
   RedoIcon,
   UndoIcon,
 } from "@/components/icons";
-import { generateUUID } from "@/lib/utils";
 import { ensurePyodideLoader, PYODIDE_INDEX_URL } from "@/lib/pyodide-loader";
+import { generateUUID } from "@/lib/utils";
 
 const OUTPUT_HANDLERS = {
   matplotlib: `
@@ -63,9 +63,9 @@ function detectRequiredHandlers(code: string): string[] {
   return handlers;
 }
 
-type Metadata = {
+interface Metadata {
   outputs: ConsoleOutput[];
-};
+}
 
 export const codeArtifact = new Artifact<"code", Metadata>({
   kind: "code",
@@ -130,7 +130,6 @@ export const codeArtifact = new Artifact<"code", Metadata>({
 
         try {
           const loadPyodide = await ensurePyodideLoader();
-          // biome-ignore lint/suspicious/noExplicitAny: Pyodide ships no types here.
           const currentPyodideInstance: any = await loadPyodide({
             indexURL: PYODIDE_INDEX_URL,
           });

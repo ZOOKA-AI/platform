@@ -1,4 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ZOOKA AI">
-<defs><linearGradient id="ava" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2E86AB"/><stop offset="1" stop-color="#A23B72"/></linearGradient><linearGradient id="avb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A23B72"/><stop offset="1" stop-color="#2E86AB"/></linearGradient><filter id="avf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feFlood flood-color="#4FD1E8" flood-opacity="0.55" result="c"/><feComposite in="c" in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter><clipPath id="avc"><circle cx="256" cy="256" r="256"/></clipPath></defs><g clip-path="url(#avc)"><rect width="512" height="512" fill="#0B1220"/><circle cx="256" cy="60" r="300" fill="#2E86AB" opacity="0.12"/><g transform="translate(126,126) scale(2.6)"><path d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z" fill="url(#ava)" stroke="url(#ava)" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M16,18 H84 V36 H16 Z" fill="url(#avb)" opacity="0.92"/></g></g>
+<svg
+  aria-label="ZOOKA AI"
+  height="512"
+  role="img"
+  viewBox="0 0 512 512"
+  width="512"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <defs>
+    <linearGradient id="ava" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#2E86AB" />
+      <stop offset="1" stop-color="#A23B72" />
+    </linearGradient>
+    <linearGradient id="avb" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#A23B72" />
+      <stop offset="1" stop-color="#2E86AB" />
+    </linearGradient>
+    <filter height="180%" id="avf" width="180%" x="-40%" y="-40%">
+      <feGaussianBlur result="b" stdDeviation="3" />
+      <feFlood flood-color="#4FD1E8" flood-opacity="0.55" result="c" />
+      <feComposite in="c" in2="b" operator="in" result="g" />
+      <feMerge>
+        <feMergeNode in="g" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <clipPath id="avc"><circle cx="256" cy="256" r="256" /></clipPath>
+  </defs>
+  <g clip-path="url(#avc)">
+    <rect fill="#0B1220" height="512" width="512" />
+    <circle cx="256" cy="60" fill="#2E86AB" opacity="0.12" r="300" />
+    <g transform="translate(126,126) scale(2.6)">
+      <path
+        d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z"
+        fill="url(#ava)"
+        stroke="url(#ava)"
+        stroke-linejoin="round"
+        stroke-width="4"
+      />
+      <path d="M16,18 H84 V36 H16 Z" fill="url(#avb)" opacity="0.92" />
+    </g>
+  </g>
 </svg>

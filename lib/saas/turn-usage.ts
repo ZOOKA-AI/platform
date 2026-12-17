@@ -11,20 +11,31 @@
  * the non-quota event "chat_failed", so attempts and failures stay visible.
  */
 
-type Part = {
+interface Part {
   type?: unknown;
   text?: unknown;
   state?: unknown;
   input?: unknown;
   rawInput?: unknown;
   providerExecuted?: unknown;
-};
-type Message = { role?: unknown; parts?: unknown };
+}
+interface Message {
+  role?: unknown;
+  parts?: unknown;
+}
 
-export function assistantProducedOutput(messages: readonly Message[], priorIds: ReadonlySet<string> = new Set()): boolean {
+export function assistantProducedOutput(
+  messages: readonly Message[],
+  priorIds: ReadonlySet<string> = new Set()
+): boolean {
   return messages.some((message) => {
-    if (message.role !== "assistant") return false;
-    if (typeof (message as { id?: unknown }).id === "string" && priorIds.has((message as { id: string }).id)) {
+    if (message.role !== "assistant") {
+      return false;
+    }
+    if (
+      typeof (message as { id?: unknown }).id === "string" &&
+      priorIds.has((message as { id: string }).id)
+    ) {
       return false;
     }
     const parts = Array.isArray(message.parts) ? (message.parts as Part[]) : [];
@@ -32,7 +43,9 @@ export function assistantProducedOutput(messages: readonly Message[], priorIds: 
       if (part?.type === "text" || part?.type === "reasoning") {
         return typeof part.text === "string" && part.text.trim().length > 0;
       }
-      if (typeof part?.type !== "string" || !part.type.startsWith("tool-")) return false;
+      if (typeof part?.type !== "string" || !part.type.startsWith("tool-")) {
+        return false;
+      }
       // AI SDK 6 preserves rejected tool input as rawInput without validated input.
       // That failure happened before execute, so it is not usable assistant output.
       // Execution errors and provider-executed calls may have incurred cost and still count.
@@ -53,6 +66,10 @@ export function classifyTurn(input: {
   messages: readonly Message[];
   priorIds?: ReadonlySet<string>;
 }): TurnOutcome {
-  if (!input.modelFailed) return "billable";
-  return assistantProducedOutput(input.messages, input.priorIds) ? "billable" : "failed_unbilled";
+  if (!input.modelFailed) {
+    return "billable";
+  }
+  return assistantProducedOutput(input.messages, input.priorIds)
+    ? "billable"
+    : "failed_unbilled";
 }

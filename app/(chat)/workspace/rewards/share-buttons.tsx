@@ -50,20 +50,44 @@ export function ShareButtons({
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-      <a className={`${base} border-emerald-500/40 text-emerald-600`} href={wa} target="_blank" rel="noreferrer">
+      <a
+        className={`${base} border-emerald-500/40 text-emerald-600`}
+        href={wa}
+        rel="noreferrer"
+        target="_blank"
+      >
         WhatsApp
       </a>
-      <a className={`${base} border-sky-500/40 text-sky-600`} href={tg} target="_blank" rel="noreferrer">
+      <a
+        className={`${base} border-sky-500/40 text-sky-600`}
+        href={tg}
+        rel="noreferrer"
+        target="_blank"
+      >
         Telegram
       </a>
       <a className={`${base} border-slate-400/40`} href={mail}>
         {lang === "ar" ? "البريد" : "Email"}
       </a>
-      <button type="button" onClick={nativeShare} className={`${base} border-violet-500/40 text-violet-600`}>
+      <button
+        className={`${base} border-violet-500/40 text-violet-600`}
+        onClick={nativeShare}
+        type="button"
+      >
         {lang === "ar" ? "مشاركة" : "Share"}
       </button>
-      <button type="button" onClick={copy} className={`${base} border-[#2E86AB]/50 text-[#2E86AB]`}>
-        {copied ? (lang === "ar" ? "تم النسخ" : "Copied") : lang === "ar" ? "نسخ الرابط" : "Copy link"}
+      <button
+        className={`${base} border-[#2E86AB]/50 text-[#2E86AB]`}
+        onClick={copy}
+        type="button"
+      >
+        {copied
+          ? lang === "ar"
+            ? "تم النسخ"
+            : "Copied"
+          : lang === "ar"
+            ? "نسخ الرابط"
+            : "Copy link"}
       </button>
     </div>
   );

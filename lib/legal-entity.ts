@@ -16,7 +16,8 @@ export const LEGAL_ADDRESS: Record<"ar" | "en", string> = {
 };
 
 /** Monitored inbox for legal and billing requests (env override allowed). */
-export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "info@zooka-ai.com";
+export const CONTACT_EMAIL =
+  process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "info@zooka-ai.com";
 
 /** Governing law for the terms and refund policy. */
 export const GOVERNING_LAW: Record<"ar" | "en", string> = {

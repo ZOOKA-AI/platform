@@ -25,20 +25,20 @@ export const APPROVAL_TTL_MS = 30 * 60 * 1000;
 
 const MAX_REASON_LENGTH = 500;
 
-type PersistedMessage = {
+interface PersistedMessage {
   id: string;
   role: string;
   parts: unknown;
   createdAt: Date | string | null | undefined;
-};
+}
 
-type Decision = {
+interface Decision {
   toolCallId: string;
   type: string;
   approvalId: string;
   approved: boolean;
   reason?: string;
-};
+}
 
 export type ApprovalRebuild<M> =
   | { ok: true; messages: M[]; decisions: number; newUserMessage: boolean }
@@ -56,9 +56,13 @@ function collectDecisions(
 ): Decision[] | null {
   const decisions: Decision[] = [];
   for (const message of clientMessages) {
-    if (!isRecord(message) || !Array.isArray(message.parts)) continue;
+    if (!isRecord(message) || !Array.isArray(message.parts)) {
+      continue;
+    }
     for (const part of message.parts) {
-      if (!isRecord(part) || part.state !== "approval-responded") continue;
+      if (!isRecord(part) || part.state !== "approval-responded") {
+        continue;
+      }
       const approval = part.approval;
       if (
         typeof part.type !== "string" ||
@@ -112,7 +116,9 @@ export function rebuildApprovalHistory<
 ): ApprovalRebuild<M> {
   const client = clientMessages ?? [];
   const decisions = collectDecisions(client);
-  if (decisions === null) return { ok: false, reason: "malformed" };
+  if (decisions === null) {
+    return { ok: false, reason: "malformed" };
+  }
 
   // Work on a deep copy: the persisted rows stay untouched.
   const rows = structuredClone([...persisted]) as PersistedMessage[];
@@ -121,7 +127,9 @@ export function rebuildApprovalHistory<
     { part: Record<string, unknown>; createdAt: PersistedMessage["createdAt"] }
   >();
   for (const row of rows) {
-    if (row.role !== "assistant" || !Array.isArray(row.parts)) continue;
+    if (row.role !== "assistant" || !Array.isArray(row.parts)) {
+      continue;
+    }
     for (const part of row.parts) {
       if (isRecord(part) && typeof part.toolCallId === "string") {
         stored.set(part.toolCallId, { part, createdAt: row.createdAt });
@@ -175,7 +183,9 @@ export function rebuildApprovalHistory<
   }
 
   const messages = toUiMessages(rows);
-  if (userMessage) messages.push(userMessage as unknown as M);
+  if (userMessage) {
+    messages.push(userMessage as unknown as M);
+  }
   return {
     ok: true,
     messages,

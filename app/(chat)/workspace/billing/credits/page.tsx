@@ -19,23 +19,35 @@ async function CreditPacksPage({
   searchParams: Promise<{ topup?: string; session_id?: string }>;
 }) {
   const context = await getWorkspaceContext();
-  if (!context) redirect("/login?callbackUrl=%2Fworkspace%2Fbilling%2Fcredits");
+  if (!context) {
+    redirect("/login?callbackUrl=%2Fworkspace%2Fbilling%2Fcredits");
+  }
   const ar = (await getLang()) === "ar";
   const canBuy =
     context.user.type === "regular" &&
     (context.role === "owner" || context.role === "admin");
   const ready = creditsTopupEnabled() && topupTestConfigured();
   if (!ready && creditsTopupEnabled()) {
-    console.info(JSON.stringify({ msg: "credits.topup.config", problem: topupConfigProblem() }));
+    console.info(
+      JSON.stringify({
+        msg: "credits.topup.config",
+        problem: topupConfigProblem(),
+      })
+    );
   }
   const { topup, session_id: sessionId } = await searchParams;
   // Returning from Stripe: confirm with Stripe directly, so credits do not wait on webhook delivery.
   const settlement: TopupSettlement | null =
     ready && canBuy && topup === "success" && sessionId
-      ? await settleTopupSession({ sessionId, organizationId: context.organizationId })
+      ? await settleTopupSession({
+          sessionId,
+          organizationId: context.organizationId,
+        })
       : null;
   if (settlement) {
-    console.info(JSON.stringify({ msg: "credits.topup.return", status: settlement.status }));
+    console.info(
+      JSON.stringify({ msg: "credits.topup.return", status: settlement.status })
+    );
   }
   const balance =
     ready && canBuy
@@ -59,7 +71,8 @@ async function CreditPacksPage({
         canBuy ? (
           <>
             {topup === "success" &&
-              (settlement?.status === "granted" || settlement?.status === "duplicate" ? (
+              (settlement?.status === "granted" ||
+              settlement?.status === "duplicate" ? (
                 <p role="status">
                   {ar
                     ? `أكّد Stripe الدفع وأُضيف ${settlement.credits} رصيد اختبار.`
@@ -88,12 +101,16 @@ async function CreditPacksPage({
                     ? "استخدم بيانات دفع Stripe التجريبية فقط. تُسجّل أرصدة الاختبار بعد تأكيد الدفع من Stripe."
                     : "Use Stripe test payment details only. Test credits are recorded after Stripe confirms payment."}
                 </p>
-                <p>{ar ? `رصيد الاختبار: ${balance}` : `Test balance: ${balance}`}</p>
+                <p>
+                  {ar
+                    ? `رصيد الاختبار: ${balance}`
+                    : `Test balance: ${balance}`}
+                </p>
                 <CreditPackForm
                   ar={ar}
+                  ledgerUnavailableMessage={ledgerUnavailableMessage}
                   organizationId={context.organizationId}
                   userId={context.user.id}
-                  ledgerUnavailableMessage={ledgerUnavailableMessage}
                 />
               </>
             )}

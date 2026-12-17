@@ -1,6 +1,9 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import {
   getFacebookPage,
   listFacebookPosts,
@@ -12,8 +15,13 @@ import {
  * publish a text post. Publishing needs an explicit approval flag from the user
  * and never claims success unless Facebook returns a post id.
  */
-export function createFacebookTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createFacebookTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   return {
     readFacebookPage: tool({
       description:
@@ -35,7 +43,11 @@ export function createFacebookTools(organizationId: string, userId?: string | nu
         limit: z.number().int().min(1).max(25).optional(),
       }),
       execute: async ({ limit }) => {
-        const result = await listFacebookPosts(organizationId, limit ?? 10, runDb);
+        const result = await listFacebookPosts(
+          organizationId,
+          limit ?? 10,
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }
@@ -55,7 +67,9 @@ export function createFacebookTools(organizationId: string, userId?: string | nu
           .describe("Optional link to attach to the post."),
         approved: z
           .boolean()
-          .describe("Set to true only after the user approved this exact post."),
+          .describe(
+            "Set to true only after the user approved this exact post."
+          ),
       }),
       execute: async ({ message, link, approved }) => {
         if (approved !== true) {
@@ -64,10 +78,14 @@ export function createFacebookTools(organizationId: string, userId?: string | nu
               "The user has not approved this post yet. Show the exact text and ask for approval first.",
           };
         }
-        const result = await publishFacebookPost(organizationId, {
-          message,
-          link,
-        }, runDb);
+        const result = await publishFacebookPost(
+          organizationId,
+          {
+            message,
+            link,
+          },
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }

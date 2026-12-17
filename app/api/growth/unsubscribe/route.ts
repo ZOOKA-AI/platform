@@ -13,12 +13,18 @@ export async function GET(request: Request) {
   const token = url.searchParams.get("t") ?? "";
 
   if (!email || !token || !verifyUnsubscribeToken(email, token)) {
-    return NextResponse.json({ ok: false, error: "invalid_token" }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "invalid_token" },
+      { status: 400 }
+    );
   }
 
   const done = await suppressAddress(email, "unsubscribed");
   if (!done) {
-    return NextResponse.json({ ok: false, error: "invalid_address" }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "invalid_address" },
+      { status: 400 }
+    );
   }
 
   const html = `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">

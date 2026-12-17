@@ -10,6 +10,8 @@ export type IntegrationDbPhase = <T>(work: () => Promise<T>) => Promise<T>;
 export const inCurrentIntegrationScope: IntegrationDbPhase = (work) => work();
 
 /** The identity comes from the authenticated tool factory, never tool input. */
-export function integrationDbPhases(context: TenantContext): IntegrationDbPhase {
+export function integrationDbPhases(
+  context: TenantContext
+): IntegrationDbPhase {
   return (work) => runInTenantPhase(context, work);
 }

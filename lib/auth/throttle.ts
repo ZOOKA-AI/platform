@@ -9,9 +9,12 @@
  * the login path, and this module is written so both can share it later.
  */
 
-export type ThrottleDecision = { allowed: true } | { allowed: false; retryAfterMs: number };
+export type ThrottleDecision =
+  { allowed: true } | { allowed: false; retryAfterMs: number };
 
-type Bucket = { hits: number[]; };
+interface Bucket {
+  hits: number[];
+}
 
 export function createThrottle(options: {
   limit: number;
@@ -38,7 +41,9 @@ export function createThrottle(options: {
     // Bound memory without a timer: drop the oldest key once the table is full.
     if (!entry && buckets.size >= maxKeys) {
       const oldest = buckets.keys().next();
-      if (!oldest.done) buckets.delete(oldest.value);
+      if (!oldest.done) {
+        buckets.delete(oldest.value);
+      }
     }
     if (!entry) {
       entry = { hits: [] };
@@ -49,7 +54,10 @@ export function createThrottle(options: {
 
     if (entry.hits.length >= limit) {
       const oldest = entry.hits[0];
-      return { allowed: false, retryAfterMs: Math.max(0, oldest + windowMs - at) };
+      return {
+        allowed: false,
+        retryAfterMs: Math.max(0, oldest + windowMs - at),
+      };
     }
     entry.hits.push(at);
     return { allowed: true };
@@ -67,20 +75,37 @@ export function createThrottle(options: {
 }
 
 /** Registration and reset share one budget per address, and one per source IP. */
-export const signupThrottle = createThrottle({ limit: 5, windowMs: 15 * 60 * 1000 });
-export const resetThrottle = createThrottle({ limit: 5, windowMs: 15 * 60 * 1000 });
-export const ipThrottle = createThrottle({ limit: 20, windowMs: 15 * 60 * 1000 });
+export const signupThrottle = createThrottle({
+  limit: 5,
+  windowMs: 15 * 60 * 1000,
+});
+export const resetThrottle = createThrottle({
+  limit: 5,
+  windowMs: 15 * 60 * 1000,
+});
+export const ipThrottle = createThrottle({
+  limit: 20,
+  windowMs: 15 * 60 * 1000,
+});
 
 /**
  * Password sign-in. Production accepted unlimited wrong passwords for one address
  * (15 in a row, ~400 ms each, no slowdown). Ten attempts per address and fifty
  * per source IP in 15 minutes; a successful sign-in clears the address budget.
  */
-export const loginThrottle = createThrottle({ limit: 10, windowMs: 15 * 60 * 1000 });
-export const loginIpThrottle = createThrottle({ limit: 50, windowMs: 15 * 60 * 1000 });
+export const loginThrottle = createThrottle({
+  limit: 10,
+  windowMs: 15 * 60 * 1000,
+});
+export const loginIpThrottle = createThrottle({
+  limit: 50,
+  windowMs: 15 * 60 * 1000,
+});
 
 export function loginAttemptAllowed(email: string, ip: string): boolean {
-  const address = loginThrottle.check(`login:${email.trim().toLowerCase()}`).allowed;
+  const address = loginThrottle.check(
+    `login:${email.trim().toLowerCase()}`
+  ).allowed;
   const source = loginIpThrottle.check(`login:${ip || "unknown"}`).allowed;
   return address && source;
 }

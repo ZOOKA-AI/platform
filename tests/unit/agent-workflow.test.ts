@@ -7,17 +7,17 @@ import {
   isAgentAccessAuthorized,
 } from "@/lib/ai/agent-access";
 import { agentModeErrorResponse } from "@/lib/ai/agent-mode-errors";
-import {
-  agentPresets,
-  resolvePresetModelId,
-} from "@/lib/ai/agent-presets";
+import { agentPresets, resolvePresetModelId } from "@/lib/ai/agent-presets";
 import { chatModels, modelSupportsTools } from "@/lib/ai/models";
 
 test("Agent presets only name configured models that support tools", () => {
   for (const preset of agentPresets) {
     assert.ok(preset.modelIds.length > 0);
     for (const id of preset.modelIds) {
-      assert.ok(chatModels.some((model) => model.id === id), id);
+      assert.ok(
+        chatModels.some((model) => model.id === id),
+        id
+      );
       assert.equal(modelSupportsTools(id), true, id);
     }
     assert.ok(preset.prompt.ar.length > 0);

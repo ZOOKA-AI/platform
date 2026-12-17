@@ -1,4 +1,9 @@
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { paidGenerationEnabled, spendCapUsd } from "@/lib/studio/cloud-cost";
 import { isRunComfyConfigured, probeConnection } from "@/lib/studio/runcomfy";
@@ -15,7 +20,9 @@ import { isRunComfyConfigured, probeConnection } from "@/lib/studio/runcomfy";
  */
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
   const organizationId = callerOrganizationId(caller);
 
   const configured = isRunComfyConfigured();
@@ -61,7 +68,9 @@ async function GETHandler(request: Request) {
     connected: probe.connected,
     paidGenerationEnabled: paidEnabled,
     capUsd,
-    blocker: probe.connected ? null : `${probe.error?.code}: ${probe.error?.detail}`,
+    blocker: probe.connected
+      ? null
+      : `${probe.error?.code}: ${probe.error?.detail}`,
     // Only categories the account can actually run, read from the live catalogue.
     capabilities: probe.categories,
     modelsVisible: probe.modelsVisible,

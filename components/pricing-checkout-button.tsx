@@ -1,8 +1,8 @@
 "use client";
 
 import { track } from "@vercel/analytics";
-import { getSession } from "next-auth/react";
 import Link from "next/link";
+import { getSession } from "next-auth/react";
 import { useState } from "react";
 import { useBilling } from "@/components/billing-provider";
 import type { PaidWorkspacePlan } from "@/lib/saas/plans";
@@ -54,7 +54,8 @@ export function PricingCheckoutButton({
       }
       if (
         response.status === 401 ||
-        (response.status === 403 && result.error === "Workspace admin access required")
+        (response.status === 403 &&
+          result.error === "Workspace admin access required")
       ) {
         // A regular workspace session is already known by the server layout.
         // NextAuth returns null on lookup failures, so do not let that lookup
@@ -115,7 +116,7 @@ export function PricingCheckoutButton({
     <div className="flex flex-col gap-2">
       <button
         aria-busy={isLoading}
-        className="w-full rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50"
+        className="bg-primary text-primary-foreground w-full rounded-md px-4 py-2 font-medium disabled:opacity-50"
         disabled={isLoading || Boolean(setupMessage)}
         onClick={beginCheckout}
         type="button"

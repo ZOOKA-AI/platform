@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     });
   }
 
-  void touchMcpKey(key.keyId);
+  touchMcpKey(key.keyId);
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,

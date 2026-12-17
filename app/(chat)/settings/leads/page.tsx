@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import { LeadStatusSelect } from "@/components/lead-status-select";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { countLeadsByStatus, listLeads } from "@/lib/db/leads";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { getLang } from "@/lib/i18n";
 
 const STATUS_LABELS = {
@@ -23,12 +23,16 @@ const SOURCE_LABELS = {
 
 function statusLabel(status: string, ar: boolean) {
   const entry = STATUS_LABELS[status as keyof typeof STATUS_LABELS];
-  if (entry) return ar ? entry.ar : entry.en;
+  if (entry) {
+    return ar ? entry.ar : entry.en;
+  }
   return status;
 }
 
 function sourceLabel(source: string | null, ar: boolean) {
-  if (!source) return "—";
+  if (!source) {
+    return "—";
+  }
   const entry = SOURCE_LABELS[source as keyof typeof SOURCE_LABELS];
   return entry ? (ar ? entry.ar : entry.en) : source;
 }
@@ -60,7 +64,7 @@ async function LeadsSettingsPageImpl() {
       dir={ar ? "rtl" : "ltr"}
     >
       <header className="flex flex-col gap-2">
-        <h1 className="font-semibold text-2xl">{ar ? "الليدز" : "Leads"}</h1>
+        <h1 className="text-2xl font-semibold">{ar ? "الليدز" : "Leads"}</h1>
         <p className="text-muted-foreground text-sm">
           {ar
             ? `كل من طلب خدمة، من الواتساب أو نموذج الموقع أو جهات جوالك. الإجمالي ${total}.`
@@ -75,14 +79,14 @@ async function LeadsSettingsPageImpl() {
               <p className="text-muted-foreground text-xs">
                 {statusLabel(status, ar)}
               </p>
-              <p className="font-semibold text-xl">{counts[status] ?? 0}</p>
+              <p className="text-xl font-semibold">{counts[status] ?? 0}</p>
             </div>
           )
         )}
       </div>
 
       {leads.length === 0 ? (
-        <p className="rounded-lg border p-5 text-muted-foreground text-sm">
+        <p className="text-muted-foreground rounded-lg border p-5 text-sm">
           {ar
             ? "لا يوجد ليدز بعد. أول رسالة على بوت الواتساب ستظهر هنا."
             : "No leads yet. The first WhatsApp bot conversation shows up here."}
@@ -92,12 +96,24 @@ async function LeadsSettingsPageImpl() {
           <table className="w-full border-collapse text-sm">
             <thead className="bg-muted/50 text-muted-foreground text-xs">
               <tr>
-                <th className="p-3 text-start font-medium">{ar ? "الاسم" : "Name"}</th>
-                <th className="p-3 text-start font-medium">{ar ? "الجوال" : "Phone"}</th>
-                <th className="p-3 text-start font-medium">{ar ? "الخدمة" : "Service"}</th>
-                <th className="p-3 text-start font-medium">{ar ? "المصدر" : "Source"}</th>
-                <th className="p-3 text-start font-medium">{ar ? "الحالة" : "Status"}</th>
-                <th className="p-3 text-start font-medium">{ar ? "آخر تواصل" : "Last contact"}</th>
+                <th className="p-3 text-start font-medium">
+                  {ar ? "الاسم" : "Name"}
+                </th>
+                <th className="p-3 text-start font-medium">
+                  {ar ? "الجوال" : "Phone"}
+                </th>
+                <th className="p-3 text-start font-medium">
+                  {ar ? "الخدمة" : "Service"}
+                </th>
+                <th className="p-3 text-start font-medium">
+                  {ar ? "المصدر" : "Source"}
+                </th>
+                <th className="p-3 text-start font-medium">
+                  {ar ? "الحالة" : "Status"}
+                </th>
+                <th className="p-3 text-start font-medium">
+                  {ar ? "آخر تواصل" : "Last contact"}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -106,7 +122,9 @@ async function LeadsSettingsPageImpl() {
                   <td className="p-3">
                     <p className="font-medium">{lead.name ?? "—"}</p>
                     {lead.city ? (
-                      <p className="text-muted-foreground text-xs">{lead.city}</p>
+                      <p className="text-muted-foreground text-xs">
+                        {lead.city}
+                      </p>
                     ) : null}
                   </td>
                   <td className="p-3 whitespace-nowrap">
@@ -121,26 +139,27 @@ async function LeadsSettingsPageImpl() {
                   <td className="max-w-64 p-3">
                     <p>{lead.service ?? "—"}</p>
                     {lead.notes ? (
-                      <p className="mt-1 text-muted-foreground text-xs leading-5">
+                      <p className="text-muted-foreground mt-1 text-xs leading-5">
                         {lead.notes}
                       </p>
                     ) : null}
                   </td>
-                  <td className="p-3 whitespace-nowrap text-xs">
+                  <td className="p-3 text-xs whitespace-nowrap">
                     {sourceLabel(lead.source, ar)}
                   </td>
-                  <td className="p-3 whitespace-nowrap text-xs">
+                  <td className="p-3 text-xs whitespace-nowrap">
                     <LeadStatusSelect
                       lang={lang}
                       leadId={lead.id}
                       status={
-                        (lead.status as keyof typeof STATUS_LABELS) in STATUS_LABELS
+                        (lead.status as keyof typeof STATUS_LABELS) in
+                        STATUS_LABELS
                           ? (lead.status as keyof typeof STATUS_LABELS)
                           : "new"
                       }
                     />
                   </td>
-                  <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">
+                  <td className="text-muted-foreground p-3 text-xs whitespace-nowrap">
                     {lead.lastContactAt
                       ? dateFormat.format(new Date(lead.lastContactAt))
                       : "—"}

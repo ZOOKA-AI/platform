@@ -5,7 +5,9 @@ import { sheetDocumentHandler } from "@/artifacts/sheet/server";
 import { textDocumentHandler } from "@/artifacts/text/server";
 import type { ArtifactKind } from "@/components/artifact";
 import { getDocumentById, saveDocument } from "../db/queries";
+import type { Document } from "../db/schema";
 import { runAfterResponseInTenant } from "../db/tenant-client";
+import type { ChatMessage } from "../types";
 import {
   createDocumentFailureReporter,
   withDocumentFailureStage,
@@ -14,39 +16,37 @@ import {
   awaitDocumentOperation,
   persistVerifiedDocument,
 } from "./document-lifecycle";
-import type { Document } from "../db/schema";
-import type { ChatMessage } from "../types";
 
-export type SaveDocumentProps = {
+export interface SaveDocumentProps {
   id: string;
   title: string;
   kind: ArtifactKind;
   content: string;
   userId: string;
-};
+}
 
-export type CreateDocumentCallbackProps = {
+export interface CreateDocumentCallbackProps {
   id: string;
   title: string;
   requestText?: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
   abortSignal?: AbortSignal;
-};
+}
 
-export type UpdateDocumentCallbackProps = {
+export interface UpdateDocumentCallbackProps {
   document: Document;
   description: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
   abortSignal?: AbortSignal;
-};
+}
 
-export type DocumentHandler<T = ArtifactKind> = {
+export interface DocumentHandler<T = ArtifactKind> {
   kind: T;
   onCreateDocument: (args: CreateDocumentCallbackProps) => Promise<void>;
   onUpdateDocument: (args: UpdateDocumentCallbackProps) => Promise<void>;
-};
+}
 
 export function createDocumentHandler<T extends ArtifactKind>(config: {
   kind: T;

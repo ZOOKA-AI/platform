@@ -8,10 +8,10 @@ import type { ChatMessage } from "@/lib/types";
 import { generateUUID } from "@/lib/utils";
 import { getArtifactModel } from "../providers";
 
-type RequestSuggestionsProps = {
+interface RequestSuggestionsProps {
   session: Session;
   dataStream: UIMessageStreamWriter<ChatMessage>;
-};
+}
 
 export const requestSuggestions = ({
   session,

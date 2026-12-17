@@ -31,7 +31,12 @@ export async function listProjectDocuments(
       createdAt: projectDocument.createdAt,
     })
     .from(projectDocument)
-    .where(and(eq(projectDocument.organizationId, organizationId), eq(projectDocument.projectId, projectId)))
+    .where(
+      and(
+        eq(projectDocument.organizationId, organizationId),
+        eq(projectDocument.projectId, projectId)
+      )
+    )
     .orderBy(desc(projectDocument.createdAt))
     .limit(Math.min(Math.max(limit, 1), 100));
 }
@@ -72,13 +77,23 @@ export async function getDocument(input: {
   const [row] = await db
     .select()
     .from(projectDocument)
-    .where(and(eq(projectDocument.id, input.documentId), eq(projectDocument.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(projectDocument.id, input.documentId),
+        eq(projectDocument.organizationId, input.organizationId)
+      )
+    )
     .limit(1);
   return row ?? null;
 }
 
 /** A filename a browser will accept: keeps the title, drops anything that could break a header. */
 export function documentFilename(title: string, format: string): string {
-  const base = title.replace(/[^\p{L}\p{N} _-]/gu, "").trim().replace(/\s+/g, "-").slice(0, 80) || "document";
+  const base =
+    title
+      .replace(/[^\p{L}\p{N} _-]/gu, "")
+      .trim()
+      .replace(/\s+/g, "-")
+      .slice(0, 80) || "document";
   return `${base}.${format === "markdown" ? "md" : "txt"}`;
 }

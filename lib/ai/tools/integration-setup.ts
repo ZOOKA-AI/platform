@@ -1,8 +1,10 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
-import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 import { tool } from "ai";
 import { z } from "zod";
 import { resolveProviderId } from "@/lib/agent/connector-status";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import {
@@ -11,14 +13,20 @@ import {
 } from "@/lib/integrations/playbooks";
 import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
 import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 
 /**
  * Integration onboarding for any workspace: what exists, how to create the
  * account and credential from zero, where to paste it, and a live proof that a
  * connection actually answers.
  */
-export function createIntegrationSetupTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createIntegrationSetupTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   return {
     listIntegrationCatalog: tool({
       description:

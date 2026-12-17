@@ -1,13 +1,12 @@
 import "server-only";
 
-import { belongsToOtherProject } from "@/lib/integrations/project-isolation";
-
 import { sql } from "drizzle-orm";
+import { adminDb, db } from "@/lib/db/queries";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
-import { adminDb, db } from "@/lib/db/queries";
+import { belongsToOtherProject } from "@/lib/integrations/project-isolation";
 import { normalizeScopes } from "@/lib/integrations/scopes";
 
 /**
@@ -20,7 +19,7 @@ import { normalizeScopes } from "@/lib/integrations/scopes";
 
 export type ProviderStatus = "available" | "beta" | "coming_soon";
 
-export type IntegrationProvider = {
+export interface IntegrationProvider {
   id: string;
   name: string;
   nameAr: string;
@@ -34,9 +33,9 @@ export type IntegrationProvider = {
   capabilities: string[];
   docsUrl: string | null;
   sortOrder: number;
-};
+}
 
-export type WorkspaceIntegration = {
+export interface WorkspaceIntegration {
   providerId: string;
   displayName: string | null;
   accountEmail: string | null;
@@ -45,16 +44,16 @@ export type WorkspaceIntegration = {
   expiresAt: Date | null;
   lastUsedAt: Date | null;
   lastError: string | null;
-};
+}
 
-export type IntegrationTokens = {
+export interface IntegrationTokens {
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: string | number | null;
   tokenType?: string;
   scope?: string;
   [key: string]: unknown;
-};
+}
 
 function encryptionKey() {
   const key =
@@ -120,7 +119,9 @@ export async function listWorkspaceIntegrations(
         scopes: normalizeScopes(row.scopes),
         status: row.status as WorkspaceIntegration["status"],
         expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
-        lastUsedAt: row.last_used_at ? new Date(row.last_used_at as string) : null,
+        lastUsedAt: row.last_used_at
+          ? new Date(row.last_used_at as string)
+          : null,
         lastError: (row.last_error as string) ?? null,
       }))
       // Assets of the other business are read-boundary excluded, never deleted.
@@ -141,7 +142,9 @@ export async function saveIntegrationConnection(input: {
   const encrypted = encryptTokens(input.tokens);
   const expiresAt =
     input.expiresAt ??
-    (input.tokens.expiresAt ? new Date(input.tokens.expiresAt as string) : null);
+    (input.tokens.expiresAt
+      ? new Date(input.tokens.expiresAt as string)
+      : null);
   await db.execute(sql`
     insert into integration_connection
       (workspace_id, provider, provider_id, display_name, account_email, scopes,
@@ -189,7 +192,9 @@ export async function readActiveTokenSnapshot(
     limit 1
   `)) as unknown as Record<string, unknown>[];
   const encrypted = rows[0]?.encrypted_tokens;
-  if (typeof encrypted !== "string" || encrypted.length === 0) return null;
+  if (typeof encrypted !== "string" || encrypted.length === 0) {
+    return null;
+  }
   try {
     return { encrypted, tokens: decryptTokens(encrypted) };
   } catch {
@@ -256,7 +261,9 @@ export async function hasIntegrationAccessToken(
   }
   try {
     const tokens = decryptTokens(row.encrypted_tokens);
-    return typeof tokens?.accessToken === "string" && tokens.accessToken.length > 0;
+    return (
+      typeof tokens?.accessToken === "string" && tokens.accessToken.length > 0
+    );
   } catch {
     return false;
   }
@@ -265,7 +272,7 @@ export async function hasIntegrationAccessToken(
 export async function getIntegrationTokens(
   workspaceId: string,
   providerId: string,
-  options?: { recordUse?: boolean },
+  options?: { recordUse?: boolean }
 ): Promise<IntegrationTokens | null> {
   const rows = (await db.execute(sql`
     select encrypted_tokens, status
@@ -335,10 +342,7 @@ export async function recordIntegrationUsage(
 }
 
 /** Current usage for a metric in the active monthly period (0 when unused). */
-export async function getIntegrationUsage(
-  workspaceId: string,
-  metric: string
-) {
+export async function getIntegrationUsage(workspaceId: string, metric: string) {
   const rows = (await adminDb().execute(sql`
     select used from usage_counter
     where workspace_id = ${workspaceId}

@@ -54,9 +54,7 @@
       "uniqueConstraints": {
         "Affiliate_code_unique": {
           "name": "Affiliate_code_unique",
-          "columns": [
-            "code"
-          ],
+          "columns": ["code"],
           "nullsNotDistinct": false
         }
       }
@@ -117,26 +115,18 @@
         "Base44AgentSession_userId_User_id_fk": {
           "name": "Base44AgentSession_userId_User_id_fk",
           "tableFrom": "Base44AgentSession",
-          "columnsFrom": [
-            "userId"
-          ],
+          "columnsFrom": ["userId"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "Base44AgentSession_organizationId_Organization_id_fk": {
           "name": "Base44AgentSession_organizationId_Organization_id_fk",
           "tableFrom": "Base44AgentSession",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -214,26 +204,18 @@
         "Chat_organizationId_Organization_id_fk": {
           "name": "Chat_organizationId_Organization_id_fk",
           "tableFrom": "Chat",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         },
         "Chat_userId_User_id_fk": {
           "name": "Chat_userId_User_id_fk",
           "tableFrom": "Chat",
-          "columnsFrom": [
-            "userId"
-          ],
+          "columnsFrom": ["userId"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -311,26 +293,18 @@
         "Document_organizationId_Organization_id_fk": {
           "name": "Document_organizationId_Organization_id_fk",
           "tableFrom": "Document",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         },
         "Document_userId_User_id_fk": {
           "name": "Document_userId_User_id_fk",
           "tableFrom": "Document",
-          "columnsFrom": [
-            "userId"
-          ],
+          "columnsFrom": ["userId"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -338,10 +312,7 @@
       "compositePrimaryKeys": {
         "Document_id_createdAt_pk": {
           "name": "Document_id_createdAt_pk",
-          "columns": [
-            "id",
-            "createdAt"
-          ]
+          "columns": ["id", "createdAt"]
         }
       },
       "uniqueConstraints": {}
@@ -389,13 +360,9 @@
         "GoogleDriveConnection_organizationId_Organization_id_fk": {
           "name": "GoogleDriveConnection_organizationId_Organization_id_fk",
           "tableFrom": "GoogleDriveConnection",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -510,26 +477,18 @@
         "Invitation_organizationId_Organization_id_fk": {
           "name": "Invitation_organizationId_Organization_id_fk",
           "tableFrom": "Invitation",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "Invitation_invitedBy_User_id_fk": {
           "name": "Invitation_invitedBy_User_id_fk",
           "tableFrom": "Invitation",
-          "columnsFrom": [
-            "invitedBy"
-          ],
+          "columnsFrom": ["invitedBy"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -538,10 +497,7 @@
       "uniqueConstraints": {
         "Invitation_organizationId_email_unique": {
           "name": "Invitation_organizationId_email_unique",
-          "columns": [
-            "organizationId",
-            "email"
-          ],
+          "columns": ["organizationId", "email"],
           "nullsNotDistinct": false
         }
       }
@@ -636,13 +592,9 @@
         "MediaJob_organizationId_Organization_id_fk": {
           "name": "MediaJob_organizationId_Organization_id_fk",
           "tableFrom": "MediaJob",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -697,13 +649,9 @@
         "Message_v2_chatId_Chat_id_fk": {
           "name": "Message_v2_chatId_Chat_id_fk",
           "tableFrom": "Message_v2",
-          "columnsFrom": [
-            "chatId"
-          ],
+          "columnsFrom": ["chatId"],
           "tableTo": "Chat",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -752,13 +700,9 @@
         "Message_chatId_Chat_id_fk": {
           "name": "Message_chatId_Chat_id_fk",
           "tableFrom": "Message",
-          "columnsFrom": [
-            "chatId"
-          ],
+          "columnsFrom": ["chatId"],
           "tableTo": "Chat",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -802,13 +746,9 @@
         "N8nConnection_organizationId_Organization_id_fk": {
           "name": "N8nConnection_organizationId_Organization_id_fk",
           "tableFrom": "N8nConnection",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -904,13 +844,9 @@
         "OAuthConnection_organizationId_Organization_id_fk": {
           "name": "OAuthConnection_organizationId_Organization_id_fk",
           "tableFrom": "OAuthConnection",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -918,10 +854,7 @@
       "compositePrimaryKeys": {
         "OAuthConnection_organizationId_provider_pk": {
           "name": "OAuthConnection_organizationId_provider_pk",
-          "columns": [
-            "organizationId",
-            "provider"
-          ]
+          "columns": ["organizationId", "provider"]
         }
       },
       "uniqueConstraints": {}
@@ -1008,26 +941,18 @@
         "OrganizationMember_organizationId_Organization_id_fk": {
           "name": "OrganizationMember_organizationId_Organization_id_fk",
           "tableFrom": "OrganizationMember",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "OrganizationMember_userId_User_id_fk": {
           "name": "OrganizationMember_userId_User_id_fk",
           "tableFrom": "OrganizationMember",
-          "columnsFrom": [
-            "userId"
-          ],
+          "columnsFrom": ["userId"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1035,10 +960,7 @@
       "compositePrimaryKeys": {
         "OrganizationMember_organizationId_userId_pk": {
           "name": "OrganizationMember_organizationId_userId_pk",
-          "columns": [
-            "organizationId",
-            "userId"
-          ]
+          "columns": ["organizationId", "userId"]
         }
       },
       "uniqueConstraints": {}
@@ -1084,13 +1006,9 @@
         "PasswordResetToken_userId_User_id_fk": {
           "name": "PasswordResetToken_userId_User_id_fk",
           "tableFrom": "PasswordResetToken",
-          "columnsFrom": [
-            "userId"
-          ],
+          "columnsFrom": ["userId"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1195,9 +1113,7 @@
       "uniqueConstraints": {
         "Project_subdomain_unique": {
           "name": "Project_subdomain_unique",
-          "columns": [
-            "subdomain"
-          ],
+          "columns": ["subdomain"],
           "nullsNotDistinct": false
         }
       }
@@ -1313,13 +1229,9 @@
         "Stream_chatId_Chat_id_fk": {
           "name": "Stream_chatId_Chat_id_fk",
           "tableFrom": "Stream",
-          "columnsFrom": [
-            "chatId"
-          ],
+          "columnsFrom": ["chatId"],
           "tableTo": "Chat",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -1327,9 +1239,7 @@
       "compositePrimaryKeys": {
         "Stream_id_pk": {
           "name": "Stream_id_pk",
-          "columns": [
-            "id"
-          ]
+          "columns": ["id"]
         }
       },
       "uniqueConstraints": {}
@@ -1399,13 +1309,9 @@
         "StudioProject_organizationId_Organization_id_fk": {
           "name": "StudioProject_organizationId_Organization_id_fk",
           "tableFrom": "StudioProject",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1475,13 +1381,9 @@
         "Subscription_organizationId_Organization_id_fk": {
           "name": "Subscription_organizationId_Organization_id_fk",
           "tableFrom": "Subscription",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1490,9 +1392,7 @@
       "uniqueConstraints": {
         "Subscription_organizationId_unique": {
           "name": "Subscription_organizationId_unique",
-          "columns": [
-            "organizationId"
-          ],
+          "columns": ["organizationId"],
           "nullsNotDistinct": false
         }
       }
@@ -1563,28 +1463,18 @@
         "Suggestion_userId_User_id_fk": {
           "name": "Suggestion_userId_User_id_fk",
           "tableFrom": "Suggestion",
-          "columnsFrom": [
-            "userId"
-          ],
+          "columnsFrom": ["userId"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         },
         "Suggestion_documentId_documentCreatedAt_Document_id_createdAt_fk": {
           "name": "Suggestion_documentId_documentCreatedAt_Document_id_createdAt_fk",
           "tableFrom": "Suggestion",
-          "columnsFrom": [
-            "documentId",
-            "documentCreatedAt"
-          ],
+          "columnsFrom": ["documentId", "documentCreatedAt"],
           "tableTo": "Document",
-          "columnsTo": [
-            "id",
-            "createdAt"
-          ],
+          "columnsTo": ["id", "createdAt"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -1592,9 +1482,7 @@
       "compositePrimaryKeys": {
         "Suggestion_id_pk": {
           "name": "Suggestion_id_pk",
-          "columns": [
-            "id"
-          ]
+          "columns": ["id"]
         }
       },
       "uniqueConstraints": {}
@@ -1670,26 +1558,18 @@
         "UsageEvent_organizationId_Organization_id_fk": {
           "name": "UsageEvent_organizationId_Organization_id_fk",
           "tableFrom": "UsageEvent",
-          "columnsFrom": [
-            "organizationId"
-          ],
+          "columnsFrom": ["organizationId"],
           "tableTo": "Organization",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "UsageEvent_userId_User_id_fk": {
           "name": "UsageEvent_userId_User_id_fk",
           "tableFrom": "UsageEvent",
-          "columnsFrom": [
-            "userId"
-          ],
+          "columnsFrom": ["userId"],
           "tableTo": "User",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -1754,26 +1634,18 @@
         "Vote_v2_chatId_Chat_id_fk": {
           "name": "Vote_v2_chatId_Chat_id_fk",
           "tableFrom": "Vote_v2",
-          "columnsFrom": [
-            "chatId"
-          ],
+          "columnsFrom": ["chatId"],
           "tableTo": "Chat",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         },
         "Vote_v2_messageId_Message_v2_id_fk": {
           "name": "Vote_v2_messageId_Message_v2_id_fk",
           "tableFrom": "Vote_v2",
-          "columnsFrom": [
-            "messageId"
-          ],
+          "columnsFrom": ["messageId"],
           "tableTo": "Message_v2",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -1781,10 +1653,7 @@
       "compositePrimaryKeys": {
         "Vote_v2_chatId_messageId_pk": {
           "name": "Vote_v2_chatId_messageId_pk",
-          "columns": [
-            "chatId",
-            "messageId"
-          ]
+          "columns": ["chatId", "messageId"]
         }
       },
       "uniqueConstraints": {}
@@ -1817,26 +1686,18 @@
         "Vote_chatId_Chat_id_fk": {
           "name": "Vote_chatId_Chat_id_fk",
           "tableFrom": "Vote",
-          "columnsFrom": [
-            "chatId"
-          ],
+          "columnsFrom": ["chatId"],
           "tableTo": "Chat",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         },
         "Vote_messageId_Message_id_fk": {
           "name": "Vote_messageId_Message_id_fk",
           "tableFrom": "Vote",
-          "columnsFrom": [
-            "messageId"
-          ],
+          "columnsFrom": ["messageId"],
           "tableTo": "Message",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -1844,10 +1705,7 @@
       "compositePrimaryKeys": {
         "Vote_chatId_messageId_pk": {
           "name": "Vote_chatId_messageId_pk",
-          "columns": [
-            "chatId",
-            "messageId"
-          ]
+          "columns": ["chatId", "messageId"]
         }
       },
       "uniqueConstraints": {}
@@ -1911,10 +1769,7 @@
       "uniqueConstraints": {
         "WebhookEvent_provider_externalId_key": {
           "name": "WebhookEvent_provider_externalId_key",
-          "columns": [
-            "provider",
-            "externalId"
-          ],
+          "columns": ["provider", "externalId"],
           "nullsNotDistinct": false
         }
       }

@@ -48,11 +48,7 @@ interface NavigationItem {
 }
 
 export type WorkspaceNavigationRole =
-  | "owner"
-  | "admin"
-  | "member"
-  | null
-  | undefined;
+  "owner" | "admin" | "member" | null | undefined;
 
 export const navigationSections: {
   id: NavigationSection;

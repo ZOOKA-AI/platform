@@ -10,11 +10,11 @@ import {
  * A pure function can be tested for every role (including a missing role, which is what an unauthenticated
  * render looks like), while an inline `role === "owner" &&` inside JSX can only be checked by eye.
  */
-export type AdminNavItem = {
+export interface AdminNavItem {
   href: string;
   labelEn: string;
   labelAr: string;
-};
+}
 
 export type AdminNavRole = WorkspaceNavigationRole;
 

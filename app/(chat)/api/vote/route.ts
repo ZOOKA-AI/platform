@@ -1,14 +1,19 @@
+import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { getChatById, getVotesByChatId, voteMessage } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
 import { queryParamIsValid, uuidSchema } from "@/lib/validation/chat";
-import { z } from "zod";
 
 async function GETImpl(request: Request) {
   const { searchParams } = new URL(request.url);
   const chatId = searchParams.get("chatId");
-  const chatIdValid = queryParamIsValid(chatId, uuidSchema, "chatId", "must be a valid chat id");
+  const chatIdValid = queryParamIsValid(
+    chatId,
+    uuidSchema,
+    "chatId",
+    "must be a valid chat id"
+  );
   if (!chatIdValid.ok) {
     return chatIdValid.response;
   }
@@ -60,7 +65,10 @@ async function PATCHImpl(request: Request) {
   try {
     raw = await request.json();
   } catch {
-    return new ChatbotError("bad_request:api", "Body must be JSON").toResponse();
+    return new ChatbotError(
+      "bad_request:api",
+      "Body must be JSON"
+    ).toResponse();
   }
 
   const parsedBody = voteBodySchema.safeParse(raw);

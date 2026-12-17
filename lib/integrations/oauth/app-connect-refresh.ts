@@ -1,8 +1,8 @@
 import "server-only";
 
 import {
-  inCurrentIntegrationScope,
   type IntegrationDbPhase,
+  inCurrentIntegrationScope,
 } from "@/lib/integrations/db-phase";
 import {
   APP_CONNECT,
@@ -48,26 +48,41 @@ export function appConnectRenewer(provider: AppConnectProviderId) {
   ): Promise<string | null> {
     const definition = APP_CONNECT[provider];
     const refreshRequest = definition.refreshRequest;
-    if (!refreshRequest) return null;
+    if (!refreshRequest) {
+      return null;
+    }
     return renewStoredGrant({
       workspaceId,
       providerId: provider,
       runDb,
       exchange: async (refreshToken, stored) => {
-        const client = getAppConnectClient(provider, connectOrigin(stored.oauthRedirectUri));
-        if (!client) return null;
+        const client = getAppConnectClient(
+          provider,
+          connectOrigin(stored.oauthRedirectUri)
+        );
+        if (!client) {
+          return null;
+        }
         const request = refreshRequest({ client, refreshToken });
         const response = await guardedFetch(request.url, {
           ...request.init,
           cache: "no-store",
           signal: AbortSignal.timeout(15_000),
         });
-        if (!response.ok) return null;
+        if (!response.ok) {
+          return null;
+        }
         const payload = (await response.json()) as Record<string, unknown>;
         const accessToken = definition.credentialFrom(payload, null);
-        if (!accessToken) return null;
+        if (!accessToken) {
+          return null;
+        }
         const metadata = oauthTokenMetadata(payload);
-        return { accessToken, refreshToken: metadata.refreshToken, expiresAt: metadata.expiresAt };
+        return {
+          accessToken,
+          refreshToken: metadata.refreshToken,
+          expiresAt: metadata.expiresAt,
+        };
       },
     });
   };

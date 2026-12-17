@@ -8,25 +8,44 @@ import {
 } from "react";
 import { useArtifactSelector } from "@/hooks/use-artifact";
 import { cn } from "@/lib/utils";
+import { pngDimensions } from "./elements/image";
 import { Loader } from "./elements/loader";
 import { CrossSmallIcon, TerminalWindowIcon } from "./icons";
 import { Button } from "./ui/button";
 
-export type ConsoleOutputContent = {
+export interface ConsoleOutputContent {
   type: "text" | "image";
   value: string;
-};
+}
 
-export type ConsoleOutput = {
+export interface ConsoleOutput {
   id: string;
   status: "in_progress" | "loading_packages" | "completed" | "failed";
   contents: ConsoleOutputContent[];
-};
+}
 
-type ConsoleProps = {
+interface ConsoleProps {
   consoleOutputs: ConsoleOutput[];
   setConsoleOutputs: Dispatch<SetStateAction<ConsoleOutput[]>>;
-};
+}
+
+function ChartOutput({ src }: { src: string }) {
+  const prefix = "data:image/png;base64,";
+  const size = src.startsWith(prefix)
+    ? pngDimensions(src.slice(prefix.length, prefix.length + 32))
+    : null;
+  return (
+    <picture>
+      <img
+        alt="output"
+        className="h-auto w-full max-w-(--breakpoint-toast-mobile) rounded-md"
+        height={size?.height}
+        src={src}
+        width={size?.width}
+      />
+    </picture>
+  );
+}
 
 export function Console({ consoleOutputs, setConsoleOutputs }: ConsoleProps) {
   const [height, setHeight] = useState<number>(300);
@@ -101,14 +120,14 @@ export function Console({ consoleOutputs, setConsoleOutputs }: ConsoleProps) {
 
       <div
         className={cn(
-          "fixed bottom-0 z-40 flex w-full flex-col overflow-x-hidden overflow-y-scroll border-zinc-200 border-t bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900",
+          "fixed bottom-0 z-40 flex w-full flex-col overflow-x-hidden overflow-y-scroll border-t border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900",
           {
             "select-none": isResizing,
           }
         )}
         style={{ height }}
       >
-        <div className="sticky top-0 z-50 flex h-fit w-full flex-row items-center justify-between border-zinc-200 border-b bg-muted px-2 py-1 dark:border-zinc-700">
+        <div className="bg-muted sticky top-0 z-50 flex h-fit w-full flex-row items-center justify-between border-b border-zinc-200 px-2 py-1 dark:border-zinc-700">
           <div className="flex flex-row items-center gap-3 pl-2 text-sm text-zinc-800 dark:text-zinc-50">
             <div className="text-muted-foreground">
               <TerminalWindowIcon />
@@ -128,7 +147,7 @@ export function Console({ consoleOutputs, setConsoleOutputs }: ConsoleProps) {
         <div>
           {consoleOutputs.map((consoleOutput, index) => (
             <div
-              className="flex flex-row border-zinc-200 border-b bg-zinc-50 px-4 py-2 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-900"
+              className="flex flex-row border-b border-zinc-200 bg-zinc-50 px-4 py-2 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-900"
               key={consoleOutput.id}
             >
               <div
@@ -164,16 +183,13 @@ export function Console({ consoleOutputs, setConsoleOutputs }: ConsoleProps) {
                 <div className="flex w-full flex-col gap-2 overflow-x-scroll text-zinc-900 dark:text-zinc-50">
                   {consoleOutput.contents.map((content) =>
                     content.type === "image" ? (
-                      <picture key={`${consoleOutput.id}-${content.value}`}>
-                        <img
-                          alt="output"
-                          className="w-full max-w-(--breakpoint-toast-mobile) rounded-md"
-                          src={content.value}
-                        />
-                      </picture>
+                      <ChartOutput
+                        key={`${consoleOutput.id}-${content.value}`}
+                        src={content.value}
+                      />
                     ) : (
                       <div
-                        className="w-full whitespace-pre-line break-words"
+                        className="w-full break-words whitespace-pre-line"
                         key={`${consoleOutput.id}-${content.value}`}
                       >
                         {content.value}

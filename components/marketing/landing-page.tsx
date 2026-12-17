@@ -1,4 +1,3 @@
-import { jsonLd } from "@/lib/seo/json-ld";
 import {
   Bot,
   Code2,
@@ -9,6 +8,7 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { BrandIntro } from "@/components/marketing/brand-intro";
 import { DemoChat } from "@/components/marketing/demo-chat";
@@ -32,6 +32,7 @@ import {
 } from "@/lib/integrations/providers";
 import { CTA } from "@/lib/marketing/cta";
 import { workspaceCapabilities } from "@/lib/marketing/workspace-capabilities";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_URL } from "@/lib/site";
 import { visibleVideos } from "@/lib/tv/videos";
 
@@ -245,9 +246,7 @@ const faqs = [
 ];
 
 export function LandingPage({ lang }: { lang: Lang }) {
-  const providers = getIntegrationProviders(
-    isWhatsAppConfigured(process.env)
-  );
+  const providers = getIntegrationProviders(isWhatsAppConfigured(process.env));
   const isArabic = lang === "ar";
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const grouped = providers.reduce<Record<string, typeof providers>>(
@@ -278,10 +277,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
                 aria-hidden="true"
                 className="size-1.5 rounded-full bg-[#24D6E6] shadow-[0_0_10px_#24D6E6]"
               />
-              {t(
-                "مساحة عمل زوكا للذكاء الاصطناعي",
-                "ZOOKA AI workspace"
-              )}
+              {t("مساحة عمل زوكا للذكاء الاصطناعي", "ZOOKA AI workspace")}
             </span>
             <h1 className="max-w-4xl text-4xl leading-[1.25] font-bold text-balance md:text-6xl">
               {t("قل لزوكا ", "Tell Zooka ")}
@@ -307,8 +303,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
                   aria-hidden="true"
                   className="zk-orbit inset-x-6 top-[22%] h-[52%]"
                 />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image
                   alt={t(
                     "شخصية زوكا AI الروبوتية — رسم توضيحي للعلامة وليس الشعار",
                     "The ZOOKA-AI robot character — a brand illustration, not the logo"
@@ -318,6 +313,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
                   height={675}
                   loading="lazy"
                   src="/images/zooka-mascot.webp"
+                  unoptimized
                   width={1200}
                 />
                 <div className="absolute inset-x-6 bottom-6 flex flex-col gap-2 text-start">
@@ -530,8 +526,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
                   )}
                 </p>
               </div>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <Image
                 alt={t(
                   "وكيل زوكا AI محاط ببطاقات البريد والملفات والكود",
                   "ZOOKA-AI agent surrounded by email, files and code cards"
@@ -541,6 +536,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
                 height={800}
                 loading="lazy"
                 src="/images/landing-agent.webp"
+                unoptimized
                 width={800}
               />
             </div>
@@ -567,10 +563,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="text-3xl font-semibold">
-                  {t(
-                    "دليل التكاملات",
-                    "Integration catalog"
-                  )}
+                  {t("دليل التكاملات", "Integration catalog")}
                 </h2>
                 <p className="text-muted-foreground mt-3 max-w-2xl">
                   {t(
@@ -832,31 +825,28 @@ export function LandingPage({ lang }: { lang: Lang }) {
         </section>
       </main>
 
-      <script
-        dangerouslySetInnerHTML={{
-          __html: jsonLd({
-            "@context": "https://schema.org",
-            "@type": "SoftwareApplication",
-            name: "ZOOKA-AI",
-            applicationCategory: "BusinessApplication",
-            operatingSystem: "Web",
-            url: SITE_URL,
-            publisher: { "@id": `${SITE_URL}/#organization` },
-            inLanguage: ["ar", "en"],
-            description:
-              "ZOOKA-AI: an AI business agent that connects your tools, executes multi-step tasks and keeps your data isolated per workspace.",
-            offers: plans
-              .filter((plan) => plan.id !== "enterprise")
-              .map((plan) => ({
-                "@type": "Offer",
-                name: plan.name.en,
-                price: plan.price.en,
-                priceCurrency: "USD",
-              })),
-          }),
-        }}
-        type="application/ld+json"
-      />
+      <script type="application/ld+json">
+        {jsonLd({
+          "@context": "https://schema.org",
+          "@type": "SoftwareApplication",
+          name: "ZOOKA-AI",
+          applicationCategory: "BusinessApplication",
+          operatingSystem: "Web",
+          url: SITE_URL,
+          publisher: { "@id": `${SITE_URL}/#organization` },
+          inLanguage: ["ar", "en"],
+          description:
+            "ZOOKA-AI: an AI business agent that connects your tools, executes multi-step tasks and keeps your data isolated per workspace.",
+          offers: plans
+            .filter((plan) => plan.id !== "enterprise")
+            .map((plan) => ({
+              "@type": "Offer",
+              name: plan.name.en,
+              price: plan.price.en,
+              priceCurrency: "USD",
+            })),
+        })}
+      </script>
     </div>
   );
 }

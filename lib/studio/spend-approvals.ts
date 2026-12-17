@@ -25,11 +25,7 @@ import { studioSpendUsd } from "./spend-precision";
  */
 
 export type ApprovalStatus =
-  | "pending"
-  | "approved"
-  | "consumed"
-  | "revoked"
-  | "uncertain";
+  "pending" | "approved" | "consumed" | "revoked" | "uncertain";
 
 export type SpendApproval = InferSelectModel<typeof studioSpendApproval>;
 

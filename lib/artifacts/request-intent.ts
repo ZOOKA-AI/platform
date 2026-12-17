@@ -5,8 +5,9 @@ export function documentRequested(text: string): boolean {
     /(?:لا|بدون)\s+(?:تنشئ|تفتح|إنشاء|انشاء|مستند|تقرير)|(?:do not|don't|without)\s+(?:create|open|write).{0,30}(?:document|report|editor)/i.test(
       request
     )
-  )
+  ) {
     return false;
+  }
   return /(?:اكتب|أنشئ|انشئ|اعمل|جهز|صمم|حرر|عد[ّل]+).{0,45}(?:مستند|وثيقة|تقرير|مقال|خطاب|رسالة|جدول)|(?:write|create|draft|edit|update|prepare).{0,45}(?:document|report|article|essay|letter|spreadsheet)/i.test(
     request
   );

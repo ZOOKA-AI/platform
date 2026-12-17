@@ -1,9 +1,17 @@
-import { createUIMessageStream, JsonToSseTransformStream, UI_MESSAGE_STREAM_HEADERS } from "ai";
+import {
+  createUIMessageStream,
+  JsonToSseTransformStream,
+  UI_MESSAGE_STREAM_HEADERS,
+} from "ai";
 import { after } from "next/server";
 import { createResumableStreamContext } from "resumable-stream";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { getChatById, getMessagesByChatId, getStreamIdsByChatId } from "@/lib/db/queries";
+import {
+  getChatById,
+  getMessagesByChatId,
+  getStreamIdsByChatId,
+} from "@/lib/db/queries";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
 import { convertToUIMessages } from "@/lib/utils";
@@ -28,13 +36,17 @@ import { uuidSchema as idSchema } from "@/lib/validation/chat";
 export const maxDuration = 300;
 
 /** A saved reply counts as "the one being waited for" only when it is the chat's last message. */
-function latestAssistantReply(rows: Awaited<ReturnType<typeof getMessagesByChatId>>) {
+function latestAssistantReply(
+  rows: Awaited<ReturnType<typeof getMessagesByChatId>>
+) {
   const last = rows.at(-1);
   return last && last.role === "assistant" ? last : null;
 }
 
 function streamContext() {
-  if (!process.env.REDIS_URL) return null;
+  if (!process.env.REDIS_URL) {
+    return null;
+  }
   try {
     return createResumableStreamContext({ waitUntil: after });
   } catch {
@@ -42,16 +54,25 @@ function streamContext() {
   }
 }
 
-async function GETImpl(request: Request, ctx: { params: Promise<{ id: string }> }) {
+async function GETImpl(
+  request: Request,
+  ctx: { params: Promise<{ id: string }> }
+) {
   const { id } = await ctx.params;
   if (!idSchema.safeParse(id).success) {
-    return new ChatbotError("bad_request:api", "Parameter id must be a valid chat id").toResponse();
+    return new ChatbotError(
+      "bad_request:api",
+      "Parameter id must be a valid chat id"
+    ).toResponse();
   }
   const workspaceContext = await getWorkspaceContext();
   if (!workspaceContext?.session?.user) {
     return new ChatbotError("unauthorized:chat").toResponse();
   }
-  const chat = await getChatById({ id, organizationId: workspaceContext.organizationId });
+  const chat = await getChatById({
+    id,
+    organizationId: workspaceContext.organizationId,
+  });
   if (!chat) {
     return new ChatbotError("not_found:chat").toResponse();
   }
@@ -79,12 +100,15 @@ async function GETImpl(request: Request, ctx: { params: Promise<{ id: string }> 
     }
   }
 
-  const rows = await getMessagesByChatId({ id, organizationId: workspaceContext.organizationId });
+  const rows = await getMessagesByChatId({
+    id,
+    organizationId: workspaceContext.organizationId,
+  });
   const saved = latestAssistantReply(rows);
   if (recover) {
     return Response.json(
       { message: saved ? convertToUIMessages([saved as never])[0] : null },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "no-store" } }
     );
   }
   if (!saved) {
@@ -93,7 +117,11 @@ async function GETImpl(request: Request, ctx: { params: Promise<{ id: string }> 
   const [message] = convertToUIMessages([saved as never]);
   const stream = createUIMessageStream({
     execute: ({ writer }) => {
-      writer.write({ type: "data-appendMessage", data: JSON.stringify(message), transient: true });
+      writer.write({
+        type: "data-appendMessage",
+        data: JSON.stringify(message),
+        transient: true,
+      });
     },
   });
   return new Response(stream.pipeThrough(new JsonToSseTransformStream()), {

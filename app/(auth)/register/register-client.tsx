@@ -1,19 +1,16 @@
 "use client";
 
-import { AuthBrandShell } from "@/components/auth-brand-shell";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
+import { AuthBrandShell } from "@/components/auth-brand-shell";
 
 import { AuthForm } from "@/components/auth-form";
-import { SocialSignInButtons } from "@/components/social-sign-in-buttons";
 import { PhoneSignInForm } from "@/components/phone-sign-in-form";
+import { SocialSignInButtons } from "@/components/social-sign-in-buttons";
 import { SubmitButton } from "@/components/submit-button";
 import { toast } from "@/components/toast";
-import {
-  registerFeedback,
-  SUBMIT_LOCK_MS,
-} from "@/lib/auth/register-feedback";
+import { registerFeedback, SUBMIT_LOCK_MS } from "@/lib/auth/register-feedback";
 import { type RegisterActionState, register } from "../actions";
 
 const strings = {
@@ -29,7 +26,8 @@ const strings = {
     terms: "شروط الخدمة",
     and: " و",
     privacy: "سياسة الخصوصية",
-    checkEmail: "تم استلام طلبك. إن كان البريد جديدًا فالحساب جاهز الآن — سجّل الدخول. وإن كان لديك حساب فاستخدم كلمة مرورك أو استعدها.",
+    checkEmail:
+      "تم استلام طلبك. إن كان البريد جديدًا فالحساب جاهز الآن — سجّل الدخول. وإن كان لديك حساب فاستخدم كلمة مرورك أو استعدها.",
     unavailable: "خدمة الحسابات غير متاحة مؤقتاً. حاول لاحقاً.",
     failed: "فشل إنشاء الحساب!",
     invalid: "تحقق من البريد الإلكتروني وكلمة المرور (6 أحرف على الأقل)!",
@@ -97,7 +95,10 @@ export function RegisterClient({
       failed: t.failed,
     }[feedback.kind === "navigate" ? feedback.toast.text : feedback.text];
 
-    toast({ type: feedback.kind === "navigate" ? feedback.toast.tone : feedback.tone, description: text });
+    toast({
+      type: feedback.kind === "navigate" ? feedback.toast.tone : feedback.tone,
+      description: text,
+    });
 
     // Release the button on its own timer first, so no code path below can
     // leave a spinner running if the move to the sign-in form does not happen.
@@ -114,7 +115,9 @@ export function RegisterClient({
     }
 
     return () => {
-      if (release) clearTimeout(release);
+      if (release) {
+        clearTimeout(release);
+      }
     };
   }, [state.status]);
 
@@ -125,47 +128,44 @@ export function RegisterClient({
 
   return (
     <AuthBrandShell lang={lang} subtitle={t.subtitle} title={t.title}>
-        {phoneEnabled ? <PhoneSignInForm lang={lang} /> : null}
-        <SocialSignInButtons
-          lang={lang}
-          google={googleEnabled}
-          facebook={facebookEnabled}
-          microsoft={microsoftEnabled}
-        />
-        <AuthForm
-          action={handleSubmit}
-          defaultEmail={email}
-          labels={{ email: t.email, password: t.password }}
-          passwordAutoComplete="new-password"
-        >
-          <SubmitButton isSuccessful={submitLocked}>{t.submit}</SubmitButton>
-          <p className="mt-4 text-center text-muted-foreground text-sm">
-            {`${t.hasAccount} `}
-            <Link
-              className="font-semibold text-[#8fb2ff] hover:underline"
-              href="/login"
-            >
-              {t.signInLink}
-            </Link>
-          </p>
-          <p className="mt-2 text-center text-muted-foreground text-xs">
-            {t.agreePrefix}
-            <Link
-              className="font-medium text-foreground underline"
-              href="/terms"
-            >
-              {t.terms}
-            </Link>
-            {t.and}
-            <Link
-              className="font-medium text-foreground underline"
-              href="/privacy"
-            >
-              {t.privacy}
-            </Link>
-            {"."}
-          </p>
-        </AuthForm>
+      {phoneEnabled ? <PhoneSignInForm lang={lang} /> : null}
+      <SocialSignInButtons
+        facebook={facebookEnabled}
+        google={googleEnabled}
+        lang={lang}
+        microsoft={microsoftEnabled}
+      />
+      <AuthForm
+        action={handleSubmit}
+        defaultEmail={email}
+        labels={{ email: t.email, password: t.password }}
+        passwordAutoComplete="new-password"
+      >
+        <SubmitButton isSuccessful={submitLocked}>{t.submit}</SubmitButton>
+        <p className="text-muted-foreground mt-4 text-center text-sm">
+          {`${t.hasAccount} `}
+          <Link
+            className="font-semibold text-[#8fb2ff] hover:underline"
+            href="/login"
+          >
+            {t.signInLink}
+          </Link>
+        </p>
+        <p className="text-muted-foreground mt-2 text-center text-xs">
+          {t.agreePrefix}
+          <Link className="text-foreground font-medium underline" href="/terms">
+            {t.terms}
+          </Link>
+          {t.and}
+          <Link
+            className="text-foreground font-medium underline"
+            href="/privacy"
+          >
+            {t.privacy}
+          </Link>
+          {"."}
+        </p>
+      </AuthForm>
     </AuthBrandShell>
   );
 }

@@ -142,7 +142,13 @@ export function OAuthConnectionControl({
               ? "تعذّر قراءة حالة هذا التكامل من الخادم."
               : "Could not read this integration's status."}
           </p>
-          <Button onClick={() => void load()} size="sm" variant="outline">
+          <Button
+            onClick={() => {
+              load();
+            }}
+            size="sm"
+            variant="outline"
+          >
             {isArabic ? "إعادة المحاولة" : "Retry"}
           </Button>
         </div>
@@ -180,7 +186,9 @@ export function OAuthConnectionControl({
             }
             disabled={busy}
             lang={lang}
-            onConfirm={() => void disconnect()}
+            onConfirm={() => {
+              disconnect();
+            }}
             title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
             <Button disabled={busy} size="sm" variant="destructive">
@@ -209,7 +217,9 @@ export function OAuthConnectionControl({
             }
             disabled={busy}
             lang={lang}
-            onConfirm={() => void disconnect()}
+            onConfirm={() => {
+              disconnect();
+            }}
             title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
             <Button disabled={busy} size="sm" variant="destructive">

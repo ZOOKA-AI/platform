@@ -1,20 +1,30 @@
 "use client";
 
 import type { UseChatHelpers } from "@ai-sdk/react";
-import Link from "next/link";
 import type { UIMessage } from "ai";
 import equal from "fast-deep-equal";
-import { AudioLines, Bot, CheckIcon, ChevronDown, Ellipsis, Plus, Sparkles, Volume2, X } from "lucide-react";
+import {
+  AudioLines,
+  Bot,
+  CheckIcon,
+  ChevronDown,
+  Ellipsis,
+  Plus,
+  Sparkles,
+  Volume2,
+  X,
+} from "lucide-react";
+import Link from "next/link";
 import {
   type ChangeEvent,
   type Dispatch,
   memo,
-  useMemo,
   type SetStateAction,
   useCallback,
   useEffect,
-  useRef,
   useId,
+  useMemo,
+  useRef,
   useState,
 } from "react";
 import { toast } from "sonner";
@@ -36,7 +46,6 @@ import { RealtimeVoiceControl } from "@/components/realtime-voice-control";
 import { VoiceInputButton } from "@/components/voice-input-button";
 import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import { agentPresets, resolvePresetModelId } from "@/lib/ai/agent-presets";
-import { useModelAvailability } from "./ai-elements/use-model-availability";
 import {
   chatModels,
   DEFAULT_CHAT_MODEL,
@@ -47,14 +56,19 @@ import {
 } from "@/lib/ai/models";
 import { registryModel } from "@/lib/ai/routing/registry";
 import {
-  MAX_CHAT_TEXT_LENGTH,
+  type QueuedMessage,
+  queuedMessageParts,
+  takeNextQueued,
+} from "@/lib/chat/message-queue";
+import {
   chatTextCounterState,
   chatTextLimitMessage,
+  MAX_CHAT_TEXT_LENGTH,
 } from "@/lib/chat-input-limit";
 import { AGENT_DRAFT_KEY, parseAgentDraft } from "@/lib/studio-media";
-import { type QueuedMessage, queuedMessageParts, takeNextQueued } from "@/lib/chat/message-queue";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useModelAvailability } from "./ai-elements/use-model-availability";
 import {
   PromptInput,
   PromptInputSubmit,
@@ -63,10 +77,10 @@ import {
   PromptInputTools,
 } from "./elements/prompt-input";
 import { ArrowUpIcon, StopIcon } from "./icons";
+import styles from "./multimodal-input.module.css";
 import { PreviewAttachment } from "./preview-attachment";
 import { SuggestedActions } from "./suggested-actions";
 import { Button } from "./ui/button";
-import styles from "./multimodal-input.module.css";
 import type { VisibilityType } from "./visibility-selector";
 
 function setCookie(name: string, value: string) {
@@ -166,7 +180,7 @@ function PureMultimodalInput({
 
   const [localStorageInput, setLocalStorageInput] = useLocalStorage(
     "input",
-    "",
+    ""
   );
 
   useEffect(() => {
@@ -177,7 +191,7 @@ function PureMultimodalInput({
       if (!isGuest && !finalValue && messages.length === 0) {
         try {
           const draft = parseAgentDraft(
-            sessionStorage.getItem(AGENT_DRAFT_KEY),
+            sessionStorage.getItem(AGENT_DRAFT_KEY)
           );
           if (draft) {
             finalValue = draft;
@@ -265,26 +279,44 @@ function PureMultimodalInput({
       toast.error(chatTextLimitMessage(lang));
       return;
     }
-    if (!input.trim() && attachments.length === 0) return;
+    if (!input.trim() && attachments.length === 0) {
+      return;
+    }
     setQueued((current) => [
       ...current,
-      { id: `${Date.now()}-${current.length}`, text: input.trim(), attachments },
+      {
+        id: `${Date.now()}-${current.length}`,
+        text: input.trim(),
+        attachments,
+      },
     ]);
     setAttachments([]);
     setLocalStorageInput("");
     resetHeight();
     setInput("");
-  }, [input, lang, attachments, setAttachments, setLocalStorageInput, resetHeight, setInput]);
+  }, [
+    input,
+    lang,
+    attachments,
+    setAttachments,
+    setLocalStorageInput,
+    resetHeight,
+    setInput,
+  ]);
 
   useEffect(() => {
     const due = takeNextQueued(status, queued, queuePaused);
-    if (!due) return;
+    if (!due) {
+      return;
+    }
     setQueued(due.rest);
     sendMessage({ role: "user", parts: queuedMessageParts(due.next) });
   }, [status, queued, queuePaused, sendMessage]);
 
   useEffect(() => {
-    if (queued.length === 0) setQueuePaused(false);
+    if (queued.length === 0) {
+      setQueuePaused(false);
+    }
   }, [queued.length]);
 
   const submitText = useCallback(
@@ -302,7 +334,7 @@ function PureMultimodalInput({
       resetHeight();
       setInput("");
     },
-    [sendMessage, setAttachments, setLocalStorageInput, resetHeight, setInput],
+    [sendMessage, setAttachments, setLocalStorageInput, resetHeight, setInput]
   );
 
   const handleVoiceTranscript = useCallback(
@@ -311,18 +343,23 @@ function PureMultimodalInput({
       if (!trimmed) {
         return;
       }
-      if (voiceMode && status !== "streaming" && status !== "submitted" && trimmed.length <= MAX_CHAT_TEXT_LENGTH) {
+      if (
+        voiceMode &&
+        status !== "streaming" &&
+        status !== "submitted" &&
+        trimmed.length <= MAX_CHAT_TEXT_LENGTH
+      ) {
         submitText(trimmed);
         return;
       }
       setInput((previous) =>
-        previous.trim() ? `${previous.trim()} ${trimmed}` : trimmed,
+        previous.trim() ? `${previous.trim()} ${trimmed}` : trimmed
       );
       if (width && width > 768) {
         textareaRef.current?.focus();
       }
     },
-    [voiceMode, status, submitText, setInput, width],
+    [voiceMode, status, submitText, setInput, width]
   );
 
   const lastReplyText = useMemo(() => {
@@ -342,7 +379,7 @@ function PureMultimodalInput({
   const handleSpeakLastReply = useCallback(() => {
     if (!lastReplyText) {
       toast.error(
-        lang === "ar" ? "مفيش رد أقرأه لسه." : "There is no reply to read yet.",
+        lang === "ar" ? "مفيش رد أقرأه لسه." : "There is no reply to read yet."
       );
       return;
     }
@@ -351,7 +388,7 @@ function PureMultimodalInput({
       toast.error(
         lang === "ar"
           ? "المتصفح لا يدعم القراءة الصوتية."
-          : "This browser cannot read text aloud.",
+          : "This browser cannot read text aloud."
       );
     }
   }, [lang, lastReplyText]);
@@ -393,7 +430,7 @@ function PureMultimodalInput({
         const uploadPromises = files.map((file) => uploadFile(file));
         const uploadedAttachments = await Promise.all(uploadPromises);
         const successfullyUploadedAttachments = uploadedAttachments.filter(
-          (attachment) => attachment !== undefined,
+          (attachment) => attachment !== undefined
         );
 
         setAttachments((currentAttachments) => [
@@ -406,7 +443,7 @@ function PureMultimodalInput({
         setUploadQueue([]);
       }
     },
-    [setAttachments, uploadFile],
+    [setAttachments, uploadFile]
   );
 
   const handlePaste = useCallback(
@@ -417,7 +454,7 @@ function PureMultimodalInput({
       }
 
       const imageItems = Array.from(items).filter((item) =>
-        item.type.startsWith("image/"),
+        item.type.startsWith("image/")
       );
 
       if (imageItems.length === 0) {
@@ -440,7 +477,7 @@ function PureMultimodalInput({
           (attachment) =>
             attachment !== undefined &&
             attachment.url !== undefined &&
-            attachment.contentType !== undefined,
+            attachment.contentType !== undefined
         );
 
         setAttachments((curr) => [
@@ -454,7 +491,7 @@ function PureMultimodalInput({
         setUploadQueue([]);
       }
     },
-    [setAttachments, uploadFile],
+    [setAttachments, uploadFile]
   );
 
   // Add paste event listener to textarea
@@ -469,7 +506,13 @@ function PureMultimodalInput({
   }, [handlePaste]);
 
   return (
-    <div className={cn(styles.root, "relative flex w-full min-w-0 flex-col gap-2", className)}>
+    <div
+      className={cn(
+        styles.root,
+        "relative flex w-full min-w-0 flex-col gap-2",
+        className
+      )}
+    >
       {messages.length === 0 &&
         !agentMode &&
         attachments.length === 0 &&
@@ -498,26 +541,38 @@ function PureMultimodalInput({
           ref={presetsRef}
         >
           <summary className={styles.templateToggle}>
-            <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
+            <Sparkles aria-hidden="true" className="text-primary size-3.5" />
             <span>{lang === "ar" ? "مهام جاهزة" : "Task templates"}</span>
-            <ChevronDown aria-hidden="true" className={styles.templateChevron} />
+            <ChevronDown
+              aria-hidden="true"
+              className={styles.templateChevron}
+            />
           </summary>
           <fieldset
-            aria-label={lang === "ar" ? "مهام الوكيل الجاهزة" : "Agent task templates"}
+            aria-label={
+              lang === "ar" ? "مهام الوكيل الجاهزة" : "Agent task templates"
+            }
             className={styles.templateList}
           >
             {agentPresets.map((preset) => {
-              const presetModelId = resolvePresetModelId(preset, availability.unavailable);
-              if (!presetModelId) return null;
+              const presetModelId = resolvePresetModelId(
+                preset,
+                availability.unavailable
+              );
+              if (!presetModelId) {
+                return null;
+              }
               return (
                 <Button
-                  className="h-auto min-h-10 min-w-0 rounded-xl whitespace-normal text-start text-xs"
+                  className="h-auto min-h-10 min-w-0 rounded-xl text-start text-xs whitespace-normal"
                   data-testid={`agent-preset-${preset.id}`}
                   key={preset.id}
                   onClick={() => {
                     onModelChange?.(presetModelId);
                     setInput(preset.prompt[lang]);
-                    if (presetsRef.current) presetsRef.current.open = false;
+                    if (presetsRef.current) {
+                      presetsRef.current.open = false;
+                    }
                     textareaRef.current?.focus();
                   }}
                   size="sm"
@@ -533,7 +588,7 @@ function PureMultimodalInput({
       )}
 
       <PromptInput
-        className="rounded-[1.75rem] border border-border/70 bg-background/95 p-2 shadow-[0_2px_12px_-4px_rgb(0_0_0/0.12)] backdrop-blur transition-[border-color,box-shadow] duration-200 focus-within:border-primary/40 focus-within:shadow-[0_4px_20px_-6px_rgb(0_0_0/0.18)] sm:p-2.5"
+        className="border-border/70 bg-background/95 focus-within:border-primary/40 rounded-[1.75rem] border p-2 shadow-[0_2px_12px_-4px_rgb(0_0_0/0.12)] backdrop-blur transition-[border-color,box-shadow] duration-200 focus-within:shadow-[0_4px_20px_-6px_rgb(0_0_0/0.18)] sm:p-2.5"
         data-testid="message-composer"
         onSubmit={(event) => {
           event.preventDefault();
@@ -554,7 +609,7 @@ function PureMultimodalInput({
             data-testid="queued-messages"
           >
             {queuePaused ? (
-              <li className="flex items-center justify-between gap-2 px-2 text-xs text-muted-foreground">
+              <li className="text-muted-foreground flex items-center justify-between gap-2 px-2 text-xs">
                 <span>
                   {lang === "ar"
                     ? "وقفت الرد، فالرسائل دي مستنية."
@@ -574,10 +629,10 @@ function PureMultimodalInput({
             ) : null}
             {queued.map((item, index) => (
               <li
-                className="flex items-center gap-2 rounded-xl bg-muted/60 px-3 py-1.5 text-xs"
+                className="bg-muted/60 flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs"
                 key={item.id}
               >
-                <span className="shrink-0 text-muted-foreground tabular-nums">
+                <span className="text-muted-foreground shrink-0 tabular-nums">
                   {lang === "ar" ? `التالي ${index + 1}` : `Next ${index + 1}`}
                 </span>
                 <span className="min-w-0 flex-1 truncate">
@@ -587,10 +642,16 @@ function PureMultimodalInput({
                       : `${item.attachments.length} image(s)`)}
                 </span>
                 <Button
-                  aria-label={lang === "ar" ? "إلغاء هذه الرسالة" : "Remove this message"}
+                  aria-label={
+                    lang === "ar" ? "إلغاء هذه الرسالة" : "Remove this message"
+                  }
                   className="size-7 shrink-0 rounded-full p-0"
                   data-testid={`queued-remove-${index}`}
-                  onClick={() => setQueued((current) => current.filter((entry) => entry.id !== item.id))}
+                  onClick={() =>
+                    setQueued((current) =>
+                      current.filter((entry) => entry.id !== item.id)
+                    )
+                  }
                   type="button"
                   variant="ghost"
                 >
@@ -611,7 +672,7 @@ function PureMultimodalInput({
                 key={attachment.url}
                 onRemove={() => {
                   setAttachments((currentAttachments) =>
-                    currentAttachments.filter((a) => a.url !== attachment.url),
+                    currentAttachments.filter((a) => a.url !== attachment.url)
                   );
                   if (fileInputRef.current) {
                     fileInputRef.current.value = "";
@@ -635,7 +696,7 @@ function PureMultimodalInput({
         )}
         {status === "error" && (
           <div
-            className="flex items-center justify-between gap-3 px-2 text-sm text-destructive"
+            className="text-destructive flex items-center justify-between gap-3 px-2 text-sm"
             role="alert"
           >
             <span>
@@ -656,11 +717,10 @@ function PureMultimodalInput({
         )}
         <div className="min-w-0">
           <PromptInputTextarea
-            className="min-w-0 resize-none border-0! border-none! bg-transparent px-2.5 pt-2.5 pb-1 text-base leading-relaxed text-foreground outline-none ring-0 placeholder:text-muted-foreground/80 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 md:text-base"
+            className="text-foreground placeholder:text-muted-foreground/80 min-w-0 resize-none border-0! border-none! bg-transparent px-2.5 pt-2.5 pb-1 text-base leading-relaxed ring-0 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-none md:text-base"
             data-testid="multimodal-input"
             maxHeight={360}
             minHeight={48}
-            style={{ maxHeight: "min(360px, 40dvh)" }}
             onChange={handleInput}
             placeholder={
               agentMode
@@ -673,15 +733,16 @@ function PureMultimodalInput({
             }
             ref={textareaRef}
             rows={1}
+            style={{ maxHeight: "min(360px, 40dvh)" }}
             value={input}
           />
-          {chatTextCounterState(input.length) !== "hidden" ? (
+          {chatTextCounterState(input.length) === "hidden" ? null : (
             <div
               aria-live="polite"
               className={cn(
                 "px-2 pb-1 text-end text-xs tabular-nums",
                 chatTextCounterState(input.length) === "over"
-                  ? "font-semibold text-destructive"
+                  ? "text-destructive font-semibold"
                   : chatTextCounterState(input.length) === "warning"
                     ? "text-amber-600 dark:text-amber-400"
                     : "text-muted-foreground"
@@ -689,14 +750,16 @@ function PureMultimodalInput({
               data-testid="chat-char-counter"
             >
               {input.length.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")} /{" "}
-              {MAX_CHAT_TEXT_LENGTH.toLocaleString(lang === "ar" ? "ar-EG" : "en-US")}
+              {MAX_CHAT_TEXT_LENGTH.toLocaleString(
+                lang === "ar" ? "ar-EG" : "en-US"
+              )}
               {chatTextCounterState(input.length) === "over"
                 ? lang === "ar"
                   ? " — قسّم الرسالة"
                   : " — split the message"
                 : null}
             </div>
-          ) : null}
+          )}
         </div>
         <PromptInputToolbar className={styles.toolbar}>
           {/* One row, like a chat app: add and mode on the start side, model, dictation and send
@@ -713,10 +776,10 @@ function PureMultimodalInput({
               aria-label={lang === "ar" ? "الوكيل" : "Agent"}
               aria-pressed={agentMode}
               className={cn(
-                "h-10 gap-1.5 rounded-full px-3 font-semibold text-xs transition-colors duration-150",
+                "h-10 gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors duration-150",
                 agentMode
                   ? "shadow-sm"
-                  : "border border-primary/40 text-primary hover:bg-primary/10"
+                  : "border-primary/40 text-primary hover:bg-primary/10 border"
               )}
               data-testid="agent-mode-toggle"
               disabled={!agentModeAllowed}
@@ -746,7 +809,7 @@ function PureMultimodalInput({
             </Button>
             {!(canUseAgentMode || hasAgentPlan) && (
               <Link
-                className="px-1 text-muted-foreground text-xs underline underline-offset-2 hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground px-1 text-xs underline underline-offset-2"
                 href="/pricing"
               >
                 {lang === "ar" ? "رقّي للوكيل" : "Unlock agent"}
@@ -755,7 +818,9 @@ function PureMultimodalInput({
             <Button
               aria-controls={extrasId}
               aria-expanded={extrasOpen}
-              aria-label={lang === "ar" ? "أدوات صوتية أكثر" : "More voice tools"}
+              aria-label={
+                lang === "ar" ? "أدوات صوتية أكثر" : "More voice tools"
+              }
               className={cn(styles.moreToggle, "size-10 rounded-full p-0")}
               data-testid="composer-more-toggle"
               onClick={() => setExtrasOpen((open) => !open)}
@@ -805,7 +870,7 @@ function PureMultimodalInput({
                     lang === "ar"
                       ? "الوضع الصوتي مفعّل. تكلّم وسأرد عليك بصوت عالٍ."
                       : "Voice mode is on. Speak and I will answer out loud.",
-                    lang,
+                    lang
                   );
                 }
                 toggleVoiceMode();
@@ -838,16 +903,15 @@ function PureMultimodalInput({
               lang={lang}
               onTranscript={handleVoiceTranscript}
             />
-            <div
-              className={styles.submit}
-              data-testid="composer-submit-slot"
-            >
+            <div className={styles.submit} data-testid="composer-submit-slot">
               {status === "submitted" || status === "streaming" ? (
                 <>
                   {input.trim() || attachments.length > 0 ? (
                     <Button
                       aria-label={
-                        lang === "ar" ? "أضفها للتالي بعد الرد" : "Send after this reply"
+                        lang === "ar"
+                          ? "أضفها للتالي بعد الرد"
+                          : "Send after this reply"
                       }
                       className="me-1 size-10 rounded-full p-0"
                       data-testid="queue-button"
@@ -863,14 +927,21 @@ function PureMultimodalInput({
                       <ArrowUpIcon size={16} />
                     </Button>
                   ) : null}
-                  <StopButton lang={lang} setMessages={setMessages} stop={stopAndHold} />
+                  <StopButton
+                    lang={lang}
+                    setMessages={setMessages}
+                    stop={stopAndHold}
+                  />
                 </>
               ) : (
                 <PromptInputSubmit
                   aria-label={lang === "ar" ? "إرسال الرسالة" : "Send message"}
-                  className="size-10 shrink-0 rounded-full bg-primary text-primary-foreground shadow-sm transition-colors duration-150 hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground size-10 shrink-0 rounded-full shadow-sm transition-colors duration-150 disabled:shadow-none"
                   data-testid="send-button"
-                  disabled={(!input.trim() && attachments.length === 0) || uploadQueue.length > 0}
+                  disabled={
+                    (!input.trim() && attachments.length === 0) ||
+                    uploadQueue.length > 0
+                  }
                   status={status}
                 >
                   <ArrowUpIcon size={16} />
@@ -882,7 +953,7 @@ function PureMultimodalInput({
         {agentModeAllowed ? (
           agentMode ? (
             <p
-              className="px-2 pt-1 text-[11px] text-muted-foreground"
+              className="text-muted-foreground px-2 pt-1 text-[11px]"
               data-aux-copy="true"
               data-testid="agent-mode-usage"
             >
@@ -892,7 +963,7 @@ function PureMultimodalInput({
             </p>
           ) : messages.length > 0 ? null : (
             <p
-              className="px-2 pt-2 text-xs text-muted-foreground"
+              className="text-muted-foreground px-2 pt-2 text-xs"
               data-aux-copy="true"
               data-testid="agent-mode-hint"
             >
@@ -902,13 +973,13 @@ function PureMultimodalInput({
             </p>
           )
         ) : (
-          <p className="px-2 pt-2 text-xs text-muted-foreground">
+          <p className="text-muted-foreground px-2 pt-2 text-xs">
             {agentModeUnavailableMessage}
           </p>
         )}
         {agentMode && messages.length === 0 ? (
           <p
-            className="px-2 pt-1 text-xs text-muted-foreground"
+            className="text-muted-foreground px-2 pt-1 text-xs"
             data-aux-copy="true"
             data-testid="agent-workflow-guidance"
           >
@@ -920,7 +991,7 @@ function PureMultimodalInput({
         {agentMode && (status === "submitted" || status === "streaming") ? (
           <output
             aria-live="polite"
-            className="px-2 pt-1 text-sm text-muted-foreground"
+            className="text-muted-foreground px-2 pt-1 text-sm"
             data-testid="agent-work-progress"
           >
             {status === "submitted"
@@ -966,7 +1037,7 @@ export const MultimodalInput = memo(
     }
 
     return true;
-  },
+  }
 );
 
 function PureAttachmentsButton({
@@ -986,20 +1057,21 @@ function PureAttachmentsButton({
   const isReasoningModel = known
     ? !known.vision
     : selectedModelId.endsWith("-thinking") ||
-      (selectedModelId.includes("reasoning") && !selectedModelId.includes("non-reasoning"));
+      (selectedModelId.includes("reasoning") &&
+        !selectedModelId.includes("non-reasoning"));
 
   return (
     <Button
-      className="size-10 rounded-full p-0 transition-colors hover:bg-accent"
       aria-label={lang === "ar" ? "إرفاق صورة" : "Attach image"}
+      className="hover:bg-accent size-10 rounded-full p-0 transition-colors"
       data-testid="attachments-button"
-      title="PNG · JPEG"
-      type="button"
       disabled={status !== "ready" || isReasoningModel}
       onClick={(event) => {
         event.preventDefault();
         fileInputRef.current?.click();
       }}
+      title="PNG · JPEG"
+      type="button"
       variant="ghost"
     >
       <Plus className="size-5" />
@@ -1023,10 +1095,16 @@ function modelBlockedReason(
   canUseAgentMode: boolean
 ): string | null {
   // A plan limit is the user's to fix, so it is named first, even before missing gateway credit.
-  if (!canUseAgentMode && paidModelIds.has(modelId)) return "يحتاج خطة مدفوعة";
+  if (!canUseAgentMode && paidModelIds.has(modelId)) {
+    return "يحتاج خطة مدفوعة";
+  }
   // Waiting only for AI Gateway credit: the server opens it by itself once the gateway answers.
-  if (needsCredit.has(modelId)) return "يتفعّل بعد شحن رصيد البوابة";
-  if (unavailable.has(modelId)) return "البوابة لا تسمح بهذا النموذج";
+  if (needsCredit.has(modelId)) {
+    return "يتفعّل بعد شحن رصيد البوابة";
+  }
+  if (unavailable.has(modelId)) {
+    return "البوابة لا تسمح بهذا النموذج";
+  }
   return null;
 }
 
@@ -1049,9 +1127,16 @@ function PureModelSelectorCompact({
   const blockedCount = chatModels.filter((model) =>
     modelBlockedReason(model.id, unavailable, needsCredit, canUseAgentMode)
   ).length;
-  const routingOption = ROUTING_OPTIONS.find((option) => option.id === selectedModelId);
+  const routingOption = ROUTING_OPTIONS.find(
+    (option) => option.id === selectedModelId
+  );
   const selectedModel = routingOption
-    ? { id: routingOption.id, name: routingOption.name, provider: "routing", description: routingOption.description }
+    ? {
+        id: routingOption.id,
+        name: routingOption.name,
+        provider: "routing",
+        description: routingOption.description,
+      }
     : (chatModels.find((m) => m.id === normalizeModelId(selectedModelId)) ??
       chatModels.find((m) => m.id === DEFAULT_CHAT_MODEL) ??
       chatModels[0]);
@@ -1060,7 +1145,7 @@ function PureModelSelectorCompact({
   // shown while gpt-4.1-mini answered every reply).
   const substitute =
     !routingOption && unavailable.has(selectedModel.id) && fallbackId
-      ? chatModels.find((m) => m.id === fallbackId) ?? null
+      ? (chatModels.find((m) => m.id === fallbackId) ?? null)
       : null;
   const shownModel = substitute ?? selectedModel;
   const [idProvider] = routingOption ? [undefined] : shownModel.id.split("/");
@@ -1088,7 +1173,11 @@ function PureModelSelectorCompact({
           {provider && <ModelSelectorLogo provider={provider} />}
           <ModelSelectorName
             data-testid={substitute ? "model-substituted" : undefined}
-            title={substitute ? `${selectedModel.name} غير متاح حاليًا؛ يُجيب ${substitute.name}` : undefined}
+            title={
+              substitute
+                ? `${selectedModel.name} غير متاح حاليًا؛ يُجيب ${substitute.name}`
+                : undefined
+            }
           >
             {shownModel.name}
           </ModelSelectorName>
@@ -1109,8 +1198,12 @@ function PureModelSelectorCompact({
                 }}
                 value={`${option.id} ${option.name}`}
               >
-                <ModelSelectorName title={option.description}>{option.name}</ModelSelectorName>
-                {option.id === selectedModel.id && <CheckIcon className="ml-auto size-4" />}
+                <ModelSelectorName title={option.description}>
+                  {option.name}
+                </ModelSelectorName>
+                {option.id === selectedModel.id && (
+                  <CheckIcon className="ml-auto size-4" />
+                )}
               </ModelSelectorItem>
             ))}
           </ModelSelectorGroup>
@@ -1125,7 +1218,8 @@ function PureModelSelectorCompact({
               className="text-muted-foreground px-2 pb-1 text-[11px]"
               data-testid="model-units-note"
             >
-              الرسالة تُحسب من رصيدك الشهري حسب تكلفة النموذج: ×1 للأساسية، وأكثر للمتقدمة.
+              الرسالة تُحسب من رصيدك الشهري حسب تكلفة النموذج: ×1 للأساسية، وأكثر
+              للمتقدمة.
             </p>
           </ModelSelectorGroup>
           {Object.entries(modelsByProvider).map(
@@ -1136,8 +1230,14 @@ function PureModelSelectorCompact({
               >
                 {providerModels.map((model) => {
                   const idProvider = model.id.split("/")[0];
-                  const logoProvider = idProvider === "spacexai" ? "xai" : idProvider;
-                  const blocked = modelBlockedReason(model.id, unavailable, needsCredit, canUseAgentMode);
+                  const logoProvider =
+                    idProvider === "spacexai" ? "xai" : idProvider;
+                  const blocked = modelBlockedReason(
+                    model.id,
+                    unavailable,
+                    needsCredit,
+                    canUseAgentMode
+                  );
                   const messageUnits = units[model.id] ?? 1;
                   if (blocked) {
                     return (
@@ -1184,7 +1284,7 @@ function PureModelSelectorCompact({
                   );
                 })}
               </ModelSelectorGroup>
-            ),
+            )
           )}
         </ModelSelectorList>
       </ModelSelectorContent>
@@ -1196,11 +1296,27 @@ const ModelSelectorCompact = memo(PureModelSelectorCompact);
 
 /** Routing modes: the server picks the model; the run report shows which one and why. */
 const ROUTING_OPTIONS = [
-  { id: "route:auto", name: "تلقائي (AUTO)", description: "يختار الخادم النموذج حسب نوع المهمة وصعوبتها وتكلفتها" },
+  {
+    id: "route:auto",
+    name: "تلقائي (AUTO)",
+    description: "يختار الخادم النموذج حسب نوع المهمة وصعوبتها وتكلفتها",
+  },
   { id: "route:fast", name: "سريع (FAST)", description: "أولوية السرعة" },
-  { id: "route:balanced", name: "متوازن (BALANCED)", description: "توازن الجودة والتكلفة" },
-  { id: "route:powerful", name: "قوي (POWERFUL)", description: "أولوية جودة النتيجة ضمن خطتك" },
-  { id: "route:economy", name: "اقتصادي (ECONOMY)", description: "أقل تكلفة مناسبة للمهمة" },
+  {
+    id: "route:balanced",
+    name: "متوازن (BALANCED)",
+    description: "توازن الجودة والتكلفة",
+  },
+  {
+    id: "route:powerful",
+    name: "قوي (POWERFUL)",
+    description: "أولوية جودة النتيجة ضمن خطتك",
+  },
+  {
+    id: "route:economy",
+    name: "اقتصادي (ECONOMY)",
+    description: "أقل تكلفة مناسبة للمهمة",
+  },
 ] as const;
 
 function PureStopButton({
@@ -1215,14 +1331,14 @@ function PureStopButton({
   return (
     <Button
       aria-label={lang === "ar" ? "إيقاف الرد" : "Stop response"}
-      className="size-10 rounded-full bg-foreground p-1 text-background transition-colors duration-150 hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
-      type="button"
+      className="bg-foreground text-background hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground size-10 rounded-full p-1 transition-colors duration-150"
       data-testid="stop-button"
       onClick={(event) => {
         event.preventDefault();
         stop();
         setMessages((messages) => messages);
       }}
+      type="button"
     >
       <StopIcon size={14} />
     </Button>

@@ -1,6 +1,4 @@
 import { z } from "zod";
-
-import { hasScope, listDeployments, recordDeployment } from "@/lib/agents/command-center";
 import {
   badRequest,
   callerOrganizationId,
@@ -9,8 +7,13 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { fields, validateJson, validateQuery } from "@/lib/validation/api";
+import {
+  hasScope,
+  listDeployments,
+  recordDeployment,
+} from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { fields, validateJson, validateQuery } from "@/lib/validation/api";
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
@@ -51,7 +54,9 @@ async function POSTHandler(request: Request) {
         environment: fields.environment,
         commitSha: fields.commitSha.nullish(),
         deploymentId: z.string().trim().min(1).max(120).nullish(),
-        status: z.enum(["pending", "running", "succeeded", "failed"]).optional(),
+        status: z
+          .enum(["pending", "running", "succeeded", "failed"])
+          .optional(),
         notes: z.string().trim().max(2000).nullish(),
         rollbackOf: fields.uuid.nullish(),
       })
@@ -64,12 +69,17 @@ async function POSTHandler(request: Request) {
 
   const deployment = await recordDeployment(caller.agent, {
     organizationId: callerOrganizationId(caller),
-    environment: typeof payload.environment === "string" ? payload.environment : "production",
+    environment:
+      typeof payload.environment === "string"
+        ? payload.environment
+        : "production",
     commitSha: typeof payload.commitSha === "string" ? payload.commitSha : null,
-    deploymentId: typeof payload.deploymentId === "string" ? payload.deploymentId : null,
+    deploymentId:
+      typeof payload.deploymentId === "string" ? payload.deploymentId : null,
     status: typeof payload.status === "string" ? payload.status : "pending",
     notes: typeof payload.notes === "string" ? payload.notes : null,
-    rollbackOf: typeof payload.rollbackOf === "string" ? payload.rollbackOf : null,
+    rollbackOf:
+      typeof payload.rollbackOf === "string" ? payload.rollbackOf : null,
   });
 
   return json({ deployment }, 201);

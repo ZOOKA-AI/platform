@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AgentTemplate } from "@/lib/agents/agent-templates";
 import { runTaskTitle, runToolFor, templateOf } from "@/lib/agents/agent-run";
+import type { AgentTemplate } from "@/lib/agents/agent-templates";
 import type { Lang } from "@/lib/i18n";
 
-type Agent = {
+interface Agent {
   id: string;
   slug: string;
   displayName: string;
@@ -22,11 +22,23 @@ type Agent = {
   allowedTools?: string[] | null;
   instructions: string | null;
   system?: boolean;
-};
+}
 
-type ToolEntry = { id: string; summary: string; writes: boolean };
-type ProviderEntry = { id: string; credentials: { ok: boolean; reason?: string } };
-type HistoryRow = { id: string; title: string; status: string; createdAt: string };
+interface ToolEntry {
+  id: string;
+  summary: string;
+  writes: boolean;
+}
+interface ProviderEntry {
+  id: string;
+  credentials: { ok: boolean; reason?: string };
+}
+interface HistoryRow {
+  id: string;
+  title: string;
+  status: string;
+  createdAt: string;
+}
 
 const STATUS_AR: Record<string, string> = {
   pending: "في الانتظار",
@@ -44,9 +56,18 @@ const STATUS_AR: Record<string, string> = {
  * and probe identities stay out of the default view; an owner can show them. Permissions keep
  * the platform defaults: deletes, messages in the user's name and spending wait for approval.
  */
-export function AgentManager({ canManage, lang }: { canManage: boolean; lang: Lang }) {
+export function AgentManager({
+  canManage,
+  lang,
+}: {
+  canManage: boolean;
+  lang: Lang;
+}) {
   const ar = lang === "ar";
-  const t = useCallback((arText: string, enText: string) => (ar ? arText : enText), [ar]);
+  const t = useCallback(
+    (arText: string, enText: string) => (ar ? arText : enText),
+    [ar]
+  );
 
   const [agents, setAgents] = useState<Agent[]>([]);
   const [tools, setTools] = useState<ToolEntry[]>([]);
@@ -64,14 +85,23 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
 
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState("");
-  const [issuedKey, setIssuedKey] = useState<{ slug: string; key: string } | null>(null);
-  const [templateLinks, setTemplateLinks] = useState<Record<string, string>>({});
+  const [issuedKey, setIssuedKey] = useState<{
+    slug: string;
+    key: string;
+  } | null>(null);
+  const [templateLinks, setTemplateLinks] = useState<Record<string, string>>(
+    {}
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch("/api/agents/registry", { cache: "no-store" });
-      if (!response.ok) throw new Error(`load failed (${response.status})`);
+      const response = await fetch("/api/agents/registry", {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        throw new Error(`load failed (${response.status})`);
+      }
       const body = await response.json();
       setAgents(body.agents ?? []);
       setTools(body.tools ?? []);
@@ -79,20 +109,29 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       setTemplates(body.templates ?? []);
       setError(null);
     } catch {
-      setError(t("تعذر تحميل الوكلاء. حدّث الصفحة.", "Could not load agents. Refresh the page."));
+      setError(
+        t(
+          "تعذر تحميل الوكلاء. حدّث الصفحة.",
+          "Could not load agents. Refresh the page."
+        )
+      );
     } finally {
       setLoading(false);
     }
   }, [t]);
 
   useEffect(() => {
-    void load();
+    load();
   }, [load]);
 
-  const visible = useMemo(() => agents.filter((agent) => showSystem || !agent.system), [agents, showSystem]);
+  const visible = useMemo(
+    () => agents.filter((agent) => showSystem || !agent.system),
+    [agents, showSystem]
+  );
   const systemCount = agents.filter((agent) => agent.system).length;
 
-  const note = (agentId: string, text: string) => setNotes((current) => ({ ...current, [agentId]: text }));
+  const note = (agentId: string, text: string) =>
+    setNotes((current) => ({ ...current, [agentId]: text }));
 
   async function addFromTemplate(template: AgentTemplate) {
     setBusy(`template:${template.id}`);
@@ -100,20 +139,29 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       const response = await fetch("/api/agents/registry/from-template", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ templateId: template.id, displayName: ar ? template.name.ar : template.name.en }),
+        body: JSON.stringify({
+          templateId: template.id,
+          displayName: ar ? template.name.ar : template.name.en,
+        }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok || !body.ok) {
         setError(
           response.status === 403
-            ? t("إضافة الوكلاء لمالك المساحة أو مديرها.", "Only an owner or admin can add agents.")
+            ? t(
+                "إضافة الوكلاء لمالك المساحة أو مديرها.",
+                "Only an owner or admin can add agents."
+              )
             : t("تعذرت إضافة الوكيل.", "Could not add the agent.")
         );
         return;
       }
       setError(null);
       await load();
-      note(body.agent.id, t("اتضاف وجاهز. اضغط تشغيل.", "Added and ready. Press Run."));
+      note(
+        body.agent.id,
+        t("اتضاف وجاهز. اضغط تشغيل.", "Added and ready. Press Run.")
+      );
     } finally {
       setBusy(null);
     }
@@ -121,7 +169,9 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
 
   async function run(agent: Agent) {
     const tool = runToolFor(agent);
-    if (!tool) return;
+    if (!tool) {
+      return;
+    }
     setBusy(agent.id);
     note(agent.id, t("بيشتغل…", "Running…"));
     try {
@@ -130,7 +180,9 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           title: runTaskTitle(agent, tool),
-          instruction: agent.instructions?.trim() || `Run ${tool} for ${agent.displayName}.`,
+          instruction:
+            agent.instructions?.trim() ||
+            `Run ${tool} for ${agent.displayName}.`,
           ownerAgentId: agent.id,
         }),
       });
@@ -139,7 +191,10 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
         note(
           agent.id,
           body?.error === "emergency_stop_active"
-            ? t("الإيقاف الطارئ مفعّل، مفيش حاجة بتشتغل.", "Emergency stop is on; nothing runs.")
+            ? t(
+                "الإيقاف الطارئ مفعّل، مفيش حاجة بتشتغل.",
+                "Emergency stop is on; nothing runs."
+              )
             : t("تعذر إنشاء المهمة.", "Could not create the task.")
         );
         return;
@@ -152,20 +207,40 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       const body = await ran.json().catch(() => ({}));
       const result = body.result ?? {};
       if (!ran.ok) {
-        note(agent.id, t("المهمة في الطابور، وتعذر تشغيلها الآن.", "Queued, but it could not run now."));
+        note(
+          agent.id,
+          t(
+            "المهمة في الطابور، وتعذر تشغيلها الآن.",
+            "Queued, but it could not run now."
+          )
+        );
       } else if (result.succeeded > 0) {
         note(agent.id, t("خلص بنجاح. شوف السجل.", "Finished. See history."));
       } else if (result.failed > 0) {
-        note(agent.id, t("اشتغل ووقف بخطأ. شوف السجل للسبب.", "Ran and failed. See history for why."));
+        note(
+          agent.id,
+          t(
+            "اشتغل ووقف بخطأ. شوف السجل للسبب.",
+            "Ran and failed. See history for why."
+          )
+        );
       } else {
-        note(agent.id, t("المهمة في الطابور وهتشتغل في الدور الجاي.", "Queued; it runs in the next pass."));
+        note(
+          agent.id,
+          t(
+            "المهمة في الطابور وهتشتغل في الدور الجاي.",
+            "Queued; it runs in the next pass."
+          )
+        );
       }
       setHistory((current) => {
         const next = { ...current };
         delete next[agent.id];
         return next;
       });
-      if (openHistory === agent.id) setOpenHistory(null);
+      if (openHistory === agent.id) {
+        setOpenHistory(null);
+      }
     } finally {
       setBusy(null);
     }
@@ -190,7 +265,11 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       });
       const body = await response.json();
       if (!response.ok) {
-        setError(typeof body.reason === "string" ? body.reason : body.error ?? t("تعذر الإنشاء.", "Could not create."));
+        setError(
+          typeof body.reason === "string"
+            ? body.reason
+            : (body.error ?? t("تعذر الإنشاء.", "Could not create."))
+        );
         return;
       }
       // The key exists in plain text exactly once, in this response.
@@ -198,7 +277,9 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       setNewName("");
       setNewRole("");
       await load();
-      if (body.agent?.id) setEditing(body.agent.id);
+      if (body.agent?.id) {
+        setEditing(body.agent.id);
+      }
     } finally {
       setBusy(null);
     }
@@ -215,8 +296,11 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       const reason = typeof body.reason === "string" ? body.reason : body.error;
       setError(
         reason === "cannot_disable_last_active_agent"
-          ? t("لازم يفضل وكيل واحد شغال على الأقل.", "At least one agent has to stay on.")
-          : reason ?? t("تعذر الحفظ.", "Could not save.")
+          ? t(
+              "لازم يفضل وكيل واحد شغال على الأقل.",
+              "At least one agent has to stay on."
+            )
+          : (reason ?? t("تعذر الحفظ.", "Could not save."))
       );
       return;
     }
@@ -228,16 +312,24 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
   async function templateLink(agent: Agent, revoke: boolean) {
     setBusy(agent.id);
     try {
-      const response = await fetch(`/api/agents/registry/${agent.id}/template`, { method: revoke ? "DELETE" : "POST" });
+      const response = await fetch(
+        `/api/agents/registry/${agent.id}/template`,
+        { method: revoke ? "DELETE" : "POST" }
+      );
       const body = await response.json().catch(() => ({}));
       if (!response.ok || (!revoke && typeof body.url !== "string")) {
-        setError(t("تعذر تحديث رابط المشاركة.", "Could not update the share link."));
+        setError(
+          t("تعذر تحديث رابط المشاركة.", "Could not update the share link.")
+        );
         return;
       }
       setTemplateLinks((current) => {
         const next = { ...current };
-        if (revoke) delete next[agent.id];
-        else next[agent.id] = body.url;
+        if (revoke) {
+          delete next[agent.id];
+        } else {
+          next[agent.id] = body.url;
+        }
         return next;
       });
       setError(null);
@@ -259,7 +351,10 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
         setError(t("تعذر إصدار مفتاح جديد.", "Could not issue a new key."));
         return;
       }
-      setIssuedKey({ slug: agent.slug, key: typeof body.key === "string" ? body.key : "" });
+      setIssuedKey({
+        slug: agent.slug,
+        key: typeof body.key === "string" ? body.key : "",
+      });
       setError(null);
     } finally {
       setBusy(null);
@@ -272,17 +367,29 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       return;
     }
     setOpenHistory(agent.id);
-    if (history[agent.id]) return;
-    const response = await fetch(`/api/agents/tasks?ownerAgentId=${agent.id}&limit=10`, { cache: "no-store" });
-    if (!response.ok) return;
+    if (history[agent.id]) {
+      return;
+    }
+    const response = await fetch(
+      `/api/agents/tasks?ownerAgentId=${agent.id}&limit=10`,
+      { cache: "no-store" }
+    );
+    if (!response.ok) {
+      return;
+    }
     const body = await response.json();
     setHistory((current) => ({ ...current, [agent.id]: body.tasks ?? [] }));
   }
 
   function primary(agent: Agent) {
-    if (!canManage) return null;
+    if (!canManage) {
+      return null;
+    }
     if (agent.status !== "active") {
-      return { label: t("تشغيل الوكيل", "Turn on"), action: () => save(agent, { status: "active" }) };
+      return {
+        label: t("تشغيل الوكيل", "Turn on"),
+        action: () => save(agent, { status: "active" }),
+      };
     }
     if (!runToolFor(agent)) {
       return { label: t("جهّزه", "Set up"), action: () => setEditing(agent.id) };
@@ -290,14 +397,17 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
     return { label: t("تشغيل", "Run"), action: () => run(agent) };
   }
 
-  const menuItem = "block w-full rounded px-3 py-2 text-start text-sm hover:bg-muted disabled:opacity-40";
+  const menuItem =
+    "block w-full rounded px-3 py-2 text-start text-sm hover:bg-muted disabled:opacity-40";
 
   return (
     <div className="flex flex-col gap-6" dir={ar ? "rtl" : "ltr"}>
       {canManage && templates.length > 0 ? (
         <section>
-          <h2 className="mb-1 font-semibold text-base">{t("وكلاء جاهزين", "Ready-made agents")}</h2>
-          <p className="mb-3 text-muted-foreground text-sm">
+          <h2 className="mb-1 text-base font-semibold">
+            {t("وكلاء جاهزين", "Ready-made agents")}
+          </h2>
+          <p className="text-muted-foreground mb-3 text-sm">
             {t(
               "اضغط إضافة ويجيلك الوكيل بأدواته وتعليماته. أو اكتب في المحادثة: «اعملي وكيل يتابع النشر».",
               'Tap Add and the agent comes with its tools and instructions. Or ask in chat: "make me an agent that watches deploys".'
@@ -305,23 +415,30 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {templates.map((template) => (
-              <div key={template.id} className="flex items-start gap-3 rounded-xl border p-3">
+              <div
+                className="flex items-start gap-3 rounded-xl border p-3"
+                key={template.id}
+              >
                 <span aria-hidden className="text-2xl leading-none">
                   {template.icon}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium text-sm">{ar ? template.name.ar : template.name.en}</p>
-                  <p className="mt-0.5 text-muted-foreground text-xs">
+                  <p className="text-sm font-medium">
+                    {ar ? template.name.ar : template.name.en}
+                  </p>
+                  <p className="text-muted-foreground mt-0.5 text-xs">
                     {ar ? template.description.ar : template.description.en}
                   </p>
                 </div>
                 <button
-                  type="button"
-                  onClick={() => addFromTemplate(template)}
+                  className="bg-primary text-primary-foreground shrink-0 rounded-lg px-3 py-1.5 text-xs disabled:opacity-40"
                   disabled={busy !== null}
-                  className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-primary-foreground text-xs disabled:opacity-40"
+                  onClick={() => addFromTemplate(template)}
+                  type="button"
                 >
-                  {busy === `template:${template.id}` ? t("جاري…", "Adding…") : t("إضافة", "Add")}
+                  {busy === `template:${template.id}`
+                    ? t("جاري…", "Adding…")
+                    : t("إضافة", "Add")}
                 </button>
               </div>
             ))}
@@ -330,7 +447,10 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       ) : null}
 
       {error ? (
-        <p role="alert" className="rounded-lg bg-red-50 p-2 text-red-700 text-sm dark:bg-red-950 dark:text-red-200">
+        <p
+          className="rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-200"
+          role="alert"
+        >
           {error}
         </p>
       ) : null}
@@ -338,12 +458,19 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
       {issuedKey ? (
         <div className="rounded-lg bg-amber-50 p-3 text-xs dark:bg-amber-950">
           <p className="font-semibold">
-            {t("انسخ المفتاح ده دلوقتي، مش هيظهر تاني.", "Copy this key now. It is never shown again.")}
+            {t(
+              "انسخ المفتاح ده دلوقتي، مش هيظهر تاني.",
+              "Copy this key now. It is never shown again."
+            )}
           </p>
           <code className="mt-1 block break-all" dir="ltr">
             {issuedKey.key || t("(لم يرجع مفتاح)", "(key not returned)")}
           </code>
-          <button type="button" onClick={() => setIssuedKey(null)} className="mt-2 underline">
+          <button
+            className="mt-2 underline"
+            onClick={() => setIssuedKey(null)}
+            type="button"
+          >
             {t("تم، أخفيه", "Done, hide it")}
           </button>
         </div>
@@ -351,21 +478,33 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
 
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-base">
+          <h2 className="text-base font-semibold">
             {t("وكلائي", "My agents")} ({visible.length})
           </h2>
           {canManage && systemCount > 0 ? (
-            <label className="flex items-center gap-2 text-muted-foreground text-xs">
-              <input type="checkbox" checked={showSystem} onChange={(event) => setShowSystem(event.target.checked)} />
-              {t(`إظهار وكلاء النظام (${systemCount})`, `Show system agents (${systemCount})`)}
+            <label className="text-muted-foreground flex items-center gap-2 text-xs">
+              <input
+                checked={showSystem}
+                onChange={(event) => setShowSystem(event.target.checked)}
+                type="checkbox"
+              />
+              {t(
+                `إظهار وكلاء النظام (${systemCount})`,
+                `Show system agents (${systemCount})`
+              )}
             </label>
           ) : null}
         </div>
 
-        {loading ? <p className="text-sm">{t("جاري التحميل…", "Loading…")}</p> : null}
+        {loading ? (
+          <p className="text-sm">{t("جاري التحميل…", "Loading…")}</p>
+        ) : null}
         {!loading && visible.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-4 text-center text-muted-foreground text-sm">
-            {t("لسه مفيش وكلاء. ابدأ بوكيل جاهز من فوق.", "No agents yet. Start with a ready-made one above.")}
+          <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-center text-sm">
+            {t(
+              "لسه مفيش وكلاء. ابدأ بوكيل جاهز من فوق.",
+              "No agents yet. Start with a ready-made one above."
+            )}
           </p>
         ) : null}
 
@@ -373,16 +512,18 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
           {visible.map((agent) => {
             const template = templateOf(agent);
             const main = primary(agent);
-            const toolCount = Array.isArray(agent.allowedTools) ? agent.allowedTools.length : null;
+            const toolCount = Array.isArray(agent.allowedTools)
+              ? agent.allowedTools.length
+              : null;
             const active = agent.status === "active";
             return (
-              <li key={agent.id} className="rounded-xl border p-3">
+              <li className="rounded-xl border p-3" key={agent.id}>
                 <div className="flex items-start gap-3">
                   <span aria-hidden className="text-2xl leading-none">
                     {template?.icon ?? "🤖"}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 font-medium text-sm">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {agent.displayName}
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] ${
@@ -394,34 +535,47 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
                         {active ? t("شغال", "On") : t("متوقف", "Off")}
                       </span>
                       {agent.system ? (
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                        <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px]">
                           {t("نظام", "System")}
                         </span>
                       ) : null}
                     </p>
-                    <p className="mt-0.5 text-muted-foreground text-xs">
+                    <p className="text-muted-foreground mt-0.5 text-xs">
                       {template
                         ? ar
                           ? template.description.ar
                           : template.description.en
                         : toolCount === null
-                          ? t("كل الأدوات (إعداد قديم)", "All tools (older setup)")
+                          ? t(
+                              "كل الأدوات (إعداد قديم)",
+                              "All tools (older setup)"
+                            )
                           : toolCount === 0
-                            ? t("مفيش أدوات لسه، جهّزه علشان يشتغل.", "No tools yet; set it up to run it.")
-                            : t(`${toolCount} أداة`, `${toolCount} tool${toolCount === 1 ? "" : "s"}`)}
+                            ? t(
+                                "مفيش أدوات لسه، جهّزه علشان يشتغل.",
+                                "No tools yet; set it up to run it."
+                              )
+                            : t(
+                                `${toolCount} أداة`,
+                                `${toolCount} tool${toolCount === 1 ? "" : "s"}`
+                              )}
                     </p>
-                    {notes[agent.id] ? <p className="mt-1 text-xs">{notes[agent.id]}</p> : null}
+                    {notes[agent.id] ? (
+                      <p className="mt-1 text-xs">{notes[agent.id]}</p>
+                    ) : null}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1">
                     {main ? (
                       <button
-                        type="button"
-                        onClick={main.action}
+                        className="bg-primary text-primary-foreground rounded-lg px-3 py-1.5 text-xs disabled:opacity-40"
                         disabled={busy !== null}
-                        className="rounded-lg bg-primary px-3 py-1.5 text-primary-foreground text-xs disabled:opacity-40"
+                        onClick={main.action}
+                        type="button"
                       >
-                        {busy === agent.id ? t("جاري…", "Working…") : main.label}
+                        {busy === agent.id
+                          ? t("جاري…", "Working…")
+                          : main.label}
                       </button>
                     ) : null}
                     <details className="relative">
@@ -431,39 +585,63 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
                       >
                         ⋯
                       </summary>
-                      <div className="absolute end-0 z-20 mt-1 w-52 rounded-lg border bg-background p-1 shadow-lg">
-                        <button type="button" className={menuItem} onClick={() => showHistory(agent)}>
-                          {openHistory === agent.id ? t("إخفاء السجل", "Hide history") : t("السجل", "History")}
+                      <div className="bg-background absolute end-0 z-20 mt-1 w-52 rounded-lg border p-1 shadow-lg">
+                        <button
+                          className={menuItem}
+                          onClick={() => showHistory(agent)}
+                          type="button"
+                        >
+                          {openHistory === agent.id
+                            ? t("إخفاء السجل", "Hide history")
+                            : t("السجل", "History")}
                         </button>
                         {canManage ? (
                           <>
                             <button
-                              type="button"
                               className={menuItem}
-                              onClick={() => setEditing(editing === agent.id ? null : agent.id)}
+                              onClick={() =>
+                                setEditing(
+                                  editing === agent.id ? null : agent.id
+                                )
+                              }
+                              type="button"
                             >
                               {t("تعديل", "Edit")}
                             </button>
                             <button
-                              type="button"
                               className={menuItem}
-                              onClick={() => save(agent, { status: active ? "disabled" : "active" })}
+                              onClick={() =>
+                                save(agent, {
+                                  status: active ? "disabled" : "active",
+                                })
+                              }
+                              type="button"
                             >
-                              {active ? t("إيقاف", "Turn off") : t("تشغيل الوكيل", "Turn on")}
+                              {active
+                                ? t("إيقاف", "Turn off")
+                                : t("تشغيل الوكيل", "Turn on")}
                             </button>
                             <button
-                              type="button"
                               className={menuItem}
                               disabled={busy !== null}
                               onClick={() => rotateKey(agent)}
+                              type="button"
                             >
-                              {t("مفتاح جديد (لمشغل خارجي)", "New key (outside runner)")}
+                              {t(
+                                "مفتاح جديد (لمشغل خارجي)",
+                                "New key (outside runner)"
+                              )}
                             </button>
                             <button
-                              type="button"
                               className={menuItem}
                               disabled={busy !== null}
-                              onClick={() => templateLink(agent, Boolean(templateLinks[agent.id]))}
+                              onClick={() =>
+                                templateLink(
+                                  agent,
+                                  Boolean(templateLinks[agent.id])
+                                )
+                              }
+                              type="button"
                             >
                               {templateLinks[agent.id]
                                 ? t("إلغاء رابط المشاركة", "Revoke share link")
@@ -477,7 +655,7 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
                 </div>
 
                 {templateLinks[agent.id] ? (
-                  <p className="mt-2 break-all border-t pt-2 text-xs" dir="ltr">
+                  <p className="mt-2 border-t pt-2 text-xs break-all" dir="ltr">
                     <a className="underline" href={templateLinks[agent.id]}>
                       {templateLinks[agent.id]}
                     </a>
@@ -487,13 +665,22 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
                 {openHistory === agent.id ? (
                   <div className="mt-2 border-t pt-2">
                     {(history[agent.id] ?? []).length === 0 ? (
-                      <p className="text-muted-foreground text-xs">{t("لسه ماشتغلش.", "Nothing has run yet.")}</p>
+                      <p className="text-muted-foreground text-xs">
+                        {t("لسه ماشتغلش.", "Nothing has run yet.")}
+                      </p>
                     ) : (
                       <ul className="flex flex-col gap-1">
                         {(history[agent.id] ?? []).map((row) => (
-                          <li key={row.id} className="flex justify-between gap-2 text-xs">
+                          <li
+                            className="flex justify-between gap-2 text-xs"
+                            key={row.id}
+                          >
                             <span className="truncate">{row.title}</span>
-                            <span>{ar ? (STATUS_AR[row.status] ?? row.status) : row.status}</span>
+                            <span>
+                              {ar
+                                ? (STATUS_AR[row.status] ?? row.status)
+                                : row.status}
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -504,11 +691,11 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
                 {editing === agent.id ? (
                   <AgentEditor
                     agent={agent}
-                    tools={tools}
-                    providers={providers}
                     lang={lang}
                     onCancel={() => setEditing(null)}
                     onSave={(patch) => save(agent, patch)}
+                    providers={providers}
+                    tools={tools}
                   />
                 ) : null}
               </li>
@@ -519,25 +706,27 @@ export function AgentManager({ canManage, lang }: { canManage: boolean; lang: La
 
       {canManage ? (
         <details className="rounded-xl border p-3">
-          <summary className="cursor-pointer font-medium text-sm">{t("وكيل مخصص", "Custom agent")}</summary>
+          <summary className="cursor-pointer text-sm font-medium">
+            {t("وكيل مخصص", "Custom agent")}
+          </summary>
           <div className="mt-3 flex flex-wrap gap-2">
             <input
               className="rounded-lg border px-3 py-2 text-sm"
+              onChange={(event) => setNewName(event.target.value)}
               placeholder={t("الاسم", "Name")}
               value={newName}
-              onChange={(event) => setNewName(event.target.value)}
             />
             <input
               className="rounded-lg border px-3 py-2 text-sm"
+              onChange={(event) => setNewRole(event.target.value)}
               placeholder={t("الدور، مثلاً باحث", "Role, e.g. researcher")}
               value={newRole}
-              onChange={(event) => setNewRole(event.target.value)}
             />
             <button
-              type="button"
-              onClick={create}
+              className="bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm disabled:opacity-40"
               disabled={busy !== null || newName.trim().length < 2}
-              className="rounded-lg bg-primary px-4 py-2 text-primary-foreground text-sm disabled:opacity-40"
+              onClick={create}
+              type="button"
             >
               {t("إنشاء", "Create")}
             </button>
@@ -569,51 +758,71 @@ function AgentEditor({
   const [instructions, setInstructions] = useState(agent.instructions ?? "");
   const [provider, setProvider] = useState(agent.modelProvider ?? "");
   const [modelId, setModelId] = useState(agent.modelId ?? "");
-  const [updateWithoutApproval, setUpdateWithoutApproval] = useState(agent.updateWithoutApproval ?? true);
-  const [deleteWithoutApproval, setDeleteWithoutApproval] = useState(agent.deleteWithoutApproval ?? false);
-  const [sendMessagesWithoutApproval, setSendMessagesWithoutApproval] = useState(
-    agent.sendMessagesWithoutApproval ?? false
+  const [updateWithoutApproval, setUpdateWithoutApproval] = useState(
+    agent.updateWithoutApproval ?? true
   );
+  const [deleteWithoutApproval, setDeleteWithoutApproval] = useState(
+    agent.deleteWithoutApproval ?? false
+  );
+  const [sendMessagesWithoutApproval, setSendMessagesWithoutApproval] =
+    useState(agent.sendMessagesWithoutApproval ?? false);
   // An omitted or null list is the legacy state: not restricted, still reaching every tool.
-  const [restricted, setRestricted] = useState(Array.isArray(agent.allowedTools));
+  const [restricted, setRestricted] = useState(
+    Array.isArray(agent.allowedTools)
+  );
   const [selected, setSelected] = useState<string[]>(agent.allowedTools ?? []);
 
-  const credential = providers.find((entry) => entry.id === provider)?.credentials;
+  const credential = providers.find(
+    (entry) => entry.id === provider
+  )?.credentials;
 
   return (
     <div className="mt-3 flex flex-col gap-3 border-t pt-3 text-xs">
       <label className="flex flex-col gap-1">
         {t("الاسم", "Name")}
-        <input className="rounded-lg border px-2 py-1.5" value={name} onChange={(event) => setName(event.target.value)} />
+        <input
+          className="rounded-lg border px-2 py-1.5"
+          onChange={(event) => setName(event.target.value)}
+          value={name}
+        />
       </label>
       <label className="flex flex-col gap-1">
         {t("التعليمات", "Instructions")}
         <textarea
           className="rounded-lg border px-2 py-1.5"
-          rows={3}
-          placeholder={t("الوكيل يعمل إيه وإزاي", "What this agent does and how")}
-          value={instructions}
           onChange={(event) => setInstructions(event.target.value)}
+          placeholder={t(
+            "الوكيل يعمل إيه وإزاي",
+            "What this agent does and how"
+          )}
+          rows={3}
+          value={instructions}
         />
       </label>
 
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={restricted} onChange={(event) => setRestricted(event.target.checked)} />
+        <input
+          checked={restricted}
+          onChange={(event) => setRestricted(event.target.checked)}
+          type="checkbox"
+        />
         {t("حدد أدوات الوكيل", "Choose this agent's tools")}
       </label>
 
       {restricted ? (
         <div className="flex max-h-60 flex-col gap-1 overflow-y-auto rounded-lg border p-2">
           {tools.map((tool) => (
-            <label key={tool.id} className="flex items-start gap-2">
+            <label className="flex items-start gap-2" key={tool.id}>
               <input
-                type="checkbox"
                 checked={selected.includes(tool.id)}
                 onChange={(event) =>
                   setSelected((current) =>
-                    event.target.checked ? [...current, tool.id] : current.filter((id) => id !== tool.id)
+                    event.target.checked
+                      ? [...current, tool.id]
+                      : current.filter((id) => id !== tool.id)
                   )
                 }
+                type="checkbox"
               />
               <span>
                 {tool.summary}{" "}
@@ -627,33 +836,41 @@ function AgentEditor({
       ) : null}
 
       <details>
-        <summary className="cursor-pointer">{t("النموذج (متقدم)", "Model (advanced)")}</summary>
+        <summary className="cursor-pointer">
+          {t("النموذج (متقدم)", "Model (advanced)")}
+        </summary>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <select
-            className="rounded-lg border px-2 py-1"
-            value={provider}
-            onChange={(event) => setProvider(event.target.value)}
             aria-label={t("مزود النموذج", "Model provider")}
+            className="rounded-lg border px-2 py-1"
+            onChange={(event) => setProvider(event.target.value)}
+            value={provider}
           >
             <option value="">{t("الافتراضي", "Default")}</option>
             {providers.map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {entry.id}
-                {entry.credentials.ok ? "" : t(" (بدون مفتاح)", " (no credential)")}
+                {entry.credentials.ok
+                  ? ""
+                  : t(" (بدون مفتاح)", " (no credential)")}
               </option>
             ))}
           </select>
           <input
+            aria-label={t("معرف النموذج", "Model id")}
             className="rounded-lg border px-2 py-1"
+            dir="ltr"
+            onChange={(event) => setModelId(event.target.value)}
             placeholder={t("معرف النموذج", "Model id")}
             value={modelId}
-            onChange={(event) => setModelId(event.target.value)}
-            aria-label={t("معرف النموذج", "Model id")}
-            dir="ltr"
           />
           {provider ? (
-            <span className={credential?.ok ? "text-emerald-700" : "text-amber-700"}>
-              {credential?.ok ? t("المفتاح موجود", "credential present") : t("المفتاح ناقص", "credential missing")}
+            <span
+              className={credential?.ok ? "text-emerald-700" : "text-amber-700"}
+            >
+              {credential?.ok
+                ? t("المفتاح موجود", "credential present")
+                : t("المفتاح ناقص", "credential missing")}
             </span>
           ) : null}
         </div>
@@ -663,37 +880,46 @@ function AgentEditor({
         <h3 className="font-semibold">{t("الصلاحيات", "Permissions")}</h3>
         <label className="flex items-center gap-2">
           <input
-            type="checkbox"
             checked={updateWithoutApproval}
             onChange={(event) => setUpdateWithoutApproval(event.target.checked)}
+            type="checkbox"
           />
-          {t("التعديل داخل المساحة من غير موافقة", "Update inside the workspace without approval")}
+          {t(
+            "التعديل داخل المساحة من غير موافقة",
+            "Update inside the workspace without approval"
+          )}
         </label>
         <label className="flex items-center gap-2">
           <input
-            type="checkbox"
             checked={deleteWithoutApproval}
             onChange={(event) => setDeleteWithoutApproval(event.target.checked)}
+            type="checkbox"
           />
           {t("الحذف من غير موافقة", "Delete without approval")}
         </label>
         <label className="flex items-center gap-2">
           <input
-            type="checkbox"
             checked={sendMessagesWithoutApproval}
-            onChange={(event) => setSendMessagesWithoutApproval(event.target.checked)}
+            onChange={(event) =>
+              setSendMessagesWithoutApproval(event.target.checked)
+            }
+            type="checkbox"
           />
-          {t("إرسال رسائل باسمك من غير موافقة", "Send messages in your name without approval")}
+          {t(
+            "إرسال رسائل باسمك من غير موافقة",
+            "Send messages in your name without approval"
+          )}
         </label>
         <label className="flex items-center gap-2 opacity-70">
-          <input type="checkbox" checked={false} disabled />
+          <input checked={false} disabled type="checkbox" />
           {t("الصرف دايماً بموافقتك", "Spending always waits for your approval")}
         </label>
       </section>
 
       <div className="flex gap-2">
         <button
-          type="button"
+          className="bg-primary text-primary-foreground rounded-lg px-3 py-1.5 disabled:opacity-40"
+          disabled={restricted && selected.length === 0}
           onClick={() =>
             onSave({
               displayName: name,
@@ -706,12 +932,15 @@ function AgentEditor({
               sendMessagesWithoutApproval,
             })
           }
-          disabled={restricted && selected.length === 0}
-          className="rounded-lg bg-primary px-3 py-1.5 text-primary-foreground disabled:opacity-40"
+          type="button"
         >
           {t("حفظ", "Save")}
         </button>
-        <button type="button" onClick={onCancel} className="rounded-lg border px-3 py-1.5">
+        <button
+          className="rounded-lg border px-3 py-1.5"
+          onClick={onCancel}
+          type="button"
+        >
           {t("إلغاء", "Cancel")}
         </button>
       </div>

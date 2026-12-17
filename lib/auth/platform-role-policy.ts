@@ -19,11 +19,14 @@ export function platformRoleSatisfies(
   held: unknown,
   required: PlatformRoleName
 ): boolean {
-  if (!isPlatformRoleName(held)) return false;
+  if (!isPlatformRoleName(held)) {
+    return false;
+  }
   return RANK[held] >= RANK[required];
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isUserId(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
@@ -38,7 +41,7 @@ export function isFounderAgentPrincipal(
     platformRole?: PlatformRoleName | null;
   },
   founderUserId: string | undefined,
-  founderWorkspaceId: string | undefined,
+  founderWorkspaceId: string | undefined
 ): boolean {
   return (
     isUserId(founderUserId) &&

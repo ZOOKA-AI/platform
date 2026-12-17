@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
 import type { LeadStatus } from "@/lib/leads/status";
 
-export type Lead = {
+export interface Lead {
   id: string;
   name: string | null;
   phone: string | null;
@@ -14,17 +14,9 @@ export type Lead = {
   status: string;
   notes: string | null;
   lastContactAt: string | null;
-};
+}
 
-type LeadRow = {
-  id: string;
-  name: string | null;
-  phone: string | null;
-  service: string | null;
-  city: string | null;
-  source: string | null;
-  status: string;
-  notes: string | null;
+type LeadRow = Omit<Lead, "lastContactAt"> & {
   last_contact_at: string | null;
 };
 

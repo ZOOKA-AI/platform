@@ -1,6 +1,9 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import {
   getTelegramAdsAccount,
   listTelegramAds,
@@ -10,8 +13,13 @@ import {
  * Telegram Ads (promoteapi.telegram.org) read tools: the account budget and the
  * ads with their performance. Nothing here edits, pauses or funds an ad.
  */
-export function createTelegramAdsTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createTelegramAdsTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   return {
     readTelegramAdsAccount: tool({
       description:
@@ -43,7 +51,11 @@ export function createTelegramAdsTools(organizationId: string, userId?: string |
           .describe("How many ads to read (default 20)."),
       }),
       execute: async ({ status, limit }) => {
-        const result = await listTelegramAds(organizationId, { status, limit }, runDb);
+        const result = await listTelegramAds(
+          organizationId,
+          { status, limit },
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }

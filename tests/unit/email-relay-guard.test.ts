@@ -11,7 +11,9 @@ describe("mail relay credentials", () => {
     vi.resetModules();
     const { sendMail } = await import("@/lib/email/send");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
 
     const sent = await sendMail("someone@example.test", "s", "<p>b</p>");
 

@@ -78,8 +78,9 @@ export function buildJourneyReport(
   // biggest drop; the demo ratio is not a conversion.
   const cohort = steps
     .slice(2)
-    .filter((step): step is JourneyStep & { fromPrevious: number } =>
-      step.fromPrevious !== null
+    .filter(
+      (step): step is JourneyStep & { fromPrevious: number } =>
+        step.fromPrevious !== null
     );
   const worst = cohort.sort((a, b) => a.fromPrevious - b.fromPrevious)[0];
 

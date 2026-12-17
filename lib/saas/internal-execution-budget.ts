@@ -10,13 +10,22 @@ const OPERATION_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 /** Reserve a proven worst-case cost with a stable operation ID before any provider call. */
 export async function reserveInternalExecution(
   sql: postgres.Sql,
-  input: { operationId: string; service: "computer" | "live"; reservedMicros: number; maxDurationMs: number }
+  input: {
+    operationId: string;
+    service: "computer" | "live";
+    reservedMicros: number;
+    maxDurationMs: number;
+  }
 ): Promise<"reserved" | "duplicate" | "limit" | "invalid" | "month_boundary"> {
-  if (!OPERATION_ID.test(input.operationId) ||
-      !Number.isSafeInteger(input.reservedMicros) ||
-      input.reservedMicros < 1 || input.reservedMicros > MONTHLY_LIMIT_MICROS ||
-      !Number.isInteger(input.maxDurationMs) ||
-      input.maxDurationMs < 1 || input.maxDurationMs > MAX_DURATION_MS) {
+  if (
+    !OPERATION_ID.test(input.operationId) ||
+    !Number.isSafeInteger(input.reservedMicros) ||
+    input.reservedMicros < 1 ||
+    input.reservedMicros > MONTHLY_LIMIT_MICROS ||
+    !Number.isInteger(input.maxDurationMs) ||
+    input.maxDurationMs < 1 ||
+    input.maxDurationMs > MAX_DURATION_MS
+  ) {
     return "invalid";
   }
 
@@ -32,12 +41,20 @@ export async function reserveInternalExecution(
 
     const [existing] = await tx`SELECT 1 FROM public."InternalExecutionBudget"
       WHERE "operationId" = ${input.operationId}::uuid`;
-    if (existing) return "duplicate";
-    if (row.crosses_month) return "month_boundary";
+    if (existing) {
+      return "duplicate";
+    }
+    if (row.crosses_month) {
+      return "month_boundary";
+    }
 
-    const [usage] = await tx`SELECT COALESCE(SUM(COALESCE("actualMicros", "reservedMicros")), 0)::text AS total
+    const [usage] =
+      await tx`SELECT COALESCE(SUM(COALESCE("actualMicros", "reservedMicros")), 0)::text AS total
       FROM public."InternalExecutionBudget" WHERE "month" = ${row.month}::date`;
-    if (BigInt(usage.total) + BigInt(input.reservedMicros) > BigInt(MONTHLY_LIMIT_MICROS)) {
+    if (
+      BigInt(usage.total) + BigInt(input.reservedMicros) >
+      BigInt(MONTHLY_LIMIT_MICROS)
+    ) {
       return "limit";
     }
     await tx`INSERT INTO public."InternalExecutionBudget" ("operationId", "month", "service", "maxDurationMs", "reservedMicros")
@@ -51,7 +68,13 @@ export async function settleInternalExecution(
   sql: postgres.Sql,
   input: { operationId: string; actualMicros: number }
 ): Promise<boolean> {
-  if (!OPERATION_ID.test(input.operationId) || !Number.isSafeInteger(input.actualMicros) || input.actualMicros < 0) return false;
+  if (
+    !OPERATION_ID.test(input.operationId) ||
+    !Number.isSafeInteger(input.actualMicros) ||
+    input.actualMicros < 0
+  ) {
+    return false;
+  }
 
   const [row] = await sql`
     UPDATE public."InternalExecutionBudget" SET "actualMicros" = ${input.actualMicros}
@@ -62,13 +85,14 @@ export async function settleInternalExecution(
   return Boolean(row);
 }
 
-
 /** Consume provider admission once. If the result is uncertain, do not invoke the provider again. */
 export async function claimInternalExecutionDispatch(
   sql: postgres.Sql,
   input: { operationId: string; service: "computer" | "live" }
 ): Promise<{ maxDurationMs: number; deadlineMs: number } | null> {
-  if (!OPERATION_ID.test(input.operationId)) return null;
+  if (!OPERATION_ID.test(input.operationId)) {
+    return null;
+  }
   const [row] = await sql`
     WITH t AS (SELECT clock_timestamp() AT TIME ZONE 'UTC' AS instant)
     UPDATE public."InternalExecutionBudget" AS budget
@@ -84,5 +108,7 @@ export async function claimInternalExecutionDispatch(
     RETURNING budget."maxDurationMs",
       floor(extract(epoch FROM (budget."dispatchStartedAt" +
         ((budget."maxDurationMs" + ${DISPATCH_MARGIN_MS}::integer) * interval '1 millisecond'))) * 1000)::text AS deadline_ms`;
-  return row ? { maxDurationMs: row.maxDurationMs, deadlineMs: Number(row.deadline_ms) } : null;
+  return row
+    ? { maxDurationMs: row.maxDurationMs, deadlineMs: Number(row.deadline_ms) }
+    : null;
 }

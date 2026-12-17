@@ -26,15 +26,17 @@ export const GOOGLE_GROWTH_SCOPE_STRING = GOOGLE_GROWTH_SCOPES.join(" ");
 /** Stored in OAuthConnection.provider; never reused by another connector. */
 export const GOOGLE_GROWTH_PROVIDER = "google_growth";
 
-export type GoogleGrowthTokens = {
+export interface GoogleGrowthTokens {
   accessToken: string;
   refreshToken: string;
   /** Epoch milliseconds. */
   expiresAt: number;
   scope: string;
-};
+}
 
-export function grantedGrowthScopes(scope: string | null | undefined): string[] {
+export function grantedGrowthScopes(
+  scope: string | null | undefined
+): string[] {
   if (!scope) {
     return [];
   }
@@ -42,7 +44,9 @@ export function grantedGrowthScopes(scope: string | null | undefined): string[] 
   return GOOGLE_GROWTH_SCOPES.filter((required) => granted.has(required));
 }
 
-export function missingGrowthScopes(scope: string | null | undefined): string[] {
+export function missingGrowthScopes(
+  scope: string | null | undefined
+): string[] {
   const granted = new Set(grantedGrowthScopes(scope));
   return GOOGLE_GROWTH_SCOPES.filter((required) => !granted.has(required));
 }

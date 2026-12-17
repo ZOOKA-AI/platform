@@ -8,7 +8,7 @@ vi.mock("server-only", () => ({}));
  * panel is told when a source cannot be read, which is the difference between "unavailable, here is
  * why" and an invented green light.
  */
-const chain: unknown = new Proxy(function () {} as unknown as object, {
+const chain: unknown = new Proxy((() => undefined) as unknown as object, {
   get: (_target, property) => {
     if (property === "then") {
       return (resolve: (value: unknown) => void) => resolve([]);
@@ -67,7 +67,9 @@ describe("service probes (the one infrastructure source)", () => {
   it("says why Vercel, GitHub and n8n cannot be read instead of guessing a state", async () => {
     const { services } = await getCommandCenter("super_admin");
 
-    const vercel = services.find((service) => service.key === "vercel_production");
+    const vercel = services.find(
+      (service) => service.key === "vercel_production"
+    );
     const github = services.find((service) => service.key === "github");
     const n8n = services.find((service) => service.key === "n8n");
 
@@ -91,7 +93,11 @@ describe("service probes (the one infrastructure source)", () => {
           return new Response(
             JSON.stringify({
               deployments: [
-                deployment({ target: "preview", state: "ERROR", uid: "dpl_prev" }),
+                deployment({
+                  target: "preview",
+                  state: "ERROR",
+                  uid: "dpl_prev",
+                }),
                 deployment({ target: "production", state: "READY" }),
               ],
             }),
@@ -101,7 +107,10 @@ describe("service probes (the one infrastructure source)", () => {
         return new Response(
           JSON.stringify({
             sha: "86c44cd1d3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            commit: { message: "Merge pull request #424\n\nbody", committer: { date: "2026-12-02T15:29:00.000Z" } },
+            commit: {
+              message: "Merge pull request #424\n\nbody",
+              committer: { date: "2026-12-02T15:29:00.000Z" },
+            },
           }),
           { status: 200 }
         );
@@ -109,8 +118,12 @@ describe("service probes (the one infrastructure source)", () => {
     );
 
     const { services } = await getCommandCenter("super_admin");
-    const production = services.find((service) => service.key === "vercel_production");
-    const preview = services.find((service) => service.key === "vercel_preview");
+    const production = services.find(
+      (service) => service.key === "vercel_production"
+    );
+    const preview = services.find(
+      (service) => service.key === "vercel_preview"
+    );
     const github = services.find((service) => service.key === "github");
 
     expect(production?.state).toBe("up");
@@ -124,10 +137,15 @@ describe("service probes (the one infrastructure source)", () => {
     process.env.VERCEL_TOKEN = "test-token";
     process.env.VERCEL_TEAM_ID = "team_test";
     process.env.WORKER_GITHUB_TOKEN = "github-token";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("nope", { status: 500 }))
+    );
 
     const { services } = await getCommandCenter("super_admin");
-    const vercel = services.find((service) => service.key === "vercel_production");
+    const vercel = services.find(
+      (service) => service.key === "vercel_production"
+    );
     expect(vercel?.state).toBe("down");
     expect(vercel?.detail).toContain("500");
     expect(services.some((service) => service.key === "n8n")).toBe(true);
