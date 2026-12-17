@@ -1123,11 +1123,11 @@ export function workerCandidates(
         sql`not exists (select 1 from "AgentExecution" e
         where e."organizationId" = ${agent.organizationId} and e."taskId" = ${agentTask.id}
           and e.status = 'running')`,
-        // A superseded pending request must not hide a newer decision.
-        // Use the same deterministic order as the approval and claim paths.
-        sql`coalesce((select a.status = 'approved' from "AgentApproval" a
+        // Without a row, claimTask must get a chance to create the first manual
+        // request under lock. Once requested, only the latest approval can pass.
+        sql`coalesce((select a.status is not distinct from 'approved' from "AgentApproval" a
         where a."organizationId" = ${agent.organizationId} and a."taskId" = ${agentTask.id}
-        order by a."createdAt" desc, a.id desc limit 1), not ${agentTask.approvalRequired})`
+        order by a."createdAt" desc, a.id desc limit 1), true)`
       )
     )
     .orderBy(asc(agentTask.createdAt), asc(agentTask.id))

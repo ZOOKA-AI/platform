@@ -19,7 +19,7 @@ jobs:
         run: |
           corepack enable
           pnpm install --frozen-lockfile --ignore-scripts
-      - name: Verify the 66 integration files without applying any changes
+      - name: Inspect safe lint fixes in the disposable checkout
         run: |
           set -eu
           files=(
@@ -89,14 +89,21 @@ jobs:
             'tests/unit/worker-timeout-settlement.test.ts'
             'tests/unit/workspace-admission.test.ts'
             'tests/unit/workspace-settings-webhook.test.ts'
+            'lib/agents/worker-types.ts'
+            'lib/agents/worker-tools/studio-ai-generate.ts'
+            'tests/unit/runcomfy-lifecycle.test.ts'
+            'tests/unit/studio-approval-commit-pg.test.ts'
           )
           echo "Checking ${#files[@]} files"
-          pnpm exec biome check --max-diagnostics=none "${files[@]}"
-          git diff --exit-code
-      - name: Check project types without changing the source
-        run: pnpm exec tsc --noEmit
-      - name: Summarize existing repository diagnostics
-        run: |
-          pnpm exec biome check --max-diagnostics=none --reporter=summary > "$RUNNER_TEMP/results.txt" 2>&1 || status=$?
-          tail -95 "$RUNNER_TEMP/results.txt"
-          echo "Repository lint exit code: ${status:-0}"
+          pnpm exec biome lint --only=style/useBlockStatements --only=style/useConsistentTypeDefinitions --only=style/useConsistentArrayType --only=style/useTemplate --write --unsafe --max-diagnostics=none "${files[@]}" || echo "Inspect suggested edits"
+          pnpm exec biome check --write --max-diagnostics=none --reporter=summary "${files[@]}" || echo "Manual lint findings pending"
+          git diff --stat -- "${files[@]}"
+          echo 'BEGIN_PROPOSED_DIFF'
+          git diff --no-ext-diff --no-color --unified=2 -- "${files[@]}"
+          echo 'END_PROPOSED_DIFF'
+          status=0
+          pnpm exec biome check --max-diagnostics=none --reporter=github "${files[@]}" > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
+          sed 's/^/DIAGNOSTIC /' "$RUNNER_TEMP/lint.txt"
+          pnpm exec vitest run tests/unit/runcomfy-lifecycle.test.ts tests/unit/studio-ai-generate.test.ts --reporter=dot || status=$?
+          pnpm exec tsc --noEmit
+          exit "$status"

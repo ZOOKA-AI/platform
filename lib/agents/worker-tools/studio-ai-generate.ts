@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
 
 import { decideSpend } from "@/lib/studio/cloud-cost";
 import { routeGeneration } from "@/lib/studio/gateway/router";
@@ -58,7 +59,7 @@ export const studioAiGenerate: WorkerTool = {
   internalWrite: true,
   timeoutMs: 180_000,
   maxAttempts: 1,
-  async run({ organizationId, taskId, payload }) {
+  async run({ organizationId, taskId, payload, runDb, signal }) {
     const kind = imageOrVideo(payload);
     const capability = kind === "video" ? "video_generate" : "image_generate";
     const prompt = String(payload.prompt ?? "").trim();
@@ -190,16 +191,26 @@ export const studioAiGenerate: WorkerTool = {
             error: "approval_required",
           };
         }
+        // A savepoint in an ambient transaction can roll back after acceptance.
+        // Only a committed phase supplied by the server may authorize a charge.
+        if (!runDb || commanderActiveDb()) {
+          return { ok: false, error: "approval_phase_required", summary: "A separate approval transaction is required." };
+        }
+        if (signal.aborted) {
+          return { ok: false, error: "aborted", summary: "Cancelled before spending the approval." };
+        }
         const correlation = `spend:${randomUUID()}`;
+        const costUsd = decision.estimatedUsd;
         try {
-          consumed = await consumeApproval({
+          consumed = await runDb(() => consumeApproval({
             organizationId,
             id: approvalId,
             jobId: correlation,
-            costUsd: decision.estimatedUsd,
-          });
+            costUsd,
+          }));
         } catch (error) {
-          const reason = error instanceof Error ? error.message : "approval_refused";
+          const reason = error instanceof Error && /^approval_[a-z_]+(?::[a-z_]+)?$/.test(error.message)
+            ? error.message : "approval_refused";
           return {
             ok: false,
             summary: `The approval could not be spent: ${reason}. Nothing was submitted and nothing was billed.`,
@@ -209,6 +220,9 @@ export const studioAiGenerate: WorkerTool = {
         }
       }
 
+      if (signal.aborted) {
+        return { ok: false, error: "aborted", summary: "Cancelled before provider submission." };
+      }
       inFlight.set(dedupeKey, "submitting");
       const job = await provider.submit(
         offer,
@@ -222,9 +236,10 @@ export const studioAiGenerate: WorkerTool = {
         }
       );
       inFlight.set(dedupeKey, job.jobId);
-      if (consumed) {
+      if (consumed && runDb) {
         // The correlation id gives way to the provider's own id, so the record names the real job.
-        await bindProviderJob({ organizationId, id: consumed.id, jobId: job.jobId }).catch(() => null);
+        const id = consumed.id;
+        await runDb(() => bindProviderJob({ organizationId, id, jobId: job.jobId })).catch(() => null);
       }
 
       try {
@@ -305,6 +320,7 @@ export const studioAiGenerate: WorkerTool = {
         const mimeType = download.headers.get("content-type") ?? (kind === "video" ? "video/mp4" : "image/png");
         const asset = await store({
           organizationId,
+          runDb,
           projectId: payload.projectId == null ? null : String(payload.projectId),
           createdBy: null,
           mimeType,

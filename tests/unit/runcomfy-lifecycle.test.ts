@@ -168,6 +168,7 @@ const context = (payload: Record<string, unknown>) => ({
   organizationId: "11111111-1111-4111-8111-111111111111",
   agentId: "agent",
   taskId: "task-777",
+  runDb: async <T>(work: () => Promise<T>) => work(),
   payload: {
     prompt: "صورة إعلانية احترافية لشركة تنظيف في أبوظبي",
     approvalId: "approval-1",
@@ -198,6 +199,53 @@ afterEach(() => {
 });
 
 describe("spending admission at the worker entry", () => {
+  test("does not submit if the server gives no commit boundary", async () => {
+    stubNetwork(["completed"], { status: "succeeded" });
+    const result = await studioAiGenerate.run({
+      ...context({}),
+      fetchImpl: fetch,
+      runDb: undefined,
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.summary, /separate approval transaction/);
+    assert.equal(spendCalls.length, 0);
+    assert.equal(submittedBodies.length, 0);
+  });
+
+  test("a failed commit after the update refuses submission without leaking SQL", async () => {
+    stubNetwork(["completed"], { status: "succeeded" });
+    const result = await studioAiGenerate.run({
+      ...context({}),
+      fetchImpl: fetch,
+      runDb: async (work) => {
+        await work();
+        throw new Error("commit failed with private query details");
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.doesNotMatch(result.summary, /private query/);
+    assert.equal(spendCalls.length, 1);
+    assert.equal(submittedBodies.length, 0);
+  });
+
+  test("abort during commit prevents a late provider request", async () => {
+    stubNetwork(["completed"], { status: "succeeded" });
+    const controller = new AbortController();
+    const result = await studioAiGenerate.run({
+      ...context({}),
+      fetchImpl: fetch,
+      signal: controller.signal,
+      runDb: async (work) => {
+        const row = await work();
+        controller.abort();
+        return row;
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(spendCalls.length, 1);
+    assert.equal(submittedBodies.length, 0);
+  });
+
   test.each(["unavailable", "", null, false, {}])(
     "rejects explicit malformed committed spend %j before spending the approval",
     async (alreadyCommittedUsd) => {

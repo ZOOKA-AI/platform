@@ -547,9 +547,16 @@ export async function runTask(
   let aborted = false;
   let toolReturned = false;
   try {
-    const result = await step(async () => {
-      // The transaction may have waited for a connection after the claim committed.
-      await checkDispatch();
+    // A paid provider can accept a request even if the worker later dies.
+    // Finish the approval transaction before sending it, and never hold the
+    // tenant connection while waiting for the provider's response.
+    const phased = tool.name === "studio_ai_generate";
+    const dispatch = async () => {
+      if (phased) {
+        await step(checkDispatch);
+      } else {
+        await checkDispatch();
+      }
       if (controller.signal.aborted || performance.now() >= toolDeadline) {
         throw new Error("tool_timeout");
       }
@@ -566,6 +573,7 @@ export async function runTask(
         signal: controller.signal,
         fetchImpl: input.fetchImpl ?? fetch,
         allowedTools: agent.allowedTools,
+        runDb: phased ? input.step : undefined,
       });
       // A stalled read must release the pool slot when the tool ignores abort.
       // Writes keep their own cancellation and commit protocol.
@@ -582,7 +590,8 @@ export async function runTask(
         }
       });
       return Promise.race([running, stopped]);
-    });
+    };
+    const result = await (phased ? dispatch() : step(dispatch));
     const durationMs = Date.now() - beganAt;
     toolReturned = true;
     aborted = controller.signal.aborted || performance.now() >= toolDeadline;
