@@ -305,17 +305,6 @@ export async function runTask(
     }
   };
 
-  const attempts = await step(() =>
-    countExecutions(agent.organizationId, input.taskId)
-  );
-  // Up to FREE_CRASH_RETRIES attempts lost to a dead worker do not count against the tool's
-  // budget, so recovery after a crash actually re-runs the task; past that they count, so a task
-  // that keeps killing workers still ends blocked instead of looping. Numbering (attempt and
-  // idempotency key) keeps using every attempt, so keys never repeat.
-  const crashes = await step(() =>
-    countCrashRecoveries(agent.organizationId, input.taskId)
-  );
-  const chargeable = attempts - Math.min(crashes, FREE_CRASH_RETRIES);
   // Claim, retry-limit decision and the initial execution with its lease commit together in one
   // step. Committed separately, a crash between them would leave an in_progress task with no
   // execution and no lease, which neither dispatch (pending only) nor lease recovery can find.
@@ -359,6 +348,13 @@ export async function runTask(
     if (!claim.ok) {
       return { kind: "rejected" as const, error: claim.error };
     }
+
+    // Only a successful claimant needs execution history. Read it while
+    // holding the task lock, after approval. Expired workers may retry a
+    // bounded number of times, but attempt numbers are never reused.
+    const attempts = await countExecutions(agent.organizationId, input.taskId);
+    const crashes = await countCrashRecoveries(agent.organizationId, input.taskId);
+    const chargeable = attempts - Math.min(crashes, FREE_CRASH_RETRIES);
 
     // A task lock can wait beyond the dispatch window. Throw inside this
     // transaction to roll back the claim before any execution is created.

@@ -220,12 +220,14 @@ describe.skipIf(!ready)("scheduler", () => {
     await admin`delete from "AgentTask"`;
     const [held, ready] = await queue(ORG_A, 2);
     await admin`update "AgentTask" set "approvalRequired"=true, "createdAt"=now()-interval '1 day' where id=${held}`;
+    await admin`update "AgentTask" set payload='{"tool":"github_repo_inspect","repo":"zooka-ai/chatbot"}'
+      where "organizationId"=${ORG_A} and id in (${held},${ready})`;
     const run = () => runScheduler({ organizationId: ORG_A, batchSize: 1, globalLimit: 2, perOrganizationLimit: 1, fetchImpl: okFetch });
     const first = await run();
     assert.equal(first.outcomes[0]?.error, "approval_required");
     const second = await run();
     assert.deepEqual(second.outcomes.map(o => o.taskId), [ready]);
-    assert.equal(second.succeeded, 1);
+    assert.equal(second.succeeded, 1, JSON.stringify(second.outcomes));
     assert.equal((await run()).attempted, 0);
     const requests = await admin`select status from "AgentApproval" where "taskId"=${held} and "organizationId"=${ORG_A}`;
     assert.deepEqual(requests.map(row => row.status), ["pending"]);

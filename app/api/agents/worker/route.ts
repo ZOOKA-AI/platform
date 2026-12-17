@@ -22,6 +22,19 @@ function reply(body: unknown, status: number) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+// The proxy passes bearer requests through. This handler must validate the
+// agent key itself before parsing a task or entering any tenant scope.
+async function authorize(request: Request) {
+  const agent = await authenticateAgent(request);
+  if (!agent) {
+    return Response.json({ error: "unauthorized" }, {
+      status: 401,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  return agent;
+}
+
 /**
  * Runs at most one task per call.
  *
@@ -30,8 +43,8 @@ function reply(body: unknown, status: number) {
  * task in the caller's own workspace, so a scheduler can simply call this.
  */
 async function POSTHandler(request: Request) {
-  const agent = await authenticateAgent(request);
-  if (!agent) return reply({ error: "unauthorized" }, 401);
+  const agent = await authorize(request);
+  if (agent instanceof Response) return agent;
 
   const parsed = await validateJson(request, bodySchema);
   if (!parsed.ok) return reply({ error: "invalid_body", detail: parsed.detail }, 400);
