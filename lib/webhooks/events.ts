@@ -13,6 +13,8 @@ export async function claimWebhookEvent(input: {
   externalId: string;
   payload?: unknown;
   failClosed?: boolean;
+  /** Propagate storage failures so that callers can request a delivery retry. */
+  throwOnError?: boolean;
 }): Promise<boolean> {
   try {
     const inserted = await adminDb()
@@ -28,6 +30,12 @@ export async function claimWebhookEvent(input: {
       .returning({ id: webhookEvent.id });
     return inserted.length > 0;
   } catch (error) {
+    if (input.throwOnError) {
+      // Do not expose database errors, which may contain workspace details.
+      const failure = new Error("webhook_storage_unavailable");
+      captureException(failure, { tags: { area: "webhook-idempotency" } });
+      throw failure;
+    }
     captureException(error, { tags: { area: "webhook-idempotency" } });
     return !input.failClosed;
   }

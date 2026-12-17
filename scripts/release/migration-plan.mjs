@@ -16,6 +16,7 @@ import postgres from "postgres";
 import { applyFkIndexes, FK_INDEX_FILE, parseFkIndexes, preflightFkIndexes, requireCompatible } from "./fk-index-preflight.mjs";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 import { DETAILS_HINT, PUBLIC_OUTPUT, publicError } from "./public-output.mjs";
+import { applySettingsMigration } from "./settings-migration.mjs";
 
 const DIR = "lib/db/migrations";
 const url = process.env.DATABASE_URL;
@@ -124,8 +125,11 @@ try {
         .split("--> statement-breakpoint")
         .map((s) => s.trim())
         .filter(Boolean);
+      let result;
       try {
-        await sql.begin(async (tx) => {
+        result = await sql.begin(async (tx) => {
+          const settings = await applySettingsMigration(tx, name, contents);
+          if (settings !== null) return settings;
           for (const statement of statements) await tx.unsafe(statement);
         });
       } catch (error) {
@@ -135,7 +139,9 @@ try {
         process.exitCode = 1;
         break;
       }
-      console.log(`Applied ${shown} (${statements.length} statement(s)).`);
+      console.log(result === "verified"
+        ? `Verified ${shown} (already installed).`
+        : `Applied ${shown} (${statements.length} statement(s)).`);
     }
     await plan("Plan after apply");
   }

@@ -1,5 +1,6 @@
 import type { Geo } from "@vercel/functions";
 import type { ArtifactKind } from "@/components/artifact";
+import { modelSupportsTools } from "@/lib/ai/models";
 
 export const artifactsPrompt = `
 Artifacts is a special user interface mode that helps users with writing, editing, and other content creation tasks. When artifact is open, it is on the right side of the screen, while the conversation is on the left side. When creating or updating documents, changes are reflected in real-time on the artifacts and visible to the user.
@@ -106,11 +107,10 @@ export const systemPrompt = ({
 }) => {
   const requestPrompt = getRequestPromptFromHints(requestHints);
 
-  // reasoning models don't need artifacts prompt (they can't use tools)
-  if (
-    selectedChatModel.includes("reasoning") ||
-    selectedChatModel.includes("thinking")
-  ) {
+  // Only a model without tool support loses the artifacts prompt. The registry says which: the
+  // listed reasoning models (Grok 4.20 Reasoning, Claude Sonnet 5.5) all call tools, and matching
+  // the word "reasoning" in the id took the document tools' instructions away from them.
+  if (!modelSupportsTools(selectedChatModel)) {
     return `${regularPrompt}\n\n${toolRequestsPrompt}\n\n${requestPrompt}`;
   }
 
