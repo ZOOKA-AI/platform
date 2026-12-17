@@ -28,10 +28,13 @@ vi.mock("@/lib/agents/command-center", () => ({
     state.reported = input;
     return true;
   },
+  settleWorkerFailure: async () => true,
+  settleWorkerSuccess: async (_agent: unknown, input: { taskId: string; evidence: object }) => { state.reported = { taskId: input.taskId, ...input.evidence }; return true; },
   latestExecution: async () => null,
 }));
 vi.mock("@/lib/agents/worker-lease", () => ({
   HEARTBEAT_MS: 30_000,
+  LEASE_MS: 90_000,
   heartbeat: async () => ({ id: "execution-a" }),
   idempotencyKey: () => "key",
   leaseDeadline: () => new Date(),

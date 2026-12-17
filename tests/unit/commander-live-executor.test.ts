@@ -111,7 +111,7 @@ describe("createExecutionTask never queues work nobody can claim", () => {
     });
     state.agentWithTool = false;
     expect(result).toMatchObject({ ok: true, status: "pending", output: null });
-    expect(String(result.note)).toMatch(/starting now/);
+    expect(String(result.note)).toMatch(/starts now if this workspace is below its limit/);
     expect(state.lastPayload).toEqual({ tool: "workspace_readiness_inspect" });
     expect(state.started).toEqual([result.taskId]);
   });

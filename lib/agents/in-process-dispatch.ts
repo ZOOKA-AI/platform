@@ -39,7 +39,13 @@ export async function canRunInProcess(organizationId: string, tool: string): Pro
   return Boolean(await firstAgentIdentityWithTool(organizationId, tool));
 }
 
-/** Runs the task once the response has been sent; a failure is recorded on the task, never thrown. */
+export { perWorkspaceLimit } from "@/lib/agents/admission";
+
+/**
+ * Runs the task once the response has been sent; a failure is recorded on the task, never thrown.
+ * runOwnedTask admits the run atomically with its claim, so a workspace at its limit keeps the
+ * task pending for the scheduler, which applies the same limit.
+ */
 export function startInBackground(organizationId: string, taskId: string, userId: string | null) {
   const work = async () => {
     let ranNow: unknown;

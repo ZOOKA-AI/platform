@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 
 import { commanderDb as db } from "@/lib/agents/command-center";
 import { agentExecution, agentTask } from "@/lib/db/schema";
@@ -19,18 +19,29 @@ export function leaseDeadline(from: Date = new Date()) {
 
 /** Refreshes the heartbeat, and refuses to extend an attempt that is already gone. */
 export async function heartbeat(executionId: string, organizationId: string) {
-  const [row] = await db
-    .update(agentExecution)
-    .set({ heartbeatAt: new Date(), leaseExpiresAt: leaseDeadline() })
-    .where(
-      and(
+  return db.transaction(async (tx) => {
+    // Acquire the row before testing its deadline. An UPDATE can evaluate its
+    // WHERE clause before waiting on another transaction's row lock.
+    const [locked] = await tx.select({ id: agentExecution.id })
+      .from(agentExecution)
+      .where(and(
         eq(agentExecution.id, executionId),
         eq(agentExecution.organizationId, organizationId),
         eq(agentExecution.status, "running")
-      )
-    )
-    .returning({ id: agentExecution.id });
-  return row ?? null;
+      )).for("update").limit(1);
+    if (!locked) {
+      return null;
+    }
+    const [row] = await tx.update(agentExecution)
+      .set({ heartbeatAt: sql`clock_timestamp()`, leaseExpiresAt: sql`clock_timestamp() + ${LEASE_MS} * interval '1 millisecond'` })
+      .where(and(
+        eq(agentExecution.id, executionId),
+        eq(agentExecution.organizationId, organizationId),
+        eq(agentExecution.status, "running"),
+        gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
+      )).returning({ id: agentExecution.id });
+    return row ?? null;
+  });
 }
 
 /**
@@ -65,7 +76,7 @@ export async function reclaimExpiredLeases(
             eq(agentExecution.id, row.executionId),
             eq(agentExecution.organizationId, row.organizationId),
             eq(agentExecution.status, "running"),
-            lt(agentExecution.leaseExpiresAt, new Date())
+            lt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
           )
         )
         .returning({ id: agentExecution.id });

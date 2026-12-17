@@ -710,6 +710,8 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("the scheduler recovers its pending evolution task on the next tick", async () => {
+    // Earlier tests leave live runs in this workspace on purpose; this one needs a free place.
+    await admin`update "AgentExecution" set status = 'failed' where status = 'running'`;
     const { enqueueDailyEvolution } = await import("@/lib/evolution/daily-trigger");
     const { dubaiDate, EVOLUTION_TOOL, evolutionTaskTitle } = await import("@/lib/evolution/daily-cycle");
     const when = new Date();
@@ -767,6 +769,8 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("the daily cron runs today's cycles and recovers only existing work from the preceding Dubai day", async () => {
+    // Earlier tests leave live runs in this workspace on purpose; this one needs a free place.
+    await admin`update "AgentExecution" set status = 'failed' where status = 'running'`;
     const { enqueueDailyEvolution } = await import("@/lib/evolution/daily-trigger");
     const { dubaiDate, EVOLUTION_TOOL, evolutionTaskTitle } = await import("@/lib/evolution/daily-cycle");
     const older = new Date("2026-12-29T20:15:00Z");
@@ -857,6 +861,8 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("runOwnedTask runs a known task inside its own workspace only, without the cross-tenant scheduler", async () => {
+    // Earlier tests leave live runs in this workspace on purpose; this one needs a free place.
+    await admin`update "AgentExecution" set status = 'failed' where status = 'running'`;
     const { runOwnedTask } = await import("@/lib/agents/run-owned-task");
     const [project] = await admin`insert into "AgentProject" ("organizationId", name) values (${ORG_A}, ${`Owned ${Date.now()}`}) returning id`;
     const date = new Date(Date.UTC(1990, 0, 1) + (Math.floor(Date.now() / 1000) % 3_000) * 86_400_000).toISOString().slice(0, 10);
@@ -894,4 +900,46 @@ describe.skipIf(!ready)("execution worker", () => {
     },
     60_000
   );
+  test("completion rolls back if execution result cannot be saved", async () => {
+    const task = await newTask();
+    await admin.unsafe(`CREATE OR REPLACE FUNCTION test_fail_success_settlement() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.status = 'succeeded' THEN RAISE EXCEPTION 'injected_success_write_failure'; END IF; RETURN NEW; END $$`);
+    await admin.unsafe(`CREATE TRIGGER test_fail_success_settlement BEFORE UPDATE ON "AgentExecution" FOR EACH ROW EXECUTE FUNCTION test_fail_success_settlement()`);
+    try {
+      const outcome = await withCommanderScope(ORG_A, () => runTask(agentA, {
+        taskId: task.id, tool: "github_repo_inspect",
+        payload: { repo: "zooka-ai/chatbot" }, fetchImpl: fetchStub(),
+      }));
+      assert.equal(outcome.ok, false);
+      const [row] = await admin`select t.status as task, e.status as execution from "AgentTask" t join "AgentExecution" e on e."taskId" = t.id where t.id = ${task.id}`;
+      assert.notEqual(row.task, "completed");
+      assert.notEqual(row.execution, "succeeded");
+    } finally {
+      await admin.unsafe(`DROP TRIGGER IF EXISTS test_fail_success_settlement ON "AgentExecution"`);
+      await admin.unsafe(`DROP FUNCTION IF EXISTS test_fail_success_settlement()`);
+    }
+  });
+
+  test("failed task report cannot leave execution terminal without its task", async () => {
+    const task = await newTask();
+    await admin.unsafe(`CREATE OR REPLACE FUNCTION test_fail_task_failure_report() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.status = 'failed' THEN RAISE EXCEPTION 'injected_task_report_failure'; END IF; RETURN NEW; END $$`);
+    await admin.unsafe(`CREATE TRIGGER test_fail_task_failure_report BEFORE UPDATE ON "AgentTask" FOR EACH ROW EXECUTE FUNCTION test_fail_task_failure_report()`);
+    try {
+      const outcome = await runTask(agentA, {
+        taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" },
+        fetchImpl: fetchStub({ repoStatus: 500 }), step: (fn) => withCommanderScope(ORG_A, fn),
+      });
+      assert.equal(outcome.ok, false);
+      assert.equal(outcome.error, "settlement_failed");
+      assert.doesNotMatch(JSON.stringify(outcome), /injected_task_report_failure/);
+      const [row] = await admin`select t.status as task, e.status as execution from "AgentTask" t join "AgentExecution" e on e."taskId" = t.id where t.id = ${task.id}`;
+      assert.equal(row.task, "in_progress");
+      assert.equal(row.execution, "running");
+    } finally {
+      await admin.unsafe(`DROP TRIGGER IF EXISTS test_fail_task_failure_report ON "AgentTask"`);
+      await admin.unsafe(`DROP FUNCTION IF EXISTS test_fail_task_failure_report()`);
+    }
+  });
+
 });

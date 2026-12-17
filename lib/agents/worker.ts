@@ -10,19 +10,19 @@ import {
   finishExecution,
   getTask,
   latestExecution,
-  reportLoadedSkill,
   reportTask,
   requestTaskApproval,
+  settleWorkerSuccess,
+  settleWorkerFailure,
   startExecution,
 } from "@/lib/agents/command-center";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
-import type { SkillSnapshot } from "@/lib/agents/skill-snapshot";
 import {
   HEARTBEAT_MS,
+  LEASE_MS,
   heartbeat,
   idempotencyKey,
-  leaseDeadline,
 } from "@/lib/agents/worker-lease";
 import { dailyEvolutionCycle } from "@/lib/agents/worker-tools/daily-evolution";
 import {
@@ -141,6 +141,45 @@ export interface WorkerOutcome {
   evidence?: Record<string, unknown> | null;
 }
 
+// Tool-returned failure text may contain provider responses or SQL parameters.
+// Only known fixed codes and bounded HTTP status codes cross the evidence boundary.
+const SAFE_TOOL_FAILURE_CODES = new Set([
+  "aborted", "approval_rejected", "approval_required", "asset_not_found", "audio_not_found",
+  "bad_repo_name", "cancelled", "consequential_step_requires_approval", "download_failed",
+  "duplicate_in_flight", "emergency_stop", "empty_script", "future_date", "github_probe_failed",
+  "image_not_found", "instruction_understood_as_nothing", "invalid_brief", "invalid_label",
+  "invalid_output_count", "invalid_payload", "invalid_steps", "invalid_title", "logo_not_found",
+  "mode_not_allowed", "named_secret_not_supported", "no_connect_route", "no_output", "no_scenes",
+  "not_configured", "not_connected", "credential_missing", "credential_malformed",
+  "credential_unreadable", "platform_credential_not_enabled", "skill_not_found", "project_required", "prompt_required", "provider_failed", "provider_missing",
+  "quote_mismatch", "repo_not_authorized", "repo_not_found", "repo_not_in_installation",
+  "skill_not_ready", "skill_steps_failed", "skill_tools_not_assigned", "spend_not_authorized",
+  "start_url_required", "still_running", "submit_requires_task", "tool_refused", "unknown_operation",
+  "unknown_project", "unknown_provider", "unknown_skill", "unsafe_output_url",
+]);
+function safeToolFailureCode(value: string): string {
+  return SAFE_TOOL_FAILURE_CODES.has(value) || /^(github|vercel)_[1-5][0-9]{2}$/.test(value)
+    ? value : "tool_failed";
+}
+
+function safeFailureSummary(tool: string, code: string, summary: string): string {
+  if (tool !== "skill_run" || code !== "skill_steps_failed") return "The tool reported a failure.";
+  const match = /^\[platform-audit\] Platform Audit: ([0-4])\/4 steps passed\. (.+)$/.exec(summary);
+  if (!match) return "The tool reported a failure.";
+  const allowed = new Set(["workspace_readiness_inspect", "vercel_deployment_inspect", "github_repo_inspect", "connector_status"]);
+  const failures = match[2].split("; ");
+  const seen = new Set<string>();
+  const safe = [] as string[];
+  for (const failure of failures) {
+    const item = /^([a-z_]+): ([^;\r\n]+)$/.exec(failure);
+    if (!item || !allowed.has(item[1]) || seen.has(item[1])) return "The tool reported a failure.";
+    seen.add(item[1]);
+    safe.push(`${item[1]}: ${safeToolFailureCode(item[2])}`);
+  }
+  if (safe.length !== 4 - Number(match[1])) return "The tool reported a failure.";
+  return `[platform-audit] Platform Audit: ${match[1]}/4 steps passed. ${safe.join("; ")}`;
+}
+
 /** Attempts lost to a dead worker that are not charged to the tool's attempt budget. */
 export const FREE_CRASH_RETRIES = 2;
 
@@ -167,6 +206,14 @@ export async function runTask(
      * their own tenant scope, leave it unset and nothing changes for them.
      */
     step?: <T>(work: () => Promise<T>) => Promise<T>;
+    /**
+     * Whether the workspace may start one more run, decided in the same step as the claim. Callers
+     * that pass it also pass a `step` that is one real transaction (`admittedStep`), so the decision
+     * and the claim it admits commit together.
+     */
+    admission?: () => Promise<boolean>;
+    /** Monotonic performance.now() deadline for starting tool I/O. */
+    dispatchDeadline?: number;
   }
 ): Promise<WorkerOutcome> {
   const tool = WORKER_TOOLS[input.tool];
@@ -246,36 +293,17 @@ export async function runTask(
     effectivePayload,
     agent
   );
-  if (permissions.length > 0) {
-    const approval = await step(() =>
-      requestTaskApproval(agent, {
-        organizationId: agent.organizationId,
-        taskId: input.taskId,
-        permissions,
-        tool: input.tool,
-        payload: effectivePayload,
-      })
-    );
-    if (approval.outcome !== "approved") {
-      const error =
-        approval.outcome === "rejected"
-          ? "approval_rejected"
-          : approval.outcome === "not_found"
-            ? "task_not_found"
-            : approval.outcome === "not_pending"
-              ? "task_not_pending"
-              : "approval_required";
-      return {
-        ok: false,
-        taskId: input.taskId,
-        executionId: null,
-        status:
-          approval.outcome === "pending" ? "awaiting_approval" : "rejected",
-        tool: input.tool,
-        error,
-      };
+  const checkDispatch = async () => {
+    if (await isEmergencyStopped(agent.organizationId)) {
+      throw new StartRejected("emergency_stop");
     }
-  }
+    if (
+      input.dispatchDeadline !== undefined &&
+      (!Number.isFinite(input.dispatchDeadline) || performance.now() >= input.dispatchDeadline)
+    ) {
+      throw new StartRejected("dispatch_timeout");
+    }
+  };
 
   const attempts = await step(() =>
     countExecutions(agent.organizationId, input.taskId)
@@ -294,8 +322,36 @@ export async function runTask(
   const begun = await step(async () => {
     // The workspace emergency stop also binds the persistent worker, not only the HTTP claim route:
     // a stopped workspace's queued tasks stay queued and untouched.
-    if (await isEmergencyStopped(agent.organizationId)) {
-      return { kind: "rejected" as const, error: "emergency_stop" };
+    await checkDispatch();
+    // A full workspace leaves the task pending; the next pass or start tries again.
+    if (input.admission) {
+      const admitted = await input.admission();
+      await checkDispatch();
+      if (!admitted) {
+        return { kind: "rejected" as const, error: "workspace_at_capacity" };
+      }
+    }
+    // Hold the approval's task row lock through claim in this same transaction.
+    if (permissions.length > 0) {
+      const approval = await requestTaskApproval(agent, {
+        organizationId: agent.organizationId,
+        taskId: input.taskId,
+        permissions,
+        tool: input.tool,
+        payload: effectivePayload,
+      });
+      // Obtaining the task row lock can itself outlast the dispatch window.
+      await checkDispatch();
+      if (approval.outcome === "pending") {
+        return { kind: "awaiting_approval" as const, error: "approval_required" };
+      }
+      if (approval.outcome !== "approved") {
+        const error =
+          approval.outcome === "rejected" ? "approval_rejected"
+          : approval.outcome === "not_found" ? "task_not_found"
+          : "task_not_pending";
+        return { kind: "rejected" as const, error };
+      }
     }
     const claim = await claimTask(agent as never, input.taskId);
     if (!claim.ok) {
@@ -319,7 +375,7 @@ export async function runTask(
       agentId: agent.id,
       tool: tool.name,
       attempt: attempts + 1,
-      leaseExpiresAt: leaseDeadline(),
+      leaseDurationMs: LEASE_MS,
       idempotencyKey: idempotencyKey(input.taskId, tool.name, attempts + 1),
     });
     if (!started.ok) {
@@ -335,12 +391,12 @@ export async function runTask(
     throw error;
   });
 
-  if (begun.kind === "rejected") {
+  if (begun.kind === "rejected" || begun.kind === "awaiting_approval") {
     return {
       ok: false,
       taskId: input.taskId,
       executionId: null,
-      status: "rejected",
+      status: begun.kind,
       tool: tool.name,
       error: begun.error,
     };
@@ -360,19 +416,39 @@ export async function runTask(
   const executionId = started.execution.id;
   const beganAt = Date.now();
   const controller = new AbortController();
+  // The timeout bounds the awaited tool phase, not the later durable settlement.
+  const toolDeadline = performance.now() + tool.timeoutMs;
   const timer = setTimeout(() => controller.abort(), tool.timeoutMs);
   // Proof of life while the tool works, so a six-second read does not look like
   // a dead worker, and a frozen one stops looking alive within the lease.
   const beat = setInterval(() => {
+    if (controller.signal.aborted) {
+      return;
+    }
     step(() => heartbeat(executionId, agent.organizationId)).catch(
       () => undefined
     );
   }, HEARTBEAT_MS);
 
+  const rejectedSettlement = async (durationMs: number): Promise<WorkerOutcome> => {
+    const currentTask = await step(() => getTask({ organizationId: agent.organizationId, taskId: input.taskId }));
+    if (currentTask?.status === "cancelled") {
+      await step(() => finishExecution({ organizationId: agent.organizationId, executionId, status: "cancelled", durationMs, error: "cancelled_during_settlement" }));
+      return { ok: false, taskId: input.taskId, executionId, status: "cancelled", tool: tool.name, error: "cancelled_during_settlement" };
+    }
+    return { ok: false, taskId: input.taskId, executionId, status: "failed", tool: tool.name, error: "settlement_rejected" };
+  };
+
   let aborted = false;
+  let toolReturned = false;
   try {
-    const result = await step(() =>
-      tool.run({
+    const result = await step(async () => {
+      // The transaction may have waited for a connection after the claim committed.
+      await checkDispatch();
+      if (controller.signal.aborted || performance.now() >= toolDeadline) {
+        throw new Error("tool_timeout");
+      }
+      return tool.run({
         organizationId: agent.organizationId,
         agentId: agent.id,
         taskId: input.taskId,
@@ -385,9 +461,12 @@ export async function runTask(
         signal: controller.signal,
         fetchImpl: input.fetchImpl ?? fetch,
         allowedTools: agent.allowedTools,
-      })
-    );
+      });
+    });
     const durationMs = Date.now() - beganAt;
+    toolReturned = true;
+    aborted = controller.signal.aborted || performance.now() >= toolDeadline;
+    clearTimeout(timer);
 
     // A cancellation that landed while the tool was working outranks the result.
     const current = await step(() =>
@@ -403,7 +482,6 @@ export async function runTask(
           executionId,
           status: "cancelled",
           durationMs,
-          resultSummary: result.summary,
           error: "cancelled_during_execution",
         })
       );
@@ -417,31 +495,22 @@ export async function runTask(
       };
     }
 
+    // Even a fulfilled promise may arrive after a cooperative abort. Use the
+    // existing timeout settlement path, not the late result or its evidence.
+    if (aborted) {
+      throw new Error("tool_timeout");
+    }
+
     if (!result.ok) {
-      const closed = await step(() =>
-        finishExecution({
-          organizationId: agent.organizationId,
-          executionId,
-          status: "failed",
-          durationMs,
-          resultSummary: result.summary,
-          error: result.error,
-        })
-      );
-      // Only the worker that still owned the attempt may settle the task. A stale worker whose
-      // lease expired would otherwise fail a task recovery has already requeued for someone else.
-      if (closed) {
-        await step(() =>
-          reportTask(agent as never, {
-            taskId: input.taskId,
-            status: "failed",
-            evidence:
-              `${tool.name} failed: ${result.error}. ${result.summary}`.slice(
-                0,
-                4000
-              ),
-          })
-        );
+      const code = safeToolFailureCode(result.error);
+      const summary = safeFailureSummary(tool.name, code, result.summary);
+      const settled = await step(() => settleWorkerFailure(agent as never, {
+        taskId: input.taskId, executionId, status: "failed", durationMs,
+        summary, error: code,
+        evidence: `${tool.name} failed: ${code}.`,
+      }));
+      if (!settled) {
+        return await rejectedSettlement(durationMs);
       }
       return {
         ok: false,
@@ -449,8 +518,8 @@ export async function runTask(
         executionId,
         status: "failed",
         tool: tool.name,
-        error: result.error,
-        summary: result.summary,
+        error: code,
+        summary,
       };
     }
 
@@ -483,58 +552,17 @@ export async function runTask(
       };
     }
 
-    const reported =
-      tool.name === loadSkill.name
-        ? await step(() =>
-            reportLoadedSkill(agent as never, {
-              taskId: input.taskId,
-              ...(result.evidence as SkillSnapshot),
-            })
-          )
-        : await step(() =>
-            reportTask(agent as never, {
-              taskId: input.taskId,
-              status: "completed",
-              evidence: JSON.stringify({
-                tool: tool.name,
-                summary: result.summary,
-                result: result.evidence,
-              }).slice(0, 8000),
-            })
-          );
-    if (!reported) {
-      // The task moved out from under us (cancelled or already settled). The
-      // execution is recorded as cancelled; nothing claims a completion.
-      await step(() =>
-        finishExecution({
-          organizationId: agent.organizationId,
-          executionId,
-          status: "cancelled",
-          durationMs,
-          resultSummary: result.summary,
-          error: "task_settled_before_report",
-        })
-      );
-      return {
-        ok: false,
-        taskId: input.taskId,
-        executionId,
-        status: "cancelled",
-        tool: tool.name,
-        error: "task_settled_before_report",
-      };
+    const settled = await step(() => settleWorkerSuccess(agent as never, {
+      taskId: input.taskId,
+      executionId,
+      durationMs,
+      tool: tool.name,
+      summary: result.summary,
+      evidence: result.evidence,
+    }));
+    if (!settled) {
+      return await rejectedSettlement(durationMs);
     }
-
-    await step(() =>
-      finishExecution({
-        organizationId: agent.organizationId,
-        executionId,
-        status: "succeeded",
-        durationMs,
-        resultSummary: result.summary,
-        evidenceRef: `execution:${executionId}`,
-      })
-    );
 
     return {
       ok: true,
@@ -553,36 +581,38 @@ export async function runTask(
     };
   } catch (error) {
     const durationMs = Date.now() - beganAt;
-    aborted = controller.signal.aborted;
+    const refused = error instanceof StartRejected ? error.code : undefined;
+    if (!toolReturned) {
+      aborted = refused
+        ? refused === "dispatch_timeout"
+        : controller.signal.aborted || performance.now() >= toolDeadline;
+    }
+    clearTimeout(timer);
     // Driver errors can contain SQL and bound parameters. The inspection is
     // user-visible, so surface a stable reason rather than the raw query.
     const inspectionFailed = tool.name === "workspace_readiness_inspect";
-    const message = inspectionFailed
-      ? "workspace_readiness_unavailable"
-      : error instanceof Error
-        ? error.message
-        : String(error);
-    const closed = await step(() =>
-      finishExecution({
-        organizationId: agent.organizationId,
-        executionId,
+    // Tool and database exceptions can include SQL parameters or credentials.
+    // Persist a stable reason, never arbitrary exception text.
+    const message = toolReturned
+      ? "settlement_failed"
+      : inspectionFailed ? "workspace_readiness_unavailable" : "worker_execution_failed";
+    try {
+      const settled = await step(() => settleWorkerFailure(agent as never, {
+        taskId: input.taskId, executionId, durationMs,
         status: aborted ? "timed_out" : "failed",
-        durationMs,
-        error: aborted
-          ? `timeout_after_${tool.timeoutMs}ms`
-          : message.slice(0, 2000),
-      })
-    );
-    if (closed) {
-      await step(() =>
-        reportTask(agent as never, {
-          taskId: input.taskId,
-          status: "failed",
-          evidence: aborted
-            ? `${tool.name} timed out after ${tool.timeoutMs}ms.`
-            : `${tool.name} threw: ${message}`.slice(0, 4000),
-        })
-      );
+        error: refused ?? (aborted ? `timeout_after_${tool.timeoutMs}ms` : message.slice(0, 2000)),
+        evidence: refused ? `Tool start refused: ${refused}.`
+          : aborted ? `${tool.name} timed out after ${tool.timeoutMs}ms.`
+          : toolReturned ? `Worker settlement failed: ${message}.`
+          : `${tool.name} threw: ${message}`.slice(0, 4000),
+      }));
+      if (!settled) {
+        return await rejectedSettlement(durationMs);
+      }
+    } catch {
+      // The database may still be unavailable. Do not leak its exception or
+      // claim durable settlement; the live lease remains available for recovery.
+      return { ok: false, taskId: input.taskId, executionId, status: "failed", tool: tool.name, error: "settlement_failed" };
     }
     return {
       ok: false,
@@ -590,11 +620,11 @@ export async function runTask(
       executionId,
       status: aborted ? "timed_out" : "failed",
       tool: tool.name,
-      error: aborted
+      error: refused ?? (aborted
         ? "timeout"
-        : inspectionFailed
-          ? "workspace_readiness_unavailable"
-          : "tool_error",
+        : toolReturned
+          ? "settlement_failed"
+          : inspectionFailed ? "workspace_readiness_unavailable" : "tool_error"),
     };
   } finally {
     clearTimeout(timer);

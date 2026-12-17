@@ -116,7 +116,7 @@ async function POSTHandler(request: Request) {
       // Closed by design (for example the platform connection must not point at production).
       return Response.json({ error: message }, { status: 503 });
     }
-    return Response.json({ error: "scheduler_failed", detail: message.slice(0, 300) }, { status: 500 });
+    return Response.json({ error: "scheduler_failed" }, { status: 500 });
   }
 }
 

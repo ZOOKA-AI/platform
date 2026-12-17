@@ -17,12 +17,13 @@ const holder = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/agents/commander-scope", () => ({
-  withCommanderTenant: <T,>(handler: T) => handler,
+vi.mock("@/lib/agents/admission", () => ({
+  admittedStep: () => (work: () => Promise<unknown>) => work(),
+  admitWorkspaceRun: async () => true,
 }));
 vi.mock("@/lib/agents/command-center", () => ({
   authenticateAgent: async () => holder.agent,
-  listTasks: async () => {
+  workerCandidates: async () => {
     holder.listCalls += 1;
     return [{ id: "11111111-1111-4111-8111-111111111111", title: "queued work", status: "pending" }];
   },
@@ -55,7 +56,7 @@ const baseAgent = {
   id: "agent-1",
   organizationId: "org-a",
   status: "active",
-  scopes: ["task:claim"],
+  scopes: ["task:claim", "task:report"],
   environment: "production",
 };
 

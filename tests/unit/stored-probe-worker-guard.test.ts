@@ -22,19 +22,25 @@ vi.mock("@/lib/agents/command-center", () => ({
   startExecution: async () => ({ ok: true, execution: { id: "execution-1" } }),
   reportTask: async () => true,
   reportLoadedSkill: async () => true,
+  settleWorkerFailure: async () => true,
+  settleWorkerSuccess: async () => true,
   finishExecution: async () => {},
   latestExecution: async () => null,
-  authenticateAgent: async () => ({ id: "agent-1", organizationId: "org-a", allowedTools: null }),
-  listTasks: async () => [],
+  authenticateAgent: async () => ({ id: "agent-1", organizationId: "org-a", scopes: ["task:claim", "task:report"], allowedTools: null }),
+  workerCandidates: async () => [{ id: "11111111-1111-4111-8111-111111111111" }],
 }));
 vi.mock("@/lib/agents/agent-tools", () => ({
   agentAllowsTool: () => true,
   permissionsRequiringApproval: () => [],
   toolCatalog: () => [{ id: "github_repo_probe" }, { id: "github_repo_inspect" }],
 }));
-vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderTenant: (handler: unknown) => handler }));
+vi.mock("@/lib/agents/admission", () => ({
+  admittedStep: () => (work: () => Promise<unknown>) => work(),
+  admitWorkspaceRun: async () => true,
+}));
 vi.mock("@/lib/agents/worker-lease", () => ({
   HEARTBEAT_MS: 30000,
+  LEASE_MS: 90000,
   heartbeat: async () => true,
   idempotencyKey: () => "idempotency",
   leaseDeadline: () => new Date(),

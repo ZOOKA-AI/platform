@@ -1,5 +1,10 @@
 {
   "framework": "nextjs",
+  "git": {
+    "deploymentEnabled": {
+      "codex/queue-integration-ci-only": false
+    }
+  },
   "crons": [
     {
       "path": "/api/agents/scheduler",

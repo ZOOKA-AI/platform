@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { agentAllowsTool, toolCatalog } from "@/lib/agents/agent-tools";
-import { authenticateAgent, listTasks } from "@/lib/agents/command-center";
-import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { authenticateAgent, workerCandidates } from "@/lib/agents/command-center";
+import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import { executionReport, runTask } from "@/lib/agents/worker";
 import { validateJson } from "@/lib/validation/api";
 
@@ -49,32 +49,33 @@ async function POSTHandler(request: Request) {
     );
   }
 
-  let taskId = parsed.data.taskId;
-  if (!taskId) {
-    const pending = await listTasks({
-      organizationId: agent.organizationId,
-      status: "pending",
-      limit: 1,
-    });
-    const next = pending[0];
-    if (!next) return reply({ ok: true, ran: false, reason: "queue_empty" }, 200);
-    taskId = next.id;
+  if (!Array.isArray(agent.scopes) || !agent.scopes.includes("task:claim") || !agent.scopes.includes("task:report")) {
+    return reply({ error: "forbidden" }, 403);
   }
+  // Each phase commits independently. The claim lock must end before tool I/O.
+  const step = admittedStep(agent.organizationId);
+  const { tool, payload } = parsed.data;
+  const requestedId = parsed.data.taskId;
+  const taskId = (await step(() => workerCandidates(agent, tool, requestedId)))[0]?.id;
+  if (!taskId && requestedId) return reply({ error: "task_unavailable" }, 409);
+  if (!taskId) return reply({ ok: true, ran: false, reason: "queue_empty" }, 200);
 
-  const outcome = await runTask(agent as never, {
+  const outcome = await runTask(agent, {
     taskId,
-    tool: parsed.data.tool,
-    payload: parsed.data.payload,
+    tool,
+    payload,
+    step,
+    admission: () => admitWorkspaceRun(agent.organizationId),
   });
 
   return reply(
     {
       ok: outcome.ok,
       outcome,
-      execution: await executionReport(agent.organizationId, taskId),
+      execution: await step(() => executionReport(agent.organizationId, taskId)),
     },
     outcome.ok ? 200 : 409
   );
 }
 
-export const POST = withCommanderTenant(POSTHandler);
+export const POST = POSTHandler;

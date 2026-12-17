@@ -16,15 +16,19 @@ const holder = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderTenant: <T,>(handler: T) => handler }));
+vi.mock("@/lib/agents/admission", () => ({
+  admittedStep: () => (work: () => Promise<unknown>) => work(),
+  admitWorkspaceRun: async () => true,
+}));
 vi.mock("@/lib/agents/command-center", () => ({
   authenticateAgent: async () => ({
     id: "agent-1",
     organizationId: "org-a",
+    scopes: ["task:claim", "task:report"],
     allowedTools: ["github_repo_inspect"],
     status: "active",
   }),
-  listTasks: async () => [
+  workerCandidates: async () => [
     { id: "22222222-2222-4222-8222-222222222222", payload: { repo: "ZOOKA-AI/chatbot" } },
   ],
 }));
@@ -72,7 +76,7 @@ describe("the route never invents a payload", () => {
 
   test("an empty queue runs nothing and says so", async () => {
     const mod = await import("@/lib/agents/command-center");
-    const spy = vi.spyOn(mod, "listTasks").mockResolvedValueOnce([] as never);
+    const spy = vi.spyOn(mod, "workerCandidates").mockResolvedValueOnce([] as never);
     const response = await post({ tool: "github_repo_inspect" });
     const body = await response.json();
     assert.equal(body.ran, false);

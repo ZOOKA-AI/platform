@@ -56,6 +56,17 @@ describe("every Commander route runs inside the tenant scope", () => {
   test(file.replace("app/api/agents/", ""), () => {
       const source = readFileSync(file, "utf8");
 
+    if (file === join(ROOT, "worker/route.ts")) {
+      // The worker must commit its tenant claim before tool I/O and re-enter for reporting.
+      assert.match(source, /export const POST = POSTHandler;/);
+      assert.match(source, /const agent = await authenticateAgent\(request\);/);
+      assert.match(source, /const step = admittedStep\(agent.organizationId\);/);
+      assert.match(source, /step\(\(\) => workerCandidates\(agent, tool, requestedId\)\)/);
+      assert.match(source, /runTask\(agent, \{[^}]*step,\s*admission: \(\) => admitWorkspaceRun\(agent.organizationId\)/);
+      assert.match(source, /step\(\(\) => executionReport\(agent.organizationId, taskId\)\)/);
+      assert.deepEqual(source.match(/export (?:const|async function) (?:GET|POST|PUT|PATCH|DELETE)\b/g), ["export const POST"]);
+      return;
+    }
     if (platformRoute) {
       // A platform route must authenticate itself and delegate per-tenant work.
       assert.match(source, new RegExp(platformRoute.token));

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -13,6 +15,12 @@ import { afterAll, beforeAll, test, describe, vi } from "vitest";
  */
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/evolution/daily-trigger", () => ({
+  evolutionWorkspaces: () => [],
+  enqueueDailyEvolution: async () => [],
+  findPreviousPendingEvolution: async () => [],
+}));
+vi.mock("@/lib/ops/owner-alerts", () => ({ checkStuckTasks: async () => null }));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
@@ -20,7 +28,9 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 
+import * as schedules from "@/lib/agents/schedule";
 import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
+import { WORKER_TOOLS } from "@/lib/agents/worker";
 import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { createTask } from "@/lib/agents/command-center";
@@ -223,6 +233,39 @@ describe.skipIf(!ready)("scheduler", () => {
     assert.equal(again.attempted, 0, "nothing is dispatched twice");
   });
 
+  test("held workspaces cannot hide a runnable one beyond the scan bound: the next pass resumes", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const [held] = await queue(ORG_A, 1);
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+                values (${held}, ${ORG_A}, 'owner sign-off', 'pending')`;
+    const [ready] = await queue(ORG_B, 1);
+    // One workspace per pass: the oldest is held, so the first pass finds nothing to run but
+    // records where it stopped; the second starts after it and reaches the runnable workspace.
+    const first = await runScheduler({ batchSize: 1, globalLimit: 1, perOrganizationLimit: 1, maxWorkspaceScan: 1, fetchImpl: okFetch });
+    assert.equal(first.attempted, 0);
+    const [firstRow] = await admin`select detail from "SchedulerRun" where id = ${String(first.schedulerRunId)}`;
+    assert.equal((firstRow.detail as { queue: { resumeAfter: { organizationId: string } } }).queue.resumeAfter.organizationId, ORG_A);
+    const second = await runScheduler({ batchSize: 1, globalLimit: 1, perOrganizationLimit: 1, maxWorkspaceScan: 1, fetchImpl: okFetch });
+    assert.deepEqual(second.outcomes.map((o) => o.taskId), [ready]);
+    const [secondRow] = await admin`select detail from "SchedulerRun" where id = ${String(second.schedulerRunId)}`;
+    assert.equal((secondRow.detail as { queue: { resumeAfter: unknown } }).queue.resumeAfter, null);
+  });
+
+  test("an old pending approval does not hide a newer decision", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const [held] = await queue(ORG_A, 1);
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status,"createdAt")
+                values (${held}, ${ORG_A}, 'first request', 'pending', now() - interval '1 hour')`;
+    await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status,"decidedBy","decidedAt")
+                values (${held}, ${ORG_A}, 'second request', 'rejected', 'owner', now())`;
+    const result = await runScheduler({ batchSize: 2, globalLimit: 2, perOrganizationLimit: 2, fetchImpl: okFetch });
+    assert.deepEqual(result.outcomes.map((o) => o.taskId), [held], "the newest decision releases it");
+  });
+
   test("a workspace may run two tasks in one pass, and they run side by side", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentApproval"`;
@@ -298,6 +341,84 @@ describe.skipIf(!ready)("scheduler", () => {
     assert.match(task.evidence, /Lease expired.*Closed by recovery/);
   });
 
+  test("an expired paid-media attempt is closed once and never dispatched on either pass", async () => {
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const [taskId] = await queue(ORG_A, 1);
+    await admin`update "AgentTask"
+      set status='in_progress', "ownerAgentId"=${AGENT_A}, payload='{"tool":"studio_ai_generate"}'
+      where id=${taskId}`;
+    const [original] = await admin`insert into "AgentExecution"
+      ("taskId","organizationId","agentId",tool,attempt,status,"leaseExpiresAt","startedAt")
+      values (${taskId}, ${ORG_A}, ${AGENT_A}, 'studio_ai_generate', 1, 'running',
+              now() - interval '5 minutes', now() - interval '6 minutes') returning id`;
+
+    const { GET } = await import("@/app/api/agents/scheduler/route");
+    const token = randomUUID();
+    vi.stubEnv("CRON_SECRET", token);
+    const endpoint = "http://localhost/api/agents/scheduler";
+    // Keep the registry's real retry policy. A regression must never reach generation or network I/O.
+    const generate = vi.spyOn(WORKER_TOOLS.studio_ai_generate, "run")
+      .mockRejectedValue(new Error("unexpected generation"));
+    const outbound = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected request"));
+    const materialise = vi.spyOn(schedules, "materialiseDueSchedules")
+      .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
+    try {
+      assert.equal((await GET(new Request(endpoint))).status, 401);
+      // Simulate a debit committed just before the crash. The provider never runs.
+      // Exercise the production credit methods using only a new loopback CI database.
+      const ledger = inQueueGate ? await import("@/lib/saas/credits") : null;
+      const debit = { organizationId: ORG_A, credits: 10, key: "spend:" + original.id, reference: taskId };
+      if (ledger) {
+        const { adminUrl } = await createGateQueueDatabase("zooka_recovery_ledger_test");
+        const fixture = postgres(adminUrl, { max: 1 });
+        try {
+          await fixture.unsafe('CREATE TABLE "User" (id uuid primary key); CREATE TABLE "Organization" (id uuid primary key);');
+          await fixture.unsafe(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0077_credit_ledger.sql"), "utf8"));
+          await fixture`insert into "Organization" (id) values (${ORG_A})`;
+        } finally {
+          await fixture.end();
+        }
+        ledger.useCreditsDatabase(adminUrl);
+        assert.ok((await ledger.grantCredits({ organizationId: ORG_A, credits: 100, key: "topup:" + original.id })).ok);
+        const first = await ledger.spendCredits(debit);
+        assert.ok(first.ok && !first.duplicate && first.balance === 90);
+      }
+      for (const reclaimed of [1, 0]) {
+        const response = await GET(new Request(endpoint, { headers: { authorization: "Bearer " + token } }));
+        assert.equal(response.status, 200);
+        const { result: pass } = await response.json();
+        if (ledger) {
+          const replay = await ledger.spendCredits(debit);
+          assert.ok(replay.ok && replay.duplicate && replay.balance === 90);
+          assert.equal(await ledger.creditBalance(ORG_A), 90);
+        }
+        assert.equal(pass.ran, true);
+        assert.equal(pass.reclaimed, reclaimed);
+        assert.equal(pass.attempted, 0);
+        assert.deepEqual(pass.outcomes, []);
+        const [task] = await admin`select status from "AgentTask"
+          where id=${taskId} and "organizationId"=${ORG_A}`;
+        assert.equal(task.status, "failed");
+        const attempts = await admin`select id, status, error, "leaseExpiresAt"
+          from "AgentExecution" where "taskId"=${taskId}`;
+        assert.equal(attempts.length, 1);
+        assert.equal(attempts[0].id, original.id);
+        assert.equal(attempts[0].status, "timed_out");
+        assert.equal(attempts[0].error, "lease_expired");
+        assert.equal(attempts[0].leaseExpiresAt, null);
+        assert.equal(generate.mock.calls.length, 0);
+        assert.equal(outbound.mock.calls.length, 0);
+      }
+    } finally {
+      materialise.mockRestore();
+      outbound.mockRestore();
+      generate.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   test("every pass is recorded, so an idle queue can be explained", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
@@ -319,4 +440,53 @@ describe.skipIf(!ready)("scheduler", () => {
     const [row] = await admin`select status from "SchedulerRun" where id = ${String(result.schedulerRunId)}`;
     assert.equal(row.status, "finished");
   });
+
+  test.each([false, true])("21-row backlog drains eligible tasks once (schedule failure: %s)", async (failure) => {
+    await admin`delete from "SchedulerRun"`;
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentDecision"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const materialise = vi.spyOn(schedules, "materialiseDueSchedules");
+    if (failure) materialise.mockRejectedValue(new Error("simulated schedule outage"));
+    else materialise.mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
+    try {
+      const held = await queue(ORG_A, 5);
+      for (const task of held) {
+        await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status) values (${task}, ${ORG_A}, 'held', 'pending')`;
+      }
+      const eligible = [...await queue(ORG_A, 8), ...await queue(ORG_B, 8)];
+      await admin`update "AgentTask" set payload = '{"repo":"zooka-ai/chatbot"}', "createdAt" = now() - interval '15 minutes'`;
+      const observed = new Set<string>();
+      const config = { batchSize: 1, globalLimit: 1, perOrganizationLimit: 1, fetchImpl: okFetch };
+      for (let i = 0; i < 16; i++) {
+        const result = await runScheduler(config);
+        assert.equal(result.attempted, 1);
+        assert.equal(result.succeeded, 1, JSON.stringify(result.outcomes));
+        const id = result.outcomes[0].taskId;
+        assert.ok(eligible.includes(id) && !observed.has(id));
+        observed.add(id);
+      }
+      assert.equal((await runScheduler(config)).attempted, 0);
+      const rows = await admin`select t.id,t.status,count(e.id)::int n,
+        count(e.id) filter (where e."organizationId"=t."organizationId" and e.status='succeeded')::int ok
+        from "AgentTask" t left join "AgentExecution" e on e."taskId"=t.id group by t.id`;
+      assert.equal(rows.length, 21);
+      for (const row of rows) {
+        const waiting = held.includes(row.id);
+        assert.equal(row.status, waiting ? "pending" : "completed");
+        assert.equal(row.n, waiting ? 0 : 1);
+        assert.equal(row.ok, row.n);
+      }
+      const [count] = await admin`select count(*)::int n from "AgentApproval" where status='pending'`;
+      assert.equal(count.n, 5);
+      const runs = await admin`select detail from "SchedulerRun"`;
+      assert.equal(runs.length, 17);
+      for (const run of runs) {
+        assert.equal(run.detail.materialiseError, failure ? "schedule_materialisation_failed" : null);
+      }
+    } finally {
+      materialise.mockRestore();
+    }
+  }, 90000);
 });
