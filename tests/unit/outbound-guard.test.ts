@@ -113,6 +113,58 @@ describe("assessing an endpoint", () => {
 });
 
 describe("fetching with redirects", () => {
+  test("only the canonical URL approved for each hop reaches the transport", async () => {
+    const requested: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      requested.push(String(input));
+      return requested.length === 1
+        ? new Response(null, {
+            status: 302,
+            headers: { location: "../result?q=1#private" },
+          })
+        : new Response("ok");
+    };
+    await guardedFetch(
+      "https://GPU.example.com:443/worker/./prompt#private",
+      {},
+      { env: {}, resolve: publicResolve, fetchImpl }
+    );
+    assert.deepEqual(requested, [
+      "https://gpu.example.com/worker/prompt",
+      "https://gpu.example.com/result?q=1",
+    ]);
+  });
+
+  test("a Host header cannot override the approved authority", async () => {
+    const fetchImpl = vi.fn(async () => new Response("unexpected"));
+    await assert.rejects(
+      guardedFetch(
+        "https://gpu.example.com/prompt",
+        { headers: { Host: "other.example.com" } },
+        { env: {}, resolve: publicResolve, fetchImpl }
+      ),
+      /outbound_blocked:invalid_authority/
+    );
+    assert.equal(fetchImpl.mock.calls.length, 0);
+  });
+
+  test("the transport uses the same header snapshot as the guard", async () => {
+    const headers = new Headers({ "x-qa-scope": "first" });
+    const resolve = () => {
+      headers.set("x-qa-scope", "changed");
+      return publicResolve();
+    };
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      assert.equal(new Headers(init?.headers).get("x-qa-scope"), "first");
+      return new Response("ok");
+    };
+    await guardedFetch(
+      "https://gpu.example.com/prompt",
+      { headers },
+      { env: {}, resolve, fetchImpl }
+    );
+  });
+
   test("a redirect to the metadata service is refused before it is requested", async () => {
     const requested: string[] = [];
     const fetchImpl = (async (url: string) => {

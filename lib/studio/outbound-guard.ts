@@ -193,7 +193,7 @@ export async function assessOutbound(
     addresses.length > 0 &&
     addresses.every((a) => !isMetadataAddress(a))
   ) {
-    return { ok: true, url: raw, addresses };
+    return { ok: true, url: new URL(raw.trim()).href, addresses };
   }
   return { ok: false, reason: base.reason, detail: base.detail };
 }
@@ -220,18 +220,13 @@ async function safeResolve(
 }
 
 /**
- * fetch, with every hop assessed.
- *
- * Redirects are handled by hand so that a 302 to the metadata service is a refusal rather than a request.
- */
-/**
  * A dispatcher whose only DNS answer is the set of addresses that just passed
  * assessOutbound. fetch would otherwise resolve the hostname a second time, and a
  * hostile DNS server could answer the check with a public address and the
  * connection with 169.254.169.254 or 10.x (DNS rebinding / TOCTOU). The Host
  * header and TLS SNI still carry the original hostname, so certificates verify.
  */
-export function pinnedDispatcher(addresses: string[]): Agent {
+export function pinnedDispatcher(addresses: string[], hostname: string): Agent {
   const vetted: LookupAddress[] = addresses.map((address) => {
     const canonical = normalizeAddress(address);
     return { address: canonical, family: isIP(canonical) === 6 ? 6 : 4 };
@@ -239,10 +234,13 @@ export function pinnedDispatcher(addresses: string[]): Agent {
   return new Agent({
     connect: {
       lookup: (
-        _hostname: string,
+        requestedHost: string,
         opts: { all?: boolean },
         callback: (...args: unknown[]) => void
       ) => {
+        if (requestedHost !== hostname) {
+          return callback(new Error("outbound_blocked:host_mismatch"));
+        }
         if (vetted.length === 0) {
           return callback(new Error("outbound_blocked:no_vetted_address"));
         }
@@ -273,7 +271,15 @@ export async function guardedFetch(
   let current = raw;
   let method = init.method ?? "GET";
   let body = init.body;
-  let hopInit = init;
+  // Validate and send one snapshot, even when the caller supplied getters
+  // or mutable headers. Preserve plain header records for provider adapters.
+  let hopInit = { ...init };
+  if (hopInit.headers) {
+    hopInit.headers =
+      Symbol.iterator in hopInit.headers
+        ? new Headers(hopInit.headers)
+        : { ...hopInit.headers };
+  }
 
   for (let hop = 0; hop <= maxHops; hop += 1) {
     const verdict = await assessOutbound(current, options);
@@ -281,18 +287,22 @@ export async function guardedFetch(
       throw new OutboundBlocked(verdict.reason, current, verdict.detail);
     }
 
-    // The target on this line has just passed assessOutbound above, and every hop
-    // after it is assessed the same way before it is requested, which is why fetch
-    // is called with redirect: "manual" instead of letting it follow.
-    // CodeQL cannot see through a hand-written guard, so the flow is marked here
-    // rather than weakening the check: tests/unit/outbound-guard.test.ts fails if
-    // the assessment above is ever removed.
-    // codeql[js/request-forgery]
-    // The connection is pinned to the addresses assessed on this hop, never re-resolved.
-    const dispatcher = pinnedDispatcher(verdict.addresses ?? []);
+    // Send only the canonical URL approved for this hop. Neither the caller nor
+    // a redirect can supply a different Host header for the pinned connection.
+    const target = new URL(verdict.url);
+    target.hash = "";
+    if (
+      (target.protocol !== "https:" && target.protocol !== "http:") ||
+      target.username ||
+      target.password ||
+      new Headers(hopInit.headers).has("host")
+    ) {
+      throw new OutboundBlocked("invalid_authority", current);
+    }
+    const dispatcher = pinnedDispatcher(verdict.addresses, target.hostname);
     let response: Response;
     try {
-      response = await doFetch(current, {
+      response = await doFetch(target.href, {
         ...hopInit,
         method,
         body,
@@ -313,7 +323,7 @@ export async function guardedFetch(
     }
 
     // 303, and 301/302 on POST, become a GET without a body, which is what the client would have done.
-    const next = new URL(location, current).toString();
+    const next = new URL(location, target);
     if (
       response.status === 303 ||
       ((response.status === 301 || response.status === 302) &&
@@ -323,7 +333,7 @@ export async function guardedFetch(
       method = "GET";
       body = undefined;
     }
-    if (new URL(next).origin !== new URL(current).origin) {
+    if (next.origin !== target.origin) {
       if (body != null || !["GET", "HEAD"].includes(method.toUpperCase())) {
         throw new OutboundBlocked("cross_origin_replay", current);
       }
@@ -335,7 +345,7 @@ export async function guardedFetch(
         referrerPolicy: "no-referrer",
       };
     }
-    current = next;
+    current = next.href;
   }
   throw new OutboundBlocked("too_many_redirects", raw);
 }

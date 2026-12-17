@@ -108,6 +108,38 @@ describe("access token", () => {
     });
   });
 
+  test("produces an interoperable HS256 signature", async () => {
+    const [header, payload, signature] = token.token.split(".");
+    expect(JSON.parse(Buffer.from(header, "base64url").toString())).toEqual({
+      alg: "HS256",
+      typ: "JWT",
+    });
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const verified = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      new Uint8Array(Buffer.from(signature, "base64url")),
+      new TextEncoder().encode(`${header}.${payload}`)
+    );
+    expect(verified).toBe(true);
+  });
+
+  test("rejects a token with a different protected header", () => {
+    const [, payload, signature] = token.token.split(".");
+    const header = Buffer.from(JSON.stringify({ alg: "none" })).toString(
+      "base64url"
+    );
+    expect(() =>
+      verifyAccessToken(`${header}.${payload}.${signature}`, secret)
+    ).toThrow("token_malformed");
+  });
+
   test("cannot be verified with another secret", () => {
     expect(() => verifyAccessToken(token.token, "another-secret")).toThrow(
       "token_signature_invalid"
