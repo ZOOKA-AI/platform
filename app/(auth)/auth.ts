@@ -1,3 +1,5 @@
+import { checkPasswordFactor } from "@/lib/auth/password-factor";
+import { platformAuditLog } from "@/lib/db/schema";
 import { compare } from "bcrypt-ts";
 import NextAuth, { type DefaultSession } from "next-auth";
 import type { DefaultJWT } from "next-auth/jwt";
@@ -9,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { DUMMY_PASSWORD } from "@/lib/auth/dummy-password";
 import { loginAttemptAllowed, loginSucceeded } from "@/lib/auth/throttle";
 import {
+  adminDb,
   createGuestUser,
   createUser,
   ensureUserWorkspace,
@@ -114,7 +117,7 @@ export const {
       : []),
     Credentials({
       credentials: {},
-      async authorize({ email: rawEmail, password }: any, request?: Request) {
+      async authorize({ email: rawEmail, password, factorCode }: any, request?: Request) {
         // Registration stores normalized addresses. Apply the same casing and
         // whitespace rules here, including direct credentials callbacks.
         const email = String(rawEmail ?? "").trim().toLowerCase();
@@ -147,6 +150,9 @@ export const {
           return null;
         }
 
+        if (!(await checkPasswordFactor(user.id, String(factorCode ?? "").trim()))) {
+          return null;
+        }
         loginSucceeded(String(email ?? ""));
         return { ...user, type: "regular" };
       },
@@ -236,6 +242,18 @@ export const {
         token.organizationRole = workspace.role as OrganizationRole;
       }
 
+      if (user && token.id && token.type === "regular") {
+        try {
+          await adminDb().insert(platformAuditLog).values({
+            actorUserId: token.id,
+            action: "account.sign_in",
+            target: account?.provider ?? "account",
+            outcome: "allowed",
+          });
+        } catch {
+          console.warn("Sign-in history unavailable");
+        }
+      }
       return token;
     },
     session({ session, token }) {

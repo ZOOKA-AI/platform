@@ -149,11 +149,6 @@ export function WorkspaceNavigationSearch({
                     >
                       <Icon aria-hidden="true" />
                       <span>{label}</span>
-                      {item.id === "notifications" && (
-                        <span className="ms-auto rounded-full border px-2 py-0.5 text-[10px]">
-                          {isArabic ? "غير جاهز" : "Not ready"}
-                        </span>
-                      )}
                     </CommandItem>
                   );
                 })}

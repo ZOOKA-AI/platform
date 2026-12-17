@@ -2,7 +2,8 @@
   "framework": "nextjs",
   "git": {
     "deploymentEnabled": {
-      "codex/queue-integration-ci-only": false
+      "codex/queue-integration-ci-only": false,
+      "codex/settings-six-controls": false
     }
   },
   "crons": [

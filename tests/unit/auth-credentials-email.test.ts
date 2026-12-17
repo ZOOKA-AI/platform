@@ -31,6 +31,7 @@ type AuthConfiguration = {
 };
 
 const mocks = vi.hoisted(() => ({
+  execute: vi.fn(),
   config: null as AuthConfiguration | null,
   getUser: vi.fn(),
   createGuestUser: vi.fn(),
@@ -60,6 +61,7 @@ vi.mock("@/lib/auth/dummy-password", () => ({
   DUMMY_PASSWORD: hashSync("synthetic-dummy-password", 4),
 }));
 vi.mock("@/lib/db/queries", () => ({
+  adminDb: () => ({ execute: mocks.execute }),
   getUser: mocks.getUser,
   createGuestUser: mocks.createGuestUser,
   createUser: mocks.createUser,
@@ -120,6 +122,7 @@ afterAll(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.execute.mockReset().mockResolvedValue([{ installed: false, filtered: null }]);
   for (const email of [EMAIL, UNKNOWN_EMAIL]) {
     loginThrottle.reset(`login:${email}`);
   }
@@ -141,6 +144,11 @@ beforeEach(() => {
 });
 
 describe("credentials email normalization", () => {
+  it("requires a second factor after a normalized password login when enrolled", async () => {
+    mocks.execute.mockResolvedValueOnce([{ installed: true, filtered: false }])
+      .mockResolvedValueOnce([{ user_id: user.id }]);
+    expect(await attempt(EMAIL)).toBeNull();
+  });
   it.each([
     "Qa-Credentials@Example.Invalid",
     `  ${EMAIL}  `,

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronUp } from "lucide-react";
-import Image from "next/image";
+import { useProfile } from "@/components/settings/use-profile";
 import { useRouter } from "next/navigation";
 import type { User } from "next-auth";
 import { signOut, useSession } from "next-auth/react";
@@ -24,6 +24,7 @@ import { toast } from "./toast";
 
 export function SidebarUserNav({ user }: { user: User }) {
   const router = useRouter();
+  const display = useProfile(user.id).data ?? { name: "", photo: "" };
   const { data, status } = useSession();
   const { setTheme, resolvedTheme } = useTheme();
 
@@ -51,15 +52,13 @@ export function SidebarUserNav({ user }: { user: User }) {
                 className="h-10 bg-background data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
                 data-testid="user-nav-button"
               >
-                <Image
-                  alt={user.email ?? "User Avatar"}
-                  className="rounded-full"
-                  height={24}
-                  src={`https://avatar.vercel.sh/${user.email}`}
-                  width={24}
-                />
+                {display.photo ? (
+                  <img alt="" className="size-6 rounded-full" src={display.photo} />
+                ) : (
+                  <span className="grid size-6 place-items-center rounded-full bg-muted">{(display.name || user.email || "?").slice(0, 1)}</span>
+                )}
                 <span className="truncate" data-testid="user-email">
-                  {isGuest ? "Guest" : user?.email}
+                  {isGuest ? "Guest" : display.name || user?.email}
                 </span>
                 <ChevronUp className="ml-auto" />
               </SidebarMenuButton>
