@@ -1,5 +1,5 @@
 export const consentKey = "zooka-cookie-consent";
-export const alertKey = (id: string) => "zooka:reply-alert:" + id;
+export const alertKey = (id: string) => `zooka:reply-alert:${id}`;
 export const changed = "zooka:preference-changed";
 
 export function read(key: string) {
@@ -12,8 +12,11 @@ export function read(key: string) {
 
 export function save(key: string, value: string | null) {
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    if (value === null) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, value);
+    }
     window.dispatchEvent(new Event(changed));
     return true;
   } catch {

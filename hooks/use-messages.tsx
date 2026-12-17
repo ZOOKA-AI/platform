@@ -1,7 +1,7 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { useSession } from "next-auth/react";
+import { useEffect, useRef, useState } from "react";
 import { alertKey, read, watch } from "@/lib/settings/preferences";
-import { useRef, useEffect, useState } from "react";
 import type { ChatMessage } from "@/lib/types";
 import { useScrollToBottom } from "./use-scroll-to-bottom";
 
@@ -25,16 +25,27 @@ export function useMessages({
   useEffect(() => {
     const previous = streaming.current;
     streaming.current = status === "streaming" ? id : undefined;
-    if (!id || previous !== id || status !== "ready" || !document.hidden ||
-        read(alertKey(id)) !== "accepted") return;
+    if (
+      !id ||
+      previous !== id ||
+      status !== "ready" ||
+      !document.hidden ||
+      read(alertKey(id)) !== "accepted"
+    ) {
+      return;
+    }
     const original = document.title;
-    const marked = "● ZOOKA · " + original;
+    const marked = `● ZOOKA · ${original}`;
     document.title = marked;
     const clear = () => {
-      if (document.title === marked) document.title = original;
+      if (document.title === marked) {
+        document.title = original;
+      }
     };
     const stop = watch(() => {
-      if (read(alertKey(id)) !== "accepted") clear();
+      if (read(alertKey(id)) !== "accepted") {
+        clear();
+      }
     });
     document.addEventListener("visibilitychange", clear);
     return () => {

@@ -9,23 +9,34 @@
  */
 
 import postgres from "postgres";
-import { candidateReader, executeWorkerTask } from "./execute-worker-task";
-
 import { workerConfig } from "../../lib/platform/config";
-
+import { candidateReader, executeWorkerTask } from "./execute-worker-task";
 
 const config = workerConfig();
 const log = (event: string, detail: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ at: new Date().toISOString(), service: "worker", worker: config.worker.id, event, ...detail }));
+  console.log(
+    JSON.stringify({
+      at: new Date().toISOString(),
+      service: "worker",
+      worker: config.worker.id,
+      event,
+      ...detail,
+    })
+  );
 
-const sql = postgres(config.database.url, { max: config.worker.concurrency + 1, onnotice: () => {} });
+const sql = postgres(config.database.url, {
+  max: config.worker.concurrency + 1,
+  onnotice: () => undefined,
+});
 
 let stopping = false;
 const inFlight = new Set<Promise<void>>();
 
 function installSignalHandlers() {
   const stop = (signal: string) => {
-    if (stopping) return;
+    if (stopping) {
+      return;
+    }
     stopping = true;
     log("shutdown_requested", { signal, inFlight: inFlight.size });
     const deadline = setTimeout(() => {
@@ -33,8 +44,8 @@ function installSignalHandlers() {
       process.exit(1);
     }, config.worker.shutdownGraceMs);
     deadline.unref();
-    void Promise.allSettled([...inFlight]).then(async () => {
-      await sql.end({ timeout: 5 }).catch(() => {});
+    Promise.allSettled([...inFlight]).then(async () => {
+      await sql.end({ timeout: 5 }).catch(() => undefined);
       log("shutdown_complete");
       process.exit(0);
     });
@@ -55,7 +66,9 @@ let lastBeatAt = 0;
  */
 async function idleBeat() {
   const now = Date.now();
-  if (now - lastBeatAt < IDLE_BEAT_MS) return;
+  if (now - lastBeatAt < IDLE_BEAT_MS) {
+    return;
+  }
   lastBeatAt = now;
   try {
     await sql`
@@ -74,7 +87,10 @@ async function idleBeat() {
 
 async function main() {
   installSignalHandlers();
-  log("worker_started", { concurrency: config.worker.concurrency, pollMs: config.worker.pollIntervalMs });
+  log("worker_started", {
+    concurrency: config.worker.concurrency,
+    pollMs: config.worker.pollIntervalMs,
+  });
 
   while (!stopping) {
     const started = Date.now();
@@ -84,10 +100,15 @@ async function main() {
       if (slots > 0) {
         const batch = await candidates(slots);
         for (const task of batch) {
-          if (stopping) break;
+          if (stopping) {
+            break;
+          }
           const promise = executeWorkerTask(task, sql, config.worker.tool, log)
             .catch(() => {
-              log("task_dispatch_failed", { taskId: task.id, error: "worker_operation_failed" });
+              log("task_dispatch_failed", {
+                taskId: task.id,
+                error: "worker_operation_failed",
+              });
             })
             .finally(() => inFlight.delete(promise));
           inFlight.add(promise);
@@ -100,8 +121,10 @@ async function main() {
     }
 
     const elapsed = Date.now() - started;
-    await new Promise((resolve) => setTimeout(resolve, Math.max(250, config.worker.pollIntervalMs - elapsed)));
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.max(250, config.worker.pollIntervalMs - elapsed))
+    );
   }
 }
 
-void main();
+main();

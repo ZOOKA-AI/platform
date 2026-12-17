@@ -12,7 +12,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: 4a01235705d16e5c25c6aab9016a9d60d6ea5a7d
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -23,7 +22,6 @@ jobs:
       - name: Inspect safe lint fixes in the disposable checkout
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = '4a01235705d16e5c25c6aab9016a9d60d6ea5a7d'
           files=(
             'app/(auth)/auth.ts'
             'app/(auth)/login/login-client.tsx'
@@ -93,7 +91,6 @@ jobs:
             'tests/unit/workspace-settings-webhook.test.ts'
           )
           echo "Checking ${#files[@]} files"
-          pnpm exec biome lint --only=style/useBlockStatements --only=style/useConsistentTypeDefinitions --only=style/useConsistentArrayType --only=style/useTemplate --write --unsafe --max-diagnostics=none "${files[@]}" || echo "Inspect suggested edits"
           pnpm exec biome check --write --max-diagnostics=none --reporter=summary "${files[@]}" || echo "Manual lint findings pending"
           git diff --stat -- "${files[@]}"
           echo 'BEGIN_PROPOSED_DIFF'
@@ -102,4 +99,5 @@ jobs:
           status=0
           pnpm exec biome check --max-diagnostics=none --reporter=github "${files[@]}" > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
           sed 's/^/DIAGNOSTIC /' "$RUNNER_TEMP/lint.txt"
+          pnpm exec tsc --noEmit
           exit "$status"

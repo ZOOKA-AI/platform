@@ -20,7 +20,9 @@ vi.mock("@/lib/agents/commander-scope", () => ({
 }));
 vi.mock("@/lib/agents/executor-liveness", () => ({
   liveExecutorCount: async () => {
-    if (state.throws) throw new Error("db down");
+    if (state.throws) {
+      throw new Error("db down");
+    }
     return state.live;
   },
 }));
@@ -58,15 +60,20 @@ const run = async (
     title: "Run this Python",
     instruction: "print(sum(range(10)))",
   }
-) =>
-  (await createCommanderTools({
+) => {
+  const { createExecutionTask } = createCommanderTools({
     organizationId: "org-1",
     userId: "user-alpha-1",
     canManage: true,
-  }).createExecutionTask.execute!(
-    args,
-    { toolCallId: "c1", messages: [] } as never
-  )) as Record<string, unknown>;
+  });
+  if (!createExecutionTask.execute) {
+    throw new Error("Missing createExecutionTask executor");
+  }
+  return (await createExecutionTask.execute(args, {
+    toolCallId: "c1",
+    messages: [],
+  } as never)) as Record<string, unknown>;
+};
 
 describe("createExecutionTask never queues work nobody can claim", () => {
   test("no live executor: nothing is created and the model gets an explicit null output", async () => {
@@ -111,7 +118,9 @@ describe("createExecutionTask never queues work nobody can claim", () => {
     });
     state.agentWithTool = false;
     expect(result).toMatchObject({ ok: true, status: "pending", output: null });
-    expect(String(result.note)).toMatch(/starts now if this workspace is below its limit/);
+    expect(String(result.note)).toMatch(
+      /starts now if this workspace is below its limit/
+    );
     expect(state.lastPayload).toEqual({ tool: "workspace_readiness_inspect" });
     expect(state.started).toEqual([result.taskId]);
   });

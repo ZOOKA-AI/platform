@@ -1,12 +1,12 @@
 import "server-only";
 
+import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import {
   agentIdentityForTask,
   firstAgentIdentityWithTool,
   getTask,
   settleRefusedTask,
 } from "@/lib/agents/command-center";
-import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
@@ -27,57 +27,64 @@ export async function runOwnedTask(
   | WorkerOutcome
   | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
-  type Refusal = { ok: false; status: "rejected"; taskId: string; error: string };
-  type Admitted = {
+  interface Refusal {
+    ok: false;
+    status: "rejected";
+    taskId: string;
+    error: string;
+  }
+  interface Admitted {
     kind: "run";
     agent: unknown;
-    toolInput: { taskId: string; tool: string; payload: ReturnType<typeof toolPayloadFor> };
-  };
+    toolInput: {
+      taskId: string;
+      tool: string;
+      payload: ReturnType<typeof toolPayloadFor>;
+    };
+  }
   const step = admittedStep(organizationId, userId);
-  const work = await step<Refusal | Admitted>(
-    async () => {
-      const task = await getTask({ organizationId, taskId });
-      if (!task) {
-        return {
-          ok: false as const,
-          status: "rejected" as const,
-          taskId,
-          error: "task_not_found",
-        };
-      }
-      const payload = (task.payload ?? {}) as Record<string, unknown>;
-      const tool =
-        typeof payload.tool === "string" && WORKER_TOOLS[payload.tool]
-          ? payload.tool
-          : null;
-      if (!tool) {
-        return {
-          ok: false as const,
-          status: "rejected" as const,
-          taskId,
-          error: "task_has_no_tool",
-        };
-      }
-      // An assigned task runs as its agent or not at all. An unassigned one runs as an
-      // active agent that is already allowed this tool, so the worker's own gate passes.
-      const agent = task.ownerAgentId
-        ? await agentIdentityForTask(organizationId, task.ownerAgentId)
-        : await firstAgentIdentityWithTool(organizationId, tool);
-      if (!agent) {
-        return {
-          ok: false as const,
-          status: "rejected" as const,
-          taskId,
-          error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
-        };
-      }
+  const work = await step<Refusal | Admitted>(async () => {
+    const task = await getTask({ organizationId, taskId });
+    if (!task) {
       return {
-        kind: "run" as const,
-        agent,
-        toolInput: { taskId, tool, payload: toolPayloadFor(tool, payload) },
+        ok: false as const,
+        status: "rejected" as const,
+        taskId,
+        error: "task_not_found",
       };
     }
-  );
+    const payload = (task.payload ?? {}) as Record<string, unknown>;
+    const tool =
+      typeof payload.tool === "string" && WORKER_TOOLS[payload.tool]
+        ? payload.tool
+        : null;
+    if (!tool) {
+      return {
+        ok: false as const,
+        status: "rejected" as const,
+        taskId,
+        error: "task_has_no_tool",
+      };
+    }
+    // An assigned task runs as its agent or not at all. An unassigned one runs as an
+    // active agent that is already allowed this tool, so the worker's own gate passes.
+    const agent = task.ownerAgentId
+      ? await agentIdentityForTask(organizationId, task.ownerAgentId)
+      : await firstAgentIdentityWithTool(organizationId, tool);
+    if (!agent) {
+      return {
+        ok: false as const,
+        status: "rejected" as const,
+        taskId,
+        error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
+      };
+    }
+    return {
+      kind: "run" as const,
+      agent,
+      toolInput: { taskId, tool, payload: toolPayloadFor(tool, payload) },
+    };
+  });
 
   if ("ok" in work) {
     return work;

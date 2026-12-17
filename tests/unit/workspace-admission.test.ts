@@ -20,10 +20,11 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
-    if (!shared.db)
+    if (!shared.db) {
       throw new Error(
         "shared connection used: the request escaped its tenant scope"
       );
+    }
     return shared.db;
   },
 }));
@@ -42,7 +43,7 @@ const AGENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 let admin: ReturnType<typeof postgres>;
 let sharedClient: ReturnType<typeof postgres> | null = null;
 
-function useSharedPool() {
+function configureSharedPool() {
   // Four contenders can hold claim transactions at once. Leave room for authentication.
   sharedClient ??= postgres(ADMIN as string, { max: 5 });
   shared.db = drizzle(sharedClient);
@@ -50,11 +51,21 @@ function useSharedPool() {
 
 function githubResponse(input: unknown) {
   const url = input instanceof Request ? input.url : String(input);
-  const repo = { full_name: "zooka-ai/chatbot", private: false, default_branch: "main", size: 10 };
-  if (url.includes("/user/repos") || url.includes("/installation/repositories")) {
+  const repo = {
+    full_name: "zooka-ai/chatbot",
+    private: false,
+    default_branch: "main",
+    size: 10,
+  };
+  if (
+    url.includes("/user/repos") ||
+    url.includes("/installation/repositories")
+  ) {
     return Response.json({ repositories: [repo] });
   }
-  if (url.includes("/repos/zooka-ai/chatbot")) return Response.json(repo);
+  if (url.includes("/repos/zooka-ai/chatbot")) {
+    return Response.json(repo);
+  }
   return Response.json({}, { status: 404 });
 }
 
@@ -100,10 +111,12 @@ async function raceThree(limit: number) {
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let admittedSoFar = 0;
+  const starts: boolean[] = [];
   const attempts = ids.map((taskId) =>
     step(async () => {
-      if (!(await admitWorkspaceRun(ORG, limit))) return false;
+      if (!(await admitWorkspaceRun(ORG, limit))) {
+        return false;
+      }
       const started = await startExecution({
         organizationId: ORG,
         taskId,
@@ -112,17 +125,16 @@ async function raceThree(limit: number) {
         attempt: 1,
         leaseDurationMs: 300_000,
       });
-      assert.equal(started.ok, true);
-      admittedSoFar += 1;
+      starts.push(started.ok);
       await gate;
       return true;
     })
   );
   await new Promise((resolve) => setTimeout(resolve, 300));
-  const whileHeld = admittedSoFar;
+  const whileHeld = starts.length;
   release();
   const results = await Promise.all(attempts);
-  return { whileHeld, admitted: results.filter(Boolean).length };
+  return { whileHeld, admitted: results.filter(Boolean).length, starts };
 }
 
 describe.skipIf(!ready)("workspace admission", () => {
@@ -150,7 +162,9 @@ describe.skipIf(!ready)("workspace admission", () => {
       );
       for (const part of body.split("--> statement-breakpoint")) {
         const statement = part.trim();
-        if (!statement) continue;
+        if (!statement) {
+          continue;
+        }
         try {
           await admin.unsafe(statement);
         } catch (error) {
@@ -158,8 +172,9 @@ describe.skipIf(!ready)("workspace admission", () => {
             !/already exists|does not exist|skipping/i.test(
               (error as Error).message
             )
-          )
+          ) {
             throw error;
+          }
         }
       }
     }
@@ -176,7 +191,9 @@ describe.skipIf(!ready)("workspace admission", () => {
   });
 
   afterAll(async () => {
-    if (!admin) return;
+    if (!admin) {
+      return;
+    }
     await admin`delete from "AgentExecution" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentTask" where "organizationId" = ${ORG}`;
     await admin`delete from "AgentIdentity" where id = ${AGENT}`;
@@ -189,7 +206,8 @@ describe.skipIf(!ready)("workspace admission", () => {
     process.env.TENANT_RLS_ENABLED = "on";
     shared.db = null;
     await seedRunning(1);
-    const { whileHeld, admitted } = await raceThree(2);
+    const { whileHeld, admitted, starts } = await raceThree(2);
+    assert.deepEqual(starts, [true]);
     assert.equal(
       whileHeld,
       1,
@@ -201,10 +219,11 @@ describe.skipIf(!ready)("workspace admission", () => {
 
   test("tenant scope off: the step is still one transaction, so the same race admits exactly one", async () => {
     process.env.TENANT_RLS_ENABLED = "off";
-    useSharedPool();
+    configureSharedPool();
     try {
       await seedRunning(1);
-      const { whileHeld, admitted } = await raceThree(2);
+      const { whileHeld, admitted, starts } = await raceThree(2);
+      assert.deepEqual(starts, [true]);
       assert.equal(whileHeld, 1);
       assert.equal(admitted, 1);
       assert.equal(await runningCount(), 2);
@@ -232,253 +251,373 @@ describe.skipIf(!ready)("workspace admission", () => {
     assert.equal(await runningCount(), 2);
   });
 
-  test.each(["on", "off"])("self-host capacity and retry, tenant scope %s", async (mode) => {
-    const { candidateReader, executeWorkerTask } = await import("../../scripts/selfhost/execute-worker-task");
-    vi.stubEnv("TENANT_RLS_ENABLED", mode);
-    vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
-    vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
-    vi.stubEnv("GITHUB_ACCESS_TOKEN", "ghp_" + "a".repeat(36));
-    vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
-    const tool = "github_repo_inspect";
-    const request = vi.fn(async (url: unknown) => githubResponse(url));
-    vi.stubGlobal("fetch", request);
-    if (mode === "off") useSharedPool();
-    try {
-      await admin`update "AgentIdentity" set scopes='["task:claim","task:report"]',
+  test.each(["on", "off"])(
+    "self-host capacity and retry, tenant scope %s",
+    async (mode) => {
+      const { candidateReader, executeWorkerTask } = await import(
+        "../../scripts/selfhost/execute-worker-task"
+      );
+      vi.stubEnv("TENANT_RLS_ENABLED", mode);
+      vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
+      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
+      vi.stubEnv("GITHUB_ACCESS_TOKEN", `ghp_${"a".repeat(36)}`);
+      vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
+      const tool = "github_repo_inspect";
+      const request = vi.fn(async (url: unknown) => githubResponse(url));
+      vi.stubGlobal("fetch", request);
+      if (mode === "off") {
+        configureSharedPool();
+      }
+      try {
+        await admin`update "AgentIdentity" set scopes='["task:claim","task:report"]',
         "allowedTools"='["github_repo_inspect"]' where id=${AGENT}`;
-      await seedRunning(2);
-      const [id, held] = await pending(2, { tool, repo: "zooka-ai/chatbot" });
-      const log = vi.fn();
-      const run = (taskId: string) => executeWorkerTask({ id: taskId, organizationId: ORG }, admin, tool, log);
-      await run(id);
-      assert.equal(log.mock.calls.at(-1)?.[1].reason, "workspace_at_capacity", JSON.stringify(log.mock.calls));
-      assert.equal(await runningCount(), 2);
-      assert.equal(request.mock.calls.length, 0);
-      await admin`update "AgentExecution" set status='succeeded' where id=(select id from "AgentExecution" where "organizationId"=${ORG} limit 1)`;
-      await admin`update "AgentTask" set "approvalRequired"=true where id=${held}`;
-      await admin`update "AgentTask" set "createdAt"=now() - interval '1 hour' where id=${held}`;
-      const next = candidateReader(admin, tool);
-      assert.equal((await next(1))[0].id, held);
-      await run(held);
-      assert.equal(request.mock.calls.length, 0);
-      const waiting = await admin`select id from "AgentTask" where id in (${id},${held}) and status='pending'
+        await seedRunning(2);
+        const [id, held] = await pending(2, { tool, repo: "zooka-ai/chatbot" });
+        const log = vi.fn();
+        const run = (taskId: string) =>
+          executeWorkerTask(
+            { id: taskId, organizationId: ORG },
+            admin,
+            tool,
+            log
+          );
+        await run(id);
+        assert.equal(
+          log.mock.calls.at(-1)?.[1].reason,
+          "workspace_at_capacity",
+          JSON.stringify(log.mock.calls)
+        );
+        assert.equal(await runningCount(), 2);
+        assert.equal(request.mock.calls.length, 0);
+        await admin`update "AgentExecution" set status='succeeded' where id=(select id from "AgentExecution" where "organizationId"=${ORG} limit 1)`;
+        await admin`update "AgentTask" set "approvalRequired"=true where id=${held}`;
+        await admin`update "AgentTask" set "createdAt"=now() - interval '1 hour' where id=${held}`;
+        const next = candidateReader(admin, tool);
+        assert.equal((await next(1))[0].id, held);
+        await run(held);
+        assert.equal(request.mock.calls.length, 0);
+        const waiting =
+          await admin`select id from "AgentTask" where id in (${id},${held}) and status='pending'
         and not exists(select 1 from "AgentExecution" where "taskId"="AgentTask".id)`;
-      assert.equal(waiting.length, 2, JSON.stringify(log.mock.calls));
-      assert.equal((await next(1))[0].id, id);
-      await executeWorkerTask({ id, organizationId: "44444444-4444-4444-8444-444444444444" }, admin, tool, log);
-      assert.equal(request.mock.calls.length, 0);
-      await run(id);
-      assert.equal((await next(1))[0].id, held);
-      const rows = await admin`select status from "AgentExecution" where "taskId" in (${id},${held})`;
-      assert.deepEqual(rows.map(r => r.status), ["succeeded"], JSON.stringify(log.mock.calls));
-      assert.ok(request.mock.calls.length > 0);
-    } finally {
-      shared.db = null;
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-      await admin`update "AgentIdentity" set scopes='[]', "allowedTools"='["workspace_readiness_inspect"]' where id=${AGENT}`;
+        assert.equal(waiting.length, 2, JSON.stringify(log.mock.calls));
+        assert.equal((await next(1))[0].id, id);
+        await executeWorkerTask(
+          { id, organizationId: "44444444-4444-4444-8444-444444444444" },
+          admin,
+          tool,
+          log
+        );
+        assert.equal(request.mock.calls.length, 0);
+        await run(id);
+        assert.equal((await next(1))[0].id, held);
+        const rows =
+          await admin`select status from "AgentExecution" where "taskId" in (${id},${held})`;
+        assert.deepEqual(
+          rows.map((r) => r.status),
+          ["succeeded"],
+          JSON.stringify(log.mock.calls)
+        );
+        assert.ok(request.mock.calls.length > 0);
+      } finally {
+        shared.db = null;
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        await admin`update "AgentIdentity" set scopes='[]', "allowedTools"='["workspace_readiness_inspect"]' where id=${AGENT}`;
+      }
     }
-  });
+  );
 
-  test.each(["on", "off"])("HTTP FIFO, latest approval and admission with tenant scope %s", async (mode) => {
-    const { POST } = await import("@/app/api/agents/worker/route");
-    const { createHash, randomUUID } = await import("node:crypto");
-    const key = randomUUID();
-    const hash = createHash("sha256").update(key).digest("hex");
-    const tool = "github_repo_inspect";
-    const post = async (taskId?: string, token = key) => {
-      const res = await POST(new Request("https://example.test/api/agents/worker", {
-        method: "POST",
-        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-        body: JSON.stringify({ tool, taskId }),
-      }));
-      return { status: res.status, body: await res.json() };
-    };
-    vi.stubEnv("TENANT_RLS_ENABLED", mode);
-    vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
-    vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
-    vi.stubEnv("GITHUB_ACCESS_TOKEN", "ghp_" + "a".repeat(36));
-    vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
-    useSharedPool();
-    const visibleClaims: boolean[] = [];
-    const request = vi.fn(async (url: unknown) => {
-      const [row] = await admin`select pg_try_advisory_xact_lock(
-        hashtextextended(${"zooka:agent-admission:" + ORG}, 0)) as released,
+  test.each(["on", "off"])(
+    "HTTP FIFO, latest approval and admission with tenant scope %s",
+    async (mode) => {
+      const { POST } = await import("@/app/api/agents/worker/route");
+      const { createHash, randomUUID } = await import("node:crypto");
+      const key = randomUUID();
+      const hash = createHash("sha256").update(key).digest("hex");
+      const tool = "github_repo_inspect";
+      const post = async (taskId?: string, token = key) => {
+        const res = await POST(
+          new Request("https://example.test/api/agents/worker", {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${token}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ tool, taskId }),
+          })
+        );
+        return { status: res.status, body: await res.json() };
+      };
+      vi.stubEnv("TENANT_RLS_ENABLED", mode);
+      vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
+      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
+      vi.stubEnv("GITHUB_ACCESS_TOKEN", `ghp_${"a".repeat(36)}`);
+      vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
+      configureSharedPool();
+      const visibleClaims: boolean[] = [];
+      const request = vi.fn(async (url: unknown) => {
+        const [row] = await admin`select pg_try_advisory_xact_lock(
+        hashtextextended(${`zooka:agent-admission:${ORG}`}, 0)) as released,
         (select count(*) from "AgentExecution" where "organizationId"=${ORG} and status='running')::int as n`;
-      visibleClaims.push(row.released && row.n === 2);
-      return githubResponse(url);
-    });
-    vi.stubGlobal("fetch", request);
-    try {
-      await admin`update "AgentIdentity" set "keyHash"=${hash}, scopes='["task:claim"]',
+        visibleClaims.push(row.released && row.n === 2);
+        return githubResponse(url);
+      });
+      vi.stubGlobal("fetch", request);
+      try {
+        await admin`update "AgentIdentity" set "keyHash"=${hash}, scopes='["task:claim"]',
         "allowedTools"='["github_repo_inspect"]' where id=${AGENT}`;
-      assert.equal((await post(undefined, randomUUID())).status, 401);
-      assert.equal((await post()).status, 403);
-      await admin`update "AgentIdentity" set scopes='["task:claim","task:report"]' where id=${AGENT}`;
-      assert.equal((await post()).body.reason, "queue_empty");
-      await seedRunning(2);
-      const [held, wrong, other, first, a, b, explicit] = await pending(7, { tool, repo: "zooka-ai/chatbot" });
-      const [latestPending, latestRejected] = await pending(2, { tool, repo: "zooka-ai/chatbot" });
-      await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status) values (${held},${ORG},'hold','pending')`;
-      // FIFO and explicit claims both see an old pending request superseded by approval.
-      // With equal timestamps the larger UUID wins. Otherwise the newer row has the smaller UUID.
-      for (const [taskId, latest, tie] of [
-        [first, "approved", false],
-        [explicit, "approved", true],
-        [latestPending, "pending", true],
-        [latestRejected, "rejected", false],
-      ] as const) {
-        const [low, high] = [randomUUID(), randomUUID()].sort();
-        const prior = latest === "approved" ? "pending" : "approved";
-        await admin`update "AgentTask" set "approvalRequired"=true where id=${taskId}`;
-        await admin`insert into "AgentApproval" (id,"taskId","organizationId",reason,status,"createdAt")
+        assert.equal((await post(undefined, randomUUID())).status, 401);
+        assert.equal((await post()).status, 403);
+        await admin`update "AgentIdentity" set scopes='["task:claim","task:report"]' where id=${AGENT}`;
+        assert.equal((await post()).body.reason, "queue_empty");
+        await seedRunning(2);
+        const [held, wrong, other, first, a, b, explicit] = await pending(7, {
+          tool,
+          repo: "zooka-ai/chatbot",
+        });
+        const [latestPending, latestRejected] = await pending(2, {
+          tool,
+          repo: "zooka-ai/chatbot",
+        });
+        await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status) values (${held},${ORG},'hold','pending')`;
+        // FIFO and explicit claims both see an old pending request superseded by approval.
+        // With equal timestamps the larger UUID wins. Otherwise the newer row has the smaller UUID.
+        for (const [taskId, latest, tie] of [
+          [first, "approved", false],
+          [explicit, "approved", true],
+          [latestPending, "pending", true],
+          [latestRejected, "rejected", false],
+        ] as const) {
+          const [low, high] = [randomUUID(), randomUUID()].sort();
+          const prior = latest === "approved" ? "pending" : "approved";
+          await admin`update "AgentTask" set "approvalRequired"=true where id=${taskId}`;
+          await admin`insert into "AgentApproval" (id,"taskId","organizationId",reason,status,"createdAt")
           values (${tie ? low : high},${taskId},${ORG},'prior',${prior},now() - ${tie ? 0 : 1}::int * interval '1 hour'),
                  (${tie ? high : low},${taskId},${ORG},'latest',${latest},now())`;
+        }
+        await admin`update "AgentTask" set payload='{"tool":"load_skill"}' where id=${wrong}`;
+        await admin`update "AgentTask" set environment='preview' where id=${other}`;
+        await admin`update "AgentTask" set "createdAt"=now() + interval '1 hour' where id in (${a},${b})`;
+        for (const unavailable of [
+          held,
+          wrong,
+          other,
+          latestPending,
+          latestRejected,
+          randomUUID(),
+        ]) {
+          assert.equal(
+            (await post(unavailable)).body.error,
+            "task_unavailable"
+          );
+        }
+        const refusal = await post();
+        assert.equal(refusal.status, 409);
+        assert.equal(refusal.body.execution, null);
+        assert.equal(refusal.body.outcome.error, "workspace_at_capacity");
+        assert.equal(refusal.body.outcome.taskId, first);
+        assert.equal(request.mock.calls.length, 0);
+        assert.equal(await runningCount(), 2);
+        await admin`update "AgentExecution" set status='succeeded' where id=(select id from "AgentExecution" where "organizationId"=${ORG} limit 1)`;
+        for (const expected of [explicit, first, ...[a, b].sort()]) {
+          const result = await post(
+            expected === explicit ? explicit : undefined
+          );
+          assert.equal(result.status, 200, JSON.stringify(result.body));
+          assert.equal(result.body.outcome.taskId, expected);
+          assert.equal(result.body.execution.status, "succeeded");
+        }
+        assert.equal((await post()).body.reason, "queue_empty");
+        assert.ok(visibleClaims.length >= 4 && visibleClaims.every(Boolean));
+        const rows =
+          await admin`select "taskId" from "AgentExecution" where "organizationId"=${ORG} and tool=${tool}`;
+        assert.deepEqual(
+          rows.map((r) => r.taskId).sort(),
+          [first, a, b, explicit].sort()
+        );
+        const waiting =
+          await admin`select id from "AgentTask" where id in (${held},${latestPending},${latestRejected}) and status='pending'`;
+        assert.equal(waiting.length, 3);
+      } finally {
+        shared.db = null;
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        await admin`delete from "AgentApproval" where "organizationId"=${ORG}`;
+        await admin`update "AgentIdentity" set "keyHash"='hc', scopes='[]', "allowedTools"='["workspace_readiness_inspect"]' where id=${AGENT}`;
       }
-      await admin`update "AgentTask" set payload='{"tool":"load_skill"}' where id=${wrong}`;
-      await admin`update "AgentTask" set environment='preview' where id=${other}`;
-      await admin`update "AgentTask" set "createdAt"=now() + interval '1 hour' where id in (${a},${b})`;
-      for (const unavailable of [held, wrong, other, latestPending, latestRejected, randomUUID()]) {
-        assert.equal((await post(unavailable)).body.error, "task_unavailable");
-      }
-      const refusal = await post();
-      assert.equal(refusal.status, 409);
-      assert.equal(refusal.body.execution, null);
-      assert.equal(refusal.body.outcome.error, "workspace_at_capacity");
-      assert.equal(refusal.body.outcome.taskId, first);
-      assert.equal(request.mock.calls.length, 0);
-      assert.equal(await runningCount(), 2);
-      await admin`update "AgentExecution" set status='succeeded' where id=(select id from "AgentExecution" where "organizationId"=${ORG} limit 1)`;
-      for (const expected of [explicit, first, ...[a, b].sort()]) {
-        const result = await post(expected === explicit ? explicit : undefined);
-        assert.equal(result.status, 200, JSON.stringify(result.body));
-        assert.equal(result.body.outcome.taskId, expected);
-        assert.equal(result.body.execution.status, "succeeded");
-      }
-      assert.equal((await post()).body.reason, "queue_empty");
-      assert.ok(visibleClaims.length >= 4 && visibleClaims.every(Boolean));
-      const rows = await admin`select "taskId" from "AgentExecution" where "organizationId"=${ORG} and tool=${tool}`;
-      assert.deepEqual(rows.map(r => r.taskId).sort(), [first, a, b, explicit].sort());
-      const waiting = await admin`select id from "AgentTask" where id in (${held},${latestPending},${latestRejected}) and status='pending'`;
-      assert.equal(waiting.length, 3);
-    } finally {
-      shared.db = null;
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-      await admin`delete from "AgentApproval" where "organizationId"=${ORG}`;
-      await admin`update "AgentIdentity" set "keyHash"='hc', scopes='[]', "allowedTools"='["workspace_readiness_inspect"]' where id=${AGENT}`;
     }
-  });
+  );
 
-  test.each(["on", "off"])("scheduler, owner, HTTP and self-host race for one free place, tenant scope %s", async (mode) => {
-    const { createHash, randomUUID } = await import("node:crypto");
-    const { runScheduler } = await import("@/lib/agents/scheduler");
-    const { runOwnedTask } = await import("@/lib/agents/run-owned-task");
-    const { POST } = await import("@/app/api/agents/worker/route");
-    const { executeWorkerTask } = await import("../../scripts/selfhost/execute-worker-task");
-    const schedules = await import("@/lib/agents/schedule");
-    const materialise = vi.spyOn(schedules, "materialiseDueSchedules")
-      .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
-    const key = randomUUID();
-    const hash = createHash("sha256").update(key).digest("hex");
-    const tool = "github_repo_inspect";
-    const log = vi.fn();
-    vi.stubEnv("DATABASE_URL_PLATFORM", ADMIN as string);
-    vi.stubEnv("TENANT_RLS_ENABLED", mode);
-    vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
-    vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
-    vi.stubEnv("GITHUB_ACCESS_TOKEN", "ghp_" + "a".repeat(36));
-    vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
-    useSharedPool();
+  test.each(["on", "off"])(
+    "scheduler, owner, HTTP and self-host race for one free place, tenant scope %s",
+    async (mode) => {
+      const { createHash, randomUUID } = await import("node:crypto");
+      const { runScheduler } = await import("@/lib/agents/scheduler");
+      const { runOwnedTask } = await import("@/lib/agents/run-owned-task");
+      const { POST } = await import("@/app/api/agents/worker/route");
+      const { executeWorkerTask } = await import(
+        "../../scripts/selfhost/execute-worker-task"
+      );
+      const schedules = await import("@/lib/agents/schedule");
+      const materialise = vi
+        .spyOn(schedules, "materialiseDueSchedules")
+        .mockResolvedValue({ created: 0, advanced: 0, skipped: 0 });
+      const key = randomUUID();
+      const hash = createHash("sha256").update(key).digest("hex");
+      const tool = "github_repo_inspect";
+      const log = vi.fn();
+      vi.stubEnv("DATABASE_URL_PLATFORM", ADMIN as string);
+      vi.stubEnv("TENANT_RLS_ENABLED", mode);
+      vi.stubEnv("SCHEDULER_PER_ORG_LIMIT", "2");
+      vi.stubEnv("WORKER_ALLOW_SHARED_CREDENTIAL", "1");
+      vi.stubEnv("GITHUB_ACCESS_TOKEN", `ghp_${"a".repeat(36)}`);
+      vi.stubEnv("WORKER_GITHUB_ALLOWED_REPOS", "zooka-ai/chatbot");
+      configureSharedPool();
 
-    // Hold the winner at tool I/O until the other three have returned their decisions.
-    let finish!: () => void;
-    const hold = new Promise<void>((resolve) => { finish = resolve; });
-    const request = vi.fn(async (url: unknown) => {
-      await hold;
-      return githubResponse(url);
-    });
-    vi.stubGlobal("fetch", request);
-    let settled = 0;
-    let results: Promise<PromiseSettledResult<string>[]> = Promise.resolve([]);
-    try {
-      await admin`update "AgentIdentity" set "keyHash"=${hash}, scopes='["task:claim","task:report"]',
+      // Hold the winner at tool I/O until the other three have returned their decisions.
+      let finish!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const request = vi.fn(async (url: unknown) => {
+        await hold;
+        return githubResponse(url);
+      });
+      vi.stubGlobal("fetch", request);
+      let settled = 0;
+      let results: Promise<PromiseSettledResult<string>[]> = Promise.resolve(
+        []
+      );
+      try {
+        await admin`update "AgentIdentity" set "keyHash"=${hash}, scopes='["task:claim","task:report"]',
         "allowedTools"='["github_repo_inspect"]' where id=${AGENT}`;
-      await seedRunning(1);
-      const [scheduled, owned, http, self] = await pending(4, { tool, repo: "zooka-ai/chatbot" });
-      await admin`update "AgentTask" set "createdAt"=now() - interval '1 hour' where id=${scheduled}`;
+        await seedRunning(1);
+        const [scheduled, owned, http, self] = await pending(4, {
+          tool,
+          repo: "zooka-ai/chatbot",
+        });
+        await admin`update "AgentTask" set "createdAt"=now() - interval '1 hour' where id=${scheduled}`;
 
-      // Block all four real admissions on the workspace lock before releasing them together.
-      // This also prevents a late scheduler pass from seeing an already full workspace.
-      await admin.begin(async (tx) => {
-        await tx`select pg_advisory_xact_lock(hashtextextended(${"zooka:agent-admission:" + ORG}, 0))`;
-        const attempts: Promise<string>[] = [
-          runScheduler({
-            organizationId: ORG, perOrganizationLimit: 2, globalLimit: 1000, batchSize: 1, fetchImpl: globalThis.fetch,
-          }).then(({ outcomes }) => {
-            assert.deepEqual(outcomes.map((o) => o.taskId), [scheduled]);
-            return outcomes[0].error ?? outcomes[0].status;
-          }),
-          runOwnedTask(ORG, owned).then((o) => o.error ?? o.status),
-          POST(new Request("https://example.test/api/agents/worker", {
-            method: "POST",
-            headers: { authorization: "Bearer " + key, "content-type": "application/json" },
-            body: JSON.stringify({ tool, taskId: http }),
-          })).then(async (response) => {
-            const { outcome, execution } = await response.json();
-            assert.equal(outcome.taskId, http);
-            if (outcome.error === "workspace_at_capacity") {
-              assert.equal(response.status, 409);
-              assert.equal(execution, null);
-            } else {
-              assert.equal(response.status, 200);
-              assert.equal(execution.status, "succeeded");
-            }
-            return outcome.error ?? outcome.status;
-          }),
-          executeWorkerTask({ id: self, organizationId: ORG }, admin, tool, log).then(() => {
-            const detail = log.mock.calls.at(-1)?.[1];
-            assert.equal(detail.taskId, self);
-            return detail.reason ?? detail.status;
-          }),
-        ];
-        results = Promise.allSettled(attempts.map((attempt) => attempt.finally(() => { settled += 1; })));
-        await vi.waitFor(async () => {
-          const [waiting] = await tx`select count(*)::int as n from pg_locks holder
+        // Block all four real admissions on the workspace lock before releasing them together.
+        // This also prevents a late scheduler pass from seeing an already full workspace.
+        await admin.begin(async (tx) => {
+          await tx`select pg_advisory_xact_lock(hashtextextended(${`zooka:agent-admission:${ORG}`}, 0))`;
+          const attempts: Promise<string>[] = [
+            runScheduler({
+              organizationId: ORG,
+              perOrganizationLimit: 2,
+              globalLimit: 1000,
+              batchSize: 1,
+              fetchImpl: globalThis.fetch,
+            }).then(({ outcomes }) => {
+              assert.deepEqual(
+                outcomes.map((o) => o.taskId),
+                [scheduled]
+              );
+              return outcomes[0].error ?? outcomes[0].status;
+            }),
+            runOwnedTask(ORG, owned).then((o) => o.error ?? o.status),
+            POST(
+              new Request("https://example.test/api/agents/worker", {
+                method: "POST",
+                headers: {
+                  authorization: `Bearer ${key}`,
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify({ tool, taskId: http }),
+              })
+            ).then(async (response) => {
+              const { outcome, execution } = await response.json();
+              assert.equal(outcome.taskId, http);
+              if (outcome.error === "workspace_at_capacity") {
+                assert.equal(response.status, 409);
+                assert.equal(execution, null);
+              } else {
+                assert.equal(response.status, 200);
+                assert.equal(execution.status, "succeeded");
+              }
+              return outcome.error ?? outcome.status;
+            }),
+            executeWorkerTask(
+              { id: self, organizationId: ORG },
+              admin,
+              tool,
+              log
+            ).then(() => {
+              const detail = log.mock.calls.at(-1)?.[1];
+              assert.equal(detail.taskId, self);
+              return detail.reason ?? detail.status;
+            }),
+          ];
+          results = Promise.allSettled(
+            attempts.map((attempt) =>
+              attempt.finally(() => {
+                settled += 1;
+              })
+            )
+          );
+          await vi.waitFor(
+            async () => {
+              const [waiting] =
+                await tx`select count(*)::int as n from pg_locks holder
             join pg_locks waiter using (locktype, database, classid, objid, objsubid)
             where holder.pid=pg_backend_pid() and holder.locktype='advisory'
               and holder.objsubid=1 and ((holder.classid::bigint << 32) | holder.objid::bigint)
-                = hashtextextended(${"zooka:agent-admission:" + ORG}, 0)
+                = hashtextextended(${`zooka:agent-admission:${ORG}`}, 0)
               and holder.granted and not waiter.granted`;
-          assert.equal(waiting.n, 4);
-        }, { timeout: 7000, interval: 20 });
-      });
-      await vi.waitFor(() => {
-        assert.ok(request.mock.calls.length > 0);
-        assert.equal(settled, 3);
-      }, { timeout: 5000, interval: 20 });
-      assert.equal(await runningCount(), 2);
-      finish();
-      const outcomes = (await results).map((result) => {
-        if (result.status === "rejected") throw result.reason;
-        return result.value;
-      });
-      assert.deepEqual(outcomes.sort(), ["completed", ...Array(3).fill("workspace_at_capacity")]);
-      const rows = await admin`select t.status, e.status as execution from "AgentTask" t
+              assert.equal(waiting.n, 4);
+            },
+            { timeout: 7000, interval: 20 }
+          );
+        });
+        await vi.waitFor(
+          () => {
+            assert.ok(request.mock.calls.length > 0);
+            assert.equal(settled, 3);
+          },
+          { timeout: 5000, interval: 20 }
+        );
+        assert.equal(await runningCount(), 2);
+        finish();
+        const outcomes = (await results).map((result) => {
+          if (result.status === "rejected") {
+            throw result.reason;
+          }
+          return result.value;
+        });
+        assert.deepEqual(outcomes.sort(), [
+          "completed",
+          "workspace_at_capacity",
+          "workspace_at_capacity",
+          "workspace_at_capacity",
+        ]);
+        const rows =
+          await admin`select t.status, e.status as execution from "AgentTask" t
         left join "AgentExecution" e on e."taskId"=t.id
         where t."organizationId"=${ORG} and t.id in (${scheduled},${owned},${http},${self})`;
-      assert.equal(rows.length, 4);
-      assert.equal(rows.filter(r => r.status === "completed" && r.execution === "succeeded").length, 1);
-      assert.equal(rows.filter(r => r.status === "pending" && r.execution === null).length, 3);
-      assert.equal(await runningCount(), 1);
-    } finally {
-      finish();
-      await results;
-      materialise.mockRestore();
-      shared.db = null;
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-      await admin`update "AgentIdentity" set "keyHash"='hc', scopes='[]', "allowedTools"='["workspace_readiness_inspect"]' where id=${AGENT}`;
-    }
-  }, 30_000);
+        assert.equal(rows.length, 4);
+        assert.equal(
+          rows.filter(
+            (r) => r.status === "completed" && r.execution === "succeeded"
+          ).length,
+          1
+        );
+        assert.equal(
+          rows.filter((r) => r.status === "pending" && r.execution === null)
+            .length,
+          3
+        );
+        assert.equal(await runningCount(), 1);
+      } finally {
+        finish();
+        await results;
+        materialise.mockRestore();
+        shared.db = null;
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        await admin`update "AgentIdentity" set "keyHash"='hc', scopes='[]', "allowedTools"='["workspace_readiness_inspect"]' where id=${AGENT}`;
+      }
+    },
+    30_000
+  );
 });

@@ -20,7 +20,9 @@ vi.mock("@/lib/db/queries", () => ({
   // The flag-off queue reader needs a transaction, never direct shared reads or writes.
   db: {
     async transaction(work: (tx: unknown) => Promise<unknown>) {
-      if (!state.pg) throw new Error("test database not initialized");
+      if (!state.pg) {
+        throw new Error("test database not initialized");
+      }
       return drizzle(state.pg).transaction(async (tx) => {
         const value = await work(tx);
         const { rows } = await tx.execute<{ org: string }>(
@@ -61,15 +63,27 @@ vi.mock("@/lib/agents/schedule", () => ({
 }));
 vi.mock("@/lib/db/platform-client", () => ({
   withPlatformClient: async (work: (sql: unknown) => Promise<unknown>) => {
-    type Fragment = { strings: TemplateStringsArray; values: unknown[] };
+    interface Fragment {
+      strings: TemplateStringsArray;
+      values: unknown[];
+    }
     const isFragment = (value: unknown): value is Fragment =>
-      Boolean(value && typeof value === "object" && "strings" in value && "values" in value);
+      Boolean(
+        value &&
+          typeof value === "object" &&
+          "strings" in value &&
+          "values" in value
+      );
     // Inlines nested fragments (sql`...` inside sql`...`) and numbers the remaining parameters.
     const render = (fragment: Fragment, params: unknown[]): string =>
       fragment.strings.reduce((query, part, i) => {
-        if (i === 0) return part;
+        if (i === 0) {
+          return part;
+        }
         const value = fragment.values[i - 1];
-        if (isFragment(value)) return query + render(value, params) + part;
+        if (isFragment(value)) {
+          return query + render(value, params) + part;
+        }
         params.push(value);
         return `${query}$${params.length}${part}`;
       }, "");
@@ -82,12 +96,17 @@ vi.mock("@/lib/db/platform-client", () => ({
       if (text.includes('insert into "SchedulerRun"')) {
         return [{ id: "run" }];
       }
-      if (text.includes('update "SchedulerRun"') && text.includes("status='failed'")) {
+      if (
+        text.includes('update "SchedulerRun"') &&
+        text.includes("status='failed'")
+      ) {
         state.failedRunError = values[0];
         return [];
       }
       if (text.includes('from "AgentTask"')) {
-        if (state.failQueueScan) throw new Error("private_marker_must_not_escape");
+        if (state.failQueueScan) {
+          throw new Error("private_marker_must_not_escape");
+        }
         if (!state.pg) {
           throw new Error("test database not initialized");
         }
@@ -97,13 +116,12 @@ vi.mock("@/lib/db/platform-client", () => ({
     };
     const sql = Object.assign(
       (strings: TemplateStringsArray, ...values: unknown[]) => {
-        const fragment: Fragment & PromiseLike<unknown[]> & { catch: (fn: (e: unknown) => unknown) => Promise<unknown> } = {
-          strings,
-          values,
-          then: (resolve, reject) => execute(fragment).then(resolve, reject),
-          catch: (fn) => execute(fragment).catch(fn),
-        };
-        return fragment;
+        // Nested SQL is rendered into the parent before the query is sent.
+        const fragment = { strings, values };
+        if (strings[0] === "" || strings[0].startsWith("and ")) {
+          return fragment;
+        }
+        return execute(fragment);
       },
       { json: (value: unknown) => value }
     );
@@ -317,7 +335,10 @@ test.each([
   });
   // The run itself opens its own short scope per step, so it adds no outer scope here.
   expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
-  const [, input] = state.runTask.mock.calls[0] as [unknown, { step?: unknown; admission?: unknown }];
+  const [, input] = state.runTask.mock.calls[0] as [
+    unknown,
+    { step?: unknown; admission?: unknown },
+  ];
   expect(typeof input.step).toBe("function");
   expect(typeof input.admission).toBe("function");
 });
@@ -377,21 +398,38 @@ test.each(["in_progress", "completed", "cancelled", "failed"])(
 
 test("a dispatch that never settles is reported as timed out and the pass still finishes", async () => {
   const stuck = await queue(ORG_A);
-  state.runTask.mockImplementation(() => new Promise(() => {}));
-  const result = await runScheduler({ batchSize: 1, globalLimit: 1, perOrganizationLimit: 1, dispatchTimeoutMs: 30 });
+  state.runTask.mockImplementation(() => Promise.race([]));
+  const result = await runScheduler({
+    batchSize: 1,
+    globalLimit: 1,
+    perOrganizationLimit: 1,
+    dispatchTimeoutMs: 30,
+  });
   expect(result.ran).toBe(true);
   expect(result.outcomes).toEqual([
-    { taskId: stuck, organizationId: ORG_A, status: "error", error: "dispatch_timeout" },
+    {
+      taskId: stuck,
+      organizationId: ORG_A,
+      status: "error",
+      error: "dispatch_timeout",
+    },
   ]);
 });
 
 test("a worker exception is isolated to one outcome without leaking details", async () => {
   const taskId = await queue();
-  state.runTask.mockRejectedValueOnce(new Error("private_marker_must_not_escape"));
+  state.runTask.mockRejectedValueOnce(
+    new Error("private_marker_must_not_escape")
+  );
   const result = await runScheduler();
   expect(result).toMatchObject({ ran: true, attempted: 1, failed: 1 });
   expect(result.outcomes).toEqual([
-    { taskId, organizationId: ORG_A, status: "error", error: "dispatch_failed" },
+    {
+      taskId,
+      organizationId: ORG_A,
+      status: "error",
+      error: "dispatch_failed",
+    },
   ]);
   expect(state.failedRunError).toBeNull();
 });

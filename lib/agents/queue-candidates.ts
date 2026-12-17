@@ -19,7 +19,7 @@ import { commanderActiveDb } from "@/lib/db/tenant-context";
  * approval for the exact payload and actor, and runTask still refuses an emergency-stopped workspace.
  */
 
-export type RunnableCandidate = {
+export interface RunnableCandidate {
   id: string;
   organizationId: string;
   createdAt: Date;
@@ -27,16 +27,16 @@ export type RunnableCandidate = {
   title: string | null;
   instruction: string | null;
   ownerAgentId: string | null;
-};
+}
 
-export type WorkspaceQueue = {
+export interface WorkspaceQueue {
   organizationId: string;
   stopped: boolean;
   /** Oldest first, at most `limit`. */
   runnable: RunnableCandidate[];
   /** Pending tasks held by an approval that nobody has decided yet. */
   waitingApproval: number;
-};
+}
 
 function tenantDb(): typeof sharedDb {
   const scoped = commanderActiveDb() as typeof sharedDb | null;

@@ -12,17 +12,17 @@ import {
   latestExecution,
   reportTask,
   requestTaskApproval,
-  settleWorkerSuccess,
   settleWorkerFailure,
+  settleWorkerSuccess,
   startExecution,
 } from "@/lib/agents/command-center";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
 import {
   HEARTBEAT_MS,
-  LEASE_MS,
   heartbeat,
   idempotencyKey,
+  LEASE_MS,
 } from "@/lib/agents/worker-lease";
 import { dailyEvolutionCycle } from "@/lib/agents/worker-tools/daily-evolution";
 import {
@@ -74,13 +74,13 @@ interface WorkerAgent {
 }
 
 import { browserTaskRun } from "./worker-tools/browser-task";
-import { skillRun } from "./worker-tools/skill-run";
 import {
   connectorCatalog,
   connectorLink,
   connectorRead,
   connectorStatus,
 } from "./worker-tools/connectors";
+import { skillRun } from "./worker-tools/skill-run";
 import {
   studioAssetList,
   studioAudioEdit,
@@ -144,39 +144,105 @@ export interface WorkerOutcome {
 // Tool-returned failure text may contain provider responses or SQL parameters.
 // Only known fixed codes and bounded HTTP status codes cross the evidence boundary.
 const SAFE_TOOL_FAILURE_CODES = new Set([
-  "aborted", "approval_rejected", "approval_required", "asset_not_found", "audio_not_found",
-  "bad_repo_name", "cancelled", "consequential_step_requires_approval", "download_failed",
-  "duplicate_in_flight", "emergency_stop", "empty_script", "future_date", "github_probe_failed",
-  "image_not_found", "instruction_understood_as_nothing", "invalid_brief", "invalid_label",
-  "invalid_output_count", "invalid_payload", "invalid_steps", "invalid_title", "logo_not_found",
-  "mode_not_allowed", "named_secret_not_supported", "no_connect_route", "no_output", "no_scenes",
-  "not_configured", "not_connected", "credential_missing", "credential_malformed",
-  "credential_unreadable", "platform_credential_not_enabled", "skill_not_found", "project_required", "prompt_required", "provider_failed", "provider_missing",
-  "quote_mismatch", "repo_not_authorized", "repo_not_found", "repo_not_in_installation",
-  "skill_not_ready", "skill_steps_failed", "skill_tools_not_assigned", "spend_not_authorized",
-  "start_url_required", "still_running", "submit_requires_task", "tool_refused", "unknown_operation",
-  "unknown_project", "unknown_provider", "unknown_skill", "unsafe_output_url",
+  "aborted",
+  "approval_rejected",
+  "approval_required",
+  "asset_not_found",
+  "audio_not_found",
+  "bad_repo_name",
+  "cancelled",
+  "consequential_step_requires_approval",
+  "download_failed",
+  "duplicate_in_flight",
+  "emergency_stop",
+  "empty_script",
+  "future_date",
+  "github_probe_failed",
+  "image_not_found",
+  "instruction_understood_as_nothing",
+  "invalid_brief",
+  "invalid_label",
+  "invalid_output_count",
+  "invalid_payload",
+  "invalid_steps",
+  "invalid_title",
+  "logo_not_found",
+  "mode_not_allowed",
+  "named_secret_not_supported",
+  "no_connect_route",
+  "no_output",
+  "no_scenes",
+  "not_configured",
+  "not_connected",
+  "credential_missing",
+  "credential_malformed",
+  "credential_unreadable",
+  "platform_credential_not_enabled",
+  "skill_not_found",
+  "project_required",
+  "prompt_required",
+  "provider_failed",
+  "provider_missing",
+  "quote_mismatch",
+  "repo_not_authorized",
+  "repo_not_found",
+  "repo_not_in_installation",
+  "skill_not_ready",
+  "skill_steps_failed",
+  "skill_tools_not_assigned",
+  "spend_not_authorized",
+  "start_url_required",
+  "still_running",
+  "submit_requires_task",
+  "tool_refused",
+  "unknown_operation",
+  "unknown_project",
+  "unknown_provider",
+  "unknown_skill",
+  "unsafe_output_url",
 ]);
 function safeToolFailureCode(value: string): string {
-  return SAFE_TOOL_FAILURE_CODES.has(value) || /^(github|vercel)_[1-5][0-9]{2}$/.test(value)
-    ? value : "tool_failed";
+  return SAFE_TOOL_FAILURE_CODES.has(value) ||
+    /^(github|vercel)_[1-5][0-9]{2}$/.test(value)
+    ? value
+    : "tool_failed";
 }
 
-function safeFailureSummary(tool: string, code: string, summary: string): string {
-  if (tool !== "skill_run" || code !== "skill_steps_failed") return "The tool reported a failure.";
-  const match = /^\[platform-audit\] Platform Audit: ([0-4])\/4 steps passed\. (.+)$/.exec(summary);
-  if (!match) return "The tool reported a failure.";
-  const allowed = new Set(["workspace_readiness_inspect", "vercel_deployment_inspect", "github_repo_inspect", "connector_status"]);
+function safeFailureSummary(
+  tool: string,
+  code: string,
+  summary: string
+): string {
+  if (tool !== "skill_run" || code !== "skill_steps_failed") {
+    return "The tool reported a failure.";
+  }
+  const match =
+    /^\[platform-audit\] Platform Audit: ([0-4])\/4 steps passed\. (.+)$/.exec(
+      summary
+    );
+  if (!match) {
+    return "The tool reported a failure.";
+  }
+  const allowed = new Set([
+    "workspace_readiness_inspect",
+    "vercel_deployment_inspect",
+    "github_repo_inspect",
+    "connector_status",
+  ]);
   const failures = match[2].split("; ");
   const seen = new Set<string>();
   const safe = [] as string[];
   for (const failure of failures) {
     const item = /^([a-z_]+): ([^;\r\n]+)$/.exec(failure);
-    if (!item || !allowed.has(item[1]) || seen.has(item[1])) return "The tool reported a failure.";
+    if (!item || !allowed.has(item[1]) || seen.has(item[1])) {
+      return "The tool reported a failure.";
+    }
     seen.add(item[1]);
     safe.push(`${item[1]}: ${safeToolFailureCode(item[2])}`);
   }
-  if (safe.length !== 4 - Number(match[1])) return "The tool reported a failure.";
+  if (safe.length !== 4 - Number(match[1])) {
+    return "The tool reported a failure.";
+  }
   return `[platform-audit] Platform Audit: ${match[1]}/4 steps passed. ${safe.join("; ")}`;
 }
 
@@ -299,7 +365,8 @@ export async function runTask(
     }
     if (
       input.dispatchDeadline !== undefined &&
-      (!Number.isFinite(input.dispatchDeadline) || performance.now() >= input.dispatchDeadline)
+      (!Number.isFinite(input.dispatchDeadline) ||
+        performance.now() >= input.dispatchDeadline)
     ) {
       throw new StartRejected("dispatch_timeout");
     }
@@ -332,13 +399,18 @@ export async function runTask(
       // Obtaining the task row lock can itself outlast the dispatch window.
       await checkDispatch();
       if (approval.outcome === "pending") {
-        return { kind: "awaiting_approval" as const, error: "approval_required" };
+        return {
+          kind: "awaiting_approval" as const,
+          error: "approval_required",
+        };
       }
       if (approval.outcome !== "approved") {
         const error =
-          approval.outcome === "rejected" ? "approval_rejected"
-          : approval.outcome === "not_found" ? "task_not_found"
-          : "task_not_pending";
+          approval.outcome === "rejected"
+            ? "approval_rejected"
+            : approval.outcome === "not_found"
+              ? "task_not_found"
+              : "task_not_pending";
         return { kind: "rejected" as const, error };
       }
     }
@@ -353,12 +425,17 @@ export async function runTask(
     // holding the task lock, after approval. Expired workers may retry a
     // bounded number of times, but attempt numbers are never reused.
     const attempts = await countExecutions(agent.organizationId, input.taskId);
-    const crashes = await countCrashRecoveries(agent.organizationId, input.taskId);
+    const crashes = await countCrashRecoveries(
+      agent.organizationId,
+      input.taskId
+    );
     const chargeable = attempts - Math.min(crashes, FREE_CRASH_RETRIES);
 
     // A task lock can wait beyond the dispatch window. Throw inside this
     // transaction to roll back the claim before any execution is created.
-    if (input.admission || input.dispatchDeadline !== undefined) await checkDispatch();
+    if (input.admission || input.dispatchDeadline !== undefined) {
+      await checkDispatch();
+    }
 
     if (chargeable >= tool.maxAttempts) {
       // Claimed so that ownership is unambiguous, then blocked rather than retried
@@ -432,13 +509,39 @@ export async function runTask(
     );
   }, HEARTBEAT_MS);
 
-  const rejectedSettlement = async (durationMs: number): Promise<WorkerOutcome> => {
-    const currentTask = await step(() => getTask({ organizationId: agent.organizationId, taskId: input.taskId }));
+  const rejectedSettlement = async (
+    durationMs: number
+  ): Promise<WorkerOutcome> => {
+    const currentTask = await step(() =>
+      getTask({ organizationId: agent.organizationId, taskId: input.taskId })
+    );
     if (currentTask?.status === "cancelled") {
-      await step(() => finishExecution({ organizationId: agent.organizationId, executionId, status: "cancelled", durationMs, error: "cancelled_during_settlement" }));
-      return { ok: false, taskId: input.taskId, executionId, status: "cancelled", tool: tool.name, error: "cancelled_during_settlement" };
+      await step(() =>
+        finishExecution({
+          organizationId: agent.organizationId,
+          executionId,
+          status: "cancelled",
+          durationMs,
+          error: "cancelled_during_settlement",
+        })
+      );
+      return {
+        ok: false,
+        taskId: input.taskId,
+        executionId,
+        status: "cancelled",
+        tool: tool.name,
+        error: "cancelled_during_settlement",
+      };
     }
-    return { ok: false, taskId: input.taskId, executionId, status: "failed", tool: tool.name, error: "settlement_rejected" };
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId,
+      status: "failed",
+      tool: tool.name,
+      error: "settlement_rejected",
+    };
   };
 
   let aborted = false;
@@ -466,10 +569,17 @@ export async function runTask(
       });
       // A stalled read must release the pool slot when the tool ignores abort.
       // Writes keep their own cancellation and commit protocol.
-      if (!tool.readOnly) return running;
+      if (!tool.readOnly) {
+        return running;
+      }
       const stopped = new Promise<null>((resolve) => {
-        if (controller.signal.aborted) resolve(null);
-        else controller.signal.addEventListener("abort", () => resolve(null), { once: true });
+        if (controller.signal.aborted) {
+          resolve(null);
+        } else {
+          controller.signal.addEventListener("abort", () => resolve(null), {
+            once: true,
+          });
+        }
       });
       return Promise.race([running, stopped]);
     });
@@ -514,11 +624,17 @@ export async function runTask(
     if (!result.ok) {
       const code = safeToolFailureCode(result.error);
       const summary = safeFailureSummary(tool.name, code, result.summary);
-      const settled = await step(() => settleWorkerFailure(agent as never, {
-        taskId: input.taskId, executionId, status: "failed", durationMs,
-        summary, error: code,
-        evidence: `${tool.name} failed: ${code}.`,
-      }));
+      const settled = await step(() =>
+        settleWorkerFailure(agent as never, {
+          taskId: input.taskId,
+          executionId,
+          status: "failed",
+          durationMs,
+          summary,
+          error: code,
+          evidence: `${tool.name} failed: ${code}.`,
+        })
+      );
       if (!settled) {
         return await rejectedSettlement(durationMs);
       }
@@ -562,14 +678,16 @@ export async function runTask(
       };
     }
 
-    const settled = await step(() => settleWorkerSuccess(agent as never, {
-      taskId: input.taskId,
-      executionId,
-      durationMs,
-      tool: tool.name,
-      summary: result.summary,
-      evidence: result.evidence,
-    }));
+    const settled = await step(() =>
+      settleWorkerSuccess(agent as never, {
+        taskId: input.taskId,
+        executionId,
+        durationMs,
+        tool: tool.name,
+        summary: result.summary,
+        evidence: result.evidence,
+      })
+    );
     if (!settled) {
       return await rejectedSettlement(durationMs);
     }
@@ -605,24 +723,44 @@ export async function runTask(
     // Persist a stable reason, never arbitrary exception text.
     const message = toolReturned
       ? "settlement_failed"
-      : inspectionFailed ? "workspace_readiness_unavailable" : "worker_execution_failed";
+      : inspectionFailed
+        ? "workspace_readiness_unavailable"
+        : "worker_execution_failed";
     try {
-      const settled = await step(() => settleWorkerFailure(agent as never, {
-        taskId: input.taskId, executionId, durationMs,
-        status: aborted ? "timed_out" : "failed",
-        error: refused ?? (aborted ? `timeout_after_${tool.timeoutMs}ms` : message.slice(0, 2000)),
-        evidence: refused ? `Tool start refused: ${refused}.`
-          : aborted ? `${tool.name} timed out after ${tool.timeoutMs}ms.`
-          : toolReturned ? `Worker settlement failed: ${message}.`
-          : `${tool.name} threw: ${message}`.slice(0, 4000),
-      }));
+      const settled = await step(() =>
+        settleWorkerFailure(agent as never, {
+          taskId: input.taskId,
+          executionId,
+          durationMs,
+          status: aborted ? "timed_out" : "failed",
+          error:
+            refused ??
+            (aborted
+              ? `timeout_after_${tool.timeoutMs}ms`
+              : message.slice(0, 2000)),
+          evidence: refused
+            ? `Tool start refused: ${refused}.`
+            : aborted
+              ? `${tool.name} timed out after ${tool.timeoutMs}ms.`
+              : toolReturned
+                ? `Worker settlement failed: ${message}.`
+                : `${tool.name} threw: ${message}`.slice(0, 4000),
+        })
+      );
       if (!settled) {
         return await rejectedSettlement(durationMs);
       }
     } catch {
       // The database may still be unavailable. Do not leak its exception or
       // claim durable settlement; the live lease remains available for recovery.
-      return { ok: false, taskId: input.taskId, executionId, status: "failed", tool: tool.name, error: "settlement_failed" };
+      return {
+        ok: false,
+        taskId: input.taskId,
+        executionId,
+        status: "failed",
+        tool: tool.name,
+        error: "settlement_failed",
+      };
     }
     return {
       ok: false,
@@ -630,11 +768,15 @@ export async function runTask(
       executionId,
       status: aborted ? "timed_out" : "failed",
       tool: tool.name,
-      error: refused ?? (aborted
-        ? "timeout"
-        : toolReturned
-          ? "settlement_failed"
-          : inspectionFailed ? "workspace_readiness_unavailable" : "tool_error"),
+      error:
+        refused ??
+        (aborted
+          ? "timeout"
+          : toolReturned
+            ? "settlement_failed"
+            : inspectionFailed
+              ? "workspace_readiness_unavailable"
+              : "tool_error"),
     };
   } finally {
     clearTimeout(timer);

@@ -1,32 +1,46 @@
 import { sql } from "drizzle-orm";
-import { db } from "@/lib/db/queries";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { createThrottle } from "@/lib/auth/throttle";
 import { verifyMcpKey } from "@/lib/db/mcp-keys";
+import { db } from "@/lib/db/queries";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { delivery, receipt } from "@/lib/settings/events";
 import { claimWebhookEvent } from "@/lib/webhooks/events";
 
-const quota = createThrottle({ limit: 60, windowMs: 60000 });
+const quota = createThrottle({ limit: 60, windowMs: 60_000 });
 
 export async function POST(request: Request) {
-  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+  const token = /^Bearer ([^\s]+)$/i.exec(
+    request.headers.get("authorization") ?? ""
+  )?.[1];
   const key = token && token.length <= 256 ? await verifyMcpKey(token) : null;
-  if (!key) return new Response(null, { status: 401 });
-  if (!quota.check(key.organizationId).allowed) return new Response(null, { status: 429 });
-  if (!/^application\/json(?:;|$)/i.test(request.headers.get("content-type") ?? "")) {
+  if (!key) {
+    return new Response(null, { status: 401 });
+  }
+  if (!quota.check(key.organizationId).allowed) {
+    return new Response(null, { status: 429 });
+  }
+  if (
+    !/^application\/json(?:;|$)/i.test(
+      request.headers.get("content-type") ?? ""
+    )
+  ) {
     return new Response(null, { status: 415 });
   }
 
   const reader = request.body?.getReader();
-  if (!reader) return new Response(null, { status: 400 });
+  if (!reader) {
+    return new Response(null, { status: 400 });
+  }
   let data: ReturnType<typeof delivery.parse>;
   try {
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let bytes = 0;
     let body = "";
-    for (;;) {
+    while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        break;
+      }
       bytes += value.byteLength;
       if (bytes > 1024) {
         await reader.cancel();
@@ -53,7 +67,9 @@ export async function POST(request: Request) {
         return rows.length === 1;
       }
     );
-    if (!active) return new Response(null, { status: 401 });
+    if (!active) {
+      return new Response(null, { status: 401 });
+    }
     const inserted = await claimWebhookEvent(receipt(key.organizationId, data));
     return Response.json({ received: true, duplicate: !inserted });
   } catch {

@@ -2,7 +2,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 /**
  * Follow-ups to the review of the queue release (#582):
@@ -23,7 +32,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 vi.mock("@/lib/db/queries", () => ({
   get db() {
-    if (!state.sharedAllowed) throw new Error("shared connection used while tenant enforcement is on");
+    if (!state.sharedAllowed) {
+      throw new Error("shared connection used while tenant enforcement is on");
+    }
     return state.db;
   },
 }));
@@ -31,7 +42,9 @@ vi.mock("@/lib/agents/commander-scope", async () => {
   const { runWithCommanderDb } = await import("@/lib/db/tenant-context");
   return {
     withCommanderScope: (_org: string, work: () => Promise<unknown>) =>
-      process.env.TENANT_RLS_ENABLED === "on" ? runWithCommanderDb(state.db, work) : work(),
+      process.env.TENANT_RLS_ENABLED === "on"
+        ? runWithCommanderDb(state.db, work)
+        : work(),
   };
 });
 vi.mock("@/lib/agents/run-owned-task", () => ({
@@ -50,8 +63,8 @@ vi.mock("@/lib/agents/command-center", () => ({
   firstAgentIdentityWithTool: async () => ({ id: "agent" }),
 }));
 
-import { workspaceQueue } from "@/lib/agents/queue-candidates";
 import { startInBackground } from "@/lib/agents/in-process-dispatch";
+import { workspaceQueue } from "@/lib/agents/queue-candidates";
 import { DispatchDeadline, withDeadline } from "@/lib/agents/scheduler";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -66,16 +79,25 @@ beforeAll(async () => {
     "pending/0034_agent_execution.sql",
     "pending/0038_schedule_and_agent_model.sql",
   ]) {
-    const migration = readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
+    const migration = readFileSync(
+      join(process.cwd(), "lib/db/migrations", name),
+      "utf8"
+    );
     for (const statement of migration.split("--> statement-breakpoint")) {
-      if (statement.trim()) await pg.exec(statement);
+      if (statement.trim()) {
+        await pg.exec(statement);
+      }
     }
   }
 });
 
 beforeEach(async () => {
-  await pg.exec('DELETE FROM "AgentExecution"; DELETE FROM "AgentApproval"; DELETE FROM "AgentDecision"; DELETE FROM "AgentTask"');
-  state.runOwnedTask.mockReset().mockResolvedValue({ ok: true, status: "completed" });
+  await pg.exec(
+    'DELETE FROM "AgentExecution"; DELETE FROM "AgentApproval"; DELETE FROM "AgentDecision"; DELETE FROM "AgentTask"'
+  );
+  state.runOwnedTask
+    .mockReset()
+    .mockResolvedValue({ ok: true, status: "completed" });
   state.settled.mockReset().mockResolvedValue(null);
 });
 
@@ -107,7 +129,9 @@ async function approval(taskId: string, status: string, at: string) {
 describe("workspace queue scope", () => {
   test("without a database scope: refused, never read on the shared connection", async () => {
     process.env.TENANT_RLS_ENABLED = "on";
-    await expect(workspaceQueue(ORG, 5)).rejects.toThrow("workspace_queue_requires_commander_scope");
+    await expect(workspaceQueue(ORG, 5)).rejects.toThrow(
+      "workspace_queue_requires_commander_scope"
+    );
   });
 });
 
@@ -128,7 +152,9 @@ describe("only the latest approval request decides", () => {
     const { withCommanderScope } = await import("@/lib/agents/commander-scope");
     const queue = await withCommanderScope(ORG, () => workspaceQueue(ORG, 10));
     // A rejected task is still handed to the worker, which revalidates and fails it once.
-    expect(new Set(queue.runnable.map((t) => t.id))).toEqual(new Set([approvedLater, rejectedLater, plain]));
+    expect(new Set(queue.runnable.map((t) => t.id))).toEqual(
+      new Set([approvedLater, rejectedLater, plain])
+    );
     expect(queue.waitingApproval).toBe(1);
   });
 });
@@ -137,20 +163,32 @@ describe("the chat path leaves the limit to the atomic admission", () => {
   test("every chat start goes to runOwnedTask, which admits it together with its claim", async () => {
     process.env.TENANT_RLS_ENABLED = "on";
     const id = await task("chat task");
-    state.runOwnedTask.mockResolvedValue({ ok: false, status: "rejected", error: "workspace_at_capacity" });
+    state.runOwnedTask.mockResolvedValue({
+      ok: false,
+      status: "rejected",
+      error: "workspace_at_capacity",
+    });
     startInBackground(ORG, id, null);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(state.runOwnedTask).toHaveBeenCalledWith(ORG, id, null);
     // A full workspace is not a final refusal: the task stays pending for the next pass.
-    expect(state.settled).toHaveBeenCalledWith(ORG, id, expect.objectContaining({ error: "workspace_at_capacity" }));
+    expect(state.settled).toHaveBeenCalledWith(
+      ORG,
+      id,
+      expect.objectContaining({ error: "workspace_at_capacity" })
+    );
   });
 });
 
 describe("dispatch deadline", () => {
   test("a dispatch that never settles is cut off", async () => {
-    await expect(withDeadline(new Promise(() => {}), 20)).rejects.toBeInstanceOf(DispatchDeadline);
+    await expect(
+      withDeadline(new Promise<never>(() => undefined), 20)
+    ).rejects.toBeInstanceOf(DispatchDeadline);
   });
   test("a dispatch that settles in time keeps its own result", async () => {
-    await expect(withDeadline(Promise.resolve("done"), 1000)).resolves.toBe("done");
+    await expect(withDeadline(Promise.resolve("done"), 1000)).resolves.toBe(
+      "done"
+    );
   });
 });

@@ -87,11 +87,11 @@ export async function markWebhookEventProcessed(input: {
   }
 }
 
-export type PendingWebhookEvent = {
+export interface PendingWebhookEvent {
   externalId: string;
   rawBody: string;
   receivedAt: Date;
-};
+}
 
 /**
  * Deliveries that were claimed but never marked done. Only rows older than

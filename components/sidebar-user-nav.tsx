@@ -1,11 +1,12 @@
 "use client";
 
 import { ChevronUp } from "lucide-react";
-import { useProfile } from "@/components/settings/use-profile";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import type { User } from "next-auth";
 import { signOut, useSession } from "next-auth/react";
 import { useTheme } from "next-themes";
+import { useProfile } from "@/components/settings/use-profile";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +37,7 @@ export function SidebarUserNav({ user }: { user: User }) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             {status === "loading" ? (
-              <SidebarMenuButton className="h-10 justify-between bg-background data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
+              <SidebarMenuButton className="bg-background data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground h-10 justify-between">
                 <div className="flex flex-row gap-2">
                   <div className="size-6 animate-pulse rounded-full bg-zinc-500/30" />
                   <span className="animate-pulse rounded-md bg-zinc-500/30 text-transparent">
@@ -49,13 +50,22 @@ export function SidebarUserNav({ user }: { user: User }) {
               </SidebarMenuButton>
             ) : (
               <SidebarMenuButton
-                className="h-10 bg-background data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                className="bg-background data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground h-10"
                 data-testid="user-nav-button"
               >
                 {display.photo ? (
-                  <img alt="" className="size-6 rounded-full" src={display.photo} />
+                  <Image
+                    alt=""
+                    className="size-6 rounded-full"
+                    height={24}
+                    src={display.photo}
+                    unoptimized
+                    width={24}
+                  />
                 ) : (
-                  <span className="grid size-6 place-items-center rounded-full bg-muted">{(display.name || user.email || "?").slice(0, 1)}</span>
+                  <span className="bg-muted grid size-6 place-items-center rounded-full">
+                    {(display.name || user.email || "?").slice(0, 1)}
+                  </span>
                 )}
                 <span className="truncate" data-testid="user-email">
                   {isGuest ? "Guest" : display.name || user?.email}

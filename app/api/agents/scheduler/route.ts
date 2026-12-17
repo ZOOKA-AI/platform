@@ -1,16 +1,20 @@
-import { passCounts, projectRuns, safeId, type SchedulerRunLog } from "@/lib/agents/scheduler-log";
-
 import { timingSafeEqual } from "node:crypto";
+import { runOwnedTask } from "@/lib/agents/run-owned-task";
 
 import { runScheduler, schedulerConfig } from "@/lib/agents/scheduler";
 import {
-  enqueueDailyEvolution,
+  passCounts,
+  projectRuns,
+  type SchedulerRunLog,
+  safeId,
+} from "@/lib/agents/scheduler-log";
+import { PlatformUnavailable } from "@/lib/db/platform-client";
+import {
   type EnqueueOutcome,
+  enqueueDailyEvolution,
   evolutionWorkspaces,
   findPreviousPendingEvolution,
 } from "@/lib/evolution/daily-trigger";
-import { runOwnedTask } from "@/lib/agents/run-owned-task";
-import { PlatformUnavailable } from "@/lib/db/platform-client";
 import { checkStuckTasks } from "@/lib/ops/owner-alerts";
 
 export const maxDuration = 300;
@@ -19,7 +23,9 @@ export const maxDuration = 300;
 function matches(candidate: string, expected: string) {
   const a = Buffer.from(candidate);
   const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
+  if (a.length !== b.length) {
+    return false;
+  }
   return timingSafeEqual(a, b);
 }
 
@@ -27,9 +33,14 @@ function authorize(request: Request) {
   const scheduler = process.env.SCHEDULER_TOKEN;
   const cron = process.env.CRON_SECRET;
   // No secret configured means the endpoint is closed, never open.
-  if (!scheduler && !cron) return false;
+  if (!scheduler && !cron) {
+    return false;
+  }
   const direct = request.headers.get("x-scheduler-token") ?? "";
-  const bearer = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const bearer = (request.headers.get("authorization") ?? "").replace(
+    /^Bearer\s+/i,
+    ""
+  );
   // Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; n8n and humans use SCHEDULER_TOKEN.
   return Boolean(
     (scheduler && (matches(direct, scheduler) || matches(bearer, scheduler))) ||
@@ -71,7 +82,12 @@ async function POSTHandler(request: Request) {
       result = await runScheduler();
     } catch (error) {
       // With no tenant-scoped work done, keep the explicit 503 below rather than a quiet 200.
-      if (!(error instanceof PlatformUnavailable) || evolutionRuns.length === 0) throw error;
+      if (
+        !(error instanceof PlatformUnavailable) ||
+        evolutionRuns.length === 0
+      ) {
+        throw error;
+      }
       // The cross-tenant pass is unavailable here (for example on production); the tenant-scoped
       // evolution runs above still happened.
       result = { ran: false, reason: error.message };
@@ -108,7 +124,10 @@ async function POSTHandler(request: Request) {
     });
     if (message === "platform_connection_required") {
       return Response.json(
-        { error: "platform_connection_required", detail: "DATABASE_URL_PLATFORM is not configured." },
+        {
+          error: "platform_connection_required",
+          detail: "DATABASE_URL_PLATFORM is not configured.",
+        },
         { status: 503 }
       );
     }

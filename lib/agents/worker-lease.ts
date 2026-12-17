@@ -22,24 +22,36 @@ export async function heartbeat(executionId: string, organizationId: string) {
   return db.transaction(async (tx) => {
     // Acquire the row before testing its deadline. An UPDATE can evaluate its
     // WHERE clause before waiting on another transaction's row lock.
-    const [locked] = await tx.select({ id: agentExecution.id })
+    const [locked] = await tx
+      .select({ id: agentExecution.id })
       .from(agentExecution)
-      .where(and(
-        eq(agentExecution.id, executionId),
-        eq(agentExecution.organizationId, organizationId),
-        eq(agentExecution.status, "running")
-      )).for("update").limit(1);
+      .where(
+        and(
+          eq(agentExecution.id, executionId),
+          eq(agentExecution.organizationId, organizationId),
+          eq(agentExecution.status, "running")
+        )
+      )
+      .for("update")
+      .limit(1);
     if (!locked) {
       return null;
     }
-    const [row] = await tx.update(agentExecution)
-      .set({ heartbeatAt: sql`clock_timestamp()`, leaseExpiresAt: sql`clock_timestamp() + ${LEASE_MS} * interval '1 millisecond'` })
-      .where(and(
-        eq(agentExecution.id, executionId),
-        eq(agentExecution.organizationId, organizationId),
-        eq(agentExecution.status, "running"),
-        gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
-      )).returning({ id: agentExecution.id });
+    const [row] = await tx
+      .update(agentExecution)
+      .set({
+        heartbeatAt: sql`clock_timestamp()`,
+        leaseExpiresAt: sql`clock_timestamp() + ${LEASE_MS} * interval '1 millisecond'`,
+      })
+      .where(
+        and(
+          eq(agentExecution.id, executionId),
+          eq(agentExecution.organizationId, organizationId),
+          eq(agentExecution.status, "running"),
+          gt(agentExecution.leaseExpiresAt, sql`clock_timestamp()`)
+        )
+      )
+      .returning({ id: agentExecution.id });
     return row ?? null;
   });
 }
@@ -57,7 +69,12 @@ export async function heartbeat(executionId: string, organizationId: string) {
  */
 export async function reclaimExpiredLeases(
   runInTenant: <T>(organizationId: string, fn: () => Promise<T>) => Promise<T>,
-  expired: Array<{ executionId: string; taskId: string; organizationId: string; tool?: string }>,
+  expired: Array<{
+    executionId: string;
+    taskId: string;
+    organizationId: string;
+    tool?: string;
+  }>,
   retrySafe: (tool: string) => boolean = () => false
 ) {
   const repaired: string[] = [];
@@ -80,7 +97,9 @@ export async function reclaimExpiredLeases(
           )
         )
         .returning({ id: agentExecution.id });
-      if (!closed) return;
+      if (!closed) {
+        return;
+      }
       const requeue = row.tool !== undefined && retrySafe(row.tool);
       const at = new Date().toISOString();
       await db

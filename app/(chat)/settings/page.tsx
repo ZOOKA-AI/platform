@@ -1,5 +1,3 @@
-import { PasswordFactor } from "@/components/settings/factor";
-import { factorState } from "@/lib/auth/password-factor";
 import {
   Bell,
   Code2,
@@ -20,10 +18,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LanguageToggle } from "@/components/language-toggle";
+import { BackgroundChoice } from "@/components/settings/background-choice";
+import { PasswordFactor } from "@/components/settings/factor";
 import { History } from "@/components/settings/history";
 import { Preference, ProfileEditor } from "@/components/settings/personal";
-import { BackgroundChoice } from "@/components/settings/background-choice";
 import { ThemeChoice } from "@/components/settings/theme-choice";
+import { factorState } from "@/lib/auth/password-factor";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 
@@ -329,23 +329,57 @@ export default async function SettingsHubPage() {
               <p className="text-muted-foreground text-sm leading-relaxed">
                 {section.body[lang]}
               </p>
-              {section.id === "profile" && <ProfileEditor ar={ar} id={context.user.id} key={context.user.id} />}
-              {section.id === "notifications" && <Preference ar={ar} id={context.user.id} />}
-              {section.id === "privacy" && <Preference analytics ar={ar} id={context.user.id} />}
-              {section.id === "security" && (factor === "enabled" || (factor === "disabled" && canEnroll)
-                ? <PasswordFactor enabled={factor === "enabled"} ar={ar} key={context.user.id} />
-                : <p className="text-sm">{ar ? "إعداد التحقق بخطوتين غير متاح حاليًا." : "Two-step setup currently unavailable."}</p>)}
+              {section.id === "profile" && (
+                <ProfileEditor
+                  ar={ar}
+                  id={context.user.id}
+                  key={context.user.id}
+                />
+              )}
+              {section.id === "notifications" && (
+                <Preference ar={ar} id={context.user.id} />
+              )}
+              {section.id === "privacy" && (
+                <Preference analytics ar={ar} id={context.user.id} />
+              )}
+              {section.id === "security" &&
+                (factor === "enabled" ||
+                (factor === "disabled" && canEnroll) ? (
+                  <PasswordFactor
+                    ar={ar}
+                    enabled={factor === "enabled"}
+                    key={context.user.id}
+                  />
+                ) : (
+                  <p className="text-sm">
+                    {ar
+                      ? "إعداد التحقق بخطوتين غير متاح حاليًا."
+                      : "Two-step setup currently unavailable."}
+                  </p>
+                ))}
               {section.id === "security" && <History ar={ar} events={false} />}
-              {section.id === "developer" && <>
-                <code className="break-all text-xs" dir="ltr">POST /api/webhooks/workspace<br />
-                  Authorization: Bearer &lt;MCP&gt;<br />Content-Type: application/json<br />
-                  {'{"id":"<UUID>","event":"ping"}'}<br />
-                  ping | job.completed | job.failed
-                </code>
-                <History ar={ar} events />
-              </>}
+              {section.id === "developer" && (
+                <>
+                  <code className="text-xs break-all" dir="ltr">
+                    POST /api/webhooks/workspace
+                    <br />
+                    Authorization: Bearer &lt;MCP&gt;
+                    <br />
+                    Content-Type: application/json
+                    <br />
+                    {'{"id":"<UUID>","event":"ping"}'}
+                    <br />
+                    ping | job.completed | job.failed
+                  </code>
+                  <History ar={ar} events />
+                </>
+              )}
               {section.id === "data" && (
-                <a className="inline-flex min-h-11 w-fit items-center rounded-lg border px-4 text-sm hover:bg-muted" download href="/api/account/export">
+                <a
+                  className="hover:bg-muted inline-flex min-h-11 w-fit items-center rounded-lg border px-4 text-sm"
+                  download
+                  href="/api/account/export"
+                >
                   {ar ? "تنزيل بياناتي (JSON)" : "Download my data (JSON)"}
                 </a>
               )}

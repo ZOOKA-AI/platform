@@ -25,7 +25,13 @@ vi.mock("@/lib/agents/command-center", () => ({
   authenticateAgent: async () => holder.agent,
   workerCandidates: async () => {
     holder.listCalls += 1;
-    return [{ id: "11111111-1111-4111-8111-111111111111", title: "queued work", status: "pending" }];
+    return [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        title: "queued work",
+        status: "pending",
+      },
+    ];
   },
 }));
 vi.mock("@/lib/agents/worker", () => ({
@@ -38,7 +44,13 @@ vi.mock("@/lib/agents/worker", () => ({
   runTask: async (_agent: unknown, input: { taskId: string; tool: string }) => {
     holder.claimed.push(input.taskId);
     holder.ran.push(input.tool);
-    return { ok: true, taskId: input.taskId, executionId: "e1", status: "completed", tool: input.tool };
+    return {
+      ok: true,
+      taskId: input.taskId,
+      executionId: "e1",
+      status: "completed",
+      tool: input.tool,
+    };
   },
   executionReport: async () => ({ steps: [] }),
 }));
@@ -84,7 +96,10 @@ describe("an assigned tool runs", () => {
 
 describe("a tool the agent was not given is refused before any claim", () => {
   test("the route answers 403 with a reason the owner can act on", async () => {
-    holder.agent = { ...baseAgent, allowedTools: ["vercel_deployment_inspect"] };
+    holder.agent = {
+      ...baseAgent,
+      allowedTools: ["vercel_deployment_inspect"],
+    };
     const response = await POST(post({ tool: "github_repo_inspect" }));
     assert.equal(response.status, 403);
     const body = await response.json();
@@ -94,7 +109,10 @@ describe("a tool the agent was not given is refused before any claim", () => {
   });
 
   test("nothing is claimed, and no tool runs", async () => {
-    holder.agent = { ...baseAgent, allowedTools: ["vercel_deployment_inspect"] };
+    holder.agent = {
+      ...baseAgent,
+      allowedTools: ["vercel_deployment_inspect"],
+    };
     await POST(post({ tool: "github_repo_inspect" }));
     // The refusal comes first, so the queue is never touched.
     assert.equal(holder.listCalls, 0);

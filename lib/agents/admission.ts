@@ -74,13 +74,19 @@ export function admittedStep(
   userId: string | null = null
 ) {
   return <T>(work: () => Promise<T>): Promise<T> => {
-    if (tenantScopeEnabled()) return withCommanderScope(organizationId, work, userId);
+    if (tenantScopeEnabled()) {
+      return withCommanderScope(organizationId, work, userId);
+    }
     // The rollout switch changes connections. It cannot remove the scope or
     // the transaction that protects the admission lock and lease recovery.
     return runInTenantPhase({ organizationId, userId }, async () => {
       const scoped = commanderActiveDb() as Handle | null;
-      if (!scoped) throw new Error("queue_database_scope_missing");
-      await scoped.execute(sql`select set_config('app.organization_id', ${organizationId}, true)`);
+      if (!scoped) {
+        throw new Error("queue_database_scope_missing");
+      }
+      await scoped.execute(
+        sql`select set_config('app.organization_id', ${organizationId}, true)`
+      );
       return work();
     });
   };
