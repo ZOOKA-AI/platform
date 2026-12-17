@@ -45,6 +45,7 @@ async function prepare(db: ReturnType<typeof postgres>) {
   for (const migration of [
     "0027_agent_command_center.sql",
     "pending/0028_agent_tenant_scope.sql",
+    "pending/0030_agent_rls_policies.sql",
     "pending/0034_agent_execution.sql",
     "pending/0035_worker_lease_and_scheduler.sql",
     "pending/0038_schedule_and_agent_model.sql",
