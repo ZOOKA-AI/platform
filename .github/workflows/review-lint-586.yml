@@ -19,7 +19,7 @@ jobs:
         run: |
           corepack enable
           pnpm install --frozen-lockfile --ignore-scripts
-      - name: Inspect safe lint fixes in the disposable checkout
+      - name: Verify the 78 integration files without applying any changes
         run: |
           set -eu
           files=(
@@ -103,14 +103,52 @@ jobs:
             'lib/studio/spend-approvals.ts'
           )
           echo "Checking ${#files[@]} files"
-          pnpm exec biome check --write --max-diagnostics=none --reporter=summary "${files[@]}" || echo "Manual lint findings pending"
-          git diff --stat -- "${files[@]}"
-          echo 'BEGIN_PROPOSED_DIFF'
-          git diff --no-ext-diff --no-color --unified=2 -- "${files[@]}"
-          echo 'END_PROPOSED_DIFF'
-          status=0
-          pnpm exec biome check --max-diagnostics=none --reporter=github "${files[@]}" > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
-          sed 's/^/DIAGNOSTIC /' "$RUNNER_TEMP/lint.txt"
-          pnpm exec vitest run tests/unit/runcomfy-lifecycle.test.ts tests/unit/studio-ai-generate.test.ts tests/unit/scheduler-rejections.test.ts tests/unit/sentry-stripe-guards.test.ts tests/unit/stripe-client-mode.test.ts tests/unit/billing-security.test.ts tests/unit/billing-webhook-safety.test.ts tests/unit/checkout-readiness.test.ts tests/unit/stripe-setup.test.ts tests/unit/database-binding.test.ts tests/unit/database-client-binding.test.ts tests/unit/spend-approvals.test.ts --reporter=dot || status=$?
-          pnpm exec tsc --noEmit
-          exit "$status"
+          pnpm exec biome check --max-diagnostics=none "${files[@]}"
+          git diff --exit-code
+      - name: Check project types without changing the source
+        run: pnpm exec tsc --noEmit
+      - name: Validate generation boundaries without any real provider
+        run: pnpm exec vitest run tests/unit/runcomfy-lifecycle.test.ts tests/unit/studio-ai-generate.test.ts tests/unit/scheduler-rejections.test.ts tests/unit/sentry-stripe-guards.test.ts tests/unit/stripe-client-mode.test.ts tests/unit/billing-security.test.ts tests/unit/billing-webhook-safety.test.ts tests/unit/checkout-readiness.test.ts tests/unit/stripe-setup.test.ts tests/unit/database-binding.test.ts tests/unit/database-client-binding.test.ts tests/unit/spend-approvals.test.ts --reporter=dot
+      - name: Verify a real SDK event with a local in-memory transport
+        run: |
+          node --require tsx/cjs <<'JS'
+          const assert = require("node:assert/strict");
+          const sentry = require("@sentry/nextjs");
+          const { sentryOptions } = require("./lib/observability/sentry-options.ts");
+          const collected = [];
+          const options = sentryOptions("server", {
+            SENTRY_DSN: "https://fixture@127.0.0.1/1",
+            VERCEL_ENV: "preview",
+            VERCEL_GIT_COMMIT_SHA: "ab".repeat(20)
+          });
+          const client = sentry.init({
+            ...options,
+            skipOpenTelemetrySetup: true,
+            defaultIntegrations: false,
+            transport: () => ({
+              send: async envelope => {collected.push(structuredClone(envelope));return {statusCode:200}},
+              flush: async () => true
+            })
+          });
+          (async()=>{
+            const canary="private_fixture_586";
+            sentry.captureEvent({message:canary,user:{email:canary},
+              contexts:{nextjs:{request_path:"/chat/"+canary}},
+              exception:{values:[{type:"TypeError",value:canary}]}});
+            assert.equal(await sentry.flush(2500),true);
+            assert.equal(collected.length,1,"missing in-memory event");
+            assert.equal(JSON.stringify(collected).includes(canary),false);
+            assert.equal(collected[0][1][0][1].exception.values[0].type,"TypeError");
+            assert.equal(collected[0][1][0][1].environment,"preview");
+            sentry.captureEvent({message:canary},{attachments:[{filename:"example",data:canary}]});
+            await sentry.flush(2500);
+            assert.equal(collected.length,1,"attachment must be rejected");
+            console.log("LOCAL_SDK: only sanitized error received, no attachment delivered");
+            await sentry.close(2000);
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+      - name: Summarize existing repository diagnostics
+        run: |
+          pnpm exec biome check --max-diagnostics=none --reporter=summary > "$RUNNER_TEMP/results.txt" 2>&1 || status=$?
+          tail -95 "$RUNNER_TEMP/results.txt"
+          echo "Repository lint exit code: ${status:-0}"
