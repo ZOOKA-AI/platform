@@ -7,7 +7,7 @@ export type WorkerToolResult =
   | { ok: true; summary: string; evidence: unknown }
   | { ok: false; summary: string; error: string };
 
-export type WorkerToolContext = {
+export interface WorkerToolContext {
   organizationId: string;
   agentId: string;
   /** The task being executed, so an artifact can be traced back to the run that produced it. */
@@ -23,9 +23,9 @@ export type WorkerToolContext = {
    * was assigned. Absent means unreadable, which permits nothing.
    */
   allowedTools?: unknown;
-};
+}
 
-export type WorkerTool = {
+export interface WorkerTool {
   name: string;
   /** A tool that is not read-only cannot be run by this worker at all. */
   readOnly: boolean;
@@ -38,7 +38,7 @@ export type WorkerTool = {
   maxAttempts: number;
   description: string;
   run(context: WorkerToolContext): Promise<WorkerToolResult>;
-};
+}
 
 const SECRET_PATTERNS: RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{20,}/g,
