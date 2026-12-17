@@ -282,6 +282,11 @@ export const studioAiGenerate: WorkerTool = {
         }
         const correlation = `spend:${randomUUID()}`;
         const costUsd = decision.estimatedUsd;
+        const generation = {
+          provider: provider.id,
+          modelId: route.chosen.modelId,
+          capability,
+        };
         try {
           consumed = await runDb(() =>
             consumeApproval({
@@ -289,6 +294,7 @@ export const studioAiGenerate: WorkerTool = {
               id: approvalId,
               jobId: correlation,
               costUsd,
+              generation,
             })
           );
         } catch (error) {

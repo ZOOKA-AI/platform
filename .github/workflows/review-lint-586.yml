@@ -100,6 +100,7 @@ jobs:
             'lib/saas/stripe.ts'
             'tests/unit/sentry-stripe-guards.test.ts'
             'tests/unit/stripe-client-mode.test.ts'
+            'lib/studio/spend-approvals.ts'
           )
           echo "Checking ${#files[@]} files"
           pnpm exec biome check --write --max-diagnostics=none --reporter=summary "${files[@]}" || echo "Manual lint findings pending"
@@ -110,6 +111,6 @@ jobs:
           status=0
           pnpm exec biome check --max-diagnostics=none --reporter=github "${files[@]}" > "$RUNNER_TEMP/lint.txt" 2>&1 || status=$?
           sed 's/^/DIAGNOSTIC /' "$RUNNER_TEMP/lint.txt"
-          pnpm exec vitest run tests/unit/runcomfy-lifecycle.test.ts tests/unit/studio-ai-generate.test.ts tests/unit/scheduler-rejections.test.ts tests/unit/sentry-stripe-guards.test.ts tests/unit/stripe-client-mode.test.ts tests/unit/billing-security.test.ts tests/unit/billing-webhook-safety.test.ts tests/unit/checkout-readiness.test.ts tests/unit/stripe-setup.test.ts tests/unit/database-binding.test.ts tests/unit/database-client-binding.test.ts --reporter=dot || status=$?
+          pnpm exec vitest run tests/unit/runcomfy-lifecycle.test.ts tests/unit/studio-ai-generate.test.ts tests/unit/scheduler-rejections.test.ts tests/unit/sentry-stripe-guards.test.ts tests/unit/stripe-client-mode.test.ts tests/unit/billing-security.test.ts tests/unit/billing-webhook-safety.test.ts tests/unit/checkout-readiness.test.ts tests/unit/stripe-setup.test.ts tests/unit/database-binding.test.ts tests/unit/database-client-binding.test.ts tests/unit/spend-approvals.test.ts --reporter=dot || status=$?
           pnpm exec tsc --noEmit
           exit "$status"

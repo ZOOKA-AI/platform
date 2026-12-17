@@ -1,7 +1,7 @@
 import type {
+  EventHint,
   ErrorEvent as SentryError,
   Event as SentryEvent,
-  EventHint,
 } from "@sentry/nextjs";
 
 type Env = Record<string, string | undefined>;
@@ -83,7 +83,8 @@ export function sentryOptions(
     deployment === "production" || deployment === "preview"
       ? deployment
       : "development";
-  const sha = env.VERCEL_GIT_COMMIT_SHA ?? env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA;
+  const sha =
+    env.VERCEL_GIT_COMMIT_SHA ?? env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA;
   const release = sha && /^[a-f0-9]{40}$/i.test(sha) ? sha : undefined;
   const allow = minuteBudget(
     bounded(env.SENTRY_MAX_EVENTS_PER_MINUTE, 10, 0, 100)

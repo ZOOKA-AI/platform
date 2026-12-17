@@ -183,6 +183,8 @@ export type ConsumeInput = {
   jobId: string;
   /** What the job is expected to cost now. Above the ceiling is a refusal. */
   costUsd: number;
+  /** A generation worker must match the entire offer selected by the gateway. */
+  generation?: Pick<RequestApprovalInput, "provider" | "modelId" | "capability">;
 };
 
 /**
@@ -194,6 +196,7 @@ export type ConsumeInput = {
  */
 export async function consumeApproval(input: ConsumeInput): Promise<SpendApproval> {
   const cost = money(input.costUsd, "up");
+  const { generation } = input;
   const [row] = await db
     .update(schema.studioSpendApproval)
     .set({
@@ -207,6 +210,13 @@ export async function consumeApproval(input: ConsumeInput): Promise<SpendApprova
         eq(schema.studioSpendApproval.id, input.id),
         eq(schema.studioSpendApproval.organizationId, input.organizationId),
         eq(schema.studioSpendApproval.status, "approved"),
+        generation === undefined
+          ? undefined
+          : and(
+              eq(schema.studioSpendApproval.provider, generation.provider),
+              eq(schema.studioSpendApproval.modelId, generation.modelId),
+              eq(schema.studioSpendApproval.capability, generation.capability)
+            ),
         sql`${schema.studioSpendApproval.expiresAt} > now()`,
         sql`${schema.studioSpendApproval.maxCostUsd} >= ${cost}`
       )
@@ -215,7 +225,7 @@ export async function consumeApproval(input: ConsumeInput): Promise<SpendApprova
 
   if (row) return row;
 
-  // Name the ceiling when that is what stopped it, rather than reporting an unexplained state.
+  // Diagnose only after the conditional update refused the job.
   const [existing] = await db
     .select()
     .from(schema.studioSpendApproval)
@@ -228,6 +238,15 @@ export async function consumeApproval(input: ConsumeInput): Promise<SpendApprova
     .limit(1);
   if (existing && existing.status === "approved" && Number(existing.maxCostUsd) < input.costUsd) {
     throw new ApprovalError("approval_above_ceiling");
+  }
+  if (
+    existing?.status === "approved" &&
+    generation &&
+    (existing.provider !== generation.provider ||
+      existing.modelId !== generation.modelId ||
+      existing.capability !== generation.capability)
+  ) {
+    throw new ApprovalError("approval_generation_mismatch");
   }
   throw new ApprovalError(await whyNot(input.organizationId, input.id, "consume"));
 }

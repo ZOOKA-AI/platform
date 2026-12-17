@@ -22,8 +22,9 @@ describe("Sentry, sized for the free plan", () => {
     expect(options.enabled).toBe(false);
     expect(options.dsn).toBeUndefined();
     expect(options.beforeSend({})).toBeNull();
-    expect(sentryOptions("client", { NEXT_PUBLIC_SENTRY_DSN: " " }).enabled)
-      .toBe(false);
+    expect(
+      sentryOptions("client", { NEXT_PUBLIC_SENTRY_DSN: " " }).enabled
+    ).toBe(false);
   });
 
   test("the Marketplace's public DSN switches both sides on; the browser never reads the server-only one", () => {
