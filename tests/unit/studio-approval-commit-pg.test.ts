@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { expect, test, vi } from "vitest";
-import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
+import {
+  createGateQueueDatabase,
+  focusedStudioTest,
+  inQueueGate,
+} from "./queue-disposable-pg";
 
 const provider = vi.hoisted(() => ({
   id: "runcomfy-cloud",
@@ -61,7 +65,7 @@ async function prepare(db: ReturnType<typeof postgres>) {
 }
 
 test("a studio approval commits before submission and survives a lost provider response", {
-  skip: !inQueueGate,
+  skip: !(inQueueGate || focusedStudioTest),
   timeout: 60_000,
 }, async () => {
   const { adminUrl, runtimeUrl } = await createGateQueueDatabase(
@@ -143,9 +147,17 @@ test("a studio approval commits before submission and survives a lost provider r
             }
           );
         const pending = await start();
-        if (pending.status !== "awaiting_approval") {
-          throw new Error("The worker skipped task approval");
-        }
+        expect({
+          mode,
+          status: pending.status,
+          error: pending.error,
+          execution: pending.executionId,
+        }).toEqual({
+          mode,
+          status: "awaiting_approval",
+          error: "approval_required",
+          execution: null,
+        });
         await observer`UPDATE "AgentApproval" SET status='approved',
             "decidedBy"='owner', "decidedAt"=now() WHERE "taskId"=${taskId}
             AND "organizationId"=${organizationId} AND status='pending'`;
