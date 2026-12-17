@@ -7,7 +7,6 @@ import {
   settleRefusedTask,
 } from "@/lib/agents/command-center";
 import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
@@ -34,8 +33,8 @@ export async function runOwnedTask(
     agent: unknown;
     toolInput: { taskId: string; tool: string; payload: ReturnType<typeof toolPayloadFor> };
   };
-  const work = await withCommanderScope<Refusal | Admitted>(
-    organizationId,
+  const step = admittedStep(organizationId, userId);
+  const work = await step<Refusal | Admitted>(
     async () => {
       const task = await getTask({ organizationId, taskId });
       if (!task) {
@@ -77,8 +76,7 @@ export async function runOwnedTask(
         agent,
         toolInput: { taskId, tool, payload: toolPayloadFor(tool, payload) },
       };
-    },
-    userId
+    }
   );
 
   if ("ok" in work) {
@@ -89,7 +87,7 @@ export async function runOwnedTask(
   // takes the workspace's admission decision: a full workspace leaves the task pending.
   return runTask(work.agent as never, {
     ...work.toolInput,
-    step: admittedStep(organizationId, userId),
+    step,
     admission: () => admitWorkspaceRun(organizationId),
   });
 }
@@ -111,7 +109,7 @@ export async function taskStatusAfterRun(
   taskId: string,
   ranNow: unknown
 ): Promise<string | null> {
-  return withCommanderScope(organizationId, async () => {
+  return admittedStep(organizationId)(async () => {
     const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
     const reason = typeof outcome.error === "string" ? outcome.error : null;
     if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {

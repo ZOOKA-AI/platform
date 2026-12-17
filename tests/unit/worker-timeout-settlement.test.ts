@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   stopped: false,
   approval: "none" as "none" | "pending" | "approved" | "rejected",
   approvalDelay: 0,
+  claimDelay: 0,
   toolDelay: 0,
   stepId: 0,
   events: [] as Array<{ action: string; stepId: number }>,
@@ -78,6 +79,7 @@ vi.mock("@/lib/agents/command-center", () => ({
   claimTask: async () => {
     state.events.push({ action: "claim", stepId: state.stepId });
     state.claimed += 1;
+    if (state.claimDelay) vi.advanceTimersByTime(state.claimDelay);
     return { ok: true };
   },
   startExecution: async () => {
@@ -177,6 +179,7 @@ beforeEach(() => {
   state.stopped = false;
   state.approval = "none";
   state.approvalDelay = 0;
+  state.claimDelay = 0;
   state.toolDelay = 0;
   state.stepId = 0;
   state.events = [];
@@ -277,6 +280,22 @@ describe("worker tool deadline and settlement", () => {
     expect(state.ran).toBe(0);
   });
 
+  test("a slow task lock expires before execution and rolls back the claim", async () => {
+    state.claimDelay = 50;
+    let rolledBack = false;
+    const outcome = await runTask(agent, {
+      ...input,
+      dispatchDeadline: performance.now() + 50,
+      step: async (work) => {
+        try { return await work(); } catch (error) { rolledBack = true; throw error; }
+      },
+    });
+    expect(outcome).toMatchObject({ status: "rejected", error: "dispatch_timeout", executionId: null });
+    expect(rolledBack).toBe(true);
+    expect(state.started).toBe(0);
+    expect(state.ran).toBe(0);
+  });
+
   test("a started tool keeps its own timeout when the dispatch window closes", async () => {
     state.toolDelay = 100;
     const outcome = await runTask(agent, { ...input, dispatchDeadline: performance.now() + 50 });
@@ -326,8 +345,9 @@ describe("worker tool deadline and settlement", () => {
 
   test("a tool that ignores abort stops renewing its lease", async () => {
     state.behavior = "never";
-    void runTask(agent, input);
+    const run = runTask(agent, input);
     await vi.advanceTimersByTimeAsync(120_000);
+    expect(await run).toMatchObject({ status: "timed_out", error: "timeout" });
     expect(state.beats).toBe(0);
   });
 

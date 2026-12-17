@@ -353,10 +353,16 @@ export async function runTask(
         return { kind: "rejected" as const, error };
       }
     }
-    const claim = await claimTask(agent as never, input.taskId);
+    const claim = await claimTask(agent as never, input.taskId, {
+      ensureManualApproval: Boolean(input.admission),
+    });
     if (!claim.ok) {
       return { kind: "rejected" as const, error: claim.error };
     }
+
+    // A task lock can wait beyond the dispatch window. Throw inside this
+    // transaction to roll back the claim before any execution is created.
+    if (input.admission || input.dispatchDeadline !== undefined) await checkDispatch();
 
     if (chargeable >= tool.maxAttempts) {
       // Claimed so that ownership is unambiguous, then blocked rather than retried
@@ -448,7 +454,7 @@ export async function runTask(
       if (controller.signal.aborted || performance.now() >= toolDeadline) {
         throw new Error("tool_timeout");
       }
-      return tool.run({
+      const running = tool.run({
         organizationId: agent.organizationId,
         agentId: agent.id,
         taskId: input.taskId,
@@ -462,6 +468,14 @@ export async function runTask(
         fetchImpl: input.fetchImpl ?? fetch,
         allowedTools: agent.allowedTools,
       });
+      // A stalled read must release the pool slot when the tool ignores abort.
+      // Writes keep their own cancellation and commit protocol.
+      if (!tool.readOnly) return running;
+      const stopped = new Promise<null>((resolve) => {
+        if (controller.signal.aborted) resolve(null);
+        else controller.signal.addEventListener("abort", () => resolve(null), { once: true });
+      });
+      return Promise.race([running, stopped]);
     });
     const durationMs = Date.now() - beganAt;
     toolReturned = true;
@@ -497,7 +511,7 @@ export async function runTask(
 
     // Even a fulfilled promise may arrive after a cooperative abort. Use the
     // existing timeout settlement path, not the late result or its evidence.
-    if (aborted) {
+    if (aborted || result === null) {
       throw new Error("tool_timeout");
     }
 

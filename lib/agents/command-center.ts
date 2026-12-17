@@ -1148,10 +1148,15 @@ export async function listTasks(options: {
  * Atomic claim. The WHERE clause includes the current status and an unowned
  * (or self-owned) row, so exactly one caller can transition pending -> claimed.
  */
-export async function claimTask(agent: AgentIdentity, taskId: string) {
+export async function claimTask(
+  agent: AgentIdentity,
+  taskId: string,
+  options: { ensureManualApproval?: boolean } = {}
+) {
   const [target] = await db
     .select({
       approvalRequired: agentTask.approvalRequired,
+      ownerAgentId: agentTask.ownerAgentId,
       status: agentTask.status,
     })
     .from(agentTask)
@@ -1171,6 +1176,17 @@ export async function claimTask(agent: AgentIdentity, taskId: string) {
   // originally created without an approval requirement.
   const state = await approvalState(taskId, agent.organizationId);
   if (state !== "approved" && (target.approvalRequired || state !== null)) {
+    // A manually gated task can arrive without an approval row. The admitted
+    // worker holds its row lock through commit. Create one visible request, so
+    // the next pass skips it and work behind it can progress even at limit 1.
+    if (options.ensureManualApproval && commanderActiveDb() && state === null &&
+        target.status === "pending" && (!target.ownerAgentId || target.ownerAgentId === agent.id)) {
+      await requestApproval(agent, {
+        organizationId: agent.organizationId,
+        taskId,
+        reason: "This task was queued with an explicit requirement for owner approval.",
+      });
+    }
     return {
       ok: false as const,
       error: state === "rejected" ? "approval_rejected" : "approval_required",
