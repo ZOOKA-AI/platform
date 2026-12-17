@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  SETTINGS_BOOTSTRAP_ACCESS,
+  SETTINGS_PREDICATE,
+} from "../../lib/db/settings-scope.mjs";
 
 // Only these two previously executed SQL files may take this path. A change
 // in their source, target schema or access policy requires explicit review.
@@ -7,6 +11,7 @@ const targets = new Map([
     "pending/0091_password_factor.sql",
     {
       id: 91,
+      update: ["last_step"],
       table: "account_password_factor",
       digest:
         "83ea18ff86652455d09e2da978eadae0a0cb65526d8a8a047cbf1960c27a1afd",
@@ -18,6 +23,7 @@ const targets = new Map([
     "pending/0092_account_profile.sql",
     {
       id: 92,
+      update: ["display_name", "photo"],
       table: "account_profile",
       digest:
         "3eff54856ea3abaabbae5de06c6645397833ce65849f5c2afdcfa315dcc87ac6",
@@ -26,6 +32,62 @@ const targets = new Map([
     },
   ],
 ]);
+
+// Server-only service roles must have no path to or from an untrusted role.
+// An installation without the bootstrap role keeps its owner-only contract.
+async function restrictedService(tx) {
+  const [role] = await tx.unsafe(`
+    SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolinherit
+      OR rolcreaterole OR rolcreatedb OR rolreplication)
+      AND oid <> current_user::regrole
+      AND NOT pg_catalog.has_schema_privilege(oid, 'public', 'CREATE')
+      AND NOT EXISTS (SELECT FROM pg_catalog.pg_auth_members m
+        WHERE m.member = r.oid OR (m.roleid = r.oid AND m.member <> current_user::regrole))
+      AS safe
+    FROM pg_catalog.pg_roles r WHERE rolname = 'zooka_service'`);
+  if (!role) {
+    return false;
+  }
+  if (!role.safe) {
+    throw new Error("settings_service_unsafe");
+  }
+  const [bootstrap] = await tx.unsafe(`
+    SELECT ${SETTINGS_BOOTSTRAP_ACCESS} AS trusted
+    FROM pg_catalog.pg_class c WHERE c.oid = 'public."User"'::regclass`);
+  if (bootstrap?.trusted !== true) {
+    throw new Error("settings_service_unsafe");
+  }
+  return true;
+}
+
+// The ACL and policy are a single contract. No extra role, grant option,
+// column, policy, or missing privilege is allowed on replay.
+function verifyAccess(service, target) {
+  const common = `SELECT FROM pg_catalog.aclexplode(c.relacl) g
+    WHERE g.grantee <> c.relowner`;
+  const columns = `SELECT FROM attrs a, LATERAL pg_catalog.aclexplode(a.attacl) g
+    WHERE g.grantee <> c.relowner`;
+  if (!service) {
+    return `NOT EXISTS (${common}) AND NOT EXISTS (${columns})
+      AND NOT EXISTS (SELECT FROM pg_catalog.pg_policy WHERE polrelid = c.oid)`;
+  }
+  const other = `g.grantee <> 'zooka_service'::regrole OR g.is_grantable
+    OR g.grantor <> c.relowner`;
+  const predicate = SETTINGS_PREDICATE.replaceAll("'", "''");
+  return `
+    (SELECT count(*) = 1 AND bool_and(polname = 'zooka_settings_actor'
+      AND polcmd = '*' AND polpermissive AND polwithcheck IS NULL
+      AND polroles = ARRAY['zooka_service'::regrole::oid]
+      AND pg_catalog.pg_get_expr(polqual, polrelid) = '${predicate}')
+     FROM pg_catalog.pg_policy WHERE polrelid = c.oid)
+    AND NOT EXISTS (${common} AND (${other} OR g.privilege_type NOT IN ('SELECT','INSERT','DELETE')))
+    AND (SELECT count(*) FROM pg_catalog.aclexplode(c.relacl) g
+      WHERE g.grantee = 'zooka_service'::regrole) = 3
+    AND NOT EXISTS (${columns} AND (${other} OR g.privilege_type <> 'UPDATE'
+      OR a.attname NOT IN ('${target.update.join("','")}')))
+    AND (SELECT count(*) FROM attrs a, LATERAL pg_catalog.aclexplode(a.attacl) g
+      WHERE g.grantee = 'zooka_service'::regrole) = ${target.update.length}`;
+}
 
 // Caller owns the file transaction. Never infer a successful migration from
 // relation existence alone. Do not repair drift, alter roles or read user rows.
@@ -44,6 +106,7 @@ export async function applySettingsMigration(tx, name, contents) {
   const [prior] = await tx.unsafe(
     `SELECT pg_catalog.to_regclass('${table}') IS NOT NULL AS present`
   );
+  const service = await restrictedService(tx);
   if (!prior.present) {
     await tx.unsafe(contents);
     // The pinned SQL handles PUBLIC, anon and authenticated. Restrict the
@@ -58,6 +121,13 @@ export async function applySettingsMigration(tx, name, contents) {
           REVOKE ALL ON TABLE ${table} FROM engineer_ro;
         END IF;
       END $$;`);
+    if (service) {
+      await tx.unsafe(`
+        CREATE POLICY zooka_settings_actor ON ${table} FOR ALL TO zooka_service
+          USING (user_id::text = pg_catalog.current_setting('zooka.settings_user', true));
+        GRANT SELECT, INSERT, DELETE, UPDATE (${target.update.join(", ")})
+          ON TABLE ${table} TO zooka_service;`);
+    }
   }
   await tx.unsafe(`LOCK TABLE ONLY ${table} IN SHARE ROW EXCLUSIVE MODE`);
   const [shape] = await tx.unsafe(`
@@ -77,12 +147,9 @@ export async function applySettingsMigration(tx, name, contents) {
         FROM constraints WHERE contype = 'c') AS checks,
       c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c.relispartition
         AND c.relowner = current_user::regrole AND c.relrowsecurity AND NOT c.relforcerowsecurity
-        AND NOT c.relhasrules AND NOT EXISTS (SELECT FROM pg_catalog.pg_policy WHERE polrelid = c.oid)
+        AND NOT c.relhasrules AND (${verifyAccess(service, target)})
         AND NOT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid = c.oid AND NOT tgisinternal)
         AND NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
-        AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(c.relacl) grant_ WHERE grant_.grantee <> c.relowner)
-        AND NOT EXISTS (SELECT FROM attrs a, LATERAL pg_catalog.aclexplode(a.attacl) grant_
-          WHERE grant_.grantee <> c.relowner)
         AND NOT EXISTS (SELECT FROM attrs WHERE attisdropped OR NOT attnotnull OR atthasdef
           OR attidentity <> '' OR attgenerated <> '')
         AND NOT EXISTS (SELECT FROM constraints WHERE NOT convalidated OR condeferrable

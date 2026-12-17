@@ -2,6 +2,10 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { compare } from "bcrypt-ts";
 import { sql } from "drizzle-orm";
+import {
+  type SettingsStore,
+  withAccountSettings,
+} from "@/lib/db/account-settings";
 import { adminDb } from "@/lib/db/queries";
 import {
   decryptWorkspaceSecret,
@@ -15,39 +19,45 @@ const throttle = createThrottle({ limit: 8, windowMs: 900_000 });
 const recoveryDigest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
-export async function factorState(id: string) {
-  // A missing migration and a database error are distinct. Errors must propagate.
-  const [schema] = await adminDb().execute<{
-    installed: boolean;
-    filtered: boolean | null;
-  }>(sql`
-    SELECT to_regclass('public.account_password_factor') IS NOT NULL AS installed,
-      row_security_active(to_regclass('public.account_password_factor')) AS filtered
-  `);
-  if (schema.installed === false) {
-    return "unavailable";
-  }
-  if (schema.filtered !== false) {
-    throw new Error("factor_store_unavailable");
-  }
-  const rows = await adminDb().execute(sql`
+async function enrolled(db: SettingsStore, id: string) {
+  const rows = await db.execute(sql`
     SELECT user_id FROM public.account_password_factor WHERE user_id = ${id}
   `);
-  return rows.length ? "enabled" : "disabled";
+  return rows.length > 0;
 }
 
-export async function checkPasswordFactor(
+export function factorState(id: string) {
+  return withAccountSettings<"enabled" | "disabled" | "unavailable">(
+    id,
+    "factor",
+    async (db) => ((await enrolled(db, id)) ? "enabled" : "disabled"),
+    () => "unavailable"
+  );
+}
+
+export function checkPasswordFactor(id: string, code: string, disable = false) {
+  return withAccountSettings(
+    id,
+    "factor",
+    async (db) => {
+      if (!(await enrolled(db, id))) {
+        return !disable;
+      }
+      return claimFactor(db, id, code, disable);
+    },
+    () => !disable
+  );
+}
+
+async function claimFactor(
+  db: SettingsStore,
   id: string,
   code: string,
-  disable = false
+  disable: boolean
 ) {
-  if ((await factorState(id)) !== "enabled") {
-    return !disable;
-  }
   if (!throttle.check(`verify:${id}`).allowed) {
     return false;
   }
-  const db = adminDb();
   if (/^[a-f0-9]{32}$/.test(code)) {
     const removed = await db.execute(sql`
       DELETE FROM public.account_password_factor
@@ -135,9 +145,11 @@ export async function manageFactor(
     return null;
   }
   const envelope = encryptWorkspaceSecret(pending.seed, id, "password-factor");
-  await adminDb().execute(sql`
-    INSERT INTO public.account_password_factor (user_id, envelope, recovery_hash, last_step)
-    VALUES (${id}, ${envelope}, ${pending.recovery}, ${step})
-  `);
+  await withAccountSettings(id, "factor", async (db) =>
+    db.execute(sql`
+      INSERT INTO public.account_password_factor (user_id, envelope, recovery_hash, last_step)
+      VALUES (${id}, ${envelope}, ${pending.recovery}, ${step})
+    `)
+  );
   return { state: "enabled" as const };
 }

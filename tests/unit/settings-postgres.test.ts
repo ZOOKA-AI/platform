@@ -40,9 +40,14 @@ beforeAll(async () => {
     randomBytes(32).toString("base64")
   );
   const db = drizzle(pg);
-  state.db = {
+  const wrap = (executor: Pick<typeof db, "execute">) => ({
     execute: async (query: Parameters<typeof db.execute>[0]) =>
-      (await db.execute(query)).rows,
+      (await executor.execute(query)).rows,
+  });
+  state.db = {
+    ...wrap(db),
+    transaction: <T>(work: (store: ReturnType<typeof wrap>) => Promise<T>) =>
+      db.transaction((tx) => work(wrap(tx))),
   };
   await pg.exec('CREATE TABLE "User" (id uuid PRIMARY KEY, password text)');
   await pg.query('INSERT INTO "User" VALUES ($1, $3), ($2, $3)', [

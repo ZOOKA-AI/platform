@@ -3,7 +3,7 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { adminDb } from "@/lib/db/queries";
+import { withAccountSettings } from "@/lib/db/account-settings";
 
 const shape = z.strictObject({
   name: z.string().trim().max(60),
@@ -26,9 +26,11 @@ export async function loadProfile(expected: string) {
     if (!id) {
       return null;
     }
-    const [row] = await adminDb().execute<{ name: string; photo: string }>(sql`
-      SELECT display_name AS name, photo FROM public.account_profile WHERE user_id = ${id}
-    `);
+    const [row] = await withAccountSettings(id, "profile", async (db) =>
+      db.execute<{ name: string; photo: string }>(sql`
+        SELECT display_name AS name, photo FROM public.account_profile WHERE user_id = ${id}
+      `)
+    );
     return shape.parse(row ?? { name: "", photo: "" });
   } catch {
     return null;
@@ -42,18 +44,20 @@ export async function writeProfile(expected: string, value: unknown) {
       return null;
     }
     const data = shape.parse(value);
-    if (!data.name && !data.photo) {
-      await adminDb().execute(
-        sql`DELETE FROM public.account_profile WHERE user_id = ${id}`
-      );
-    } else {
-      await adminDb().execute(sql`
-        INSERT INTO public.account_profile (user_id, display_name, photo)
-        VALUES (${id}, ${data.name}, ${data.photo})
-        ON CONFLICT (user_id) DO UPDATE SET
-          display_name = excluded.display_name, photo = excluded.photo
-      `);
-    }
+    await withAccountSettings(id, "profile", async (db) => {
+      if (!data.name && !data.photo) {
+        await db.execute(
+          sql`DELETE FROM public.account_profile WHERE user_id = ${id}`
+        );
+      } else {
+        await db.execute(sql`
+          INSERT INTO public.account_profile (user_id, display_name, photo)
+          VALUES (${id}, ${data.name}, ${data.photo})
+          ON CONFLICT (user_id) DO UPDATE SET
+            display_name = excluded.display_name, photo = excluded.photo
+        `);
+      }
+    });
     return data;
   } catch {
     return null;
