@@ -214,7 +214,13 @@ const READ_SOURCE =
 const DRAFT_START =
   /(?:^|[\s،,؛;.!?؟:])و?(?:اكتب|انشئ|انشي|قم بانشاء|اعمل|جهز|صمم|عدل|حرر|write|create|draft|prepare|make|generate|edit|update)\s/iu;
 const TWO_SOURCES =
-  /مصدرين|المصدرين|رابطين|الرابطين|\b(?:both|two|2) (?:links|sources|urls)\b/iu;
+  /مصدرين|المصدرين|رابطين|الرابطين|\b(?:both|two|2)\s+(?:links|sources|urls)\b/iu;
+
+// A source condition can follow the creation verb. Only a literal pair
+// immediately following an explicit reading instruction is unambiguous here.
+// Do not collect unrelated links from later clauses or quoted examples.
+const TRAILING_PAIR =
+  /(?:\bafter\s+(?:reading|reviewing|checking|inspecting)\s+(?:(?:these|the)\s+)?(?:both|two|2)\s+(?:links|sources|urls)|بعد\s+(?:قراءة|مراجعة|فحص)\s+(?:هذين\s+)?(?:ال)?(?:مصدرين|رابطين))\s*[:،]?\s*(https:\/\/[^\s<>"'\x60)،؛,]+)\s*(?:,|،|\band\s+|و\s*)(https:\/\/[^\s<>"'\x60)،؛,]+)(?=\s|$|[،؛,])/iu;
 
 // null means no source phase. An empty array is a request whose source(s)
 // could not be uniquely identified, so ask instead of writing without them.
@@ -230,8 +236,23 @@ export function draftSources(text: string): DraftSource[] | null {
   if (start < 0) {
     return null;
   }
-  const prefix = normalized.slice(0, start);
-  if (!READ_SOURCE.test(prefix) && !TWO_SOURCES.test(prefix)) {
+  let prefix = normalized.slice(0, start);
+  const suffix = normalized.slice(start);
+  if (TWO_SOURCES.test(suffix)) {
+    const pair = TRAILING_PAIR.exec(suffix);
+    if (
+      !pair ||
+      READ_SOURCE.test(prefix) ||
+      TWO_SOURCES.test(prefix) ||
+      (normalized.match(/https?:\/\//giu) ?? []).length !== 2 ||
+      /(?:do not|never|don[’']t|without|لا\s+تقرا|بدون\s+قراءة|دون\s+قراءة|["«“\x60])/iu.test(
+        normalized.slice(0, start + pair.index)
+      )
+    ) {
+      return [];
+    }
+    prefix = pair[0];
+  } else if (!READ_SOURCE.test(prefix) && !TWO_SOURCES.test(prefix)) {
     return null;
   }
   // A negated read must never become a positive source instruction. If the
@@ -273,8 +294,10 @@ export function draftSources(text: string): DraftSource[] | null {
     );
     if (repos.length === 1) {
       const repo = repos[0][1];
+      // Arabic joins a conjunction directly to the second filename, as
+      // in «vercel.json وnext.config.ts». The conjunction is not path data.
       for (const [, path] of plain.matchAll(
-        /(?:^|[\s\x60"'])((?:[\w.-]+\/)*[\w-]+\.(?:json|md|tsx?|jsx?|mjs|ya?ml|txt|css|html|py))\b/giu
+        /(?:^|[\s\x60"'،,])و?((?:[\w.-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:json|md|tsx?|jsx?|mjs|ya?ml|txt|css|html|py))\b/giu
       )) {
         sources.set(path, fileSource(repo, path));
       }

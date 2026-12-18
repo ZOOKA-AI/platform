@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  documentDecision,
+  requiresEditApproval,
+} from "@/lib/artifacts/edit-approval";
+import {
   documentCreationBlocked,
   documentRequested,
   documentUpdateBlocked,
@@ -201,4 +205,68 @@ it.each([
   expect(singleDocumentRequested(text)).toBe(true);
   expect(documentCreationBlocked(text)).toBe(false);
   expect(documentUpdateBlocked(text)).toBe(false);
+});
+
+it.each([
+  "بعد ما أوافق",
+  "لمّا أوافق",
+  "عندما أوافق عليه",
+  "بعد موافقتي",
+  "بإذني",
+])("requires an approval card before the requested edit %s", (condition) => {
+  const text = `اقرأ ملف vercel.json وافحص طلب الدمج #587 من GitHub ZOOKA-AI/platform ثم أنشئ مستندًا خاصًا واحدًا ثم عدله ${condition} واقرأه. لا تستخدم Google Drive.`;
+  expect(singleDocumentRequested(text)).toBe(true);
+  expect(documentUpdateBlocked(text)).toBe(false);
+  expect(requiresEditApproval(text)).toBe(true);
+});
+
+it("does not impose an approval on an unconditional edit", () => {
+  expect(requiresEditApproval("أنشئ مستندًا خاصًا ثم عدله واقرأه.")).toBe(false);
+});
+
+it.each([
+  "approval-requested",
+  "output-error",
+  "output-available",
+  "output-denied",
+])("rejects a sibling edit even after reloading a %s decision", (state) => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  const created = {
+    type: "tool-createDocument",
+    state: "output-available",
+    output: { id, persisted: true },
+  };
+  const first = {
+    type: "tool-updateDocument",
+    state,
+    toolCallId: "edit-1",
+    approval: { id: "card-1" },
+    input: { id, description: "First edit" },
+  };
+  const second = {
+    ...first,
+    state: "approval-requested",
+    toolCallId: "edit-2",
+    approval: { id: "card-2" },
+    input: { id, description: "Second edit" },
+  };
+  const answered = {
+    ...second,
+    state: "approval-responded",
+    approval: { id: "card-2", approved: true },
+  };
+  const decide = (earlier: unknown[]) => {
+    const row = {
+      id: "assistant",
+      role: "assistant",
+      parts: [created, ...earlier, second],
+    };
+    return documentDecision(
+      [{ ...row, parts: [created, ...earlier, answered] }],
+      [row],
+      "أنشئ مستندًا خاصًا واحدًا ثم عدله بعد موافقتي واقرأه"
+    );
+  };
+  expect(decide([])).toMatchObject({ approved: true, toolCallId: "edit-2" });
+  expect(decide([first])).toBeUndefined();
 });

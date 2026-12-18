@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   settle: vi.fn(),
   chat: vi.fn(),
   prior: vi.fn(),
+  notify: vi.fn(),
   commitReached: vi.fn(),
   commit: undefined as Promise<void> | undefined,
   commitError: undefined as Error | undefined,
@@ -45,6 +46,9 @@ vi.mock("@/lib/auth/workspace", () => ({
     user: { id: "user-1", organizationId: "org-1" },
     session: { user: { id: "user-1", type: "regular" } },
   }),
+}));
+vi.mock("@/lib/notifications/push-server", () => ({
+  notifyReply: mocks.notify,
 }));
 vi.mock("@/lib/db/workspace-secrets", () => ({
   getChatSecretDetectionEnabled: mocks.enabled,
@@ -237,6 +241,50 @@ it("refuses an automatic turn before quota, title or model execution if no selec
   expect(mocks.title).not.toHaveBeenCalled();
   expect(mocks.model).not.toHaveBeenCalled();
 });
+
+it.each(["tool-calls", "stop"])(
+  "sends reply push only for a completed private reply (finish=%s)",
+  async (finishReason) => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.model.mockReturnValue({
+      toUIMessageStream: () =>
+        (async function* () {
+          yield { type: "start" };
+          yield { type: "text-start", id: "text" };
+          yield { type: "text-delta", id: "text", delta: "Reply text" };
+          yield { type: "text-end", id: "text" };
+        })(),
+      finishReason,
+      steps: [],
+      response: Promise.resolve({ modelId: "chat-model", messages: [] }),
+      totalUsage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+    });
+    const request = post({ message: message() });
+    request.headers.set("x-zooka-push", "test-ticket");
+    const response = await POST(request);
+    expect(response.status).toBe(200);
+    await response.text();
+    const continuing = finishReason === "tool-calls";
+    expect(mocks.writes).toContainEqual(
+      expect.objectContaining({ type: "data-run-report" })
+    );
+    if (continuing) {
+      expect(mocks.writes).toContainEqual(
+        expect.objectContaining({ type: "data-continuation" })
+      );
+      expect(mocks.notify).not.toHaveBeenCalled();
+    } else {
+      expect(mocks.notify).toHaveBeenCalledOnce();
+      expect(mocks.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ticket: "test-ticket",
+          userId: "user-1",
+          organizationId: "org-1",
+        })
+      );
+    }
+  }
+);
 
 it("reports recorded usage at catalog price without claiming a settled charge", async () => {
   const { POST } = await import("@/app/(chat)/api/chat/route");

@@ -15,6 +15,7 @@ import {
   singleDocumentRequested,
 } from "@/lib/artifacts/request-intent";
 import { documentHandlersByArtifactKind } from "@/lib/artifacts/server";
+import type { DocumentEvidence } from "@/lib/artifacts/source-evidence";
 import { getDocumentById } from "@/lib/db/queries";
 import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
 import type { ChatMessage } from "@/lib/types";
@@ -23,6 +24,7 @@ interface UpdateDocumentProps {
   session: Session;
   requestSignal?: AbortSignal;
   requestText?: string;
+  sourceEvidence?: () => DocumentEvidence | undefined;
   onPersisted?: (id: string) => void;
   canUpdate?: (id: string, callId: string, description: string) => boolean;
   approvalRequired?: boolean;
@@ -34,6 +36,7 @@ export const updateDocument = ({
   dataStream,
   requestSignal,
   requestText,
+  sourceEvidence,
   onPersisted,
   canUpdate,
   approvalRequired,
@@ -64,6 +67,13 @@ export const updateDocument = ({
               error: "document_not_requested",
               content:
                 "NOT_EXECUTED — الطلب لا يسمح بهذه الخطوة على المستند. لم يتم التحقق من وجود مشكلة في صلاحيات الحساب.",
+            };
+          }
+          const evidence = sourceEvidence?.();
+          if (sourceEvidence && !evidence) {
+            return {
+              state: "BLOCKED" as const,
+              error: "document_sources_not_verified",
             };
           }
           if (single) {
@@ -139,6 +149,12 @@ export const updateDocument = ({
             };
           }
 
+          if (evidence && document.kind !== "text") {
+            return {
+              state: "BLOCKED" as const,
+              error: "document_sources_not_verified",
+            };
+          }
           dataStream.write({
             type: "data-kind",
             data: document.kind,
@@ -171,6 +187,7 @@ export const updateDocument = ({
             await documentHandler.onUpdateDocument({
               document,
               description,
+              evidence,
               dataStream,
               session,
               abortSignal: signal,

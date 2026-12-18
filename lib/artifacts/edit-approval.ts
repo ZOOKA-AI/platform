@@ -2,8 +2,19 @@ import { z } from "zod";
 import { singleDocumentRequested } from "./request-intent";
 
 export function requiresEditApproval(text: string) {
-  return /(?:بعد|حتى|لحين|انتظر|اطلب|استاذن|قبل)\s+(?:ان\s+)?(?:الحصول\s+على\s+)?(?:موافقت|الموافق|اوافق|اذن|تعديل)|بموافقت|\b(?:approv(?:al|e)|permission|confirm(?:ation)?)\b/iu.test(
-    text.normalize("NFKC").replace(/[ـً-ٰٟ]/gu, "").replace(/[أإآ]/gu, "ا")
+  const normalized = text
+    .normalize("NFKC")
+    .replace(/[ـً-ٰٟ]/gu, "")
+    .replace(/[أإآ]/gu, "ا");
+  // The first-person condition may follow dialect-specific wording, e.g.
+  // «بعد ما أوافق» or «لمّا أوافق». It requests a card, never grants consent.
+  return (
+    /(?:^|[^\p{L}\p{N}_])و?ب?(?:اوافق|موافقتي|اذني|تاكيدي)(?!\p{L})/u.test(
+      normalized
+    ) ||
+    /(?:بعد|حتى|لحين|انتظر|اطلب|استاذن|قبل)\s+(?:ان\s+)?(?:الحصول\s+على\s+)?(?:موافقت|الموافق|اوافق|اذن|تعديل)|بموافقت|\b(?:approv(?:al|e)|permission|confirm(?:ation)?)\b/iu.test(
+      normalized
+    )
   );
 }
 
@@ -51,6 +62,22 @@ export function documentDecision(
   ) {
     return;
   }
+  const single = singleDocumentRequested(requestText);
+  // The SDK may propose parallel edits. After the first claim a reload sees
+  // the claimed part plus any still-pending sibling under a fresh CAS snapshot.
+  // Count all edit states so a second card cannot authorize a second execution.
+  if (
+    single &&
+    row.parts.filter(
+      (value: unknown) =>
+        value &&
+        typeof value === "object" &&
+        "type" in value &&
+        value.type === "tool-updateDocument"
+    ).length !== 1
+  ) {
+    return;
+  }
   for (const [index, part] of last.parts.entries()) {
     const decision = edit.safeParse(part);
     const before = pending.safeParse(row.parts[index]);
@@ -65,7 +92,7 @@ export function documentDecision(
       continue;
     }
     if (
-      singleDocumentRequested(requestText) &&
+      single &&
       !row.parts.slice(0, index).some((value: unknown) => {
         const created = creation.safeParse(value);
         return created.success && created.data.output.id === input.id;

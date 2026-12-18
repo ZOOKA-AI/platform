@@ -16,6 +16,7 @@ const SAFE_FAILURE_CODES = new Set([
   "document_too_large",
   "document_unfilled_template",
   "document_readback_unverified",
+  "document_source_mismatch",
 ]);
 
 /** One bounded diagnostic per attempt; no prompt, content, IDs, or raw error text. */

@@ -144,6 +144,18 @@ async function issue(
   return { user, scope, ticket: data.ticket, expiresAt: data.expiresAt };
 }
 
+// The browser shares one endpoint between accounts. Never reuse it after a
+// scope change or an incomplete unsubscribe: an earlier turn can still hold
+// a valid ticket. Only an explicit Stop may release it for a new opt-in.
+function needsSubscriptionReset(
+  subscription: PushSubscription,
+  setup: Binding
+) {
+  return (
+    pushConsent() !== setup.scope || staleSubscription(subscription, setup)
+  );
+}
+
 // Loading settings must never prompt, subscribe, or mint a ticket.
 export async function inspectPush() {
   if (!pushSupported()) {
@@ -155,7 +167,8 @@ export async function inspectPush() {
       return null;
     }
     const subscription = await setup.registration.pushManager.getSubscription();
-    const needsReset = !!subscription && staleSubscription(subscription, setup);
+    const needsReset =
+      !!subscription && needsSubscriptionReset(subscription, setup);
     return {
       setup,
       needsReset,
@@ -183,6 +196,9 @@ export async function enableReplyPush(user: string, setup: Binding) {
   }
   const manager = setup.registration.pushManager;
   const existing = await manager.getSubscription();
+  if (existing && needsSubscriptionReset(existing, setup)) {
+    throw new Error("push_reset_required");
+  }
   const subscription =
     existing ??
     (await manager.subscribe({

@@ -7,6 +7,7 @@ import postgres from "postgres";
 import { expect, test, vi } from "vitest";
 import { rebuildApprovalHistory } from "@/lib/ai/approval-history";
 import { documentDecision } from "@/lib/artifacts/edit-approval";
+import { collectDocumentEvidence } from "@/lib/artifacts/source-evidence";
 import type { ChatMessage } from "@/lib/types";
 import { createGateQueueDatabase, inQueueGate } from "./queue-disposable-pg";
 import { requireTestMethod } from "./require-test-fixture";
@@ -14,6 +15,10 @@ import { requireTestMethod } from "./require-test-fixture";
 const requestText =
   "افحص الكتابة. أنشئ مستندًا خاصًا واحدًا داخل زوكا ثم عدّله واقرأه. لا تنشئ مستندًا بديلًا. لا تستخدم Google Drive.";
 const title = "اختبار الكتابة";
+const groundedTitle = "فحص المصادر";
+const contradictTitle = "فحص التناقض";
+const badReply = "لا أستطيع قراءة الملفات أو إنشاء مستند";
+const validReply = "schedule = 0 2 * * *\noutput = standalone";
 const failTitle = "تجربة تعطل الكاتب";
 const original = "نسخة أولى";
 const revised = "نسخة أولى مع إضافة";
@@ -25,6 +30,16 @@ const writer = new MockLanguageModelV3({
     if (input.includes(failTitle)) {
       throw new Error("Synthetic writer failure");
     }
+    let delta = input.includes(original) ? revised : original;
+    if (input.includes(contradictTitle)) {
+      delta = badReply;
+    } else if (
+      input.includes(groundedTitle) &&
+      input.includes("0 2 * * *") &&
+      input.includes("standalone")
+    ) {
+      delta = validReply;
+    }
     return {
       stream: simulateReadableStream({
         chunks: [
@@ -32,7 +47,7 @@ const writer = new MockLanguageModelV3({
           {
             id: "doc",
             type: "text-delta",
-            delta: input.includes(original) ? revised : original,
+            delta,
           },
           { id: "doc", type: "text-end" },
           {
@@ -394,6 +409,63 @@ test("a private Arabic request creates one committed document, edits it and read
       )
     ).toMatchObject({ id, content: revised });
     expect(writer.doStreamCalls).toHaveLength(4);
+    // The body must match the two real tool result shapes before either the
+    // editor or library is allowed to show the generated text as a saved draft.
+    const sourceRequest =
+      "اقرأ ملفي vercel.json وnext.config.ts من GitHub ZOOKA-AI/platform واستخرج schedule وoutput ثم أنشئ مستندًا خاصًا واحدًا واقرأه.";
+    const evidence = collectDocumentEvidence(
+      sourceRequest,
+      [
+        ["vercel.json", JSON.stringify({ crons: [{ schedule: "0 2 * * *" }] })],
+        ["next.config.ts", '  output: "standalone",'],
+      ].map(([path, content]) => ({
+        toolName: "readGitHubFile",
+        input: { owner: "ZOOKA-AI", repo: "platform", path },
+        output: { type: "file", path, content },
+      }))
+    );
+    expect(evidence?.facts).toHaveLength(2);
+    const groundedWrite = vi.fn();
+    const grounded = () =>
+      createDocumentTools({
+        session: { user: { id: userId, organizationId } } as Session,
+        dataStream: {
+          write: groundedWrite,
+        } as unknown as UIMessageStreamWriter<ChatMessage>,
+        requestText: sourceRequest,
+        sourceEvidence: () => evidence,
+      });
+    const refused = requireTestMethod(grounded().createDocument, "execute");
+    expect(
+      await refused(
+        { kind: "text", title: contradictTitle },
+        options("bad-draft")
+      )
+    ).toMatchObject({ state: "NOT_VERIFIED" });
+    expect(JSON.stringify(groundedWrite.mock.calls)).not.toContain(badReply);
+    expect(
+      (await listFor(userId)).filter((item) => item.title === contradictTitle)
+    ).toHaveLength(0);
+    const pair = grounded();
+    const verified = await requireTestMethod(pair.createDocument, "execute")(
+      { kind: "text", title: groundedTitle },
+      options("grounded")
+    );
+    expect(verified).toMatchObject({ persisted: true });
+    const savedId = (verified as { id: string }).id;
+    expect(
+      await requireTestMethod(pair.readDocument, "execute")(
+        { id: savedId },
+        options("grounded-read")
+      )
+    ).toMatchObject({ id: savedId, content: validReply });
+    expect(
+      (await listFor(userId))
+        .filter((item) => item.title === groundedTitle)
+        .map((item) => item.id)
+    ).toEqual([savedId]);
+    expect(await listFor(memberId)).toEqual([]);
+    expect(writer.doStreamCalls).toHaveLength(6);
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();

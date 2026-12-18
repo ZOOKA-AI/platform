@@ -43,6 +43,7 @@ import {
   pollSavedReply,
   waitingApprovalIds,
 } from "@/lib/chat/reply-recovery";
+import { takeWorkspaceDraft } from "@/lib/chat/workspace-draft";
 import {
   CHAT_TEXT_TOO_LONG,
   chatTextLimitMessage,
@@ -113,7 +114,8 @@ export function Chat({
   const [showCreditCardAlert, setShowCreditCardAlert] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
   const [responseStopped, setResponseStopped] = useState(false);
-  const { isGuest, lang, canUseAgentMode, refreshAgentUsage } = useBilling();
+  const { isGuest, lang, canUseAgentMode, refreshAgentUsage, organizationId } =
+    useBilling();
   const { voiceMode } = useVoiceMode();
   const lastSpokenRef = useRef<string | null>(null);
   const searchParams = useSearchParams();
@@ -599,6 +601,26 @@ export function Chat({
     );
   }, [searchParams, id, lang, sendMessage]);
 
+  // The workspace home opens a draft for review. Do not auto-send it or an
+  // unrelated demo, support query or template on this navigation.
+  const [workspaceDraft] = useState(() => searchParams.get("workspaceDraft"));
+  useEffect(() => {
+    if (
+      workspaceDraft &&
+      sessionUserId &&
+      organizationId &&
+      !initialMessages.length
+    ) {
+      const text = takeWorkspaceDraft(
+        { userId: sessionUserId, organizationId },
+        workspaceDraft
+      );
+      if (text) {
+        setInput((current) => current || text);
+      }
+    }
+  }, [workspaceDraft, sessionUserId, organizationId, initialMessages.length]);
+
   const urlQuery = searchParams.get("query");
   // A studio template card hands the whole template over as chat context.
   const urlTemplate = searchParams.get("template");
@@ -608,7 +630,12 @@ export function Chat({
   // in the app with that first request already running.
   const [demoHandoff, setDemoHandoff] = useState<string | null>(null);
   useEffect(() => {
-    if (isGuest || urlQuery || initialMessages.length > 0) {
+    if (
+      workspaceDraft !== null ||
+      isGuest ||
+      urlQuery ||
+      initialMessages.length > 0
+    ) {
       return;
     }
     try {
@@ -624,9 +651,10 @@ export function Chat({
     } catch {
       // ignore unreadable storage
     }
-  }, [isGuest, urlQuery, initialMessages.length]);
+  }, [workspaceDraft, isGuest, urlQuery, initialMessages.length]);
 
-  const query = urlQuery ?? templateQuery ?? demoHandoff;
+  const query =
+    workspaceDraft === null ? (urlQuery ?? templateQuery ?? demoHandoff) : null;
 
   const [hasAppendedQuery, setHasAppendedQuery] = useState(false);
 
@@ -779,6 +807,7 @@ export function Chat({
                 setResponseStopped(false);
                 regenerate().catch(() => undefined);
               }}
+              privateDraft={workspaceDraft !== null}
               selectedModelId={currentModelId}
               selectedVisibilityType={visibilityType}
               sendMessage={sendMessage}

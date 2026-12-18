@@ -25,7 +25,7 @@ export function ReplyPush({ ar, id }: { ar: boolean; id: string }) {
         return;
       }
       const pending = ++revision;
-      const check = await inspectPush().catch(() => null);
+      const check = id ? await inspectPush().catch(() => null) : null;
       if (!active || pending !== revision) {
         return;
       }
@@ -46,8 +46,8 @@ export function ReplyPush({ ar, id }: { ar: boolean; id: string }) {
       } else if (check.needsReset) {
         setLabel(
           ar
-            ? "تغيّر إعداد الإشعارات. أوقف إشعارات هذا الجهاز ثم فعّلها مجددًا."
-            : "The notification setup changed. Stop device notifications, then enable them again."
+            ? "يوجد اشتراك سابق على هذا الجهاز. أوقف الإشعارات أولًا ثم فعّلها لهذه المساحة."
+            : "This device has a previous subscription. Stop notifications first, then enable them for this workspace."
         );
       } else if (Notification.permission === "denied") {
         setLabel(
@@ -73,7 +73,7 @@ export function ReplyPush({ ar, id }: { ar: boolean; id: string }) {
       active = false;
       window.removeEventListener("storage", refresh);
     };
-  }, [ar]);
+  }, [ar, id]);
 
   async function change(enable: boolean) {
     setBusy(true);

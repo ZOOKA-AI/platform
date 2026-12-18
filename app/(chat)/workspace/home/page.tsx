@@ -14,6 +14,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { WorkspaceLauncher } from "@/components/workspace-launcher";
+import { WorkspaceStart } from "@/components/workspace-start";
 import { listAgents } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { listSchedules } from "@/lib/agents/schedule";
@@ -116,31 +117,7 @@ async function Dashboard() {
             width={64}
           />
         </div>
-        <form
-          action="/"
-          className="mt-3 flex max-w-2xl gap-2 sm:mt-4"
-          method="get"
-        >
-          <label className="sr-only" htmlFor="home-prompt">
-            {t("اكتب طلبك", "Type your request")}
-          </label>
-          <input
-            className="h-12 min-w-0 flex-1 rounded-xl border border-white/20 bg-white/10 px-3 text-base outline-none placeholder:text-indigo-100/80 focus-visible:ring-2 focus-visible:ring-sky-300"
-            id="home-prompt"
-            name="prompt"
-            placeholder={t(
-              "ما الذي تريد إنجازه مع زوكا؟",
-              "What can Zooka help you with?"
-            )}
-            required
-          />
-          <button
-            className="h-12 shrink-0 rounded-xl bg-indigo-500 px-3 text-sm font-semibold text-white transition-colors hover:bg-indigo-400 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none sm:px-5"
-            type="submit"
-          >
-            {t("اسأل زوكا", "Ask Zooka")}
-          </button>
-        </form>
+        <WorkspaceStart userId={context.user.id} />
       </section>
 
       <WorkspaceLauncher

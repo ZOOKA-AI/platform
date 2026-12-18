@@ -146,6 +146,55 @@ describe("device opt-in", () => {
     expect(env.storage.size).toBe(0);
     expect(env.unsubscribe).toHaveBeenCalledTimes(1);
   });
+  it("requires Stop before another account can bind a shared subscription", async () => {
+    const env = environment();
+    env.notification.permission = "granted";
+    env.storage.set("zooka:reply-push", scope);
+    env.previous.mockResolvedValue(env.subscription);
+    env.config.scope = other;
+    const view = await inspectPush();
+    expect(view).toMatchObject({ enabled: false, needsReset: true });
+    if (!view) {
+      throw new Error("mock setup missing");
+    }
+    await expect(enableReplyPush("b", view.setup)).rejects.toThrow(
+      "push_reset_required"
+    );
+    expect(env.unsubscribe).not.toHaveBeenCalled();
+    expect(env.subscribe).not.toHaveBeenCalled();
+    expect(
+      env.fetch.mock.calls.every(([, init]) => init.method !== "POST")
+    ).toBe(true);
+    expect(env.storage.get("zooka:reply-push")).toBe(scope);
+    await stopReplyPush();
+    expect(env.unsubscribe).toHaveBeenCalledOnce();
+    env.previous.mockResolvedValue(null);
+    env.issued.scope = other;
+    await enableReplyPush("b", view.setup);
+    expect(env.subscribe).toHaveBeenCalledOnce();
+    expect(env.storage.get("zooka:reply-push")).toBe(other);
+  });
+  it("offers Stop again after a failed unsubscribe, even on a fresh settings load", async () => {
+    const env = environment();
+    env.notification.permission = "granted";
+    env.storage.set("zooka:reply-push", scope);
+    env.previous.mockResolvedValue(env.subscription);
+    env.unsubscribe.mockResolvedValueOnce(false);
+    expect(await inspectPush()).toMatchObject({ enabled: true });
+    await expect(stopReplyPush()).rejects.toThrow("push_unsubscribe_failed");
+    expect(await replyPushHeaders("a")).toEqual({});
+    expect(await inspectPush()).toMatchObject({
+      enabled: false,
+      needsReset: true,
+    });
+    await stopReplyPush();
+    expect(env.unsubscribe).toHaveBeenCalledTimes(2);
+    env.previous.mockResolvedValue(null);
+    expect(await inspectPush()).toMatchObject({
+      enabled: false,
+      needsReset: false,
+    });
+  });
   it("refuses stale subscriptions after a key rotation until an explicit stop", async () => {
     const env = environment();
     env.notification.permission = "granted";

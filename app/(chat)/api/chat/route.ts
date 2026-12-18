@@ -80,6 +80,7 @@ import {
   routeModel,
 } from "@/lib/ai/routing/router";
 import { storeChatSecret } from "@/lib/ai/store-chat-secret";
+import { createDocumentOutcome } from "@/lib/ai/stream/document-outcome";
 import { documentReceiptFilter } from "@/lib/ai/stream/document-receipt";
 import { holdToolStepText } from "@/lib/ai/stream/hold-tool-step-text";
 import { repairToolCallInput } from "@/lib/ai/tool-call-repair";
@@ -136,9 +137,14 @@ import {
   requiresEditApproval,
 } from "@/lib/artifacts/edit-approval";
 import {
+  documentUpdateBlocked,
   privateDocumentRequested,
   singleDocumentRequested,
 } from "@/lib/artifacts/request-intent";
+import {
+  collectDocumentEvidence,
+  storedDocumentEvidence,
+} from "@/lib/artifacts/source-evidence";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { CHAT_TEXT_TOO_LONG } from "@/lib/chat-input-limit";
 import {
@@ -950,7 +956,23 @@ async function POSTImpl(
     const turnHealth = createTurnModelHealth(selectedChatModel);
     let modelErrorText: string | undefined;
     // Set when the turn hit the route's time budget: the client continues once on its own.
+    const sources = draftSources(turnText);
+    const readRequested =
+      /اقر[أا]ه|قراءته|اعرض محتوا|راجع محتوا|\b(?:read (?:it|back|the (?:saved )?document)|reopen|verify (?:it|the document))\b/iu.test(
+        turnText.normalize("NFKC").replace(/[ـً-ٰٟ]/gu, "")
+      );
+    const outcome =
+      singleDocument && sources
+        ? createDocumentOutcome({
+            lang,
+            editRequested: !documentUpdateBlocked(turnText),
+            readRequested,
+            approvedEdit: decision?.approved,
+            decision,
+          })
+        : undefined;
     let modelTimedOut = false;
+    let needsContinuation = false;
 
     // What actually answers, decided by the server and reported with the reply. The selector
     // only says what was asked for; the route can change it, and the gateway can fall back.
@@ -1173,7 +1195,10 @@ async function POSTImpl(
         // commits) waits for the user's approval of that one call; a model-supplied
         // `approved: true` is not an approval.
         const turnDeadline = AbortSignal.timeout(RESPONSE_TIMEOUT_MS);
-        let evidence = "";
+        let evidence =
+          decision && sources
+            ? storedDocumentEvidence(turnText, messagesFromDb.at(-1)?.parts)
+            : undefined;
         const approvalGate = enforceApprovals({
           // Real work, not narration: these can queue a task and read its true
           // state, and they give the model no way to declare anything finished.
@@ -1221,7 +1246,7 @@ async function POSTImpl(
             },
             dataStream,
             decision,
-            sourceEvidence: draftSources(turnText) ? () => evidence : undefined,
+            sourceEvidence: sources ? () => evidence : undefined,
             // A confirmed edit can outlive this browser connection. It still
             // observes the tool and turn deadlines. Other writes honor Stop.
             requestSignal: decision?.approved ? turnDeadline : request.signal,
@@ -1435,7 +1460,9 @@ async function POSTImpl(
                   activeTools: read,
                   experimental_context: new Set(read),
                   toolChoice: read.length
-                    ? ("auto" as const)
+                    ? readRequested
+                      ? ("required" as const)
+                      : ("auto" as const)
                     : ("none" as const),
                 };
               }
@@ -1455,42 +1482,16 @@ async function POSTImpl(
                 policy?.activeTools?.filter((name) =>
                   activeToolNames.includes(name)
                 ) ?? activeToolNames;
-              // Source guard only admits creation after every named read
-              // returned verified evidence. Copy bounded data, never inputs,
-              // credentials, unrelated tool outputs or internal execution ids.
               if (
                 exclusions.requiresSourceReads &&
-                activeTools.includes("createDocument")
+                (activeTools.includes("createDocument") ||
+                  (activeTools.includes("updateDocument") && !evidence))
               ) {
-                evidence = steps
-                  .flatMap((step) => step.toolResults)
-                  .filter((result) =>
-                    [
-                      "readGitHubFile",
-                      "inspectGitHubPullRequest",
-                      "readUrl",
-                    ].includes(result.toolName)
-                  )
-                  .map(({ toolName, output }) => {
-                    const data = output as Record<string, unknown>;
-                    const keys = [
-                      "title",
-                      "path",
-                      "number",
-                      "headSha",
-                      "state",
-                      "url",
-                      "content",
-                    ];
-                    return JSON.stringify({
-                      tool: toolName,
-                      ...Object.fromEntries(
-                        keys.map((key) => [key, data[key]])
-                      ),
-                    }).slice(0, 4000);
-                  })
-                  .join("\n")
-                  .slice(0, 12_000);
+                // Only verified reads from this turn can ground a new document.
+                evidence = collectDocumentEvidence(
+                  turnText,
+                  steps.flatMap((step) => step.toolResults)
+                );
               }
               // The SDK retains the full registry for dispatch. Bind the same list to execution.
               return {
@@ -1561,7 +1562,10 @@ async function POSTImpl(
           for await (const chunk of uiStream as unknown as AsyncIterable<
             Parameters<typeof dataStream.write>[0]
           >) {
-            dataStream.write(receipt(chunk));
+            const visible = outcome ? outcome.filter(chunk) : chunk;
+            if (visible) {
+              dataStream.write(receipt(visible));
+            }
           }
         };
 
@@ -1624,6 +1628,9 @@ async function POSTImpl(
             autoContinue: true,
           };
         }
+        // A continuation can include partial text and receives a new message
+        // id on the next POST. Only the final reply should alert the device.
+        needsContinuation = Boolean(continuation?.autoContinue);
         if (continuation) {
           continuation.rounds = continuationRound;
           // Transient: tells the open client to continue once by itself; never stored.
@@ -1671,6 +1678,12 @@ async function POSTImpl(
         if (!modelFailed) {
           recordModelSuccess(modelFallback?.to ?? selectedChatModel);
           recordModelOutcome(selectedChatModel, true);
+        }
+        if (outcome && !modelFailed) {
+          for (const chunk of outcome.finish()) {
+            dataStream.write(chunk);
+          }
+          replyText = outcome.text();
         }
         const pricedModel =
           modelRoute.provider === "groq" &&
@@ -1924,8 +1937,10 @@ async function POSTImpl(
           ticket &&
           (chat?.visibility ?? selectedVisibilityType) === "private" &&
           !replySaveFailed &&
+          (!outcome || outcome.isComplete()) &&
           !modelFailed &&
           !modelTimedOut &&
+          !needsContinuation &&
           final?.role === "assistant" &&
           (decision?.approved ?? true) &&
           !hasPendingToolApproval([final]) &&

@@ -107,6 +107,7 @@ function PureMultimodalInput({
   agentMode,
   onAgentModeChange,
   onRetry,
+  privateDraft = false,
 }: {
   chatId: string;
   input: string;
@@ -125,6 +126,7 @@ function PureMultimodalInput({
   agentMode: boolean;
   onAgentModeChange: (enabled: boolean) => void;
   onRetry: () => void;
+  privateDraft?: boolean;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const presetsRef = useRef<HTMLDetailsElement>(null);
@@ -183,13 +185,20 @@ function PureMultimodalInput({
     }
   }, []);
 
-  const [localStorageInput, setLocalStorageInput] = useLocalStorage(
-    "input",
-    ""
+  const [localStorageInput, saveLocalInput] = useLocalStorage("input", "");
+
+  // A workspace handoff must neither overwrite nor restore a shared draft.
+  const setLocalStorageInput = useCallback(
+    (value: string) => {
+      if (!privateDraft) {
+        saveLocalInput(value);
+      }
+    },
+    [privateDraft, saveLocalInput]
   );
 
   useEffect(() => {
-    if (textareaRef.current) {
+    if (!privateDraft && textareaRef.current) {
       const domValue = textareaRef.current.value;
       // Prefer DOM value over localStorage to handle hydration
       let finalValue = domValue || localStorageInput || "";
@@ -210,7 +219,7 @@ function PureMultimodalInput({
     }
     // Only run once after hydration
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [localStorageInput, setInput, isGuest, messages.length]);
+  }, [privateDraft, localStorageInput, setInput, isGuest, messages.length]);
 
   useEffect(() => {
     setLocalStorageInput(input);
@@ -723,27 +732,29 @@ function PureMultimodalInput({
             ))}
           </div>
         )}
-        {status === "error" && !blockedReason && (
-          <div
-            className="text-destructive flex items-center justify-between gap-3 px-2 text-sm"
-            role="alert"
-          >
-            <span>
-              {lang === "ar"
-                ? "انقطع الرد. يمكنك إعادة المحاولة؛ سيبقى النص المكتمل."
-                : "Response interrupted. Retry while keeping completed text."}
-            </span>
-            <Button
-              className="shrink-0"
-              data-testid="retry-response"
-              onClick={onRetry}
-              type="button"
-              variant="outline"
-            >
-              {lang === "ar" ? "إعادة المحاولة" : "Retry"}
-            </Button>
-          </div>
-        )}
+        {blockedReason
+          ? null
+          : status === "error" && (
+              <div
+                className="text-destructive flex items-center justify-between gap-3 px-2 text-sm"
+                role="alert"
+              >
+                <span>
+                  {lang === "ar"
+                    ? "انقطع الرد. يمكنك إعادة المحاولة؛ سيبقى النص المكتمل."
+                    : "Response interrupted. Retry while keeping completed text."}
+                </span>
+                <Button
+                  className="shrink-0"
+                  data-testid="retry-response"
+                  onClick={onRetry}
+                  type="button"
+                  variant="outline"
+                >
+                  {lang === "ar" ? "إعادة المحاولة" : "Retry"}
+                </Button>
+              </div>
+            )}
         <div className="min-w-0">
           <PromptInputTextarea
             className="text-foreground placeholder:text-muted-foreground/80 min-w-0 resize-none border-0! border-none! bg-transparent px-2.5 pt-2.5 pb-1 text-base leading-relaxed ring-0 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-none md:text-base"
@@ -1043,7 +1054,10 @@ function PureMultimodalInput({
 export const MultimodalInput = memo(
   PureMultimodalInput,
   (prevProps, nextProps) => {
-    if (prevProps.input !== nextProps.input) {
+    if (
+      prevProps.input !== nextProps.input ||
+      prevProps.privateDraft !== nextProps.privateDraft
+    ) {
       return false;
     }
     if (prevProps.status !== nextProps.status) {

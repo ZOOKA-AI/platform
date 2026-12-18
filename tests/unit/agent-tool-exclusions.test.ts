@@ -780,3 +780,77 @@ it("executes two SDK reads before a single creation and pauses on the requested 
   expect(created).toHaveBeenCalledOnce();
   expect(edited).not.toHaveBeenCalled();
 });
+
+it.each([
+  "Create one private document after reading these two sources https://example.test/a and https://example.test/b. Update it after my approval and read it.",
+  "أنشئ مستندًا خاصًا واحدًا بعد قراءة المصدرين https://example.test/a وhttps://example.test/b ثم عدله بعد موافقتي.",
+])("requires both exact links even when the draft comes first: %s", (text) => {
+  const policy = toolExclusions(text, privateTools);
+  expect(policy.requiresSourceReads).toBe(true);
+  expect(
+    policy.excluded("readUrl", { url: "https://example.test/not-requested" })
+  ).toBe(true);
+  const read = (url: string) => ({
+    toolCalls: [{ toolName: "readUrl" }],
+    toolResults: [
+      {
+        toolName: "readUrl",
+        input: { url },
+        output: { url, status: 200, content: "data" },
+      },
+    ],
+  });
+  const first = read("https://example.test/a");
+  const second = read("https://example.test/b");
+  expect(progressGuard([first], policy.available, text)?.activeTools).toEqual([
+    "readUrl",
+  ]);
+  expect(
+    progressGuard([first, second], policy.available, text)?.activeTools
+  ).toEqual(["createDocument"]);
+});
+
+it.each([
+  "Create one private document from two sources. Do not read https://example.test/a or https://example.test/b",
+  "Create one private document after reading two links https://example.test/a and https://example.test/a",
+  "Create one private document after reading two links https://example.test/a and https://example.test/b and https://example.test/c",
+  "أنشئ مستندًا خاصًا بعد قراءة المصدرين ولا تستخدم أي روابط أخرى",
+])("does not authorize reads or writes for an ambiguous pair: %s", (text) => {
+  const policy = toolExclusions(text, privateTools);
+  expect(policy.requiresSourceReads).toBe(true);
+  expect(policy.available).not.toContain("readUrl");
+  expect(policy.available).not.toContain("createDocument");
+  expect(policy.available).not.toContain("updateDocument");
+});
+
+it("requires both GitHub files when Arabic joins the second path with و", () => {
+  const text =
+    "اقرأ ملفي vercel.json وnext.config.ts من GitHub ZOOKA-AI/platform واستخرج schedule وoutput ثم أنشئ مستندًا خاصًا واحدًا واكتب فيه النتيجة ثم عدله بعد موافقتي واقرأه.";
+  const policy = toolExclusions(text, privateTools);
+  const second = { ...fileInput, path: "next.config.ts" };
+  expect(policy.requiresSourceReads).toBe(true);
+  expect(policy.excluded(fileName, fileInput)).toBe(false);
+  expect(policy.excluded(fileName, second)).toBe(false);
+  expect(
+    policy.excluded(fileName, { ...second, path: "وnext.config.ts" })
+  ).toBe(true);
+  expect(policy.excluded(fileName, { ...second, repo: "another" })).toBe(true);
+  expect(policy.excluded(fileName, { ...second, path: "package.json" })).toBe(
+    true
+  );
+  const result = (input: typeof fileInput) => ({
+    toolCalls: [{ toolName: fileName }],
+    toolResults: [
+      {
+        toolName: fileName,
+        input,
+        output: { type: "file", path: input.path, content: "sample" },
+      },
+    ],
+  });
+  const guard = (...steps: ReturnType<typeof result>[]) =>
+    progressGuard(steps, policy.available, text)?.activeTools;
+  expect(guard(result(fileInput), result(fileInput))).toEqual([fileName]);
+  expect(guard(result(second))).toEqual([fileName]);
+  expect(guard(result(fileInput), result(second))).toEqual(["createDocument"]);
+});

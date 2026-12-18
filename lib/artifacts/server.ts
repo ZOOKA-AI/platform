@@ -16,6 +16,7 @@ import {
   awaitDocumentOperation,
   persistVerifiedDocument,
 } from "./document-lifecycle";
+import type { DocumentEvidence } from "./source-evidence";
 
 export interface SaveDocumentProps {
   id: string;
@@ -31,6 +32,7 @@ export interface CreateDocumentCallbackProps {
   requestText?: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
+  evidence?: DocumentEvidence;
   abortSignal?: AbortSignal;
 }
 
@@ -39,6 +41,7 @@ export interface UpdateDocumentCallbackProps {
   description: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
+  evidence?: DocumentEvidence;
   abortSignal?: AbortSignal;
 }
 
@@ -75,6 +78,7 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
             requestText: args.requestText,
             dataStream: args.dataStream,
             session: args.session,
+            evidence: args.evidence,
             abortSignal: args.abortSignal,
           }),
         reportFailure
@@ -140,6 +144,7 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
             description: args.description,
             dataStream: args.dataStream,
             session: args.session,
+            evidence: args.evidence,
             abortSignal: args.abortSignal,
           }),
         reportFailure
