@@ -141,6 +141,24 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     expect(providerForTool("listWorkspaceProjects")).toBeNull();
   });
 
+  it("records two members independently even for the same workspace and provider", async () => {
+    const { recordToolSuccess } = await import("@/lib/integrations/executable");
+    const { appendAudit } = await import("@/lib/integrations/catalog");
+    const event = {
+      workspaceId: "personal-evidence",
+      providerId: "github",
+      tool: "listGitHubRepos",
+    };
+    vi.mocked(appendAudit).mockClear();
+    for (const userId of ["member-a", "member-b", "member-a"]) {
+      recordToolSuccess({ ...event, userId });
+    }
+    expect(vi.mocked(appendAudit).mock.calls.map(([row]) => row.userId)).toEqual(
+      ["member-a", "member-b"]
+    );
+    vi.mocked(appendAudit).mockClear();
+  });
+
   it("records a success at most once per workspace and provider every 10 minutes", async () => {
     const { shouldRecordToolSuccess } = await import(
       "@/lib/integrations/executable"
@@ -211,9 +229,11 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     });
     const query = new PgDialect().sqlToQuery(auditRead.mock.calls.at(-1)?.[0]);
     expect(query.sql).toContain("where workspace_id = $1");
-    expect(query.params.slice(0, 3)).toEqual([
+    expect(query.sql).toContain("integration_audit.user_id = $4");
+    expect(query.params.slice(0, 4)).toEqual([
       workspaceId,
       TOOL_SUCCESS_ACTION,
+      userId,
       userId,
     ]);
 
@@ -322,7 +342,7 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     );
   });
 
-  it("returns recent real operations only to current members of that workspace in both modes", async () => {
+  it("isolates personal evidence between current members of the same workspace in both modes", async () => {
     const { panelState } = await import("@/lib/agent/connector-status");
     const { executableProviders } = await import(
       "@/lib/integrations/executable"
@@ -338,29 +358,32 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     try {
       await db.exec(`
         create table integration_audit (
-          workspace_id uuid, provider text, action text, detail jsonb, created_at timestamptz
+          workspace_id uuid, user_id uuid, provider text, action text, detail jsonb, created_at timestamptz
         );
         create table "OrganizationMember" (
           "organizationId" uuid, "userId" uuid, primary key ("organizationId", "userId")
         );
       `);
       await db.query(
-        'insert into "OrganizationMember" values ($1, $2), ($3, $4)',
+        'insert into "OrganizationMember" values ($1, $2), ($3, $4), ($1, $4)',
         [orgA, userA, orgB, userB]
       );
       await db.query(
         `
         insert into integration_audit values
-          ($2,'github','tool.success','{"tool":"listGitHubRepos"}',$1),
-          ($2,'github','tool.success','{"tool":"describeConnector"}',now()),
-          ($2,'vercel','tool.success','{"tool":"testConnectorConnection"}',now()),
-          ($2,'vercel','tool.success','{"tool":"getIntegrationPlaybook"}',now()),
-          ($2,'vercel','tool.executed','{"tool":"listVercelProjects"}',now()),
-          ($2,'n8n','tool.success','{}',now()),
-          ($2,'gmail','tool.success','{"tool":"getGmailAccount"}',now() - interval '8 days'),
-          ($3,'vercel','tool.success','{"tool":"listVercelProjects"}',$1)
+          ($2,$4,'github','tool.success','{"tool":"listGitHubRepos"}',$1),
+          ($2,$4,'github','tool.success','{"tool":"describeConnector"}',now()),
+          ($2,$4,'vercel','tool.success','{"tool":"testConnectorConnection"}',now()),
+          ($2,$4,'vercel','tool.success','{"tool":"getIntegrationPlaybook"}',now()),
+          ($2,$4,'vercel','tool.executed','{"tool":"listVercelProjects"}',now()),
+          ($2,$4,'n8n','tool.success','{}',now()),
+          ($2,$4,'gmail','tool.success','{"tool":"getGmailAccount"}',now() - interval '8 days'),
+          ($3,$4,'gmail','tool.success','{"tool":"getGmailAccount"}',$1),
+          ($3,$5,'vercel','tool.success','{"tool":"listVercelProjects"}',$1),
+          ($2,$5,'gmail','tool.success','{"tool":"getGmailAccount"}',$1),
+          ($2,null,'vercel','tool.success','{"tool":"listVercelProjects"}',$1)
         `,
-        [operationTime, orgA, orgB]
+        [operationTime, orgA, orgB, userA, userB]
       );
       const read = async (sql: Parameters<typeof dialect.sqlToQuery>[0]) => {
         const query = dialect.sqlToQuery(sql);
@@ -388,7 +411,7 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
           "EXECUTABLE"
         );
         expect(await lookup(orgB, userB)).toEqual({ vercel: operationTime });
-        expect(await lookup(orgA, userB)).toEqual({});
+        expect(await lookup(orgA, userB)).toEqual({ gmail: operationTime });
         expect(await lookup(orgB, userA)).toEqual({});
         await db.query('delete from "OrganizationMember" where "userId" = $1', [
           userA,

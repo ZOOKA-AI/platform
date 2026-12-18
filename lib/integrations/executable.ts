@@ -9,7 +9,7 @@ import { appendAudit } from "@/lib/integrations/catalog";
 /**
  * Proof that a connector is EXECUTABLE: a real agent tool on that provider succeeded for this
  * workspace. Recorded in integration_audit (action "tool.success", tool name and execution id
- * only, never the input or output), at most once per provider per instance every 10 minutes.
+ * only, never the input or output), at most once per workspace, actor and provider every 10 minutes per instance.
  */
 export const TOOL_SUCCESS_ACTION = "tool.success";
 /** Every real tool call, once per call. Separate from TOOL_SUCCESS_ACTION, which is a badge. */
@@ -40,9 +40,10 @@ const lastWrite = new Map<string, number>();
 export function shouldRecordToolSuccess(
   workspaceId: string,
   providerId: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  userId?: string | null
 ): boolean {
-  const key = `${workspaceId}:${providerId}`;
+  const key = JSON.stringify([workspaceId, userId ?? null, providerId]);
   const previous = lastWrite.get(key);
   if (previous !== undefined && now - previous < THROTTLE_MS) {
     return false;
@@ -62,7 +63,12 @@ export function recordToolSuccess(input: {
     !input.providerId ||
     !input.tool ||
     CONNECTOR_CHECK_TOOLS.includes(input.tool) ||
-    !shouldRecordToolSuccess(input.workspaceId, input.providerId)
+    !shouldRecordToolSuccess(
+      input.workspaceId,
+      input.providerId,
+      Date.now(),
+      input.userId
+    )
   ) {
     return;
   }
@@ -75,7 +81,7 @@ export function recordToolSuccess(input: {
   }).catch(() => undefined);
 }
 
-/** Only timestamps for the authenticated member's workspace. Both IDs come from the session. */
+/** Only this member’s operation timestamps in their current workspace. */
 export async function executableProviders(
   workspaceId: string,
   userId: string
@@ -96,6 +102,7 @@ export async function executableProviders(
           where m."organizationId" = integration_audit.workspace_id
             and m."userId" = ${userId}
         )
+        and integration_audit.user_id = ${userId}
         and jsonb_typeof(detail -> 'tool') = 'string'
         and detail ->> 'tool' <> ''
         and detail ->> 'tool' not in (${sql.join(
@@ -129,7 +136,7 @@ export async function executableProviders(
 /**
  * Record one tool call, whatever its outcome.
  *
- * `recordToolSuccess` above is deliberately throttled to once per provider per 10 minutes: it
+ * `recordToolSuccess` above is deliberately throttled to once per actor and provider per 10 minutes: it
  * answers "is this connector usable right now", not "what happened". That throttle is why only 55
  * successes exist in production while 237 agent runs do. This writes a row per call instead, keyed
  * by the execution id so a retry is not a second execution.
