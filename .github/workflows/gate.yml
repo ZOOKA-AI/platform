@@ -147,8 +147,16 @@ jobs:
             # The PR's own changed files; a diff against a stale base.sha also counts main's changes.
             POLICY_CHANGED_FILES="$(gh api --paginate "repos/${{ github.repository }}/pulls/$POLICY_PR_NUMBER/files" --jq '.[].filename')"
             export POLICY_CHANGED_FILES
+            if grep -Eq '^(lib/db/(settings-scope[.]mjs|migrations/pending/009[12]_[a-z_]+[.]sql)|scripts/(ci/settings-pg17-recovery|release/settings-migration)[.]mjs)$' <<< "$POLICY_CHANGED_FILES"; then
+              echo 'RUN_SETTINGS_RECOVERY=1' >> "$GITHUB_ENV"
+            fi
           fi
           pnpm exec tsx scripts/policy/check-owner-policy.ts
+
+      - name: Rehearse encrypted settings recovery on isolated PostgreSQL 17
+        if: env.RUN_SETTINGS_RECOVERY == '1'
+        timeout-minutes: 6
+        run: node scripts/ci/settings-pg17-recovery.mjs
 
       - name: TypeScript
         run: pnpm exec tsc --noEmit
