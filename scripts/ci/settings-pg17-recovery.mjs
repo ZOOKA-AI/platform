@@ -110,6 +110,11 @@ async function cluster(run) {
     // pg_dump does not transfer cluster roles. Recreate the restricted role
     // with no memberships before restoring any policy that references it.
     await sql`CREATE ROLE zooka_service LOGIN NOINHERIT`;
+    await sql`CREATE ROLE zooka_app NOLOGIN`;
+    await sql`CREATE ROLE zooka_runtime NOLOGIN`;
+    await sql`CREATE ROLE anon NOLOGIN`;
+    await sql`CREATE ROLE authenticated NOLOGIN`;
+    await sql`CREATE ROLE engineer_ro NOLOGIN`;
     return await run({ id, sql });
   } finally {
     try {
@@ -229,6 +234,57 @@ async function verify(sql) {
   }
 }
 
+const workspace = "30000000-0000-4000-8000-000000000003";
+const connectorMigration = readFileSync(
+  "lib/db/migrations/pending/0082_personal_integration_connections.sql",
+  "utf8"
+);
+
+async function seedMembership(sql) {
+  await sql`CREATE TABLE public."Organization" (id uuid PRIMARY KEY)`;
+  await sql`CREATE TABLE public."OrganizationMember" (
+    "organizationId" uuid NOT NULL, "userId" uuid NOT NULL,
+    PRIMARY KEY ("organizationId", "userId"))`;
+  await sql`INSERT INTO public."Organization" VALUES (${workspace})`;
+  for (const actor of actors) {
+    await sql`INSERT INTO public."OrganizationMember" VALUES (${workspace}, ${actor})`;
+  }
+  await sql.unsafe(
+    readFileSync(
+      "lib/db/migrations/pending/0062_policy_subject_membership.sql",
+      "utf8"
+    )
+  );
+}
+
+async function verifyPersonalConnections(sql) {
+  const elevated = await sql`SELECT rolname FROM pg_roles
+    WHERE rolname IN ('anon', 'authenticated', 'engineer_ro')
+      AND has_table_privilege(oid, 'public.personal_integration_connection',
+        'SELECT,INSERT,UPDATE,DELETE')`;
+  requireMatch(elevated.length, 0);
+  const [total] =
+    await sql`SELECT count(*)::int AS n FROM personal_integration_connection`;
+  requireMatch(total.n, 2);
+  for (const actor of actors) {
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL ROLE zooka_runtime`;
+      await tx`SELECT set_config('app.organization_id', ${workspace}, true),
+        set_config('app.user_id', ${actor}, true)`;
+      // Neither a missing subject nor a different member can read the grant.
+      for (const subject of ["", ...actors]) {
+        await tx`SELECT set_config('request.jwt.claim.sub', ${subject}, true)`;
+        const visible =
+          await tx`SELECT user_id FROM personal_integration_connection`;
+        requireMatch(
+          Array.from(visible, (row) => row.user_id),
+          actor === subject ? [actor] : []
+        );
+      }
+    });
+  }
+}
+
 docker(["pull", image]);
 const before = await cluster(async ({ id, sql }) => {
   await sql`CREATE TABLE public."User" (id uuid PRIMARY KEY, password text)`;
@@ -236,6 +292,7 @@ const before = await cluster(async ({ id, sql }) => {
   await sql`CREATE POLICY service_read ON public."User" FOR SELECT TO zooka_service USING (true)`;
   await sql`GRANT SELECT (id, password) ON public."User" TO zooka_service`;
   await sql`INSERT INTO public."User" (id) VALUES (${actors[0]}), (${actors[1]})`;
+  await seedMembership(sql);
   return archive(id);
 });
 
@@ -246,6 +303,14 @@ const after = await cluster(async ({ id, sql }) => {
     Array.from(users, (row) => row.id),
     actors
   );
+  await sql.begin((tx) => tx.unsafe(connectorMigration));
+  for (const actor of actors) {
+    await sql`INSERT INTO personal_integration_connection
+      (organization_id, user_id, provider_id, source, encrypted_tokens)
+      VALUES (${workspace}, ${actor}, 'fixture', 'oauth', 'synthetic')`;
+  }
+  await sql.begin((tx) => tx.unsafe(connectorMigration));
+  await verifyPersonalConnections(sql);
   await migrate(sql, "applied");
   await sql`INSERT INTO account_profile VALUES
     (${actors[0]}, 'اختبار', ''), (${actors[1]}, 'Test', '')`;
@@ -258,9 +323,12 @@ const after = await cluster(async ({ id, sql }) => {
 
 await cluster(async ({ id, sql }) => {
   restore(id, after);
+  await verifyPersonalConnections(sql);
+  await sql.begin((tx) => tx.unsafe(connectorMigration));
+  await verifyPersonalConnections(sql);
   await migrate(sql, "verified");
   await verify(sql);
 });
 console.log(
-  "PostgreSQL 17 synthetic recovery passed: 2 authenticated restores, tamper rejection, settings replay and actor isolation."
+  "PostgreSQL 17 synthetic recovery passed: 2 authenticated restores, tamper rejection, settings and personal connector replay, grants and actor isolation."
 );

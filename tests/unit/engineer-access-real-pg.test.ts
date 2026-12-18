@@ -18,6 +18,9 @@ const SCHEMA_TABLES = [
   "User",
   "AgentTask",
   "IntegrationToken",
+  "personal_integration_connection",
+  "GoogleDriveConnection",
+  "agent_memory",
   "Message_v2",
   "PlatformFlag",
 ];
@@ -84,6 +87,9 @@ describe.skipIf(!ADMIN)("engineer read-only role on real PostgreSQL", () => {
     };
     assert.equal(await can("User"), false);
     assert.equal(await can("IntegrationToken"), false);
+    assert.equal(await can("personal_integration_connection"), false);
+    assert.equal(await can("GoogleDriveConnection"), false);
+    assert.equal(await can("agent_memory"), false);
     assert.equal(await can("Message_v2"), false);
     assert.equal(await can("PlatformFlag"), true);
     assert.equal(await can("AgentTask"), true);

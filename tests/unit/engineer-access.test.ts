@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -63,6 +64,20 @@ describe("engineer access rules", () => {
     expect(statements.join(" ")).not.toMatch(
       /grant (all|insert|update|delete)/
     );
+  });
+
+  it("keeps connection and memory exclusions in both role builders", () => {
+    const cli = readFileSync("scripts/admin/engineer-access.mjs", "utf8");
+    for (const exists of [true, false]) {
+      const statements = createOrRotateReadOnlyRole(
+        "engineer_ro",
+        "A1".repeat(12),
+        exists
+      );
+      const filter = statements.at(-1)?.split("loop execute")[0];
+      expect(filter).toContain("connection|memory");
+      expect(cli).toContain(filter);
+    }
   });
 
   it("rotates instead of creating when the role already exists", () => {

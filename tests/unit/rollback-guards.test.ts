@@ -133,12 +133,15 @@ describe("dynamic behaviour", () => {
         `SELECT to_regclass('public."${table}"') AS present`
       );
       const { present } = rows[0] as { present: string | null };
-      if (file === "0077_credit_ledger.down.sql") {
-        // This rollback drops the empty ledger inside the same block that locks and checks it.
+      if (
+        file === "0077_credit_ledger.down.sql" ||
+        file === "0082_personal_integration_connections.down.sql"
+      ) {
+        // These rollbacks check and drop empty tables under a single lock.
         assert.equal(
           present,
           null,
-          "the empty ledger must be dropped under the lock"
+          "the empty table must be dropped under the lock"
         );
       } else {
         assert.ok(present, "the guard alone must not drop an empty table");

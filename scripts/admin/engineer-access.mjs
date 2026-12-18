@@ -89,8 +89,8 @@ function readOnlyStatements(role, password, exists) {
     `grant select on all sequences in schema public to ${role}`,
     `revoke create on schema public from ${role}`,
     `revoke insert, update, delete, truncate, references, trigger on all tables in schema public from ${role}`,
-    // Same sensitive-table rule as migration 0074 (owner decision 2026-11-30).
-    `do $$ declare t record; begin for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and (c.relname ~* '(secret|token|credential|oauth|otp|password|session|account|apikey|api_key|key$)' or c.relname ~* '^(user|message|message_v2|chat|document|suggestion|stream|vote|vote_v2|file|upload)$' or c.relname ~* '^(mail|support|memory|agentmemory|workspacefile|lead|affiliate|referral)') loop execute format('revoke all on public.%I from ${role}', t.relname); end loop; end $$`,
+    // Apply the exclusions from 0074 and 0075 on every role rotation.
+    `do $$ declare t record; begin for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and (c.relname ~* '(connection|memory|secret|token|credential|oauth|otp|password|session|account|apikey|api_key|key$)' or c.relname ~* '^(user|message|message_v2|chat|document|suggestion|stream|vote|vote_v2|file|upload)$' or c.relname ~* '^(mail|support|memory|agentmemory|workspacefile|lead|affiliate|referral)') loop execute format('revoke all on public.%I from ${role}', t.relname); end loop; end $$`,
   ];
 }
 
@@ -144,27 +144,40 @@ if (command === "status") {
     const [existing] =
       await sql`select 1 from pg_roles where rolname = ${role}`;
     const password = arg("password") ?? generatePassword();
-    for (const statement of readOnlyStatements(
-      role,
-      password,
-      Boolean(existing)
-    )) {
-      await sql.unsafe(statement);
-    }
-    // Proof from the catalog, not from the statements: no RLS bypass, no write on any table,
-    // and the sensitive tables unreadable. A partial grant is reported as a failure.
-    const [proof] = await sql`
-      select r.rolbypassrls as bypass,
-        has_table_privilege(${role}, 'public."User"', 'SELECT') as user_select,
-        exists (
-          select 1 from information_schema.role_table_grants g
-          where g.grantee = ${role} and g.table_schema = 'public'
-            and g.privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
-        ) as any_write
-      from pg_roles r where r.rolname = ${role}`;
-    if (!proof || proof.bypass || proof.user_select || proof.any_write) {
-      fail("privileges did not land as least-privilege read-only");
-    }
+    // Keep grants, exclusions and the catalog proof in one transaction.
+    await sql.begin(async (tx) => {
+      for (const statement of readOnlyStatements(
+        role,
+        password,
+        Boolean(existing)
+      )) {
+        await tx.unsafe(statement);
+      }
+      const [proof] = await tx`
+        select r.rolbypassrls as bypass,
+          has_table_privilege(r.oid, 'public."User"', 'SELECT') as user_select,
+          exists (
+            select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p')
+              and c.relname ~* '(connection|memory|credential|token|secret|oauth|apikey|api_key)'
+              and has_table_privilege(r.oid, c.oid, 'SELECT')
+          ) as private_select,
+          exists (
+            select 1 from information_schema.role_table_grants g
+            where g.grantee = ${role} and g.table_schema = 'public'
+              and g.privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
+          ) as any_write
+        from pg_roles r where r.rolname = ${role}`;
+      if (
+        !proof ||
+        proof.bypass ||
+        proof.user_select ||
+        proof.private_select ||
+        proof.any_write
+      ) {
+        throw new Error("Engineer privileges failed the read-only checks");
+      }
+    });
     console.log(`granted ${role} read-only`);
     console.log(`password: ${password}`);
   });
