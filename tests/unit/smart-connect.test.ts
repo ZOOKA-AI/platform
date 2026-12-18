@@ -3,6 +3,33 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/workspace", () => ({
+  requireWorkspaceRole: async (role: string) => {
+    if (role !== "admin") {
+      return null;
+    }
+    return {
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      user: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", type: "regular" },
+    };
+  },
+}));
+vi.mock("@/lib/db/request-tenant", () => ({
+  withRequestTenantHandler: (handler: unknown) => handler,
+}));
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: async () => ({
+    canConnectIntegrations: true,
+    plan: "pro",
+  }),
+}));
+vi.mock("@/lib/integrations/google-drive/server", () => ({
+  getGoogleDriveOAuthConfig: () => ({
+    authSecret: "synthetic-state",
+    clientId: "fixture-client",
+    redirectUri: "https://workspace.example.invalid/callback",
+  }),
+}));
 
 const { connectPlanFor, mcpClientTemplate, N8N_WEBHOOK_TEMPLATE } =
   await import("@/lib/integrations/smart-connect");
@@ -84,12 +111,28 @@ describe("Smart Connect picks the way to connect from what the platform implemen
     );
   });
 
-  it("read-only Google asks for Drive and Gmail read scopes only (a subset, never wider)", () => {
-    const route = read("app/api/integrations/google-drive/connect/route.ts");
-    expect(route).toMatch(
-      /readOnlyRequested\(request\)\s*\?\s*`\$\{GOOGLE_DRIVE_SCOPE\} \$\{GOOGLE_GMAIL_SCOPE\}`/
+  it("requests only Drive and Gmail read scopes on redirect", async () => {
+    const { GET } = await import(
+      "@/app/api/integrations/google-drive/connect/route"
     );
-    expect(route).toMatch(/searchParams\.get\("access"\) === "read"/);
+    const origin = "https://workspace.example.invalid";
+    for (const provider of ["gmail", "google_drive"]) {
+      const plan = connectPlanFor(provider, "/chat/abc-123");
+      if (!plan.readOnlyConnectUrl) {
+        throw new Error("Missing read-only connection choice");
+      }
+      const link = new URL(plan.readOnlyConnectUrl, origin);
+      const response = await GET(new Request(link));
+      expect(response.status).toBe(307);
+      const consent = new URL(response.headers.get("location") ?? "");
+      expect(consent.origin).toBe("https://accounts.google.com");
+      expect(consent.searchParams.getAll("scope")).toEqual([
+        "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly",
+      ]);
+      expect(consent.searchParams.get("include_granted_scopes")).toBe("false");
+      link.searchParams.append("access", "full");
+      expect((await GET(new Request(link))).status).toBe(400);
+    }
   });
 
   it("templates carry placeholders, never a secret", () => {

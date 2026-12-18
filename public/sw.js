@@ -13,7 +13,7 @@
 const VERSION = "zooka-v3";
 const STATIC_CACHE = `${VERSION}-static`;
 // Refresh the installed shell when the public offline page changes.
-// Offline SHA-256 be438599f2f76d19e591b263da895ebc277bb96f67680c61ae413486c17ac682
+// Offline SHA-256 c846321b225e2ee7c595b02d8c6d021e5bbd46b86a6b5ece8e4f10ee71e2bfb2
 const OFFLINE_URL = "/offline.html";
 const PUBLIC_FETCH_TIMEOUT_MS = 3000;
 const CACHE_TIMEOUT_MS = 500;

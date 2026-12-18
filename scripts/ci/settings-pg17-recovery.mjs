@@ -1,27 +1,30 @@
 // Rehearse the release with synthetic data only. No URL, file or key from a
 // deployment is accepted. Three independent PG17 instances use private sockets
 // and cannot reach the network. Never upload the archive or retain the key.
-import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-} from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import postgres from "postgres";
+import { isDeepStrictEqual } from "node:util";
 import { applySettingsMigration } from "../release/settings-migration.mjs";
 
 // docker-library/repo-info, postgres:17-bookworm
-const image = "postgres@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85";
+const image =
+  "postgres@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85";
 const files = ["0091_password_factor.sql", "0092_account_profile.sql"];
 const actors = [
   "10000000-0000-4000-8000-000000000001",
   "10000000-0000-4000-8000-000000000002",
 ];
+
+function requireMatch(actual, expected) {
+  if (!isDeepStrictEqual(actual, expected)) {
+    throw new Error("Unexpected recovery result or data mismatch");
+  }
+}
 
 function docker(args, input, env = process.env) {
   return execFileSync("docker", args, {
@@ -42,45 +45,81 @@ async function cluster(run) {
   try {
     // The socket is inside the runner's 0700 temporary directory. The
     // detached database has no TCP listener or external network interface.
-    id = docker([
-      "run", "--detach", "--rm", "--pull=never", "--network", "none",
-      "--mount", `type=bind,src=${socket},dst=/var/run/postgresql`,
-      "--env", "POSTGRES_PASSWORD",
-      image, "-c", "listen_addresses=",
-    ], undefined, {
-      ...process.env,
-      POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
-    }).toString().trim();
-    assert.match(id, /^[a-f0-9]{64}$/);
+    id = docker(
+      [
+        "run",
+        "--detach",
+        "--rm",
+        "--pull=never",
+        "--network",
+        "none",
+        "--mount",
+        `type=bind,src=${socket},dst=/var/run/postgresql`,
+        "--env",
+        "POSTGRES_PASSWORD",
+        image,
+        "-c",
+        "listen_addresses=",
+      ],
+      undefined,
+      {
+        ...process.env,
+        POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
+      }
+    )
+      .toString()
+      .trim();
+    if (!/^[a-f0-9]{64}$/.test(id)) {
+      throw new Error("Invalid local container identifier");
+    }
     // The entrypoint starts a temporary server during initdb. Wait until the
     // final postmaster owns PID 1 before using the socket.
     let ready = false;
     for (let attempt = 0; attempt < 80; attempt++) {
-      if (docker(["exec", id, "cat", "/proc/1/comm"]).toString().trim() === "postgres"
-          && spawnSync("docker", ["exec", id, "pg_isready", "-q", "-U", "postgres"],
-            { timeout: 5000 }).status === 0) {
+      if (
+        docker(["exec", id, "cat", "/proc/1/comm"]).toString().trim() ===
+          "postgres" &&
+        spawnSync(
+          "docker",
+          ["exec", id, "pg_isready", "-q", "-U", "postgres"],
+          { timeout: 5000 }
+        ).status === 0
+      ) {
         ready = true;
         break;
       }
       await delay(500);
     }
-    assert.ok(ready, "Isolated PostgreSQL did not become ready");
+    if (!ready) {
+      throw new Error("Isolated PostgreSQL did not become ready");
+    }
     sql = postgres({
-      host: socket, port: 5432, database: "postgres", user: "postgres",
-      max: 1, connect_timeout: 5, ssl: false, onnotice: () => {},
+      host: socket,
+      port: 5432,
+      database: "postgres",
+      user: "postgres",
+      max: 1,
+      connect_timeout: 5,
+      ssl: false,
     });
-    const [server] = await sql`SELECT current_setting('server_version_num')::int / 10000 AS major,
+    const [server] =
+      await sql`SELECT current_setting('server_version_num')::int / 10000 AS major,
       inet_server_addr() IS NULL AS local_socket, current_setting('listen_addresses') AS tcp`;
-    assert.deepEqual({ ...server }, { major: 17, local_socket: true, tcp: "" });
+    const isolated = { major: 17, local_socket: true, tcp: "" };
+    requireMatch({ ...server }, isolated);
     // pg_dump does not transfer cluster roles. Recreate the restricted role
     // with no memberships before restoring any policy that references it.
     await sql`CREATE ROLE zooka_service LOGIN NOINHERIT`;
     return await run({ id, sql });
   } finally {
     try {
-      if (sql) await sql.end({ timeout: 3 });
+      if (sql) {
+        await sql.end({ timeout: 3 });
+      }
     } finally {
-      if (id && /^[a-f0-9]{64}$/.test(id)) docker(["stop", "-t", "15", id]);
+      if (id && /^[a-f0-9]{64}$/.test(id)) {
+        docker(["stop", "-t", "15", id]);
+      }
       rmdirSync(socket);
       rmdirSync(root);
     }
@@ -88,8 +127,16 @@ async function cluster(run) {
 }
 
 function archive(id) {
-  const raw = docker(["exec", id, "pg_dump", "-U", "postgres", "-Fc", "postgres"]);
-  assert.equal(raw.subarray(0, 5).toString(), "PGDMP");
+  const raw = docker([
+    "exec",
+    id,
+    "pg_dump",
+    "-U",
+    "postgres",
+    "-Fc",
+    "postgres",
+  ]);
+  requireMatch(raw.subarray(0, 5).toString(), "PGDMP");
   const key = randomBytes(32);
   const iv = randomBytes(12);
   const box = createCipheriv("aes-256-gcm", key, iv);
@@ -107,12 +154,36 @@ function open({ key, iv, encrypted, tag }) {
 function restore(id, saved) {
   const damaged = Buffer.from(saved.tag);
   damaged[0] ^= 1;
-  assert.throws(() => open({ ...saved, tag: damaged }));
+  let rejected = false;
+  try {
+    open({ ...saved, tag: damaged });
+  } catch (error) {
+    if (!(error instanceof Error && error.message.includes("authenticate"))) {
+      throw error;
+    }
+    rejected = true;
+  }
+  if (!rejected) {
+    throw new Error("Unauthenticated archive accepted");
+  }
   // Authenticate the entire archive before passing any bytes to PostgreSQL.
   const bytes = open(saved);
   try {
-    docker(["exec", "-i", id, "pg_restore", "-U", "postgres", "--single-transaction",
-      "--exit-on-error", "-d", "postgres"], bytes);
+    docker(
+      [
+        "exec",
+        "-i",
+        id,
+        "pg_restore",
+        "-U",
+        "postgres",
+        "--single-transaction",
+        "--exit-on-error",
+        "-d",
+        "postgres",
+      ],
+      bytes
+    );
   } finally {
     bytes.fill(0);
     saved.key.fill(0);
@@ -121,28 +192,33 @@ function restore(id, saved) {
 
 async function migrate(sql, expected) {
   for (const file of files) {
-    const path = "lib/db/migrations/pending/" + file;
+    const path = `lib/db/migrations/pending/${file}`;
     const contents = readFileSync(path, "utf8");
-    const result = await sql.begin((tx) => applySettingsMigration(tx, path, contents));
-    assert.equal(result, expected);
+    const result = await sql.begin((tx) =>
+      applySettingsMigration(tx, path, contents)
+    );
+    requireMatch(result, expected);
   }
 }
 
 async function verify(sql) {
   const records = await sql`SELECT user_id, display_name, last_step::int AS step
     FROM account_profile JOIN account_password_factor USING (user_id) ORDER BY user_id`;
-  assert.deepEqual(Array.from(records, (row) => ({ ...row })), [
-    { user_id: actors[0], display_name: "اختبار", step: 41 },
-    { user_id: actors[1], display_name: "Test", step: 42 },
-  ]);
+  requireMatch(
+    Array.from(records, (row) => ({ ...row })),
+    [
+      { user_id: actors[0], display_name: "اختبار", step: 41 },
+      { user_id: actors[1], display_name: "Test", step: 42 },
+    ]
+  );
   for (const actor of actors) {
     await sql.begin(async (tx) => {
       await tx`SET LOCAL ROLE zooka_service`;
       await tx`SELECT set_config('zooka.settings_user', ${actor}, true)`;
       const profiles = await tx`SELECT user_id FROM account_profile`;
       const factors = await tx`SELECT user_id FROM account_password_factor`;
-      assert.deepEqual(Array.from(profiles, (row) => row.user_id), [actor]);
-      assert.deepEqual(Array.from(factors, (row) => row.user_id), [actor]);
+      requireMatch(Array.from(profiles, (row) => row.user_id), [actor]);
+      requireMatch(Array.from(factors, (row) => row.user_id), [actor]);
     });
   }
 }
@@ -160,7 +236,7 @@ const before = await cluster(async ({ id, sql }) => {
 const after = await cluster(async ({ id, sql }) => {
   restore(id, before);
   const users = await sql`SELECT id FROM public."User" ORDER BY id`;
-  assert.deepEqual(Array.from(users, (row) => row.id), actors);
+  requireMatch(Array.from(users, (row) => row.id), actors);
   await migrate(sql, "applied");
   await sql`INSERT INTO account_profile VALUES
     (${actors[0]}, 'اختبار', ''), (${actors[1]}, 'Test', '')`;
@@ -176,4 +252,6 @@ await cluster(async ({ id, sql }) => {
   await migrate(sql, "verified");
   await verify(sql);
 });
-console.log("PostgreSQL 17 synthetic recovery passed: 2 authenticated restores, tamper rejection, settings replay and actor isolation.");
+console.log(
+  "PostgreSQL 17 synthetic recovery passed: 2 authenticated restores, tamper rejection, settings replay and actor isolation."
+);

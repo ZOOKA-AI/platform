@@ -33,8 +33,11 @@ test("Google Drive callback feedback is localized and ignores unknown values", (
 });
 
 test("Google badges reflect each granted scope rather than inheriting Drive access", async () => {
-  const { googleProvidersForScopes, GOOGLE_GMAIL_SCOPE, GOOGLE_CALENDAR_SCOPE } =
-    await import("@/lib/integrations/google-drive/token-response");
+  const {
+    googleProvidersForScopes,
+    GOOGLE_GMAIL_SCOPE,
+    GOOGLE_CALENDAR_SCOPE,
+  } = await import("@/lib/integrations/google-drive/token-response");
   assert.deepEqual(googleProvidersForScopes(GOOGLE_DRIVE_SCOPE), [
     "google_drive",
   ]);

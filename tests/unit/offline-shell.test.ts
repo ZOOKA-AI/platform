@@ -9,7 +9,7 @@ const worker = readFileSync("public/sw.js", "utf8");
 describe("public offline shell", () => {
   it("explains the outage and offers a bilingual retry on the same URL", () => {
     assert.match(shell, /لا يوجد اتصال بالإنترنت/);
-    assert.match(shell, /<p dir="ltr" lang="en">You are offline\./);
+    assert.match(shell, /<p dir="ltr" lang="en">\s*You are offline\./);
     assert.match(shell, /إعادة المحاولة/);
     assert.match(shell, /<span dir="ltr" lang="en">Retry<\/span>/);
     assert.match(
