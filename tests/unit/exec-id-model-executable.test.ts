@@ -153,9 +153,9 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
     for (const userId of ["member-a", "member-b", "member-a"]) {
       recordToolSuccess({ ...event, userId });
     }
-    expect(vi.mocked(appendAudit).mock.calls.map(([row]) => row.userId)).toEqual(
-      ["member-a", "member-b"]
-    );
+    expect(
+      vi.mocked(appendAudit).mock.calls.map(([row]) => row.userId)
+    ).toEqual(["member-a", "member-b"]);
     vi.mocked(appendAudit).mockClear();
   });
 

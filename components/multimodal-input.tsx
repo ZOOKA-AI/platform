@@ -46,6 +46,7 @@ import { RealtimeVoiceControl } from "@/components/realtime-voice-control";
 import { VoiceInputButton } from "@/components/voice-input-button";
 import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import { agentPresets, resolvePresetModelId } from "@/lib/ai/agent-presets";
+import { isRetiredOpenAISelection } from "@/lib/ai/model-aliases";
 import {
   chatModels,
   DEFAULT_CHAT_MODEL,
@@ -54,7 +55,6 @@ import {
   normalizeModelId,
   paidModelIds,
 } from "@/lib/ai/models";
-import { isRetiredOpenAISelection } from "@/lib/ai/model-aliases";
 import { registryModel } from "@/lib/ai/routing/registry";
 import {
   type QueuedMessage,

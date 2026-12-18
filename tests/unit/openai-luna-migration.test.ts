@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "vitest";
-import { allowedModelIds, chatModels, normalizeModelId, paidModelIds } from "@/lib/ai/models";
 import { agentPresets } from "@/lib/ai/agent-presets";
+import {
+  allowedModelIds,
+  chatModels,
+  normalizeModelId,
+  paidModelIds,
+} from "@/lib/ai/models";
 import { costUsd, registryModel } from "@/lib/ai/routing/registry";
 
 const LEGACY = "openai/gpt-5-mini";
@@ -15,7 +20,12 @@ describe("GPT-5 Mini to GPT-6 Luna migration (gateway catalog 2026-12-12)", () =
   });
 
   test("prototype keys are never treated as aliases", () => {
-    for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    for (const key of [
+      "constructor",
+      "__proto__",
+      "toString",
+      "hasOwnProperty",
+    ]) {
       assert.equal(normalizeModelId(key), key);
     }
   });
@@ -62,11 +72,16 @@ describe("GPT-5 Mini to GPT-6 Luna migration (gateway catalog 2026-12-12)", () =
 
   test("the chat route still reads the alias before routing and enforces the paid gate after it", () => {
     const route = readFileSync("app/(chat)/api/chat/route.ts", "utf8");
-    const alias = route.indexOf("selectedChatModel = normalizeModelId(selectedChatModel)");
+    const alias = route.indexOf(
+      "selectedChatModel = normalizeModelId(selectedChatModel)"
+    );
     const gate = route.indexOf("paidModelIds.has(selectedChatModel)");
-    const router = route.indexOf("routingMode === \"manual\"");
+    const router = route.indexOf('routingMode === "manual"');
     assert.ok(alias > -1 && gate > -1 && router > -1);
-    assert.ok(alias < router, "alias is resolved before the manual-model checks");
+    assert.ok(
+      alias < router,
+      "alias is resolved before the manual-model checks"
+    );
     assert.ok(alias < gate, "paid gate sees the migrated id");
   });
 });

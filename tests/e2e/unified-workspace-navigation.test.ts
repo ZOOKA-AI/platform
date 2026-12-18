@@ -1231,7 +1231,10 @@ test.describe("public auth accessibility at five widths", () => {
         await context.addCookies([
           { name: "zooka_lang", value: lang, url: origin },
         ]);
-        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+        await page.emulateMedia({
+          colorScheme: theme,
+          reducedMotion: "reduce",
+        });
         await page.addInitScript((choice) => {
           localStorage.setItem("zooka-cookie-consent", "rejected");
           localStorage.setItem("theme", choice);

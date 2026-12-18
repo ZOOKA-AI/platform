@@ -126,19 +126,24 @@ describe("a model the gateway refuses is substituted once, up front", () => {
     );
     expect(gatewayDeniedModelIds()).toContain("anthropic/claude-haiku-5.5");
     expect(gatewayDeniedModelIds()).not.toContain("openai/gpt-4.1-mini");
-    expect(AVAILABILITY).toMatch(
-      /const credit = new Set\(gatewayDeniedModelIds\(\)\)/
-    );
-    expect(AVAILABILITY).toMatch(/\.\.\.credit,/);
+    expect(AVAILABILITY).toMatch(/const denied = gatewayDeniedModelIds\(\)/);
+    expect(AVAILABILITY).toMatch(/\.\.\.denied,/);
     expect(AVAILABILITY).toMatch(/await refreshGatewayCreditWithin\(probe\)/);
     await refreshGatewayCredit(async () => undefined);
-    expect(gatewayDeniedModelIds()).toEqual([]);
+    // Credit clears only credit-based refusals. Never advertise an unverified
+    // replacement as available just because a different gateway model answered.
+    expect(gatewayDeniedModelIds()).not.toContain("anthropic/claude-haiku-5.5");
+    expect(gatewayDeniedModelIds()).toEqual([
+      "openai/gpt-6-luna",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6.2-sol",
+    ]);
     resetGatewayCredit();
   });
 
   it("the route swaps before the call and still reports what was asked for", () => {
     expect(ROUTE).toMatch(
-      /routingMode === "manual" &&\s+selectedChatModel !== GATEWAY_FALLBACK_MODEL &&\s+gatewayDeniedModelIds\(\)\.includes\(selectedChatModel\)/
+      /routingMode === "manual" &&\s+!retiredSelection &&\s+selectedChatModel !== GATEWAY_FALLBACK_MODEL &&\s+gatewayDeniedModelIds\(\)\.includes\(selectedChatModel\)/
     );
     expect(ROUTE).toMatch(
       /let modelFallback: ModelFallbackEvent \| undefined = knownDeniedFallback;/

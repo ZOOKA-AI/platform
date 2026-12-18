@@ -130,7 +130,11 @@ describe("OpenAI migration", () => {
         await refreshGatewayCredit(async () => undefined);
       }
       for (const [manualModelId, target] of Object.entries(retiredOpenAI)) {
-        const input = base("hello", { mode: "manual", manualModelId, allowPaid });
+        const input = base("hello", {
+          mode: "manual",
+          manualModelId,
+          allowPaid,
+        });
         const decision = routeModel(input);
         const cap = requireTestFixture(costUsd(target, input.inputTokens, 400));
         assert.equal(decision.mode, "manual");
@@ -162,7 +166,10 @@ describe("OpenAI migration", () => {
       { inputTokens: Number.NaN },
       { inputTokens: 900_000, costCeilingUsd: 1 },
     ]) {
-      assert.throws(() => routeModel({ ...input, ...patch }), NoEligibleModelError);
+      assert.throws(
+        () => routeModel({ ...input, ...patch }),
+        NoEligibleModelError
+      );
     }
     recordModelFailure(id);
     recordModelFailure(id);

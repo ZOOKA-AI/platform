@@ -395,7 +395,9 @@ it.each(["openai/gpt-5-mini", "openai/gpt-6-luna"])(
   "refuses %s before reserving when no eligible model is available",
   async (selectedChatModel) => {
     const { POST } = await import("@/app/(chat)/api/chat/route");
-    const response = await POST(post({ selectedChatModel, message: message() }));
+    const response = await POST(
+      post({ selectedChatModel, message: message() })
+    );
     expect(response.status).toBe(400);
     expect(mocks.reserve).not.toHaveBeenCalled();
     expect(mocks.language).not.toHaveBeenCalled();

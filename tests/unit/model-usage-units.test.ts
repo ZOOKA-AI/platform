@@ -248,7 +248,7 @@ describe("saved agents", () => {
       model: "anthropic/claude-sonnet-5.5",
     });
     for (const [saved, model] of [
-      ["openai/gpt-5-mini", "openai/gpt-6-luna"],
+      ["openai/gpt-5-mini", "openai/gpt-4.1-mini"],
       ["openai/o3-pro", "openai/gpt-6.2-sol"],
     ] as const) {
       expect(
