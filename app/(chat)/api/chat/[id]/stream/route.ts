@@ -14,6 +14,7 @@ import {
 } from "@/lib/db/queries";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
+import { redisUrl } from "@/lib/redis-url";
 import { convertToUIMessages } from "@/lib/utils";
 import { uuidSchema as idSchema } from "@/lib/validation/chat";
 
@@ -24,7 +25,7 @@ import { uuidSchema as idSchema } from "@/lib/validation/chat";
  * until a second manual reload (preview test 2026-12-12: about 2,900 characters lost behind
  * "the reply was interrupted"). It now does, in order:
  *
- * 1. With Redis (REDIS_URL), resume the live stream of the chat's latest reply.
+ * 1. With Redis (REDIS_URL or KV_URL), resume the live stream of the chat's latest reply.
  * 2. Without a live stream, hand over the reply the server already saved, as `data-appendMessage`,
  *    which the client's auto-resume hook puts in place.
  * 3. `?recover=1` returns that saved reply as JSON, for the client's bounded polling after an
@@ -44,7 +45,7 @@ function latestAssistantReply(
 }
 
 function streamContext() {
-  if (!process.env.REDIS_URL) {
+  if (!redisUrl()) {
     return null;
   }
   try {

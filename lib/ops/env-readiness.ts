@@ -1,3 +1,5 @@
+import { redisUrl } from "@/lib/redis-url";
+
 /**
  * Which runtime settings this deployment has, by name only. A value is never read beyond
  * "is it set", so the result is safe to show an admin and to log at startup. Production
@@ -105,7 +107,9 @@ export function envReadiness(
 ): EnvCheck[] {
   return CHECKS.map((check) => ({
     ...check,
-    present: Boolean(env[check.name]?.trim()),
+    present: Boolean(
+      check.name === "REDIS_URL" ? redisUrl(env) : env[check.name]?.trim()
+    ),
   }));
 }
 

@@ -196,6 +196,7 @@ import { notifyReply } from "@/lib/notifications/push-server";
 import { recordModelOutcome } from "@/lib/ops/owner-alerts";
 import { vercelBlobHead, verifyProof } from "@/lib/proof/verify";
 import { checkIpRateLimit } from "@/lib/ratelimit";
+import { redisUrl } from "@/lib/redis-url";
 import { recordChatFailure } from "@/lib/saas/chat-failure";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
@@ -2020,7 +2021,7 @@ async function POSTImpl(
           if (!(await admissionCommitted)) {
             return;
           }
-          if (!process.env.REDIS_URL) {
+          if (!redisUrl()) {
             return consumeStream({ stream: sseStream });
           }
           try {
