@@ -56,6 +56,7 @@ vi.mock("@/lib/db/tenant", async (original) => ({
 vi.mock("@/lib/auth/platform-role", () => ({
   getPlatformRole: async () => null,
 }));
+vi.mock("@/lib/saas/chat-failure", () => ({ recordChatFailure: vi.fn() }));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => ({
     organizationId: "org-1",
@@ -622,6 +623,54 @@ it("commits a prior plain denial without resuming it or waiving the subsequent u
   expect(mocks.reserve).toHaveBeenCalledTimes(1);
   expect(mocks.reserve.mock.calls[0][0].event).toBe("chat_message");
   expect(mocks.settle.mock.calls[0][0].outcome).toBe("keep");
+});
+
+it("voids the Agent run when a new turn after a saved denial fails before output", async () => {
+  const { POST } = await import("@/app/(chat)/api/chat/route");
+  mocks.metered = true;
+  mocks.tenantOn = true;
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+  const prior = {
+    id: "prior",
+    role: "assistant",
+    createdAt: new Date(),
+    parts: [
+      {
+        type: "tool-counter",
+        toolCallId: "prior-call",
+        input: {},
+        state: "output-denied",
+        approval: { id: "declined", approved: false },
+      },
+    ],
+  };
+  mocks.prior.mockResolvedValue([prior]);
+  mocks.reserve.mockImplementation(async ({ event }) => ({
+    allowed: true,
+    reservationId: event,
+    used: 0,
+  }));
+  mocks.model.mockImplementationOnce(() => {
+    throw new Error("synthetic provider failure before output");
+  });
+  const next = { id, role: "user", parts: [{ type: "text", text: "next" }] };
+  const response = await POST(
+    post({ agentMode: true, messages: [prior, next] })
+  );
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(mocks.model).toHaveBeenCalledOnce();
+  expect(mocks.claim).not.toHaveBeenCalled();
+  expect(mocks.settle).toHaveBeenCalledTimes(2);
+  expect(mocks.settle).toHaveBeenCalledWith(
+    expect.objectContaining({
+      reservationId: "chat_message",
+      outcome: "failed",
+    })
+  );
+  expect(mocks.settle).toHaveBeenCalledWith(
+    expect.objectContaining({ reservationId: "agent_run", outcome: "void" })
+  );
 });
 
 it("charges a new user message sent with the full approval history (no quota bypass)", async () => {

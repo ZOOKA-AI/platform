@@ -286,8 +286,13 @@ export async function getGoogleDriveAccessToken(
   }
 }
 
-export async function disconnectGoogleDrive(organizationId: string) {
-  const connection = await getGoogleDriveConnection(organizationId);
+export async function disconnectGoogleDrive(
+  organizationId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const connection = await runDb(() =>
+    getGoogleDriveConnection(organizationId)
+  );
   if (!connection) {
     return { revoked: false, disconnected: true };
   }
@@ -306,10 +311,12 @@ export async function disconnectGoogleDrive(organizationId: string) {
       reason: error instanceof Error ? error.name : "unknown",
     });
   }
-  const disconnected = await deleteGoogleDriveConnectionIfUnchanged({
-    organizationId,
-    connectionId: connection.connectionId,
-  });
+  const disconnected = await runDb(() =>
+    deleteGoogleDriveConnectionIfUnchanged({
+      organizationId,
+      connectionId: connection.connectionId,
+    })
+  );
   return { revoked, disconnected };
 }
 

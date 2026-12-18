@@ -103,13 +103,15 @@ export function workspaceScan(resumeFrom: WorkspaceKey | null) {
       if (size <= 0) {
         return [];
       }
+      // Migration 0028 leaves legacy tasks without a tenant as 'unclaimed'.
+      // Exclude them before pagination: they cannot enter a tenant transaction.
       const read = (
         after: WorkspaceKey | null,
         upTo: WorkspaceKey | null
       ) => sql<
         { organizationId: string; oldest: string }[]
       >`select "organizationId", to_char(min("createdAt"), 'YYYY-MM-DD"T"HH24:MI:SS.US') as oldest
-        from "AgentTask" where status = 'pending' group by 1
+        from "AgentTask" where status = 'pending' and "organizationId" <> 'unclaimed' group by 1
         having true
           ${after ? sql`and (min("createdAt"), "organizationId") > (${after.oldest}::text::timestamp, ${after.organizationId}::text)` : sql``}
           ${upTo ? sql`and (min("createdAt"), "organizationId") <= (${upTo.oldest}::text::timestamp, ${upTo.organizationId}::text)` : sql``}
@@ -452,10 +454,13 @@ export async function runScheduler(
       )[0].id;
 
       // 1. Repair first: a task whose worker died must not block its workspace.
+      // Migration 0034 uses the same sentinel. Never repair it as a tenant
+      // or let those rows crowd real work out of the bounded repair batch.
       const expired = await sql<
         { id: string; taskId: string; organizationId: string; tool: string }[]
       >`select id, "taskId", "organizationId", tool from "AgentExecution"
         where status = 'running' and "leaseExpiresAt" is not null and "leaseExpiresAt" < now()
+        and "organizationId" <> 'unclaimed'
         ${config.organizationId ? sql`and "organizationId" = ${config.organizationId}` : sql``}
         limit 50`;
       // Recurring schedules become tasks before anything is dispatched, inside this pass and

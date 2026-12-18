@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 
@@ -22,6 +23,10 @@ export async function GET() {
 
   const status = await getLiveIntegrationStatus(context.organizationId, {
     googleConfigured: isGoogleDriveConfigured(),
+    runDb: integrationDbPhases({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+    }),
   });
 
   return NextResponse.json(

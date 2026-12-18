@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { reportReadOnlyWrite } from "@/lib/db/write-incident";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
@@ -111,23 +112,27 @@ export async function GET(request: Request) {
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      const body = await response.text();
       console.error("Google token exchange rejected", {
         status: response.status,
-        body: body.slice(0, 300),
       });
       return done("error", `token_${response.status}`);
     }
     const value = await response.json();
     const tokens = parseGoogleDriveTokens(value);
     try {
-      await saveGoogleDriveTokens(stateBinding.organizationId, tokens);
+      // The exchange must finish before a tenant transaction starts. Use the
+      // authenticated workspace already checked against the signed state.
+      const runDb = integrationDbPhases({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+      });
+      await runDb(() => saveGoogleDriveTokens(context.organizationId, tokens));
     } catch (error) {
       if (await reportReadOnlyWrite(error, "google_drive")) {
         return done("retry");
       }
       console.error("Google Drive token storage failed", {
-        reason: error instanceof Error ? error.message : "unknown",
+        reason: error instanceof Error ? error.name : "unknown",
       });
       return done("error", "save");
     }
@@ -135,7 +140,6 @@ export async function GET(request: Request) {
   } catch (error) {
     console.error("Google Drive OAuth callback failed", {
       reason: error instanceof Error ? error.name : "unknown",
-      message: error instanceof Error ? error.message : undefined,
     });
     return done("error", "exception");
   }

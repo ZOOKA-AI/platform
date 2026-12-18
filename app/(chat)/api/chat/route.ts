@@ -1886,14 +1886,23 @@ async function POSTImpl(
                   });
                 }
               }
+              // A new turn after a denial follows normal billing rules. An
+              // approval-only resume can execute a tool in an existing row.
+              const priorIds = new Set(uiMessages.map((m) => m.id));
+              const failedNewTurn =
+                chargesNewUserTurn &&
+                classifyTurn({
+                  modelFailed,
+                  messages: finishedMessages,
+                  priorIds,
+                }) === "failed_unbilled";
               const billAgentRun =
                 agentAccessAuthorized &&
+                !failedNewTurn &&
                 approval?.approved !== false &&
                 !hasPendingToolApproval(
                   finishedMessages,
-                  new Set(
-                    uiMessages.map((currentMessage) => currentMessage.id)
-                  ),
+                  priorIds,
                   uiMessages.at(-1)
                 );
               await settleReservation(
@@ -1901,15 +1910,9 @@ async function POSTImpl(
                 billAgentRun ? "keep" : "void"
               );
               if (chargesNewUserTurn) {
-                // A new user turn in a full-history request is billed like any other message.
-                const turn = classifyTurn({
-                  modelFailed,
-                  messages: finishedMessages,
-                  priorIds: new Set(uiMessages.map((m) => m.id)),
-                });
                 await settleReservation(
                   chatReservation,
-                  turn === "failed_unbilled" ? "failed" : "keep"
+                  failedNewTurn ? "failed" : "keep"
                 );
               }
             } else if (finishedMessages.length > 0) {

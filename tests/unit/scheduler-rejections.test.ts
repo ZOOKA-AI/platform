@@ -252,6 +252,36 @@ function workerOutcome(
   };
 }
 
+test("an unclaimed legacy row cannot block the oldest runnable workspace", async () => {
+  const { rows } = await pg.query<{ id: string }>(
+    `INSERT INTO "AgentTask" (title, instruction, "createdAt")
+     VALUES ('legacy', 'inspect', '2000-01-01') RETURNING id`
+  );
+  const taskId = await queue();
+  state.runTask.mockResolvedValueOnce(
+    workerOutcome(taskId, { ok: true, status: "completed", error: undefined })
+  );
+  const result = await runScheduler({ globalLimit: 1, maxWorkspaceScan: 1 });
+  expect(result.outcomes).toMatchObject([{ taskId, status: "completed" }]);
+  expect(state.scopes).not.toContain("unclaimed");
+  expect(await taskRow(rows[0].id)).toEqual({
+    status: "pending",
+    evidence: null,
+  });
+});
+
+test("unclaimed leases cannot exhaust the repair window for real workspaces", async () => {
+  await pg.exec(`INSERT INTO "AgentExecution"
+    SELECT i::text, i::text, 'unclaimed', 'read', 'running', now() - interval '1 minute'
+    FROM generate_series(1, 50) AS i;
+    INSERT INTO "AgentExecution" VALUES
+    ('a', 'task-a', 'workspace-a', 'read', 'running', now() - interval '1 minute')`);
+  await runScheduler();
+  expect(state.reclaim.mock.calls[0][1]).toEqual([
+    { executionId: "a", taskId: "task-a", organizationId: ORG_A, tool: "read" },
+  ]);
+});
+
 test("a restricted platform resumes past a held workspace using only the reporting cursor", async () => {
   state.reporting = true;
   state.agent = { id: "agent", organizationId: ORG_B };
