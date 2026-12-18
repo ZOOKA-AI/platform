@@ -48,6 +48,7 @@ async function ryzeSession(
   try {
     const response = await fetch(TOKEN_URL, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "application/json",
@@ -117,6 +118,7 @@ async function mcpRpc(
   }
   const response = await fetch(MCP_URL, {
     method: "POST",
+    redirect: "error",
     headers,
     body: JSON.stringify(payload),
     cache: "no-store",
