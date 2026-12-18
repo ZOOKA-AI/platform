@@ -302,6 +302,19 @@ async function route(request: NextRequest, requestId: string) {
     return NextResponse.next();
   }
 
+  // The scheduler also accepts a dedicated machine header without a session.
+  // Verify it here and again in the route. It grants no other agent access.
+  if (
+    pathname === "/api/agents/scheduler" &&
+    (request.method === "GET" || request.method === "POST") &&
+    verifySharedSecret(
+      request.headers.get("x-scheduler-token"),
+      process.env.SCHEDULER_TOKEN
+    )
+  ) {
+    return NextResponse.next();
+  }
+
   // Agent command center: an agent presents a bearer key, not a browser
   // session, and every route under /api/agents authenticates it through
   // resolveCaller(). Without this the machine half of the API was unreachable:

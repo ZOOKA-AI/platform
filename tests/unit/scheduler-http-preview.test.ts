@@ -28,6 +28,7 @@ test("HTTP scheduler recovers a read, respects approval and never replays a char
   const read = randomUUID();
   const paid = randomUUID();
   const token = randomUUID();
+  const directToken = randomUUID();
   const origin = "http://127.0.0.1:31857";
   let server: ReturnType<typeof spawn> | undefined;
   try {
@@ -112,6 +113,7 @@ test("HTTP scheduler recovers a read, respects approval and never replays a char
           DATABASE_URL_PLATFORM: adminUrl,
           AUTH_SECRET: randomUUID(),
           CRON_SECRET: token,
+          SCHEDULER_TOKEN: directToken,
           TENANT_RLS_ENABLED: "off",
           PAID_GENERATION_ENABLED: "false",
           EVOLUTION_ORG_IDS: "",
@@ -139,12 +141,20 @@ test("HTTP scheduler recovers a read, respects approval and never replays a char
         signal: AbortSignal.timeout(15_000),
       });
     expect((await call(randomUUID())).status).toBe(401);
+    const direct = (credential: string) =>
+      fetch(`${origin}/api/agents/scheduler`, {
+        method: "POST",
+        headers: { "x-scheduler-token": credential },
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      });
+    expect((await direct(token)).status).toBe(401);
     for (const pass of [1, 2, 3]) {
       if (pass === 2) {
         await db`UPDATE "AgentApproval" SET status='approved',"decidedAt"=now(),"decidedBy"='fixture-owner'
           WHERE "organizationId"=${org} AND "taskId"=${read} AND status='pending'`;
       }
-      const response = await call(token);
+      const response = await (pass === 2 ? direct(directToken) : call(token));
       expect(response.status).toBe(200);
       const { result } = await response.json();
       expect(result).toMatchObject({
