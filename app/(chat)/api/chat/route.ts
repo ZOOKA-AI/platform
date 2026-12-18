@@ -21,7 +21,10 @@ import {
   isAgentAccessAuthorized,
 } from "@/lib/ai/agent-access";
 import { agentModeErrorResponse } from "@/lib/ai/agent-mode-errors";
-import { rebuildApprovalHistory } from "@/lib/ai/approval-history";
+import {
+  type ApprovalClaim,
+  rebuildApprovalHistory,
+} from "@/lib/ai/approval-history";
 import { chatLimitResponse } from "@/lib/ai/chat-limit-errors";
 import { entitlementsByUserType } from "@/lib/ai/entitlements";
 import { assessExecutionHonesty } from "@/lib/ai/execution-honesty";
@@ -155,7 +158,7 @@ import { isProductionEnvironment, isTestEnvironment } from "@/lib/constants";
 import { listAgentMemories } from "@/lib/db/agent-memory";
 import { pgError } from "@/lib/db/errors";
 import {
-  claimDocumentEdit,
+  claimToolApproval,
   createStreamId,
   deleteChatById,
   getChatById,
@@ -591,7 +594,7 @@ async function POSTImpl(
       quotaAllowed: agentQuotaAllowed,
     });
 
-    let messagesFromDb: DBMessage[] = [];
+    let messagesFromDb: Awaited<ReturnType<typeof getMessagesByChatId>> = [];
     let titleMessage: Parameters<typeof generateChatTitle>[0] | null = null;
 
     if (chat) {
@@ -681,16 +684,21 @@ async function POSTImpl(
             JSON.stringify(requestMessages[i].parts)
         )
         .map((item) => ({ id: item.id, parts: item.parts }));
-      const safeDb = safe.slice(index) as DBMessage[];
+      const safeDb = safe.slice(index) as typeof messagesFromDb;
       for (let i = 0; i < safeDb.length; i++) {
         if (
           JSON.stringify(safeDb[i].parts) !== JSON.stringify(scannedDb[i].parts)
         ) {
-          await updateMessage({
+          // A stale redaction must not restore a pending approval.
+          const updated = await updateMessage({
             id: safeDb[i].id,
             parts: safeDb[i].parts,
+            expectedVersion: scannedDb[i].rowVersion,
             organizationId: workspaceContext.organizationId,
           });
+          if (!updated) {
+            return new ChatbotError("forbidden:chat").toResponse();
+          }
         }
       }
       const safeById = new Map(safeDb.map((item) => [item.id, item]));
@@ -721,6 +729,8 @@ async function POSTImpl(
     // contributes only approve/deny decisions on stored, still-pending requests
     // and a new trailing user message. See lib/ai/approval-history.ts.
     let uiMessages: ChatMessage[];
+    let approvalMessagesForModel: ChatMessage[] | undefined;
+    let approvalClaim: ApprovalClaim | undefined;
     // Whether this request carries a new user turn to charge. A full-history request can carry one
     // too (a new message in a chat with answered approvals): it is charged like any other message.
     let chargesNewUserTurn = !isToolApprovalFlow && message?.role === "user";
@@ -739,6 +749,8 @@ async function POSTImpl(
         return new ChatbotError("forbidden:chat").toResponse();
       }
       uiMessages = rebuilt.messages as ChatMessage[];
+      approvalMessagesForModel = rebuilt.messagesForModel as ChatMessage[];
+      approvalClaim = rebuilt.claim;
       chargesNewUserTurn = rebuilt.newUserMessage;
     } else {
       uiMessages = [
@@ -779,6 +791,22 @@ async function POSTImpl(
       )
     ) {
       return new ChatbotError("forbidden:chat").toResponse();
+    }
+    // Plain denials do not cause another provider call. On the next user
+    // turn, persist them once and bill the new message under normal rules.
+    if (chargesNewUserTurn && approvalClaim) {
+      if (
+        approvalClaim.approved ||
+        !(await claimToolApproval({
+          ...approvalClaim,
+          chatId: id,
+          organizationId: workspaceContext.organizationId,
+          userId: session.user.id,
+        }))
+      ) {
+        return new ChatbotError("forbidden:chat").toResponse();
+      }
+      approvalClaim = undefined;
     }
     const { longitude, latitude, city, country } = geolocation(request);
     const gmailTools = agentAccessAuthorized
@@ -934,7 +962,7 @@ async function POSTImpl(
 
     const modelMessages = await convertToModelMessages(
       await resolvePrivateImageMessages(
-        uiMessages,
+        approvalMessagesForModel ?? uiMessages,
         workspaceContext.organizationId
       )
     );
@@ -1067,11 +1095,15 @@ async function POSTImpl(
         used: chatReservation.used,
       });
     }
+    const approval = approvalClaim
+      ? { ...approvalClaim, chatId: id }
+      : undefined;
     const agentReservation: UsageReservation | null = agentAccessAuthorized
       ? await reserveWorkspaceUsage({
           organizationId: orgId,
           userId: session.user.id,
           event: "agent_run",
+          ...(approval ? { approval } : {}),
           limit: agentRunsLimit,
         })
       : null;
@@ -1102,19 +1134,23 @@ async function POSTImpl(
     };
     if (agentReservation && !agentReservation.allowed) {
       await settleReservation(chatReservation, "void");
+      if (agentReservation.approvalConflict) {
+        return new ChatbotError("forbidden:chat").toResponse();
+      }
       return agentModeErrorResponse("quota", lang);
     }
 
+    // Metered approvals were claimed inside the reservation transaction.
+    // Plain chat tools require the very same owner-bound conditional write.
     if (
-      decision &&
-      !(await claimDocumentEdit({
-        ...decision,
-        chatId: id,
+      approval &&
+      !agentAccessAuthorized &&
+      !(await claimToolApproval({
+        ...approval,
         organizationId: orgId,
         userId: session.user.id,
       }))
     ) {
-      await settleReservation(agentReservation, "void");
       return new ChatbotError("forbidden:chat").toResponse();
     }
     let replySaveFailed = false;
@@ -1815,32 +1851,25 @@ async function POSTImpl(
           },
           async () => {
             if (isToolApprovalFlow) {
-              // Stored rows are updated; anything not yet stored (the new user turn of a
-              // full-history request, and the reply) is inserted. Matching against uiMessages
-              // treated the new user turn as stored, so it was never saved.
+              // A full-history response owns only the row it claimed. Never
+              // restore earlier snapshots over updates made by another turn.
               const storedIds = new Set(messagesFromDb.map((row) => row.id));
               for (const finishedMsg of finishedMessages) {
                 if (storedIds.has(finishedMsg.id)) {
-                  if (decision && finishedMsg.id !== decision.messageId) {
+                  if (!approval || finishedMsg.id !== approval.messageId) {
                     continue;
                   }
-                  // Do not overwrite a newer concurrent approval with the
-                  // unchanged snapshot an unrelated turn started with.
-                  if (
-                    !decision &&
-                    finishedMsg.parts.some(
-                      (p) =>
-                        p.type === "tool-updateDocument" &&
-                        p.state === "approval-requested"
-                    )
-                  ) {
-                    continue;
-                  }
-                  await updateMessage({
-                    id: finishedMsg.id,
-                    parts: finishedMsg.parts,
-                    organizationId: workspaceContext.organizationId,
+                  const saved = await claimToolApproval({
+                    messageId: approval.messageId,
+                    chatId: id,
+                    userId: session.user.id,
+                    organizationId: orgId,
+                    expected: approval.claimed,
+                    claimed: finishedMsg.parts,
                   });
+                  if (!saved) {
+                    replySaveFailed = true;
+                  }
                 } else {
                   await saveMessages({
                     messages: [
@@ -1859,7 +1888,7 @@ async function POSTImpl(
               }
               const billAgentRun =
                 agentAccessAuthorized &&
-                decision?.approved !== false &&
+                approval?.approved !== false &&
                 !hasPendingToolApproval(
                   finishedMessages,
                   new Set(

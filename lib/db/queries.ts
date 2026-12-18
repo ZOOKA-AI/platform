@@ -634,7 +634,7 @@ export function createWorkspaceInvitation({
 
 export type UsageReservation =
   | { allowed: true; reservationId: string; used: number; settled?: boolean }
-  | { allowed: false; used: number };
+  | { allowed: false; used: number; approvalConflict?: true };
 
 function usagePeriodStart(now = new Date()) {
   // Same window as getWorkspaceBilling: the current UTC calendar month.
@@ -655,6 +655,7 @@ export async function reserveWorkspaceUsage(input: {
   organizationId: string;
   userId: string;
   event: "chat_message" | "agent_run";
+  approval?: ApprovalSnapshot;
   limit: number;
   /** Units this event uses (lib/ai/usage-units.ts); 1 when omitted. */
   quantity?: number;
@@ -681,6 +682,22 @@ export async function reserveWorkspaceUsage(input: {
     // The whole event must fit: with 1 unit left, an 8-unit message is refused, not overdrawn.
     if (!(input.limit > 0) || used + quantity > input.limit) {
       return { allowed: false as const, used };
+    }
+    // Commit approval and quota together, including without an outer tenant
+    // transaction. A lost race never creates a second usage event.
+    if (
+      input.approval &&
+      (input.event !== "agent_run" ||
+        !(await claimToolApproval(
+          {
+            ...input.approval,
+            organizationId: input.organizationId,
+            userId: input.userId,
+          },
+          tx
+        )))
+    ) {
+      return { allowed: false as const, used, approvalConflict: true as const };
     }
     const [inserted] = await tx
       .insert(usageEvent)
@@ -1294,17 +1311,20 @@ export async function getChatById({
   }
 }
 
-/** Concurrent approval POSTs race on one persisted, owner-bound assistant
- * message. Only the first may dispatch the approved edit. */
-export async function claimDocumentEdit(input: {
+interface ApprovalSnapshot {
   messageId: string;
   chatId: string;
-  organizationId: string;
-  userId: string;
   expected: unknown[];
   claimed: unknown[];
-}) {
-  const [claimed] = await db
+}
+
+/** Only the owner may atomically replace the exact assistant snapshot.
+ * The same comparison protects the final receipt against a newer update. */
+export async function claimToolApproval(
+  input: ApprovalSnapshot & { organizationId: string; userId: string },
+  database: Pick<typeof db, "select" | "update"> = db
+) {
+  const [claimed] = await database
     .update(message)
     .set({ parts: input.claimed })
     .where(
@@ -1314,7 +1334,7 @@ export async function claimDocumentEdit(input: {
         eq(message.role, "assistant"),
         inArray(
           message.chatId,
-          db
+          database
             .select({ id: chat.id })
             .from(chat)
             .where(
@@ -1331,6 +1351,8 @@ export async function claimDocumentEdit(input: {
     .returning({ id: message.id });
   return Boolean(claimed);
 }
+
+export const claimDocumentEdit = claimToolApproval;
 
 export async function saveMessages({
   messages,
@@ -1431,28 +1453,35 @@ export async function saveMessages({
 export async function updateMessage({
   id,
   parts,
+  expectedVersion,
   organizationId,
 }: {
   id: string;
   parts: DBMessage["parts"];
+  expectedVersion: string;
   organizationId: string;
 }) {
   try {
-    return await db
+    const [updated] = await db
       .update(message)
       .set({ parts })
       .where(
-        inArray(
-          message.id,
-          db
-            .select({ id: message.id })
-            .from(message)
-            .innerJoin(chat, eq(message.chatId, chat.id))
-            .where(
-              and(eq(message.id, id), eq(chat.organizationId, organizationId))
-            )
+        and(
+          sql`xmin::text = ${expectedVersion}`,
+          inArray(
+            message.id,
+            db
+              .select({ id: message.id })
+              .from(message)
+              .innerJoin(chat, eq(message.chatId, chat.id))
+              .where(
+                and(eq(message.id, id), eq(chat.organizationId, organizationId))
+              )
+          )
         )
-      );
+      )
+      .returning({ id: message.id });
+    return Boolean(updated);
   } catch (_error) {
     throw new ChatbotError("bad_request:database", "Failed to update message");
   }
@@ -1461,17 +1490,22 @@ export async function updateMessage({
 export async function getMessagesByChatId({
   id,
   organizationId,
+  latestOnly = false,
 }: {
   id: string;
   organizationId: string;
+  latestOnly?: boolean;
 }) {
   try {
-    return await db
+    const query = db
       .select({
         id: message.id,
         chatId: message.chatId,
         role: message.role,
         parts: message.parts,
+        // A short-lived concurrency token for redaction, so the original
+        // unredacted text is never passed back as a query parameter.
+        rowVersion: sql<string>`${message}.xmin::text`,
         attachments: message.attachments,
         createdAt: message.createdAt,
       })
@@ -1480,7 +1514,8 @@ export async function getMessagesByChatId({
       .where(
         and(eq(message.chatId, id), eq(chat.organizationId, organizationId))
       )
-      .orderBy(asc(message.createdAt));
+      .orderBy(latestOnly ? desc(message.createdAt) : asc(message.createdAt));
+    return await (latestOnly ? query.limit(1) : query);
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",

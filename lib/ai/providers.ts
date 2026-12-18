@@ -49,7 +49,39 @@ export const GROQ_MODELS: Record<string, string> = {
   "groq/qwen3-27b": "qwen/qwen3.6-27b",
 };
 
-const groqWithKey = GROQ_API_KEY ? createGroq({ apiKey: GROQ_API_KEY }) : null;
+// The direct Groq SDK sends a list for multipart user content. GPT-OSS
+// expects a string for text. Keep files, tool exchanges and saved turns intact.
+const groqTextHistory: LanguageModelMiddleware = {
+  specificationVersion: "v3",
+  transformParams: async ({ params }) => ({
+    ...params,
+    prompt: params.prompt.map((message) => {
+      if (message.role !== "user" || message.content.length === 1) {
+        return message;
+      }
+      const parts = message.content;
+      if (!parts.every((part) => part.type === "text")) {
+        return message;
+      }
+      return {
+        ...message,
+        content: [
+          { type: "text", text: parts.map((part) => part.text).join("") },
+        ],
+      };
+    }),
+  }),
+};
+
+const directGroq = GROQ_API_KEY ? createGroq({ apiKey: GROQ_API_KEY }) : null;
+const groqWithKey = directGroq
+  ? (id: string) => {
+      const model = directGroq(id);
+      return id === GROQ_DEFAULT_MODEL || id === "openai/gpt-oss-20b"
+        ? wrapLanguageModel({ model, middleware: groqTextHistory })
+        : model;
+    }
+  : null;
 
 export function isGroqConfigured() {
   return !!GROQ_API_KEY;
@@ -387,7 +419,7 @@ export function restrictedModelFallbackMiddleware(
       try {
         return await sameModel({
           ...params,
-          prompt: dropAllReasoning(openAIToolHistory(prompt)),
+          prompt: dropAllReasoning(openAIToolHistory(prompt, modelId)),
         } as never);
       } catch (caught) {
         error = caught;
@@ -419,7 +451,10 @@ export function restrictedModelFallbackMiddleware(
           ...params,
           // The fallback is a different model: none of the requested model's reasoning applies.
           prompt: dropAllReasoning(
-            openAIToolHistory(rewriteModelIdentity(prompt ?? [], next.id))
+            openAIToolHistory(
+              rewriteModelIdentity(prompt ?? [], next.id),
+              next.id
+            )
           ),
         } as never);
       } catch (caught) {
@@ -446,7 +481,9 @@ export function restrictedModelFallbackMiddleware(
       if (!modelId.startsWith("openai/") && !modelId.startsWith("groq/")) {
         return params;
       }
-      const prompt = dropPriorTurnReasoning(openAIToolHistory(params.prompt));
+      const prompt = dropPriorTurnReasoning(
+        openAIToolHistory(params.prompt, modelId)
+      );
       return prompt === params.prompt ? params : { ...params, prompt };
     },
     wrapStream: async ({ doStream, params, model }) =>

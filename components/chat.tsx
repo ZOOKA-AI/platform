@@ -135,7 +135,9 @@ export function Chat({
   const retryInFlight = useRef(false);
   const reconnecting = useRef<string | null>(null);
   const noRecovery = useRef(false);
-  const decision = useRef<string | null>(null);
+  const decisions = useRef(new Set<string>());
+  const [savingDenial, setSavingDenial] = useState(false);
+  const pendingDenials = useRef(new Set<Promise<void>>());
   const sentDecisions = useRef(new Set<string>());
   const delayedContinue = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
@@ -218,27 +220,37 @@ export function Chat({
     messages: initialMessages,
     generateId: generateUUID,
     sendAutomaticallyWhen: ({ messages: currentMessages }) => {
-      const lastMessage = currentMessages.at(-1);
-      const id = decision.current;
-      if (!id || sentDecisions.current.has(id)) {
+      const last = currentMessages.at(-1);
+      if (!decisions.current.size || last?.role !== "assistant") {
         return false;
       }
-      const shouldContinue =
-        lastMessage?.parts?.some(
-          (part) =>
-            "state" in part &&
-            part.state === "approval-responded" &&
-            "approval" in part &&
-            part.approval?.id === id &&
-            (part.approval?.approved === true ||
-              (part.type === "tool-updateDocument" &&
-                part.approval.approved === false))
-        ) ?? false;
-      if (shouldContinue) {
-        decision.current = null;
+      const block = last.parts.slice(
+        last.parts.findLastIndex((p) => p.type === "step-start") + 1
+      );
+      const resume = block.some(
+        (part) =>
+          "state" in part &&
+          part.state === "approval-responded" &&
+          "approval" in part &&
+          decisions.current.has(part.approval.id) &&
+          (part.approval?.approved === true ||
+            part.type === "tool-updateDocument")
+      );
+      // Wait for every sibling so one click cannot consume a partial batch.
+      // Plain denials are saved separately and never start another run.
+      if (
+        !resume ||
+        block.some(
+          (part) => "state" in part && part.state === "approval-requested"
+        )
+      ) {
+        return false;
+      }
+      for (const id of decisions.current) {
         sentDecisions.current.add(id);
       }
-      return shouldContinue;
+      decisions.current.clear();
+      return true;
     },
     transport: new DefaultChatTransport({
       api: "/api/chat",
@@ -461,7 +473,12 @@ export function Chat({
   }, [isReadonly, recovering, regenerate, status]);
 
   const sendMessage = useCallback<typeof rawSendMessage>(
-    (...args) => {
+    async (...args) => {
+      // The denial endpoint can only update the last assistant message.
+      // Keep that turn current until all outstanding writes have settled.
+      while (pendingDenials.current.size) {
+        await Promise.all(pendingDenials.current);
+      }
       setResponseStopped(false);
       clearTimeout(delayedContinue.current);
       setRecovering(false);
@@ -487,6 +504,7 @@ export function Chat({
       if (sentText) {
         rememberLastUserMessage(id, sentText);
       }
+      decisions.current.clear();
       return rawSendMessage(...args);
     },
     [isGuest, guestQuota, rawSendMessage, id]
@@ -505,20 +523,114 @@ export function Chat({
     recoveryRef.current?.abort();
     setRecovering(false);
     pendingContinuationRef.current = false;
-    decision.current = null;
+    decisions.current.clear();
     await stopRequest();
   }, [stopRequest]);
   const addToolApprovalResponse = useCallback<typeof submitDecision>(
-    (answer) => {
-      if (sentDecisions.current.has(answer.id)) {
+    async (answer) => {
+      if (
+        sentDecisions.current.has(answer.id) ||
+        decisions.current.has(answer.id)
+      ) {
         return Promise.resolve();
       }
       recoveryRef.current?.abort();
       setRecovering(false);
-      decision.current = answer.id;
+      decisions.current.add(answer.id);
+      if (!answer.approved && !isGuest) {
+        const last = messages.at(-1);
+        const card = last?.parts.find(
+          (part) =>
+            "state" in part &&
+            part.state === "approval-requested" &&
+            "approval" in part &&
+            part.approval?.id === answer.id
+        );
+        if (!last || !card || !("toolCallId" in card)) {
+          decisions.current.delete(answer.id);
+          return;
+        }
+        if (card.type !== "tool-updateDocument") {
+          const save = (async () => {
+            try {
+              const response = await fetch(
+                `/api/chat/${encodeURIComponent(id)}/denial`,
+                {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  keepalive: true,
+                  signal: AbortSignal.timeout(15_000),
+                  body: JSON.stringify({
+                    messageId: last.id,
+                    toolCallId: card.toolCallId,
+                    approvalId: answer.id,
+                  }),
+                }
+              );
+              if (response.status !== 204) {
+                throw new Error("denial_not_confirmed");
+              }
+            } catch {
+              decisions.current.delete(answer.id);
+              toast({
+                type: "error",
+                description:
+                  lang === "ar"
+                    ? "تعذّر تأكيد حفظ الرفض. حدّث المحادثة وتحقق من حالة الطلب."
+                    : "Could not confirm the denial. Reload the chat to check the request.",
+              });
+              return;
+            }
+            // A persisted denial is final. Don't show it as executing or
+            // resubmit it against a later turn reusing the same call ID.
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === last.id
+                  ? {
+                      ...message,
+                      parts: message.parts.map((part) =>
+                        "toolCallId" in part &&
+                        part.toolCallId === card.toolCallId &&
+                        "state" in part &&
+                        (part.state === "approval-requested" ||
+                          part.state === "approval-responded") &&
+                        "approval" in part &&
+                        part.approval.id === answer.id &&
+                        part.approval.approved !== true
+                          ? {
+                              ...part,
+                              state: "output-denied" as const,
+                              approval: {
+                                id: answer.id,
+                                approved: false as const,
+                              },
+                            }
+                          : part
+                      ),
+                    }
+                  : message
+              )
+            );
+            // A sibling resume takes a snapshot immediately. Only trigger
+            // it after the confirmed denial is final in the SDK's history.
+            if (decisions.current.has(answer.id)) {
+              await submitDecision(answer);
+            }
+          })();
+          pendingDenials.current.add(save);
+          setSavingDenial(true);
+          try {
+            await save;
+          } finally {
+            pendingDenials.current.delete(save);
+            setSavingDenial(pendingDenials.current.size > 0);
+          }
+          return;
+        }
+      }
       return submitDecision(answer);
     },
-    [submitDecision]
+    [id, isGuest, lang, messages, submitDecision, setMessages]
   );
 
   recoverRef.current = (turnId, pendingApprovalIds, background = false) => {
@@ -791,7 +903,7 @@ export function Chat({
           setAttachments={setAttachments}
           setInput={setInput}
           setMessages={setMessages}
-          status={recovering ? "submitted" : status}
+          status={recovering || savingDenial ? "submitted" : status}
           stop={stop}
           votes={votes}
         />
@@ -829,7 +941,7 @@ export function Chat({
               setAttachments={setAttachments}
               setInput={setInput}
               setMessages={setMessages}
-              status={recovering ? "submitted" : status}
+              status={recovering || savingDenial ? "submitted" : status}
               stop={stop}
             />
           )}

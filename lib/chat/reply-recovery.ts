@@ -31,15 +31,18 @@ export function waitingApprovalIds(
     ) {
       return [];
     }
-    // claimDocumentEdit atomically replaces the pending edit with a
+    // A claim atomically replaces a pending tool decision with a
     // non-replayable placeholder until its final execution receipt arrives.
     const claimed =
       state === "approval-requested" &&
       part.state === "output-error" &&
       "type" in part &&
-      part.type === "tool-updateDocument" &&
+      typeof part.type === "string" &&
+      part.type.startsWith("tool-") &&
       "errorText" in part &&
-      part.errorText === "document_edit_unverified";
+      (part.errorText === "tool_action_unverified" ||
+        (part.type === "tool-updateDocument" &&
+          part.errorText === "document_edit_unverified"));
     if (part.state !== state && !claimed) {
       return [];
     }

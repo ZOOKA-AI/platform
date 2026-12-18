@@ -1,4 +1,8 @@
+import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
+import { simulateReadableStream, streamText, tool } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   commanderActiveDb,
   commanderContextEnded,
@@ -25,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   commit: undefined as Promise<void> | undefined,
   commitError: undefined as Error | undefined,
   tenantOn: false,
+  metered: false,
+  claim: vi.fn(),
   writes: [] as unknown[],
   streams: [] as unknown[],
 }));
@@ -47,6 +53,9 @@ vi.mock("@/lib/db/tenant", async (original) => ({
   ...(await original<typeof import("@/lib/db/tenant")>()),
   tenantScopeEnabled: () => mocks.tenantOn,
 }));
+vi.mock("@/lib/auth/platform-role", () => ({
+  getPlatformRole: async () => null,
+}));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => ({
     organizationId: "org-1",
@@ -68,6 +77,7 @@ vi.mock("@/lib/db/queries", () => ({
     usage: { agentRuns: 0 },
   }),
   getMessageCountByUserId: async () => 0,
+  claimToolApproval: mocks.claim,
   getChatById: mocks.chat,
   getMessagesByChatId: mocks.prior,
   saveChat: mocks.saveChat,
@@ -83,8 +93,8 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 vi.mock("@/lib/saas/entitlements", () => ({
   getWorkspaceEntitlements: async () => ({
-    canUseAgentMode: false,
-    plan: "free",
+    canUseAgentMode: mocks.metered,
+    plan: mocks.metered ? "pro" : "free",
   }),
 }));
 vi.mock("@/lib/saas/quota", () => ({
@@ -97,7 +107,7 @@ vi.mock("@/lib/ai/models", () => ({
   allowedModelIds: new Set(["chat-model", "openai/gpt-4.1-mini"]),
   chatModels: [{ id: "chat-model" }],
   paidModelIds: new Set(),
-  modelSupportsTools: () => false,
+  modelSupportsTools: () => mocks.metered,
   normalizeModelId: (id: string) => id,
   DEFAULT_CHAT_MODEL: "openai/gpt-4.1-mini",
 }));
@@ -169,7 +179,9 @@ vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
   return {
     ...actual,
-    convertToModelMessages: async (messages: unknown) => messages,
+    convertToModelMessages: async (
+      messages: Parameters<typeof actual.convertToModelMessages>[0]
+    ) => (mocks.metered ? actual.convertToModelMessages(messages) : messages),
     createUIMessageStream: (
       config: Parameters<typeof actual.createUIMessageStream>[0]
     ) => {
@@ -216,9 +228,13 @@ const post = (body: object) =>
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.saveMessages.mockReset();
+  mocks.settle.mockReset();
+  mocks.updateMessage.mockResolvedValue(true);
   mocks.writes.length = 0;
   mocks.streams.length = 0;
   mocks.tenantOn = false;
+  mocks.metered = false;
+  mocks.claim.mockResolvedValue(true);
   mocks.commit = undefined;
   mocks.commitError = undefined;
   mocks.reserve.mockResolvedValue({
@@ -342,6 +358,272 @@ it("reports recorded usage at catalog price without claiming a settled charge", 
   );
 });
 
+it.each([true, false])(
+  "two simultaneous approval requests dispatch and meter at most once (approved=%s)",
+  async (approved) => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.metered = true;
+    mocks.tenantOn = true;
+    mocks.chat.mockResolvedValue({
+      id,
+      userId: "user-1",
+      visibility: "private",
+    });
+    const pending = {
+      type: "tool-counter",
+      toolCallId: "count-once",
+      input: {},
+      state: "approval-requested",
+      approval: { id: "gate-once" },
+    };
+    const answered = {
+      ...pending,
+      state: "approval-responded",
+      approval: { ...pending.approval, approved },
+    };
+    const stored = [
+      {
+        id: "u1",
+        chatId: id,
+        role: "user",
+        parts: [{ type: "text", text: "check" }],
+        attachments: [],
+        createdAt: new Date(),
+      },
+      {
+        id: "a1",
+        chatId: id,
+        role: "assistant",
+        parts: [pending],
+        attachments: [],
+        createdAt: new Date(),
+      },
+    ];
+    const read = Promise.withResolvers<void>();
+    // Interleave the two requests deterministically. Both read the pending
+    // row before the first one reaches admission, then the second resumes.
+    const admitted = Promise.withResolvers<void>();
+    let readers = 0;
+    mocks.prior.mockImplementation(async () => {
+      const snapshot = structuredClone(stored);
+      readers += 1;
+      if (readers === 2) {
+        read.resolve();
+        await admitted.promise;
+      }
+      await read.promise;
+      return snapshot;
+    });
+    // Model the conditional write. The PostgreSQL suite checks real atomicity.
+    let claimed = false;
+    function take() {
+      if (claimed) {
+        return false;
+      }
+      claimed = true;
+      return true;
+    }
+    mocks.claim.mockImplementation(
+      async ({ expected }) =>
+        expected[0].state !== "approval-requested" || take()
+    );
+    const charges = new Set<string>();
+    mocks.reserve.mockImplementation(async ({ approval }) => {
+      admitted.resolve();
+      if (approval && !take()) {
+        return { allowed: false, used: charges.size, approvalConflict: true };
+      }
+      const reservationId = `run-${charges.size}`;
+      charges.add(reservationId);
+      return { allowed: true, reservationId, used: 0 };
+    });
+    mocks.settle.mockImplementation(async ({ outcome, reservationId }) => {
+      if (outcome === "void") {
+        charges.delete(reservationId);
+      }
+    });
+    const execute = vi.fn(async () => ({ ok: true }));
+    const model = new MockLanguageModelV3({
+      doStream: async () => ({
+        stream: simulateReadableStream<LanguageModelV3StreamPart>({
+          chunks: [
+            { type: "text-start", id: "a" },
+            { type: "text-delta", id: "a", delta: "ok" },
+            { type: "text-end", id: "a" },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: undefined },
+              usage: {
+                inputTokens: {
+                  total: 1,
+                  noCache: 1,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+            },
+          ],
+        }),
+      }),
+    });
+    mocks.model.mockImplementation(({ messages }) =>
+      streamText({
+        model,
+        messages,
+        maxRetries: 0,
+        tools: {
+          counter: tool({
+            inputSchema: z.object({}),
+            needsApproval: true,
+            execute,
+          }),
+        },
+      })
+    );
+    const send = async () => {
+      const response = await POST(
+        post({
+          agentMode: true,
+          messages: [{ role: "assistant", id: "a1", parts: [answered] }],
+        })
+      );
+      const body = await response.text();
+      return { status: response.status, body };
+    };
+    const responses = await Promise.all([send(), send()]);
+    const statuses = responses.map((result) => result.status);
+    expect(
+      responses.find((result) => result.status === 200)?.body
+    ).not.toContain("database_temporarily_read_only");
+    expect(readers).toBe(2);
+    expect({
+      runs: execute.mock.calls.length,
+      charged: charges.size,
+      statuses: statuses.sort(),
+    }).toEqual({
+      runs: approved ? 1 : 0,
+      charged: approved ? 1 : 0,
+      statuses: [200, 403],
+    });
+    expect(mocks.model).toHaveBeenCalledTimes(1);
+    expect(
+      mocks.reserve.mock.calls.every(
+        ([request]) => request.event === "agent_run"
+      )
+    ).toBe(true);
+    expect(mocks.updateMessage).not.toHaveBeenCalled();
+    expect(mocks.claim).toHaveBeenCalledTimes(1);
+    expect(mocks.claim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        claimed: expect.arrayContaining([
+          expect.objectContaining({
+            toolCallId: "count-once",
+            state: approved ? "output-available" : "output-denied",
+          }),
+        ]),
+        messageId: "a1",
+        chatId: id,
+        userId: "user-1",
+        organizationId: "org-1",
+        expected: [
+          expect.objectContaining({
+            state: approved ? "output-error" : "output-denied",
+          }),
+        ],
+      })
+    );
+  }
+);
+
+it("keeps a prior approval in the UI but out of the SDK when a new call is denied", async () => {
+  const { POST } = await import("@/app/(chat)/api/chat/route");
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+  const old = {
+    type: "tool-counter",
+    toolCallId: "old-call",
+    input: {},
+    state: "approval-responded",
+    approval: { id: "prior-approval", approved: true },
+  };
+  const pending = {
+    ...old,
+    toolCallId: "new-call",
+    state: "approval-requested",
+    approval: { id: "new-approval" },
+  };
+  const denied = {
+    ...pending,
+    state: "approval-responded",
+    approval: { id: "new-approval", approved: false },
+  };
+  mocks.prior.mockResolvedValue([
+    {
+      id: "first",
+      chatId: id,
+      role: "user",
+      parts: [{ type: "text", text: "check" }],
+      attachments: [],
+      createdAt: new Date(),
+    },
+    {
+      id: "second",
+      chatId: id,
+      role: "assistant",
+      parts: [old, pending],
+      attachments: [],
+      createdAt: new Date(),
+    },
+  ]);
+  const response = await POST(
+    post({ messages: [{ id: "second", role: "assistant", parts: [denied] }] })
+  );
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(mocks.model).toHaveBeenCalledTimes(1);
+  const input = mocks.model.mock.calls[0][0].messages;
+  expect(JSON.stringify(input)).not.toContain("prior-approval");
+  expect(input.at(-1).parts).toContainEqual(denied);
+  expect(mocks.streams[0]).toMatchObject({
+    originalMessages: [{ id: "first" }, { id: "second", parts: [old, denied] }],
+  });
+});
+
+it("commits a prior plain denial without resuming it or waiving the subsequent user charge", async () => {
+  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const pending = {
+    type: "tool-counter",
+    toolCallId: "first",
+    state: "approval-requested",
+    input: {},
+    approval: { id: "deny" },
+  };
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+  mocks.prior.mockResolvedValue([
+    { id: "prior", role: "assistant", parts: [pending], createdAt: new Date() },
+  ]);
+  const denied = {
+    ...pending,
+    state: "approval-responded",
+    approval: { id: "deny", approved: false },
+  };
+  const next = { id, role: "user", parts: [{ type: "text", text: "next" }] };
+  const response = await POST(
+    post({
+      messages: [{ role: "assistant", id: "prior", parts: [denied] }, next],
+    })
+  );
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(mocks.claim).toHaveBeenCalledTimes(1);
+  expect(mocks.claim.mock.calls[0][0].claimed[0].state).toBe("output-denied");
+  expect(mocks.model).toHaveBeenCalledTimes(1);
+  expect(mocks.model.mock.calls[0][0].messages.at(-1)).toMatchObject(next);
+  expect(mocks.reserve).toHaveBeenCalledTimes(1);
+  expect(mocks.reserve.mock.calls[0][0].event).toBe("chat_message");
+  expect(mocks.settle.mock.calls[0][0].outcome).toBe("keep");
+});
+
 it("charges a new user message sent with the full approval history (no quota bypass)", async () => {
   // Before this, any request carrying `messages` skipped the reservation, so a new turn sent in
   // that shape got a full reply at zero units (independent review of #560, finding 1).
@@ -448,6 +730,35 @@ describe("chat POST secret handling", () => {
       expect(JSON.stringify(payload)).not.toContain(secret);
       expect(JSON.stringify(payload)).toContain("🔒 $GITHUB_TOKEN_");
     }
+  });
+
+  it("rejects conflicting redaction without sending the previous content back to storage", async () => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    mocks.chat.mockResolvedValue({
+      id,
+      userId: "user-1",
+      visibility: "private",
+    });
+    mocks.prior.mockResolvedValue([
+      {
+        id: "old",
+        role: "assistant",
+        rowVersion: "v1",
+        parts: message().parts,
+        createdAt: new Date(),
+      },
+    ]);
+    mocks.updateMessage.mockResolvedValueOnce(false);
+    const response = await POST(post({ message: message() }));
+    expect(response.status).toBe(403);
+    expect(mocks.updateMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedVersion: "v1" })
+    );
+    expect(JSON.stringify(mocks.updateMessage.mock.calls)).not.toContain(
+      secret
+    );
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
   });
 
   it("honors the workspace setting, not a request override", async () => {

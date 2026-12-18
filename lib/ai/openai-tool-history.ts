@@ -10,11 +10,78 @@ function invalidName(part: ToolPart) {
   return part.toolName.length === 0 || /[^a-zA-Z0-9_.-]/.test(part.toolName);
 }
 
+// The SDK can replay interrupted calls, including stale approval requests,
+// without outputs. Only sanitize the provider copy of earlier user turns.
+// A missing result is not proof that a side effect did or did not occur.
+export function openAIToolHistory(
+  original: LanguageModelV3Prompt,
+  modelId: string
+): LanguageModelV3Prompt {
+  const prompt = repairToolNames(original);
+  if (!modelId.startsWith("openai/")) {
+    return prompt;
+  }
+
+  // Match by occurrence, not just ID. A later turn can reuse the same ID.
+  const results = new Map<string, number>();
+  function matchesResult(part: LanguageModelV3ToolCallPart) {
+    const key = JSON.stringify([part.toolCallId, part.toolName]);
+    const count = results.get(key) ?? 0;
+    if (count === 0) {
+      return false;
+    }
+    results.set(key, count - 1);
+    return true;
+  }
+  let prior = false;
+  let updated: LanguageModelV3Prompt | undefined;
+  for (let i = prompt.length - 1; i >= 0; i--) {
+    const message = prompt[i];
+    if (message.role === "user") {
+      prior = true;
+      results.clear();
+      continue;
+    }
+    if (!prior || message.role === "system") {
+      continue;
+    }
+    if (message.role === "tool" && message.content.length === 0) {
+      updated ??= prompt.slice();
+      updated.splice(i, 1);
+      continue;
+    }
+    let content:
+      | Extract<LanguageModelV3Prompt[number], { role: "assistant" }>["content"]
+      | undefined;
+    for (let j = message.content.length - 1; j >= 0; j--) {
+      const part = message.content[j];
+      if (part.type === "tool-result") {
+        const key = JSON.stringify([part.toolCallId, part.toolName]);
+        results.set(key, (results.get(key) ?? 0) + 1);
+      } else if (
+        part.type === "tool-call" &&
+        !part.providerExecuted &&
+        !matchesResult(part) &&
+        message.role === "assistant"
+      ) {
+        content ??= message.content.slice();
+        content[j] = {
+          type: "text",
+          text: "A past tool call has no recorded result. Check its status before repeating it.",
+        };
+      }
+    }
+    if (content && message.role === "assistant") {
+      updated ??= prompt.slice();
+      updated[i] = { ...message, content };
+    }
+  }
+  return updated ?? prompt;
+}
+
 // The SDK can carry an unknown tool's original name from a saved conversation
 // or from the previous step. OpenAI rejects the entire prompt for an invalid name.
-export function openAIToolHistory(
-  prompt: LanguageModelV3Prompt
-): LanguageModelV3Prompt {
+function repairToolNames(prompt: LanguageModelV3Prompt): LanguageModelV3Prompt {
   const needsRepair = prompt.some(
     (message) =>
       (message.role === "assistant" || message.role === "tool") &&

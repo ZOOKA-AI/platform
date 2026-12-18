@@ -1,7 +1,9 @@
 import { act, createElement, StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PATCH } from "@/app/(chat)/api/chat/[id]/denial/route";
 import { GET } from "@/app/(chat)/api/chat/[id]/stream/route";
 import { Chat } from "@/components/chat";
+import { rebuildApprovalHistory } from "@/lib/ai/approval-history";
 import type { ChatMessage } from "@/lib/types";
 import { createClientComponentRoot } from "../support/client-component-dom";
 
@@ -9,6 +11,7 @@ import { createClientComponentRoot } from "../support/client-component-dom";
 // The project database, push registration and unrelated presentation are local doubles.
 const fixture = vi.hoisted(() => ({
   rows: vi.fn(),
+  claim: vi.fn(),
   owner: vi.fn(),
   headers: vi.fn(),
   notice: vi.fn(),
@@ -30,7 +33,11 @@ vi.mock("@/lib/auth/workspace", () => ({
   }),
 }));
 vi.mock("@/lib/db/queries", () => ({
-  getMessagesByChatId: fixture.rows,
+  getMessagesByChatId: (input: { latestOnly?: boolean }) =>
+    fixture
+      .rows()
+      .then((rows: unknown[]) => (input.latestOnly ? rows.slice(-1) : rows)),
+  claimToolApproval: fixture.claim,
   getChatById: fixture.owner,
   getStreamIdsByChatId: async () => [],
 }));
@@ -134,7 +141,7 @@ const user = {
   createdAt: new Date(),
 };
 const saved = {
-  id: "reply",
+  id: "55555555-5555-4555-8555-555555555555",
   role: "assistant",
   parts: [{ type: "text", text: "تم الحفظ" }],
   createdAt: new Date(),
@@ -193,11 +200,29 @@ async function advance(ms: number) {
 }
 beforeEach(async () => {
   vi.clearAllMocks();
+  fetchMock.mockReset();
   vi.stubEnv("REDIS_URL", "");
   fixture.headers.mockResolvedValue({ "X-Zooka-Push": "test-ticket" });
   fixture.owner.mockResolvedValue({ userId: "actor" });
   fixture.rows.mockResolvedValue([user]);
+  fixture.claim.mockImplementation(async ({ expected, claimed }) => {
+    const rows = await fixture.rows();
+    if (JSON.stringify(rows.at(-1).parts) !== JSON.stringify(expected)) {
+      return false;
+    }
+    fixture.rows.mockResolvedValue([
+      ...rows.slice(0, -1),
+      { ...rows.at(-1), parts: claimed },
+    ]);
+    return true;
+  });
   fetchMock.mockImplementation(async (url, init) => {
+    if (init?.method === "PATCH") {
+      return PATCH(
+        new Request(new URL(String(url), "https://test.invalid"), init),
+        { params: Promise.resolve({ id: chatId }) }
+      );
+    }
     if (init?.method === "POST") {
       throw new TypeError("Lost network response");
     }
@@ -228,7 +253,7 @@ it("resumes after a reload mid-run through HTTP 204 and a late DB commit without
   expect(fixture.messages).toHaveLength(1);
   fixture.rows.mockResolvedValue([user, saved]);
   await advance(3000);
-  expect(fixture.messages.map((m) => m.id)).toEqual([turnId, "reply"]);
+  expect(fixture.messages.map((m) => m.id)).toEqual([turnId, saved.id]);
   expect(fetchMock.mock.calls.map(([, options]) => options?.method)).toEqual([
     "GET",
     "GET",
@@ -283,7 +308,7 @@ it("recovers an already committed SSE reply once and leaves no poll running", as
   fixture.rows.mockResolvedValue([user, saved]);
   await mount();
   await advance(5000);
-  expect(fixture.messages.map((m) => m.id)).toEqual([turnId, "reply"]);
+  expect(fixture.messages.map((m) => m.id)).toEqual([turnId, saved.id]);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
@@ -346,6 +371,319 @@ it.each([true, false])(
     ).toHaveLength(1);
   }
 );
+const pendingNormal = (id: string) => ({
+  ...pending.parts[0],
+  type: "tool-counter",
+  toolCallId: id,
+  approval: { id },
+});
+it.each([true, false])(
+  "waits for both decisions and submits one batch (first approved=%s)",
+  async (first) => {
+    const pair = {
+      ...pending,
+      parts: [pendingNormal("one"), pendingNormal("two")],
+    };
+    fixture.rows.mockResolvedValue([user, pair]);
+    await mount([user, pair]);
+    const posts = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    await act(async () => fixture.decide({ id: "one", approved: first }));
+    await advance(5);
+    expect(posts()).toHaveLength(0);
+    await act(async () => fixture.decide({ id: "two", approved: !first }));
+    await advance(5);
+    await act(async () => fixture.decide({ id: "one", approved: first }));
+    expect(posts()).toHaveLength(1);
+    const body = JSON.parse(String(posts()[0][1]?.body));
+    expect(body.messages.at(-1).parts).toMatchObject([
+      { approval: { id: "one", approved: first } },
+      { approval: { id: "two", approved: !first } },
+    ]);
+  }
+);
+
+it("keeps the denial final when an approved sibling begins streaming", async () => {
+  const pair = {
+    ...pending,
+    parts: [pendingNormal("one"), pendingNormal("two")],
+  };
+  fixture.rows.mockResolvedValue([user, pair]);
+  await mount([user, pair]);
+  await act(async () => fixture.decide({ id: "two", approved: true }));
+  const pendingWrite = Promise.withResolvers<Response>();
+  const pendingReply = Promise.withResolvers<Response>();
+  fetchMock
+    .mockReturnValueOnce(pendingWrite.promise)
+    .mockReturnValueOnce(pendingReply.promise);
+  let refusal!: Promise<void>;
+  await act(async () => {
+    refusal = fixture.decide({ id: "one", approved: false });
+  });
+  expect(fixture.status).toBe("submitted");
+  await act(async () => {
+    pendingWrite.resolve(await decline());
+    await refusal;
+  });
+  expect(fixture.status).toBe("submitted");
+  expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual([
+    "PATCH",
+    "POST",
+  ]);
+  const body = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+  expect(body.messages.at(-1).parts).toMatchObject([
+    { state: "output-denied", approval: { id: "one", approved: false } },
+    { state: "approval-responded", approval: { id: "two", approved: true } },
+  ]);
+  const stream = [
+    { type: "start", messageId: pair.id },
+    { type: "text-start", id: "stream" },
+    { type: "text-delta", id: "stream", delta: "ok" },
+    { type: "text-end", id: "stream" },
+    { type: "finish" },
+  ]
+    .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
+    .join("");
+  await act(async () => {
+    pendingReply.resolve(
+      new Response(`${stream}data: [DONE]\n\n`, {
+        headers: { "content-type": "text/event-stream" },
+      })
+    );
+  });
+  await advance(5);
+  expect(fixture.messages.at(-1)?.parts.at(-1)).toMatchObject({
+    type: "text",
+    text: "ok",
+  });
+  expect(fixture.messages.at(-1)?.parts[0]).toMatchObject({
+    state: "output-denied",
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("does not auto-resume a denied plain tool and sends the next turn once", async () => {
+  const single = { ...pending, parts: [pendingNormal("one")] };
+  fixture.rows.mockResolvedValue([user, single]);
+  await mount([user, single]);
+  await act(async () => fixture.decide({ id: "one", approved: false }));
+  await advance(5);
+  const posts = () =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(posts()).toHaveLength(0);
+  await act(async () =>
+    fixture.send({ role: "user", parts: [{ type: "text", text: "next" }] })
+  );
+  await advance(5);
+  expect(posts()).toHaveLength(1);
+  const body = JSON.parse(String(posts()[0][1]?.body));
+  expect(body.messages.at(-2).parts[0].approval.approved).toBe(false);
+  expect(body.messages.at(-1).role).toBe("user");
+});
+
+it("finishes a slow denial before a new send and allows a new approval on the same call ID", async () => {
+  const single = { ...pending, parts: [pendingNormal("one")] };
+  fixture.rows.mockResolvedValue([user, single]);
+  await mount([user, single]);
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fetchMock.mockImplementationOnce(async () => {
+    await slow;
+    return decline();
+  });
+  let writes!: Promise<unknown>;
+  await act(async () => {
+    writes = Promise.all([
+      fixture.decide({ id: "one", approved: false }),
+      fixture.send({
+        role: "user",
+        parts: [{ type: "text", text: "new turn" }],
+      }),
+    ]);
+  });
+  const posts = () =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(posts()).toHaveLength(0);
+  await act(async () => {
+    release();
+    await writes;
+  });
+  await advance(1);
+  expect(posts()).toHaveLength(1);
+  const history = JSON.parse(String(posts()[0][1]?.body)).messages;
+  expect(history.at(-2).parts[0].state).toBe("output-denied");
+  const next = { ...pendingNormal("one"), approval: { id: "next" } };
+  const decision = {
+    ...next,
+    state: "approval-responded",
+    approval: { id: "next", approved: true },
+  };
+  const result = rebuildApprovalHistory(
+    [...history, { role: "assistant", parts: [decision] }],
+    [
+      ...(await fixture.rows()),
+      { ...user, id: "new-turn" },
+      { ...saved, id: "new-reply", parts: [next] },
+    ],
+    (rows) => rows as ChatMessage[]
+  );
+  expect(result).toMatchObject({
+    ok: true,
+    decisions: 1,
+    claim: { messageId: "new-reply" },
+  });
+});
+
+it("persists a plain denial before reload without a model POST", async () => {
+  const single = { ...pending, parts: [pendingNormal("one")] };
+  fixture.rows.mockResolvedValue([user, single]);
+  await mount([user, single]);
+  await act(async () => fixture.decide({ id: "one", approved: false }));
+  await advance(1);
+  const writes = fetchMock.mock.calls.filter(
+    ([, init]) => init?.method === "PATCH"
+  );
+  expect(writes).toHaveLength(1);
+  expect(fixture.messages.at(-1)?.parts[0]).toMatchObject({
+    state: "output-denied",
+    approval: { id: "one", approved: false },
+  });
+  expect(JSON.parse(String(writes[0][1]?.body))).toEqual({
+    messageId: single.id,
+    approvalId: "one",
+    toolCallId: "one",
+  });
+  await root.unmount();
+  root = await createClientComponentRoot();
+  const stored = await fixture.rows();
+  await mount(stored);
+  await advance(1);
+  expect(fixture.messages.at(-1)?.parts[0]).toMatchObject({
+    state: "output-denied",
+    approval: { id: "one", approved: false },
+  });
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+    false
+  );
+});
+
+function decline(
+  extra: Record<string, unknown> = {},
+  origin = "https://test.invalid"
+) {
+  return PATCH(
+    new Request(`https://test.invalid/api/chat/${chatId}/denial`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({
+        messageId: saved.id,
+        approvalId: "one",
+        toolCallId: "one",
+        ...extra,
+      }),
+    }),
+    { params: Promise.resolve({ id: chatId }) }
+  );
+}
+
+it("retries an unconfirmed denial without prematurely hiding the request", async () => {
+  const single = { ...pending, parts: [pendingNormal("one")] };
+  fixture.rows.mockResolvedValue([user, single]);
+  await mount([user, single]);
+  fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+  await act(async () => fixture.decide({ id: "one", approved: false }));
+  expect(fixture.notice).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "error" })
+  );
+  expect(fixture.messages.at(-1)?.parts[0]).toMatchObject({
+    state: "approval-requested",
+  });
+  expect(fixture.claim).not.toHaveBeenCalled();
+  await act(async () => fixture.decide({ id: "one", approved: false }));
+  expect(fixture.claim).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+    false
+  );
+});
+
+it("declining the same call twice is idempotent and leaves its sibling untouched", async () => {
+  const other = pendingNormal("two");
+  fixture.rows.mockResolvedValue([
+    user,
+    { ...pending, parts: [pendingNormal("one"), other] },
+  ]);
+  expect((await decline()).status).toBe(204);
+  expect((await decline()).status).toBe(204);
+  expect(fixture.claim).toHaveBeenCalledTimes(1);
+  expect(fixture.claim).toHaveBeenCalledWith(
+    expect.objectContaining({
+      organizationId: "org",
+      userId: "actor",
+      chatId,
+      messageId: saved.id,
+      claimed: [
+        expect.objectContaining({
+          state: "output-denied",
+          approval: { id: "one", approved: false },
+        }),
+        other,
+      ],
+    })
+  );
+});
+
+it("refuses forged inputs, cross-origin requests, stale cards, ambiguous IDs and other owners", async () => {
+  const part = pendingNormal("one");
+  fixture.rows.mockResolvedValue([user, { ...pending, parts: [part] }]);
+  expect((await decline({ approved: true })).status).toBe(400);
+  expect((await decline({ input: { x: "client" } })).status).toBe(400);
+  expect((await decline({}, "https://other.invalid")).status).toBe(403);
+  expect((await decline({ toolCallId: "wrong" })).status).toBe(409);
+  expect((await decline({ approvalId: "other" })).status).toBe(409);
+  expect((await decline({ messageId: turnId })).status).toBe(409);
+  for (const parts of [
+    [part, part],
+    [{ ...part, type: "tool-updateDocument" }],
+    [part, { type: "step-start" }],
+    [{ ...part, state: "output-available" }],
+    [{ ...part, state: "output-error" }],
+  ]) {
+    fixture.rows.mockResolvedValue([user, { ...pending, parts }]);
+    expect((await decline()).status).toBe(409);
+  }
+  fixture.owner.mockResolvedValue({ userId: "other" });
+  fixture.rows.mockClear();
+  expect((await decline()).status).toBe(403);
+  expect(fixture.rows).not.toHaveBeenCalled();
+  expect(fixture.claim).not.toHaveBeenCalled();
+});
+
+it("a competing approval wins over a stale refusal without any overwrite", async () => {
+  const part = pendingNormal("one");
+  fixture.rows.mockResolvedValue([user, { ...pending, parts: [part] }]);
+  fixture.claim.mockImplementationOnce(async () => {
+    fixture.rows.mockResolvedValue([
+      user,
+      {
+        ...pending,
+        parts: [
+          {
+            ...part,
+            state: "output-error",
+            errorText: "tool_action_unverified",
+            approval: { id: "one", approved: true },
+          },
+        ],
+      },
+    ]);
+    return false;
+  });
+  expect((await decline()).status).toBe(409);
+  expect(fixture.claim).toHaveBeenCalledTimes(1);
+});
+
 it("rejects an out-of-date turn and denies another member without handing out saved content", async () => {
   fixture.rows.mockResolvedValue([user, saved]);
   expect((await getReply(`/?recover=1&turnId=${chatId}`)).status).toBe(409);
