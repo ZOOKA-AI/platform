@@ -7,10 +7,7 @@ import { normalizeScopes } from "@/lib/integrations/scopes";
 
 export type PersonalConnectionSource = "token" | "oauth" | "n8n";
 export type PersonalConnectionStatus =
-  | "connected"
-  | "expired"
-  | "error"
-  | "revoked";
+  "connected" | "expired" | "error" | "revoked";
 
 export interface PersonalConnectionMetadata {
   providerId: string;
