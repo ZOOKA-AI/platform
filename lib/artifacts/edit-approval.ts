@@ -6,6 +6,18 @@ export function requiresEditApproval(text: string) {
     .normalize("NFKC")
     .replace(/[ـً-ٰٟ]/gu, "")
     .replace(/[أإآ]/gu, "ا");
+  // "Yes" as document text is not a decision. A conditional reply must
+  // go through the same server-claimed approval as any other edit request.
+  if (
+    /\b(?:after|until|if|once|when|unless|before)\s+i\s+(?:(?:say|reply|respond|answer|write|type)\s+(?:with\s+)?["'“‘«]?(?:yes|ok(?:ay)?|go ahead|agreed)\b|give\s+(?:you\s+)?(?:the|my)\s+go[ -]ahead\b)/iu.test(
+      normalized
+    ) ||
+    /(?:^|[^\p{L}\p{N}_])و?(?:بعد|حتى|لما|عندما|اذا|لو|قبل|الا)\s+(?:(?:ان|ما)\s+)?(?:اقول|قلت|ارد|رديت|اكتب|كتبت)(?:\s*لك)?\s+(?:ب\s*)?["'“«]?(?:نعم|ايوه|ايوا|موافق|تمام|اوكي|حاضر)(?![\p{L}\p{N}_])/u.test(
+      normalized
+    )
+  ) {
+    return true;
+  }
   // The first-person condition may follow dialect-specific wording, e.g.
   // «بعد ما أوافق» or «لمّا أوافق». It requests a card, never grants consent.
   return (

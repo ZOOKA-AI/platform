@@ -73,7 +73,7 @@ for (const { id, name, nameAr } of INTEGRATION_PROVIDERS) {
 // Match the object of an explicit exclusion, never a whole sentence. E.g.
 // "without attachments, use Google Drive" does not exclude Google Drive.
 const EXCLUSION =
-  /(?:^|[^\p{L}\p{N}_])(?:و?(?:لا\s+(?:تستخدم|تستعمل|تلجا الى|(?:تكتب|تحفظ|ترفع) (?:على|في|الى))|ما\s*تستخدمش|بدون|من غير|ممنوع|تجنب|استبعد)|(?:do not|don't|never) (?:use|(?:save|upload|write) (?:in|on|to)|create (?:a replacement|another|a second) (?:document|file) or use)|without|avoid|exclude|no)\s+(?:(?:استخدام|اي|من|ادوات|اداة|تكامل|خدمة|using|the)\s+)*/gu;
+  /(?:^|[^\p{L}\p{N}_])(?:و?(?:لا\s+(?:تستخدم|تستعمل|تلجا الى|(?:تكتب|تحفظ|ترفع) (?:على|في|الى))|ما\s*تستخدمش|ب?دون|من غير|ممنوع|تجنب|استبعد)|(?:do not|don't|never) (?:use|(?:save|upload|write) (?:in|on|to)|create (?:a replacement|another|a second) (?:document|file) or use)|without|avoid|exclude|no)\s+(?:(?:استخدام|اي|من|ادوات|اداة|تكامل|خدمة|using|the)\s+)*/gu;
 const LIST_SEPARATOR = /\s*[,،]\s*|\s+(?:(?:and|or|nor|او)\s+|و(?:لا\s+)?\s*)/u;
 
 function targets(text: string, names: readonly string[]) {
@@ -216,11 +216,44 @@ const DRAFT_START =
 const TWO_SOURCES =
   /مصدرين|المصدرين|رابطين|الرابطين|\b(?:both|two|2)\s+(?:links|sources|urls)\b/iu;
 
-// A source condition can follow the creation verb. Only a literal pair
-// immediately following an explicit reading instruction is unambiguous here.
+// A source condition can follow the creation verb. Only one or two literals
+// immediately following an explicit reading instruction are unambiguous here.
 // Do not collect unrelated links from later clauses or quoted examples.
 const TRAILING_PAIR =
   /(?:\bafter\s+(?:reading|reviewing|checking|inspecting)\s+(?:(?:these|the)\s+)?(?:both|two|2)\s+(?:links|sources|urls)|بعد\s+(?:قراءة|مراجعة|فحص)\s+(?:هذين\s+)?(?:ال)?(?:مصدرين|رابطين))\s*[:،]?\s*(https:\/\/[^\s<>"'\x60)،؛,]+)\s*(?:,|،|\band\s+|و\s*)(https:\/\/[^\s<>"'\x60)،؛,]+)(?=\s|$|[،؛,])/iu;
+
+const AFTER_READ =
+  /\bafter\s+(?:reading|reviewing|checking|inspecting)\b|بعد\s+(?:قراءة|مراجعة|فحص)(?!\p{L})/iu;
+const TRAILING_URL = /^(https:\/\/[^\s<>"'\x60)،؛,]+)(?=\s|$|[،؛,])/iu;
+
+// An excluded object can be a URL, filename or pull request. Check before
+// extracting literals, including a later clause revoking a named source.
+// A provider ban alone is handled separately and must not hide unrelated URLs.
+const NEGATED_READ =
+  /\b(?:(?:do\s+not|never|don[’']t)\s+(?:read|review|inspect|check|open|fetch|visit)|(?:without|avoid|skip|not)\s+(?:reading|reviewing|inspecting|checking|opening|fetching|visiting))\b|(?:^|[^\p{L}\p{N}_])و?(?:لا\s+(?:تقرا|تراجع|تفحص|تطالع|تفتح|تزر)|(?:ب?دون|من\s+غير|تجنب|بلا)\s+(?:(?:ما|ان)\s+)?(?:قراءة|مراجعة|فحص|فتح|تقرا|تراجع|تفحص|تفتح))(?!\p{L})/iu;
+const NEGATION =
+  /(?:^|[^\p{L}\p{N}_])(?:no|not|never|don[’']t|except|excluding|exclude|skip|avoid|without|ignore|و?(?:لا|ليس|ب?دون|من\s+غير|ما\s*تستخدمش|باستثناء|استبعد|تجاهل|عدا|ماعدا|تجنب))(?![\p{L}\p{N}_])/iu;
+const SOURCE_LITERAL =
+  /https?:\/\/|#\d+|\bPR\s+\d+|طلب الدمج\s+\d+|[\w-]\.(?:json|md|tsx?|jsx?|mjs|ya?ml|txt|css|html|py)\b/iu;
+
+function hasExcludedSource(text: string) {
+  // Intervening descriptions, line breaks or colons don't grant permission.
+  // Only restart at a new affirmative command, never at the next URL.
+  // A path such as /ignore is data, not a negative instruction.
+  const instructions = text.replace(
+    /https?:\/\/[^\s<>"'\x60)،؛,]+/giu,
+    "https://source"
+  );
+  for (const clause of instructions.split(
+    /(?:[.!?؟,،؛;]|\band\b|ثم)\s*(?=و?(?:اقرا|راجع|افحص|طالع|read|inspect|review|check|create|write|انشئ|اكتب)\s)/iu
+  )) {
+    const negation = NEGATION.exec(clause);
+    if (negation && SOURCE_LITERAL.test(clause.slice(negation.index))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // null means no source phase. An empty array is a request whose source(s)
 // could not be uniquely identified, so ask instead of writing without them.
@@ -238,30 +271,39 @@ export function draftSources(text: string): DraftSource[] | null {
   }
   let prefix = normalized.slice(0, start);
   const suffix = normalized.slice(start);
-  if (TWO_SOURCES.test(suffix)) {
-    const pair = TRAILING_PAIR.exec(suffix);
+  const after = AFTER_READ.exec(suffix);
+  const pairRequestedAfterDraft = TWO_SOURCES.test(suffix);
+  if (pairRequestedAfterDraft || after) {
+    const pair = pairRequestedAfterDraft ? TRAILING_PAIR.exec(suffix) : null;
+    const source =
+      pair?.[0] ??
+      (after && !pairRequestedAfterDraft
+        ? TRAILING_URL.exec(
+            suffix
+              .slice(after.index + after[0].length)
+              .trimStart()
+              .replace(/^[:،]\s*/u, "")
+          )?.[1]
+        : undefined);
     if (
-      !pair ||
+      !source ||
+      !after ||
       READ_SOURCE.test(prefix) ||
       TWO_SOURCES.test(prefix) ||
-      (normalized.match(/https?:\/\//giu) ?? []).length !== 2 ||
-      /(?:do not|never|don[’']t|without|لا\s+تقرا|بدون\s+قراءة|دون\s+قراءة|["«“\x60])/iu.test(
-        normalized.slice(0, start + pair.index)
+      (normalized.match(/https?:\/\//giu) ?? []).length !==
+        (pairRequestedAfterDraft ? 2 : 1) ||
+      /(?:\b(?:not|never|except|without)\s*$|(?:ليس|مش|دون)\s*$|["«“\x60])/iu.test(
+        normalized.slice(0, start + after.index)
       )
     ) {
       return [];
     }
-    prefix = pair[0];
+    prefix = source;
   } else if (!READ_SOURCE.test(prefix) && !TWO_SOURCES.test(prefix)) {
     return null;
   }
-  // A negated read must never become a positive source instruction. If the
-  // prefix mixes instructions, fail closed and ask for unambiguous inputs.
-  if (
-    /(?:do not|never|don[’']t)\s+(?:read|review|inspect|check)|لا\s+(?:تقرا|تراجع|تفحص|تطالع)/iu.test(
-      prefix
-    )
-  ) {
+  // Mixed positive and negative source instructions require clarification.
+  if (NEGATED_READ.test(normalized) || hasExcludedSource(normalized)) {
     return [];
   }
   const sources = new Map<string, DraftSource>();

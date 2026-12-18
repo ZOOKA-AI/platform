@@ -13,6 +13,12 @@ import {
 } from "@/lib/artifacts/request-intent";
 
 it.each([
+  "أنشئ مستنداً خاصاً واحداً ثم عدله فقط بعد أن أقول نعم",
+  "عدّل المستند بس لما أقول لك موافق",
+  "عدله لو قلت لك نعم",
+  "Create one private document. Edit it only after I say yes.",
+  "Update the document if I reply “yes”.",
+  "Edit it once I give the go-ahead.",
   "أنشئ مستندًا واحدًا ثم عدّله فقط لو وافقت",
   "عدّل المستند إذا وافقت.",
   "عدّل المستند إِذا وَافَقْتُ عليه",
@@ -21,12 +27,15 @@ it.each([
   expect(requiresEditApproval(text)).toBe(true);
 });
 
-it.each(["عدّل المستند", "اكتب في المستند إذا انتهى العمل", "عدّله لو اكتمل"])(
-  "does not match a partial approval phrase in %s",
-  (text) => {
-    expect(requiresEditApproval(text)).toBe(false);
-  }
-);
+it.each([
+  "عدّل المستند",
+  "اكتب في المستند إذا انتهى العمل",
+  "عدّله لو اكتمل",
+  "Edit the document and write yes",
+  "عدّل المستند واكتب نعم",
+])("does not match a partial approval phrase in %s", (text) => {
+  expect(requiresEditApproval(text)).toBe(false);
+});
 
 describe("admission for a single document", () => {
   it.each([

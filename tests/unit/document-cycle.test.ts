@@ -379,6 +379,23 @@ test("a private Arabic request creates one committed document, edits it and read
       description: edit.description,
       approved: true,
     });
+    for (const conditional of [
+      "أنشئ مستندا خاصا واحدا ثم عدله فقط بعد أن أقول نعم",
+      "Create one private document. Edit it only after I say yes.",
+    ]) {
+      const guarded = createDocumentTools({
+        session: { user: { id: userId, organizationId } } as Session,
+        dataStream: { write } as unknown as UIMessageStreamWriter<ChatMessage>,
+        requestText: conditional,
+      });
+      expect(guarded.updateDocument.needsApproval).toBe(true);
+      expect(
+        await requireTestMethod(guarded.updateDocument, "execute")(
+          edit,
+          options("edit-call")
+        )
+      ).toHaveProperty("error");
+    }
     const afterApproval = (decision?: typeof accepted) =>
       createDocumentTools({
         session: { user: { id: userId, organizationId } } as Session,

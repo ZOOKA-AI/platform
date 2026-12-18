@@ -657,6 +657,52 @@ it.each([
   }
 );
 
+it.each([
+  "اقرأ https://example.test/a وما تستخدمش https://example.test/b ثم أنشئ مستندًا خاصًا.",
+  "Read https://example.test/a. Do not use this URL https://example.test/b. Create one private document.",
+  "اقرأ https://example.test/a ولا تستخدم هذا الرابط https://example.test/b ثم أنشئ مستنداً خاصاً واحداً.",
+  "Read https://example.test/a. Do not use: https://example.test/b. Create a private report.",
+  "اقرأ https://example.test/a ولا تستخدم: https://example.test/b ثم أنشئ مستنداً خاصاً واحداً.",
+  "Read https://example.test/a but don't ever use this specific URL: https://example.test/b. Create a private report.",
+  "اقرأ من GitHub ZOOKA-AI/platform ملف vercel.json ولا تستخدم هذا الملف: next.config.ts ثم أنشئ مستندًا خاصًا.",
+  "Read https://example.test/a. Do not use https://example.test/b. Create a private document.",
+  "اقرأ https://example.test/a ولا تستخدم https://example.test/b ثم أنشئ مستندًا خاصًا.",
+  "Read https://example.test/a and https://example.test/b then create a private report. Do not use https://example.test/b.",
+  "Read https://example.test/a without reading https://example.test/b then create one private document.",
+  "اقرأ https://example.test/a دون قراءة https://example.test/b ثم أنشئ مستنداً خاصاً واحداً.",
+  "Read https://example.test/a but not https://example.test/b and create a private report.",
+  "اقرأ https://example.test/a من غير ما تقرأ https://example.test/b ثم أنشئ مستندًا خاصًا.",
+  "Read GitHub ZOOKA-AI/platform vercel.json excluding next.config.ts then create a private report.",
+  "اقرأ من GitHub ZOOKA-AI/platform ملف vercel.json باستثناء next.config.ts ثم أنشئ مستندًا خاصًا.",
+])("never treats a mixed source exclusion as consent: %s", (text) => {
+  const policy = toolExclusions(text, privateTools);
+  expect(policy.requiresSourceReads).toBe(true);
+  expect(policy.excluded("readUrl", { url: "https://example.test/b" })).toBe(
+    true
+  );
+  expect(
+    policy.excluded(fileName, { ...fileInput, path: "next.config.ts" })
+  ).toBe(true);
+  expect(policy.available).not.toContain("createDocument");
+  expect(progressGuard([], policy.available, text)).toEqual({
+    activeTools: [],
+    toolChoice: "none",
+  });
+});
+
+it("does not treat path segments in a literal URL as instructions", () => {
+  const policy = toolExclusions(
+    "Read https://example.test/ignore and https://example.test/b then create a private document.",
+    privateTools
+  );
+  expect(policy.excluded("readUrl", { url: "https://example.test/b" })).toBe(
+    false
+  );
+  expect(
+    policy.excluded("readUrl", { url: "https://example.test/ignore" })
+  ).toBe(false);
+});
+
 it("never turns a source prohibition into an allowed HTTP read", () => {
   const request =
     "Do not read https://example.test/x. Create a private report.";
@@ -782,6 +828,41 @@ it("executes two SDK reads before a single creation and pauses on the requested 
 });
 
 it.each([
+  "Create one private document after reading https://example.test/a.",
+  "أنشئ مستنداً خاصاً واحداً بعد قراءة https://example.test/a.",
+  "Do not use Google Drive. Create a private document after reading https://example.test/a.",
+  "Do not use Google Drive and read https://example.test/a then create one private document.",
+  "Do not use Google Drive, read https://example.test/a then create one private document.",
+  "لا تستخدم جوجل درايف، اقرأ https://example.test/a ثم أنشئ مستنداً خاصاً.",
+  "Read https://example.test/a without using Google Drive then create one private document.",
+  "اقرأ https://example.test/a دون استخدام جوجل درايف ثم أنشئ مستندًا خاصًا.",
+])("requires only the affirmative source before writing: %s", (text) => {
+  const policy = toolExclusions(text, privateTools);
+  const url = "https://example.test/a";
+  expect(policy.requiresSourceReads).toBe(true);
+  expect(policy.excluded("readUrl", { url })).toBe(false);
+  expect(policy.excluded("readUrl", { url: "https://example.test/b" })).toBe(
+    true
+  );
+  expect(progressGuard([], policy.available, text)?.activeTools).not.toContain(
+    "createDocument"
+  );
+  const read = {
+    toolCalls: [{ toolName: "readUrl" }],
+    toolResults: [
+      {
+        toolName: "readUrl",
+        input: { url },
+        output: { url, status: 200, content: "data" },
+      },
+    ],
+  };
+  expect(progressGuard([read], policy.available, text)?.activeTools).toEqual([
+    "createDocument",
+  ]);
+});
+
+it.each([
   "Create one private document after reading these two sources https://example.test/a and https://example.test/b. Update it after my approval and read it.",
   "أنشئ مستندًا خاصًا واحدًا بعد قراءة المصدرين https://example.test/a وhttps://example.test/b ثم عدله بعد موافقتي.",
 ])("requires both exact links even when the draft comes first: %s", (text) => {
@@ -811,11 +892,14 @@ it.each([
 });
 
 it.each([
+  "Create one private document after reading the spreadsheet.",
+  "أنشئ مستنداً خاصاً بعد قراءة المصدر المذكور.",
+  "Create one private document after reading https://example.test/a and https://example.test/b.",
   "Create one private document from two sources. Do not read https://example.test/a or https://example.test/b",
   "Create one private document after reading two links https://example.test/a and https://example.test/a",
   "Create one private document after reading two links https://example.test/a and https://example.test/b and https://example.test/c",
   "أنشئ مستندًا خاصًا بعد قراءة المصدرين ولا تستخدم أي روابط أخرى",
-])("does not authorize reads or writes for an ambiguous pair: %s", (text) => {
+])("does not authorize reads or writes for ambiguous sources: %s", (text) => {
   const policy = toolExclusions(text, privateTools);
   expect(policy.requiresSourceReads).toBe(true);
   expect(policy.available).not.toContain("readUrl");
