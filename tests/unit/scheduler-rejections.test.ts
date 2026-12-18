@@ -14,6 +14,9 @@ const state = vi.hoisted(() => ({
   scopes: [] as string[],
   failedRunError: null as unknown,
   failQueueScan: false,
+  failRunInsert: false,
+  unlock: vi.fn(),
+  reclaim: vi.fn(),
   reporting: false,
   platformCursorReads: 0,
   reportingRead: vi.fn(),
@@ -64,7 +67,7 @@ vi.mock("@/lib/agents/worker", () => ({
   WORKER_TOOLS: { github_repo_inspect: {}, workspace_readiness_inspect: {} },
 }));
 vi.mock("@/lib/agents/worker-lease", () => ({
-  reclaimExpiredLeases: async () => [],
+  reclaimExpiredLeases: state.reclaim,
 }));
 vi.mock("@/lib/agents/schedule", () => ({
   materialiseDueSchedules: state.materialiseDueSchedules,
@@ -98,10 +101,23 @@ vi.mock("@/lib/db/platform-client", () => ({
     const execute = async (fragment: Fragment) => {
       const values: unknown[] = [];
       const text = render(fragment, values);
+      if (text.includes("pg_advisory_unlock")) {
+        state.unlock();
+        return [];
+      }
+      if (text.includes('from "AgentExecution"')) {
+        if (!state.pg) {
+          throw new Error("test database not initialized");
+        }
+        return (await state.pg.query(text, values)).rows;
+      }
       if (text.includes("pg_try_advisory_lock")) {
         return [{ ok: true }];
       }
       if (text.includes('insert into "SchedulerRun"')) {
+        if (state.failRunInsert) {
+          throw new Error("private_marker_must_not_escape");
+        }
         return [{ id: "run" }];
       }
       if (text.includes('from "SchedulerRun"')) {
@@ -156,6 +172,9 @@ beforeAll(async () => {
   vi.stubEnv("TENANT_RLS_ENABLED", "off");
   pg = new PGlite();
   state.pg = pg;
+  await pg.exec(`CREATE TABLE "AgentExecution" (
+    id text, "taskId" text, "organizationId" text, tool text, status text, "leaseExpiresAt" timestamptz
+  )`);
   state.db = drizzle(pg);
   for (const name of [
     "0027_agent_command_center.sql",
@@ -180,6 +199,10 @@ beforeEach(async () => {
   state.scopes = [];
   state.failedRunError = null;
   state.failQueueScan = false;
+  state.failRunInsert = false;
+  state.unlock.mockReset();
+  state.reclaim.mockReset().mockResolvedValue([]);
+  await pg.exec('DELETE FROM "AgentExecution"');
   state.reporting = false;
   state.platformCursorReads = 0;
   state.reportingRead.mockReset();
@@ -244,7 +267,8 @@ test("a restricted platform resumes past a held workspace using only the reporti
     INSERT INTO public."SchedulerRun" VALUES
       ('prior', '2000-01-01', 'finished',
         '{"queue":{"resumeAfter":{"oldest":"2000-01-01T00:00:00.000000","organizationId":"workspace-a"}}}'),
-      ('failed', '2000-01-02', 'failed', '{}')`);
+      ('failed', '2000-01-02', 'failed', '{}'),
+      ('manual', '2000-01-03', 'finished', '{"config":{"organizationId":"workspace-a"}}')`);
   state.reportingRead.mockImplementation(async (query) => {
     const result = await drizzle(pg).execute(query);
     return result.rows;
@@ -491,4 +515,52 @@ test("scheduler stores and returns a fixed reason for database errors", async ()
   await expect(runScheduler()).rejects.toThrow(/^scheduler_execution_failed$/);
   expect(state.failedRunError).toBe("scheduler_execution_failed");
   expect(state.runTask).not.toHaveBeenCalled();
+});
+
+test("a manual pass limits lease repair and due schedules to the owner's workspace", async () => {
+  await pg.exec(`INSERT INTO "AgentExecution"
+    SELECT i::text, i::text, 'workspace-b', 'read', 'running', now() - interval '1 minute'
+    FROM generate_series(1, 50) AS i;
+    INSERT INTO "AgentExecution" VALUES
+    ('a', 'task-a', 'workspace-a', 'read', 'running', now() - interval '1 minute')`);
+  const taskId = await queue();
+  state.runTask.mockResolvedValueOnce(
+    workerOutcome(taskId, { ok: true, status: "completed", error: undefined })
+  );
+  const result = await runScheduler({ organizationId: ORG_A });
+  expect(result.attempted).toBe(1);
+  expect(state.reclaim.mock.calls[0][1]).toEqual([
+    { executionId: "a", taskId: "task-a", organizationId: ORG_A, tool: "read" },
+  ]);
+  expect(state.materialiseDueSchedules).toHaveBeenCalledWith({
+    organizationId: ORG_A,
+  });
+  expect(state.unlock).toHaveBeenCalledTimes(1);
+});
+
+test("live and unleased work in other workspaces still consumes global capacity", async () => {
+  await pg.exec(`INSERT INTO "AgentExecution" VALUES
+    ('1', 'one', 'workspace-b', 'read', 'running', now() + interval '1 minute'),
+    ('2', 'two', 'workspace-b', 'read', 'running', null)`);
+  await queue();
+  const result = await runScheduler({ organizationId: ORG_A, globalLimit: 2 });
+  expect(result.reason).toBe("global_limit_reached");
+  expect(state.runTask).not.toHaveBeenCalled();
+});
+
+test("the cron pass still repairs other workspaces and materialises every due schedule", async () => {
+  await pg.exec(`INSERT INTO "AgentExecution" VALUES
+    ('b', 'task-b', 'workspace-b', 'read', 'running', now() - interval '1 minute')`);
+  await runScheduler();
+  expect(state.reclaim.mock.calls[0][1]).toHaveLength(1);
+  expect(state.reclaim.mock.calls[0][1][0].organizationId).toBe(ORG_B);
+  expect(state.materialiseDueSchedules).toHaveBeenCalledWith({});
+});
+
+test("a failed run insert releases the session lock and hides the driver error", async () => {
+  state.failRunInsert = true;
+  await expect(runScheduler()).rejects.toThrow(/^scheduler_execution_failed$/);
+  expect(state.unlock).toHaveBeenCalledTimes(1);
+  expect(state.failedRunError).toBeNull();
+  expect(state.materialiseDueSchedules).not.toHaveBeenCalled();
 });

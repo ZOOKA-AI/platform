@@ -434,6 +434,12 @@ describe.skipIf(!ready)("scheduler", () => {
       ).queue.resumeAfter.organizationId,
       ORG_A
     );
+    // An owner checking the held workspace cannot reset the shared cron cursor.
+    const manual = await runScheduler({
+      organizationId: ORG_A,
+      fetchImpl: okFetch,
+    });
+    assert.equal(manual.attempted, 0);
     const second = await runScheduler({
       batchSize: 1,
       globalLimit: 1,

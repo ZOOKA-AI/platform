@@ -10,10 +10,12 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { runScheduler } from "@/lib/agents/scheduler";
+import { runScheduler, schedulerConfig } from "@/lib/agents/scheduler";
 import { validateJson } from "@/lib/validation/api";
 
 export const maxDuration = 60;
+// Allow time for authentication, queue reads, settlement and releasing the lock.
+const dispatchBudgetMs = maxDuration * 1000 - 10_000;
 
 /**
  * Run this workspace's queued work, now, on the owner's request.
@@ -48,16 +50,31 @@ async function POSTHandler(request: Request) {
     return badRequest(parsed.reason);
   }
 
-  const limit = parsed.data.limit ?? 1;
   const organizationId = callerOrganizationId(caller);
+  if (!organizationId?.trim()) {
+    return forbidden("workspace_required");
+  }
+
+  // A manual request may shrink one batch. Admission still uses the server's
+  // concurrency limits and accounts for other work already in progress.
+  const config = schedulerConfig();
+  const limit = Math.min(
+    parsed.data.limit ?? 1,
+    config.batchSize,
+    config.perOrganizationLimit,
+    config.globalLimit
+  );
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    return json({ error: "scheduler_unavailable" }, 503);
+  }
 
   const result = await runScheduler({
     organizationId,
     batchSize: limit,
-    perOrganizationLimit: limit,
-    // Headroom for work already running elsewhere: this call is bounded by `limit` tasks in
-    // one workspace, not by whatever the platform-wide cap happens to be at this second.
-    globalLimit: limit + 2,
+    dispatchTimeoutMs:
+      config.dispatchTimeoutMs > 0
+        ? Math.min(config.dispatchTimeoutMs, dispatchBudgetMs)
+        : dispatchBudgetMs,
   });
 
   return json({ ok: true, organizationId, limit, result });

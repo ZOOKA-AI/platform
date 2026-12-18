@@ -78,7 +78,10 @@ export async function withPlatformClient<T>(
   }
   const client = postgres(url, {
     max: 1,
-    idle_timeout: 5,
+    // A worker can run for minutes without issuing SQL on the lock session.
+    // The finally block below closes this dedicated client after the pass.
+    idle_timeout: 0,
+    max_lifetime: 0,
     ...postgresTlsOptions(url),
   });
   try {

@@ -71,18 +71,20 @@ type PlatformSql = Parameters<Parameters<typeof withPlatformClient>[0]>[0];
 
 // In restricted deployments, platform may update telemetry but can only
 // SELECT the run id. Use the existing reporting role for this projection
-// alone. Queue reads, locks and writes stay on their original connections.
+// alone. A manual workspace run must never reset the global scan position.
 async function resumeKey(sql: PlatformSql, runId: string) {
   if (serviceConnectionAvailable()) {
     const [row] = await serviceDb().execute<{ resume: unknown }>(statement`
       select detail->'queue'->'resumeAfter' as resume from public."SchedulerRun"
       where status = 'finished' and id <> ${runId}
+        and detail->'config'->>'organizationId' is null
       order by "startedAt" desc, id desc limit 1`);
     return validKey(row?.resume);
   }
   const [row] = await sql<{ resume: unknown }[]>`
     select detail->'queue'->'resumeAfter' as resume from "SchedulerRun"
     where status = 'finished' and id <> ${runId}
+      and detail->'config'->>'organizationId' is null
     order by "startedAt" desc, id desc limit 1`;
   return validKey(row?.resume);
 }
@@ -441,18 +443,20 @@ export async function runScheduler(
       };
     }
 
-    const runId = (
-      await sql<
-        { id: string }[]
-      >`insert into "SchedulerRun" (status) values ('running') returning id`
-    )[0].id;
-
+    let runId: string | undefined;
     try {
+      runId = (
+        await sql<
+          { id: string }[]
+        >`insert into "SchedulerRun" (status) values ('running') returning id`
+      )[0].id;
+
       // 1. Repair first: a task whose worker died must not block its workspace.
       const expired = await sql<
         { id: string; taskId: string; organizationId: string; tool: string }[]
       >`select id, "taskId", "organizationId", tool from "AgentExecution"
         where status = 'running' and "leaseExpiresAt" is not null and "leaseExpiresAt" < now()
+        ${config.organizationId ? sql`and "organizationId" = ${config.organizationId}` : sql``}
         limit 50`;
       // Recurring schedules become tasks before anything is dispatched, inside this pass and
       // under the same advisory lock. A second scheduler cannot duplicate a slot: the work is
@@ -461,7 +465,9 @@ export async function runScheduler(
       let materialised = { created: 0, advanced: 0, skipped: 0 };
       let materialiseError: string | null = null;
       try {
-        materialised = await materialiseDueSchedules({});
+        materialised = await materialiseDueSchedules(
+          config.organizationId ? { organizationId: config.organizationId } : {}
+        );
       } catch {
         // A schedule that cannot be materialised must not stop existing work.
         // Persist only a fixed reason, because exceptions can contain private data.
@@ -482,10 +488,12 @@ export async function runScheduler(
         (tool) => WORKER_TOOLS[tool]?.readOnly === true
       );
 
-      // 2. Capacity, from what is actually running.
+      // Match admission: expired leases in other workspaces wait for global
+      // repair, but must not consume the current pass's capacity.
       const running = await sql<{ organizationId: string; n: number }[]>`
         select "organizationId", count(*)::int as n from "AgentExecution"
-        where status = 'running' group by 1`;
+        where status = 'running' and ("leaseExpiresAt" is null or "leaseExpiresAt" > now())
+        group by 1`;
       const runningByOrg = new Map(
         running.map((row) => [row.organizationId, Number(row.n)])
       );
@@ -736,8 +744,10 @@ export async function runScheduler(
     } catch {
       // Driver/provider exceptions can contain SQL parameters and credentials.
       const message = "scheduler_execution_failed";
-      await sql`update "SchedulerRun" set status='failed', "finishedAt"=now(), error=${message}
-                where id = ${runId}`.catch(() => undefined);
+      if (runId) {
+        await sql`update "SchedulerRun" set status='failed', "finishedAt"=now(), error=${message}
+                  where id = ${runId}`.catch(() => undefined);
+      }
       throw new Error(message);
     } finally {
       await sql`select pg_advisory_unlock(${LOCK_KEY})`.catch(() => undefined);

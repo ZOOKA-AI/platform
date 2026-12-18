@@ -284,6 +284,8 @@ describe("main alias and scheduler fallback", () => {
         );
         expect(client.options.database).toBe("postgres");
         expect(client.options.max).toBe(1);
+        expect(client.options.idle_timeout).toBe(0);
+        expect(client.options.max_lifetime).toBe(0);
       });
     }
   );
