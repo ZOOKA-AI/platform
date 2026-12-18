@@ -4,7 +4,6 @@ import {
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
-  generateId,
   stepCountIs,
   type TextStreamPart,
   type ToolSet,
@@ -1863,7 +1862,10 @@ async function POSTImpl(
                 decision?.approved !== false &&
                 !hasPendingToolApproval(
                   finishedMessages,
-                  new Set(uiMessages.map((currentMessage) => currentMessage.id))
+                  new Set(
+                    uiMessages.map((currentMessage) => currentMessage.id)
+                  ),
+                  uiMessages.at(-1)
                 );
               await settleReservation(
                 agentReservation,
@@ -1992,7 +1994,7 @@ async function POSTImpl(
           try {
             const streamContext = getStreamContext();
             if (streamContext) {
-              const streamId = generateId();
+              const streamId = crypto.randomUUID();
               await runInTenantPhase(
                 {
                   organizationId: workspaceContext.organizationId,

@@ -7,6 +7,7 @@ export function AuthForm({
   action,
   children,
   defaultEmail = "",
+  factorLang,
   labels,
   emailPlaceholder = "user@acme.com",
   passwordAutoComplete = "current-password",
@@ -16,6 +17,7 @@ export function AuthForm({
   >;
   children: React.ReactNode;
   defaultEmail?: string;
+  factorLang?: "ar" | "en";
   labels?: { email: string; password: string };
   emailPlaceholder?: string;
   passwordAutoComplete?: "current-password" | "new-password";
@@ -67,6 +69,28 @@ export function AuthForm({
         />
       </div>
 
+      {factorLang && (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-2">
+            {factorLang === "ar"
+              ? "رمز التحقق بخطوتين إذا كان مفعّلًا"
+              : "Two-step code if enabled"}
+          </summary>
+          <label>
+            {factorLang === "ar"
+              ? "رمز التطبيق أو رمز الاسترداد الذي يلغي التحقق بخطوتين"
+              : "Authenticator code or recovery code (resets two-step verification)"}
+            <input
+              autoComplete="one-time-code"
+              className="block w-full rounded-md border bg-transparent p-2"
+              dir="ltr"
+              maxLength={32}
+              name="factorCode"
+              type="password"
+            />
+          </label>
+        </details>
+      )}
       {children}
     </Form>
   );

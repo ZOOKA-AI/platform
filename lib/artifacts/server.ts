@@ -10,12 +10,14 @@ import { runAfterResponseInTenant } from "../db/tenant-client";
 import type { ChatMessage } from "../types";
 import {
   createDocumentFailureReporter,
+  type DocumentFailureReporter,
   withDocumentFailureStage,
 } from "./document-diagnostics";
 import {
   awaitDocumentOperation,
   persistVerifiedDocument,
 } from "./document-lifecycle";
+import { documentReadbackMatches } from "./document-save";
 import type { DocumentEvidence } from "./source-evidence";
 
 export interface SaveDocumentProps {
@@ -27,21 +29,21 @@ export interface SaveDocumentProps {
 }
 
 export interface CreateDocumentCallbackProps {
+  evidence?: DocumentEvidence;
   id: string;
   title: string;
   requestText?: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
-  evidence?: DocumentEvidence;
   abortSignal?: AbortSignal;
 }
 
 export interface UpdateDocumentCallbackProps {
+  evidence?: DocumentEvidence;
   document: Document;
   description: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
-  evidence?: DocumentEvidence;
   abortSignal?: AbortSignal;
 }
 
@@ -49,6 +51,50 @@ export interface DocumentHandler<T = ArtifactKind> {
   kind: T;
   onCreateDocument: (args: CreateDocumentCallbackProps) => Promise<void>;
   onUpdateDocument: (args: UpdateDocumentCallbackProps) => Promise<void>;
+}
+
+// Generation can outlive the request transaction. Keep the insert and the
+// independent latest-version query in one fresh, authenticated transaction.
+async function saveGeneratedDocument(
+  draft: Parameters<typeof saveDocument>[0],
+  signal: AbortSignal,
+  reportFailure: DocumentFailureReporter,
+  previous?: Document
+) {
+  const { id, organizationId, userId } = draft;
+  const matchesDraft = (row: Document | undefined) =>
+    documentReadbackMatches(row, draft) &&
+    row.userId === userId &&
+    row.organizationId === organizationId;
+
+  await withDocumentFailureStage(
+    "persistence_transaction",
+    () => {
+      signal.throwIfAborted();
+      return awaitDocumentOperation(
+        runAfterResponseInTenant({ organizationId, userId }, () =>
+          persistVerifiedDocument({
+            content: draft.content,
+            previousContent: previous?.content,
+            onFailure: reportFailure,
+            signal,
+            save: () => saveDocument(draft),
+            read: () => getDocumentById({ id, organizationId }),
+            // Document's primary key is (id, createdAt). Equal text alone
+            // cannot distinguish this write from another saved revision.
+            matchesRevision: (stored, rows) =>
+              rows?.length === 1 &&
+              matchesDraft(rows[0]) &&
+              matchesDraft(stored) &&
+              rows[0].createdAt.getTime() === stored.createdAt.getTime() &&
+              (!previous || stored.createdAt > previous.createdAt),
+          })
+        ),
+        signal
+      );
+    },
+    reportFailure
+  );
 }
 
 export function createDocumentHandler<T extends ArtifactKind>(config: {
@@ -73,61 +119,40 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
         "generation",
         () =>
           config.onCreateDocument({
+            evidence: args.evidence,
             id: args.id,
             title: args.title,
             requestText: args.requestText,
             dataStream: args.dataStream,
             session: args.session,
-            evidence: args.evidence,
             abortSignal: args.abortSignal,
           }),
         reportFailure
       );
 
-      // Generation can outlive the streaming request's transaction. Reopen only
-      // the save/readback work in the authenticated workspace's own scope.
-      await withDocumentFailureStage(
-        "persistence_transaction",
-        () => {
-          signal.throwIfAborted();
-          return awaitDocumentOperation(
-            runAfterResponseInTenant(
-              {
-                organizationId: args.session.user.organizationId,
-                userId: args.session.user.id,
-              },
-              () =>
-                persistVerifiedDocument({
-                  content: draftContent,
-                  onFailure: reportFailure,
-                  signal,
-                  save: () =>
-                    saveDocument({
-                      id: args.id,
-                      title: args.title,
-                      content: draftContent,
-                      kind: config.kind,
-                      userId: args.session.user.id,
-                      organizationId: args.session.user.organizationId,
-                    }),
-                  read: () =>
-                    getDocumentById({
-                      id: args.id,
-                      organizationId: args.session.user.organizationId,
-                    }),
-                })
-            ),
-            signal
-          );
+      await saveGeneratedDocument(
+        {
+          id: args.id,
+          title: args.title,
+          content: draftContent,
+          kind: config.kind,
+          userId: args.session.user.id,
+          organizationId: args.session.user.organizationId,
         },
+        signal,
         reportFailure
       );
-
-      return;
     },
     onUpdateDocument: async (args: UpdateDocumentCallbackProps) => {
       if (!args.session?.user?.id || !args.session.user.organizationId) {
         throw new Error("document_session_required");
+      }
+      if (
+        args.document.userId !== args.session.user.id ||
+        args.document.organizationId !== args.session.user.organizationId ||
+        args.document.kind !== config.kind
+      ) {
+        throw new Error("document_not_found");
       }
 
       const signal = args.abortSignal ?? new AbortController().signal;
@@ -140,56 +165,29 @@ export function createDocumentHandler<T extends ArtifactKind>(config: {
         "generation",
         () =>
           config.onUpdateDocument({
+            evidence: args.evidence,
             document: args.document,
             description: args.description,
             dataStream: args.dataStream,
             session: args.session,
-            evidence: args.evidence,
             abortSignal: args.abortSignal,
           }),
         reportFailure
       );
 
-      // Generation can outlive the streaming request's transaction. Reopen only
-      // the save/readback work in the authenticated workspace's own scope.
-      await withDocumentFailureStage(
-        "persistence_transaction",
-        () => {
-          signal.throwIfAborted();
-          return awaitDocumentOperation(
-            runAfterResponseInTenant(
-              {
-                organizationId: args.session.user.organizationId,
-                userId: args.session.user.id,
-              },
-              () =>
-                persistVerifiedDocument({
-                  content: draftContent,
-                  onFailure: reportFailure,
-                  signal,
-                  save: () =>
-                    saveDocument({
-                      id: args.document.id,
-                      title: args.document.title,
-                      content: draftContent,
-                      kind: config.kind,
-                      userId: args.session.user.id,
-                      organizationId: args.session.user.organizationId,
-                    }),
-                  read: () =>
-                    getDocumentById({
-                      id: args.document.id,
-                      organizationId: args.session.user.organizationId,
-                    }),
-                })
-            ),
-            signal
-          );
+      await saveGeneratedDocument(
+        {
+          id: args.document.id,
+          title: args.document.title,
+          content: draftContent,
+          kind: config.kind,
+          userId: args.session.user.id,
+          organizationId: args.session.user.organizationId,
         },
-        reportFailure
+        signal,
+        reportFailure,
+        args.document
       );
-
-      return;
     },
   };
 }

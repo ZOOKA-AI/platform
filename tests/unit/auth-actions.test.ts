@@ -64,6 +64,32 @@ test("login trims email and keeps password errors separate from database outages
     status: "unavailable",
   });
 });
+test.each(["012345", "a".repeat(32)])(
+  "embedded login forwards a supplied factor unchanged and preserves password whitespace",
+  async (code) => {
+    const data = form();
+    data.set("password", "  synthetic password  ");
+    data.set("factorCode", code);
+    await login({ status: "idle" }, data);
+    expect(mocks.signIn).toHaveBeenCalledWith("credentials", {
+      email: "User@Example.Test",
+      password: "  synthetic password  ",
+      factorCode: code,
+      redirect: false,
+    });
+  }
+);
+test("embedded login allows an empty factor and rejects oversized input before authentication", async () => {
+  const data = form();
+  data.set("factorCode", "");
+  expect(await login({ status: "idle" }, data)).toEqual({ status: "success" });
+  expect(mocks.signIn.mock.calls[0][1]).not.toHaveProperty("factorCode");
+  data.set("factorCode", "a".repeat(33));
+  expect(await login({ status: "idle" }, data)).toEqual({
+    status: "invalid_data",
+  });
+  expect(mocks.signIn).toHaveBeenCalledOnce();
+});
 test("registration reports database unavailability without attempting login", async () => {
   mocks.getUser.mockRejectedValueOnce(new DatabaseUnavailableError());
   expect(await register({ status: "idle" }, form())).toEqual({

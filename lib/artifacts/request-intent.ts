@@ -78,11 +78,14 @@ function documentIntent(text: string) {
   const [editTarget] = requestedObjects(instructions, edit);
   const editing = !noWrite && !noEdit && (referenced || Boolean(editTarget));
   const requested = Boolean(creation || editing);
-  const local = requested && privateScope.test(instructions);
+  const local =
+    requested &&
+    (privateScope.test(instructions) ||
+      /(?:داخل|في) محرر مستندات زوكا فقط/u.test(instructions));
   const single = Boolean(
     creation &&
       (noReplacement || local || one.test(creation)) &&
-      !multiple.test(creation) &&
+      !multiple.test(creation.replace(/محرر مستندات زوكا/gu, "")) &&
       !secondCreation
   );
   // Other artifact requests (e.g. code) retain their normal admission path.

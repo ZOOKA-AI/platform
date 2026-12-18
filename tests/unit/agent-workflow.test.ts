@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { consumeStream, createUIMessageStream, type UIMessage } from "ai";
 import { test } from "vitest";
 import {
   hasApprovedGoogleDriveCall,
@@ -159,6 +160,65 @@ test("pending tool approvals defer the single Agent run charge", () => {
     ),
     false
   );
+});
+
+test("an SDK continuation defers the run charge for a new approval in the same assistant row", async () => {
+  const previous: UIMessage = {
+    id: "assistant-1",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-createWorkspaceProject",
+        state: "approval-responded",
+        toolCallId: "first",
+        input: { name: "one" },
+        approval: { id: "decision-1", approved: true },
+      },
+    ],
+  };
+  const ids = new Set([previous.id]);
+  const completed: UIMessage[] = [];
+  const stream = createUIMessageStream<UIMessage>({
+    originalMessages: [previous],
+    execute({ writer }) {
+      writer.write({ type: "start" });
+      writer.write({
+        type: "tool-output-available",
+        toolCallId: "first",
+        output: { id: "one" },
+      });
+      writer.write({
+        type: "tool-input-available",
+        toolName: "createWorkspaceProject",
+        toolCallId: "second",
+        input: { name: "two" },
+      });
+      writer.write({
+        type: "tool-approval-request",
+        toolCallId: "second",
+        approvalId: "decision-2",
+      });
+      writer.write({ type: "finish" });
+    },
+    onFinish({ messages }) {
+      completed.push(...messages);
+    },
+  });
+  await consumeStream({ stream });
+  assert.equal(completed.length, 1);
+  assert.equal(completed[0].id, previous.id);
+  assert.equal(hasPendingToolApproval(completed, ids, previous), true);
+  // A pending decision already present on entry must not defer another run.
+  assert.equal(hasPendingToolApproval(completed, ids, completed[0]), false);
+  assert.equal(hasPendingToolApproval([previous], ids, previous), false);
+  for (const other of [
+    { ...previous, id: "other-assistant" },
+    { ...previous, role: "user" },
+  ]) {
+    assert.equal(hasPendingToolApproval(completed, ids, other), false);
+  }
+  // Push suppression still checks all pending decisions, including old ones.
+  assert.equal(hasPendingToolApproval(completed), true);
 });
 
 test("Agent tools require a supported model, paid quota, and remaining usage", () => {

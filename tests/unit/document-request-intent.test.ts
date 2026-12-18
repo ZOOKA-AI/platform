@@ -12,6 +12,22 @@ import {
   singleDocumentRequested,
 } from "@/lib/artifacts/request-intent";
 
+it.each([
+  "أنشئ مستندًا واحدًا ثم عدّله فقط لو وافقت",
+  "عدّل المستند إذا وافقت.",
+  "عدّل المستند إِذا وَافَقْتُ عليه",
+  "عدّل المستند بعد موافقتي",
+])("requires a separate edit decision for %s", (text) => {
+  expect(requiresEditApproval(text)).toBe(true);
+});
+
+it.each(["عدّل المستند", "اكتب في المستند إذا انتهى العمل", "عدّله لو اكتمل"])(
+  "does not match a partial approval phrase in %s",
+  (text) => {
+    expect(requiresEditApproval(text)).toBe(false);
+  }
+);
+
 describe("admission for a single document", () => {
   it.each([
     "أنشئ مستندًا خاصًا واحدًا ثم عدّله واقرأه. لا تنشئ مستندًا بديلًا",

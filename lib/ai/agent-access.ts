@@ -96,20 +96,50 @@ export function hasUnverifiedApprovedGoogleDriveCall(
   );
 }
 
+function approvalKey(part: unknown) {
+  if (
+    isRecord(part) &&
+    typeof part.type === "string" &&
+    part.type.startsWith("tool-") &&
+    typeof part.toolCallId === "string" &&
+    isRecord(part.approval) &&
+    typeof part.approval.id === "string"
+  ) {
+    return JSON.stringify([part.type, part.toolCallId, part.approval.id]);
+  }
+}
+
 export function hasPendingToolApproval(
   messages: readonly unknown[],
-  existingMessageIds: ReadonlySet<string> = new Set()
+  existingMessageIds: ReadonlySet<string> = new Set(),
+  priorLast?: { id: string; role: string; parts: readonly unknown[] }
 ) {
-  return messages.some(
-    (message) =>
-      isRecord(message) &&
-      typeof message.id === "string" &&
-      !existingMessageIds.has(message.id) &&
-      Array.isArray(message.parts) &&
-      message.parts.some(
-        (part) => isRecord(part) && part.state === "approval-requested"
-      )
-  );
+  // The SDK can append another approval to the same assistant message.
+  // Compare against its server-rebuilt parts, keeping older requests out.
+  const continued = priorLast?.role === "assistant" ? priorLast : undefined;
+  const previous = new Set(continued?.parts.map(approvalKey));
+  return messages.some((message) => {
+    if (
+      !isRecord(message) ||
+      typeof message.id !== "string" ||
+      !Array.isArray(message.parts)
+    ) {
+      return false;
+    }
+    const fresh = !existingMessageIds.has(message.id);
+    const sameAssistant =
+      message.role === "assistant" && message.id === continued?.id;
+    return message.parts.some((part) => {
+      if (!isRecord(part) || part.state !== "approval-requested") {
+        return false;
+      }
+      if (fresh) {
+        return true;
+      }
+      const key = approvalKey(part);
+      return sameAssistant && key !== undefined && !previous.has(key);
+    });
+  });
 }
 
 export function isAgentAccessAuthorized({

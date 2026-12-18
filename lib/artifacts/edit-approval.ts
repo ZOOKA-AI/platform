@@ -9,6 +9,9 @@ export function requiresEditApproval(text: string) {
   // The first-person condition may follow dialect-specific wording, e.g.
   // «بعد ما أوافق» or «لمّا أوافق». It requests a card, never grants consent.
   return (
+    /(?:^|[^\p{L}\p{N}_])[وف]?(?:لو|اذا)\s+وافقت(?![\p{L}\p{N}_])/u.test(
+      normalized
+    ) ||
     /(?:^|[^\p{L}\p{N}_])و?ب?(?:اوافق|موافقتي|اذني|تاكيدي)(?!\p{L})/u.test(
       normalized
     ) ||

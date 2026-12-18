@@ -22,6 +22,10 @@ const validReply = "schedule = 0 2 * * *\noutput = standalone";
 const failTitle = "تجربة تعطل الكاتب";
 const original = "نسخة أولى";
 const revised = "نسخة أولى مع إضافة";
+const approvedRevision = "نسخة أولى مع إضافة معتمدة";
+const reportTitle = "نتيجة قراءة الإعدادات";
+const reportBody = "cron = 0 2 * * *\ndisplay = standalone\nالحالة أولية";
+const reviewBody = `${reportBody}\nتمت المراجعة`;
 
 // Keep the SDK, real handlers, transactions and readback. Only the writer is local.
 const writer = new MockLanguageModelV3({
@@ -31,7 +35,18 @@ const writer = new MockLanguageModelV3({
       throw new Error("Synthetic writer failure");
     }
     let delta = input.includes(original) ? revised : original;
-    if (input.includes(contradictTitle)) {
+    if (input.includes(revised)) {
+      delta = approvedRevision;
+    } else if (input.includes("علامة المراجعة")) {
+      delta = reviewBody;
+    } else if (
+      input.includes(reportTitle) &&
+      input.includes("Verified source excerpts") &&
+      input.includes("0 2 * * *") &&
+      input.includes("standalone")
+    ) {
+      delta = reportBody;
+    } else if (input.includes(contradictTitle)) {
       delta = badReply;
     } else if (
       input.includes(groundedTitle) &&
@@ -407,7 +422,14 @@ test("a private Arabic request creates one committed document, edits it and read
         { id },
         options("read-after-approval")
       )
-    ).toMatchObject({ id, content: revised });
+    ).toMatchObject({ id, content: approvedRevision });
+    const approvedVersions = await observer`SELECT id, content FROM "Document"
+      WHERE "organizationId"=${organizationId} AND id=${id} ORDER BY "createdAt"`;
+    expect([...approvedVersions]).toEqual([
+      { id, content: original },
+      { id, content: revised },
+      { id, content: approvedRevision },
+    ]);
     expect(writer.doStreamCalls).toHaveLength(4);
     // The body must match the two real tool result shapes before either the
     // editor or library is allowed to show the generated text as a saved draft.
@@ -465,7 +487,79 @@ test("a private Arabic request creates one committed document, edits it and read
         .map((item) => item.id)
     ).toEqual([savedId]);
     expect(await listFor(memberId)).toEqual([]);
-    expect(writer.doStreamCalls).toHaveLength(6);
+    const named =
+      "اقرأ الملفين vercel.json و app/manifest.ts من مستودع example/demo على GitHub. أنشئ مستندًا نصيًا واحدًا داخل محرر مستندات زوكا بعنوان ملخص. ضع فيه قيمة cron وقيمة display كما قرأتهما. المستند خاص داخل زوكا فقط.";
+    const toolResults = [
+      ["vercel.json", JSON.stringify({ crons: [{ schedule: "0 2 * * *" }] })],
+      ["app/manifest.ts", 'return {display: "standalone"};'],
+    ].map(([path, content]) => ({
+      toolName: "readGitHubFile",
+      input: { owner: "example", repo: "demo", path },
+      output: { type: "file", path, content },
+    }));
+    const manifestEvidence = collectDocumentEvidence(named, toolResults);
+    expect(manifestEvidence?.facts.map((item) => item.value)).toEqual([
+      "0 2 * * *",
+      "standalone",
+    ]);
+    const stream = vi.fn();
+    const scoped = {
+      session: { user: { id: userId, organizationId } } as Session,
+      dataStream: {
+        write: stream,
+      } as unknown as UIMessageStreamWriter<ChatMessage>,
+    };
+    const reportTools = () =>
+      createDocumentTools({
+        ...scoped,
+        requestText: named,
+        sourceEvidence: () => manifestEvidence,
+      });
+    // A new explicit request (never an automatic retry), an identical
+    // concurrent submission, then an independent edit of the same id.
+    const good = reportTools();
+    const submit = requireTestMethod(good.createDocument, "execute");
+    const [first, duplicate] = await Promise.all(
+      ["first", "duplicate"].map((callId) =>
+        submit({ title: reportTitle, kind: "text" }, options(callId))
+      )
+    );
+    expect(first).toMatchObject({ persisted: true, id: expect.any(String) });
+    expect(duplicate).toEqual(first);
+    const target = { id: (first as { id: string }).id };
+    expect(
+      await requireTestMethod(good.readDocument, "execute")(
+        target,
+        options("verify")
+      )
+    ).toMatchObject({ ...target, content: reportBody });
+    const review = createDocumentTools({
+      ...scoped,
+      requestText: "عدّل المستند نفسه وأضف علامة المراجعة فقط.",
+    });
+    expect(
+      await requireTestMethod(review.updateDocument, "execute")(
+        { ...target, description: "أضف علامة المراجعة" },
+        options("review")
+      )
+    ).toMatchObject({ ...target, persisted: true });
+    expect(
+      await requireTestMethod(review.readDocument, "execute")(
+        target,
+        options("verify-review")
+      )
+    ).toMatchObject({ ...target, content: reviewBody });
+    expect(
+      (await listFor(userId)).filter((row) => row.title === reportTitle)
+    ).toMatchObject([target]);
+    expect(await listFor(memberId)).toEqual([]);
+    const revisions =
+      await observer`select content from "Document" where id=${target.id} order by "createdAt"`;
+    expect(revisions.map((row) => row.content)).toEqual([
+      reportBody,
+      reviewBody,
+    ]);
+    expect(writer.doStreamCalls).toHaveLength(8);
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();

@@ -21,23 +21,33 @@ export function assertDocumentContent(content: string): void {
 /** One bounded attempt. A failed save/readback never causes another model call. */
 export async function persistVerifiedDocument<
   T extends { content: string | null },
+  Receipt = unknown,
 >(input: {
   content: string;
+  previousContent?: string | null;
   signal: AbortSignal;
-  save: () => Promise<unknown>;
+  save: () => Promise<Receipt>;
   read: () => Promise<T | undefined>;
+  matchesRevision?: (stored: T, receipt: Receipt) => boolean;
   onFailure?: DocumentFailureReporter;
 }): Promise<T> {
   let stage: DocumentFailureStage = "content_validation";
   try {
     input.signal.throwIfAborted();
     assertDocumentContent(input.content);
+    if (input.content === input.previousContent) {
+      throw new Error("document_unchanged");
+    }
     stage = "save";
-    await awaitDocumentOperation(input.save(), input.signal);
+    const receipt = await awaitDocumentOperation(input.save(), input.signal);
     stage = "readback";
     input.signal.throwIfAborted();
     const stored = await awaitDocumentOperation(input.read(), input.signal);
-    if (!stored || stored.content !== input.content) {
+    if (
+      !stored ||
+      stored.content !== input.content ||
+      (input.matchesRevision && !input.matchesRevision(stored, receipt))
+    ) {
       throw new Error("document_readback_unverified");
     }
     return stored;

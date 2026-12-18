@@ -141,6 +141,7 @@ export const updateDocument = ({
 
           if (
             !document ||
+            document.id !== id ||
             document.userId !== session.user.id ||
             document.organizationId !== session.user.organizationId
           ) {

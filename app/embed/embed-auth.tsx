@@ -69,7 +69,7 @@ export function EmbedAuth() {
 
   return (
     <div
-      className="bg-background flex h-dvh w-full items-center justify-center p-4"
+      className="bg-background flex min-h-dvh w-full items-center justify-center p-4"
       dir="rtl"
       lang="ar"
       style={{ fontFamily: "var(--font-cairo), system-ui" }}
@@ -84,6 +84,7 @@ export function EmbedAuth() {
         <AuthForm
           action={mode === "login" ? loginAction : registerAction}
           emailPlaceholder="name@example.com"
+          factorLang={mode === "login" ? "ar" : undefined}
           labels={{ email: t.email, password: t.password }}
         >
           <SubmitButton isSuccessful={false}>

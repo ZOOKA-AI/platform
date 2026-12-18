@@ -170,7 +170,16 @@ export function Preference({
   const [error, setError] = useState(false);
   useEffect(() => watch(() => setValue(read(key))), [key]);
   return (
-    <div className="flex flex-wrap gap-2">
+    <fieldset className="flex min-w-0 flex-wrap gap-2 border-0 p-0">
+      <legend className="sr-only">
+        {analytics
+          ? ar
+            ? "التحليلات الاختيارية"
+            : "Optional analytics"
+          : ar
+            ? "تنبيهات تبويب المحادثة"
+            : "Chat tab alerts"}
+      </legend>
       {(["accepted", "rejected"] as const).map((option) => (
         <button
           aria-pressed={value === option}
@@ -191,6 +200,6 @@ export function Preference({
       {error && (
         <span role="alert">{ar ? "تعذّر الحفظ" : "Could not save"}</span>
       )}
-    </div>
+    </fieldset>
   );
 }

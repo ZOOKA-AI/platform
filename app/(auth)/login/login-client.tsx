@@ -170,28 +170,9 @@ export function LoginClient({
       <AuthForm
         action={handleSubmit}
         defaultEmail={email}
+        factorLang={lang}
         labels={{ email: t.email, password: t.password }}
       >
-        <details className="text-sm">
-          <summary className="cursor-pointer py-2">
-            {isArabic
-              ? "رمز التحقق بخطوتين إذا كان مفعّلًا"
-              : "Two-step code if enabled"}
-          </summary>
-          <label>
-            {isArabic
-              ? "رمز التطبيق أو رمز الاسترداد الذي يلغي التحقق بخطوتين"
-              : "Authenticator code or recovery code (resets two-step verification)"}
-            <input
-              autoComplete="one-time-code"
-              className="block w-full rounded-md border bg-transparent p-2"
-              dir="ltr"
-              maxLength={32}
-              name="factorCode"
-              type="password"
-            />
-          </label>
-        </details>
         <SubmitButton isSuccessful={isSuccessful}>{t.submit}</SubmitButton>
         <Link
           className="text-muted-foreground inline-flex min-h-11 items-center justify-center self-center px-2 text-sm underline underline-offset-4"

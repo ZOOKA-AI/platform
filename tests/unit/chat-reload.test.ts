@@ -18,6 +18,10 @@ const fixture = vi.hoisted(() => ({
     approved: boolean;
   }) => Promise<void>,
   stop: vi.fn() as () => Promise<void>,
+  retry: vi.fn() as () => void,
+  retryArtifact: vi.fn() as () => void,
+  send: vi.fn() as (message: Omit<ChatMessage, "id">) => Promise<void>,
+  status: "",
 }));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => ({
@@ -75,7 +79,12 @@ vi.mock("@/components/neural-background", () => ({
   NeuralBackground: () => null,
 }));
 vi.mock("@/components/agent-activity", () => ({ AgentActivity: () => null }));
-vi.mock("@/components/artifact", () => ({ Artifact: () => null }));
+vi.mock("@/components/artifact", () => ({
+  Artifact: (props: { onRetry: typeof fixture.retryArtifact }) => {
+    fixture.retryArtifact = props.onRetry;
+    return null;
+  },
+}));
 vi.mock("@/components/data-stream-provider", () => ({
   useDataStream: () => ({ setDataStream: vi.fn() }),
 }));
@@ -90,8 +99,16 @@ vi.mock("@/components/messages", () => ({
   },
 }));
 vi.mock("@/components/multimodal-input", () => ({
-  MultimodalInput: (props: { stop: typeof fixture.stop }) => {
+  MultimodalInput: (props: {
+    stop: typeof fixture.stop;
+    onRetry: typeof fixture.retry;
+    sendMessage: typeof fixture.send;
+    status: string;
+  }) => {
     fixture.stop = props.stop;
+    fixture.retry = props.onRetry;
+    fixture.send = props.sendMessage;
+    fixture.status = props.status;
     return null;
   },
 }));
@@ -202,6 +219,11 @@ it("resumes after a reload mid-run through HTTP 204 and a late DB commit without
   await mount();
   await advance(1);
   expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fixture.status).toBe("submitted");
+  await act(async () => {
+    fixture.retry();
+    fixture.retryArtifact();
+  });
   await advance(2000);
   expect(fixture.messages).toHaveLength(1);
   fixture.rows.mockResolvedValue([user, saved]);
@@ -218,6 +240,43 @@ it("resumes after a reload mid-run through HTTP 204 and a late DB commit without
     )
   ).toBe(true);
   expect(fixture.headers).not.toHaveBeenCalled();
+});
+
+it("shares one explicit retry between the chat and artifact composers until it settles", async () => {
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "test" });
+  const refusal = () =>
+    Response.json({ code: "rate_limit:chat" }, { status: 429 });
+  await mount([user, saved]);
+  fetchMock.mockResolvedValueOnce(refusal());
+  await act(async () => {
+    await fixture.send({
+      role: "user",
+      parts: [{ type: "text", text: "رسالة جديدة" }],
+    });
+  });
+  expect(fixture.status).toBe("error");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const pending = Promise.withResolvers<Response>();
+  fetchMock.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    fixture.retry();
+    fixture.retryArtifact();
+    fixture.retry();
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fixture.status).toBe("submitted");
+  await act(async () => {
+    pending.resolve(refusal());
+  });
+  expect(fixture.status).toBe("error");
+  fetchMock.mockResolvedValueOnce(refusal());
+  await act(async () => {
+    fixture.retryArtifact();
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(
+    fetchMock.mock.calls.every(([, init]) => init?.method === "POST")
+  ).toBe(true);
 });
 
 it("recovers an already committed SSE reply once and leaves no poll running", async () => {

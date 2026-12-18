@@ -4,12 +4,15 @@ import {
   commanderContextEnded,
   runWithCommanderDb,
 } from "@/lib/db/tenant-context";
+import { uuidSchema } from "@/lib/validation/chat";
 
 const mocks = vi.hoisted(() => ({
   enabled: vi.fn(),
   create: vi.fn(),
   saveChat: vi.fn(),
   saveMessages: vi.fn(),
+  createStreamId: vi.fn(),
+  startStream: vi.fn(),
   updateMessage: vi.fn(),
   title: vi.fn(),
   model: vi.fn(),
@@ -31,6 +34,11 @@ vi.mock("@vercel/functions", () => ({
   ipAddress: () => "127.0.0.1",
 }));
 vi.mock("botid/server", () => ({ checkBotId: async () => ({ isBot: false }) }));
+vi.mock("resumable-stream", () => ({
+  createResumableStreamContext: () => ({
+    createNewResumableStream: mocks.startStream,
+  }),
+}));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   after: () => undefined,
@@ -66,7 +74,7 @@ vi.mock("@/lib/db/queries", () => ({
   saveMessages: mocks.saveMessages,
   updateMessage: mocks.updateMessage,
   updateChatTitleById: vi.fn(),
-  createStreamId: vi.fn(),
+  createStreamId: mocks.createStreamId,
   deleteChatById: vi.fn(),
   trackWorkspaceUsage: vi.fn(),
   reserveWorkspaceUsage: mocks.reserve,
@@ -168,8 +176,12 @@ vi.mock("ai", async (importOriginal) => {
       mocks.streams.push(config);
       return actual.createUIMessageStream(config);
     },
-    createUIMessageStreamResponse: ({ stream }: { stream: ReadableStream }) =>
+    createUIMessageStreamResponse: ({
+      stream,
+      consumeSseStream,
+    }: Parameters<typeof actual.createUIMessageStreamResponse>[0]) =>
       actual.createUIMessageStreamResponse({
+        consumeSseStream,
         stream: stream.pipeThrough(
           new TransformStream({
             transform(chunk, controller) {
@@ -285,6 +297,30 @@ it.each(["tool-calls", "stop"])(
     }
   }
 );
+it("uses the same valid UUID for the Stream row and the resumable Redis stream", async () => {
+  vi.stubEnv("REDIS_URL", "redis://example.invalid");
+  try {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const response = await POST(post({ message: message() }));
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    await vi.waitFor(() => expect(mocks.startStream).toHaveBeenCalledTimes(1));
+    const [streamId, openStream] = mocks.startStream.mock.calls[0];
+    expect(uuidSchema.safeParse(streamId).success).toBe(true);
+    expect(streamId).not.toBe(id);
+    expect(mocks.createStreamId).toHaveBeenCalledExactlyOnceWith({
+      chatId: id,
+      organizationId: "org-1",
+      streamId,
+    });
+    const copy = new Response(
+      openStream().pipeThrough(new TextEncoderStream())
+    );
+    expect(await copy.text()).toBe(body);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 it("reports recorded usage at catalog price without claiming a settled charge", async () => {
   const { POST } = await import("@/app/(chat)/api/chat/route");

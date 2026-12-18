@@ -41,6 +41,7 @@ import { signIn } from "./auth";
 
 const authFormSchema = z.object({
   email: z.string().trim().email().max(64),
+  factorCode: z.string().trim().max(32),
   password: z.string().min(6),
 });
 
@@ -61,11 +62,13 @@ export const login = async (
   try {
     const validatedData = authFormSchema.parse({
       email: formData.get("email"),
+      factorCode: formData.get("factorCode") ?? "",
       password: formData.get("password"),
     });
 
     await signIn("credentials", {
       email: validatedData.email,
+      ...(validatedData.factorCode && { factorCode: validatedData.factorCode }),
       password: validatedData.password,
       redirect: false,
     });

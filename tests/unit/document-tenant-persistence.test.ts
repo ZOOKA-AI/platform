@@ -8,6 +8,7 @@ import {
   type UpdateDocumentCallbackProps,
 } from "@/lib/artifacts/server";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import type { Document } from "@/lib/db/schema";
 import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 
 interface Transaction {
@@ -127,6 +128,9 @@ function updateArgs(): UpdateDocumentCallbackProps {
       title: args.title,
       content: "old content",
       kind: "text",
+      userId: args.session.user.id,
+      organizationId: args.session.user.organizationId,
+      createdAt: new Date(1000),
     },
     description: "Update the document",
     session: args.session,
@@ -181,16 +185,20 @@ beforeEach(({ expect }) => {
   mocks.workspace.mockResolvedValue({
     user: { id: "request-user", organizationId: "request-org" },
   });
-  mocks.save.mockImplementation(async ({ id, organizationId, userId }) => {
+  const revisions = new Map<string, Document>();
+  mocks.save.mockImplementation(async (draft) => {
+    const { id, organizationId, userId } = draft;
     const transaction = await requireFreshTransaction(expect, organizationId);
     expect(transaction.userId).toBe(userId);
     mocks.savedTransactions.set(id, transaction);
-    return [];
+    const inserted = { ...draft, createdAt: new Date(2000) };
+    revisions.set(id, inserted);
+    return [inserted];
   });
   mocks.read.mockImplementation(async ({ id, organizationId }) => {
     const transaction = await requireFreshTransaction(expect, organizationId);
     expect(transaction).toBe(mocks.savedTransactions.get(id));
-    return { content: "verified content" };
+    return { ...revisions.get(id), content: "verified content" };
   });
 });
 

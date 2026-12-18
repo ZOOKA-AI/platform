@@ -132,6 +132,7 @@ export function Chat({
   const agentModeRef = useRef(agentMode);
   const agentRunPendingRef = useRef(false);
   const [recovering, setRecovering] = useState(false);
+  const retryInFlight = useRef(false);
   const reconnecting = useRef<string | null>(null);
   const noRecovery = useRef(false);
   const decision = useRef<string | null>(null);
@@ -438,6 +439,26 @@ export function Chat({
       }
     },
   });
+
+  // Both composers can receive a tap before React renders the submitted
+  // state. Claim the retry synchronously and never interrupt read-only recovery.
+  const retryResponse = useCallback(() => {
+    if (
+      status !== "error" ||
+      recovering ||
+      isReadonly ||
+      retryInFlight.current
+    ) {
+      return;
+    }
+    retryInFlight.current = true;
+    setResponseStopped(false);
+    regenerate()
+      .catch(() => setResponseStopped(true))
+      .finally(() => {
+        retryInFlight.current = false;
+      });
+  }, [isReadonly, recovering, regenerate, status]);
 
   const sendMessage = useCallback<typeof rawSendMessage>(
     (...args) => {
@@ -762,10 +783,7 @@ export function Chat({
           isReadonly={isReadonly}
           messages={messages}
           onAgentModeChange={changeAgentMode}
-          onRetry={() => {
-            setResponseStopped(false);
-            regenerate().catch(() => undefined);
-          }}
+          onRetry={retryResponse}
           regenerate={regenerate}
           selectedModelId={currentModelId}
           selectedVisibilityType={visibilityType}
@@ -803,10 +821,7 @@ export function Chat({
                   setAgentMode(false);
                 }
               }}
-              onRetry={() => {
-                setResponseStopped(false);
-                regenerate().catch(() => undefined);
-              }}
+              onRetry={retryResponse}
               privateDraft={workspaceDraft !== null}
               selectedModelId={currentModelId}
               selectedVisibilityType={visibilityType}

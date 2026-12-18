@@ -315,7 +315,10 @@ export function draftSources(text: string): DraftSource[] | null {
   ) {
     return null;
   }
-  return sources.size > 4 || (TWO_SOURCES.test(prefix) && sources.size !== 2)
+  const pairRequested =
+    TWO_SOURCES.test(prefix) ||
+    /(?:ال)?ملفين(?!\p{L})|\b(?:both|two|2)\s+files\b/iu.test(prefix);
+  return sources.size > 4 || (pairRequested && sources.size !== 2)
     ? []
     : [...sources.values()];
 }

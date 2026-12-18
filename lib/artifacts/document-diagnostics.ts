@@ -13,6 +13,7 @@ export type DocumentFailureReporter = (
 
 const SAFE_FAILURE_CODES = new Set([
   "document_empty",
+  "document_unchanged",
   "document_too_large",
   "document_unfilled_template",
   "document_readback_unverified",

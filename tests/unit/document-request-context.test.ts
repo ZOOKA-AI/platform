@@ -3,6 +3,7 @@ import type { Session } from "next-auth";
 import type { ExpectStatic } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDocument } from "@/lib/ai/tools/create-document";
+import type { Document } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 
 const mocks = vi.hoisted(() => ({
@@ -89,8 +90,15 @@ beforeEach(() => {
     })(),
   }));
   mocks.scope.mockImplementation(async (_context, work) => work());
-  mocks.save.mockResolvedValue([]);
-  mocks.read.mockResolvedValue({ content: "verified content" });
+  let saved: Document;
+  mocks.save.mockImplementation(async (draft) => {
+    saved = { ...draft, createdAt: new Date(1000) };
+    return [saved];
+  });
+  mocks.read.mockImplementation(async () => ({
+    ...saved,
+    content: "verified content",
+  }));
 });
 
 afterEach(() => vi.restoreAllMocks());

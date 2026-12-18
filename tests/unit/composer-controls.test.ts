@@ -156,6 +156,23 @@ afterEach(() => {
 // Render the actual composer and invoke captured public controls. Voice/live and
 // storage are isolated boundaries; these tests never call a provider or microphone.
 describe("composer actions", () => {
+  it.each(["ready", "submitted", "streaming", "error"] as const)(
+    "offers an explicit non-submit retry only after a failed request (%s)",
+    (status) => {
+      const input = props({ status, input: "draft" });
+      render(input);
+      const retry = state.buttons.get("retry-response");
+      expect(Boolean(retry)).toBe(status === "error");
+      if (retry) {
+        expect(retry.type).toBe("button");
+        retry.onClick?.({} as never);
+        expect(input.onRetry).toHaveBeenCalledOnce();
+      }
+      expect(input.sendMessage).not.toHaveBeenCalled();
+      expect(input.setInput).not.toHaveBeenCalled();
+    }
+  );
+
   it.each(["submitted", "streaming"] as const)(
     "keeps a working Stop action while %s, even with an empty draft",
     (status) => {
