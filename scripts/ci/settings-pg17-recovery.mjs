@@ -7,8 +7,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import postgres from "postgres";
 import { isDeepStrictEqual } from "node:util";
+import postgres from "postgres";
 import { applySettingsMigration } from "../release/settings-migration.mjs";
 
 // docker-library/repo-info, postgres:17-bookworm
@@ -217,8 +217,14 @@ async function verify(sql) {
       await tx`SELECT set_config('zooka.settings_user', ${actor}, true)`;
       const profiles = await tx`SELECT user_id FROM account_profile`;
       const factors = await tx`SELECT user_id FROM account_password_factor`;
-      requireMatch(Array.from(profiles, (row) => row.user_id), [actor]);
-      requireMatch(Array.from(factors, (row) => row.user_id), [actor]);
+      requireMatch(
+        Array.from(profiles, (row) => row.user_id),
+        [actor]
+      );
+      requireMatch(
+        Array.from(factors, (row) => row.user_id),
+        [actor]
+      );
     });
   }
 }
@@ -236,7 +242,10 @@ const before = await cluster(async ({ id, sql }) => {
 const after = await cluster(async ({ id, sql }) => {
   restore(id, before);
   const users = await sql`SELECT id FROM public."User" ORDER BY id`;
-  requireMatch(Array.from(users, (row) => row.id), actors);
+  requireMatch(
+    Array.from(users, (row) => row.id),
+    actors
+  );
   await migrate(sql, "applied");
   await sql`INSERT INTO account_profile VALUES
     (${actors[0]}, 'اختبار', ''), (${actors[1]}, 'Test', '')`;
