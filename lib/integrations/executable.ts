@@ -1,7 +1,8 @@
 import "server-only";
 
 import { sql } from "drizzle-orm";
-import { db } from "@/lib/db/queries";
+import { adminDb, db } from "@/lib/db/queries";
+import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 import { appendAudit } from "@/lib/integrations/catalog";
 
@@ -74,16 +75,27 @@ export function recordToolSuccess(input: {
   }).catch(() => undefined);
 }
 
-/** Last successful tool run per provider for one workspace, within the last 7 days. */
+/** Only timestamps for the authenticated member's workspace. Both IDs come from the session. */
 export async function executableProviders(
-  workspaceId: string
+  workspaceId: string,
+  userId: string
 ): Promise<Record<string, string>> {
+  if (!workspaceId || !userId) {
+    return {};
+  }
   try {
+    // The audit ledger is service-only under RLS (0057/0058). Check current
+    // membership in the same statement, even if it changed since sign-in.
     const query = sql`
       select provider, max(created_at) as at
       from integration_audit
       where workspace_id = ${workspaceId}
         and action = ${TOOL_SUCCESS_ACTION}
+        and exists (
+          select 1 from "OrganizationMember" m
+          where m."organizationId" = integration_audit.workspace_id
+            and m."userId" = ${userId}
+        )
         and jsonb_typeof(detail -> 'tool') = 'string'
         and detail ->> 'tool' <> ''
         and detail ->> 'tool' not in (${sql.join(
@@ -93,15 +105,21 @@ export async function executableProviders(
         and created_at >= now() - interval '7 days'
       group by provider
     `;
-    // A missing or inaccessible audit table must not abort the directory's
-    // tenant transaction. Drizzle creates a savepoint for a nested transaction.
-    const rows = commanderActiveDb()
-      ? await db.transaction((tx) => tx.execute(query))
-      : await db.execute(query);
+    // Use the same handle as appendAudit. In shared mode, keep the savepoint
+    // so a missing audit table cannot abort the directory's transaction.
+    let rows: unknown;
+    if (tenantScopeEnabled()) {
+      rows = await adminDb().execute(query);
+    } else if (commanderActiveDb()) {
+      rows = await db.transaction((tx) => tx.execute(query));
+    } else {
+      rows = await db.execute(query);
+    }
     return Object.fromEntries(
-      (rows as unknown as { provider: string; at: string | Date }[]).map(
-        (r) => [r.provider, new Date(r.at).toISOString()]
-      )
+      (rows as { provider: string; at: string | Date }[]).map((r) => [
+        r.provider,
+        new Date(r.at).toISOString(),
+      ])
     );
   } catch {
     return {};

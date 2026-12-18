@@ -72,6 +72,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("connectors directory", () => {
+  test("unauthenticated requests cannot read stored or executed provider status", async () => {
+    getWorkspaceContext.mockResolvedValue(null);
+    const response = await GET(
+      new Request("https://preview.example.test/api/integrations/smart-connect")
+    );
+    expect(response.status).toBe(401);
+    expect(getLiveIntegrationStatus).not.toHaveBeenCalled();
+    expect(executableProviders).not.toHaveBeenCalled();
+  });
+
   test("lists every usable catalog connector with its Arabic name, and no coming-soon ones", async () => {
     const list = await plans();
     const ids = list.map((plan) => plan.providerId);
@@ -101,7 +111,9 @@ describe("connectors directory", () => {
       user: { id: "member-b", type: "regular" },
     });
     const response = await GET(
-      new Request("https://preview.example.test/api/integrations/smart-connect")
+      new Request(
+        "https://preview.example.test/api/integrations/smart-connect?organizationId=org-a&userId=u"
+      )
     );
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -125,7 +137,8 @@ describe("connectors directory", () => {
       "org-b",
       expect.anything()
     );
-    expect(executableProviders).toHaveBeenCalledWith("org-b");
+    expect(executableProviders).toHaveBeenCalledOnce();
+    expect(executableProviders).toHaveBeenCalledWith("org-b", "member-b");
   });
 
   test("the button never promises a consent screen that is not configured", async () => {

@@ -130,7 +130,10 @@ async function GETImpl(request: Request) {
   const status = await getLiveIntegrationStatus(context.organizationId, {
     googleConfigured,
   });
-  const executable = await executableProviders(context.organizationId);
+  const executable = await executableProviders(
+    context.organizationId,
+    context.user.id
+  );
   return NextResponse.json(
     {
       canTest: context.role === "owner" || context.role === "admin",
