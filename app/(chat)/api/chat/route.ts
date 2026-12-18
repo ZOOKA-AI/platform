@@ -31,6 +31,7 @@ import { assessExecutionHonesty } from "@/lib/ai/execution-honesty";
 import { createExecutionLedger } from "@/lib/ai/execution-ledger";
 import type { RunReport } from "@/lib/ai/execution-status";
 import { generateChatTitle } from "@/lib/ai/generate-chat-title";
+import { isRetiredOpenAISelection } from "@/lib/ai/model-aliases";
 import { unavailableModelIds } from "@/lib/ai/model-availability";
 import {
   allowedModelIds,
@@ -322,8 +323,9 @@ async function POSTImpl(
     }
     const { id, selectedVisibilityType, agentMode } = requestBody;
     let { selectedChatModel } = requestBody;
-    // A saved pick of a retired id (e.g. claude-haiku-4.5) is read as its replacement.
+    const requestedSelection = selectedChatModel;
     selectedChatModel = normalizeModelId(selectedChatModel);
+    const retiredSelection = isRetiredOpenAISelection(requestedSelection);
     let { message, messages, history } = requestBody;
 
     // Routing: "route:<mode>" asks the router to pick; a concrete id is the user's manual choice
@@ -386,7 +388,10 @@ async function POSTImpl(
     }
     if (
       routingMode === "manual" &&
-      (isCircuitOpen(selectedChatModel) || isAccessDenied(selectedChatModel))
+      !retiredSelection &&
+      (registryModel(selectedChatModel)?.awaitingAccessVerification ||
+        isCircuitOpen(selectedChatModel) ||
+        isAccessDenied(selectedChatModel))
     ) {
       return Response.json(
         {
@@ -403,6 +408,7 @@ async function POSTImpl(
     // serve used to fail after the message was saved and a usage event recorded.
     if (
       routingMode === "manual" &&
+      !retiredSelection &&
       unavailableModelIds([selectedChatModel], process.env).length > 0
     ) {
       return new ChatbotError(
@@ -415,10 +421,13 @@ async function POSTImpl(
     // Substitute once, up front, and report the switch so the reply still names both models.
     // Credit models are offered only after the gateway itself answered one (computed, cached).
     await refreshGatewayCreditWithin(gatewayCreditProbe());
-    let requestedModel = selectedChatModel;
+    let requestedModel = retiredSelection
+      ? requestedSelection
+      : selectedChatModel;
     let knownDeniedFallback: ModelFallbackEvent | undefined;
     if (
       routingMode === "manual" &&
+      !retiredSelection &&
       selectedChatModel !== GATEWAY_FALLBACK_MODEL &&
       gatewayDeniedModelIds().includes(selectedChatModel) &&
       describeModelRoute(selectedChatModel).provider === "gateway"
@@ -514,13 +523,46 @@ async function POSTImpl(
       ? workspacePlans[entitlements.plan].monthlyAgentRuns
       : 0;
 
+    let messagesFromDb: Awaited<ReturnType<typeof getMessagesByChatId>> = [];
+    let titleMessage: Parameters<typeof generateChatTitle>[0] | null = null;
+
+    if (chat) {
+      if (chat.visibility === "private" && chat.userId !== session.user.id) {
+        return new ChatbotError("forbidden:chat").toResponse();
+      }
+      messagesFromDb = await getMessagesByChatId({
+        id,
+        organizationId: workspaceContext.organizationId,
+      });
+    }
+
+    // Only the chat's owner answers its approval prompts, inside this workspace
+    // (messagesFromDb above is read for the caller's workspace).
+    if (isToolApprovalFlow && (!chat || chat.userId !== session.user.id)) {
+      return new ChatbotError("forbidden:chat").toResponse();
+    }
+
+    // A saved chat can omit its history on the wire. Include stored input
+    // before admitting a migration, so the estimate covers the actual turn.
+    const migrationInputTokens = retiredSelection
+      ? Math.ceil(
+          (messagesFromDb.reduce(
+            (sum, item) => sum + JSON.stringify(item.parts ?? []).length,
+            0
+          ) +
+            JSON.stringify(message?.parts ?? messages?.at(-1)?.parts ?? [])
+              .length) /
+            4
+        )
+      : 0;
     let routeDecision: RouteDecision | undefined;
-    if (routingMode !== "manual") {
+    if (routingMode !== "manual" || retiredSelection) {
       try {
         routeDecision = routeModel({
           mode: routingMode,
+          ...(retiredSelection ? { manualModelId: requestedSelection } : {}),
           task: routingTask,
-          inputTokens: routingInputTokens,
+          inputTokens: Math.max(routingInputTokens, migrationInputTokens),
           allowPaid: entitlements.canUseAgentMode,
           unavailable: new Set(
             MODEL_REGISTRY.filter(
@@ -541,7 +583,15 @@ async function POSTImpl(
         ).toResponse();
       }
       selectedChatModel = routeDecision.modelId;
-      requestedModel = selectedChatModel;
+      if (!retiredSelection) {
+        requestedModel = selectedChatModel;
+      } else if (selectedChatModel !== normalizeModelId(requestedSelection)) {
+        knownDeniedFallback = {
+          from: requestedSelection,
+          to: selectedChatModel,
+          reason: routeDecision.reason,
+        };
+      }
     }
 
     const supportsTools = modelSupportsTools(selectedChatModel);
@@ -594,25 +644,6 @@ async function POSTImpl(
       agentRunsUsed: billing.usage.agentRuns,
       quotaAllowed: agentQuotaAllowed,
     });
-
-    let messagesFromDb: Awaited<ReturnType<typeof getMessagesByChatId>> = [];
-    let titleMessage: Parameters<typeof generateChatTitle>[0] | null = null;
-
-    if (chat) {
-      if (chat.visibility === "private" && chat.userId !== session.user.id) {
-        return new ChatbotError("forbidden:chat").toResponse();
-      }
-      messagesFromDb = await getMessagesByChatId({
-        id,
-        organizationId: workspaceContext.organizationId,
-      });
-    }
-
-    // Only the chat's owner answers its approval prompts, inside this workspace
-    // (messagesFromDb above is read for the caller's workspace).
-    if (isToolApprovalFlow && (!chat || chat.userId !== session.user.id)) {
-      return new ChatbotError("forbidden:chat").toResponse();
-    }
 
     let redactedMessages: Array<{ id: string; parts: unknown[] }> = [];
     let secretDetectionEnabled: boolean;
@@ -1013,7 +1044,7 @@ async function POSTImpl(
     // One handler for both layers: model errors arrive as stream chunks through
     // toUIMessageStream, and errors thrown in execute through createUIMessageStream.
     const handleModelError = (error: unknown): string => {
-      if (!modelFallback) {
+      if (!modelFallback || modelFallback.to === selectedChatModel) {
         turnHealth.streamError(error);
       }
       modelFailed = true;

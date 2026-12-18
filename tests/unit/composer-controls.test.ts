@@ -402,9 +402,26 @@ describe("model selector groups", () => {
   it("does not label unverified models ready and preserves legacy IDs", () => {
     state.ready = false;
     const html = render(props({ selectedModelId: "openai/gpt-5-mini" }));
-    expect(html).toContain("GPT-4.1 Mini");
+    expect(html).toContain("اختيار بديل تلقائي");
+    expect(html).not.toContain("GPT-4.1 Mini");
+    expect(html).not.toContain("GPT-6 Luna");
     expect(html).toContain("جارٍ التحقق");
     expect(html).not.toContain("GPT-OSS 20B");
     expect(html).not.toContain("متاح ·");
+  });
+
+  it("leaves a saved Mini choice to the router while blocking explicit Luna", () => {
+    state.unavailable.add("openai/gpt-6-luna");
+    const html = render(
+      props({ input: "draft", selectedModelId: "openai/gpt-5-mini" })
+    );
+    expect(html).toContain("اختيار بديل تلقائي");
+    expect(html).not.toContain('data-testid="model-substituted"');
+    expect(state.buttons.get("send-button")?.disabled).toBe(false);
+    const explicit = render(
+      props({ input: "draft", selectedModelId: "openai/gpt-6-luna" })
+    );
+    expect(explicit).toContain('data-testid="model-send-blocked"');
+    expect(state.buttons.get("send-button")?.disabled).toBe(true);
   });
 });

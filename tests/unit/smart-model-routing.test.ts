@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, test } from "vitest";
+import { afterEach, beforeEach, describe, test } from "vitest";
 import {
+  allowedModelIds,
   chatModels,
   LEGACY_MODEL_ALIASES,
+  modelSupportsTools,
   normalizeModelId,
+  paidModelIds,
 } from "@/lib/ai/models";
 import { classifyTask } from "@/lib/ai/routing/classifier";
 import {
@@ -53,14 +56,131 @@ beforeEach(() => {
   resetGatewayCredit();
 });
 
+afterEach(() => {
+  resetModelHealth();
+  resetGatewayCredit();
+});
+
+const retiredOpenAI = {
+  "openai/gpt-5-mini": "openai/gpt-6-luna",
+  "openai/gpt-5-nano": "openai/gpt-6-luna",
+  "openai/gpt-5": "openai/gpt-6.2-sol",
+  "openai/gpt-5-pro": "openai/gpt-6.2-sol",
+  "openai/o3": "openai/gpt-6.2-sol",
+  "openai/o3-pro": "openai/gpt-6.2-sol",
+} as const;
+
+describe("OpenAI migration", () => {
+  test("six saved ids normalize, Terra is a separate gated choice", () => {
+    for (const [legacy, id] of Object.entries(retiredOpenAI)) {
+      assert.equal(normalizeModelId(legacy), id);
+      assert.equal(normalizeModelId(id), id);
+      assert.ok(!allowedModelIds.has(legacy) && !paidModelIds.has(legacy));
+      assert.ok(modelSupportsTools(legacy));
+    }
+    for (const id of [
+      ...Object.values(retiredOpenAI),
+      "openai/gpt-6.1-terra",
+    ]) {
+      assert.ok(allowedModelIds.has(id) && paidModelIds.has(id));
+      assert.equal(registryModel(id)?.gatewayAccess, "credit");
+    }
+  });
+
+  test("the long-context rates switch at 272,001 input tokens", () => {
+    for (const [id, shortIn, shortOut, longIn, longOut] of [
+      ["openai/gpt-6-luna", 0.1, 0.5, 0.2, 0.75],
+      ["openai/gpt-6.1-terra", 1, 5, 2, 7.5],
+      ["openai/gpt-6.2-sol", 2, 10, 4, 15],
+    ] as const) {
+      assert.equal(
+        costUsd(id, 272_000, 600),
+        (272_000 * shortIn + 600 * shortOut) / 1e6
+      );
+      assert.equal(
+        costUsd(id, 272_001, 600),
+        (272_001 * longIn + 600 * longOut) / 1e6
+      );
+      assert.equal(costUsd(id, 1_000_000, 0), longIn);
+    }
+  });
+
+  test("a generic credit result cannot open unverified models", async () => {
+    await refreshGatewayCredit(async () => undefined);
+    for (const allowPaid of [true, false]) {
+      const input = base("hello", { allowPaid });
+      const powerful = routeModel({ ...input, mode: "powerful" });
+      for (const manualModelId of [
+        "openai/gpt-6-luna",
+        "openai/gpt-6.1-terra",
+        "openai/gpt-6.2-sol",
+      ]) {
+        assert.ok(!powerful.candidates.includes(manualModelId));
+        assert.throws(
+          () => routeModel({ ...input, mode: "manual", manualModelId }),
+          NoEligibleModelError
+        );
+      }
+    }
+  });
+
+  test("only verified, vision-capable, affordable fallback ids are admitted", async () => {
+    for (const allowPaid of [false, true]) {
+      if (allowPaid) {
+        await refreshGatewayCredit(async () => undefined);
+      }
+      for (const [manualModelId, target] of Object.entries(retiredOpenAI)) {
+        const input = base("hello", { mode: "manual", manualModelId, allowPaid });
+        const decision = routeModel(input);
+        const cap = requireTestFixture(costUsd(target, input.inputTokens, 400));
+        assert.equal(decision.mode, "manual");
+        assert.ok(decision.candidates.includes(decision.modelId));
+        for (const id of decision.candidates) {
+          const model = requireTestFixture(registryModel(id));
+          assert.equal(model.gatewayAccess, "verified");
+          assert.ok(!model.paid && model.vision && model.tools);
+          assert.ok(
+            requireTestFixture(costUsd(id, input.inputTokens, 400)) <= cap
+          );
+        }
+      }
+    }
+  });
+
+  test("refuse a saved Mini when its only affordable vision fallback is unavailable", () => {
+    const input = base("hello", {
+      mode: "manual",
+      manualModelId: "openai/gpt-5-mini",
+      allowPaid: true,
+    });
+    const id = "google/gemini-2.5-flash-lite";
+    assert.equal(routeModel(input).modelId, id);
+    for (const patch of [
+      { unavailable: new Set([id]) },
+      { costCeilingUsd: 0 },
+      { costCeilingUsd: Number.POSITIVE_INFINITY },
+      { inputTokens: Number.NaN },
+      { inputTokens: 900_000, costCeilingUsd: 1 },
+    ]) {
+      assert.throws(() => routeModel({ ...input, ...patch }), NoEligibleModelError);
+    }
+    recordModelFailure(id);
+    recordModelFailure(id);
+    assert.throws(() => routeModel(input), NoEligibleModelError);
+    resetModelHealth();
+    recordModelAccessDenied(id);
+    assert.throws(() => routeModel(input), NoEligibleModelError);
+  });
+});
+
 describe("registry", () => {
   test("every selectable model has a registry entry", () => {
     for (const model of chatModels) {
       assert.ok(registryModel(model.id), model.id);
     }
   });
-  test("every selectable model is one the gateway still publishes (catalog 2026-12-11)", () => {
-    // The four retired ids were replaced by current ones and live on only as aliases.
+  test("every selectable model is one the gateway still publishes (updated catalog 2026-12-12)", () => {
+    // Retired ids live on only as aliases.
     assert.deepEqual(delistedModelIds(), []);
     for (const [legacy, current] of Object.entries(LEGACY_MODEL_ALIASES)) {
       assert.equal(registryModel(legacy), undefined, legacy);

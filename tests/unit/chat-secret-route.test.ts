@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   updateMessage: vi.fn(),
   title: vi.fn(),
   model: vi.fn(),
+  language: vi.fn(),
+  serveExact: vi.fn(),
   reserve: vi.fn(),
   settle: vi.fn(),
   chat: vi.fn(),
@@ -105,11 +107,17 @@ vi.mock("@/lib/saas/quota", () => ({
 vi.mock("@/lib/ratelimit", () => ({ checkIpRateLimit: async () => undefined }));
 vi.mock("@/lib/i18n", () => ({ getLang: async () => "en" }));
 vi.mock("@/lib/ai/models", () => ({
-  allowedModelIds: new Set(["chat-model", "openai/gpt-4.1-mini"]),
+  allowedModelIds: new Set([
+    "chat-model",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-6-luna",
+    "google/gemini-2.5-flash-lite",
+  ]),
   chatModels: [{ id: "chat-model" }],
-  paidModelIds: new Set(),
+  paidModelIds: new Set(["openai/gpt-6-luna"]),
   modelSupportsTools: () => mocks.metered,
-  normalizeModelId: (id: string) => id,
+  normalizeModelId: (id: string) =>
+    id === "openai/gpt-5-mini" ? "openai/gpt-6-luna" : id,
   DEFAULT_CHAT_MODEL: "openai/gpt-4.1-mini",
 }));
 vi.mock("@/lib/ai/model-availability", () => ({
@@ -128,8 +136,8 @@ vi.mock("@/lib/ai/private-image-messages", () => ({
 }));
 vi.mock("@/lib/ai/providers", () => ({
   GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini",
-  canServeExactModel: () => false,
-  getLanguageModel: () => ({}),
+  canServeExactModel: (id: string) => mocks.serveExact(id),
+  getLanguageModel: (id: string, hooks: unknown) => mocks.language(id, hooks),
   // No gateway in tests: the credit probe never runs.
   gatewayCreditProbe: () => null,
   describeModelRoute: (id: string) => ({ provider: "test", expected: id }),
@@ -230,6 +238,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.saveMessages.mockReset();
   mocks.settle.mockReset();
+  mocks.serveExact.mockReset().mockReturnValue(false);
+  mocks.language.mockReset().mockReturnValue({});
   mocks.updateMessage.mockResolvedValue(true);
   mocks.writes.length = 0;
   mocks.streams.length = 0;
@@ -338,6 +348,61 @@ it("uses the same valid UUID for the Stream row and the resumable Redis stream",
     vi.unstubAllEnvs();
   }
 });
+
+it("reserves and settles the admitted model for a saved Mini chat", async () => {
+  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const selected = "google/gemini-2.5-flash-lite";
+  const requested = "openai/gpt-5-mini";
+  mocks.serveExact.mockImplementation((name: string) => name === selected);
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
+  mocks.prior.mockResolvedValue([
+    {
+      id: "old",
+      chatId: id,
+      role: "user",
+      parts: [{ type: "text", text: "Earlier turn" }],
+      attachments: [],
+      createdAt: new Date(),
+    },
+  ]);
+  const response = await POST(
+    post({ selectedChatModel: requested, message: message() })
+  );
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(mocks.language).toHaveBeenCalledWith(
+    selected,
+    expect.objectContaining({ admittedModels: [selected] })
+  );
+  expect(mocks.reserve).toHaveBeenCalledWith(
+    expect.objectContaining({ event: "chat_message", quantity: 1 })
+  );
+  expect(mocks.settle).toHaveBeenCalledWith(
+    expect.objectContaining({ reservationId: "reservation-1", outcome: "keep" })
+  );
+  expect(mocks.writes).toContainEqual(
+    expect.objectContaining({
+      type: "data-run-report",
+      data: expect.objectContaining({
+        model: expect.objectContaining({ requested }),
+        routing: expect.objectContaining({ selected }),
+      }),
+    })
+  );
+});
+
+it.each(["openai/gpt-5-mini", "openai/gpt-6-luna"])(
+  "refuses %s before reserving when no eligible model is available",
+  async (selectedChatModel) => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const response = await POST(post({ selectedChatModel, message: message() }));
+    expect(response.status).toBe(400);
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.language).not.toHaveBeenCalled();
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(mocks.title).not.toHaveBeenCalled();
+  }
+);
 
 it("reports recorded usage at catalog price without claiming a settled charge", async () => {
   const { POST } = await import("@/app/(chat)/api/chat/route");

@@ -1,3 +1,4 @@
+import { normalizeModelId } from "../model-aliases";
 import type { TaskClassification, TaskType } from "./classifier";
 import { gatewayCreditActive } from "./gateway-credit";
 import { isAccessDenied, isCircuitOpen } from "./health";
@@ -6,14 +7,15 @@ import {
   MODEL_REGISTRY,
   type ModelTier,
   type RegistryModel,
+  registryModel,
 } from "./registry";
 
 /**
  * Smart model router.
  *
  * The user picks a routing mode from the model picker ("route:auto", "route:fast", ...) or a
- * concrete model. A concrete model is MANUAL and is never replaced by the router; only the
- * provider fallback can serve another model, and the run report says so.
+ * concrete model. Current manual choices stay unchanged. A retired choice
+ * must pass admission or resolve to a verified, affordable fallback.
  *
  * Candidates must be listed by the gateway, servable by this deployment, allowed by the plan,
  * closed-circuit, and support what the task needs (tools for agent work, vision for images).
@@ -119,22 +121,106 @@ export class NoEligibleModelError extends Error {
   }
 }
 
+function rejectionReason(
+  model: RegistryModel,
+  input: RouteInput,
+  estimate: number | null
+): string | null {
+  if (!model.listed || input.unavailable.has(model.id)) {
+    return "provider not configured or model not listed";
+  }
+  if (model.awaitingAccessVerification) {
+    return "model access unverified";
+  }
+  if (
+    (model.gatewayAccess === "credit" && !gatewayCreditActive()) ||
+    isAccessDenied(model.id)
+  ) {
+    return "gateway account has no credit for this model";
+  }
+  if (model.paid && !input.allowPaid) {
+    return "needs a paid plan";
+  }
+  if (!model.tools || (input.task.needsVision && !model.vision)) {
+    return model.tools ? "no vision" : "no tool calling";
+  }
+  if (
+    model.contextWindow !== null &&
+    input.inputTokens > model.contextWindow * 0.8
+  ) {
+    return "context too small";
+  }
+  if (isCircuitOpen(model.id)) {
+    return "circuit open after recent failures";
+  }
+  if (estimate === null || estimate > input.costCeilingUsd) {
+    return "price unknown or estimate exceeds the request ceiling";
+  }
+  return null;
+}
+
+function routeManual(input: RouteInput, originalId: string): RouteDecision {
+  const modelId = normalizeModelId(originalId);
+  const target = registryModel(modelId);
+  const estimate = costUsd(
+    modelId,
+    input.inputTokens,
+    EXPECTED_OUTPUT[input.task.type]
+  );
+  const retired = originalId !== modelId;
+  if (retired) {
+    if (
+      !target ||
+      !Number.isFinite(input.costCeilingUsd) ||
+      input.costCeilingUsd < 0 ||
+      estimate === null
+    ) {
+      throw new NoEligibleModelError();
+    }
+    const denied = rejectionReason(target, input, estimate);
+    if (denied) {
+      const unavailable = new Set(input.unavailable);
+      for (const model of MODEL_REGISTRY) {
+        if (model.gatewayAccess !== "verified") {
+          unavailable.add(model.id);
+        }
+      }
+      const fallback = routeModel({
+        ...input,
+        mode: "auto",
+        allowPaid: false,
+        task: {
+          ...input.task,
+          needsVision: input.task.needsVision || target.vision,
+        },
+        unavailable,
+        costCeilingUsd: Math.min(input.costCeilingUsd, estimate),
+      });
+      return {
+        ...fallback,
+        mode: "manual",
+        reason: `manual: saved selection fallback (${denied}). ${fallback.reason}`,
+      };
+    }
+  } else if (target?.awaitingAccessVerification) {
+    throw new NoEligibleModelError();
+  }
+  return {
+    mode: "manual",
+    modelId,
+    reason: retired
+      ? "manual: saved selection resolved to an eligible replacement"
+      : "manual: the user chose this model",
+    estimatedCostUsd: estimate,
+    candidates: [modelId],
+    rejected: [],
+  };
+}
+
 export function routeModel(input: RouteInput): RouteDecision {
   const outputTokens = EXPECTED_OUTPUT[input.task.type];
   if (input.mode === "manual" && input.manualModelId) {
-    return {
-      mode: "manual",
-      modelId: input.manualModelId,
-      reason:
-        "manual: the user chose this model; the router does not replace it",
-      estimatedCostUsd: costUsd(
-        input.manualModelId,
-        input.inputTokens,
-        outputTokens
-      ),
-      candidates: [input.manualModelId],
-      rejected: [],
-    };
+    return routeManual(input, input.manualModelId);
   }
 
   if (!Number.isFinite(input.costCeilingUsd) || input.costCeilingUsd < 0) {
@@ -146,27 +232,11 @@ export function routeModel(input: RouteInput): RouteDecision {
   const rejected: Array<{ id: string; why: string }> = [];
   const eligible: RegistryModel[] = [];
   for (const model of MODEL_REGISTRY) {
-    const why = model.listed
-      ? input.unavailable.has(model.id)
-        ? "provider not configured"
-        : (model.gatewayAccess === "credit" && !gatewayCreditActive()) ||
-            isAccessDenied(model.id)
-          ? "gateway account has no credit for this model"
-          : model.paid && !input.allowPaid
-            ? "needs a paid plan"
-            : model.tools
-              ? input.task.needsVision && !model.vision
-                ? "no vision"
-                : model.contextWindow !== null &&
-                    input.inputTokens > model.contextWindow * 0.8
-                  ? "context too small"
-                  : isCircuitOpen(model.id)
-                    ? "circuit open after recent failures"
-                    : cost(model) > input.costCeilingUsd
-                      ? "price unknown or estimate exceeds the request ceiling"
-                      : null
-              : "no tool calling"
-      : "not served by the gateway";
+    const why = rejectionReason(
+      model,
+      input,
+      costUsd(model.id, input.inputTokens, outputTokens)
+    );
     if (why) {
       rejected.push({ id: model.id, why });
     } else {

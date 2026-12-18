@@ -24,20 +24,24 @@ export interface RegistryModel {
   contextWindow: number | null;
   inUsdPerMTok: number | null;
   outUsdPerMTok: number | null;
+  /** Standard service tier, no cache discount; applies at the catalog's input-token threshold. */
+  longContextPricing?: {
+    fromInputTokens: number;
+    inUsdPerMTok: number;
+    outUsdPerMTok: number;
+  };
   tier: ModelTier;
   /** 1 (basic) to 5 (strongest), declared. */
   quality: number;
   /** Needs a paid plan (same list as paidModelIds). */
   paid: boolean;
   /**
-   * What the AI Gateway account needs to call this model, verified against the gateway on
-   * 2026-12-11 with one short request per model:
-   * - "verified": answered on the account's free tier.
-   * - "credit": refused on the free tier ("Free tier users do not have access to this model").
-   *   It becomes servable only once the account holds AI Gateway credit, which the server
-   *   checks itself (gateway-credit.ts) and never assumes.
+   * A verified model answered on the free tier. A credit model requires
+   * an active credit signal, which alone cannot establish per-model access.
    */
   gatewayAccess: "verified" | "credit";
+  /** Block all execution pending independent verification for this model. */
+  awaitingAccessVerification?: boolean;
 }
 
 export const REGISTRY_SNAPSHOT_DATE = "2026-12-11";
@@ -72,6 +76,70 @@ export const MODEL_REGISTRY: RegistryModel[] = [
     quality: 3,
     paid: false,
     gatewayAccess: "verified",
+  },
+  // Catalog rates from 2026-12-12. Account access has not been verified.
+  {
+    id: "openai/gpt-6-luna",
+    provider: "openai",
+    listed: true,
+    tools: true,
+    vision: true,
+    reasoning: true,
+    contextWindow: 1_050_000,
+    inUsdPerMTok: 0.1,
+    outUsdPerMTok: 0.5,
+    longContextPricing: {
+      fromInputTokens: 272_001,
+      inUsdPerMTok: 0.2,
+      outUsdPerMTok: 0.75,
+    },
+    tier: "economy",
+    quality: 2,
+    paid: true,
+    gatewayAccess: "credit",
+    awaitingAccessVerification: true,
+  },
+  {
+    id: "openai/gpt-6.1-terra",
+    provider: "openai",
+    listed: true,
+    tools: true,
+    vision: true,
+    reasoning: true,
+    contextWindow: 1_050_000,
+    inUsdPerMTok: 1,
+    outUsdPerMTok: 5,
+    longContextPricing: {
+      fromInputTokens: 272_001,
+      inUsdPerMTok: 2,
+      outUsdPerMTok: 7.5,
+    },
+    tier: "balanced",
+    quality: 4,
+    paid: true,
+    gatewayAccess: "credit",
+    awaitingAccessVerification: true,
+  },
+  {
+    id: "openai/gpt-6.2-sol",
+    provider: "openai",
+    listed: true,
+    tools: true,
+    vision: true,
+    reasoning: true,
+    contextWindow: 1_050_000,
+    inUsdPerMTok: 2,
+    outUsdPerMTok: 10,
+    longContextPricing: {
+      fromInputTokens: 272_001,
+      inUsdPerMTok: 4,
+      outUsdPerMTok: 15,
+    },
+    tier: "powerful",
+    quality: 5,
+    paid: true,
+    gatewayAccess: "credit",
+    awaitingAccessVerification: true,
   },
   // groq/* ids go to Groq when GROQ_API_KEY is set, otherwise to the same open model on the gateway.
   {
@@ -185,18 +253,14 @@ export function registryModel(id: string): RegistryModel | undefined {
   return MODEL_REGISTRY.find((model) => model.id === id);
 }
 
-/**
- * Ids the AI Gateway account cannot call right now: the "credit" models while the server has not
- * seen the account answer with credit (gateway-credit.ts). Requesting one would only fail and fall
- * back, so the chat route substitutes before the call, the router skips it and the picker says why.
- */
+/** A generic credit probe never establishes access to unverified models. */
 export function gatewayDeniedModelIds(): string[] {
-  if (gatewayCreditActive()) {
-    return [];
-  }
-  return MODEL_REGISTRY.filter((model) => model.gatewayAccess === "credit").map(
-    (model) => model.id
-  );
+  const hasCredit = gatewayCreditActive();
+  return MODEL_REGISTRY.filter(
+    (model) =>
+      model.awaitingAccessVerification ||
+      (model.gatewayAccess === "credit" && !hasCredit)
+  ).map((model) => model.id);
 }
 
 /** Selectable ids the gateway no longer serves. */
@@ -230,8 +294,14 @@ export function costUsd(
   ) {
     return null;
   }
+  const tier = model.longContextPricing;
+  const longContext = tier && inputTokens >= tier.fromInputTokens;
+  const inputPrice = longContext ? tier.inUsdPerMTok : model.inUsdPerMTok;
+  const outputPrice = longContext ? tier.outUsdPerMTok : model.outUsdPerMTok;
+  if (inputPrice < 0 || outputPrice < 0) {
+    return null;
+  }
   const estimate =
-    (inputTokens * model.inUsdPerMTok + outputTokens * model.outUsdPerMTok) /
-    1_000_000;
+    (inputTokens * inputPrice + outputTokens * outputPrice) / 1_000_000;
   return Number.isFinite(estimate) ? estimate : null;
 }

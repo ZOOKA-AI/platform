@@ -133,6 +133,31 @@ describe("provider configuration", () => {
 });
 
 describe("resolving the model", () => {
+  test("keeps the existing verified Mini mapping for saved workers", () => {
+    assert.deepEqual(
+      resolveAgentModel({
+        modelProvider: "gateway",
+        modelId: "openai/gpt-5-mini",
+      }),
+      { provider: "gateway", model: "openai/gpt-4.1-mini" }
+    );
+  });
+
+  test("a saved alias never invokes an unverified model", async () => {
+    const agentId = await makeAgent({ modelId: "openai/gpt-5-nano" });
+    const fetchImpl = vi.fn();
+    const result = await invokeAgentModel(
+      { agentId, organizationId: ORG_A, prompt: "hello" },
+      { env, fetchImpl }
+    );
+    assert.deepEqual(result, {
+      ok: false,
+      code: "model_access_unverified",
+      invoked: false,
+    });
+    assert.equal(fetchImpl.mock.calls.length, 0);
+  });
+
   test("an unconfigured model is refused, not defaulted", () => {
     assert.deepEqual(
       resolveAgentModel({ modelProvider: null, modelId: null }),

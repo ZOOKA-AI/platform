@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/models/availability/route";
 import { gatewayCreditProbe } from "@/lib/ai/providers";
+import { resetGatewayCredit } from "@/lib/ai/routing/gateway-credit";
 import {
   createTurnModelHealth,
   isCircuitOpen,
@@ -36,6 +37,23 @@ describe("per-turn model health in the picker", () => {
   afterEach(() => {
     vi.useRealTimers();
     resetModelHealth();
+    resetGatewayCredit();
+  });
+
+  it("keeps unverified models unavailable without suggesting a top-up", async () => {
+    vi.mocked(gatewayCreditProbe).mockReturnValueOnce(async () => undefined);
+    const response = await GET(
+      new NextRequest("https://example.invalid/api/models/availability")
+    );
+    const body = await response.json();
+    for (const id of [
+      "openai/gpt-6-luna",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6.2-sol",
+    ]) {
+      expect(body.unavailable).toContain(id);
+      expect(body.needsCredit).not.toContain(id);
+    }
   });
 
   it("refreshes only circuit state without probing the gateway or caching the snapshot", async () => {

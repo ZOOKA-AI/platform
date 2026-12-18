@@ -34,6 +34,7 @@ describe("message units follow model cost", () => {
     expect(messageUnits(DEFAULT_CHAT_MODEL)).toBe(1);
     for (const id of [
       "google/gemini-2.5-flash-lite",
+      "openai/gpt-6-luna",
       "groq/gpt-oss-120b",
       "groq/gpt-oss-20b",
       "anthropic/claude-haiku-5.5",
@@ -45,6 +46,8 @@ describe("message units follow model cost", () => {
   it("charges dearer models enough units to cover provider cost plus the margin", () => {
     // Priced on the plan where a unit earns least (Business: $49 / 100,000 = $0.00049).
     expect(UNIT_REVENUE_USD).toBeCloseTo(0.000_49, 8);
+    expect(messageUnits("openai/gpt-6.1-terra")).toBe(14);
+    expect(messageUnits("openai/gpt-6.2-sol")).toBe(27);
     expect(messageUnits("google/gemini-3.1-pro-preview")).toBe(30);
     expect(messageUnits("anthropic/claude-sonnet-5.5")).toBe(27);
     expect(messageUnits("spacexai/grok-4.20-reasoning")).toBe(11);
@@ -84,6 +87,8 @@ describe("message units follow model cost", () => {
     expect(
       messageUnits("spacexai/grok-4.20-non-reasoning", undefined, "free")
     ).toBe(3);
+    expect(messageUnits("openai/gpt-6.1-terra", undefined, "pro")).toBe(4);
+    expect(messageUnits("openai/gpt-6.2-sol", undefined, "pro")).toBe(7);
     expect(messageUnits(DEFAULT_CHAT_MODEL, undefined, "business")).toBe(1);
     for (const plan of ["pro", "business"]) {
       for (const model of chatModels) {
@@ -142,6 +147,8 @@ describe("every selectable model is priced, servable by design and aliased from 
     expect(normalizeModelId("openai/gpt-4.1-mini")).toBe("openai/gpt-4.1-mini");
     expect(normalizeModelId("route:auto")).toBe("route:auto");
     expect(normalizeModelId("constructor")).toBe("constructor");
+    expect(normalizeModelId("openai/gpt-5-mini")).toBe("openai/gpt-6-luna");
+    expect(messageUnits(normalizeModelId("openai/gpt-5-mini"))).toBe(1);
   });
 });
 
@@ -171,7 +178,11 @@ describe("gateway credit is computed from a real answer, never declared", () => 
     expect(gatewayCreditActive()).toBe(false);
     resetGatewayCredit();
     expect(await refreshGatewayCredit(async () => undefined)).toBe("active");
-    expect(gatewayDeniedModelIds()).toEqual([]);
+    expect(gatewayDeniedModelIds()).toEqual([
+      "openai/gpt-6-luna",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6.2-sol",
+    ]);
   });
 
   it("caches the answer and probes once for concurrent callers", async () => {
@@ -236,6 +247,14 @@ describe("saved agents", () => {
       provider: "gateway",
       model: "anthropic/claude-sonnet-5.5",
     });
+    for (const [saved, model] of [
+      ["openai/gpt-5-mini", "openai/gpt-6-luna"],
+      ["openai/o3-pro", "openai/gpt-6.2-sol"],
+    ] as const) {
+      expect(
+        resolveAgentModel({ modelProvider: "gateway", modelId: saved })
+      ).toEqual({ provider: "gateway", model });
+    }
     expect(
       resolveAgentModel({ modelProvider: null, modelId: "made/up" })
     ).toEqual({ error: "model_not_allowed:made/up" });

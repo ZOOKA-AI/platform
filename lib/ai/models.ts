@@ -1,4 +1,5 @@
 // Curated list of top models from Vercel AI Gateway
+import { normalizeModelId } from "./model-aliases";
 import { registryModel } from "./routing/registry";
 
 export const DEFAULT_CHAT_MODEL = "openai/gpt-4.1-mini";
@@ -24,6 +25,24 @@ export const chatModels: ChatModel[] = [
     name: "GPT-4.1 Mini",
     provider: "openai",
     description: "Fast and cost-effective for simple tasks",
+  },
+  {
+    id: "openai/gpt-6-luna",
+    name: "GPT-6 Luna",
+    provider: "openai",
+    description: "Economical reasoning and tool use",
+  },
+  {
+    id: "openai/gpt-6.1-terra",
+    name: "GPT-6.1 Terra",
+    provider: "openai",
+    description: "Balanced reasoning and tool use",
+  },
+  {
+    id: "openai/gpt-6.2-sol",
+    name: "GPT-6.2 Sol",
+    provider: "openai",
+    description: "Advanced reasoning for complex tasks",
   },
   // Google
   {
@@ -73,31 +92,11 @@ export const chatModels: ChatModel[] = [
   },
 ];
 
-/**
- * Ids the picker used to offer that the gateway no longer serves (or that were replaced by a
- * newer, cheaper model of the same family on 2026-12-11). A saved selection or an old chat that
- * still names one is read as its replacement instead of being refused.
- */
-export const LEGACY_MODEL_ALIASES: Readonly<Record<string, string>> = {
-  "anthropic/claude-haiku-4.5": "anthropic/claude-haiku-5.5",
-  "google/gemini-3-pro-preview": "google/gemini-3.1-pro-preview",
-  "xai/grok-4.1-fast-non-reasoning": "spacexai/grok-4.20-non-reasoning",
-  "anthropic/claude-3.7-sonnet-thinking": "anthropic/claude-sonnet-5.5",
-  "xai/grok-code-fast-1-thinking": "spacexai/grok-4.20-reasoning",
-  // Taken out of the picker on 2026-12-13 at the owner's request; saved chats keep working on
-  // the default OpenAI model until a verified successor is listed.
-  "openai/gpt-5-mini": "openai/gpt-4.1-mini",
-};
-
-export function normalizeModelId(modelId: string): string {
-  return Object.hasOwn(LEGACY_MODEL_ALIASES, modelId)
-    ? LEGACY_MODEL_ALIASES[modelId]
-    : modelId;
-}
+export { LEGACY_MODEL_ALIASES, normalizeModelId } from "./model-aliases";
 
 export function modelSupportsTools(modelId: string) {
   // The registry records tool support per model, from the gateway's own tags.
-  const known = registryModel(modelId);
+  const known = registryModel(normalizeModelId(modelId));
   if (known) {
     return known.tools;
   }
@@ -110,6 +109,9 @@ export function modelSupportsTools(modelId: string) {
 // Group models by provider for UI
 export const allowedModelIds = new Set(chatModels.map((m) => m.id));
 export const paidModelIds = new Set([
+  "openai/gpt-6-luna",
+  "openai/gpt-6.1-terra",
+  "openai/gpt-6.2-sol",
   "google/gemini-3.1-pro-preview",
   "anthropic/claude-sonnet-5.5",
   "spacexai/grok-4.20-reasoning",

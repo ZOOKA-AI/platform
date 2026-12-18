@@ -8,6 +8,7 @@ import { isAccessDenied, isCircuitOpen } from "@/lib/ai/routing/health";
 import {
   delistedModelIds,
   gatewayDeniedModelIds,
+  registryModel,
 } from "@/lib/ai/routing/registry";
 import { messageUnits } from "@/lib/ai/usage-units";
 
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
   // Credit models are listed as available only after the gateway answered one (computed).
   const probe = gatewayCreditProbe();
   await refreshGatewayCreditWithin(probe);
-  const credit = new Set(gatewayDeniedModelIds());
+  const denied = gatewayDeniedModelIds();
   return NextResponse.json(
     {
       // Plus ids the AI Gateway no longer serves: picking one only ever produced the fallback
@@ -40,13 +41,15 @@ export async function GET(request: NextRequest) {
         ...new Set([
           ...unavailableModelIds(ids, process.env),
           ...delistedModelIds(),
-          ...credit,
+          ...denied,
         ]),
       ],
       ...health,
       // Of those, the ones waiting only for AI Gateway credit, so the picker can say so.
       // Only where the gateway serves them: elsewhere credit would not help, and the picker says so.
-      needsCredit: probe ? [...credit] : [],
+      needsCredit: probe
+        ? denied.filter((id) => !registryModel(id)?.awaitingAccessVerification)
+        : [],
       // Quota units one typical message uses on each model, per plan (usage-units.ts).
       unitsByPlan: Object.fromEntries(
         (["free", "pro", "business"] as const).map((plan) => [

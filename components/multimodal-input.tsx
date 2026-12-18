@@ -54,6 +54,7 @@ import {
   normalizeModelId,
   paidModelIds,
 } from "@/lib/ai/models";
+import { isRetiredOpenAISelection } from "@/lib/ai/model-aliases";
 import { registryModel } from "@/lib/ai/routing/registry";
 import {
   type QueuedMessage,
@@ -1140,6 +1141,9 @@ function modelBlockedReason(
   canUseAgentMode: boolean
 ): string | null {
   const { unavailable, needsCredit, accessDenied, coolingDown } = availability;
+  if (registryModel(modelId)?.awaitingAccessVerification) {
+    return "لم يتم تأكيد إتاحة النموذج لهذا الحساب بعد";
+  }
   // A plan limit is the user's to fix, so it is named first, even before missing gateway credit.
   if (!canUseAgentMode && paidModelIds.has(modelId)) {
     return "يحتاج خطة مدفوعة";
@@ -1160,17 +1164,21 @@ function modelBlockedReason(
   return null;
 }
 
-// Keep the displayed model and the composer on the same decision. Only the
-// gateway's documented credit substitution may preserve a blocked saved pick.
+// The server selects the replacement for a retired OpenAI choice after
+// checking the actual turn, the user's plan and the available providers.
 function resolveComposerModel(
   selectedModelId: string,
   availability: ReturnType<typeof useModelAvailability>,
   canUseAgentMode: boolean
 ) {
   const { unavailable, fallbackId, needsCredit } = availability;
-  const routingOption = ROUTING_OPTIONS.find(
-    (option) => option.id === selectedModelId
-  );
+  const routingOption = isRetiredOpenAISelection(selectedModelId)
+    ? {
+        id: selectedModelId,
+        name: "اختيار بديل تلقائي",
+        description: "يختار الخادم نموذجًا متاحًا ضمن حدود التكلفة",
+      }
+    : ROUTING_OPTIONS.find((option) => option.id === selectedModelId);
   const selectedModel = routingOption
     ? {
         id: routingOption.id,

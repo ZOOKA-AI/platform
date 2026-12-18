@@ -6,6 +6,7 @@ import {
   modelSupportsTools,
   normalizeModelId,
 } from "@/lib/ai/models";
+import { registryModel } from "@/lib/ai/routing/registry";
 import { db } from "@/lib/db/queries";
 import {
   agentIdentity as schemaAgentIdentity,
@@ -143,7 +144,13 @@ export function resolveAgentModel(agent: {
     return { error: "model_not_configured" };
   }
   // An agent saved with a retired id (e.g. claude-3.7-sonnet-thinking) runs on its replacement.
-  const modelId = normalizeModelId(agent.modelId);
+  const target = normalizeModelId(agent.modelId);
+  // Preserve the existing worker mapping until Luna is independently verified.
+  const modelId =
+    agent.modelId === "openai/gpt-5-mini" &&
+    registryModel(target)?.awaitingAccessVerification
+      ? "openai/gpt-4.1-mini"
+      : target;
 
   // The registry id is "provider/model". An explicit provider column wins when it disagrees, because an
   // operator may deliberately point a model id at a compatible endpoint.
@@ -206,6 +213,11 @@ export async function invokeAgentModel(
   const resolved = resolveAgentModel(agent);
   if ("error" in resolved) {
     return { ok: false, code: resolved.error, invoked: false };
+  }
+
+  // Resolving a saved alias is not authorization to call an unverified model.
+  if (registryModel(resolved.model)?.awaitingAccessVerification) {
+    return { ok: false, code: "model_access_unverified", invoked: false };
   }
 
   const providers = modelProviders(env);

@@ -176,7 +176,7 @@ test("the fallback model receives none of the requested model's reasoning", () =
 
 test("the OpenAI request boundary applies it; other providers' prompts are untouched", async () => {
   const openai = restrictedModelFallbackMiddleware(
-    "openai/gpt-5-mini",
+    "openai/gpt-6.1-terra",
     {},
     () => {
       throw new Error("Unexpected fallback");

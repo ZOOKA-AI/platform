@@ -21,6 +21,7 @@ export interface AgentPreset {
 const SERVABLE_ORDER = [
   "openai/gpt-4.1-mini",
   "google/gemini-2.5-flash-lite",
+  "groq/gpt-oss-120b",
 ] as const;
 
 export const agentPresets: readonly AgentPreset[] = [
