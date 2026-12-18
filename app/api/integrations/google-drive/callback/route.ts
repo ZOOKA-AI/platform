@@ -12,7 +12,10 @@ import {
   getGoogleDriveOAuthConfig,
   saveGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/server";
-import { parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
+import {
+  GOOGLE_CONSENT_SCOPES,
+  parseGoogleDriveTokens,
+} from "@/lib/integrations/google-drive/token-response";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 
 function finish(result: string, stage?: string) {
@@ -66,6 +69,12 @@ export async function GET(request: Request) {
   if (requestUrl.searchParams.has("error")) {
     return done("cancelled");
   }
+  if (
+    requestUrl.searchParams.getAll("state").length > 1 ||
+    requestUrl.searchParams.getAll("code").length > 1
+  ) {
+    return done("error", "state_binding");
+  }
   if (!state || !code || !stateCookie || !verifier) {
     return done(
       "error",
@@ -79,9 +88,9 @@ export async function GET(request: Request) {
     );
   }
 
-  let stateBinding: ReturnType<typeof verifyGoogleDriveOAuthState>;
+  let stateBinding: Awaited<ReturnType<typeof verifyGoogleDriveOAuthState>>;
   try {
-    stateBinding = verifyGoogleDriveOAuthState(
+    stateBinding = await verifyGoogleDriveOAuthState(
       state,
       decodeURIComponent(stateCookie),
       config.authSecret
@@ -100,6 +109,7 @@ export async function GET(request: Request) {
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: config.clientId,
@@ -118,7 +128,11 @@ export async function GET(request: Request) {
       return done("error", `token_${response.status}`);
     }
     const value = await response.json();
-    const tokens = parseGoogleDriveTokens(value);
+    const tokens = parseGoogleDriveTokens(
+      value,
+      undefined,
+      GOOGLE_CONSENT_SCOPES[stateBinding.profile]
+    );
     try {
       // The exchange must finish before a tenant transaction starts. Use the
       // authenticated workspace already checked against the signed state.

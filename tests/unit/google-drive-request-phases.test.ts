@@ -10,7 +10,10 @@ import {
   GOOGLE_DRIVE_STATE_COOKIE,
   GOOGLE_DRIVE_VERIFIER_COOKIE,
 } from "@/lib/integrations/google-drive/oauth-state";
-import { GOOGLE_DRIVE_SCOPE } from "@/lib/integrations/google-drive/token-response";
+import {
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SEND_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 
 const actor = {
   organizationId: "11111111-1111-4111-8111-111111111111",
@@ -83,7 +86,10 @@ vi.mock("@/lib/integrations/oauth/store", () => ({
   },
 }));
 
+let returnedScope = GOOGLE_DRIVE_SCOPE;
+
 beforeEach(({ expect }) => {
+  returnedScope = GOOGLE_DRIVE_SCOPE;
   vi.clearAllMocks();
   queries.saveGoogleDriveConnection.mockImplementation(async (row) => {
     recordQuery(row.organizationId);
@@ -120,6 +126,7 @@ beforeEach(({ expect }) => {
     expect
       .soft(commanderActiveDb(), "Google HTTP outside a DB phase")
       .toBeNull();
+    expect.soft(init.redirect).toBe("error");
     const form = init.body as URLSearchParams;
     if (url === "https://oauth2.googleapis.com/revoke") {
       expect.soft(form.get("token")).toBe("synthetic-refresh");
@@ -132,7 +139,7 @@ beforeEach(({ expect }) => {
       access_token: "synthetic-new",
       refresh_token: "synthetic-refresh",
       expires_in: 3600,
-      scope: GOOGLE_DRIVE_SCOPE,
+      scope: returnedScope,
     });
   });
 });
@@ -145,11 +152,12 @@ afterEach(({ expect }) => {
   }
 });
 
-function requestFor(organizationId: string, userId: string) {
-  const { nonce, cookie } = createGoogleDriveOAuthState(
+async function requestFor(organizationId: string, userId: string) {
+  const { nonce, cookie } = await createGoogleDriveOAuthState(
     organizationId,
     userId,
-    "synthetic-auth"
+    "synthetic-auth",
+    "workspace-read"
   );
   return new Request(
     `${redirect}?code=synthetic&state=${nonce}&organizationId=${otherOrg}`,
@@ -163,7 +171,7 @@ function requestFor(organizationId: string, userId: string) {
 
 it("exchanges the code before saving the grant under the signed-in admin", async () => {
   const response = await callback(
-    requestFor(actor.organizationId, actor.userId)
+    await requestFor(actor.organizationId, actor.userId)
   );
   expect(response.headers.get("location")).toContain("googleDrive=connected");
   expect(events).toEqual(["authorization_code", "save"]);
@@ -175,7 +183,7 @@ it.each([
 ])(
   "rejects signed state for a different workspace or user (%s, %s) before exchange",
   async (org, user) => {
-    const response = await callback(requestFor(org, user));
+    const response = await callback(await requestFor(org, user));
     expect(response.headers.get("location")).toContain("stage=state_binding");
     expect(events).toEqual([]);
     expect(recordQuery).not.toHaveBeenCalled();
@@ -205,4 +213,30 @@ it("revokes outside the read phase and conditionally deletes the same workspace 
     organizationId: actor.organizationId,
     connectionId: connection.connectionId,
   });
+});
+
+it("does not save broader permissions than the authenticated choice", async () => {
+  returnedScope = `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`;
+  const response = await callback(
+    await requestFor(actor.organizationId, actor.userId)
+  );
+  expect(response.headers.get("location")).toContain("googleDrive=error");
+  expect(events).toEqual(["authorization_code"]);
+  expect(queries.saveGoogleDriveConnection).not.toHaveBeenCalled();
+});
+
+it("rejects an ambiguous callback before exchanging its code", async () => {
+  const request = await requestFor(actor.organizationId, actor.userId);
+  const response = await callback(
+    new Request(`${request.url}&code=other`, { headers: request.headers })
+  );
+  expect(response.headers.get("location")).toContain("stage=state_binding");
+  expect(events).toEqual([]);
+});
+
+it("never replaces a restricted grant with a broader refresh", async () => {
+  returnedScope = `${GOOGLE_DRIVE_SCOPE} ${GOOGLE_GMAIL_SEND_SCOPE}`;
+  await status();
+  expect(events).toEqual(["read", "read", "refresh_token"]);
+  expect(queries.updateGoogleDriveConnectionIfUnchanged).not.toHaveBeenCalled();
 });

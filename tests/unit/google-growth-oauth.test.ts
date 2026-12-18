@@ -73,6 +73,10 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 
 import {
+  createGoogleDriveOAuthState,
+  verifyGoogleDriveOAuthState,
+} from "@/lib/integrations/google-drive/oauth-state";
+import {
   createGrowthOAuthState,
   verifyGrowthOAuthState,
 } from "@/lib/integrations/google-growth/oauth-state";
@@ -84,6 +88,7 @@ import {
   grantedGrowthScopes,
   isGrowthTokenFresh,
   missingGrowthScopes,
+  validatedGrowthGrant,
 } from "@/lib/integrations/google-growth/scopes";
 import {
   decryptGrowthTokens,
@@ -167,18 +172,57 @@ describe("growth scopes", () => {
 });
 
 describe("oauth state", () => {
-  test("binds the state to one organization and user", () => {
-    const { nonce, cookie } = createGrowthOAuthState(ORG, USER, AUTH_SECRET);
-    const binding = verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET);
+  test("binds the state to one organization and user", async () => {
+    const { nonce, cookie } = await createGrowthOAuthState(
+      ORG,
+      USER,
+      AUTH_SECRET
+    );
+    const binding = await verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET);
     expect(binding).toEqual({ organizationId: ORG, userId: USER });
   });
 
-  test("rejects a foreign secret and a swapped nonce", () => {
-    const { nonce, cookie } = createGrowthOAuthState(ORG, USER, AUTH_SECRET);
-    expect(verifyGrowthOAuthState(nonce, cookie, "other-secret")).toBeNull();
+  test("rejects a foreign secret and a swapped nonce", async () => {
+    const { nonce, cookie } = await createGrowthOAuthState(
+      ORG,
+      USER,
+      AUTH_SECRET
+    );
     expect(
-      verifyGrowthOAuthState("different-nonce", cookie, AUTH_SECRET)
+      await verifyGrowthOAuthState(nonce, cookie, "other-secret")
     ).toBeNull();
+    expect(
+      await verifyGrowthOAuthState("A".repeat(43), cookie, AUTH_SECRET)
+    ).toBeNull();
+  });
+
+  test("never accepts state created for the other flow", async () => {
+    const drive = await createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET);
+    expect(
+      await verifyGrowthOAuthState(drive.nonce, drive.cookie, AUTH_SECRET)
+    ).toBeNull();
+    const growth = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
+    expect(
+      await verifyGoogleDriveOAuthState(
+        growth.nonce,
+        growth.cookie,
+        AUTH_SECRET
+      )
+    ).toBeNull();
+  });
+
+  test("Growth cannot store a wider or unrelated grant", () => {
+    expect(validatedGrowthGrant("")).toBeNull();
+    expect(validatedGrowthGrant("unknown-scope")).toBeNull();
+    expect(
+      validatedGrowthGrant(
+        GOOGLE_GROWTH_SCOPE_STRING,
+        GOOGLE_ANALYTICS_READ_SCOPE
+      )
+    ).toBeNull();
+    expect(validatedGrowthGrant(GOOGLE_ANALYTICS_READ_SCOPE)).toBe(
+      GOOGLE_ANALYTICS_READ_SCOPE
+    );
   });
 });
 

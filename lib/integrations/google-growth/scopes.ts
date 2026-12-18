@@ -44,6 +44,23 @@ export function grantedGrowthScopes(
   return GOOGLE_GROWTH_SCOPES.filter((required) => granted.has(required));
 }
 
+/** Keep the stored token within both the requested and previously granted scopes. */
+export function validatedGrowthGrant(
+  reported: string,
+  previous?: string
+): string | null {
+  const allowed = new Set<string>(
+    previous === undefined
+      ? GOOGLE_GROWTH_SCOPES
+      : grantedGrowthScopes(previous)
+  );
+  const actual = new Set(reported.split(/\s+/).filter(Boolean));
+  if (actual.size === 0 || [...actual].some((scope) => !allowed.has(scope))) {
+    return null;
+  }
+  return [...actual].join(" ");
+}
+
 export function missingGrowthScopes(
   scope: string | null | undefined
 ): string[] {

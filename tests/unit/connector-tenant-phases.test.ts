@@ -160,7 +160,7 @@ function encryptedGoogle(accessToken: string, expiresAt: number) {
       accessToken,
       refreshToken: "synthetic-refresh",
       expiresAt,
-      scope: "synthetic-scope",
+      scope: "https://www.googleapis.com/auth/drive.readonly",
     }),
     GOOGLE_KEY
   );

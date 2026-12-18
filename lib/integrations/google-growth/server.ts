@@ -20,6 +20,7 @@ import {
   isGrowthTokenFresh,
   isRevokedGrowthGrant,
   missingGrowthScopes,
+  validatedGrowthGrant,
 } from "@/lib/integrations/google-growth/scopes";
 
 export const GROWTH_REDIRECT_PATH = "/api/integrations/google-growth/callback";
@@ -201,6 +202,7 @@ export async function getGrowthAccessToken(
   try {
     const response = await fetch(TOKEN_URL, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: config.clientId,
@@ -221,7 +223,7 @@ export async function getGrowthAccessToken(
           : undefined;
       // Log the provider's error code only, never tokens or payload bodies.
       console.error("Growth token refresh rejected", {
-        error: typeof errorCode === "string" ? errorCode : "unknown",
+        revoked: isRevokedGrowthGrant(errorCode),
         status: response.status,
       });
       if (isRevokedGrowthGrant(errorCode)) {
@@ -241,11 +243,19 @@ export async function getGrowthAccessToken(
       })
       .parse(result);
 
+    const scope = validatedGrowthGrant(
+      refreshed.scope ?? tokens.scope,
+      tokens.scope
+    );
+    if (!scope) {
+      return null;
+    }
+
     const updated: GoogleGrowthTokens = {
       ...tokens,
       accessToken: refreshed.access_token,
       expiresAt: Date.now() + refreshed.expires_in * 1000,
-      scope: refreshed.scope ?? tokens.scope,
+      scope,
     };
 
     const saved = await updateGrowthOAuthConnectionIfUnchanged({
@@ -341,6 +351,7 @@ export async function disconnectGrowth(organizationId: string) {
     const { refreshToken } = decryptGrowthTokens(connection.encryptedTokens);
     const response = await fetch("https://oauth2.googleapis.com/revoke", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token: refreshToken }),
       signal: AbortSignal.timeout(10_000),

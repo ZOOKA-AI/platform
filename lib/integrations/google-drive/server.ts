@@ -21,6 +21,7 @@ import {
 import {
   type GoogleDriveTokens,
   googleProvidersForScopes,
+  grantedGoogleScopes,
   isRevokedGoogleDriveGrant,
 } from "@/lib/integrations/google-drive/token-response";
 
@@ -211,6 +212,7 @@ export async function getGoogleDriveAccessToken(
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: config.clientId,
@@ -226,11 +228,8 @@ export async function getGoogleDriveAccessToken(
         typeof result === "object" && result !== null && "error" in result
           ? result.error
           : undefined;
-      // Log only Google's error code (e.g. invalid_grant, invalid_client):
-      // never tokens or response bodies. This is what tells an operator
-      // whether the user must reconnect or the OAuth client is misconfigured.
       console.error("Google token refresh rejected", {
-        error: typeof errorCode === "string" ? errorCode : "unknown",
+        revoked: isRevokedGoogleDriveGrant(errorCode),
         status: response.status,
       });
       if (isRevokedGoogleDriveGrant(errorCode)) {
@@ -254,7 +253,10 @@ export async function getGoogleDriveAccessToken(
       ...tokens,
       accessToken: refreshed.access_token,
       expiresAt: Date.now() + refreshed.expires_in * 1000,
-      scope: refreshed.scope ?? tokens.scope,
+      scope: grantedGoogleScopes(
+        refreshed.scope ?? tokens.scope,
+        tokens.scope.split(/\s+/)
+      ),
     };
     const saved = await runDb(() =>
       saveRefreshedGoogleDriveTokens({
@@ -301,6 +303,7 @@ export async function disconnectGoogleDrive(
     const { refreshToken } = decryptTokens(connection.encryptedTokens);
     const response = await fetch("https://oauth2.googleapis.com/revoke", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token: refreshToken }),
       signal: AbortSignal.timeout(10_000),
