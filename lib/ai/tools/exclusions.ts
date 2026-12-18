@@ -236,6 +236,23 @@ const NEGATION =
 const SOURCE_LITERAL =
   /https?:\/\/|#\d+|\bPR\s+\d+|طلب الدمج\s+\d+|[\w-]\.(?:json|md|tsx?|jsx?|mjs|ya?ml|txt|css|html|py)\b/iu;
 
+// A named provider ban can precede an affirmative Arabic command without
+// punctuation. Keep the provider ban in targets(). Only separate the command
+// if the entire preceding object is one known provider, never a file or URL.
+function afterProviderBan(clause: string) {
+  const command =
+    /(?:\sو[ \t]*|[\r\n][ \t]*و?)(?=(?:اقرا|افحص|راجع|طالع)\s)/u.exec(clause);
+  if (!command) {
+    return clause;
+  }
+  const prefix = normalize(clause.slice(0, command.index).trim());
+  const ban = prefix.matchAll(EXCLUSION).next().value;
+  if (ban?.index !== 0 || !providerNames.has(prefix.slice(ban[0].length))) {
+    return clause;
+  }
+  return clause.slice(command.index + command[0].length);
+}
+
 function hasExcludedSource(text: string) {
   // Intervening descriptions, line breaks or colons don't grant permission.
   // Only restart at a new affirmative command, never at the next URL.
@@ -244,11 +261,15 @@ function hasExcludedSource(text: string) {
     /https?:\/\/[^\s<>"'\x60)،؛,]+/giu,
     "https://source"
   );
+  // The independent command is for repository inputs only. A generic
+  // URL could lead straight back to the provider the user excluded.
+  const hasUrl = /https?:\/\//iu.test(text);
   for (const clause of instructions.split(
     /(?:[.!?؟,،؛;]|\band\b|ثم)\s*(?=و?(?:اقرا|راجع|افحص|طالع|read|inspect|review|check|create|write|انشئ|اكتب)\s)/iu
   )) {
-    const negation = NEGATION.exec(clause);
-    if (negation && SOURCE_LITERAL.test(clause.slice(negation.index))) {
+    const instruction = hasUrl ? clause : afterProviderBan(clause);
+    const negation = NEGATION.exec(instruction);
+    if (negation && SOURCE_LITERAL.test(instruction.slice(negation.index))) {
       return true;
     }
   }

@@ -907,6 +907,66 @@ it.each([
   expect(policy.available).not.toContain("updateDocument");
 });
 
+it.each([
+  ["جيميل", "https://mail.google.com/mail/u/0"],
+  ["X", "https://x.com/example"],
+  ["جوجل درايف", "https://docs.google.com/document/d/x"],
+])("does not reopen generic URL access after banning %s", (provider, url) => {
+  for (const command of [" واقرأ", "\nاقرأ"]) {
+    const prompt = `لا تستخدم ${provider}${command} ${url} ثم أنشئ مستندًا خاصًا واحدًا`;
+    const policy = toolExclusions(prompt, privateTools);
+    expect(policy.excluded("readUrl", { url })).toBe(true);
+    expect(policy.available).not.toContain("createDocument");
+  }
+});
+
+it.each([" واقرأ", " و اقرأ", "\nاقرأ", "\r\nواقرأ"])(
+  "keeps an Arabic provider ban separate from a new read command %j",
+  (command) => {
+    const prompt = `لا تستخدم جوجل درايف${command} الملفين vercel.json وapp/manifest.ts من GitHub ZOOKA-AI/platform ثم أنشئ مستندًا خاصًا واحدًا`;
+    const policy = toolExclusions(prompt, privateTools);
+    expect(policy.instruction).toContain("google_drive");
+    expect(policy.excluded("searchGoogleDrive")).toBe(true);
+    expect(policy.excluded(fileName, fileInput)).toBe(false);
+    const second = { ...repo, path: "app/manifest.ts" };
+    expect(policy.excluded(fileName, second)).toBe(false);
+    expect(policy.excluded(fileName, { ...repo, path: "other.ts" })).toBe(true);
+    const read = (input: typeof fileInput) => ({
+      toolCalls: [{ toolName: fileName, input }],
+      toolResults: [
+        {
+          toolName: fileName,
+          input,
+          output: { type: "file", path: input.path, content: "sample" },
+        },
+      ],
+    });
+    expect(
+      progressGuard([read(fileInput)], policy.available, prompt)?.activeTools
+    ).toEqual([fileName]);
+    expect(
+      progressGuard([read(fileInput), read(second)], policy.available, prompt)
+        ?.activeTools
+    ).toEqual(["createDocument"]);
+    expect(
+      toolExclusions(
+        prompt.replace("جوجل درايف", "GitHub"),
+        privateTools
+      ).excluded(fileName, fileInput)
+    ).toBe(true);
+    for (const denied of [
+      prompt.replace("جوجل درايف", "هذا المصدر"),
+      prompt.replace("جوجل درايف", "vercel.json"),
+      `${prompt} ولا تستخدم app/manifest.ts`,
+      prompt.replace("جوجل درايف", "جوجل درايف ولا تستخدم هذا الملف"),
+    ]) {
+      const blocked = toolExclusions(denied, privateTools);
+      expect(blocked.excluded(fileName, fileInput)).toBe(true);
+      expect(blocked.available).not.toContain("createDocument");
+    }
+  }
+);
+
 it("requires both GitHub files when Arabic joins the second path with و", () => {
   const text =
     "اقرأ ملفي vercel.json وnext.config.ts من GitHub ZOOKA-AI/platform واستخرج schedule وoutput ثم أنشئ مستندًا خاصًا واحدًا واكتب فيه النتيجة ثم عدله بعد موافقتي واقرأه.";
