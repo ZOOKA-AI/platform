@@ -23,6 +23,7 @@ import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/serve
 import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
 import { getN8nCredentials } from "@/lib/integrations/n8n/store";
 import {
+  isOAuthProviderConfigured,
   isOAuthProviderId,
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
@@ -479,6 +480,9 @@ async function probeOAuth(
       accountId: described?.accountId ?? pick(payload, ["id", "user.id"]),
       credentialSource,
       grantKind,
+      ...(providerId === "vercel"
+        ? { oneClickAvailable: isOAuthProviderConfigured(providerId) }
+        : {}),
       ...(typeof scopes === "string" ? { scopes } : {}),
     },
     latencyMs: outcome.latencyMs,

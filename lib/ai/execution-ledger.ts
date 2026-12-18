@@ -171,7 +171,10 @@ export function createExecutionLedger(
     }
   }
 
-  function wrapTools<T extends ToolSet>(tools: T): T {
+  function wrapTools<T extends ToolSet>(
+    tools: T,
+    excluded?: (name: string, input: unknown) => boolean
+  ): T {
     const wrapped: Record<string, unknown> = {};
     for (const [name, definition] of Object.entries(tools)) {
       const execute = (definition as { execute?: unknown }).execute;
@@ -185,11 +188,12 @@ export function createExecutionLedger(
       const approval = definition.needsApproval;
       wrapped[name] = {
         ...definition,
-        ...(options.enforceStepToolScope && approval
+        ...((options.enforceStepToolScope || excluded) && approval
           ? {
               // An off-list call must return a refusal, never a prompt that could resume later.
               needsApproval: (input: unknown, opts: ToolExecutionOptions) =>
                 allowed(opts.experimental_context) &&
+                !excluded?.(name, input) &&
                 (typeof approval === "function"
                   ? approval(input, opts)
                   : approval),
@@ -200,7 +204,9 @@ export function createExecutionLedger(
           callOptions: { toolCallId?: string } & Record<string, unknown>
         ) => {
           const started = Date.now();
-          const permitted = allowed(callOptions?.experimental_context);
+          const userExcluded = excluded?.(name, input);
+          const permitted =
+            !userExcluded && allowed(callOptions?.experimental_context);
           const base = {
             executionId: executionId(started),
             toolCallId: String(callOptions?.toolCallId ?? `${name}-${started}`),
@@ -216,8 +222,12 @@ export function createExecutionLedger(
             const output = {
               ok: false,
               state: "PERMISSION_DENIED",
-              code: "step_tool_not_allowed",
-              error: "This tool is unavailable on the current step.",
+              code: userExcluded
+                ? "tool_excluded_by_user"
+                : "step_tool_not_allowed",
+              error: userExcluded
+                ? "The user excluded this tool or provider. Do not retry or substitute an external service."
+                : "This tool is unavailable on the current step.",
             };
             record({
               ...base,

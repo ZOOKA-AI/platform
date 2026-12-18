@@ -180,6 +180,8 @@ const suggestionInput = {
   userId: "forged-user",
 };
 const document = {
+  userId: "user-a",
+  organizationId: "org-a",
   id: "document-a",
   title: "مستند",
   content: "النص الأصلي",
@@ -431,6 +433,18 @@ describe("document suggestion database phases", () => {
     expect(mocks.write).toHaveBeenCalledWith(
       expect.objectContaining({ type: "data-suggestion", transient: true })
     );
+  });
+
+  it("does not send a teammate's chat document to the suggestions model", async () => {
+    const delayed = await afterRequest(expect, () =>
+      suggestionsTool("org-a", "user-b").execute(suggestionInput)
+    );
+    delayed.release();
+    await expect(delayed.completion).resolves.toEqual({
+      error: "Document not found",
+    });
+    expect(mocks.stream).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it("keeps a foreign document unavailable in the session's workspace without starting generation", async () => {

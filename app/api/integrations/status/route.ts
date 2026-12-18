@@ -28,6 +28,7 @@ export async function GET() {
     {
       connected: [...status.connected],
       needsReconnect: [...status.needsReconnect],
+      invalidCredentials: [...(status.invalidCredentials ?? [])],
     },
     { headers: { "cache-control": "no-store" } }
   );

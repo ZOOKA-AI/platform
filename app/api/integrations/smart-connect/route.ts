@@ -137,6 +137,7 @@ async function GETImpl(request: Request) {
       stored: {
         connected: [...status.connected],
         needsReconnect: [...status.needsReconnect],
+        invalidCredentials: [...(status.invalidCredentials ?? [])],
       },
       // provider → last successful agent tool run (7 days). Dates only; no tool input or output.
       executable,

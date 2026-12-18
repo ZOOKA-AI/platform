@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
 import type { Lang } from "@/lib/i18n";
 import {
+  normalizeWorkspacePins,
   type WorkspaceNavigationRole,
   workspaceNavigationFor,
 } from "@/lib/navigation";
@@ -93,7 +94,7 @@ export function WorkspaceLauncher({
         localStorage.getItem(storageKey) ?? "[]"
       );
       if (Array.isArray(saved)) {
-        setPinned(saved.filter((id): id is string => typeof id === "string"));
+        setPinned(normalizeWorkspacePins(saved));
       }
     } catch {
       // The launcher remains usable when browser storage is unavailable.

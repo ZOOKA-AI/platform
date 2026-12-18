@@ -8,6 +8,7 @@ import {
   requireFields,
   splitCredential,
 } from "@/lib/integrations/connectors/types";
+import { parseWhatsAppCredential } from "@/lib/integrations/connectors/whatsapp";
 
 /**
  * The nine connectors requested for the SaaS release, each described once.
@@ -265,22 +266,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     credentialHintEn:
       "PHONE_NUMBER_ID|TOKEN, optionally followed by |WABA_ID for message templates",
     credentialHintAr: "أدخل PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID لقراءة القوالب",
-    parse: (raw) => {
-      const [phoneNumberId, token, wabaId, ...extra] = raw
-        .split("|")
-        .map((part) => part.trim());
-      if (
-        !/^\d+$/.test(phoneNumberId ?? "") ||
-        !token ||
-        extra.length ||
-        (wabaId !== undefined && !/^\d+$/.test(wabaId))
-      ) {
-        throw new Error(
-          "Expected PHONE_NUMBER_ID|TOKEN with an optional numeric WABA_ID."
-        );
-      }
-      return { phoneNumberId, token, wabaId: wabaId ?? "" };
-    },
+    parse: parseWhatsAppCredential,
     auth: { kind: "bearer" },
     verify: {
       method: "GET",

@@ -7,17 +7,21 @@ import type { Lang } from "@/lib/i18n";
 import {
   isStudioProviderNotReady,
   navigationSections,
-  workspaceCapabilities,
+  type WorkspaceNavigationRole,
+  workspaceCapabilitiesFor,
 } from "@/lib/navigation";
 
 export function CapabilityGrid({
   lang,
+  role,
   studioNotReady,
 }: {
   lang: Lang;
+  role?: WorkspaceNavigationRole;
   studioNotReady: boolean;
 }) {
   const isArabic = lang === "ar";
+  const workspaceCapabilities = workspaceCapabilitiesFor(role);
 
   return (
     <nav
@@ -55,7 +59,7 @@ export function CapabilityGrid({
                       >
                         <Icon aria-hidden="true" className="size-5 shrink-0" />
                         <span className="flex min-w-0 flex-col">
-                          <span className="truncate text-sm font-medium">
+                          <span className="text-sm font-medium">
                             {isArabic ? item.labelAr : item.labelEn}
                           </span>
                           {notReady && (
@@ -82,7 +86,7 @@ export function CapabilityGrid({
 }
 
 export function WorkspaceCapabilities() {
-  const { lang } = useBilling();
+  const { lang, workspaceRole } = useBilling();
   const [studioNotReady, setStudioNotReady] = useState(false);
 
   useEffect(() => {
@@ -107,5 +111,11 @@ export function WorkspaceCapabilities() {
     };
   }, []);
 
-  return <CapabilityGrid lang={lang} studioNotReady={studioNotReady} />;
+  return (
+    <CapabilityGrid
+      lang={lang}
+      role={workspaceRole}
+      studioNotReady={studioNotReady}
+    />
+  );
 }

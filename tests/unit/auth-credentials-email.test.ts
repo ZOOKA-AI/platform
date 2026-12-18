@@ -61,7 +61,11 @@ vi.mock("@/lib/auth/dummy-password", () => ({
   DUMMY_PASSWORD: hashSync("synthetic-dummy-password", 4),
 }));
 vi.mock("@/lib/db/queries", () => ({
-  adminDb: () => ({ execute: mocks.execute }),
+  adminDb: () => ({
+    execute: mocks.execute,
+    transaction: (work: (tx: { execute: typeof mocks.execute }) => unknown) =>
+      work({ execute: mocks.execute }),
+  }),
   getUser: mocks.getUser,
   createGuestUser: mocks.createGuestUser,
   createUser: mocks.createUser,
@@ -126,9 +130,7 @@ afterAll(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.execute
-    .mockReset()
-    .mockResolvedValue([{ installed: false, filtered: null }]);
+  mocks.execute.mockReset().mockResolvedValue([{ installed: false }]);
   for (const email of [EMAIL, UNKNOWN_EMAIL]) {
     loginThrottle.reset(`login:${email}`);
   }
@@ -152,9 +154,20 @@ beforeEach(() => {
 describe("credentials email normalization", () => {
   it("requires a second factor after a normalized password login when enrolled", async () => {
     mocks.execute
-      .mockResolvedValueOnce([{ installed: true, filtered: false }])
+      .mockResolvedValueOnce([{ installed: true }])
+      .mockResolvedValueOnce([]) // lock the factor table
+      .mockResolvedValueOnce([{ allowed: true, actor: user.id }])
       .mockResolvedValueOnce([{ user_id: user.id }]);
     expect(await attempt(EMAIL)).toBeNull();
+    expect(mocks.execute).toHaveBeenCalledTimes(4);
+  });
+  it("refuses a mismatched transaction identity before any factor lookup", async () => {
+    mocks.execute
+      .mockResolvedValueOnce([{ installed: true }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ allowed: true, actor: "different-user" }]);
+    await expect(attempt(EMAIL)).rejects.toThrow("factor_store_unavailable");
+    expect(mocks.execute).toHaveBeenCalledTimes(3);
   });
   it.each([
     "Qa-Credentials@Example.Invalid",

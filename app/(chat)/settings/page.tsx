@@ -22,6 +22,7 @@ import { BackgroundChoice } from "@/components/settings/background-choice";
 import { PasswordFactor } from "@/components/settings/factor";
 import { History } from "@/components/settings/history";
 import { Preference, ProfileEditor } from "@/components/settings/personal";
+import { ReplyPush } from "@/components/settings/reply-push";
 import { ThemeChoice } from "@/components/settings/theme-choice";
 import { factorState } from "@/lib/auth/password-factor";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -337,7 +338,14 @@ export default async function SettingsHubPage() {
                 />
               )}
               {section.id === "notifications" && (
-                <Preference ar={ar} id={context.user.id} />
+                <>
+                  <Preference ar={ar} id={context.user.id} />
+                  <ReplyPush
+                    ar={ar}
+                    id={context.user.id}
+                    key={`${context.user.id}:${context.organizationId}`}
+                  />
+                </>
               )}
               {section.id === "privacy" && (
                 <Preference analytics ar={ar} id={context.user.id} />

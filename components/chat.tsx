@@ -38,7 +38,11 @@ import {
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
 import { modelSupportsTools } from "@/lib/ai/models";
-import { placeRecoveredReply, pollSavedReply } from "@/lib/chat/reply-recovery";
+import {
+  placeRecoveredReply,
+  pollSavedReply,
+  waitingApprovalIds,
+} from "@/lib/chat/reply-recovery";
 import {
   CHAT_TEXT_TOO_LONG,
   chatTextLimitMessage,
@@ -49,6 +53,7 @@ import {
   WRITE_RETRY_MESSAGE,
 } from "@/lib/db/write-retry-message";
 import { ChatbotError } from "@/lib/errors";
+import { replyPushHeaders } from "@/lib/notifications/push-client";
 import { templateChatPrompt } from "@/lib/studio";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { fetcher, fetchWithErrorHandlers, generateUUID } from "@/lib/utils";
@@ -79,6 +84,11 @@ export function Chat({
   const router = useRouter();
   const { data: session } = useSession();
   const sessionUserId = session?.user?.id ?? null;
+
+  const sessionUserIdRef = useRef(sessionUserId);
+  useEffect(() => {
+    sessionUserIdRef.current = sessionUserId;
+  }, [sessionUserId]);
 
   const { visibilityType } = useChatVisibility({
     chatId: id,
@@ -119,14 +129,27 @@ export function Chat({
   const currentModelIdRef = useRef(currentModelId);
   const agentModeRef = useRef(agentMode);
   const agentRunPendingRef = useRef(false);
-  // When the latest message was sent: a recovered reply must be at least this new.
-  const lastSendAtRef = useRef(0);
+  const [recovering, setRecovering] = useState(false);
+  const reconnecting = useRef<string | null>(null);
+  const noRecovery = useRef(false);
+  const decision = useRef<string | null>(null);
+  const sentDecisions = useRef(new Set<string>());
+  const delayedContinue = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
   const recoveryRef = useRef<AbortController | null>(null);
   // Set by the server when a long run stopped at its limit; the client continues once by itself.
   const pendingContinuationRef = useRef(false);
   const autoContinuesRef = useRef(0);
   const continueRef = useRef<(() => void) | null>(null);
-  const recoverRef = useRef<(() => void) | null>(null);
+  const recoverRef = useRef<
+    | ((
+        turnId: string,
+        pendingApprovalIds?: string[],
+        background?: boolean
+      ) => void)
+    | null
+  >(null);
 
   useEffect(() => {
     currentModelIdRef.current = currentModelId;
@@ -182,30 +205,55 @@ export function Chat({
     setMessages,
     sendMessage: rawSendMessage,
     status,
-    stop,
+    stop: stopRequest,
+    clearError,
     regenerate,
     resumeStream,
-    addToolApprovalResponse,
+    addToolApprovalResponse: submitDecision,
   } = useChat<ChatMessage>({
     id,
     messages: initialMessages,
     generateId: generateUUID,
     sendAutomaticallyWhen: ({ messages: currentMessages }) => {
       const lastMessage = currentMessages.at(-1);
+      const id = decision.current;
+      if (!id || sentDecisions.current.has(id)) {
+        return false;
+      }
       const shouldContinue =
         lastMessage?.parts?.some(
           (part) =>
             "state" in part &&
             part.state === "approval-responded" &&
             "approval" in part &&
-            (part.approval as { approved?: boolean })?.approved === true
+            part.approval?.id === id &&
+            (part.approval?.approved === true ||
+              (part.type === "tool-updateDocument" &&
+                part.approval.approved === false))
         ) ?? false;
+      if (shouldContinue) {
+        decision.current = null;
+        sentDecisions.current.add(id);
+      }
       return shouldContinue;
     },
     transport: new DefaultChatTransport({
       api: "/api/chat",
       fetch: fetchWithErrorHandlers,
-      prepareSendMessagesRequest(request) {
+      prepareReconnectToStreamRequest({ api, id, requestMetadata }) {
+        const turnId = (requestMetadata as { turnId: string }).turnId;
+        reconnecting.current = turnId;
+        noRecovery.current = false;
+        return {
+          api: `${api}/${encodeURIComponent(id)}/stream?turnId=${encodeURIComponent(turnId)}`,
+        };
+      },
+      async prepareSendMessagesRequest(request) {
+        clearTimeout(delayedContinue.current);
+        recoveryRef.current?.abort();
+        setRecovering(false);
+        reconnecting.current = null;
+        noRecovery.current = false;
         const lastMessage = request.messages.at(-1);
         const isToolApprovalContinuation =
           lastMessage?.role !== "user" ||
@@ -218,7 +266,14 @@ export function Chat({
             })
           );
 
+        const headers = new Headers(request.headers);
+        for (const [key, value] of Object.entries(
+          await replyPushHeaders(sessionUserIdRef.current)
+        )) {
+          headers.set(key, value);
+        }
         return {
+          headers,
           body: {
             id: request.id,
             ...(isToolApprovalContinuation
@@ -236,6 +291,18 @@ export function Chat({
       },
     }),
     onData: (dataPart) => {
+      if (dataPart.type === "data-appendMessage") {
+        const turnId = reconnecting.current;
+        if (turnId) {
+          const saved = JSON.parse(dataPart.data) as ChatMessage;
+          if (saved.role === "assistant" && Array.isArray(saved.parts)) {
+            setMessages((current) =>
+              placeRecoveredReply(current, saved, turnId)
+            );
+          }
+        }
+        return;
+      }
       if (dataPart.type === "data-continuation") {
         pendingContinuationRef.current = Boolean(dataPart.data?.autoContinue);
         return;
@@ -258,19 +325,39 @@ export function Chat({
       }
       setDataStream((ds) => (ds ? [...ds, dataPart] : []));
     },
-    onFinish: ({ isAbort, isDisconnect, isError }) => {
+    onFinish: ({ isAbort, isDisconnect, isError, messages: completed }) => {
+      const resuming = reconnecting.current;
+      reconnecting.current = null;
+      const last = completed.at(-1);
+      const turn = completed.findLast((message) => message.role === "user");
       const interrupted = isAbort || isDisconnect || isError;
       setResponseStopped(interrupted);
       const continueNow =
-        pendingContinuationRef.current && !isAbort && !isDisconnect;
+        pendingContinuationRef.current && !interrupted && !resuming;
       pendingContinuationRef.current = false;
       if (continueNow && !isGuest && autoContinuesRef.current < 1) {
         // One automatic "continue" per message the user sent, so a long task is not handed back
         // half done; a second stop is left to the user.
-        setTimeout(() => continueRef.current?.(), 600);
-      } else if ((isDisconnect || isError) && !isGuest) {
-        // The server keeps working after a drop and saves the reply; fetch it instead of retrying.
-        recoverRef.current?.();
+        delayedContinue.current = setTimeout(
+          () => continueRef.current?.(),
+          600
+        );
+      } else if (
+        !isAbort &&
+        !isGuest &&
+        !isReadonly &&
+        !noRecovery.current &&
+        turn &&
+        (isDisconnect ||
+          isError ||
+          (resuming === turn.id && last?.role === "user"))
+      ) {
+        // The SDK also calls onFinish when reconnect returned 204. There
+        // may be no Redis and the original POST can still be finishing.
+        recoverRef.current?.(
+          turn.id,
+          waitingApprovalIds(last?.parts ?? [], "approval-responded")
+        );
       }
       const completedAgentRun =
         agentRunPendingRef.current || agentModeRef.current;
@@ -292,6 +379,10 @@ export function Chat({
       mutate(unstable_serialize(getChatHistoryPaginationKey));
     },
     onError: (error) => {
+      noRecovery.current =
+        (error instanceof ChatbotError && error.type !== "offline") ||
+        error.message === WRITE_RETRY_CODE ||
+        error.cause === WRITE_RETRY_CODE;
       setResponseStopped(true);
       const failedAgentRun = agentRunPendingRef.current || agentModeRef.current;
       agentRunPendingRef.current = false;
@@ -349,7 +440,8 @@ export function Chat({
   const sendMessage = useCallback<typeof rawSendMessage>(
     (...args) => {
       setResponseStopped(false);
-      lastSendAtRef.current = Date.now();
+      clearTimeout(delayedContinue.current);
+      setRecovering(false);
       recoveryRef.current?.abort();
       autoContinuesRef.current = 0;
       if (isGuest) {
@@ -385,32 +477,76 @@ export function Chat({
     // sendMessage resets the counter for a new user turn; this send is the automatic one.
     autoContinuesRef.current = 1;
   };
-  recoverRef.current = () => {
+  const stop = useCallback<typeof stopRequest>(async () => {
+    clearTimeout(delayedContinue.current);
+    recoveryRef.current?.abort();
+    setRecovering(false);
+    pendingContinuationRef.current = false;
+    decision.current = null;
+    await stopRequest();
+  }, [stopRequest]);
+  const addToolApprovalResponse = useCallback<typeof submitDecision>(
+    (answer) => {
+      if (sentDecisions.current.has(answer.id)) {
+        return Promise.resolve();
+      }
+      recoveryRef.current?.abort();
+      setRecovering(false);
+      decision.current = answer.id;
+      return submitDecision(answer);
+    },
+    [submitDecision]
+  );
+
+  recoverRef.current = (turnId, pendingApprovalIds, background = false) => {
     recoveryRef.current?.abort();
     const controller = new AbortController();
     recoveryRef.current = controller;
+    if (!background) {
+      setRecovering(true);
+    }
     pollSavedReply({
       chatId: id,
-      notBefore: lastSendAtRef.current,
+      turnId,
+      pendingApprovalIds,
+      notBefore: 0,
       signal: controller.signal,
     }).then((saved) => {
-      if (!saved || controller.signal.aborted) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setRecovering(false);
+      if (!saved) {
+        if (!background) {
+          setResponseStopped(true);
+        }
         return;
       }
       setMessages((current) =>
-        placeRecoveredReply(current, saved as unknown as ChatMessage)
+        placeRecoveredReply(current, saved as unknown as ChatMessage, turnId)
       );
+      clearError();
       setResponseStopped(false);
+      mutate(unstable_serialize(getChatHistoryPaginationKey));
       toast({
         type: "success",
         description:
           lang === "ar"
-            ? "اكتمل الرد على الخادم وأعدنا عرضه."
-            : "The reply finished on the server and is shown again.",
+            ? "استعدنا آخر رد محفوظ دون إعادة إرسال الطلب."
+            : "Restored the saved reply without resending the request.",
       });
     });
   };
-  useEffect(() => () => recoveryRef.current?.abort(), []);
+  const watchApproval = useCallback((turnId: string, approvalIds: string[]) => {
+    recoverRef.current?.(turnId, approvalIds, true);
+  }, []);
+  useEffect(
+    () => () => {
+      clearTimeout(delayedContinue.current);
+      recoveryRef.current?.abort();
+    },
+    []
+  );
 
   // Back from a provider's consent screen (?connected=<provider> or ?connect_error=<provider>):
   // check the connection live, then resume the request that needed it. A failed check keeps the
@@ -515,10 +651,10 @@ export function Chat({
   const isArtifactVisible = useArtifactSelector((state) => state.isVisible);
 
   useAutoResume({
-    autoResume,
+    autoResume: autoResume && !isReadonly && !isGuest,
     initialMessages,
     resumeStream,
-    setMessages,
+    watchApproval,
   });
 
   // Voice chat: read a finished assistant reply out loud when voice mode is on.
@@ -585,7 +721,7 @@ export function Chat({
           responseStopped={responseStopped}
           selectedModelId={initialChatModel}
           setMessages={setMessages}
-          status={status}
+          status={recovering ? "submitted" : status}
           votes={votes}
         />
 
@@ -609,12 +745,22 @@ export function Chat({
           setAttachments={setAttachments}
           setInput={setInput}
           setMessages={setMessages}
-          status={status}
+          status={recovering ? "submitted" : status}
           stop={stop}
           votes={votes}
         />
 
         <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] md:px-4 md:pb-4">
+          {recovering && (
+            <div
+              className="text-muted-foreground px-2 py-1 text-sm"
+              role="status"
+            >
+              {lang === "ar"
+                ? "جارٍ التحقق من الرد المحفوظ دون تكرار الطلب…"
+                : "Checking for a saved reply without resending…"}
+            </div>
+          )}
           {!isReadonly && (
             <MultimodalInput
               agentMode={agentMode}
@@ -639,7 +785,7 @@ export function Chat({
               setAttachments={setAttachments}
               setInput={setInput}
               setMessages={setMessages}
-              status={status}
+              status={recovering ? "submitted" : status}
               stop={stop}
             />
           )}

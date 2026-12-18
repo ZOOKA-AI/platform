@@ -1,5 +1,6 @@
 import "server-only";
 
+import { httpStatusFromText } from "@/lib/agent/connector-status";
 import {
   hasIntegrationAccessToken,
   listWorkspaceIntegrations,
@@ -23,6 +24,8 @@ export interface LiveIntegrationStatus {
   connected: Set<string>;
   /** Providers that were connected once but must be re-authorised. */
   needsReconnect: Set<string>;
+  /** A format error has a different remedy from an expired grant. */
+  invalidCredentials: Set<string>;
 }
 
 /**
@@ -45,6 +48,7 @@ export async function getLiveIntegrationStatus(
   const runDb = options.runDb ?? inCurrentIntegrationScope;
   const connected = new Set<string>();
   const needsReconnect = new Set<string>();
+  const invalidCredentials = new Set<string>();
 
   if (await runDb(() => isN8nConnected(organizationId)).catch(() => false)) {
     connected.add("n8n");
@@ -101,9 +105,21 @@ export async function getLiveIntegrationStatus(
           (hasWorkspaceToken ? connected : needsReconnect).add(item.providerId);
           return;
         }
-        if (item.status === "connected") {
+        if (
+          item.status === "error" &&
+          item.lastError === "invalid_credentials"
+        ) {
+          invalidCredentials.add(item.providerId);
+          needsReconnect.add(item.providerId);
+        } else if (item.status === "connected") {
           connected.add(item.providerId);
-        } else if (item.status === "expired" || item.status === "revoked") {
+        } else if (
+          item.status === "expired" ||
+          item.status === "revoked" ||
+          (item.status === "error" &&
+            item.providerId === "whatsapp" &&
+            httpStatusFromText(item.lastError) === 401)
+        ) {
           needsReconnect.add(item.providerId);
         }
       })
@@ -120,5 +136,5 @@ export async function getLiveIntegrationStatus(
     }
   });
 
-  return { connected, needsReconnect };
+  return { connected, needsReconnect, invalidCredentials };
 }

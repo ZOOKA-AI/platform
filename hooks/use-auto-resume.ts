@@ -1,53 +1,46 @@
 "use client";
 
 import type { UseChatHelpers } from "@ai-sdk/react";
-import { useEffect } from "react";
-import { useDataStream } from "@/components/data-stream-provider";
+import { useEffect, useRef } from "react";
+import { waitingApprovalIds } from "@/lib/chat/reply-recovery";
 import type { ChatMessage } from "@/lib/types";
 
 export interface UseAutoResumeParams {
   autoResume: boolean;
   initialMessages: ChatMessage[];
   resumeStream: UseChatHelpers<ChatMessage>["resumeStream"];
-  setMessages: UseChatHelpers<ChatMessage>["setMessages"];
+  watchApproval: (turnId: string, approvalIds: string[]) => void;
 }
 
+/** A reconnect is always a GET, never an implicit retry or an approval. */
 export function useAutoResume({
   autoResume,
   initialMessages,
   resumeStream,
-  setMessages,
+  watchApproval,
 }: UseAutoResumeParams) {
-  const { dataStream } = useDataStream();
-
+  const started = useRef<string | null>(null);
   useEffect(() => {
     if (!autoResume) {
       return;
     }
-
-    const mostRecentMessage = initialMessages.at(-1);
-
-    if (mostRecentMessage?.role === "user") {
-      resumeStream();
+    const last = initialMessages.at(-1);
+    if (last?.role === "user") {
+      if (started.current === last.id) {
+        return;
+      }
+      started.current = last.id;
+      resumeStream({ metadata: { turnId: last.id } });
+    } else if (last?.role === "assistant") {
+      // An approved operation can still be in flight. Its committed result
+      // replaces this same assistant row. Never POST the approval again.
+      const ids = waitingApprovalIds(last.parts);
+      const turn = initialMessages.findLast(
+        (message) => message.role === "user"
+      );
+      if (turn && ids.length) {
+        watchApproval(turn.id, ids);
+      }
     }
-
-    // we intentionally run this once
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoResume, initialMessages.at, resumeStream]);
-
-  useEffect(() => {
-    if (!dataStream) {
-      return;
-    }
-    if (dataStream.length === 0) {
-      return;
-    }
-
-    const dataPart = dataStream[0];
-
-    if (dataPart.type === "data-appendMessage") {
-      const message = JSON.parse(dataPart.data);
-      setMessages([...initialMessages, message]);
-    }
-  }, [dataStream, initialMessages, setMessages]);
+  }, [autoResume, initialMessages, resumeStream, watchApproval]);
 }

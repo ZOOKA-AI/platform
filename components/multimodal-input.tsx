@@ -133,6 +133,11 @@ function PureMultimodalInput({
   const { canUseAgentMode, hasAgentPlan, agentRunsRemaining, lang, isGuest } =
     useBilling();
   const { voiceMode, toggleVoiceMode } = useVoiceMode();
+  const { blockedReason } = resolveComposerModel(
+    selectedModelId,
+    availability,
+    canUseAgentMode
+  );
 
   const agentModeAllowed =
     canUseAgentMode && modelSupportsTools(selectedModelId);
@@ -305,13 +310,20 @@ function PureMultimodalInput({
   ]);
 
   useEffect(() => {
+    if (blockedReason) {
+      // Changing the selection is not authorization to drain an old queue.
+      if (queued.length) {
+        setQueuePaused(true);
+      }
+      return;
+    }
     const due = takeNextQueued(status, queued, queuePaused);
     if (!due) {
       return;
     }
     setQueued(due.rest);
     sendMessage({ role: "user", parts: queuedMessageParts(due.next) });
-  }, [status, queued, queuePaused, sendMessage]);
+  }, [status, queued, queuePaused, sendMessage, blockedReason]);
 
   useEffect(() => {
     if (queued.length === 0) {
@@ -345,6 +357,7 @@ function PureMultimodalInput({
       }
       if (
         voiceMode &&
+        !blockedReason &&
         status !== "streaming" &&
         status !== "submitted" &&
         trimmed.length <= MAX_CHAT_TEXT_LENGTH
@@ -359,7 +372,7 @@ function PureMultimodalInput({
         textareaRef.current?.focus();
       }
     },
-    [voiceMode, status, submitText, setInput, width]
+    [voiceMode, status, submitText, setInput, width, blockedReason]
   );
 
   const lastReplyText = useMemo(() => {
@@ -514,6 +527,7 @@ function PureMultimodalInput({
       )}
     >
       {messages.length === 0 &&
+        !blockedReason &&
         !agentMode &&
         attachments.length === 0 &&
         uploadQueue.length === 0 && (
@@ -592,7 +606,7 @@ function PureMultimodalInput({
         data-testid="message-composer"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!input.trim() && attachments.length === 0) {
+          if (blockedReason || (!input.trim() && attachments.length === 0)) {
             return;
           }
           if (status === "submitted" || status === "streaming") {
@@ -602,6 +616,17 @@ function PureMultimodalInput({
           }
         }}
       >
+        {blockedReason && (
+          <p
+            className="text-muted-foreground px-2 text-sm"
+            data-testid="model-send-blocked"
+            role="status"
+          >
+            {lang === "ar"
+              ? `${blockedReason}. اختر نموذجًا متاحًا لإرسال رسالتك.`
+              : "This model is unavailable. Choose an available model to send your message."}
+          </p>
+        )}
         {queued.length > 0 ? (
           <ol
             aria-label={lang === "ar" ? "رسائل في الانتظار" : "Queued messages"}
@@ -612,13 +637,17 @@ function PureMultimodalInput({
               <li className="text-muted-foreground flex items-center justify-between gap-2 px-2 text-xs">
                 <span>
                   {lang === "ar"
-                    ? "وقفت الرد، فالرسائل دي مستنية."
-                    : "You stopped the reply, so these are on hold."}
+                    ? "الرسائل دي مستنية تأكيدك."
+                    : "These messages are on hold."}
                 </span>
                 <Button
                   className="h-7 rounded-full px-3 text-xs"
                   data-testid="queue-resume"
-                  disabled={status === "submitted" || status === "streaming"}
+                  disabled={
+                    Boolean(blockedReason) ||
+                    status === "submitted" ||
+                    status === "streaming"
+                  }
                   onClick={() => setQueuePaused(false)}
                   type="button"
                   variant="outline"
@@ -694,7 +723,7 @@ function PureMultimodalInput({
             ))}
           </div>
         )}
-        {status === "error" && (
+        {status === "error" && !blockedReason && (
           <div
             className="text-destructive flex items-center justify-between gap-3 px-2 text-sm"
             role="alert"
@@ -915,7 +944,9 @@ function PureMultimodalInput({
                       }
                       className="me-1 size-10 rounded-full p-0"
                       data-testid="queue-button"
-                      disabled={uploadQueue.length > 0}
+                      disabled={
+                        Boolean(blockedReason) || uploadQueue.length > 0
+                      }
                       title={
                         lang === "ar"
                           ? "هتتبعت لوحدها أول ما الرد الحالي يخلص"
@@ -939,6 +970,7 @@ function PureMultimodalInput({
                   className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground size-10 shrink-0 rounded-full shadow-sm transition-colors duration-150 disabled:shadow-none"
                   data-testid="send-button"
                   disabled={
+                    Boolean(blockedReason) ||
                     (!input.trim() && attachments.length === 0) ||
                     uploadQueue.length > 0
                   }
@@ -1090,10 +1122,10 @@ const AttachmentsButton = memo(PureAttachmentsButton);
  */
 function modelBlockedReason(
   modelId: string,
-  unavailable: ReadonlySet<string>,
-  needsCredit: ReadonlySet<string>,
+  availability: ReturnType<typeof useModelAvailability>,
   canUseAgentMode: boolean
 ): string | null {
+  const { unavailable, needsCredit, accessDenied, coolingDown } = availability;
   // A plan limit is the user's to fix, so it is named first, even before missing gateway credit.
   if (!canUseAgentMode && paidModelIds.has(modelId)) {
     return "يحتاج خطة مدفوعة";
@@ -1102,31 +1134,26 @@ function modelBlockedReason(
   if (needsCredit.has(modelId)) {
     return "يتفعّل بعد شحن رصيد البوابة";
   }
-  if (unavailable.has(modelId)) {
+  if (accessDenied.has(modelId)) {
     return "البوابة لا تسمح بهذا النموذج";
+  }
+  if (coolingDown.has(modelId)) {
+    return "متوقف مؤقتًا بعد تعذّر الرد أكثر من مرة";
+  }
+  if (unavailable.has(modelId)) {
+    return "غير متاح في إعدادات الخدمة الحالية";
   }
   return null;
 }
 
-function PureModelSelectorCompact({
-  availability,
-  canUseAgentMode,
-  selectedModelId,
-  onModelChange,
-}: {
-  availability: ReturnType<typeof useModelAvailability>;
-  canUseAgentMode: boolean;
-  selectedModelId: string;
-  onModelChange?: (modelId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const { unavailable, fallbackId, needsCredit, unitsByPlan } = availability;
-  const { plan } = useBilling();
-  const units = unitsByPlan[plan] ?? unitsByPlan.pro ?? {};
-
-  const blockedCount = chatModels.filter((model) =>
-    modelBlockedReason(model.id, unavailable, needsCredit, canUseAgentMode)
-  ).length;
+// Keep the displayed model and the composer on the same decision. Only the
+// gateway's documented credit substitution may preserve a blocked saved pick.
+function resolveComposerModel(
+  selectedModelId: string,
+  availability: ReturnType<typeof useModelAvailability>,
+  canUseAgentMode: boolean
+) {
+  const { unavailable, fallbackId, needsCredit } = availability;
   const routingOption = ROUTING_OPTIONS.find(
     (option) => option.id === selectedModelId
   );
@@ -1143,11 +1170,51 @@ function PureModelSelectorCompact({
   // A remembered pick the gateway no longer serves is answered by the fallback model: name that one
   // on the button instead of the model that is not actually running (production: "Claude Haiku 4.5"
   // shown while gpt-4.1-mini answered every reply).
+  const fallback = unavailable.has(selectedModel.id) && fallbackId;
   const substitute =
-    !routingOption && unavailable.has(selectedModel.id) && fallbackId
-      ? (chatModels.find((m) => m.id === fallbackId) ?? null)
+    !routingOption &&
+    fallback &&
+    needsCredit.has(selectedModel.id) &&
+    !modelBlockedReason(fallback, availability, canUseAgentMode)
+      ? (chatModels.find((m) => m.id === fallback) ?? null)
       : null;
   const shownModel = substitute ?? selectedModel;
+  return {
+    routingOption,
+    selectedModel,
+    substitute,
+    shownModel,
+    blockedReason: routingOption
+      ? null
+      : modelBlockedReason(shownModel.id, availability, canUseAgentMode),
+  };
+}
+
+function PureModelSelectorCompact({
+  availability,
+  canUseAgentMode,
+  selectedModelId,
+  onModelChange,
+}: {
+  availability: ReturnType<typeof useModelAvailability>;
+  canUseAgentMode: boolean;
+  selectedModelId: string;
+  onModelChange?: (modelId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { unitsByPlan, ready } = availability;
+  const { plan } = useBilling();
+  const units = unitsByPlan[plan] ?? unitsByPlan.pro ?? {};
+
+  const blocked = new Map<string, string>();
+  for (const model of chatModels) {
+    const reason = modelBlockedReason(model.id, availability, canUseAgentMode);
+    if (reason) {
+      blocked.set(model.id, reason);
+    }
+  }
+  const { routingOption, selectedModel, substitute, shownModel } =
+    resolveComposerModel(selectedModelId, availability, canUseAgentMode);
   const [idProvider] = routingOption ? [undefined] : shownModel.id.split("/");
   const provider = idProvider === "spacexai" ? "xai" : idProvider;
 
@@ -1161,12 +1228,20 @@ function PureModelSelectorCompact({
   };
 
   return (
-    <ModelSelector onOpenChange={setOpen} open={open}>
+    <ModelSelector
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          availability.refreshHealth();
+        }
+      }}
+      open={open}
+    >
       <ModelSelectorTrigger asChild>
         <Button
           className="h-10 w-full min-w-0 justify-between rounded-xl px-2.5 text-xs"
           data-testid="model-selector-trigger"
-          title={shownModel.name}
+          title={blocked.get(shownModel.id) ?? shownModel.name}
           type="button"
           variant="ghost"
         >
@@ -1180,6 +1255,7 @@ function PureModelSelectorCompact({
             }
           >
             {shownModel.name}
+            {blocked.has(shownModel.id) && " · غير متاح"}
           </ModelSelectorName>
         </Button>
       </ModelSelectorTrigger>
@@ -1207,12 +1283,16 @@ function PureModelSelectorCompact({
               </ModelSelectorItem>
             ))}
           </ModelSelectorGroup>
-          <ModelSelectorGroup heading="النماذج">
+          <div>
             <p
               className="text-muted-foreground px-2 pb-1 text-xs"
               data-testid="model-availability-summary"
             >
-              {`${chatModels.length - blockedCount} متاح · ${blockedCount} محجوب، والسبب مكتوب على كل نموذج`}
+              {ready
+                ? `${chatModels.length - blocked.size} متاح · ${blocked.size} محجوب`
+                : availability.failed
+                  ? "تعذّر التحقق من النماذج. أعد فتح القائمة للمحاولة."
+                  : "جارٍ التحقق من النماذج…"}
             </p>
             <p
               className="text-muted-foreground px-2 pb-1 text-[11px]"
@@ -1221,70 +1301,85 @@ function PureModelSelectorCompact({
               الرسالة تُحسب من رصيدك الشهري حسب تكلفة النموذج: ×1 للأساسية، وأكثر
               للمتقدمة.
             </p>
-          </ModelSelectorGroup>
-          {Object.entries(modelsByProvider).map(
-            ([providerKey, providerModels]) => (
-              <ModelSelectorGroup
-                heading={providerNames[providerKey] ?? providerKey}
-                key={providerKey}
-              >
-                {providerModels.map((model) => {
-                  const idProvider = model.id.split("/")[0];
-                  const logoProvider =
-                    idProvider === "spacexai" ? "xai" : idProvider;
-                  const blocked = modelBlockedReason(
-                    model.id,
-                    unavailable,
-                    needsCredit,
-                    canUseAgentMode
-                  );
-                  const messageUnits = units[model.id] ?? 1;
-                  if (blocked) {
+          </div>
+          {ready &&
+            Object.entries(modelsByProvider).map(([providerKey, models]) => {
+              const providerModels = models.filter(
+                (model) => !blocked.has(model.id)
+              );
+              if (!providerModels.length) {
+                return null;
+              }
+              return (
+                <ModelSelectorGroup
+                  heading={providerNames[providerKey] ?? providerKey}
+                  key={providerKey}
+                >
+                  {providerModels.map((model) => {
+                    const idProvider = model.id.split("/")[0];
+                    const logoProvider =
+                      idProvider === "spacexai" ? "xai" : idProvider;
+                    const messageUnits = units[model.id] ?? 1;
                     return (
                       <ModelSelectorItem
-                        aria-disabled="true"
-                        data-testid={`model-blocked-${model.id}`}
-                        disabled
                         key={model.id}
-                        value={`blocked ${model.id} ${model.name}`}
+                        onSelect={() => {
+                          onModelChange?.(model.id);
+                          setCookie("chat-model", model.id);
+                          setOpen(false);
+                        }}
+                        value={model.id}
                       >
                         <ModelSelectorLogo provider={logoProvider} />
                         <ModelSelectorName>{model.name}</ModelSelectorName>
-                        <span className="text-muted-foreground ml-auto text-[11px]">
-                          {blocked}
-                        </span>
+                        {messageUnits > 1 && (
+                          <span
+                            className="text-muted-foreground ml-auto text-[11px]"
+                            data-testid={`model-units-${model.id}`}
+                            title={`كل رسالة تستخدم ${messageUnits} وحدات من رصيدك الشهري`}
+                          >
+                            ×{messageUnits}
+                          </span>
+                        )}
+                        {model.id === selectedModel.id && (
+                          <CheckIcon className="ml-auto size-4" />
+                        )}
                       </ModelSelectorItem>
                     );
-                  }
-                  return (
-                    <ModelSelectorItem
-                      key={model.id}
-                      onSelect={() => {
-                        onModelChange?.(model.id);
-                        setCookie("chat-model", model.id);
-                        setOpen(false);
-                      }}
-                      value={model.id}
-                    >
-                      <ModelSelectorLogo provider={logoProvider} />
-                      <ModelSelectorName>{model.name}</ModelSelectorName>
-                      {messageUnits > 1 && (
-                        <span
-                          className="text-muted-foreground ml-auto text-[11px]"
-                          data-testid={`model-units-${model.id}`}
-                          title={`كل رسالة تستخدم ${messageUnits} وحدات من رصيدك الشهري`}
-                        >
-                          ×{messageUnits}
-                        </span>
-                      )}
-                      {model.id === selectedModel.id && (
-                        <CheckIcon className="ml-auto size-4" />
-                      )}
-                    </ModelSelectorItem>
-                  );
-                })}
-              </ModelSelectorGroup>
-            )
+                  })}
+                </ModelSelectorGroup>
+              );
+            })}
+          {ready && blocked.size > 0 && (
+            <ModelSelectorGroup
+              data-testid="blocked-models"
+              heading="النماذج غير المتاحة"
+            >
+              {chatModels.map((model) => {
+                const reason = blocked.get(model.id);
+                if (!reason) {
+                  return null;
+                }
+                const providerId = model.id.split("/")[0];
+                return (
+                  <ModelSelectorItem
+                    aria-disabled="true"
+                    data-testid={`model-blocked-${model.id}`}
+                    disabled
+                    key={model.id}
+                    value={`blocked ${model.id} ${model.name}`}
+                  >
+                    <ModelSelectorLogo
+                      provider={providerId === "spacexai" ? "xai" : providerId}
+                    />
+                    <ModelSelectorName>{model.name}</ModelSelectorName>
+                    <span className="text-muted-foreground ml-auto max-w-1/2 text-[11px] whitespace-normal">
+                      {reason}
+                    </span>
+                  </ModelSelectorItem>
+                );
+              })}
+            </ModelSelectorGroup>
           )}
         </ModelSelectorList>
       </ModelSelectorContent>

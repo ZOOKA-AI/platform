@@ -713,6 +713,26 @@ const PurePreviewMessage = ({
 
             if (type === "tool-updateDocument") {
               const { toolCallId } = part;
+              if (
+                part.state === "approval-requested" ||
+                part.state === "approval-responded" ||
+                part.state === "output-denied" ||
+                part.state === "output-error"
+              ) {
+                return (
+                  <div className="space-y-2" key={toolCallId}>
+                    <p className="text-sm break-words" dir="auto">
+                      {part.input?.description}
+                    </p>
+                    <ToolExecutionCard
+                      addToolApprovalResponse={addToolApprovalResponse}
+                      isReadonly={isReadonly}
+                      ledger={runReport?.data.executions}
+                      part={part}
+                    />
+                  </div>
+                );
+              }
 
               if (part.output && "error" in part.output) {
                 return (

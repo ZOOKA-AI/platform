@@ -14,6 +14,8 @@ export const textDocumentHandler = createDocumentHandler<"text">({
     const { fullStream } = streamText({
       model: getArtifactModel(),
       abortSignal,
+      // fullStream throws into the redacted failure reporter below. Avoid SDK raw stderr.
+      onError: () => undefined,
       maxRetries: 0,
       maxOutputTokens: 4096,
       system: textDocumentWriterPrompt,
@@ -56,6 +58,8 @@ export const textDocumentHandler = createDocumentHandler<"text">({
     const { fullStream } = streamText({
       model: getArtifactModel(),
       abortSignal,
+      // fullStream throws into the redacted failure reporter below. Avoid SDK raw stderr.
+      onError: () => undefined,
       maxRetries: 0,
       maxOutputTokens: 4096,
       system: updateDocumentPrompt(document.content, "text"),

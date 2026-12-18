@@ -2,6 +2,7 @@ import "server-only";
 
 import { sql } from "drizzle-orm";
 import { adminDb, db } from "@/lib/db/queries";
+import { parseWhatsAppCredential } from "@/lib/integrations/connectors/whatsapp";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
@@ -100,30 +101,67 @@ export async function listProviderCatalog(): Promise<IntegrationProvider[]> {
   }));
 }
 
+// Derive the badge from the current credential on every read. A format error
+// happens before any provider call or audit write, so the saved status alone
+// can stay "connected" forever. Never return the credential or parser error.
+function credentialIssue(providerId: string, encrypted: unknown) {
+  if (typeof encrypted !== "string" || !encrypted) {
+    return "credential_unavailable";
+  }
+  let token: unknown;
+  try {
+    token = decryptTokens(encrypted)?.accessToken;
+  } catch {
+    return "credential_unavailable";
+  }
+  if (typeof token !== "string" || !token.trim()) {
+    return "invalid_credentials";
+  }
+  if (providerId === "whatsapp") {
+    try {
+      parseWhatsAppCredential(token);
+    } catch {
+      return "invalid_credentials";
+    }
+  }
+  return null;
+}
+
 export async function listWorkspaceIntegrations(
   workspaceId: string
 ): Promise<WorkspaceIntegration[]> {
   const rows = (await db.execute(sql`
     select provider, display_name, account_email, scopes, status, expires_at,
-           last_used_at, last_error
+           last_used_at, last_error,
+           case when provider = 'whatsapp' and status in ('connected', 'error')
+                then encrypted_tokens end as whatsapp_credential
     from integration_connection
     where workspace_id = ${workspaceId} and revoked_at is null
     order by provider asc
   `)) as unknown as Record<string, unknown>[];
   return (
     rows
-      .map((row) => ({
-        providerId: row.provider as string,
-        displayName: (row.display_name as string) ?? null,
-        accountEmail: (row.account_email as string) ?? null,
-        scopes: normalizeScopes(row.scopes),
-        status: row.status as WorkspaceIntegration["status"],
-        expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
-        lastUsedAt: row.last_used_at
-          ? new Date(row.last_used_at as string)
-          : null,
-        lastError: (row.last_error as string) ?? null,
-      }))
+      .map((row) => {
+        const issue =
+          row.provider === "whatsapp" &&
+          (row.status === "connected" || row.status === "error")
+            ? credentialIssue(row.provider, row.whatsapp_credential)
+            : null;
+        return {
+          providerId: row.provider as string,
+          displayName: (row.display_name as string) ?? null,
+          accountEmail: (row.account_email as string) ?? null,
+          scopes: normalizeScopes(row.scopes),
+          status: (issue
+            ? "error"
+            : row.status) as WorkspaceIntegration["status"],
+          expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
+          lastUsedAt: row.last_used_at
+            ? new Date(row.last_used_at as string)
+            : null,
+          lastError: issue ?? (row.last_error as string) ?? null,
+        };
+      })
       // Assets of the other business are read-boundary excluded, never deleted.
       .filter((row) => !belongsToOtherProject(row))
   );
@@ -253,20 +291,14 @@ export async function hasIntegrationAccessToken(
   const row = rows[0];
   if (
     !row ||
+    (providerId === "whatsapp" && row.status !== "connected") ||
     row.status === "expired" ||
     row.status === "revoked" ||
     typeof row.encrypted_tokens !== "string"
   ) {
     return false;
   }
-  try {
-    const tokens = decryptTokens(row.encrypted_tokens);
-    return (
-      typeof tokens?.accessToken === "string" && tokens.accessToken.length > 0
-    );
-  } catch {
-    return false;
-  }
+  return credentialIssue(providerId, row.encrypted_tokens) === null;
 }
 
 export async function getIntegrationTokens(

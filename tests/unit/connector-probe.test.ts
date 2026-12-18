@@ -125,6 +125,33 @@ describe("integration probe", () => {
     vi.unstubAllGlobals();
   });
 
+  it("separates a verified Vercel workspace token from unavailable one-click consent", async () => {
+    vi.stubEnv("VERCEL_CLIENT_ID", "");
+    getOAuthAccessToken.mockResolvedValue(null);
+    getIntegrationTokens.mockResolvedValue({
+      accessToken: "synthetic-workspace-token",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ user: { id: "v", username: "QA" } }))
+    );
+    try {
+      const result = await probeIntegration({
+        workspaceId: "ws",
+        providerId: "vercel",
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        account: "QA",
+        detail: { credentialSource: "workspace", oneClickAvailable: false },
+      });
+      expect(JSON.stringify(result)).not.toContain("synthetic-workspace-token");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("still reports a provider with neither credential as not connected", async () => {
     getOAuthAccessToken.mockResolvedValue(null);
     getIntegrationTokens.mockResolvedValue(null);

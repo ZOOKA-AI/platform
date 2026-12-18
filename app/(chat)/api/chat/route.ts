@@ -1,5 +1,6 @@
 import { geolocation, ipAddress } from "@vercel/functions";
 import {
+  consumeStream,
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -58,9 +59,11 @@ import {
   refreshGatewayCreditWithin,
 } from "@/lib/ai/routing/gateway-credit";
 import {
+  createTurnModelHealth,
+  isAccessDenied,
   isAccessDeniedError,
+  isCircuitOpen,
   recordModelAccessDenied,
-  recordModelFailure,
   recordModelSuccess,
 } from "@/lib/ai/routing/health";
 import {
@@ -77,13 +80,19 @@ import {
   routeModel,
 } from "@/lib/ai/routing/router";
 import { storeChatSecret } from "@/lib/ai/store-chat-secret";
+import { documentReceiptFilter } from "@/lib/ai/stream/document-receipt";
 import { holdToolStepText } from "@/lib/ai/stream/hold-tool-step-text";
 import { repairToolCallInput } from "@/lib/ai/tool-call-repair";
 import { createBrowserTools } from "@/lib/ai/tools/browser";
 import { createCommanderTools } from "@/lib/ai/tools/commander";
 import { createConnectorTools } from "@/lib/ai/tools/connectors";
-import { createDocument } from "@/lib/ai/tools/create-document";
+import { createDocumentTools } from "@/lib/ai/tools/document-tools";
 import { createEmailRoutingTools } from "@/lib/ai/tools/email-routing";
+import {
+  draftSources,
+  toolExclusions,
+  userToolContext,
+} from "@/lib/ai/tools/exclusions";
 import { createExportDocument } from "@/lib/ai/tools/export-document";
 import { createFacebookTools } from "@/lib/ai/tools/facebook";
 import { focusToolNames } from "@/lib/ai/tools/focus";
@@ -118,11 +127,18 @@ import { createSnapchatTools } from "@/lib/ai/tools/snapchat";
 import { createTaskPlanTools } from "@/lib/ai/tools/task-plan";
 import { createTelegramAdsTools } from "@/lib/ai/tools/telegram-ads";
 import { createTelegramBotTools } from "@/lib/ai/tools/telegram-bot";
-import { updateDocument } from "@/lib/ai/tools/update-document";
 import { createWebSearch } from "@/lib/ai/tools/web-search";
 import { createXTools } from "@/lib/ai/tools/x";
 import { createChatTracing } from "@/lib/ai/tracing";
 import { messageUnits } from "@/lib/ai/usage-units";
+import {
+  documentDecision,
+  requiresEditApproval,
+} from "@/lib/artifacts/edit-approval";
+import {
+  privateDocumentRequested,
+  singleDocumentRequested,
+} from "@/lib/artifacts/request-intent";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { CHAT_TEXT_TOO_LONG } from "@/lib/chat-input-limit";
 import {
@@ -134,6 +150,7 @@ import { isProductionEnvironment, isTestEnvironment } from "@/lib/constants";
 import { listAgentMemories } from "@/lib/db/agent-memory";
 import { pgError } from "@/lib/db/errors";
 import {
+  claimDocumentEdit,
   createStreamId,
   deleteChatById,
   getChatById,
@@ -167,6 +184,7 @@ import {
   recordToolExecution,
   recordToolSuccess,
 } from "@/lib/integrations/executable";
+import { notifyReply } from "@/lib/notifications/push-server";
 import { recordModelOutcome } from "@/lib/ops/owner-alerts";
 import { vercelBlobHead, verifyProof } from "@/lib/proof/verify";
 import { checkIpRateLimit } from "@/lib/ratelimit";
@@ -356,6 +374,21 @@ async function POSTImpl(
 
     if (routingMode === "manual" && !allowedModelIds.has(selectedChatModel)) {
       return new ChatbotError("bad_request:api").toResponse();
+    }
+    if (
+      routingMode === "manual" &&
+      (isCircuitOpen(selectedChatModel) || isAccessDenied(selectedChatModel))
+    ) {
+      return Response.json(
+        {
+          code: "bad_request:api",
+          message:
+            lang === "ar"
+              ? "النموذج غير متاح مؤقتًا. اختر نموذجًا آخر. لم يُخصم رصيد."
+              : "This model is temporarily unavailable. Choose a different model. No units were charged.",
+        },
+        { status: 400 }
+      );
     }
     // Refuse before anything is stored or counted: a model this deployment cannot
     // serve used to fail after the message was saved and a usage event recorded.
@@ -709,6 +742,39 @@ async function POSTImpl(
       ];
     }
 
+    const { turnText, exclusionText } = userToolContext(uiMessages);
+    const singleDocument = singleDocumentRequested(turnText);
+    const privateDraft = privateDocumentRequested(turnText);
+    const decision =
+      isToolApprovalFlow && !chargesNewUserTurn
+        ? documentDecision(uiMessages, messagesFromDb, turnText)
+        : undefined;
+    if (
+      privateDraft &&
+      (chat?.visibility ?? selectedVisibilityType) !== "private"
+    ) {
+      return new ChatbotError(
+        "bad_request:api",
+        "Use a private chat for a private document."
+      ).toResponse();
+    }
+    // Server history is the only authority for the edit. Old, mixed or
+    // mismatched approvals cannot be used on a new user turn.
+    if (
+      isToolApprovalFlow &&
+      !decision &&
+      uiMessages.some(
+        (m) =>
+          m.role === "assistant" &&
+          m.parts.some(
+            (p) =>
+              p.type === "tool-updateDocument" &&
+              p.state === "approval-responded"
+          )
+      )
+    ) {
+      return new ChatbotError("forbidden:chat").toResponse();
+    }
     const { longitude, latitude, city, country } = geolocation(request);
     const gmailTools = agentAccessAuthorized
       ? createGmailTools(workspaceContext.organizationId, session.user.id)
@@ -824,20 +890,32 @@ async function POSTImpl(
       country,
     };
 
-    if (message?.role === "user") {
-      await saveMessages({
+    const newTurn =
+      chargesNewUserTurn && singleDocument ? uiMessages.at(-1) : message;
+    if (newTurn?.role === "user") {
+      const inserted = await saveMessages({
+        ...(singleDocument ? { insertOnce: true } : {}),
         messages: [
           {
             chatId: id,
-            id: message.id,
+            id: newTurn.id,
             role: "user",
-            parts: message.parts,
+            parts: newTurn.parts,
             attachments: [],
             createdAt: new Date(),
           },
         ],
         organizationId: workspaceContext.organizationId,
       });
+      if (singleDocument && !inserted) {
+        return Response.json(
+          {
+            code: "duplicate_document_turn",
+            message: "Open the existing reply.",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const isReasoningModel = !supportsTools;
@@ -869,6 +947,7 @@ async function POSTImpl(
     // Set by onError, read by onFinish: a turn whose model failed before producing
     // any output must not be billed as a chat message (see lib/saas/turn-usage.ts).
     let modelFailed = false;
+    const turnHealth = createTurnModelHealth(selectedChatModel);
     let modelErrorText: string | undefined;
     // Set when the turn hit the route's time budget: the client continues once on its own.
     let modelTimedOut = false;
@@ -884,6 +963,9 @@ async function POSTImpl(
     // One handler for both layers: model errors arrive as stream chunks through
     // toUIMessageStream, and errors thrown in execute through createUIMessageStream.
     const handleModelError = (error: unknown): string => {
+      if (!modelFallback) {
+        turnHealth.streamError(error);
+      }
       modelFailed = true;
       modelErrorText = describeModelProviderFailure(error, lang);
       logModelProviderFailure(error, selectedChatModel, "chat");
@@ -1002,6 +1084,18 @@ async function POSTImpl(
       return agentModeErrorResponse("quota", lang);
     }
 
+    if (
+      decision &&
+      !(await claimDocumentEdit({
+        ...decision,
+        chatId: id,
+        organizationId: orgId,
+        userId: session.user.id,
+      }))
+    ) {
+      await settleReservation(agentReservation, "void");
+      return new ChatbotError("forbidden:chat").toResponse();
+    }
     let replySaveFailed = false;
     const stream = createUIMessageStream({
       originalMessages: isToolApprovalFlow ? uiMessages : undefined,
@@ -1078,6 +1172,8 @@ async function POSTImpl(
         // Every tool that acts outside ZOOKA (mail, posts, messages, invites, workflow runs,
         // commits) waits for the user's approval of that one call; a model-supplied
         // `approved: true` is not an approval.
+        const turnDeadline = AbortSignal.timeout(RESPONSE_TIMEOUT_MS);
+        let evidence = "";
         const approvalGate = enforceApprovals({
           // Real work, not narration: these can queue a task and read its true
           // state, and they give the model no way to declare anything finished.
@@ -1115,17 +1211,21 @@ async function POSTImpl(
             organizationId: workspaceContext.organizationId,
             userId: session.user.id,
           }),
-          createDocument: createDocument({
-            session,
+          ...createDocumentTools({
+            session: {
+              ...session,
+              user: {
+                ...session.user,
+                organizationId: workspaceContext.organizationId,
+              },
+            },
             dataStream,
-            requestSignal: request.signal,
-            requestText: routingText,
-          }),
-          updateDocument: updateDocument({
-            session,
-            dataStream,
-            requestSignal: request.signal,
-            requestText: routingText,
+            decision,
+            sourceEvidence: draftSources(turnText) ? () => evidence : undefined,
+            // A confirmed edit can outlive this browser connection. It still
+            // observes the tool and turn deadlines. Other writes honor Stop.
+            requestSignal: decision?.approved ? turnDeadline : request.signal,
+            requestText: turnText,
           }),
           requestSuggestions: requestSuggestions({ session, dataStream }),
           searchWeb: createWebSearch({
@@ -1198,25 +1298,31 @@ async function POSTImpl(
             })
           );
         }
-        const tools: ToolSet = ledger.wrapTools(approvalGate.tools);
+        const exclusions = toolExclusions(
+          exclusionText,
+          Object.keys(approvalGate.tools),
+          turnText !== exclusionText
+        );
+        const tools: ToolSet = ledger.wrapTools(
+          approvalGate.tools,
+          exclusions.excluded
+        );
 
         // A message naming several connector families gets only those families plus the
         // multi-step core. With every family exposed at once a small model answered a
         // three-connector request with a fill-in-the-blank template and zero tool calls
         // (production 2026-11-29); single-family and general requests keep the full set.
         const focusedToolNames =
-          agentAccessAuthorized && routingText.trim()
-            ? focusToolNames(routingText, Object.keys(tools))
+          agentAccessAuthorized && turnText.trim()
+            ? focusToolNames(turnText, exclusions.available)
             : null;
 
         const activeToolNames = isReasoningModel
           ? []
-          : (focusedToolNames ?? Object.keys(tools));
+          : (focusedToolNames ?? exclusions.available);
         const tracing = createChatTracing();
         after(tracing.flush);
         const turnStartedAt = Date.now();
-        // One deadline for the whole turn, shared by every round, inside the route budget.
-        const turnDeadline = AbortSignal.timeout(RESPONSE_TIMEOUT_MS);
         const stepLimit = agentAccessAuthorized
           ? AGENT_STEP_LIMIT
           : PLAIN_CHAT_STEP_LIMIT;
@@ -1258,7 +1364,7 @@ async function POSTImpl(
                     });
                   }
                 }
-                recordModelFailure(event.from);
+                turnHealth.fallback();
                 if (isAccessDeniedError(event.reason)) {
                   recordModelAccessDenied(event.from);
                   // The account lost (or never had) credit: stop offering every credit model now.
@@ -1293,7 +1399,7 @@ async function POSTImpl(
                         : ""
                     }Reading a connector's content (mail, files, repositories, workflows) and every external action need Agent mode, which is OFF for this message. When asked for that, do not say it is unavailable or impossible: say "Agent mode is off" and tell the user to turn on the Agent mode button under the message box, then ask again.`
                   : ""
-            }`,
+            }${exclusions.instruction}${requiresEditApproval(turnText) ? "\nRequest the updateDocument tool with the correct id and exact proposed edit. The approval card must be answered by the user. Do not edit through any other tool or treat chat text as approval." : ""}`,
             messages: roundMessages,
             // Agent runs get room for a plan, several reads and its updates; plain chat stays short.
             // No new step starts after the soft time limit, so the reply ends cleanly before the abort.
@@ -1304,7 +1410,7 @@ async function POSTImpl(
             // A malformed tool input is repaired once (lenient JSON, checked against the tool's
             // schema) instead of failing the step; anything else is left to the SDK as before.
             experimental_repairToolCall: repairToolCallInput,
-            // Every tool that was actually built above is exposed to the model.
+            // Expose the focused set minus user exclusions. The ledger also enforces both at dispatch.
             // A hand-maintained allowlist silently dropped whole tool families
             // (n8n, X, Instagram) even though they were passed in `tools`, so the
             // agent answered from general knowledge and never called them.
@@ -1316,16 +1422,76 @@ async function POSTImpl(
                 : []
             ),
             prepareStep: ({ steps }) => {
+              if (decision) {
+                // The SDK dispatches the approved call from trusted history
+                // before prepareStep. Do not restart source reads or creation.
+                const read =
+                  decision.approved &&
+                  steps.length === 0 &&
+                  activeToolNames.includes("readDocument")
+                    ? ["readDocument"]
+                    : [];
+                return {
+                  activeTools: read,
+                  experimental_context: new Set(read),
+                  toolChoice: read.length
+                    ? ("auto" as const)
+                    : ("none" as const),
+                };
+              }
               // A continuation round starts with no steps of its own: never force a tool call there.
               const continuePlan =
                 agentAccessAuthorized &&
                 !isReasoningModel &&
                 (focusedToolNames !== null || steps.length > 0) &&
                 !(continuationRound > 0 && steps.length === 0);
-              const policy =
-                recoverUnknownTool(steps) ??
-                (continuePlan ? progressGuard(steps, activeToolNames) : null);
-              const activeTools = policy?.activeTools ?? activeToolNames;
+              const policy = exclusions.requiresSourceReads
+                ? progressGuard(steps, activeToolNames, turnText)
+                : (recoverUnknownTool(steps) ??
+                  (continuePlan || (privateDraft && steps.length > 0)
+                    ? progressGuard(steps, activeToolNames, turnText)
+                    : null));
+              const activeTools =
+                policy?.activeTools?.filter((name) =>
+                  activeToolNames.includes(name)
+                ) ?? activeToolNames;
+              // Source guard only admits creation after every named read
+              // returned verified evidence. Copy bounded data, never inputs,
+              // credentials, unrelated tool outputs or internal execution ids.
+              if (
+                exclusions.requiresSourceReads &&
+                activeTools.includes("createDocument")
+              ) {
+                evidence = steps
+                  .flatMap((step) => step.toolResults)
+                  .filter((result) =>
+                    [
+                      "readGitHubFile",
+                      "inspectGitHubPullRequest",
+                      "readUrl",
+                    ].includes(result.toolName)
+                  )
+                  .map(({ toolName, output }) => {
+                    const data = output as Record<string, unknown>;
+                    const keys = [
+                      "title",
+                      "path",
+                      "number",
+                      "headSha",
+                      "state",
+                      "url",
+                      "content",
+                    ];
+                    return JSON.stringify({
+                      tool: toolName,
+                      ...Object.fromEntries(
+                        keys.map((key) => [key, data[key]])
+                      ),
+                    }).slice(0, 4000);
+                  })
+                  .join("\n")
+                  .slice(0, 12_000);
+              }
               // The SDK retains the full registry for dispatch. Bind the same list to execution.
               return {
                 ...policy,
@@ -1381,6 +1547,7 @@ async function POSTImpl(
 
         // Piped rather than merged, and without the SDK's own finish event, so the run report
         // below lands inside the same assistant message, after every model chunk.
+        const receipt = documentReceiptFilter();
         const pipeRound = async (
           round: ReturnType<typeof runRound>,
           first: boolean
@@ -1394,7 +1561,7 @@ async function POSTImpl(
           for await (const chunk of uiStream as unknown as AsyncIterable<
             Parameters<typeof dataStream.write>[0]
           >) {
-            dataStream.write(chunk);
+            dataStream.write(receipt(chunk));
           }
         };
 
@@ -1407,7 +1574,7 @@ async function POSTImpl(
         // calling tools is continued by the server with the same tools and history, so a long task
         // is not handed back with "say continue". A pending approval is never continued past.
         let continuation: RunReport["continuation"];
-        while (!modelFailed) {
+        while (!modelFailed && !singleDocument && !decision) {
           let finishReason: string | undefined;
           let roundSteps: Awaited<typeof result.steps> = [];
           try {
@@ -1502,7 +1669,7 @@ async function POSTImpl(
           replyText = "";
         }
         if (!modelFailed) {
-          recordModelSuccess(served);
+          recordModelSuccess(modelFallback?.to ?? selectedChatModel);
           recordModelOutcome(selectedChatModel, true);
         }
         const pricedModel =
@@ -1535,7 +1702,7 @@ async function POSTImpl(
             level: agentModeLevel({
               requested: Boolean(agentMode),
               authorized: agentAccessAuthorized,
-              toolNames: isReasoningModel ? [] : Object.keys(tools),
+              toolNames: activeToolNames,
             }),
           },
           routing: {
@@ -1561,7 +1728,7 @@ async function POSTImpl(
                 ]
               : [],
           },
-          toolsAvailable: isReasoningModel ? [] : Object.keys(tools),
+          toolsAvailable: activeToolNames,
           executions: ledger.entries(),
           ...(modelFailed
             ? { modelError: modelErrorText ?? "The model call failed." }
@@ -1629,7 +1796,7 @@ async function POSTImpl(
         if (!(await admissionCommitted)) {
           return;
         }
-        return runAfterResponseInTenant(
+        await runAfterResponseInTenant(
           {
             organizationId: workspaceContext.organizationId,
             userId: session.user.id ?? null,
@@ -1642,6 +1809,21 @@ async function POSTImpl(
               const storedIds = new Set(messagesFromDb.map((row) => row.id));
               for (const finishedMsg of finishedMessages) {
                 if (storedIds.has(finishedMsg.id)) {
+                  if (decision && finishedMsg.id !== decision.messageId) {
+                    continue;
+                  }
+                  // Do not overwrite a newer concurrent approval with the
+                  // unchanged snapshot an unrelated turn started with.
+                  if (
+                    !decision &&
+                    finishedMsg.parts.some(
+                      (p) =>
+                        p.type === "tool-updateDocument" &&
+                        p.state === "approval-requested"
+                    )
+                  ) {
+                    continue;
+                  }
                   await updateMessage({
                     id: finishedMsg.id,
                     parts: finishedMsg.parts,
@@ -1665,6 +1847,7 @@ async function POSTImpl(
               }
               const billAgentRun =
                 agentAccessAuthorized &&
+                decision?.approved !== false &&
                 !hasPendingToolApproval(
                   finishedMessages,
                   new Set(uiMessages.map((currentMessage) => currentMessage.id))
@@ -1735,6 +1918,35 @@ async function POSTImpl(
           }
           replySaveFailed = true;
         });
+        const final = finishedMessages.at(-1);
+        const ticket = request.headers.get("x-zooka-push");
+        if (
+          ticket &&
+          (chat?.visibility ?? selectedVisibilityType) === "private" &&
+          !replySaveFailed &&
+          !modelFailed &&
+          !modelTimedOut &&
+          final?.role === "assistant" &&
+          (decision?.approved ?? true) &&
+          !hasPendingToolApproval([final]) &&
+          final.parts.some((p) => p.type === "text" && p.text.trim()) &&
+          (!decision ||
+            final.parts.some(
+              (p) =>
+                p.type === "tool-updateDocument" &&
+                p.state === "output-available" &&
+                p.output &&
+                "persisted" in p.output &&
+                p.output.persisted
+            ))
+        ) {
+          await notifyReply({
+            userId: session.user.id,
+            organizationId: orgId,
+            ticket,
+            messageId: final.id,
+          });
+        }
       },
       onError: handleModelError,
     });
@@ -1752,37 +1964,46 @@ async function POSTImpl(
           },
         })
       ),
-      async consumeSseStream({ stream: sseStream }) {
-        if (!(await admissionCommitted)) {
-          return;
-        }
-        if (!process.env.REDIS_URL) {
-          return;
-        }
-        try {
-          const streamContext = getStreamContext();
-          if (streamContext) {
-            const streamId = generateId();
-            await runInTenantPhase(
-              {
-                organizationId: workspaceContext.organizationId,
-                userId: session.user.id,
-              },
-              () =>
-                createStreamId({
-                  streamId,
-                  chatId: id,
-                  organizationId: workspaceContext.organizationId,
-                })
-            );
-            await streamContext.createNewResumableStream(
-              streamId,
-              () => sseStream
-            );
+      consumeSseStream({ stream: sseStream }) {
+        // Drain the independent tee even when Redis is absent. The browser
+        // may disappear after approval while persistence is still in flight.
+        const keepAlive = async () => {
+          if (!(await admissionCommitted)) {
+            return;
           }
-        } catch (_) {
-          // ignore redis errors
-        }
+          if (!process.env.REDIS_URL) {
+            return consumeStream({ stream: sseStream });
+          }
+          try {
+            const streamContext = getStreamContext();
+            if (streamContext) {
+              const streamId = generateId();
+              await runInTenantPhase(
+                {
+                  organizationId: workspaceContext.organizationId,
+                  userId: session.user.id,
+                },
+                () =>
+                  createStreamId({
+                    streamId,
+                    chatId: id,
+                    organizationId: workspaceContext.organizationId,
+                  })
+              );
+              await streamContext.createNewResumableStream(
+                streamId,
+                () => sseStream
+              );
+              return;
+            }
+          } catch {
+            // Redis is optional. A locked stream already has a reader.
+          }
+          if (!sseStream.locked) {
+            await consumeStream({ stream: sseStream });
+          }
+        };
+        after(keepAlive());
       },
     });
   } catch (error) {

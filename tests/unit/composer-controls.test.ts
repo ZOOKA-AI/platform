@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   buttons: new Map<string, ButtonProps>(),
   form: null as ComponentProps<"form"> | null,
   lang: "ar" as "ar" | "en",
+  coolingDown: new Set<string>(),
+  needsCredit: new Set<string>(),
   unavailable: new Set<string>(),
   ready: true,
   storedInput: vi.fn(),
@@ -32,10 +34,33 @@ vi.mock("@/components/ai-elements/use-model-availability", () => ({
   useModelAvailability: () => ({
     ready: state.ready,
     unavailable: state.unavailable,
-    fallbackId: null,
-    needsCredit: new Set<string>(),
+    fallbackId: "openai/gpt-4.1-mini",
+    coolingDown: state.coolingDown,
+    accessDenied: new Set<string>(),
+    needsCredit: state.needsCredit,
     unitsByPlan: {},
   }),
+}));
+// Render dialog children in place during SSR. Capture real item attributes without opening a portal.
+vi.mock("@/components/ai-elements/model-selector", () => ({
+  ModelSelector: ({ children }: ComponentProps<"div">) => children,
+  ModelSelectorTrigger: ({ children }: ComponentProps<"div">) => children,
+  ModelSelectorContent: "div",
+  ModelSelectorList: "div",
+  ModelSelectorInput: "input",
+  ModelSelectorGroup: ({
+    children,
+    heading,
+  }: ComponentProps<"div"> & { heading: string }) =>
+    createElement("section", { "aria-label": heading }, children),
+  ModelSelectorItem: ({ onSelect, ...props }: ButtonProps) =>
+    createElement("button", {
+      ...props,
+      type: "button",
+      "data-selectable": Boolean(onSelect),
+    }),
+  ModelSelectorName: "span",
+  ModelSelectorLogo: () => null,
 }));
 vi.mock("@/hooks/use-voice-mode", () => ({
   useVoiceMode: () => ({ voiceMode: false, toggleVoiceMode: vi.fn() }),
@@ -115,6 +140,8 @@ beforeEach(() => {
   state.form = null;
   state.lang = "ar";
   state.unavailable = new Set();
+  state.coolingDown = new Set();
+  state.needsCredit = new Set();
   state.ready = true;
   state.storedInput.mockClear();
   vi.stubGlobal("window", {
@@ -283,5 +310,84 @@ describe("composer actions", () => {
   it("offers no queue button while a reply runs with an empty draft", () => {
     render(props({ status: "streaming" }));
     expect(state.buttons.has("queue-button")).toBe(false);
+  });
+});
+
+describe("model selector groups", () => {
+  it("preserves a draft from a cooling chat through Enter, Retry and queue controls", () => {
+    const selectedModelId = "groq/gpt-oss-20b";
+    state.unavailable.add(selectedModelId);
+    state.coolingDown.add(selectedModelId);
+    const input = props({
+      input: "do not lose me",
+      selectedModelId,
+      status: "error",
+    });
+    expect(render(input)).toContain('data-testid="model-send-blocked"');
+    expect(state.buttons.get("send-button")?.disabled).toBe(true);
+    expect(state.buttons.has("retry-response")).toBe(false);
+    state.form?.onSubmit?.({ preventDefault: vi.fn() } as never);
+    render({ ...input, status: "streaming" });
+    expect(state.buttons.get("queue-button")?.disabled).toBe(true);
+    expect(state.buttons.has("stop-button")).toBe(true);
+    state.form?.onSubmit?.({ preventDefault: vi.fn() } as never);
+    expect(input.sendMessage).not.toHaveBeenCalled();
+    expect(input.setInput).not.toHaveBeenCalled();
+    render({
+      ...input,
+      status: "ready",
+      selectedModelId: "openai/gpt-4.1-mini",
+    });
+    state.form?.onSubmit?.({ preventDefault: vi.fn() } as never);
+    expect(input.sendMessage).toHaveBeenCalledOnce();
+  });
+  it("blocks a stale pick when its credit substitute is also unavailable", () => {
+    const selectedModelId = "anthropic/claude-haiku-4.5";
+    state.unavailable.add("anthropic/claude-haiku-5.5");
+    state.needsCredit.add("anthropic/claude-haiku-5.5");
+    const input = props({ input: "draft", selectedModelId });
+    render(input);
+    expect(state.buttons.get("send-button")?.disabled).toBe(false);
+    state.unavailable.add("openai/gpt-4.1-mini");
+    expect(render(input)).toContain('data-testid="model-send-blocked"');
+    expect(state.buttons.get("send-button")?.disabled).toBe(true);
+  });
+  it("renders a cooling model exactly once, disabled and with the reason outside provider groups", () => {
+    const model = "groq/gpt-oss-20b";
+    state.coolingDown.add(model);
+    state.unavailable.add(model);
+    const html = render(props());
+    const [active, blocked] = html.split(
+      '<section aria-label="النماذج غير المتاحة">'
+    );
+    expect(active).toContain("GPT-OSS 120B");
+    expect(active).not.toContain("GPT-OSS 20B");
+    expect(blocked).toContain("GPT-OSS 20B");
+    expect(blocked).toContain("متوقف مؤقتًا");
+    expect(blocked).toContain('data-selectable="false"');
+    expect(blocked).toContain('disabled=""');
+    expect(html.split(">GPT-OSS 20B<")).toHaveLength(2);
+    const remembered = render(props({ selectedModelId: model }));
+    expect(remembered).toContain("GPT-OSS 20B · غير متاح");
+    expect(remembered).not.toContain('data-testid="model-substituted"');
+  });
+  it("names the guaranteed gateway substitute only for a saved credit-blocked selection", () => {
+    const model = "anthropic/claude-haiku-5.5";
+    state.needsCredit.add(model);
+    state.unavailable.add(model);
+    const html = render(
+      props({ selectedModelId: "anthropic/claude-haiku-4.5" })
+    );
+    expect(html).toContain('data-testid="model-substituted"');
+    expect(html).toContain("يُجيب GPT-4.1 Mini");
+    expect(html).toContain("يتفعّل بعد شحن رصيد البوابة");
+  });
+  it("does not label unverified models ready and preserves legacy IDs", () => {
+    state.ready = false;
+    const html = render(props({ selectedModelId: "openai/gpt-5-mini" }));
+    expect(html).toContain("GPT-4.1 Mini");
+    expect(html).toContain("جارٍ التحقق");
+    expect(html).not.toContain("GPT-OSS 20B");
+    expect(html).not.toContain("متاح ·");
   });
 });

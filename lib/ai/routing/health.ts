@@ -62,3 +62,30 @@ export function resetModelHealth() {
   states.clear();
   denied.clear();
 }
+
+/**
+ * A single turn can have several tool steps, retries, and two stream error callbacks.
+ * Count at most one failure against the catalog id (Groq's provider id can differ).
+ * Abort, tool, and application errors are not proof of a bad model response.
+ */
+export function createTurnModelHealth(modelId: string) {
+  let counted = false;
+  function countOnce() {
+    if (!counted) {
+      counted = true;
+      recordModelFailure(modelId);
+    }
+  }
+
+  return {
+    fallback: countOnce,
+    streamError(error: unknown) {
+      if (
+        error instanceof Error &&
+        error.name === "AI_InvalidResponseDataError"
+      ) {
+        countOnce();
+      }
+    },
+  };
+}

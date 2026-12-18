@@ -1294,10 +1294,50 @@ export async function getChatById({
   }
 }
 
+/** Concurrent approval POSTs race on one persisted, owner-bound assistant
+ * message. Only the first may dispatch the approved edit. */
+export async function claimDocumentEdit(input: {
+  messageId: string;
+  chatId: string;
+  organizationId: string;
+  userId: string;
+  expected: unknown[];
+  claimed: unknown[];
+}) {
+  const [claimed] = await db
+    .update(message)
+    .set({ parts: input.claimed })
+    .where(
+      and(
+        eq(message.id, input.messageId),
+        eq(message.chatId, input.chatId),
+        eq(message.role, "assistant"),
+        inArray(
+          message.chatId,
+          db
+            .select({ id: chat.id })
+            .from(chat)
+            .where(
+              and(
+                eq(chat.id, input.chatId),
+                eq(chat.organizationId, input.organizationId),
+                eq(chat.userId, input.userId)
+              )
+            )
+        ),
+        sql`${message.parts}::jsonb = ${JSON.stringify(input.expected)}::jsonb`
+      )
+    )
+    .returning({ id: message.id });
+  return Boolean(claimed);
+}
+
 export async function saveMessages({
   messages,
   organizationId,
+  insertOnce,
 }: {
+  insertOnce?: boolean;
   messages: DBMessage[];
   organizationId: string;
 }) {
@@ -1314,6 +1354,18 @@ export async function saveMessages({
     );
   if (tenantChats.length !== chatIds.length) {
     throw new ChatbotError("forbidden:chat");
+  }
+
+  if (insertOnce) {
+    if (messages.length !== 1 || messages[0].role !== "user") {
+      throw new ChatbotError("bad_request:chat");
+    }
+    const [inserted] = await db
+      .insert(message)
+      .values(messages[0])
+      .onConflictDoNothing({ target: message.id })
+      .returning({ id: message.id });
+    return Boolean(inserted);
   }
 
   // نفس المعرّف قد يصل مرة أخرى عند التعديل أو إعادة التوليد: نُحدّث النص بدل رفضه،
@@ -1543,19 +1595,55 @@ export async function saveDocument({
   }
 }
 
+/** The chat library shows the newest saved revision once, scoped to its author.
+ * Do not load document bodies just to show titles, or duplicate a chat file
+ * into the shared project library. */
+export async function listChatDocuments(
+  organizationId: string,
+  userId: string
+) {
+  const latest = db
+    .selectDistinctOn([document.id], {
+      id: document.id,
+      title: document.title,
+      createdAt: document.createdAt,
+    })
+    .from(document)
+    .where(
+      and(
+        eq(document.organizationId, organizationId),
+        eq(document.userId, userId),
+        eq(document.kind, "text")
+      )
+    )
+    .orderBy(document.id, desc(document.createdAt))
+    .as("latest_chat_documents");
+  return db
+    .select()
+    .from(latest)
+    .orderBy(desc(latest.createdAt), latest.id)
+    .limit(100);
+}
+
 export async function getDocumentsById({
   id,
   organizationId,
+  userId,
 }: {
   id: string;
   organizationId: string;
+  userId: string;
 }) {
   try {
     const documents = await db
       .select()
       .from(document)
       .where(
-        and(eq(document.id, id), eq(document.organizationId, organizationId))
+        and(
+          eq(document.id, id),
+          eq(document.organizationId, organizationId),
+          eq(document.userId, userId)
+        )
       )
       .orderBy(asc(document.createdAt));
 
@@ -1582,7 +1670,8 @@ export async function getDocumentById({
       .where(
         and(eq(document.id, id), eq(document.organizationId, organizationId))
       )
-      .orderBy(desc(document.createdAt));
+      .orderBy(desc(document.createdAt))
+      .limit(1);
 
     return selectedDocument;
   } catch (_error) {
@@ -1597,27 +1686,36 @@ export async function deleteDocumentsByIdAfterTimestamp({
   id,
   timestamp,
   organizationId,
+  userId,
 }: {
   id: string;
   timestamp: Date;
   organizationId: string;
+  userId: string;
 }) {
   try {
-    await db
-      .delete(suggestion)
-      .where(
-        and(
-          eq(suggestion.documentId, id),
-          inArray(
-            suggestion.documentId,
-            db
-              .selectDistinct({ id: document.id })
-              .from(document)
-              .where(eq(document.organizationId, organizationId))
-          ),
-          gt(suggestion.documentCreatedAt, timestamp)
-        )
-      );
+    await db.delete(suggestion).where(
+      and(
+        eq(suggestion.documentId, id),
+        eq(suggestion.userId, userId),
+        // Document ids are reusable across workspaces. Match both parts of
+        // the version key, even when the same user owns both documents.
+        inArray(
+          suggestion.documentCreatedAt,
+          db
+            .select({ createdAt: document.createdAt })
+            .from(document)
+            .where(
+              and(
+                eq(document.id, id),
+                eq(document.organizationId, organizationId),
+                eq(document.userId, userId)
+              )
+            )
+        ),
+        gt(suggestion.documentCreatedAt, timestamp)
+      )
+    );
 
     return await db
       .delete(document)
@@ -1625,6 +1723,7 @@ export async function deleteDocumentsByIdAfterTimestamp({
         and(
           eq(document.id, id),
           eq(document.organizationId, organizationId),
+          eq(document.userId, userId),
           gt(document.createdAt, timestamp)
         )
       )
@@ -1677,9 +1776,11 @@ export async function saveSuggestions({
 export async function getSuggestionsByDocumentId({
   documentId,
   organizationId,
+  userId,
 }: {
   documentId: string;
   organizationId: string;
+  userId: string;
 }) {
   try {
     return await db
@@ -1705,7 +1806,9 @@ export async function getSuggestionsByDocumentId({
       .where(
         and(
           eq(suggestion.documentId, documentId),
-          eq(document.organizationId, organizationId)
+          eq(suggestion.userId, userId),
+          eq(document.organizationId, organizationId),
+          eq(document.userId, userId)
         )
       );
   } catch (_error) {
@@ -1904,9 +2007,11 @@ export async function createStreamId({
 export async function getStreamIdsByChatId({
   chatId,
   organizationId,
+  since,
 }: {
   chatId: string;
   organizationId: string;
+  since?: Date;
 }) {
   try {
     const streamIds = await db
@@ -1914,7 +2019,11 @@ export async function getStreamIdsByChatId({
       .from(stream)
       .innerJoin(chat, eq(stream.chatId, chat.id))
       .where(
-        and(eq(stream.chatId, chatId), eq(chat.organizationId, organizationId))
+        and(
+          eq(stream.chatId, chatId),
+          eq(chat.organizationId, organizationId),
+          since ? gte(stream.createdAt, since) : undefined
+        )
       )
       .orderBy(asc(stream.createdAt))
       .execute();

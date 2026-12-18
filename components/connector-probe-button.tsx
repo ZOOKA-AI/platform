@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { manualVercelNotice } from "@/lib/agent/connector-status";
 
 interface ProbeResult {
   code: string;
@@ -17,6 +18,7 @@ const CODE_AR: Record<string, string> = {
   ok: "نجح",
   not_connected: "غير مربوط",
   unauthorized: "الاعتماد مرفوض",
+  invalid_credentials: "صحّح بيانات الاتصال",
   provider_error: "المزوّد رفض الطلب",
   network_error: "تعذّر الوصول",
   timeout: "انتهت المهلة",
@@ -27,6 +29,7 @@ const CODE_EN: Record<string, string> = {
   ok: "OK",
   not_connected: "Not connected",
   unauthorized: "Credential rejected",
+  invalid_credentials: "Correct connection details",
   provider_error: "Provider refused",
   network_error: "Unreachable",
   timeout: "Timed out",
@@ -88,6 +91,9 @@ export function ConnectorProbeButton({
     }
   }
 
+  const notice = result?.ok
+    ? manualVercelNotice(provider, result.detail, lang)
+    : null;
   const time = result
     ? new Date(result.checkedAt).toLocaleTimeString(
         isArabic ? "ar-AE" : "en-GB",
@@ -124,6 +130,7 @@ export function ConnectorProbeButton({
               : "text-[11px] text-amber-600 dark:text-amber-400"
           }
         >
+          {notice && `${notice} `}
           {result.ok
             ? isArabic
               ? `تحقّق فعلي: ${result.account ?? label} · ${result.latencyMs}ms · ${time}`

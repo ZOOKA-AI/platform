@@ -39,7 +39,11 @@ export const requestSuggestions = ({
         })
       );
 
-      if (!document || !document.content) {
+      if (
+        !document?.content ||
+        document.userId !== context.userId ||
+        document.organizationId !== context.organizationId
+      ) {
         return {
           error: "Document not found",
         };

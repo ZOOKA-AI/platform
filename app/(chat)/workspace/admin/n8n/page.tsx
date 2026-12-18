@@ -8,10 +8,11 @@ import type {
   N8nStage,
 } from "@/lib/integrations/n8n/admin-overview";
 import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 
 /**
  * Owner/admin view of the workspace's own n8n instance. Read-only by construction: the page renders a
- * snapshot and every control here is a link out to n8n's own UI, where the owner already has authority.
+ * snapshot. Workflow links open n8n, while ZOOKA schedules are managed on their own page.
  */
 
 const STAGE_COPY: Record<N8nStage, { en: string; ar: string; tone: string }> = {
@@ -115,9 +116,15 @@ export default async function N8nAdminPage() {
         </h1>
         <p className="text-muted-foreground text-sm">
           {ar
-            ? "هذه الصفحة تعرض حالة خادم n8n الخاص بمساحتك وما جرى فيه. لا يمكن تشغيل أي سير عمل أو تعديله أو حذفه من هنا، وكل رابط يفتح n8n نفسه حيث تملك الصلاحية."
-            : "This page shows the state of your workspace's own n8n instance and what ran there. No workflow can be started, edited or deleted here; every link opens n8n itself, where you hold the authority."}
+            ? "هنا تظهر حالة خادم n8n وسجلات التشغيل. افتح سير العمل في n8n لتشغيله أو تعديله، واستخدم صفحة المهام المجدولة لإدارة مواعيد زوكا."
+            : "Review server health and recent runs here. Open workflows in n8n to run or edit them. Manage ZOOKA schedules on the Scheduled tasks page."}
         </p>
+        <Link
+          className="w-fit text-sm underline underline-offset-2"
+          href="/workspace/schedules"
+        >
+          {ar ? "إدارة المهام المجدولة" : "Manage scheduled tasks"}
+        </Link>
       </header>
 
       <section className="flex flex-wrap items-center gap-3 rounded-lg border p-4">
@@ -142,7 +149,7 @@ export default async function N8nAdminPage() {
         ) : null}
         <Link
           className="ms-auto text-xs underline underline-offset-2"
-          href="/settings/integrations#n8n"
+          href={connectorSettingsHref("n8n")}
         >
           {ar ? "إعداد بيانات الاعتماد" : "Manage credentials"}
         </Link>

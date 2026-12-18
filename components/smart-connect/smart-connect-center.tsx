@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   type ConnectorState,
+  manualVercelNotice,
   PANEL_STATE_LABELS,
   type PanelState,
   panelState,
@@ -65,7 +66,11 @@ interface Plan {
 }
 interface Payload {
   canTest: boolean;
-  stored: { connected: string[]; needsReconnect: string[] };
+  stored: {
+    connected: string[];
+    needsReconnect: string[];
+    invalidCredentials?: string[];
+  };
   executable?: Record<string, string>;
   plans: Plan[];
   upcoming?: Pick<Plan, "providerId" | "name" | "nameAr" | "category">[];
@@ -73,6 +78,7 @@ interface Payload {
 }
 interface Probe {
   state: ConnectorState;
+  detail?: Record<string, unknown>;
   code?: string | null;
   httpStatus?: number | null;
   latencyMs?: number | null;
@@ -124,7 +130,9 @@ function setupMethod(plan: Plan, ar: boolean) {
     return ar ? "تفويض من متجرك" : "Approve in your store";
   }
   if (plan.action === "token" && plan.oneTapPending) {
-    return ar ? "الربط بضغطة قيد التفعيل" : "One-tap connect coming";
+    return ar
+      ? "ربط يدوي بمفتاح · الربط بضغطة غير متاح"
+      : "Manual key · one-click connection unavailable";
   }
   if (plan.action === "token") {
     return ar ? "مفتاح من حسابك" : "Key from your account";
@@ -484,11 +492,13 @@ export function SmartConnectCenter({
       const storedState =
         changed === true
           ? "connected"
-          : data.stored.needsReconnect.includes(plan.providerId)
-            ? "needs_reconnect"
-            : data.stored.connected.includes(plan.providerId)
-              ? "connected"
-              : "none";
+          : data.stored.invalidCredentials?.includes(plan.providerId)
+            ? "invalid_credentials"
+            : data.stored.needsReconnect.includes(plan.providerId)
+              ? "needs_reconnect"
+              : data.stored.connected.includes(plan.providerId)
+                ? "connected"
+                : "none";
       return panelState({
         stored: storedState,
         probe: result ?? null,
@@ -768,7 +778,12 @@ export function SmartConnectCenter({
               : ar
                 ? "ربط"
                 : "Connect";
+          const manualNotice =
+            probe?.state === "VERIFIED"
+              ? manualVercelNotice(provider, probe.detail, lang)
+              : null;
           const testFailed =
+            state !== "INVALID_CREDENTIAL" &&
             probe?.state === "PROVIDER_UNAVAILABLE" &&
             probe.code !== "no_probe";
           const actionClass = "min-h-11 shrink-0 rounded-full px-4";
@@ -797,7 +812,11 @@ export function SmartConnectCenter({
                     <span
                       className={`mt-1 inline-block rounded-md border px-2 py-0.5 text-xs ${TONE[state]}`}
                     >
-                      {PANEL_STATE_LABELS[state][lang]}
+                      {state === "VERIFIED" || state === "EXECUTABLE"
+                        ? ar
+                          ? "متصل للقراءة"
+                          : "Connected for reading"
+                        : PANEL_STATE_LABELS[state][lang]}
                     </span>
                   )}
                 </div>
@@ -847,6 +866,28 @@ export function SmartConnectCenter({
               {!linked && setupRestriction && plan.action !== "advanced" && (
                 <p className="text-muted-foreground mt-1 ps-14 text-xs">
                   {setupRestriction}
+                </p>
+              )}
+              {(state === "VERIFIED" || state === "EXECUTABLE") && (
+                <p
+                  className="text-muted-foreground mt-1 ps-14 text-xs"
+                  data-testid={`read-capability-${provider}`}
+                >
+                  {state === "EXECUTABLE" &&
+                    (ar
+                      ? "نجح تشغيل أداة سابقًا. "
+                      : "A previous tool run succeeded. ")}
+                  {ar
+                    ? "التغييرات الخارجية تحتاج إلى أداة مفعّلة وصلاحية مناسبة وموافقتك."
+                    : "External changes require an enabled tool, the right permissions and your approval."}
+                </p>
+              )}
+              {manualNotice && (
+                <p
+                  className="text-muted-foreground mt-1 ps-14 text-xs"
+                  role="status"
+                >
+                  {manualNotice}
                 </p>
               )}
               {testFailed && (
@@ -947,18 +988,22 @@ export function SmartConnectCenter({
                         : "Permissions and link options"}
                     </Button>
                   )}
-                  {state !== "NOT_CONFIGURED" && canManage && (
-                    <Button
-                      asChild
-                      className="min-h-11"
-                      size="sm"
-                      variant="outline"
-                    >
-                      <a href={connectorSettingsHref(provider)}>
-                        {ar ? "إدارة الاتصال والفصل" : "Manage or disconnect"}
-                      </a>
-                    </Button>
-                  )}
+                  <Button
+                    asChild
+                    className="min-h-11"
+                    size="sm"
+                    variant="outline"
+                  >
+                    <a href={connectorSettingsHref(provider)}>
+                      {state !== "NOT_CONFIGURED" && canManage
+                        ? ar
+                          ? "إدارة الاتصال والفصل"
+                          : "Manage or disconnect"
+                        : ar
+                          ? "الإعدادات المتقدمة ودليل الربط"
+                          : "Advanced settings and setup guide"}
+                    </a>
+                  </Button>
                   {plan.method === "webhook" && (
                     <Button
                       className="min-h-11"
@@ -1278,8 +1323,8 @@ export function SmartConnectCenter({
                 <DialogDescription>
                   {tokenFor.oneTapPending
                     ? ar
-                      ? `ربط ${displayName(tokenFor)} بضغطة واحدة وتسجيل دخولك على صفحته الرسمية قيد التفعيل. أول ما يجهز هيظهر زر "ربط" هنا، من غير مفاتيح.`
-                      : `One-tap ${displayName(tokenFor)} sign-in on its own page is being switched on. Once it's ready a Connect button appears here, with no keys.`
+                      ? `الربط بضغطة واحدة مع ${displayName(tokenFor)} غير متاح. يمكنك الربط يدويًا باستخدام مفتاح من حسابك.`
+                      : `One-click connection to ${displayName(tokenFor)} is unavailable. You can connect manually with a key from your account.`
                     : ar
                       ? "الخدمة دي بتتربط بمفتاح من حسابك عليها. زوكا بيتحقق منه قبل ما يحفظه مشفر."
                       : "This service connects with a key from your account. ZOOKA checks it before storing it encrypted."}

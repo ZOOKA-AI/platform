@@ -105,6 +105,7 @@ const ALWAYS_KEEP = new Set([
   "load_skill",
   "createDocument",
   "updateDocument",
+  "readDocument",
   "searchWeb",
   "readUrl",
   "saveMemory",

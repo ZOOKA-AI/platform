@@ -357,3 +357,51 @@ self.addEventListener("fetch", (event) => {
 
 // A worker that the browser restarts retries the cleanup too.
 retryLegacyCleanup();
+
+// Web Push is user-visible only. Never parse or echo a payload on a lock screen.
+// Repeated deliveries replace the same alert without buzzing a second time.
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients
+        .matchAll({ type: "window", includeUncontrolled: true })
+        .catch(() => []);
+      const foreground = windows.some(
+        (client) => client.focused && client.visibilityState === "visible"
+      );
+      const ar = self.navigator?.language?.startsWith("ar");
+      await self.registration.showNotification("ZOOKA", {
+        body: ar
+          ? "اكتمل الرد. افتح زوكا للاطلاع عليه."
+          : "Your reply is ready. Open Zooka to view it.",
+        icon: "/icons/icon-192.png",
+        tag: "zooka-reply",
+        renotify: false,
+        silent: foreground,
+      });
+    })()
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  if (event.notification.tag !== "zooka-reply") {
+    return;
+  }
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const existing = windows.find(
+        (client) => new URL(client.url).origin === self.location.origin
+      );
+      if (existing) {
+        await existing.focus();
+      } else {
+        await self.clients.openWindow("/workspace/home");
+      }
+    })()
+  );
+});

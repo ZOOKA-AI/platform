@@ -300,7 +300,7 @@ export const PANEL_STATE_LABELS: Record<
  * may be fine) so the user retries instead of reconnecting for nothing.
  */
 export function panelState(input: {
-  stored: "connected" | "needs_reconnect" | "none";
+  stored: "connected" | "needs_reconnect" | "invalid_credentials" | "none";
   probe?: { state: ConnectorState; code?: string | null } | null;
   /**
    * When a real agent tool on this provider last succeeded for this workspace. EXECUTABLE needs
@@ -326,13 +326,35 @@ export function panelState(input: {
       case "NOT_CONNECTED":
         return "NOT_CONFIGURED";
       default:
-        return input.stored === "none" ? "NOT_CONFIGURED" : "CONNECTED";
+        // A transient failure cannot undo a known invalid credential.
+        break;
     }
+  }
+  if (input.stored === "invalid_credentials") {
+    return "INVALID_CREDENTIAL";
   }
   if (input.stored === "needs_reconnect") {
     return "AUTH_EXPIRED";
   }
   return input.stored === "connected" ? "CONNECTED" : "NOT_CONFIGURED";
+}
+
+/** Only a successful live probe supplies these facts. A saved key alone proves neither. */
+export function manualVercelNotice(
+  provider: string,
+  detail: Record<string, unknown> | undefined,
+  lang: "ar" | "en"
+) {
+  if (
+    provider !== "vercel" ||
+    detail?.credentialSource !== "workspace" ||
+    detail.oneClickAvailable !== false
+  ) {
+    return null;
+  }
+  return lang === "ar"
+    ? "الاتصال اليدوي يعمل، والربط بضغطة واحدة غير متاح."
+    : "The manual connection works. One-click connection is unavailable.";
 }
 
 /** Providers the in-chat panel lists, in order. */

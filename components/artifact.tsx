@@ -714,6 +714,12 @@ function PureArtifact({
             <AnimatePresence>
               {!isCurrentVersion && (
                 <VersionFooter
+                  canRestore={
+                    !isReadonly &&
+                    editState.status === "idle" &&
+                    !isContentDirty &&
+                    downloadVerified
+                  }
                   currentVersionIndex={currentVersionIndex}
                   documents={documents}
                   handleVersionChange={handleVersionChange}

@@ -92,6 +92,7 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
         lang,
         isGuest,
         organizationId: context?.organizationId ?? null,
+        workspaceRole: isGuest ? null : context.role,
         isSubscribed: hasPaidPlan,
         plan: entitlements?.plan ?? "free",
         canUseAgentMode: entitlements?.canUseAgentMode ?? false,

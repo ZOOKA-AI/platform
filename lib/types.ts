@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ArtifactKind } from "@/components/artifact";
 import type { RunReport } from "@/lib/ai/execution-status";
 import type { createDocument } from "./ai/tools/create-document";
+import type { createDocumentTools } from "./ai/tools/document-tools";
 import type { createGenerateImage } from "./ai/tools/generate-image";
 import type { getWeather } from "./ai/tools/get-weather";
 import type { createGoogleDriveTools } from "./ai/tools/google-drive";
@@ -25,6 +26,11 @@ export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
 type weatherTool = InferUITool<typeof getWeather>;
 type createDocumentTool = InferUITool<ReturnType<typeof createDocument>>;
 type updateDocumentTool = InferUITool<ReturnType<typeof updateDocument>>;
+type readDocumentTool = InferUITool<
+  ReturnType<typeof createDocumentTools>["readDocument"]
+>;
+// The UI stream keeps only a receipt. Preserve each success/error variant.
+type DocumentReceipt<T> = T extends unknown ? Omit<T, "content"> : never;
 type requestSuggestionsTool = InferUITool<
   ReturnType<typeof requestSuggestions>
 >;
@@ -41,6 +47,10 @@ interface ChatToolMap {
   getWeather: weatherTool;
   createDocument: createDocumentTool;
   updateDocument: updateDocumentTool;
+  readDocument: {
+    input: readDocumentTool["input"];
+    output: DocumentReceipt<readDocumentTool["output"]>;
+  };
   requestSuggestions: requestSuggestionsTool;
   searchWeb: webSearchTool;
   generateImage: generateImageTool;

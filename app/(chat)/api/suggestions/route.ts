@@ -33,6 +33,7 @@ async function GETImpl(request: Request) {
   const suggestions = await getSuggestionsByDocumentId({
     documentId,
     organizationId: context.organizationId,
+    userId: context.user.id,
   });
 
   const [suggestion] = suggestions;
