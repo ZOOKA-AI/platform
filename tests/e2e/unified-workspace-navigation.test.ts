@@ -1215,3 +1215,125 @@ test.describe("workspace navigation browser coverage", () => {
     await expect(page).toHaveURL(/\/workspace\/studio$/);
   });
 });
+
+// #474 covers public pages without submitting the forms or sending an OTP.
+test.describe("public auth accessibility at five widths", () => {
+  const widths = [360, 390, 412, 768, 1440] as const;
+  for (const lang of ["ar", "en"] as const) {
+    for (const theme of ["light", "dark"] as const) {
+      test(`${lang} ${theme}: login and registration retain one accessible label per field`, async ({
+        page,
+        context,
+        baseURL,
+      }, testInfo) => {
+        test.setTimeout(120_000);
+        const origin = baseURL ?? "http://localhost:3000";
+        await context.addCookies([
+          { name: "zooka_lang", value: lang, url: origin },
+        ]);
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+        await page.addInitScript((choice) => {
+          localStorage.setItem("zooka-cookie-consent", "rejected");
+          localStorage.setItem("theme", choice);
+        }, theme);
+        const ar = lang === "ar";
+        const labels = {
+          email: ar ? "البريد الإلكتروني" : "Email Address",
+          password: ar ? "كلمة المرور" : "Password",
+        };
+        const screens = [
+          {
+            autocomplete: "current-password",
+            path: "/login",
+            submit: ar ? "دخول" : "Sign in",
+            title: ar ? "تسجيل الدخول" : "Sign In",
+          },
+          {
+            autocomplete: "new-password",
+            path: "/register",
+            submit: ar ? "إنشاء الحساب" : "Sign Up",
+            title: ar ? "إنشاء حساب" : "Sign Up",
+          },
+        ];
+        for (const screen of screens) {
+          const response = await page.goto(screen.path);
+          expect(response?.status()).toBe(200);
+          await expect(page).toHaveURL(new URL(screen.path, origin).href);
+          const heading = page.getByRole("heading", {
+            exact: true,
+            level: 1,
+            name: screen.title,
+          });
+          await expect(heading).toBeVisible();
+          const html = page.locator("html");
+          await expect(html).toHaveAttribute("lang", lang);
+          await expect(html).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+          await expect(html).toHaveClass(
+            new RegExp(`(?:^|\\s)${theme}(?:\\s|$)`)
+          );
+          const form = page.locator("form").filter({
+            has: page.locator("input#email"),
+          });
+          await expect(form).toHaveCount(1);
+          const submit = form.getByRole("button", {
+            exact: true,
+            name: screen.submit,
+          });
+          const passwordInput = form.locator("input#password");
+          await expect(passwordInput).toHaveAttribute(
+            "autocomplete",
+            screen.autocomplete
+          );
+          for (const width of widths) {
+            await page.setViewportSize({ width, height: 900 });
+            await expect
+              .poll(() =>
+                page.evaluate(
+                  () =>
+                    document.documentElement.scrollWidth <= window.innerWidth &&
+                    document.body.scrollWidth <= window.innerWidth
+                )
+              )
+              .toBe(true);
+            for (const [id, label] of Object.entries(labels)) {
+              const field = form.locator(`input#${id}`);
+              await expect(page.locator(`[id="${id}"]`)).toHaveCount(1);
+              await expect(field).toBeVisible();
+              await expect(field).toHaveAccessibleName(label);
+              const associated = await field.evaluate((element) =>
+                Array.from(
+                  (element as HTMLInputElement).labels ?? [],
+                  (entry) => entry.textContent?.trim()
+                )
+              );
+              expect(associated).toEqual([label]);
+              await expect(field).toHaveAttribute("required", "");
+            }
+            for (const control of [
+              form.locator("input#email"),
+              passwordInput,
+              submit,
+            ]) {
+              await control.scrollIntoViewIfNeeded();
+              const bounds = await control.boundingBox();
+              if (!bounds) {
+                throw new Error(`${screen.path} ${width}: control is hidden`);
+              }
+              expect(bounds.width).toBeGreaterThanOrEqual(40);
+              expect(bounds.height).toBeGreaterThanOrEqual(40);
+              expect(bounds.x).toBeGreaterThanOrEqual(-1);
+              expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
+              await control.click({ trial: true, timeout: 5000 });
+            }
+            const image = `${screen.path.slice(1)}-${lang}-${theme}-${width}.png`;
+            await page.screenshot({
+              animations: "disabled",
+              fullPage: true,
+              path: testInfo.outputPath(image),
+            });
+          }
+        }
+      });
+    }
+  }
+});
