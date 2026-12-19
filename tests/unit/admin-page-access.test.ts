@@ -26,23 +26,36 @@ describe("admin page status guard", () => {
           expect(audit).not.toHaveBeenCalled();
         } else {
           expect(response?.status).toBe(403);
-          expect(response?.headers.get("cache-control")).toBe("private, no-store");
-          expect(await response?.text()).toContain("platform administrators only");
+          expect(response?.headers.get("cache-control")).toBe(
+            "private, no-store"
+          );
+          expect(await response?.text()).toContain(
+            "platform administrators only"
+          );
           expect(audit).toHaveBeenCalledExactlyOnceWith(id);
         }
       }
     );
   }
 
-  it.each([null, undefined, "invalid", {}])("rejects malformed identity", async (actor) => {
-    const read = vi.fn(async () => "admin");
-    expect((await adminPageDenial("/admin", actor, read))?.status).toBe(403);
-    expect(read).not.toHaveBeenCalled();
-  });
+  it.each([null, undefined, "invalid", {}])(
+    "rejects malformed identity",
+    async (actor) => {
+      const read = vi.fn(async () => "admin");
+      expect((await adminPageDenial("/admin", actor, read))?.status).toBe(403);
+      expect(read).not.toHaveBeenCalled();
+    }
+  );
 
   it("denies even if the role lookup and the denial audit fail", async () => {
-    const read = vi.fn(async () => { throw new Error("fixture"); });
-    const audit = vi.fn(async () => { throw new Error("fixture"); });
-    expect((await adminPageDenial("/admin", id, read, audit))?.status).toBe(403);
+    const read = vi.fn(async () => {
+      throw new Error("fixture");
+    });
+    const audit = vi.fn(async () => {
+      throw new Error("fixture");
+    });
+    expect((await adminPageDenial("/admin", id, read, audit))?.status).toBe(
+      403
+    );
   });
 });

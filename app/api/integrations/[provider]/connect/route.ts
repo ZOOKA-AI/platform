@@ -1,21 +1,21 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
+import { startAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
 import {
   getOAuthClientConfig,
   getOAuthStateSecret,
   isOAuthProviderId,
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
+import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 import {
   createOAuthState,
   oauthCookiePath,
   oauthStateCookieName,
 } from "@/lib/integrations/oauth/state";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
-import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
-import { startAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
 
 async function GETImpl(
   request: Request,

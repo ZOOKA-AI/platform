@@ -25,11 +25,19 @@ function migration(name: string) {
 async function apply(sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await pg.exec(statement);
+    if (statement) {
+      await pg.exec(statement);
+    }
   }
 }
 
-const SCOPED = ["AgentIdentity", "AgentTask", "AgentDecision", "AgentApproval", "AgentDeployment"];
+const SCOPED = [
+  "AgentIdentity",
+  "AgentTask",
+  "AgentDecision",
+  "AgentApproval",
+  "AgentDeployment",
+];
 
 async function orgColumns() {
   const result = await pg.query<{ table_name: string }>(
@@ -65,15 +73,21 @@ afterAll(async () => {
   await pg?.close();
 });
 
-test("UP: 0027 then 0028 leaves every table scoped, indexed and referenced", { timeout: 60_000 }, async () => {
+test("UP: 0027 then 0028 leaves every table scoped, indexed and referenced", {
+  timeout: 60_000,
+}, async () => {
   await apply(migration("0027_agent_command_center.sql"));
   // Order matters: 0028 assumes 0027 ran first. Applying it to a bare schema
   // must fail rather than create a half-scoped database.
   const bare = new PGlite();
   await assert.rejects(
     (async () => {
-      for (const part of migration("pending/0028_agent_tenant_scope.sql").split("--> statement-breakpoint")) {
-        if (part.trim()) await bare.exec(part.trim());
+      for (const part of migration("pending/0028_agent_tenant_scope.sql").split(
+        "--> statement-breakpoint"
+      )) {
+        if (part.trim()) {
+          await bare.exec(part.trim());
+        }
       }
     })(),
     /AgentIdentity/,
@@ -86,19 +100,30 @@ test("UP: 0027 then 0028 leaves every table scoped, indexed and referenced", { t
   assert.deepEqual(await orgColumns(), [...SCOPED].sort());
   const indexes = await orgIndexes();
   for (const table of SCOPED) {
-    assert.ok(indexes.includes(`${table}_organizationId_idx`), `${table} has no organisation index`);
+    assert.ok(
+      indexes.includes(`${table}_organizationId_idx`),
+      `${table} has no organisation index`
+    );
   }
 
   const keys = await foreignKeys();
-  assert.ok(keys.some((key) => key.conname.includes("ownerAgentId")), "task -> agent link kept");
-  assert.ok(keys.some((key) => key.conname.includes("taskId")), "approval -> task link kept");
+  assert.ok(
+    keys.some((key) => key.conname.includes("ownerAgentId")),
+    "task -> agent link kept"
+  );
+  assert.ok(
+    keys.some((key) => key.conname.includes("taskId")),
+    "approval -> task link kept"
+  );
 
   // Idempotent: a second run is a no-op, not an error.
   await apply(migration("pending/0028_agent_tenant_scope.sql"));
   assert.equal((await orgColumns()).length, 5);
 });
 
-test("rows that existed before the migration are quarantined, never guessed", { timeout: 60_000 }, async () => {
+test("rows that existed before the migration are quarantined, never guessed", {
+  timeout: 60_000,
+}, async () => {
   const legacy = new PGlite();
   await applyOn(legacy, migration("0027_agent_command_center.sql"));
   await legacy.exec(
@@ -110,7 +135,10 @@ test("rows that existed before the migration are quarantined, never guessed", { 
   );
 
   await applyOn(legacy, migration("pending/0028_agent_tenant_scope.sql"));
-  const { rows } = await legacy.query<{ organizationId: string; count: number }>(
+  const { rows } = await legacy.query<{
+    organizationId: string;
+    count: number;
+  }>(
     `select "organizationId", count(*)::int as count from "AgentIdentity" group by 1`
   );
   assert.deepEqual(rows, [{ organizationId: "unclaimed", count: 1 }]);
@@ -120,7 +148,11 @@ test("rows that existed before the migration are quarantined, never guessed", { 
     `select id from "AgentTask" where "organizationId" = $1`,
     ["unclaimed"]
   );
-  assert.equal(visible.rows.length, 1, "quarantined rows stay findable for the operator");
+  assert.equal(
+    visible.rows.length,
+    1,
+    "quarantined rows stay findable for the operator"
+  );
   const visibleToRealTenant = await legacy.query(
     `select id from "AgentTask" where "organizationId" = $1`,
     ["org-alpha"]
@@ -133,33 +165,49 @@ test("rows that existed before the migration are quarantined, never guessed", { 
 async function applyOn(target: PGlite, sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await target.exec(statement);
+    if (statement) {
+      await target.exec(statement);
+    }
   }
 }
 
-test("DOWN: only the new column and its indexes go, data and keys stay", { timeout: 60_000 }, async () => {
+test("DOWN: only the new column and its indexes go, data and keys stay", {
+  timeout: 60_000,
+}, async () => {
   await pg.exec(`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId")
                  values ('keep-me', 'Keeper', 'worker', 'hash-1', 'org-alpha')`);
-  const before = await pg.query<{ count: number }>(`select count(*)::int as count from "AgentIdentity"`);
+  const before = await pg.query<{ count: number }>(
+    `select count(*)::int as count from "AgentIdentity"`
+  );
 
   await apply(migration("pending/0028_agent_tenant_scope.down.sql"));
 
   assert.deepEqual(await orgColumns(), []);
   assert.deepEqual(await orgIndexes(), []);
-  const after = await pg.query<{ count: number }>(`select count(*)::int as count from "AgentIdentity"`);
-  assert.equal(after.rows[0].count, before.rows[0].count, "rollback keeps the rows");
+  const after = await pg.query<{ count: number }>(
+    `select count(*)::int as count from "AgentIdentity"`
+  );
+  assert.equal(
+    after.rows[0].count,
+    before.rows[0].count,
+    "rollback keeps the rows"
+  );
   const keys = await foreignKeys();
   assert.ok(keys.length >= 2, "foreign keys survive the rollback");
 });
 
-test("UP again: the schema returns to the same shape", { timeout: 60_000 }, async () => {
+test("UP again: the schema returns to the same shape", {
+  timeout: 60_000,
+}, async () => {
   await apply(migration("pending/0028_agent_tenant_scope.sql"));
   assert.deepEqual(await orgColumns(), [...SCOPED].sort());
   const keys = await foreignKeys();
   assert.ok(keys.some((key) => key.conname.includes("ownerAgentId")));
 });
 
-test("referential integrity: deleting an agent orphans its task, never deletes it", { timeout: 60_000 }, async () => {
+test("referential integrity: deleting an agent orphans its task, never deletes it", {
+  timeout: 60_000,
+}, async () => {
   await pg.exec(`delete from "AgentApproval"`);
   await pg.exec(`delete from "AgentTask"`);
   await pg.exec(`delete from "AgentIdentity"`);
@@ -170,13 +218,21 @@ test("referential integrity: deleting an agent orphans its task, never deletes i
   await pg.exec(`insert into "AgentApproval" (id, "taskId", reason, "organizationId")
                  values ('33333333-3333-4333-8333-333333333333','22222222-2222-4222-8222-222222222222','why','org-alpha')`);
 
-  await pg.exec(`delete from "AgentIdentity" where id='11111111-1111-4111-8111-111111111111'`);
+  await pg.exec(
+    `delete from "AgentIdentity" where id='11111111-1111-4111-8111-111111111111'`
+  );
   const task = await pg.query<{ ownerAgentId: string | null }>(
     `select "ownerAgentId" from "AgentTask" where id='22222222-2222-4222-8222-222222222222'`
   );
-  assert.equal(task.rows[0].ownerAgentId, null, "the task survives with no owner");
+  assert.equal(
+    task.rows[0].ownerAgentId,
+    null,
+    "the task survives with no owner"
+  );
 
-  await pg.exec(`delete from "AgentTask" where id='22222222-2222-4222-8222-222222222222'`);
+  await pg.exec(
+    `delete from "AgentTask" where id='22222222-2222-4222-8222-222222222222'`
+  );
   const approvals = await pg.query(`select id from "AgentApproval"`);
   assert.equal(approvals.rows.length, 0, "approvals cascade with their task");
 });

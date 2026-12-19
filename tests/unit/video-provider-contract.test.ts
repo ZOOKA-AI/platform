@@ -10,14 +10,18 @@ beforeEach(() => {
   vi.stubEnv("FAL_VIDEO_MODEL", "");
   vi.stubEnv("FAL_VIDEO_I2V_MODEL", "");
   fetchMock.mockReset();
-  fetchMock.mockResolvedValue(new Response(
-    JSON.stringify({
-      request_id: "test-request",
-      status_url: "https://queue.fal.run/minimax/h3-max-turbo/requests/test-request/status",
-      response_url: "https://queue.fal.run/minimax/h3-max-turbo/requests/test-request",
-    }),
-    { status: 200, headers: { "content-type": "application/json" } }
-  ));
+  fetchMock.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        request_id: "test-request",
+        status_url:
+          "https://queue.fal.run/minimax/h3-max-turbo/requests/test-request/status",
+        response_url:
+          "https://queue.fal.run/minimax/h3-max-turbo/requests/test-request",
+      }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    )
+  );
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -56,7 +60,10 @@ describe("fal video request contract", () => {
     "preserves the payload for a configured custom %s model",
     async (mode) => {
       const model = `custom/video/${mode}`;
-      vi.stubEnv(mode === "image" ? "FAL_VIDEO_I2V_MODEL" : "FAL_VIDEO_MODEL", model);
+      vi.stubEnv(
+        mode === "image" ? "FAL_VIDEO_I2V_MODEL" : "FAL_VIDEO_MODEL",
+        model
+      );
       const result = await submitVideoJob({
         mode,
         prompt,
@@ -86,7 +93,9 @@ describe("fal video request contract", () => {
     });
 
     expect(result.model).toBe("custom/explicit-video");
-    expect(fetchMock.mock.calls[0][0]).toBe("https://queue.fal.run/custom/explicit-video");
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "https://queue.fal.run/custom/explicit-video"
+    );
   });
 
   it("rejects image mode without an image before making a provider request", async () => {

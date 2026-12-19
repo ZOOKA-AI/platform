@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/queries", () => ({ adminDb: () => ({}) }));
 
+import { envReadiness, missingRequiredEnv } from "@/lib/ops/env-readiness";
 import {
   recordModelOutcome,
   resetOwnerAlertsForTest,
   sendOwnerAlert,
 } from "@/lib/ops/owner-alerts";
-import { envReadiness, missingRequiredEnv } from "@/lib/ops/env-readiness";
 
 describe("owner alerts", () => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -42,7 +42,9 @@ describe("owner alerts", () => {
 
   it("alerts once a model fails 5 of its last requests in an hour", () => {
     const t = 1_000_000;
-    for (let i = 0; i < 4; i += 1) recordModelOutcome("m", false, t + i);
+    for (let i = 0; i < 4; i += 1) {
+      recordModelOutcome("m", false, t + i);
+    }
     expect(errors).not.toHaveBeenCalledWith(
       "model_failure_rate_high",
       expect.anything()
@@ -56,8 +58,12 @@ describe("owner alerts", () => {
 
   it("stays quiet while most requests succeed", () => {
     const t = 2_000_000;
-    for (let i = 0; i < 20; i += 1) recordModelOutcome("n", true, t + i);
-    for (let i = 0; i < 5; i += 1) recordModelOutcome("n", false, t + 30 + i);
+    for (let i = 0; i < 20; i += 1) {
+      recordModelOutcome("n", true, t + i);
+    }
+    for (let i = 0; i < 5; i += 1) {
+      recordModelOutcome("n", false, t + 30 + i);
+    }
     expect(errors).not.toHaveBeenCalledWith(
       "model_failure_rate_high",
       expect.anything()

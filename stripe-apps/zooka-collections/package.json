@@ -10,6 +10,7 @@
   "dependencies": {
     "@stripe/ui-extension-sdk": "^9.4.0",
     "react": "18.3.1",
+    "react-error-boundary": "4.1.2",
     "stripe": "^17.0.0"
   },
   "devDependencies": {

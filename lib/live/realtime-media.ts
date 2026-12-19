@@ -1,6 +1,6 @@
-export type RealtimeMediaSession = {
+export interface RealtimeMediaSession {
   close: () => void;
-};
+}
 
 // Provider-side VAD cancels the active response and truncates unplayed WebRTC
 // audio. This session policy does not cancel independently queued project jobs.
@@ -10,7 +10,7 @@ export const REALTIME_TURN_DETECTION = {
   interrupt_response: true,
 } as const;
 
-type RealtimeMediaOptions = {
+interface RealtimeMediaOptions {
   speaker: HTMLAudioElement;
   exchangeOffer: (
     offer: string,
@@ -19,7 +19,7 @@ type RealtimeMediaOptions = {
   ) => Promise<string>;
   signal: AbortSignal;
   onConnectionEnded?: () => void;
-};
+}
 
 /** Establish direct audio in both directions. The caller owns authenticated signaling. */
 export async function connectRealtimeMedia({
@@ -33,17 +33,26 @@ export async function connectRealtimeMedia({
   let microphone: MediaStream | undefined;
   let closed = false;
   const close = () => {
-    if (closed) return;
+    if (closed) {
+      return;
+    }
     closed = true;
     signal.removeEventListener("abort", close);
     peer.onconnectionstatechange = null;
-    microphone?.getTracks().forEach((track) => track.stop());
+    for (const track of microphone?.getTracks() ?? []) {
+      track.stop();
+    }
     peer.close();
     speaker.srcObject = null;
   };
   signal.addEventListener("abort", close, { once: true });
   peer.onconnectionstatechange = () => {
-    if (peer.connectionState !== "failed" && peer.connectionState !== "closed") return;
+    if (
+      peer.connectionState !== "failed" &&
+      peer.connectionState !== "closed"
+    ) {
+      return;
+    }
     close();
     onConnectionEnded?.();
   };
@@ -54,7 +63,9 @@ export async function connectRealtimeMedia({
       video: false,
     });
     if (closed) {
-      microphone.getTracks().forEach((track) => track.stop());
+      for (const track of microphone.getTracks()) {
+        track.stop();
+      }
       signal.throwIfAborted();
     }
     for (const track of microphone.getAudioTracks()) {
@@ -67,8 +78,14 @@ export async function connectRealtimeMedia({
     };
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
-    if (!offer.sdp) throw new Error("Realtime audio offer is missing SDP.");
-    const answer = await exchangeOffer(offer.sdp, signal, REALTIME_TURN_DETECTION);
+    if (!offer.sdp) {
+      throw new Error("Realtime audio offer is missing SDP.");
+    }
+    const answer = await exchangeOffer(
+      offer.sdp,
+      signal,
+      REALTIME_TURN_DETECTION
+    );
     signal.throwIfAborted();
     await peer.setRemoteDescription({ type: "answer", sdp: answer });
     signal.throwIfAborted();

@@ -25,7 +25,7 @@ export type AgentScope = (typeof AGENT_SCOPES)[number];
 export const AGENT_STATUSES = ["active", "disabled"] as const;
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
-export type AgentPatch = {
+export interface AgentPatch {
   displayName?: string;
   status?: AgentStatus;
   scopes?: AgentScope[];
@@ -38,7 +38,7 @@ export type AgentPatch = {
   /** null clears the restriction; an array restricts this agent to those worker tools. */
   allowedTools?: string[] | null;
   instructions?: string | null;
-};
+}
 
 /**
  * Providers a workspace administrator may select. The list is the same set the execution
@@ -53,7 +53,8 @@ export const SELECTABLE_MODEL_PROVIDERS = [
   "ollama",
 ] as const;
 
-export type SelectableModelProvider = (typeof SELECTABLE_MODEL_PROVIDERS)[number];
+export type SelectableModelProvider =
+  (typeof SELECTABLE_MODEL_PROVIDERS)[number];
 
 /**
  * Whether this deployment holds what the chosen provider needs. Reported, never enforced by
@@ -67,14 +68,18 @@ export function modelCredentialStatus(
   if (!(SELECTABLE_MODEL_PROVIDERS as readonly string[]).includes(provider)) {
     return { ok: false, reason: "unsupported_provider" };
   }
-  if (provider === "ollama") return { ok: true }; // a local endpoint needs no key
+  if (provider === "ollama") {
+    return { ok: true }; // a local endpoint needs no key
+  }
   if (provider === "gateway") {
     return env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN
       ? { ok: true }
       : { ok: false, reason: "missing_gateway_credential" };
   }
   if (provider === "anthropic") {
-    return env.ANTHROPIC_API_KEY ? { ok: true } : { ok: false, reason: "missing_anthropic_credential" };
+    return env.ANTHROPIC_API_KEY
+      ? { ok: true }
+      : { ok: false, reason: "missing_anthropic_credential" };
   }
   if (provider === "google") {
     return env.GOOGLE_GENERATIVE_AI_API_KEY || env.GEMINI_API_KEY
@@ -86,7 +91,8 @@ export function modelCredentialStatus(
     : { ok: false, reason: "missing_openai_compatible_credential" };
 }
 
-export type PatchResult = { ok: true; patch: AgentPatch } | { ok: false; error: string };
+export type PatchResult =
+  { ok: true; patch: AgentPatch } | { ok: false; error: string };
 
 const ENVIRONMENTS = new Set(["production", "preview", "development"]);
 
@@ -134,37 +140,57 @@ export function parseAgentPatch(body: unknown): PatchResult {
   }
 
   if (input.displayName !== undefined) {
-    if (typeof input.displayName !== "string") return { ok: false, error: "invalid_display_name" };
+    if (typeof input.displayName !== "string") {
+      return { ok: false, error: "invalid_display_name" };
+    }
     const value = input.displayName.trim();
-    if (value.length < 2 || value.length > 120) return { ok: false, error: "invalid_display_name" };
+    if (value.length < 2 || value.length > 120) {
+      return { ok: false, error: "invalid_display_name" };
+    }
     patch.displayName = value;
   }
 
   if (input.status !== undefined) {
-    if (typeof input.status !== "string" || !(AGENT_STATUSES as readonly string[]).includes(input.status)) {
+    if (
+      typeof input.status !== "string" ||
+      !(AGENT_STATUSES as readonly string[]).includes(input.status)
+    ) {
       return { ok: false, error: "invalid_status" };
     }
     patch.status = input.status as AgentStatus;
   }
 
   if (input.environment !== undefined) {
-    if (typeof input.environment !== "string" || !ENVIRONMENTS.has(input.environment)) {
+    if (
+      typeof input.environment !== "string" ||
+      !ENVIRONMENTS.has(input.environment)
+    ) {
       return { ok: false, error: "invalid_environment" };
     }
     patch.environment = input.environment;
   }
 
   if (input.scopes !== undefined) {
-    if (!Array.isArray(input.scopes)) return { ok: false, error: "invalid_scopes" };
-    const requested = input.scopes.filter((value): value is string => typeof value === "string");
-    if (requested.length !== input.scopes.length) return { ok: false, error: "invalid_scopes" };
-    const unknownScopes = requested.filter((scope) => !(AGENT_SCOPES as readonly string[]).includes(scope));
+    if (!Array.isArray(input.scopes)) {
+      return { ok: false, error: "invalid_scopes" };
+    }
+    const requested = input.scopes.filter(
+      (value): value is string => typeof value === "string"
+    );
+    if (requested.length !== input.scopes.length) {
+      return { ok: false, error: "invalid_scopes" };
+    }
+    const unknownScopes = requested.filter(
+      (scope) => !(AGENT_SCOPES as readonly string[]).includes(scope)
+    );
     if (unknownScopes.length > 0) {
       return { ok: false, error: `unknown_scopes:${unknownScopes.join(",")}` };
     }
     // An empty scope list is not "no change": it is an agent that can do nothing, which is
     // a configuration its owner should disable rather than hold silently.
-    if (requested.length === 0) return { ok: false, error: "scopes_cannot_be_empty" };
+    if (requested.length === 0) {
+      return { ok: false, error: "scopes_cannot_be_empty" };
+    }
 
     const unique = [...new Set(requested)] as AgentScope[];
     // A claim without a report is a task that never finishes; refuse the pair that creates
@@ -188,10 +214,18 @@ export function parseAgentPatch(body: unknown): PatchResult {
       patch.modelProvider = null;
       patch.modelId = null;
     } else {
-      if (typeof input.modelProvider !== "string" || !(SELECTABLE_MODEL_PROVIDERS as readonly string[]).includes(input.modelProvider)) {
+      if (
+        typeof input.modelProvider !== "string" ||
+        !(SELECTABLE_MODEL_PROVIDERS as readonly string[]).includes(
+          input.modelProvider
+        )
+      ) {
         return { ok: false, error: "unsupported_model_provider" };
       }
-      if (typeof input.modelId !== "string" || !/^[A-Za-z0-9._:/-]{2,80}$/.test(input.modelId)) {
+      if (
+        typeof input.modelId !== "string" ||
+        !/^[A-Za-z0-9._:/-]{2,80}$/.test(input.modelId)
+      ) {
         return { ok: false, error: "invalid_model_id" };
       }
       patch.modelProvider = input.modelProvider;
@@ -201,7 +235,9 @@ export function parseAgentPatch(body: unknown): PatchResult {
 
   if (input.allowedTools !== undefined) {
     const tools = validateToolSelection(input.allowedTools);
-    if (!tools.ok) return { ok: false, error: tools.error };
+    if (!tools.ok) {
+      return { ok: false, error: tools.error };
+    }
     patch.allowedTools = tools.tools;
   }
 
@@ -209,16 +245,22 @@ export function parseAgentPatch(body: unknown): PatchResult {
     if (input.instructions === null) {
       patch.instructions = null;
     } else {
-      if (typeof input.instructions !== "string") return { ok: false, error: "instructions_must_be_a_string" };
+      if (typeof input.instructions !== "string") {
+        return { ok: false, error: "instructions_must_be_a_string" };
+      }
       const text = input.instructions.trim();
-      if (text.length > 4000) return { ok: false, error: "instructions_too_long" };
+      if (text.length > 4000) {
+        return { ok: false, error: "instructions_too_long" };
+      }
       patch.instructions = text.length === 0 ? null : text;
     }
   }
 
   // Only after every field has had its chance to populate the patch: a body carrying just
   // instructions used to be refused as "empty_patch" because this check ran too early.
-  if (Object.keys(patch).length === 0) return { ok: false, error: "empty_patch" };
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, error: "empty_patch" };
+  }
 
   return { ok: true, patch };
 }
@@ -227,7 +269,10 @@ export function parseAgentPatch(body: unknown): PatchResult {
  * Refuses the change that would leave a workspace with no way to execute work. Called with
  * the count of *other* active agents, not the total.
  */
-export function guardLastActiveAgent(patch: AgentPatch, otherActiveAgents: number): PatchResult {
+export function guardLastActiveAgent(
+  patch: AgentPatch,
+  otherActiveAgents: number
+): PatchResult {
   if (patch.status === "disabled" && otherActiveAgents <= 0) {
     return { ok: false, error: "cannot_disable_last_active_agent" };
   }

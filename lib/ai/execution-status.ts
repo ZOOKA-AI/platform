@@ -23,12 +23,18 @@ export const EXECUTION_STATUSES = [
 
 export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
 
-export type OutcomeStatus = Extract<ExecutionStatus, "SUCCESS" | "FAILED" | "BLOCKED">;
+export type OutcomeStatus = Extract<
+  ExecutionStatus,
+  "SUCCESS" | "FAILED" | "BLOCKED"
+>;
 
-export type ToolOutcome = { status: OutcomeStatus; error?: string };
+export interface ToolOutcome {
+  status: OutcomeStatus;
+  error?: string;
+}
 
 /** One line of the server-side execution ledger. Inputs and outputs are deliberately absent. */
-export type ExecutionLogEntry = {
+export interface ExecutionLogEntry {
   /** Unique per execution, distinct from the model's toolCallId (which a retry can reuse). */
   executionId?: string;
   /** Calls made for this execution: 2 when a read was retried after a transient failure. */
@@ -56,7 +62,7 @@ export type ExecutionLogEntry = {
   evidence?: ExecutionEvidence;
   /** ZOOKA Proof: whether a create/update returned something the user can check. */
   proof?: import("@/lib/proof/evidence").Proof;
-};
+}
 
 /** Metadata only: never retain provider payloads, issue bodies, URLs or secrets. */
 export interface ExecutionEvidence {
@@ -69,16 +75,25 @@ export interface ExecutionEvidence {
   inspectedLogs?: false;
 }
 
-export function executionEvidence(tool: string, output: unknown): ExecutionEvidence {
+export function executionEvidence(
+  tool: string,
+  output: unknown
+): ExecutionEvidence {
   if (tool !== "listGitHubIssues") {
     return { scope: "tool_result_only", taskCompleted: false };
   }
-  const record = output && typeof output === "object" ? output as Record<string, unknown> : {};
+  const record =
+    output && typeof output === "object"
+      ? (output as Record<string, unknown>)
+      : {};
   return {
     scope: "issue_and_pull_request_metadata_only",
     taskCompleted: false,
-    ...(typeof record.returnedCount === "number" && Number.isSafeInteger(record.returnedCount) && record.returnedCount >= 0
-      ? { returnedCount: record.returnedCount } : {}),
+    ...(typeof record.returnedCount === "number" &&
+    Number.isSafeInteger(record.returnedCount) &&
+    record.returnedCount >= 0
+      ? { returnedCount: record.returnedCount }
+      : {}),
     ...(typeof record.hasMore === "boolean" ? { hasMore: record.hasMore } : {}),
     inspectedFiles: false,
     inspectedChecks: false,
@@ -87,7 +102,7 @@ export function executionEvidence(tool: string, output: unknown): ExecutionEvide
 }
 
 /** What the server knows about the model that answered, sent with every assistant reply. */
-export type ModelRunInfo = {
+export interface ModelRunInfo {
   /** The id the user picked in the selector. */
   requested: string;
   /** The id that actually served the reply after routing and any fallback. */
@@ -96,14 +111,21 @@ export type ModelRunInfo = {
   providerModelId?: string;
   provider: "gateway" | "groq" | "google-direct" | "test";
   fallback?: { from: string; to: string; reason: string };
-};
+}
 
-export type RunReport = {
+export interface RunReport {
   /** Deployment provenance, not a model-invented version or completion claim. */
-  agentBuild?: { revision: string | null; continuationPolicy: "bounded-read-v2" };
+  agentBuild?: {
+    revision: string | null;
+    continuationPolicy: "bounded-read-v2";
+  };
   model: ModelRunInfo;
   /** `level` is "limited" when agent mode is on but no tool that acts is actually exposed. */
-  agentMode: { requested: boolean; active: boolean; level?: "off" | "limited" | "full" };
+  agentMode: {
+    requested: boolean;
+    active: boolean;
+    level?: "off" | "limited" | "full";
+  };
   /** How the model was chosen and what the reply cost. Server data, never the model's claim. */
   routing?: {
     mode: string;
@@ -126,9 +148,13 @@ export type RunReport = {
   /** Server check of the reply text against the ledger: set when the text claims an execution that did not happen. */
   honesty?: import("@/lib/ai/execution-honesty").HonestyFinding;
   /** Set when the run stopped at its step or time limit with work left. */
-  continuation?: { reason: "step_limit" | "time_limit"; rounds: number; autoContinue: boolean };
+  continuation?: {
+    reason: "step_limit" | "time_limit";
+    rounds: number;
+    autoContinue: boolean;
+  };
   generatedAt: string;
-};
+}
 
 /**
  * One assistant message can carry several run reports: an approved tool call continues the same
@@ -137,15 +163,24 @@ export type RunReport = {
  * approved in the chat is matched to its server record instead of reading "no record".
  */
 export function mergeRunReports(reports: RunReport[]): RunReport | undefined {
-  if (reports.length === 0) return undefined;
-  if (reports.length === 1) return reports[0];
-  const latest = reports[reports.length - 1];
+  if (reports.length === 0) {
+    return undefined;
+  }
+  if (reports.length === 1) {
+    return reports[0];
+  }
+  const latest = reports.at(-1);
+  if (!latest) {
+    return undefined;
+  }
   const seen = new Set<string>();
   const executions: ExecutionLogEntry[] = [];
   for (const report of reports) {
     for (const entry of report.executions ?? []) {
       const key = entry.executionId ?? `${entry.toolCallId}:${entry.tool}`;
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        continue;
+      }
       seen.add(key);
       executions.push(entry);
     }
@@ -160,7 +195,12 @@ export function mergeRunReports(reports: RunReport[]): RunReport | undefined {
 /** Connector states and codes that mean "could not run here", never "ran and broke". */
 // A refused credential (AUTH_EXPIRED) stays FAILED: the call ran and the provider said no.
 const BLOCKED_STATES = new Set(["NOT_CONNECTED", "PERMISSION_DENIED"]);
-const BLOCKED_CODES = new Set(["not_connected", "permission_denied", "no_probe", "not_configured"]);
+const BLOCKED_CODES = new Set([
+  "not_connected",
+  "permission_denied",
+  "no_probe",
+  "not_configured",
+]);
 
 const BLOCKED_PATTERN =
   /not connected|not configured|not granted|reconnect|no n8n connection|permission|unauthori[sz]ed|forbidden|requires? (?:a )?(?:pro|business|paid|plan)|plan required|quota|rate.?limit|approval|denied|غير مُ?عدّ|غير مضبوط|غير متصل|غير مربوط|اربط|صلاحية|الحصة|الخطة/i;
@@ -176,7 +216,10 @@ function errorText(value: unknown): string | undefined {
 }
 
 export function outcomeForError(message: string): ToolOutcome {
-  return { status: BLOCKED_PATTERN.test(message) ? "BLOCKED" : "FAILED", error: message };
+  return {
+    status: BLOCKED_PATTERN.test(message) ? "BLOCKED" : "FAILED",
+    error: message,
+  };
 }
 
 /** Classify what a tool's `execute` returned. Pure, so the server and the browser agree. */
@@ -185,7 +228,11 @@ export function classifyToolOutput(output: unknown): ToolOutcome {
     return { status: "FAILED", error: "The tool returned no result." };
   }
   if (typeof output === "string" && output.trim() === "NO CONTENT AVAILABLE") {
-    return { status: "FAILED", error: "The connector returned no readable content; access is not verified." };
+    return {
+      status: "FAILED",
+      error:
+        "The connector returned no readable content; access is not verified.",
+    };
   }
   if (typeof output !== "object" || Array.isArray(output)) {
     return { status: "SUCCESS" };
@@ -195,7 +242,8 @@ export function classifyToolOutput(output: unknown): ToolOutcome {
   // Structured first: a connector result that names its state is classified by that state, not by
   // how its error sentence happens to be worded (the same "not connected" read as FAILED for
   // GitHub and BLOCKED for Gmail when only the text was matched).
-  const structuredState = typeof record.state === "string" ? record.state : null;
+  const structuredState =
+    typeof record.state === "string" ? record.state : null;
   const structuredCode = typeof record.code === "string" ? record.code : null;
   if (
     (structuredState && BLOCKED_STATES.has(structuredState)) ||
@@ -215,7 +263,9 @@ export function classifyToolOutput(output: unknown): ToolOutcome {
     const reason =
       errorText(record.message) ??
       errorText(record.reason) ??
-      (typeof record.status === "number" ? `HTTP ${record.status}` : undefined) ??
+      (typeof record.status === "number"
+        ? `HTTP ${record.status}`
+        : undefined) ??
       "The tool reported a failure.";
     return outcomeForError(reason);
   }
@@ -225,13 +275,13 @@ export function classifyToolOutput(output: unknown): ToolOutcome {
   return { status: "SUCCESS" };
 }
 
-type ToolPartLike = {
+interface ToolPartLike {
   type: string;
   state?: string;
   toolCallId?: string;
   output?: unknown;
   errorText?: string;
-};
+}
 
 /**
  * The status to show for one tool part in the chat.
@@ -242,7 +292,7 @@ type ToolPartLike = {
  */
 export function classifyToolPart(
   part: ToolPartLike,
-  ledger?: ExecutionLogEntry[],
+  ledger?: ExecutionLogEntry[]
 ): { status: ExecutionStatus; error?: string } {
   switch (part.state) {
     case "input-streaming":
@@ -269,14 +319,19 @@ export function classifyToolPart(
             : "This message predates execution records.",
         };
       }
-      return entry.status === "SUCCESS" ? { status: "SUCCESS" } : { status: entry.status, error: entry.error };
+      return entry.status === "SUCCESS"
+        ? { status: "SUCCESS" }
+        : { status: entry.status, error: entry.error };
     }
     default:
       return { status: "NOT_TESTED" };
   }
 }
 
-export const STATUS_LABELS: Record<ExecutionStatus, { ar: string; en: string }> = {
+export const STATUS_LABELS: Record<
+  ExecutionStatus,
+  { ar: string; en: string }
+> = {
   AVAILABLE: { ar: "متاح", en: "Available" },
   CONNECTED: { ar: "متصل", en: "Connected" },
   EXECUTING: { ar: "قيد التنفيذ", en: "Executing" },

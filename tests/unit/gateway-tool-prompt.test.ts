@@ -12,7 +12,7 @@ import {
   restrictedModelFallbackMiddleware,
 } from "@/lib/ai/providers";
 
-const openai = "openai/gpt-5-mini";
+const openai = "openai/gpt-6.1-terra";
 const google = "google/gemini-2.5-flash-lite";
 
 function call(

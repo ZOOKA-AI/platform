@@ -17,9 +17,12 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import postgres from "postgres";
 import { redactRow } from "@/lib/admin/backup";
-import { verifySharedSecret } from "@/lib/webhooks/security";
-import { assertDatabaseBinding, primaryDatabaseUrl } from "@/lib/db/connection-policy";
+import {
+  assertDatabaseBinding,
+  primaryDatabaseUrl,
+} from "@/lib/db/connection-policy";
 import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
+import { verifySharedSecret } from "@/lib/webhooks/security";
 
 /**
  * The legacy tables, exported first and in this order so an existing restore
@@ -45,7 +48,9 @@ const LEGACY_TABLES = [
 /** Only plain identifiers are ever interpolated into a query. */
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-type Queryable = { unsafe: (query: string) => Promise<readonly unknown[]> };
+interface Queryable {
+  unsafe: (query: string) => Promise<readonly unknown[]>;
+}
 
 /**
  * Every table in the public schema, read from the catalog at dump time.
@@ -62,9 +67,15 @@ async function listBackupTables(client: Queryable): Promise<string[]> {
   );
   const catalog = rows
     .map((row) => (row as { tablename?: unknown }).tablename)
-    .filter((name): name is string => typeof name === "string" && IDENTIFIER.test(name));
+    .filter(
+      (name): name is string =>
+        typeof name === "string" && IDENTIFIER.test(name)
+    );
   const legacy = new Set<string>(LEGACY_TABLES);
-  return [...LEGACY_TABLES, ...catalog.filter((name) => !legacy.has(name)).sort()];
+  return [
+    ...LEGACY_TABLES,
+    ...catalog.filter((name) => !legacy.has(name)).sort(),
+  ];
 }
 
 const NO_STORE = {
@@ -100,7 +111,8 @@ export async function GET(request: Request) {
   const requestId = request.headers.get("x-request-id") ?? randomUUID();
   const headers = { ...NO_STORE, "x-request-id": requestId };
   const url = new URL(request.url);
-  const mode = url.searchParams.get("mode") === "redacted" ? "redacted" : "full";
+  const mode =
+    url.searchParams.get("mode") === "redacted" ? "redacted" : "full";
 
   // Constant-time comparison: a plain `!==` leaks how many leading characters
   // matched, which helps an attacker guess the token byte by byte.
@@ -110,8 +122,15 @@ export async function GET(request: Request) {
       process.env.BACKUP_TOKEN
     )
   ) {
-    logRefusal(requestId, 401, request.headers.get("x-backup-token") ? "bad_token" : "no_token");
-    return NextResponse.json({ error: "unauthorized", requestId }, { status: 401, headers });
+    logRefusal(
+      requestId,
+      401,
+      request.headers.get("x-backup-token") ? "bad_token" : "no_token"
+    );
+    return NextResponse.json(
+      { error: "unauthorized", requestId },
+      { status: 401, headers }
+    );
   }
 
   // A dump needs a privileged connection: the tenant runtime role sees nothing
@@ -125,13 +144,22 @@ export async function GET(request: Request) {
       : primaryDatabaseUrl();
   } catch {
     logRefusal(requestId, 500, "db_binding_invalid");
-    return NextResponse.json({ error: "db_binding_invalid", requestId }, { status: 500, headers });
+    return NextResponse.json(
+      { error: "db_binding_invalid", requestId },
+      { status: 500, headers }
+    );
   }
   if (!connectionString) {
     logRefusal(requestId, 500, "db_not_configured");
-    return NextResponse.json({ error: "db_not_configured", requestId }, { status: 500, headers });
+    return NextResponse.json(
+      { error: "db_not_configured", requestId },
+      { status: 500, headers }
+    );
   }
-  if (process.env.TENANT_RLS_ENABLED === "on" && !process.env.DATABASE_URL_SERVICE) {
+  if (
+    process.env.TENANT_RLS_ENABLED === "on" &&
+    !process.env.DATABASE_URL_SERVICE
+  ) {
     logRefusal(requestId, 500, "service_connection_required");
     return NextResponse.json(
       { error: "service_connection_required", requestId },
@@ -139,7 +167,11 @@ export async function GET(request: Request) {
     );
   }
 
-  const client = postgres(connectionString, { max: 1, prepare: false, ...postgresTlsOptions(connectionString) });
+  const client = postgres(connectionString, {
+    max: 1,
+    prepare: false,
+    ...postgresTlsOptions(connectionString),
+  });
   try {
     const tables: Record<string, unknown[]> = {};
     for (const table of await listBackupTables(client)) {
@@ -149,7 +181,10 @@ export async function GET(request: Request) {
           ? rows.map((row) => redactRow(row as Record<string, unknown>))
           : rows;
     }
-    const rowCount = Object.values(tables).reduce((total, rows) => total + rows.length, 0);
+    const rowCount = Object.values(tables).reduce(
+      (total, rows) => total + rows.length,
+      0
+    );
     return NextResponse.json(
       {
         exportType: mode,
@@ -167,7 +202,10 @@ export async function GET(request: Request) {
     // The driver message names hosts, roles and tables. Log it, never return it.
     console.error("[admin/backup] dump failed", String(error).slice(0, 300));
     logRefusal(requestId, 500, "backup_failed");
-    return NextResponse.json({ error: "backup_failed", requestId }, { status: 500, headers });
+    return NextResponse.json(
+      { error: "backup_failed", requestId },
+      { status: 500, headers }
+    );
   } finally {
     await client.end();
   }

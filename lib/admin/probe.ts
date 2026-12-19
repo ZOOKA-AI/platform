@@ -1,6 +1,11 @@
 import "server-only";
 
-import type { AdminRow, AdminTable, Metric, MetricState } from "@/lib/admin/types";
+import type {
+  AdminRow,
+  AdminTable,
+  Metric,
+  MetricState,
+} from "@/lib/admin/types";
 import { pgError } from "@/lib/db/errors";
 
 /**
@@ -15,7 +20,8 @@ const PROBE_TIMEOUT_MS = 8000;
 function withTimeout<T>(run: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error(`read timed out after ${PROBE_TIMEOUT_MS / 1000}s`)),
+      () =>
+        reject(new Error(`read timed out after ${PROBE_TIMEOUT_MS / 1000}s`)),
       PROBE_TIMEOUT_MS
     );
     run().then(
@@ -71,9 +77,13 @@ export async function probe(
 export function stateOf(error: unknown): MetricState {
   // drizzle 0.45 puts the driver message on `cause`; read the whole chain.
   const details = pgError(error);
-  if (details.code === "42P01" || details.code === "42703") return "not_configured";
+  if (details.code === "42P01" || details.code === "42703") {
+    return "not_configured";
+  }
   const message = details.message;
-  return /does not exist|undefined table|undefined column|relation .* does not exist/i.test(message)
+  return /does not exist|undefined table|undefined column|relation .* does not exist/i.test(
+    message
+  )
     ? "not_configured"
     : "error";
 }
@@ -84,7 +94,9 @@ export function messageOf(error: unknown): string | null {
     const inner = cause instanceof Error ? ` (${cause.message})` : "";
     return `${error.message.split("\n")[0]}${inner}`.slice(0, 160);
   }
-  if (typeof error === "string") return error.slice(0, 160);
+  if (typeof error === "string") {
+    return error.slice(0, 160);
+  }
   return null;
 }
 
@@ -96,6 +108,11 @@ export async function probeRows(
     const rows = await withTimeout(run);
     return { ...table, rows, state: rows.length > 0 ? "ok" : "empty" };
   } catch (error) {
-    return { ...table, rows: [], state: stateOf(error), detail: messageOf(error) };
+    return {
+      ...table,
+      rows: [],
+      state: stateOf(error),
+      detail: messageOf(error),
+    };
   }
 }

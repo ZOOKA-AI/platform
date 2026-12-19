@@ -22,7 +22,13 @@ export interface ToolCatalogEntry {
   permission: AgentActionPermission;
 }
 
-export const AGENT_ACTION_PERMISSIONS = ["read", "update", "delete", "send", "spend"] as const;
+export const AGENT_ACTION_PERMISSIONS = [
+  "read",
+  "update",
+  "delete",
+  "send",
+  "spend",
+] as const;
 export type AgentActionPermission = (typeof AGENT_ACTION_PERMISSIONS)[number];
 
 export interface AgentPermissionSettings {
@@ -63,9 +69,13 @@ const PERMISSION_BY_TOOL: Record<string, AgentActionPermission> = {
   studio_audio_edit: "update",
 };
 
-const DESCRIPTIONS: Record<string, Omit<ToolCatalogEntry, "id" | "permission">> = {
+const DESCRIPTIONS: Record<
+  string,
+  Omit<ToolCatalogEntry, "id" | "permission">
+> = {
   skill_run: {
-    summary: "Runs a catalog skill's read-only tools in order and reports each step; needs every tool the skill lists.",
+    summary:
+      "Runs a catalog skill's read-only tools in order and reports each step; needs every tool the skill lists.",
     writes: false,
   },
   load_skill: {
@@ -73,15 +83,18 @@ const DESCRIPTIONS: Record<string, Omit<ToolCatalogEntry, "id" | "permission">> 
     writes: false,
   },
   daily_evolution_cycle: {
-    summary: "Daily self-improvement: scores this workspace's own failures and files one specification with acceptance tests.",
+    summary:
+      "Daily self-improvement: scores this workspace's own failures and files one specification with acceptance tests.",
     writes: true,
   },
   github_repo_inspect: {
-    summary: "Reads a repository's branches, recent commits and open pull requests.",
+    summary:
+      "Reads a repository's branches, recent commits and open pull requests.",
     writes: false,
   },
   github_repo_probe: {
-    summary: "Checks whether a named workspace GitHub credential can access an allowlisted repository; does not inspect files.",
+    summary:
+      "Checks whether a named workspace GitHub credential can access an allowlisted repository; does not inspect files.",
     writes: false,
   },
   vercel_deployment_inspect: {
@@ -89,7 +102,8 @@ const DESCRIPTIONS: Record<string, Omit<ToolCatalogEntry, "id" | "permission">> 
     writes: false,
   },
   workspace_readiness_inspect: {
-    summary: "Reads what this workspace has connected and what is still missing.",
+    summary:
+      "Reads what this workspace has connected and what is still missing.",
     writes: false,
   },
   studio_asset_list: {
@@ -109,7 +123,8 @@ const DESCRIPTIONS: Record<string, Omit<ToolCatalogEntry, "id" | "permission">> 
     writes: true,
   },
   browser_task_run: {
-    summary: "Drives a browser session, which can submit forms and change external accounts.",
+    summary:
+      "Drives a browser session, which can submit forms and change external accounts.",
     writes: true,
   },
   studio_image_edit: {
@@ -147,7 +162,9 @@ export function toolCatalog(): ToolCatalogEntry[] {
     .sort()
     .map((id) => ({
       id,
-      summary: DESCRIPTIONS[id]?.summary ?? "Reads data this workspace has authorised.",
+      summary:
+        DESCRIPTIONS[id]?.summary ??
+        "Reads data this workspace has authorised.",
       // Unknown tools are assumed to write. Every entry above is declared
       // explicitly; the fallback only catches a tool added without a description,
       // and guessing "read-only" for it would let an approval gate skip a write.
@@ -156,7 +173,9 @@ export function toolCatalog(): ToolCatalogEntry[] {
     }));
 }
 
-function browserPermissions(payload: Record<string, unknown> | undefined): AgentActionPermission[] {
+function browserPermissions(
+  payload: Record<string, unknown> | undefined
+): AgentActionPermission[] {
   const steps = payload?.steps;
   if (!Array.isArray(steps)) {
     return [];
@@ -167,18 +186,35 @@ function browserPermissions(payload: Record<string, unknown> | undefined): Agent
       return [];
     }
     const record = step as Record<string, unknown>;
-    const values = [record.action, record.kind, record.category, record.operation]
+    const values = [
+      record.action,
+      record.kind,
+      record.category,
+      record.operation,
+    ]
       .filter((value): value is string => typeof value === "string")
       .map((value) => value.toLowerCase());
     const result: AgentActionPermission[] = [];
     if (
       values.some((value) =>
-        ["purchase", "payment", "spend", "security_change", "submit", "submit_final", "click"].includes(value)
+        [
+          "purchase",
+          "payment",
+          "spend",
+          "security_change",
+          "submit",
+          "submit_final",
+          "click",
+        ].includes(value)
       )
     ) {
       result.push("spend");
     }
-    if (values.some((value) => ["publish", "message", "send", "submit"].includes(value))) {
+    if (
+      values.some((value) =>
+        ["publish", "message", "send", "submit"].includes(value)
+      )
+    ) {
       result.push("send");
     }
     if (values.includes("delete")) {
@@ -187,7 +223,11 @@ function browserPermissions(payload: Record<string, unknown> | undefined): Agent
     if (values.some((value) => ["type", "select"].includes(value))) {
       result.push("update");
     }
-    if (values.some((value) => ["navigate", "read", "screenshot", "scroll"].includes(value))) {
+    if (
+      values.some((value) =>
+        ["navigate", "read", "screenshot", "scroll"].includes(value)
+      )
+    ) {
       result.push("read");
     }
     return result.length > 0 ? result : ["spend"];
@@ -221,13 +261,22 @@ export function permissionNeedsApproval(
   settings: AgentPermissionSettings | null | undefined
 ): boolean {
   if (permission === "update") {
-    return !(settings?.updateWithoutApproval ?? DEFAULT_AGENT_PERMISSIONS.updateWithoutApproval);
+    return !(
+      settings?.updateWithoutApproval ??
+      DEFAULT_AGENT_PERMISSIONS.updateWithoutApproval
+    );
   }
   if (permission === "delete") {
-    return !(settings?.deleteWithoutApproval ?? DEFAULT_AGENT_PERMISSIONS.deleteWithoutApproval);
+    return !(
+      settings?.deleteWithoutApproval ??
+      DEFAULT_AGENT_PERMISSIONS.deleteWithoutApproval
+    );
   }
   if (permission === "send") {
-    return !(settings?.sendMessagesWithoutApproval ?? DEFAULT_AGENT_PERMISSIONS.sendMessagesWithoutApproval);
+    return !(
+      settings?.sendMessagesWithoutApproval ??
+      DEFAULT_AGENT_PERMISSIONS.sendMessagesWithoutApproval
+    );
   }
   return permission === "spend";
 }
@@ -237,14 +286,17 @@ export function permissionsRequiringApproval(
   payload: Record<string, unknown> | undefined,
   settings: AgentPermissionSettings | null | undefined
 ): AgentActionPermission[] {
-  return permissionsForTool(tool, payload).filter((permission) => permissionNeedsApproval(permission, settings));
+  return permissionsForTool(tool, payload).filter((permission) =>
+    permissionNeedsApproval(permission, settings)
+  );
 }
 
 export function isKnownTool(id: string): boolean {
-  return Object.prototype.hasOwnProperty.call(WORKER_TOOLS, id);
+  return Object.hasOwn(WORKER_TOOLS, id);
 }
 
-export type ToolSelectionResult = { ok: true; tools: string[] | null } | { ok: false; error: string };
+export type ToolSelectionResult =
+  { ok: true; tools: string[] | null } | { ok: false; error: string };
 
 /**
  * Validates a tool selection.
@@ -254,17 +306,31 @@ export type ToolSelectionResult = { ok: true; tools: string[] | null } | { ok: f
  * the first task, and the reason would be invisible in the UI.
  */
 export function validateToolSelection(input: unknown): ToolSelectionResult {
-  if (input === null) return { ok: true, tools: null };
-  if (!Array.isArray(input)) return { ok: false, error: "allowed_tools_must_be_an_array" };
-  if (input.length === 0) return { ok: false, error: "allowed_tools_empty" };
-  if (input.length > 32) return { ok: false, error: "allowed_tools_too_many" };
+  if (input === null) {
+    return { ok: true, tools: null };
+  }
+  if (!Array.isArray(input)) {
+    return { ok: false, error: "allowed_tools_must_be_an_array" };
+  }
+  if (input.length === 0) {
+    return { ok: false, error: "allowed_tools_empty" };
+  }
+  if (input.length > 32) {
+    return { ok: false, error: "allowed_tools_too_many" };
+  }
 
   const cleaned: string[] = [];
   for (const entry of input) {
-    if (typeof entry !== "string") return { ok: false, error: "allowed_tools_must_be_strings" };
+    if (typeof entry !== "string") {
+      return { ok: false, error: "allowed_tools_must_be_strings" };
+    }
     const id = entry.trim();
-    if (!isKnownTool(id)) return { ok: false, error: `unknown_tool:${id}` };
-    if (!cleaned.includes(id)) cleaned.push(id);
+    if (!isKnownTool(id)) {
+      return { ok: false, error: `unknown_tool:${id}` };
+    }
+    if (!cleaned.includes(id)) {
+      cleaned.push(id);
+    }
   }
   return { ok: true, tools: cleaned };
 }
@@ -276,4 +342,7 @@ export function validateToolSelection(input: unknown): ToolSelectionResult {
  * only surface mid-execution. An agent with no restriction may run any supported tool; that
  * is the documented default, not an accidental bypass.
  */
-export { agentAllowsTool, describeToolAssignment } from "@/lib/agents/tool-policy";
+export {
+  agentAllowsTool,
+  describeToolAssignment,
+} from "@/lib/agents/tool-policy";

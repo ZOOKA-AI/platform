@@ -63,10 +63,10 @@ export default function CleaningLandingPage() {
       lang="ar"
     >
       <section className="flex flex-col gap-5">
-        <p className="w-fit rounded-full border px-3 py-1 text-muted-foreground text-xs">
+        <p className="text-muted-foreground w-fit rounded-full border px-3 py-1 text-xs">
           ZOOKA-AI — مساعد أعمال بالعربي لشركات التنظيف في الإمارات
         </p>
-        <h1 className="font-semibold text-3xl leading-snug md:text-4xl">
+        <h1 className="text-3xl leading-snug font-semibold md:text-4xl">
           رد على عميلك في ثانية، وطلّع محتوى إنستجرامك كل يوم
           <span className="text-muted-foreground"> — بدون توظيف حد إضافي.</span>
         </h1>
@@ -77,7 +77,7 @@ export default function CleaningLandingPage() {
         </p>
         <div className="flex flex-col gap-3 sm:flex-row">
           <a
-            className="rounded-md bg-primary px-5 py-3 text-center font-medium text-primary-foreground"
+            className="bg-primary text-primary-foreground rounded-md px-5 py-3 text-center font-medium"
             href={WA_LINK}
             rel="noopener noreferrer"
             target="_blank"
@@ -97,7 +97,7 @@ export default function CleaningLandingPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">مشاكل تعرفها كل يوم</h2>
+        <h2 className="text-xl font-semibold">مشاكل تعرفها كل يوم</h2>
         <ul className="flex flex-col gap-3">
           {pains.map((item) => (
             <li className="flex gap-3 rounded-xl border p-4 text-sm" key={item}>
@@ -109,11 +109,14 @@ export default function CleaningLandingPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">إيش بيسوي لك بالضبط</h2>
+        <h2 className="text-xl font-semibold">إيش بيسوي لك بالضبط</h2>
         <div className="grid gap-4 md:grid-cols-3">
           {jobs.map((job) => (
-            <article className="flex flex-col gap-2 rounded-xl border p-4" key={job.title}>
-              <h3 className="font-semibold text-base">{job.title}</h3>
+            <article
+              className="flex flex-col gap-2 rounded-xl border p-4"
+              key={job.title}
+            >
+              <h3 className="text-base font-semibold">{job.title}</h3>
               <p className="text-muted-foreground text-sm">{job.body}</p>
             </article>
           ))}
@@ -121,7 +124,7 @@ export default function CleaningLandingPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">مثال حقيقي من شغل التنظيف</h2>
+        <h2 className="text-xl font-semibold">مثال حقيقي من شغل التنظيف</h2>
         <div className="flex flex-col gap-3 rounded-xl border p-4 text-sm">
           <p className="text-muted-foreground">
             العميل: «تنظيف شقة غرفتين في الشارقة، كم السعر وعندكم فاتورة؟»
@@ -129,8 +132,8 @@ export default function CleaningLandingPage() {
           <p>
             الرد الجاهز: «أهلاً وسهلاً. تنظيف شقة غرفتين وصالة يبدأ من ٢٥٠ درهم،
             يشمل الحمام والمطبخ والغبار. المدة ٣ إلى ٤ ساعات، وفريقنا يغطي
-            الشارقة اليوم. نعم نصدر فاتورة ضريبية باسم شركتك. تحب نحجز لك
-            بكرة الصبح؟»
+            الشارقة اليوم. نعم نصدر فاتورة ضريبية باسم شركتك. تحب نحجز لك بكرة
+            الصبح؟»
           </p>
           <p className="text-muted-foreground text-xs">
             تعدّل السعر والمدة مرة واحدة، والردود تتكرر بنفس الجودة.
@@ -139,7 +142,7 @@ export default function CleaningLandingPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">كيف تبدأ</h2>
+        <h2 className="text-xl font-semibold">كيف تبدأ</h2>
         <ol className="flex list-decimal flex-col gap-3 ps-5 text-sm">
           {steps.map((step) => (
             <li key={step}>{step}</li>
@@ -148,18 +151,28 @@ export default function CleaningLandingPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">أسعار واضحة</h2>
+        <h2 className="text-xl font-semibold">أسعار واضحة</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <article className="flex flex-col gap-2 rounded-xl border p-5">
             <h3 className="font-semibold">الاحترافية</h3>
-            <p className="font-semibold text-2xl">$19 <span className="font-normal text-muted-foreground text-sm">/ شهرياً</span></p>
+            <p className="text-2xl font-semibold">
+              $19{" "}
+              <span className="text-muted-foreground text-sm font-normal">
+                / شهرياً
+              </span>
+            </p>
             <p className="text-muted-foreground text-sm">
               لشركة صغيرة تبدأ تنظم ردودها ومحتواها يومياً.
             </p>
           </article>
           <article className="flex flex-col gap-2 rounded-xl border p-5">
             <h3 className="font-semibold">الأعمال</h3>
-            <p className="font-semibold text-2xl">$49 <span className="font-normal text-muted-foreground text-sm">/ شهرياً</span></p>
+            <p className="text-2xl font-semibold">
+              $49{" "}
+              <span className="text-muted-foreground text-sm font-normal">
+                / شهرياً
+              </span>
+            </p>
             <p className="text-muted-foreground text-sm">
               لعدة فروع أو فريق، مع مساحات عمل منفصلة لكل فرع.
             </p>
@@ -168,24 +181,26 @@ export default function CleaningLandingPage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">أسئلة متكررة</h2>
+        <h2 className="text-xl font-semibold">أسئلة متكررة</h2>
         <div className="flex flex-col gap-3">
           {faqs.map((faq) => (
             <details className="rounded-xl border p-4" key={faq.q}>
-              <summary className="cursor-pointer font-medium text-sm">{faq.q}</summary>
-              <p className="mt-2 text-muted-foreground text-sm">{faq.a}</p>
+              <summary className="cursor-pointer text-sm font-medium">
+                {faq.q}
+              </summary>
+              <p className="text-muted-foreground mt-2 text-sm">{faq.a}</p>
             </details>
           ))}
         </div>
       </section>
 
       <section className="flex flex-col items-center gap-3 rounded-xl border p-6 text-center">
-        <h2 className="font-semibold text-xl">جرّبه على حالة حقيقية عندك</h2>
+        <h2 className="text-xl font-semibold">جرّبه على حالة حقيقية عندك</h2>
         <p className="text-muted-foreground text-sm">
           ابعت لنا رسالة واتساب، وخذ رد جاهز على آخر استفسار وصلك من عميل.
         </p>
         <a
-          className="rounded-md bg-primary px-5 py-3 font-medium text-primary-foreground"
+          className="bg-primary text-primary-foreground rounded-md px-5 py-3 font-medium"
           href={WA_LINK}
           rel="noopener noreferrer"
           target="_blank"
@@ -195,10 +210,18 @@ export default function CleaningLandingPage() {
       </section>
 
       <footer className="text-muted-foreground flex flex-wrap justify-center gap-3 text-xs">
-        <a className="hover:underline" href="/">ZOOKA-AI</a>
-        <a className="hover:underline" href="/contact">تواصل معنا</a>
-        <a className="hover:underline" href="/privacy">سياسة الخصوصية</a>
-        <a className="hover:underline" href="/terms">شروط الخدمة</a>
+        <a className="hover:underline" href="/">
+          ZOOKA-AI
+        </a>
+        <a className="hover:underline" href="/contact">
+          تواصل معنا
+        </a>
+        <a className="hover:underline" href="/privacy">
+          سياسة الخصوصية
+        </a>
+        <a className="hover:underline" href="/terms">
+          شروط الخدمة
+        </a>
       </footer>
     </main>
   );

@@ -10,12 +10,12 @@ import type { ExecutionLogEntry } from "@/lib/ai/execution-status";
  * the ledger does not show.
  */
 
-export type HonestyFinding = {
+export interface HonestyFinding {
   verdict: "unverified_execution_claim";
   /** Why the claim is not backed: queued work, a refused queue, or no execution tool at all. */
   basis: "queued_not_run" | "not_queued" | "no_execution_tool";
   note: { ar: string; en: string };
-};
+}
 
 /** Tools whose SUCCESS is itself evidence that code or a command really ran. */
 const EXECUTING_TOOLS = new Set(["runCode"]);
@@ -38,7 +38,9 @@ const CLAIM_PATTERNS: RegExp[] = [
 const NEGATION = /(?:لم|لن|ما|لا|مش|not|never|n't|no)\s*$/iu;
 
 export function claimsExecution(text: string): boolean {
-  if (!text) return false;
+  if (!text) {
+    return false;
+  }
   for (const pattern of CLAIM_PATTERNS) {
     pattern.lastIndex = 0;
     for (const match of text.matchAll(pattern)) {
@@ -46,7 +48,9 @@ export function claimsExecution(text: string): boolean {
         Math.max(0, (match.index ?? 0) - 12),
         match.index ?? 0
       );
-      if (!NEGATION.test(before)) return true;
+      if (!NEGATION.test(before)) {
+        return true;
+      }
     }
   }
   return false;
@@ -56,11 +60,15 @@ export function assessExecutionHonesty(input: {
   text: string;
   executions: ExecutionLogEntry[];
 }): HonestyFinding | undefined {
-  if (!claimsExecution(input.text)) return undefined;
+  if (!claimsExecution(input.text)) {
+    return undefined;
+  }
   const executed = input.executions.some(
     (entry) => EXECUTING_TOOLS.has(entry.tool) && entry.status === "SUCCESS"
   );
-  if (executed) return undefined;
+  if (executed) {
+    return undefined;
+  }
   const queueCalls = input.executions.filter((entry) =>
     QUEUE_TOOLS.has(entry.tool)
   );
@@ -68,7 +76,9 @@ export function assessExecutionHonesty(input: {
     (entry) => !QUEUE_TOOLS.has(entry.tool)
   );
   // A claim next to real non-execution work (a document, a search) is ambiguous: leave it alone.
-  if (queueCalls.length === 0 && otherTools.length > 0) return undefined;
+  if (queueCalls.length === 0 && otherTools.length > 0) {
+    return undefined;
+  }
   const basis: HonestyFinding["basis"] =
     queueCalls.length === 0
       ? "no_execution_tool"

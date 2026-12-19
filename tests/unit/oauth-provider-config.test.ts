@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 
 import {
   getOAuthClientConfig,
-  isOAuthProviderId,
   isOAuthProviderConfigured,
+  isOAuthProviderId,
   OAUTH_PROVIDERS,
 } from "../../lib/integrations/oauth/config";
 
@@ -57,8 +57,12 @@ describe("oauth provider registry", () => {
       expect(getOAuthClientConfig("linkedin", ORIGIN)).toBeNull();
       expect(isOAuthProviderConfigured("linkedin")).toBe(false);
     } finally {
-      if (id !== undefined) process.env.LINKEDIN_CLIENT_ID = id;
-      if (secret !== undefined) process.env.LINKEDIN_CLIENT_SECRET = secret;
+      if (id !== undefined) {
+        process.env.LINKEDIN_CLIENT_ID = id;
+      }
+      if (secret !== undefined) {
+        process.env.LINKEDIN_CLIENT_SECRET = secret;
+      }
     }
   });
 

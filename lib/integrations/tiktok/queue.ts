@@ -82,7 +82,10 @@ export function reconciliationDecision(
     return { status: "PENDING", nextAttemptAt: new Date(now) };
   }
   // Still unknown: wait, stay held, and never upload.
-  return { status: RECONCILE_STATUS, nextAttemptAt: nextAttemptFor(attempts, now) };
+  return {
+    status: RECONCILE_STATUS,
+    nextAttemptAt: nextAttemptFor(attempts, now),
+  };
 }
 
 export function leaseExpiry(now: number): Date {
@@ -114,7 +117,7 @@ export function isClaimable(
  * platform asked. So the delay comes from the header, clamped to something sane.
  */
 export const RATE_LIMIT_DEFAULT_MS = 60_000;
-export const RATE_LIMIT_MIN_MS = 1_000;
+export const RATE_LIMIT_MIN_MS = 1000;
 export const RATE_LIMIT_MAX_MS = 15 * 60_000;
 
 export function rateLimitDelayMs(
@@ -123,22 +126,35 @@ export function rateLimitDelayMs(
 ): number {
   const clamp = (ms: number) =>
     Math.min(RATE_LIMIT_MAX_MS, Math.max(RATE_LIMIT_MIN_MS, Math.round(ms)));
-  if (retryAfter === null || retryAfter === undefined) return RATE_LIMIT_DEFAULT_MS;
+  if (retryAfter === null || retryAfter === undefined) {
+    return RATE_LIMIT_DEFAULT_MS;
+  }
   const raw = String(retryAfter).trim();
-  if (raw.length === 0) return RATE_LIMIT_DEFAULT_MS;
-  if (/^\d+$/.test(raw)) return clamp(Number(raw) * 1000);
+  if (raw.length === 0) {
+    return RATE_LIMIT_DEFAULT_MS;
+  }
+  if (/^\d+$/.test(raw)) {
+    return clamp(Number(raw) * 1000);
+  }
   // Date.parse is far too forgiving: it reads "-5" as a year. Only an actual
   // HTTP-date shape is allowed to become a date, otherwise a garbage header
   // would silently become a wait of a few milliseconds.
   const looksLikeDate = raw.includes(",") || /^\d{4}-\d{2}-\d{2}/.test(raw);
-  if (!looksLikeDate) return RATE_LIMIT_DEFAULT_MS;
+  if (!looksLikeDate) {
+    return RATE_LIMIT_DEFAULT_MS;
+  }
   const asDate = Date.parse(raw);
-  if (Number.isNaN(asDate)) return RATE_LIMIT_DEFAULT_MS;
+  if (Number.isNaN(asDate)) {
+    return RATE_LIMIT_DEFAULT_MS;
+  }
   return clamp(asDate - now);
 }
 
 /** True when a platform result means "throttled", not "this video failed". */
-export function isRateLimited(result: { ok: boolean; error?: string }): boolean {
+export function isRateLimited(result: {
+  ok: boolean;
+  error?: string;
+}): boolean {
   return result.ok === false && result.error === "rate_limited";
 }
 
@@ -428,7 +444,11 @@ export async function claimReconcileJobs(
   }
   return db
     .update(tiktokPublishJob)
-    .set({ claimedAt: new Date(now), lastAttemptAt: new Date(now), updatedAt: new Date(now) })
+    .set({
+      claimedAt: new Date(now),
+      lastAttemptAt: new Date(now),
+      updatedAt: new Date(now),
+    })
     .where(
       and(
         inArray(

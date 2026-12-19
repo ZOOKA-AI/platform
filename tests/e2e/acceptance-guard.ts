@@ -1,4 +1,19 @@
-import { expect, test } from "@playwright/test";
+import { expect, type TestDetails, test } from "@playwright/test";
+
+/**
+ * Declare fixture requirements when Playwright collects tests. This keeps
+ * unavailable cases and their reasons visible in the report without starting
+ * browser or request fixtures for them.
+ */
+export function requiresFixture(
+  available: boolean,
+  description: string
+): TestDetails {
+  if (available) {
+    return {};
+  }
+  return { annotation: { type: "skip", description } };
+}
 
 /**
  * Acceptance suites must never turn "no credentials" into a green run.
@@ -15,17 +30,18 @@ export function requireAcceptanceCredentials(
     .filter((pair) => !pair.email || !pair.password)
     .map((pair) => pair.name);
 
-  test(`acceptance credentials present${missing.length ? ` (missing: ${missing.join(", ")})` : ""}`, () => {
-    const required = process.env.ZOOKA_ACCEPTANCE_REQUIRED === "1";
-    if (required && missing.length > 0) {
+  const required = process.env.ZOOKA_ACCEPTANCE_REQUIRED === "1";
+  test(
+    `acceptance credentials present${missing.length ? ` (missing: ${missing.join(", ")})` : ""}`,
+    requiresFixture(
+      required || missing.length === 0,
+      `missing ${missing.join(", ")}; set ZOOKA_ACCEPTANCE_REQUIRED=1 to turn this into a failure`
+    ),
+    () => {
       expect(
         missing,
         "ZOOKA_ACCEPTANCE_REQUIRED=1 but credentials are missing: a skipped suite is not a passed suite"
       ).toEqual([]);
     }
-    test.skip(
-      missing.length > 0,
-      `missing ${missing.join(", ")}; set ZOOKA_ACCEPTANCE_REQUIRED=1 to turn this into a failure`
-    );
-  });
+  );
 }

@@ -1,7 +1,11 @@
 import type { Attachment } from "@/lib/types";
 
 /** A message written while a reply was still streaming. */
-export type QueuedMessage = { id: string; text: string; attachments: Attachment[] };
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  attachments: Attachment[];
+}
 
 /**
  * Which queued message goes out now, if any. One message leaves at a time, only once the chat
@@ -13,7 +17,9 @@ export function takeNextQueued(
   queued: QueuedMessage[],
   paused: boolean
 ): { next: QueuedMessage; rest: QueuedMessage[] } | null {
-  if (status !== "ready" || paused || queued.length === 0) return null;
+  if (status !== "ready" || paused || queued.length === 0) {
+    return null;
+  }
   const [next, ...rest] = queued;
   return { next, rest };
 }

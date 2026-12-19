@@ -7,13 +7,13 @@ import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
-import { runExclusive } from "@/lib/integrations/tiktok/single-flight";
 import {
   fetchAccount,
   refreshAccessToken,
   type TiktokAccount,
   type TiktokTokens,
 } from "@/lib/integrations/tiktok/api";
+import { runExclusive } from "@/lib/integrations/tiktok/single-flight";
 
 /**
  * Persistence for the per-creator TikTok authorization.
@@ -247,7 +247,11 @@ export async function getTiktokAccess(
   if (!saved) {
     return null;
   }
-  return { accessToken: refreshed.value.accessToken, openId: refreshed.value.openId, refreshed: true };
+  return {
+    accessToken: refreshed.value.accessToken,
+    openId: refreshed.value.openId,
+    refreshed: true,
+  };
 }
 
 export async function deleteTiktokConnection(

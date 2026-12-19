@@ -1,7 +1,15 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-
-import { emailVerificationToken, passwordResetToken, user } from "@/lib/db/schema";
-import { hashToken, isTokenShape, newToken, TOKEN_TTL } from "@/lib/auth/registration";
+import {
+  hashToken,
+  isTokenShape,
+  newToken,
+  TOKEN_TTL,
+} from "@/lib/auth/registration";
+import {
+  emailVerificationToken,
+  passwordResetToken,
+  user,
+} from "@/lib/db/schema";
 
 /**
  * Email-verification tokens: issued once, stored only as a digest, single use,
@@ -31,7 +39,11 @@ async function defaultDb(): Promise<AnyDb> {
   return queries.adminDb() as AnyDb;
 }
 
-export type IssueResult = { token: string; hash: string; expiresAt: Date };
+export interface IssueResult {
+  token: string;
+  hash: string;
+  expiresAt: Date;
+}
 
 export async function issueVerificationToken(
   userId: string,
@@ -39,9 +51,13 @@ export async function issueVerificationToken(
 ): Promise<IssueResult> {
   const db = options.db ?? (await defaultDb());
   const { token, hash } = newToken();
-  const expiresAt = new Date((options.now ?? Date.now()) + TOKEN_TTL.verificationMs);
+  const expiresAt = new Date(
+    (options.now ?? Date.now()) + TOKEN_TTL.verificationMs
+  );
 
-  await db.insert(emailVerificationToken).values({ tokenHash: hash, userId, expiresAt });
+  await db
+    .insert(emailVerificationToken)
+    .values({ tokenHash: hash, userId, expiresAt });
   return { token, hash, expiresAt };
 }
 
@@ -72,7 +88,9 @@ export async function consumeVerificationToken(
     .returning({ userId: emailVerificationToken.userId });
 
   const row = (rows as Array<{ userId: string }>)[0];
-  return row ? { ok: true, userId: row.userId } : { ok: false, reason: "unknown_or_used" };
+  return row
+    ? { ok: true, userId: row.userId }
+    : { ok: false, reason: "unknown_or_used" };
 }
 
 /**
@@ -82,17 +100,19 @@ export async function consumeVerificationToken(
  * mail scanners and a page refresh both spend the single-use token, and the
  * person who clicks afterwards must not be told their link is invalid.
  */
-export type VerificationTokenRecord = {
+export interface VerificationTokenRecord {
   userId: string;
   usedAt: Date | null;
   expiresAt: Date;
-};
+}
 
 export async function findVerificationToken(
   rawToken: string,
   options: { db?: AnyDb } = {}
 ): Promise<VerificationTokenRecord | null> {
-  if (!isTokenShape(rawToken)) return null;
+  if (!isTokenShape(rawToken)) {
+    return null;
+  }
   const db = options.db ?? (await defaultDb());
   const rows = await db
     .select({
@@ -103,7 +123,8 @@ export async function findVerificationToken(
     .from(emailVerificationToken)
     .where(eq(emailVerificationToken.tokenHash, hashToken(rawToken)))
     .limit(1);
-  return ((rows as VerificationTokenRecord[])[0] ?? null) as VerificationTokenRecord | null;
+  return ((rows as VerificationTokenRecord[])[0] ??
+    null) as VerificationTokenRecord | null;
 }
 
 /** Whether the address on this account has already been confirmed. */

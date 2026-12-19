@@ -37,8 +37,8 @@ jobs:
             echo "::warning::PRODUCTION_DATABASE_URL is not set; cannot plan."
             exit 0
           fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
       - run: corepack enable
@@ -55,7 +55,7 @@ jobs:
           if [ "${count:-0}" -gt 0 ]; then echo "pending=yes" >> "$GITHUB_OUTPUT"; else echo "pending=no" >> "$GITHUB_OUTPUT"; fi
       - name: Ask for approval when files are pending
         if: steps.plan.outputs.pending == 'yes'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           PENDING_COUNT: ${{ steps.plan.outputs.count }}
         with:

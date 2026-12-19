@@ -17,10 +17,7 @@
     "privacy_url": "https://zoka-ai.com/privacy",
     "terms_url": "https://zoka-ai.com/terms",
     "data_deletion_url": "https://zoka-ai.com/privacy",
-    "use_cases": [
-      "WhatsApp messaging",
-      "Instagram messaging & content"
-    ]
+    "use_cases": ["WhatsApp messaging", "Instagram messaging & content"]
   },
   "whatsapp": {
     "waba_id": "2947118629014155",
@@ -33,10 +30,7 @@
     "system_user_id": "61596929697936",
     "token_type": "system_user_permanent",
     "token_length": 201,
-    "scopes": [
-      "whatsapp_business_messaging",
-      "whatsapp_business_management"
-    ],
+    "scopes": ["whatsapp_business_messaging", "whatsapp_business_management"],
     "n8n_credential": {
       "id": "UixNCHZIhHP3GFVO",
       "name": "Meta — ZOOKA WhatsApp (System User, no expiry)",

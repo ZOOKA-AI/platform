@@ -1,17 +1,20 @@
-import type { WorkerTool } from "../worker-types";
-import { redact } from "../worker-types";
+import {
+  latestApprovalStatus,
+  requestApproval,
+} from "@/lib/agents/command-center";
 import { browserRuntime } from "@/lib/browser/runtime";
-import { latestApprovalStatus, requestApproval } from "@/lib/agents/command-center";
 import {
   agentMayAct,
   appendEvent,
+  type Caller,
+  controlSession,
   createSession,
   getSession,
   listEvents,
   recordEvidence,
-  controlSession,
-  type Caller,
 } from "@/lib/browser/sessions";
+import type { WorkerTool } from "../worker-types";
+import { redact } from "../worker-types";
 
 /**
  * Drives a real browser on the customer's behalf.
@@ -26,9 +29,17 @@ import {
  * open a browser in someone else's workspace.
  */
 
-const CONSEQUENTIAL = new Set(["purchase", "payment", "publish", "message", "delete", "security_change", "submit_final"]);
+const CONSEQUENTIAL = new Set([
+  "purchase",
+  "payment",
+  "publish",
+  "message",
+  "delete",
+  "security_change",
+  "submit_final",
+]);
 
-type Step = {
+interface Step {
   action: string;
   url?: string;
   selector?: string;
@@ -36,10 +47,12 @@ type Step = {
   value?: string;
   deltaY?: number;
   label?: string;
-};
+}
 
 function parseSteps(raw: unknown): Step[] | null {
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) return null;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 20) {
+    return null;
+  }
   const allowed = new Set([
     "navigate",
     "click",
@@ -53,10 +66,14 @@ function parseSteps(raw: unknown): Step[] | null {
   ]);
   const steps: Step[] = [];
   for (const candidate of raw) {
-    if (!candidate || typeof candidate !== "object") return null;
+    if (!candidate || typeof candidate !== "object") {
+      return null;
+    }
     const step = candidate as Record<string, unknown>;
     const action = typeof step.action === "string" ? step.action : "";
-    if (!allowed.has(action)) return null;
+    if (!allowed.has(action)) {
+      return null;
+    }
     steps.push({
       action,
       url: typeof step.url === "string" ? step.url : undefined,
@@ -82,19 +99,39 @@ export const browserTaskRun: WorkerTool = {
   maxAttempts: 1,
   async run(context) {
     const steps = parseSteps(context.payload.steps);
-    if (!steps) return { ok: false, error: "invalid_steps", summary: "refused: invalid_steps" };
+    if (!steps) {
+      return {
+        ok: false,
+        error: "invalid_steps",
+        summary: "refused: invalid_steps",
+      };
+    }
 
-    const startUrl = typeof context.payload.startUrl === "string" ? context.payload.startUrl : undefined;
-    if (!startUrl) return {
-      ok: false,
-      error: "start_url_required",
-      summary: "refused: a start URL is required",
-    };
-    if (steps.length === 0) return { ok: false, error: "invalid_steps", summary: "refused: invalid_steps" };
+    const startUrl =
+      typeof context.payload.startUrl === "string"
+        ? context.payload.startUrl
+        : undefined;
+    if (!startUrl) {
+      return {
+        ok: false,
+        error: "start_url_required",
+        summary: "refused: a start URL is required",
+      };
+    }
+    if (steps.length === 0) {
+      return {
+        ok: false,
+        error: "invalid_steps",
+        summary: "refused: invalid_steps",
+      };
+    }
 
     // A consequential step has no approval path in this milestone, so the run is refused before a
     // browser is opened rather than stopped halfway through a purchase.
-    const consequential = steps.filter((step) => step.action === "consequential" || CONSEQUENTIAL.has(step.action));
+    const consequential = steps.filter(
+      (step) =>
+        step.action === "consequential" || CONSEQUENTIAL.has(step.action)
+    );
     if (consequential.length > 0) {
       return {
         ok: false,
@@ -113,28 +150,34 @@ export const browserTaskRun: WorkerTool = {
         return {
           ok: false,
           error: "submit_requires_task",
-          summary: "refused: a form submission must belong to a task, so a person can approve it",
+          summary:
+            "refused: a form submission must belong to a task, so a person can approve it",
         };
       }
-      const decision = await latestApprovalStatus(context.taskId, context.organizationId);
+      const decision = await latestApprovalStatus(
+        context.taskId,
+        context.organizationId
+      );
       if (decision === "rejected") {
-        return { ok: false, error: "approval_rejected", summary: "refused: the submission was rejected by the owner" };
+        return {
+          ok: false,
+          error: "approval_rejected",
+          summary: "refused: the submission was rejected by the owner",
+        };
       }
       if (decision !== "approved") {
         if (decision === null) {
-          await requestApproval(
-            { id: context.agentId } as never,
-            {
-              organizationId: context.organizationId,
-              taskId: context.taskId,
-              reason: `The agent wants to submit a form: ${submits.map((step) => step.label ?? step.selector ?? "form").join(", ")}`,
-            }
-          );
+          await requestApproval({ id: context.agentId } as never, {
+            organizationId: context.organizationId,
+            taskId: context.taskId,
+            reason: `The agent wants to submit a form: ${submits.map((step) => step.label ?? step.selector ?? "form").join(", ")}`,
+          });
         }
         return {
           ok: false,
           error: "approval_required",
-          summary: "waiting: a form submission needs your approval before the browser opens",
+          summary:
+            "waiting: a form submission needs your approval before the browser opens",
         };
       }
     }
@@ -156,9 +199,11 @@ export const browserTaskRun: WorkerTool = {
     const lines: string[] = [];
     let failed: string | null = null;
 
-    const started = await controlSession({ caller: { ...caller, role: "owner" }, sessionId: session.id, action: "start" }).catch(
-      (error: unknown) => error
-    );
+    const started = await controlSession({
+      caller: { ...caller, role: "owner" },
+      sessionId: session.id,
+      action: "start",
+    }).catch((error: unknown) => error);
     if (started instanceof Error) {
       const code = (started as { code?: string }).code ?? "start_failed";
       return { ok: false, error: code, summary: `refused: ${code}` };
@@ -170,16 +215,26 @@ export const browserTaskRun: WorkerTool = {
         const position = index + 1;
         // A pause, a take-over or an expiry stops the run here rather than after the next click.
         const current = await getSession(context.organizationId, session.id);
-        const verdict = current ? agentMayAct(current) : { ok: false as const, reason: "session_missing" };
+        const verdict = current
+          ? agentMayAct(current)
+          : { ok: false as const, reason: "session_missing" };
         if (verdict.ok === false) {
           failed = verdict.reason;
-          lines.push(`${position}. stopped before "${step.action}": ${verdict.reason}`);
+          lines.push(
+            `${position}. stopped before "${step.action}": ${verdict.reason}`
+          );
           break;
         }
         if (step.action === "navigate") {
-          const result = await browserRuntime().navigate(session.id, context.organizationId, step.url ?? "");
+          const result = await browserRuntime().navigate(
+            session.id,
+            context.organizationId,
+            step.url ?? ""
+          );
           if ("ok" in result && result.ok) {
-            lines.push(`${position}. navigate → ${result.url} (${result.title.slice(0, 60)})`);
+            lines.push(
+              `${position}. navigate → ${result.url} (${result.title.slice(0, 60)})`
+            );
             await appendEvent({
               organizationId: context.organizationId,
               sessionId: session.id,
@@ -194,10 +249,19 @@ export const browserTaskRun: WorkerTool = {
           continue;
         }
         if (step.action === "click") {
-          const result = await browserRuntime().click(session.id, context.organizationId, step.selector ?? "");
+          const result = await browserRuntime().click(
+            session.id,
+            context.organizationId,
+            step.selector ?? ""
+          );
           if ("ok" in result && result.ok) {
             lines.push(`${position}. click ${step.selector}`);
-            await appendEvent({ organizationId: context.organizationId, sessionId: session.id, kind: "click", detail: { selector: step.selector } });
+            await appendEvent({
+              organizationId: context.organizationId,
+              sessionId: session.id,
+              kind: "click",
+              detail: { selector: step.selector },
+            });
           } else {
             failed = "code" in result ? result.code : "click_failed";
             lines.push(`${position}. click failed: ${failed}`);
@@ -220,7 +284,10 @@ export const browserTaskRun: WorkerTool = {
               organizationId: context.organizationId,
               sessionId: session.id,
               kind: "type",
-              detail: { selector: step.selector, characters: (step.text ?? "").length },
+              detail: {
+                selector: step.selector,
+                characters: (step.text ?? "").length,
+              },
             });
           } else {
             failed = "code" in result ? result.code : "type_failed";
@@ -246,7 +313,11 @@ export const browserTaskRun: WorkerTool = {
           continue;
         }
         if (step.action === "scroll") {
-          const result = await browserRuntime().scroll(session.id, context.organizationId, step.deltaY ?? 600);
+          const result = await browserRuntime().scroll(
+            session.id,
+            context.organizationId,
+            step.deltaY ?? 600
+          );
           if ("ok" in result && result.ok) {
             lines.push(`${position}. scroll to ${result.scrollY}px`);
           } else {
@@ -256,12 +327,18 @@ export const browserTaskRun: WorkerTool = {
           continue;
         }
         if (step.action === "read") {
-          const result = await browserRuntime().read(session.id, context.organizationId, {
-            selector: step.selector,
-            maxChars: 1500,
-          });
+          const result = await browserRuntime().read(
+            session.id,
+            context.organizationId,
+            {
+              selector: step.selector,
+              maxChars: 1500,
+            }
+          );
           if ("ok" in result && result.ok) {
-            lines.push(`${position}. read ${result.text.length} characters from ${result.url}`);
+            lines.push(
+              `${position}. read ${result.text.length} characters from ${result.url}`
+            );
             await appendEvent({
               organizationId: context.organizationId,
               sessionId: session.id,
@@ -275,7 +352,11 @@ export const browserTaskRun: WorkerTool = {
           continue;
         }
         if (step.action === "submit") {
-          const result = await browserRuntime().click(session.id, context.organizationId, step.selector ?? "form");
+          const result = await browserRuntime().click(
+            session.id,
+            context.organizationId,
+            step.selector ?? "form"
+          );
           if ("ok" in result && result.ok) {
             await appendEvent({
               organizationId: context.organizationId,
@@ -283,7 +364,9 @@ export const browserTaskRun: WorkerTool = {
               kind: "submit_approved",
               detail: { selector: step.selector, label: step.label ?? null },
             });
-            lines.push(`${position}. submitted ${step.label ?? step.selector} on an approved decision`);
+            lines.push(
+              `${position}. submitted ${step.label ?? step.selector} on an approved decision`
+            );
           } else {
             failed = "code" in result ? result.code : "submit_failed";
             lines.push(`${position}. submit failed: ${failed}`);
@@ -315,7 +398,11 @@ export const browserTaskRun: WorkerTool = {
         }
       }
 
-      const finalRead = await browserRuntime().read(session.id, context.organizationId, { maxChars: 400 });
+      const finalRead = await browserRuntime().read(
+        session.id,
+        context.organizationId,
+        { maxChars: 400 }
+      );
       const summary = [
         failed ? `stopped: ${failed}` : "completed",
         ...lines,
@@ -329,11 +416,12 @@ export const browserTaskRun: WorkerTool = {
         ? { ok: false, error: failed, summary: redact(summary) }
         : { ok: true, summary: redact(summary), evidence };
     } finally {
-      const events = await listEvents(context.organizationId, session.id, 1).catch(() => []);
-      await controlSession({ caller: { ...caller, role: "owner" }, sessionId: session.id, action: "stop" }).catch(
-        () => undefined
-      );
-      void events;
+      await listEvents(context.organizationId, session.id, 1).catch(() => []);
+      await controlSession({
+        caller: { ...caller, role: "owner" },
+        sessionId: session.id,
+        action: "stop",
+      }).catch(() => undefined);
     }
   },
 };

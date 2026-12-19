@@ -6,7 +6,7 @@ import { clipAssets, type VideoClipId } from "@/lib/brand/video-backgrounds";
  * sees motion they did not ask for. The choice is a per-browser preference and
  * never leaves the device.
  */
-export type BackgroundScene = {
+export interface BackgroundScene {
   id: string;
   ar: string;
   en: string;
@@ -15,7 +15,7 @@ export type BackgroundScene = {
   image?: string;
   /** Small preview for the picker. */
   thumb?: string;
-};
+}
 
 export const BACKGROUND_SCENES: BackgroundScene[] = [
   { id: "none", ar: "بدون (داكن هادئ)", en: "None (calm dark)" },

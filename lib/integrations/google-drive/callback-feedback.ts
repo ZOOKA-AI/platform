@@ -8,7 +8,8 @@ const callbackMessages = {
       "ربط Google Drive غير متاح حاليًا. تحقّق من إعداد الخادم أو تواصل مع مسؤول مساحة العمل.",
   },
   en: {
-    retry: "Google Drive setup could not be saved temporarily. Start the connection again shortly.",
+    retry:
+      "Google Drive setup could not be saved temporarily. Start the connection again shortly.",
     connected: "Google Drive is connected to this workspace.",
     error:
       "Google Drive could not be connected. Check the OAuth setup and try again.",

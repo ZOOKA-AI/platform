@@ -30,7 +30,7 @@ export type StudioCapability =
 
 export type EngineTier = "local" | "self_hosted" | "free_api" | "paid_api";
 
-export type EngineDescriptor = {
+export interface EngineDescriptor {
   id: string;
   tier: EngineTier;
   capabilities: StudioCapability[];
@@ -41,18 +41,23 @@ export type EngineDescriptor = {
   /** Order inside a tier. Lower runs first; used to keep a chosen paid provider ahead of a fallback. */
   priority?: number;
   note: string;
-};
+}
 
-export type EngineDecision = {
+export interface EngineDecision {
   capability: StudioCapability;
   chosen: string | null;
   tier: EngineTier | null;
   reason: string;
   refused: Array<{ engine: string; reason: string }>;
-};
+}
 
 /** Tier order is the policy: cheaper and more local wins, always. */
-const TIER_ORDER: Record<EngineTier, number> = { local: 0, self_hosted: 1, free_api: 2, paid_api: 3 };
+const TIER_ORDER: Record<EngineTier, number> = {
+  local: 0,
+  self_hosted: 1,
+  free_api: 2,
+  paid_api: 3,
+};
 
 /**
  * The engines this deployment knows about.
@@ -103,7 +108,10 @@ export function engineRegistry(env: Env = process.env): EngineDescriptor[] {
       tier: "self_hosted",
       capabilities: ["image_generate"],
       paid: false,
-      configured: () => Boolean(env.COMFYUI_ENDPOINT?.trim() && env.COMFYUI_WORKFLOW_FILE?.trim()),
+      configured: () =>
+        Boolean(
+          env.COMFYUI_ENDPOINT?.trim() && env.COMFYUI_WORKFLOW_FILE?.trim()
+        ),
       note: "an instance the owner operates; no third-party billing",
     },
     {
@@ -113,7 +121,11 @@ export function engineRegistry(env: Env = process.env): EngineDescriptor[] {
       paid: false,
       priority: 10,
       configured: () =>
-        Boolean(env.CLOUDFLARE_ACCOUNT_ID?.trim() && (env.CLOUDFLARE_AI_TOKEN?.trim() || env.CLOUDFLARE_API_TOKEN?.trim())),
+        Boolean(
+          env.CLOUDFLARE_ACCOUNT_ID?.trim() &&
+            (env.CLOUDFLARE_AI_TOKEN?.trim() ||
+              env.CLOUDFLARE_API_TOKEN?.trim())
+        ),
       note: "FLUX.1 schnell on Cloudflare's free daily allowance; refuses rather than bills when it runs out",
     },
     {
@@ -137,20 +149,28 @@ export function engineRegistry(env: Env = process.env): EngineDescriptor[] {
   ];
 }
 
-export type PaidPolicy = {
+export interface PaidPolicy {
   /** The operator's standing permission for billable engines. Default off. */
   enabled: boolean;
   /** The approval this run cites. Without one, an enabled flag is still not enough. */
   approvalReference: string | null;
-};
+}
 
-export function paidPolicy(env: Env = process.env, approvalReference?: string | null): PaidPolicy {
+export function paidPolicy(
+  env: Env = process.env,
+  approvalReference?: string | null
+): PaidPolicy {
   return {
     // One switch for the whole platform: the spend gate and the engine ladder must not disagree, because
     // a mismatch between two flags is exactly how a "disabled" provider gets selected anyway.
     enabled: paidGenerationEnabled(env),
     approvalReference:
-      (approvalReference ?? env.STUDIO_PAID_APPROVAL_REF ?? env.RUNCOMFY_APPROVAL_REF ?? "").trim() || null,
+      (
+        approvalReference ??
+        env.STUDIO_PAID_APPROVAL_REF ??
+        env.RUNCOMFY_APPROVAL_REF ??
+        ""
+      ).trim() || null,
   };
 }
 
@@ -182,23 +202,35 @@ export function selectEngine(input: {
   for (const engine of candidates) {
     if (engine.paid) {
       if (!policy.enabled) {
-        refused.push({ engine: engine.id, reason: "paid_provider_not_enabled" });
+        refused.push({
+          engine: engine.id,
+          reason: "paid_provider_not_enabled",
+        });
         continue;
       }
       if (!policy.approvalReference) {
-        refused.push({ engine: engine.id, reason: "paid_provider_not_approved" });
+        refused.push({
+          engine: engine.id,
+          reason: "paid_provider_not_approved",
+        });
         continue;
       }
     }
     if (!engine.configured()) {
-      refused.push({ engine: engine.id, reason: engine.paid ? "paid_provider_not_configured" : "not_configured" });
+      refused.push({
+        engine: engine.id,
+        reason: engine.paid ? "paid_provider_not_configured" : "not_configured",
+      });
       continue;
     }
     return {
       capability: input.capability,
       chosen: engine.id,
       tier: engine.tier,
-      reason: engine.tier === "local" ? "local_engine_available" : `${engine.tier}_engine_configured`,
+      reason:
+        engine.tier === "local"
+          ? "local_engine_available"
+          : `${engine.tier}_engine_configured`,
       refused,
     };
   }
@@ -207,7 +239,10 @@ export function selectEngine(input: {
     capability: input.capability,
     chosen: null,
     tier: null,
-    reason: candidates.length === 0 ? "no_engine_for_capability" : "every_engine_refused",
+    reason:
+      candidates.length === 0
+        ? "no_engine_for_capability"
+        : "every_engine_refused",
     refused,
   };
 }
@@ -227,7 +262,10 @@ export const LEVEL_ONE_CAPABILITIES: StudioCapability[] = [
 ];
 
 /** True when every level-one capability is served by a local engine under this configuration. */
-export function levelOneSelfSufficient(env: Env = process.env): { ok: boolean; gaps: string[] } {
+export function levelOneSelfSufficient(env: Env = process.env): {
+  ok: boolean;
+  gaps: string[];
+} {
   const gaps = LEVEL_ONE_CAPABILITIES.filter((capability) => {
     const decision = selectEngine({ capability, env });
     return decision.chosen === null || decision.tier !== "local";

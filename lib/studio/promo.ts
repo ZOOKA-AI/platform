@@ -4,13 +4,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  ASPECTS,
-  StudioError,
-  renderVideo,
-  store,
-  type Aspect,
-} from "./media";
+import { ASPECTS, type Aspect, renderVideo, StudioError, store } from "./media";
 import { materialize } from "./storage";
 import { synthesizeArabic } from "./tts";
 
@@ -29,16 +23,19 @@ const run = promisify(execFile);
  * film that ends mid-sentence.
  */
 
-export type PromoScene = { title: string; subtitle?: string | null };
+export interface PromoScene {
+  title: string;
+  subtitle?: string | null;
+}
 
-export type PromoBrand = {
+export interface PromoBrand {
   from?: [number, number, number];
   to?: [number, number, number];
   accent?: [number, number, number];
   text?: [number, number, number];
-};
+}
 
-export type ComposePromoInput = {
+export interface ComposePromoInput {
   organizationId: string;
   projectId?: string | null;
   createdBy?: string | null;
@@ -50,7 +47,7 @@ export type ComposePromoInput = {
   backdropStoragePaths?: string[];
   brand?: PromoBrand;
   label?: string | null;
-};
+}
 
 const MAX_SCENES = 6;
 const MAX_TITLE = 70;
@@ -61,9 +58,24 @@ const MAX_SCRIPT = 400;
 function cleanScene(scene: PromoScene, index: number): PromoScene {
   const title = String(scene.title ?? "").trim();
   const subtitle = String(scene.subtitle ?? "").trim();
-  if (title.length < 2) throw new StudioError("scene_title_required", `scene ${index + 1} has no title`);
-  if (title.length > MAX_TITLE) throw new StudioError("scene_title_too_long", `scene ${index + 1} title is ${title.length} characters`);
-  if (subtitle.length > MAX_SUBTITLE) throw new StudioError("scene_subtitle_too_long", `scene ${index + 1} subtitle is ${subtitle.length} characters`);
+  if (title.length < 2) {
+    throw new StudioError(
+      "scene_title_required",
+      `scene ${index + 1} has no title`
+    );
+  }
+  if (title.length > MAX_TITLE) {
+    throw new StudioError(
+      "scene_title_too_long",
+      `scene ${index + 1} title is ${title.length} characters`
+    );
+  }
+  if (subtitle.length > MAX_SUBTITLE) {
+    throw new StudioError(
+      "scene_subtitle_too_long",
+      `scene ${index + 1} subtitle is ${subtitle.length} characters`
+    );
+  }
   return { title, subtitle: subtitle || null };
 }
 
@@ -115,17 +127,35 @@ async function drawFrame(input: {
 
 export async function composePromo(input: ComposePromoInput) {
   const script = String(input.script ?? "").trim();
-  if (script.length < MIN_SCRIPT) throw new StudioError("script_too_short", `narration is ${script.length} characters`);
-  if (script.length > MAX_SCRIPT) throw new StudioError("script_too_long", `narration is ${script.length} characters`);
-  if (!/[\u0621-\u064A]/.test(script)) throw new StudioError("not_arabic", "the narration must contain Arabic");
+  if (script.length < MIN_SCRIPT) {
+    throw new StudioError(
+      "script_too_short",
+      `narration is ${script.length} characters`
+    );
+  }
+  if (script.length > MAX_SCRIPT) {
+    throw new StudioError(
+      "script_too_long",
+      `narration is ${script.length} characters`
+    );
+  }
+  if (!/[\u0621-\u064A]/.test(script)) {
+    throw new StudioError("not_arabic", "the narration must contain Arabic");
+  }
 
-  if (!Array.isArray(input.scenes) || input.scenes.length === 0) throw new StudioError("no_scenes");
-  if (input.scenes.length > MAX_SCENES) throw new StudioError("too_many_scenes");
+  if (!Array.isArray(input.scenes) || input.scenes.length === 0) {
+    throw new StudioError("no_scenes");
+  }
+  if (input.scenes.length > MAX_SCENES) {
+    throw new StudioError("too_many_scenes");
+  }
   const scenes = input.scenes.map(cleanScene);
 
   const aspect: Aspect = input.aspect ?? "9:16";
   const target = ASPECTS[aspect];
-  if (!target) throw new StudioError("invalid_aspect");
+  if (!target) {
+    throw new StudioError("invalid_aspect");
+  }
 
   // 1. The voice first: its length sets the film's length.
   const narration = await synthesizeArabic({
@@ -138,7 +168,10 @@ export async function composePromo(input: ComposePromoInput) {
 
   const spoken = Number(narration.durationSeconds ?? 0);
   if (!Number.isFinite(spoken) || spoken <= 0.2) {
-    throw new StudioError("narration_empty", "the narration track has no measurable length");
+    throw new StudioError(
+      "narration_empty",
+      "the narration track has no measurable length"
+    );
   }
 
   // 2. One frame per scene, sized for the chosen aspect, with the logo on every frame.
@@ -152,11 +185,25 @@ export async function composePromo(input: ComposePromoInput) {
   try {
     // The engines need files: the logo and the backdrops are copied into scratch once, read from Blob.
     const logoFile = input.logoAssetId
-      ? await materialize(await logoStoragePath(input.organizationId, input.logoAssetId), workDirectory, "logo")
+      ? await materialize(
+          await logoStoragePath(input.organizationId, input.logoAssetId),
+          workDirectory,
+          "logo"
+        )
       : null;
     const backdropFiles: Array<string | null> = [];
-    for (const [index, storagePath] of (input.backdropStoragePaths ?? []).entries()) {
-      backdropFiles.push(storagePath ? await materialize(storagePath, workDirectory, `backdrop-${index + 1}`) : null);
+    for (const [index, storagePath] of (
+      input.backdropStoragePaths ?? []
+    ).entries()) {
+      backdropFiles.push(
+        storagePath
+          ? await materialize(
+              storagePath,
+              workDirectory,
+              `backdrop-${index + 1}`
+            )
+          : null
+      );
     }
 
     for (const [index, scene] of scenes.entries()) {
@@ -192,25 +239,43 @@ export async function composePromo(input: ComposePromoInput) {
       scenes: frameIds.map((assetId, index) => ({
         assetId,
         // The last scene absorbs the rounding remainder so the total matches the voice.
-        seconds: index === frameIds.length - 1 ? Number((spoken - perScene * (frameIds.length - 1)).toFixed(2)) : Number(perScene.toFixed(2)),
+        seconds:
+          index === frameIds.length - 1
+            ? Number((spoken - perScene * (frameIds.length - 1)).toFixed(2))
+            : Number(perScene.toFixed(2)),
         transition: "fade" as const,
       })),
       audioAssetId: narration.id,
       label: input.label,
     });
 
-    return { produced, narration, scenes: scenes.length, seconds: spoken, aspect };
+    return {
+      produced,
+      narration,
+      scenes: scenes.length,
+      seconds: spoken,
+      aspect,
+    };
   } finally {
-    await rm(workDirectory, { recursive: true, force: true }).catch(() => undefined);
-    void framePaths;
+    await rm(workDirectory, { recursive: true, force: true }).catch(
+      () => undefined
+    );
+    framePaths;
   }
 }
 
 /** Resolves the logo inside the caller's own workspace, never from a path or a URL. */
-async function logoStoragePath(organizationId: string, assetId: string): Promise<string> {
+async function logoStoragePath(
+  organizationId: string,
+  assetId: string
+): Promise<string> {
   const { getAsset } = await import("./media");
   const asset = await getAsset(organizationId, assetId);
-  if (!asset) throw new StudioError("logo_not_found");
-  if (asset.kind !== "image") throw new StudioError("logo_not_image");
+  if (!asset) {
+    throw new StudioError("logo_not_found");
+  }
+  if (asset.kind !== "image") {
+    throw new StudioError("logo_not_image");
+  }
   return asset.storagePath;
 }

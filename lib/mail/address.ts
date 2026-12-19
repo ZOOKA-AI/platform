@@ -28,29 +28,162 @@ export const MAX_LOCAL_PART_LENGTH = 32;
  */
 export const RESERVED_LOCAL_PARTS: ReadonlySet<string> = new Set([
   // RFC 2142 and delivery plumbing
-  "postmaster", "hostmaster", "webmaster", "abuse", "security", "noc", "root",
-  "mailer-daemon", "mailerdaemon", "daemon", "nobody", "bounce", "bounces",
-  "mail", "email", "smtp", "imap", "pop", "pop3", "mx", "dns", "ns", "ns1", "ns2",
+  "postmaster",
+  "hostmaster",
+  "webmaster",
+  "abuse",
+  "security",
+  "noc",
+  "root",
+  "mailer-daemon",
+  "mailerdaemon",
+  "daemon",
+  "nobody",
+  "bounce",
+  "bounces",
+  "mail",
+  "email",
+  "smtp",
+  "imap",
+  "pop",
+  "pop3",
+  "mx",
+  "dns",
+  "ns",
+  "ns1",
+  "ns2",
   // authority-sounding roles
-  "admin", "administrator", "sysadmin", "superuser", "owner", "founder", "ceo",
-  "cto", "coo", "cfo", "office", "management", "team", "staff",
-  "support", "help", "helpdesk", "servicedesk", "contact", "hello", "hi",
-  "info", "information", "enquiries", "inquiries", "sales", "marketing",
-  "billing", "accounts", "accounting", "finance", "invoices", "payments",
-  "pay", "wallet", "stripe", "refunds", "legal", "privacy", "compliance",
-  "dpo", "gdpr", "terms", "trust", "safety", "fraud", "risk",
-  "hr", "jobs", "careers", "recruiting", "press", "media", "news", "newsletter",
+  "admin",
+  "administrator",
+  "sysadmin",
+  "superuser",
+  "owner",
+  "founder",
+  "ceo",
+  "cto",
+  "coo",
+  "cfo",
+  "office",
+  "management",
+  "team",
+  "staff",
+  "support",
+  "help",
+  "helpdesk",
+  "servicedesk",
+  "contact",
+  "hello",
+  "hi",
+  "info",
+  "information",
+  "enquiries",
+  "inquiries",
+  "sales",
+  "marketing",
+  "billing",
+  "accounts",
+  "accounting",
+  "finance",
+  "invoices",
+  "payments",
+  "pay",
+  "wallet",
+  "stripe",
+  "refunds",
+  "legal",
+  "privacy",
+  "compliance",
+  "dpo",
+  "gdpr",
+  "terms",
+  "trust",
+  "safety",
+  "fraud",
+  "risk",
+  "hr",
+  "jobs",
+  "careers",
+  "recruiting",
+  "press",
+  "media",
+  "news",
+  "newsletter",
   // system and product surfaces
-  "api", "app", "apps", "system", "systems", "ops", "devops", "status",
-  "alerts", "notifications", "notify", "noreply", "no-reply", "donotreply",
-  "do-not-reply", "webhook", "webhooks", "auth", "login", "signup", "signin",
-  "register", "verify", "verification", "password", "reset", "recover",
-  "sso", "oauth", "sessions", "tokens", "keys", "cdn", "static", "assets",
-  "files", "uploads", "download", "downloads", "docs", "documentation", "blog",
-  "store", "shop", "checkout", "cart", "orders", "go", "link", "links", "url",
-  "git", "github", "gitlab", "npm", "dev", "developer", "developers", "staging",
-  "sandbox", "test", "testing", "demo", "example", "zooka", "zookaai", "zooka-ai",
-  "zookamail", "mailer", "postbox", "inbox", "outbox", "sent", "drafts", "archive",
+  "api",
+  "app",
+  "apps",
+  "system",
+  "systems",
+  "ops",
+  "devops",
+  "status",
+  "alerts",
+  "notifications",
+  "notify",
+  "noreply",
+  "no-reply",
+  "donotreply",
+  "do-not-reply",
+  "webhook",
+  "webhooks",
+  "auth",
+  "login",
+  "signup",
+  "signin",
+  "register",
+  "verify",
+  "verification",
+  "password",
+  "reset",
+  "recover",
+  "sso",
+  "oauth",
+  "sessions",
+  "tokens",
+  "keys",
+  "cdn",
+  "static",
+  "assets",
+  "files",
+  "uploads",
+  "download",
+  "downloads",
+  "docs",
+  "documentation",
+  "blog",
+  "store",
+  "shop",
+  "checkout",
+  "cart",
+  "orders",
+  "go",
+  "link",
+  "links",
+  "url",
+  "git",
+  "github",
+  "gitlab",
+  "npm",
+  "dev",
+  "developer",
+  "developers",
+  "staging",
+  "sandbox",
+  "test",
+  "testing",
+  "demo",
+  "example",
+  "zooka",
+  "zookaai",
+  "zooka-ai",
+  "zookamail",
+  "mailer",
+  "postbox",
+  "inbox",
+  "outbox",
+  "sent",
+  "drafts",
+  "archive",
 ]);
 
 export type AddressProblem =
@@ -88,12 +221,16 @@ export function fullAddress(localPart: string): string {
  */
 export function checkAddress(input: string): AddressCheck {
   const value = input.trim().toLowerCase();
-  if (!value) return { ok: false, reason: "empty" };
+  if (!value) {
+    return { ok: false, reason: "empty" };
+  }
 
   const at = value.lastIndexOf("@");
   if (at >= 0) {
     const domain = value.slice(at + 1);
-    if (domain !== MAIL_DOMAIN) return { ok: false, reason: "domain_not_allowed" };
+    if (domain !== MAIL_DOMAIN) {
+      return { ok: false, reason: "domain_not_allowed" };
+    }
     return checkLocalPart(value.slice(0, at));
   }
   return checkLocalPart(value);
@@ -101,9 +238,15 @@ export function checkAddress(input: string): AddressCheck {
 
 export function checkLocalPart(raw: string): AddressCheck {
   const localPart = normalizeLocalPart(raw);
-  if (!localPart) return { ok: false, reason: "empty" };
-  if (localPart.length < MIN_LOCAL_PART_LENGTH) return { ok: false, reason: "too_short" };
-  if (localPart.length > MAX_LOCAL_PART_LENGTH) return { ok: false, reason: "too_long" };
+  if (!localPart) {
+    return { ok: false, reason: "empty" };
+  }
+  if (localPart.length < MIN_LOCAL_PART_LENGTH) {
+    return { ok: false, reason: "too_short" };
+  }
+  if (localPart.length > MAX_LOCAL_PART_LENGTH) {
+    return { ok: false, reason: "too_long" };
+  }
 
   // Letters, digits, dot, underscore and hyphen only. No plus addressing, no
   // quoted local parts: each of those has a second meaning in some mail system,
@@ -134,7 +277,9 @@ export function isReserved(localPart: string): boolean {
  */
 export function maskAddress(address: string): string {
   const at = address.lastIndexOf("@");
-  if (at <= 0) return "***";
+  if (at <= 0) {
+    return "***";
+  }
   const local = address.slice(0, at);
   const domain = address.slice(at + 1);
   const head = local.slice(0, 1);

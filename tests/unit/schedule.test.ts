@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -26,9 +27,11 @@ let sql: ReturnType<typeof postgres> | null = null;
 let mod: typeof import("@/lib/agents/schedule") | null = null;
 
 beforeAll(async () => {
-  if (!ADMIN_URL) return;
+  if (!ADMIN_URL) {
+    return;
+  }
   process.env.DATABASE_URL = ADMIN_URL;
-  sql = postgres(ADMIN_URL, { max: 2, onnotice: () => {} });
+  sql = postgres(ADMIN_URL, { max: 2, onnotice: () => undefined });
   mod = await import("@/lib/agents/schedule");
 });
 
@@ -40,14 +43,18 @@ const suite = ADMIN_URL ? describe : describe.skip;
 
 suite("a due schedule becomes exactly one task", () => {
   beforeAll(async () => {
-    await sql!`delete from "AgentTask" where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
-    await sql!`delete from "AgentSchedule" where id in (${SCHEDULE_A}, ${SCHEDULE_B})`;
+    await requireTestFixture(
+      sql
+    )`delete from "AgentTask" where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
+    await requireTestFixture(
+      sql
+    )`delete from "AgentSchedule" where id in (${SCHEDULE_A}, ${SCHEDULE_B})`;
     const past = new Date(Date.now() - 120_000);
     for (const [id, org, cron] of [
       [SCHEDULE_A, ORG_A, "0 * * * *"],
       [SCHEDULE_B, ORG_B, "*/30 * * * *"],
     ] as const) {
-      await sql!`insert into "AgentSchedule"
+      await requireTestFixture(sql)`insert into "AgentSchedule"
         (id, "organizationId", title, instruction, tool, "cronExpression", timezone, enabled, "missedRunPolicy", "nextRunAt")
         values (${id}, ${org}, 'recurring read', 'inspect', 'github_repo_inspect', ${cron}, 'Asia/Dubai', true, 'skip', ${past})`;
     }
@@ -61,24 +68,40 @@ suite("a due schedule becomes exactly one task", () => {
     // the database, including any left due by another suite sharing this server. Trusting that
     // total made this test fail intermittently while the scheduler behaved correctly: the
     // counter was right and the assertion was measuring somebody else's rows.
-    const before = await sql!`select count(*)::int as n from "AgentTask"
+    const before = await requireTestFixture(
+      sql
+    )`select count(*)::int as n from "AgentTask"
       where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
 
     // Concurrent materialisation is the real question: the insert relies on the unique
     // ("scheduleId", "scheduledFor") index, so the loser writes nothing rather than failing.
     await Promise.all([
-      mod!.materialiseDueSchedules({ now, limit: 10 }),
-      mod!.materialiseDueSchedules({ now, limit: 10 }),
+      requireTestFixture(mod).materialiseDueSchedules({ now, limit: 10 }),
+      requireTestFixture(mod).materialiseDueSchedules({ now, limit: 10 }),
     ]);
 
-    const rows = await sql!`select "scheduleId", count(*)::int as n from "AgentTask"
+    const rows = await requireTestFixture(
+      sql
+    )`select "scheduleId", count(*)::int as n from "AgentTask"
       where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B}) group by "scheduleId"`;
     assert.equal(rows.length, 2, "one task per schedule, one per workspace");
-    for (const row of rows) assert.equal(row.n, 1, `schedule ${row.scheduleId} created ${row.n} tasks`);
+    for (const row of rows) {
+      assert.equal(
+        row.n,
+        1,
+        `schedule ${row.scheduleId} created ${row.n} tasks`
+      );
+    }
 
-    const after = await sql!`select count(*)::int as n from "AgentTask"
+    const after = await requireTestFixture(
+      sql
+    )`select count(*)::int as n from "AgentTask"
       where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
-    assert.equal(after[0].n - before[0].n, 2, "exactly two tasks were created for these two schedules");
+    assert.equal(
+      after[0].n - before[0].n,
+      2,
+      "exactly two tasks were created for these two schedules"
+    );
   });
 
   test("another workspace's due schedule does not change what this pass created for ours", async () => {
@@ -86,86 +109,177 @@ suite("a due schedule becomes exactly one task", () => {
     // schedule in the database, so a schedule left due by another suite inflated it. The counts must
     // therefore be read per schedule, and this test states that explicitly by planting a stranger.
     const STRANGER = "9f1e0000-0000-4000-8000-00000000dead";
-    await sql!`delete from "AgentTask" where "scheduleId" = ${STRANGER}`;
-    await sql!`delete from "AgentSchedule" where id = ${STRANGER}`;
-    await sql!`insert into "AgentSchedule"
+    await requireTestFixture(
+      sql
+    )`delete from "AgentTask" where "scheduleId" = ${STRANGER}`;
+    await requireTestFixture(
+      sql
+    )`delete from "AgentSchedule" where id = ${STRANGER}`;
+    await requireTestFixture(sql)`insert into "AgentSchedule"
       (id, "organizationId", title, instruction, tool, "cronExpression", timezone, enabled, "missedRunPolicy", "nextRunAt")
       values (${STRANGER}, 'org-stranger', 'stranger', 'inspect', 'github_repo_inspect', '0 * * * *', 'Asia/Dubai', true, 'skip', ${new Date(Date.now() - 90_000)})`;
     // Give ours a fresh due slot too, so both are materialised in the same pass.
-    await sql!`update "AgentSchedule" set "nextRunAt" = ${new Date(Date.now() - 60_000)} where id in (${SCHEDULE_A}, ${SCHEDULE_B})`;
-    await sql!`delete from "AgentTask" where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
+    await requireTestFixture(
+      sql
+    )`update "AgentSchedule" set "nextRunAt" = ${new Date(Date.now() - 60_000)} where id in (${SCHEDULE_A}, ${SCHEDULE_B})`;
+    await requireTestFixture(
+      sql
+    )`delete from "AgentTask" where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
 
-    const result = await mod!.materialiseDueSchedules({ now: new Date(), limit: 50 });
-    assert.ok(result.created >= 3, `the pass saw the stranger too, created=${result.created}`);
+    const result = await requireTestFixture(mod).materialiseDueSchedules({
+      now: new Date(),
+      limit: 50,
+    });
+    assert.ok(
+      result.created >= 3,
+      `the pass saw the stranger too, created=${result.created}`
+    );
 
-    const mine = await sql!`select count(*)::int as n from "AgentTask" where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
-    assert.equal(mine[0].n, 2, "exactly one task per own schedule, whatever else was due");
+    const mine = await requireTestFixture(
+      sql
+    )`select count(*)::int as n from "AgentTask" where "scheduleId" in (${SCHEDULE_A}, ${SCHEDULE_B})`;
+    assert.equal(
+      mine[0].n,
+      2,
+      "exactly one task per own schedule, whatever else was due"
+    );
 
-    await sql!`delete from "AgentTask" where "scheduleId" = ${STRANGER}`;
-    await sql!`delete from "AgentSchedule" where id = ${STRANGER}`;
+    await requireTestFixture(
+      sql
+    )`delete from "AgentTask" where "scheduleId" = ${STRANGER}`;
+    await requireTestFixture(
+      sql
+    )`delete from "AgentSchedule" where id = ${STRANGER}`;
   });
 
   test("nextRunAt advances and the task keeps its slot", async () => {
-    const schedules = await sql!`select id, "nextRunAt" from "AgentSchedule" where id in (${SCHEDULE_A}, ${SCHEDULE_B})`;
+    const schedules = await requireTestFixture(
+      sql
+    )`select id, "nextRunAt" from "AgentSchedule" where id in (${SCHEDULE_A}, ${SCHEDULE_B})`;
     for (const row of schedules) {
-      assert.ok(new Date(row.nextRunAt).getTime() > Date.now(), `${row.id} did not advance`);
+      assert.ok(
+        new Date(row.nextRunAt).getTime() > Date.now(),
+        `${row.id} did not advance`
+      );
     }
-    const tasks = await sql!`select "scheduledFor" from "AgentTask" where "scheduleId" = ${SCHEDULE_A}`;
+    const tasks = await requireTestFixture(
+      sql
+    )`select "scheduledFor" from "AgentTask" where "scheduleId" = ${SCHEDULE_A}`;
     // The slot is when it was due, not when it was noticed.
     assert.ok(new Date(tasks[0].scheduledFor).getTime() < Date.now());
   });
 
   test("polling again creates nothing more", async () => {
-    const before = await sql!`select count(*)::int as n from "AgentTask"`;
-    const result = await mod!.materialiseDueSchedules({ now: new Date(), limit: 10 });
-    const after = await sql!`select count(*)::int as n from "AgentTask"`;
+    const before = await requireTestFixture(
+      sql
+    )`select count(*)::int as n from "AgentTask"`;
+    const result = await requireTestFixture(mod).materialiseDueSchedules({
+      now: new Date(),
+      limit: 10,
+    });
+    const after = await requireTestFixture(
+      sql
+    )`select count(*)::int as n from "AgentTask"`;
     assert.equal(result.created, 0);
     assert.equal(after[0].n, before[0].n);
   });
 
   test("workspace scoping is applied, not assumed", async () => {
     // Make A due again, then materialise only for B's workspace.
-    await sql!`update "AgentSchedule" set "nextRunAt" = now() - interval '1 minute' where id = ${SCHEDULE_A}`;
-    const scoped = await mod!.materialiseDueSchedules({ organizationId: ORG_B, limit: 10 });
-    void scoped;
-    const fromA = await sql!`select count(*)::int as n from "AgentTask" where "scheduleId" = ${SCHEDULE_A} and "organizationId" = ${ORG_A}`;
-    assert.equal(fromA[0].n, 1, "a task was created for a workspace that was not asked for");
+    await requireTestFixture(
+      sql
+    )`update "AgentSchedule" set "nextRunAt" = now() - interval '1 minute' where id = ${SCHEDULE_A}`;
+    await requireTestFixture(mod).materialiseDueSchedules({
+      organizationId: ORG_B,
+      limit: 10,
+    });
+    const fromA = await requireTestFixture(
+      sql
+    )`select count(*)::int as n from "AgentTask" where "scheduleId" = ${SCHEDULE_A} and "organizationId" = ${ORG_A}`;
+    assert.equal(
+      fromA[0].n,
+      1,
+      "a task was created for a workspace that was not asked for"
+    );
   });
 
   test("pausing stops materialisation, resuming recomputes from now", async () => {
-    await sql!`update "AgentSchedule" set "nextRunAt" = now() - interval '5 minutes' where id = ${SCHEDULE_A}`;
-    const paused = await mod!.setScheduleEnabled({ organizationId: ORG_A, scheduleId: SCHEDULE_A, enabled: false });
+    await requireTestFixture(
+      sql
+    )`update "AgentSchedule" set "nextRunAt" = now() - interval '5 minutes' where id = ${SCHEDULE_A}`;
+    const paused = await requireTestFixture(mod).setScheduleEnabled({
+      organizationId: ORG_A,
+      scheduleId: SCHEDULE_A,
+      enabled: false,
+    });
     assert.equal(paused?.enabled, false);
 
-    const whilePaused = await mod!.materialiseDueSchedules({ now: new Date(), organizationId: ORG_A, limit: 10 });
+    const whilePaused = await requireTestFixture(mod).materialiseDueSchedules({
+      now: new Date(),
+      organizationId: ORG_A,
+      limit: 10,
+    });
     assert.equal(whilePaused.created, 0, "a paused schedule fired");
 
-    const resumed = await mod!.setScheduleEnabled({ organizationId: ORG_A, scheduleId: SCHEDULE_A, enabled: true });
+    const resumed = await requireTestFixture(mod).setScheduleEnabled({
+      organizationId: ORG_A,
+      scheduleId: SCHEDULE_A,
+      enabled: true,
+    });
     assert.equal(resumed?.enabled, true);
     // Resuming after a pause does not replay every slot that was missed.
-    assert.ok(new Date(resumed!.nextRunAt!).getTime() > Date.now(), "resume left the schedule in the past");
+    assert.ok(
+      new Date(
+        requireTestFixture(requireTestFixture(resumed).nextRunAt)
+      ).getTime() > Date.now(),
+      "resume left the schedule in the past"
+    );
   });
 
   test("another workspace cannot pause this schedule", async () => {
-    const refused = await mod!.setScheduleEnabled({ organizationId: ORG_B, scheduleId: SCHEDULE_A, enabled: false });
+    const refused = await requireTestFixture(mod).setScheduleEnabled({
+      organizationId: ORG_B,
+      scheduleId: SCHEDULE_A,
+      enabled: false,
+    });
     assert.equal(refused, null);
   });
 
   test("a schedule that can never match again disables itself instead of looking live", async () => {
     // 30 February parses as a valid five-field expression but has no next occurrence.
-    await sql!`update "AgentSchedule" set "cronExpression" = '0 0 30 2 *', "nextRunAt" = now() - interval '1 minute' where id = ${SCHEDULE_B}`;
-    await mod!.materialiseDueSchedules({ now: new Date(), organizationId: ORG_B, limit: 10 });
+    await requireTestFixture(
+      sql
+    )`update "AgentSchedule" set "cronExpression" = '0 0 30 2 *', "nextRunAt" = now() - interval '1 minute' where id = ${SCHEDULE_B}`;
+    await requireTestFixture(mod).materialiseDueSchedules({
+      now: new Date(),
+      organizationId: ORG_B,
+      limit: 10,
+    });
 
-    const [row] = await sql!`select enabled, "nextRunAt" from "AgentSchedule" where id = ${SCHEDULE_B}`;
-    assert.equal(row.enabled, false, "a schedule with no next run stayed enabled");
+    const [row] = await requireTestFixture(
+      sql
+    )`select enabled, "nextRunAt" from "AgentSchedule" where id = ${SCHEDULE_B}`;
+    assert.equal(
+      row.enabled,
+      false,
+      "a schedule with no next run stayed enabled"
+    );
     assert.equal(row.nextRunAt, null);
 
     // And it stays quiet: a second pass creates nothing and does not re-enable it.
-    await sql!`update "AgentSchedule" set "nextRunAt" = now() - interval '1 minute' where id = ${SCHEDULE_B}`;
-    const again = await mod!.materialiseDueSchedules({ now: new Date(), organizationId: ORG_B, limit: 10 });
+    await requireTestFixture(
+      sql
+    )`update "AgentSchedule" set "nextRunAt" = now() - interval '1 minute' where id = ${SCHEDULE_B}`;
+    const again = await requireTestFixture(mod).materialiseDueSchedules({
+      now: new Date(),
+      organizationId: ORG_B,
+      limit: 10,
+    });
     assert.equal(again.created, 0);
 
-    await sql!`update "AgentSchedule" set "cronExpression" = '*/30 * * * *', enabled = true where id = ${SCHEDULE_B}`;
+    await requireTestFixture(
+      sql
+    )`update "AgentSchedule" set "cronExpression" = '*/30 * * * *', enabled = true where id = ${SCHEDULE_B}`;
   });
 });
 
@@ -174,8 +288,12 @@ describe("upcoming occurrences are computed in the caller's timezone", () => {
   // not the assertion: under the full parallel suite that import costs several seconds on a
   // loaded machine and the test failed with "Test timed out" while passing alone. The
   // assertions are unchanged; only the import's time budget is.
-  test("weekday mornings in Dubai stay on weekday mornings", { timeout: 20_000 }, async () => {
-    const { upcomingOccurrences } = (await import("@/lib/agents/schedule")) as typeof import("@/lib/agents/schedule");
+  test("weekday mornings in Dubai stay on weekday mornings", {
+    timeout: 20_000,
+  }, async () => {
+    const { upcomingOccurrences } = (await import(
+      "@/lib/agents/schedule"
+    )) as typeof import("@/lib/agents/schedule");
     const upcoming = upcomingOccurrences(
       { cronExpression: "0 9 * * mon-fri", timezone: "Asia/Dubai" },
       4,
@@ -190,7 +308,10 @@ describe("upcoming occurrences are computed in the caller's timezone", () => {
         minute: "2-digit",
       }).format(instant);
       assert.equal(dubai, "09:00");
-      const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Dubai", weekday: "short" }).format(instant);
+      const weekday = new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Dubai",
+        weekday: "short",
+      }).format(instant);
       assert.ok(["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday), weekday);
     }
   });
@@ -198,8 +319,10 @@ describe("upcoming occurrences are computed in the caller's timezone", () => {
 
 suite("the schedule lifecycle a customer drives", () => {
   test("a valid schedule is created with a real next run", async () => {
-    await sql!`delete from "AgentSchedule" where "organizationId" = ${ORG_B}`;
-    const created = await mod!.createSchedule({
+    await requireTestFixture(
+      sql
+    )`delete from "AgentSchedule" where "organizationId" = ${ORG_B}`;
+    const created = await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "weekly report",
       instruction: "summarise the repository activity",
@@ -207,7 +330,11 @@ suite("the schedule lifecycle a customer drives", () => {
       timezone: "Asia/Dubai",
     });
     assert.ok(!("error" in created), JSON.stringify(created));
-    const schedule = created as { id: string; nextRunAt: Date; timezone: string };
+    const schedule = created as {
+      id: string;
+      nextRunAt: Date;
+      timezone: string;
+    };
     assert.equal(schedule.timezone, "Asia/Dubai");
     assert.ok(new Date(schedule.nextRunAt).getTime() > Date.now());
 
@@ -223,7 +350,7 @@ suite("the schedule lifecycle a customer drives", () => {
   });
 
   test("an unparseable expression is refused, not stored", async () => {
-    const created = await mod!.createSchedule({
+    const created = await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "broken",
       instruction: "this should never be stored",
@@ -234,7 +361,7 @@ suite("the schedule lifecycle a customer drives", () => {
   });
 
   test("a valid expression that can never fire is refused up front", async () => {
-    const created = await mod!.createSchedule({
+    const created = await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "never",
       instruction: "30 february does not exist",
@@ -244,7 +371,7 @@ suite("the schedule lifecycle a customer drives", () => {
   });
 
   test("an unknown timezone is refused", async () => {
-    const created = await mod!.createSchedule({
+    const created = await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "mars time",
       instruction: "timezone that does not exist",
@@ -255,21 +382,21 @@ suite("the schedule lifecycle a customer drives", () => {
   });
 
   test("listing is scoped to the workspace that asked", async () => {
-    const forA = await mod!.listSchedules(ORG_A);
-    const forB = await mod!.listSchedules(ORG_B);
+    const forA = await requireTestFixture(mod).listSchedules(ORG_A);
+    const forB = await requireTestFixture(mod).listSchedules(ORG_B);
     assert.ok(forA.every((schedule) => schedule.organizationId === ORG_A));
     assert.ok(forB.every((schedule) => schedule.organizationId === ORG_B));
   });
 
   test("editing the cadence recomputes the next run from now", async () => {
-    const created = (await mod!.createSchedule({
+    const created = (await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "hourly then daily",
       instruction: "cadence change should retime the next run",
       cronExpression: "0 * * * *",
     })) as { id: string; nextRunAt: Date };
 
-    const edited = await mod!.updateSchedule({
+    const edited = await requireTestFixture(mod).updateSchedule({
       organizationId: ORG_B,
       scheduleId: created.id,
       patch: { cronExpression: "0 4 * * *" },
@@ -286,22 +413,32 @@ suite("the schedule lifecycle a customer drives", () => {
   });
 
   test("another workspace can neither edit nor see it", async () => {
-    const created = (await mod!.createSchedule({
+    const created = (await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "private",
       instruction: "scoped to one workspace only",
       cronExpression: "0 * * * *",
     })) as { id: string };
 
-    assert.equal(await mod!.getSchedule({ organizationId: ORG_A, scheduleId: created.id }), null);
     assert.equal(
-      await mod!.updateSchedule({ organizationId: ORG_A, scheduleId: created.id, patch: { title: "hijacked" } }),
+      await requireTestFixture(mod).getSchedule({
+        organizationId: ORG_A,
+        scheduleId: created.id,
+      }),
+      null
+    );
+    assert.equal(
+      await requireTestFixture(mod).updateSchedule({
+        organizationId: ORG_A,
+        scheduleId: created.id,
+        patch: { title: "hijacked" },
+      }),
       null
     );
   });
 
   test("deleting removes the schedule and keeps what it already ran", async () => {
-    const created = (await mod!.createSchedule({
+    const created = (await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "doomed",
       instruction: "will be removed after running once",
@@ -309,35 +446,69 @@ suite("the schedule lifecycle a customer drives", () => {
     })) as { id: string };
 
     // Give it a completed-looking task, as a real run would.
-    await sql!`insert into "AgentTask" (id, "organizationId", title, instruction, status, "scheduleId", "scheduledFor")
+    await requireTestFixture(
+      sql
+    )`insert into "AgentTask" (id, "organizationId", title, instruction, status, "scheduleId", "scheduledFor")
       values (gen_random_uuid(), ${ORG_B}, 'ran once', 'work', 'completed', ${created.id}, now() - interval '1 hour')`;
 
-    const before = await mod!.scheduleHistory({ organizationId: ORG_B, scheduleId: created.id });
+    const before = await requireTestFixture(mod).scheduleHistory({
+      organizationId: ORG_B,
+      scheduleId: created.id,
+    });
     assert.equal(before.length, 1);
 
-    assert.equal(await mod!.deleteSchedule({ organizationId: ORG_B, scheduleId: created.id }), true);
-    assert.equal(await mod!.getSchedule({ organizationId: ORG_B, scheduleId: created.id }), null);
+    assert.equal(
+      await requireTestFixture(mod).deleteSchedule({
+        organizationId: ORG_B,
+        scheduleId: created.id,
+      }),
+      true
+    );
+    assert.equal(
+      await requireTestFixture(mod).getSchedule({
+        organizationId: ORG_B,
+        scheduleId: created.id,
+      }),
+      null
+    );
 
     // History survives the schedule.
-    const after = await mod!.scheduleHistory({ organizationId: ORG_B, scheduleId: created.id });
+    const after = await requireTestFixture(mod).scheduleHistory({
+      organizationId: ORG_B,
+      scheduleId: created.id,
+    });
     assert.equal(after.length, 1);
     assert.equal(after[0].status, "completed");
   });
 
   test("another workspace cannot delete it", async () => {
-    const created = (await mod!.createSchedule({
+    const created = (await requireTestFixture(mod).createSchedule({
       organizationId: ORG_B,
       title: "protected",
       instruction: "only its own workspace may delete this",
       cronExpression: "0 * * * *",
     })) as { id: string };
 
-    assert.equal(await mod!.deleteSchedule({ organizationId: ORG_A, scheduleId: created.id }), false);
-    assert.ok(await mod!.getSchedule({ organizationId: ORG_B, scheduleId: created.id }));
+    assert.equal(
+      await requireTestFixture(mod).deleteSchedule({
+        organizationId: ORG_A,
+        scheduleId: created.id,
+      }),
+      false
+    );
+    assert.ok(
+      await requireTestFixture(mod).getSchedule({
+        organizationId: ORG_B,
+        scheduleId: created.id,
+      })
+    );
   });
 
   test("history is read from the caller's workspace only", async () => {
-    const foreign = await mod!.scheduleHistory({ organizationId: ORG_A, scheduleId: "00000000-0000-4000-8000-000000000000" });
+    const foreign = await requireTestFixture(mod).scheduleHistory({
+      organizationId: ORG_A,
+      scheduleId: "00000000-0000-4000-8000-000000000000",
+    });
     assert.equal(foreign.length, 0);
   });
 });

@@ -25,7 +25,9 @@ export interface GrowthReport {
 }
 
 function ratio(part: number, whole: number): number | null {
-  if (!whole) return null;
+  if (!whole) {
+    return null;
+  }
   return Math.round((part / whole) * 1000) / 1000;
 }
 
@@ -36,7 +38,10 @@ export const NOT_MEASURED = [
   "cost per signup (needs a ZOOKA-AI ad account, separate from Royal Haroon)",
 ];
 
-export function buildGrowthReport(funnel: FunnelReport, now = new Date()): GrowthReport {
+export function buildGrowthReport(
+  funnel: FunnelReport,
+  now = new Date()
+): GrowthReport {
   const channels = funnel.rows.map((row) => ({
     ...row,
     activationRate: ratio(row.activated, row.signups),
@@ -54,7 +59,10 @@ export function buildGrowthReport(funnel: FunnelReport, now = new Date()): Growt
     totals: {
       ...funnel.totals,
       activationRate: ratio(funnel.totals.activated, funnel.totals.signups),
-      activeLast7dRate: ratio(funnel.totals.activeLast7d, funnel.totals.signups),
+      activeLast7dRate: ratio(
+        funnel.totals.activeLast7d,
+        funnel.totals.signups
+      ),
     },
     bestChannel: best?.source ?? null,
     notMeasured: NOT_MEASURED,
@@ -63,11 +71,22 @@ export function buildGrowthReport(funnel: FunnelReport, now = new Date()): Growt
 
 /** Accepts a missing body, `{}` or `{ "days": 1..365 }`. Anything else is null (400). */
 export function parseReportDays(body: unknown): number | null {
-  if (body === null || body === undefined) return 30;
-  if (typeof body !== "object" || Array.isArray(body)) return null;
+  if (body === null || body === undefined) {
+    return 30;
+  }
+  if (typeof body !== "object" || Array.isArray(body)) {
+    return null;
+  }
   const days = (body as Record<string, unknown>).days;
-  if (days === undefined) return 30;
-  if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 365) {
+  if (days === undefined) {
+    return 30;
+  }
+  if (
+    typeof days !== "number" ||
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > 365
+  ) {
     return null;
   }
   return days;

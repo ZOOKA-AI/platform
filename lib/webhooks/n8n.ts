@@ -1,15 +1,15 @@
 import { captureException } from "@sentry/nextjs";
-import { NextResponse, after } from "next/server";
+import { after, NextResponse } from "next/server";
 import { claimWebhookEvent } from "@/lib/webhooks/events";
 import { verifySharedSecret } from "@/lib/webhooks/security";
 
-type N8nPayload = {
+interface N8nPayload {
   action?: string;
   executionId?: string | number;
   userId?: string;
   organizationId?: string;
   payloadData?: unknown;
-};
+}
 
 export async function handleN8nWebhook(request: Request) {
   const secret = process.env.N8N_WEBHOOK_SECRET;
@@ -19,12 +19,7 @@ export async function handleN8nWebhook(request: Request) {
       { status: 500 }
     );
   }
-  if (
-    !verifySharedSecret(
-      request.headers.get("x-n8n-secret"),
-      secret
-    )
-  ) {
+  if (!verifySharedSecret(request.headers.get("x-n8n-secret"), secret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

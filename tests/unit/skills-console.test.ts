@@ -1,10 +1,16 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
 import { hasSkillTrigger, SkillsConsole } from "@/components/skills-console";
 
-const packs = [{ slug: "global-master", version: "1.0.0", name: "ZOOKA Global Master Skills" }];
+const packs = [
+  {
+    slug: "global-master",
+    version: "1.0.0",
+    name: "ZOOKA Global Master Skills",
+  },
+];
 
 describe("skills console", () => {
   test("recognizes English and Arabic trigger phrases", () => {
@@ -14,8 +20,12 @@ describe("skills console", () => {
   });
 
   test("localizes the console and hides management controls from members", () => {
-    const english = renderToStaticMarkup(createElement(SkillsConsole, { canManage: true, lang: "en", packs }));
-    const arabic = renderToStaticMarkup(createElement(SkillsConsole, { canManage: false, lang: "ar", packs }));
+    const english = renderToStaticMarkup(
+      createElement(SkillsConsole, { canManage: true, lang: "en", packs })
+    );
+    const arabic = renderToStaticMarkup(
+      createElement(SkillsConsole, { canManage: false, lang: "ar", packs })
+    );
     expect(english).toContain("Workspace skills");
     expect(english).toContain("New skill");
     expect(english).toContain("Import skill drafts");

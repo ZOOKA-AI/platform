@@ -11,17 +11,17 @@ import "server-only";
 
 const DEFAULT_API_BASE = "https://app.base44.com";
 
-export type Base44Usage = {
+export interface Base44Usage {
   promptTokens: number;
   completionTokens: number;
   creditsCharged: number;
-};
+}
 
-export type Base44Reply = {
+export interface Base44Reply {
   messageId: string;
   content: string;
   usage: Base44Usage;
-};
+}
 
 export class Base44AgentError extends Error {
   status: number;
@@ -49,7 +49,9 @@ function readConfig() {
 }
 
 export function isBase44AgentConfigured(): boolean {
-  return Boolean(process.env.BASE44_AGENT_API_KEY && process.env.BASE44_AGENT_APP_ID);
+  return Boolean(
+    process.env.BASE44_AGENT_API_KEY && process.env.BASE44_AGENT_APP_ID
+  );
 }
 
 async function callBase44<T>(path: string, init?: RequestInit): Promise<T> {
@@ -76,7 +78,9 @@ async function callBase44<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** Creates a fresh conversation owned by the platform account. */
-export async function createBase44Conversation(title?: string): Promise<string> {
+export async function createBase44Conversation(
+  title?: string
+): Promise<string> {
   const conversation = await callBase44<{ id: string }>("/conversations", {
     method: "POST",
     body: JSON.stringify(title ? { title } : {}),

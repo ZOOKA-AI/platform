@@ -1,8 +1,8 @@
 import { captureException } from "@sentry/nextjs";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { getWorkspaceBilling } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { grantPaidInvoiceTokens } from "@/lib/saas/invoice-tokens";
 import { getStripe, getStripeId } from "@/lib/saas/stripe";
 

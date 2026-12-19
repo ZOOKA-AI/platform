@@ -1,7 +1,12 @@
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { paidGenerationEnabled, spendCapUsd } from "@/lib/studio/paid-switch";
 import { gatewayProviders } from "@/lib/studio/gateway/providers";
+import { paidGenerationEnabled, spendCapUsd } from "@/lib/studio/paid-switch";
 
 /**
  * The gateway's own description of itself.
@@ -15,7 +20,9 @@ import { gatewayProviders } from "@/lib/studio/gateway/providers";
  */
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
   const organizationId = callerOrganizationId(caller);
 
   const paidEnabled = paidGenerationEnabled();

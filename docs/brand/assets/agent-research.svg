@@ -1,4 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="ZOOKA AI">
-<defs><linearGradient id="ra" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4FD1E8"/><stop offset="1" stop-color="#2E86AB"/></linearGradient><linearGradient id="rb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2E86AB"/><stop offset="1" stop-color="#4FD1E8"/></linearGradient><filter id="rf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feFlood flood-color="#4FD1E8" flood-opacity="0.55" result="c"/><feComposite in="c" in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter><linearGradient id="rv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111A2B"/><stop offset="1" stop-color="#0B1220"/></linearGradient></defs><circle cx="60" cy="60" r="56" fill="#0B1220" opacity="0.9"/><line x1="60" y1="34" x2="60" y2="20" stroke="#4FD1E8" stroke-width="2.5" stroke-linecap="round"/><circle cx="60" cy="17" r="4.5" fill="#4FD1E8" filter="url(#rf)"/><rect x="30" y="34" width="60" height="46" rx="14" fill="url(#rv)" stroke="#4FD1E8" stroke-width="2"/><rect x="40" y="46" width="40" height="18" rx="9" fill="#4FD1E8" opacity="0.16"/><circle cx="50" cy="55" r="3.4" fill="#F8F9FA"/><circle cx="70" cy="55" r="3.4" fill="#F8F9FA"/><path d="M52,66 q8,5 16,0" stroke="#4FD1E8" stroke-width="2" fill="none" stroke-linecap="round"/><rect x="48" y="86" width="24" height="24" rx="7" fill="#2E86AB" opacity="0.18"/><g transform="translate(52,90) scale(0.16)"><path d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z" fill="url(#ra)" stroke="url(#ra)" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M16,18 H84 V36 H16 Z" fill="url(#rb)" opacity="0.92"/></g><circle cx="88" cy="78" r="9" fill="none" stroke="#4FD1E8" stroke-width="2.5"/><line x1="94" y1="84" x2="101" y2="91" stroke="#4FD1E8" stroke-width="3" stroke-linecap="round"/>
+<svg
+  aria-label="ZOOKA AI"
+  height="120"
+  role="img"
+  viewBox="0 0 120 120"
+  width="120"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <defs>
+    <linearGradient id="ra" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#4FD1E8" />
+      <stop offset="1" stop-color="#2E86AB" />
+    </linearGradient>
+    <linearGradient id="rb" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#2E86AB" />
+      <stop offset="1" stop-color="#4FD1E8" />
+    </linearGradient>
+    <filter height="180%" id="rf" width="180%" x="-40%" y="-40%">
+      <feGaussianBlur result="b" stdDeviation="3" />
+      <feFlood flood-color="#4FD1E8" flood-opacity="0.55" result="c" />
+      <feComposite in="c" in2="b" operator="in" result="g" />
+      <feMerge>
+        <feMergeNode in="g" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <linearGradient id="rv" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#111A2B" />
+      <stop offset="1" stop-color="#0B1220" />
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" fill="#0B1220" opacity="0.9" r="56" />
+  <line
+    stroke="#4FD1E8"
+    stroke-linecap="round"
+    stroke-width="2.5"
+    x1="60"
+    x2="60"
+    y1="34"
+    y2="20"
+  />
+  <circle cx="60" cy="17" fill="#4FD1E8" filter="url(#rf)" r="4.5" />
+  <rect
+    fill="url(#rv)"
+    height="46"
+    rx="14"
+    stroke="#4FD1E8"
+    stroke-width="2"
+    width="60"
+    x="30"
+    y="34"
+  />
+  <rect
+    fill="#4FD1E8"
+    height="18"
+    opacity="0.16"
+    rx="9"
+    width="40"
+    x="40"
+    y="46"
+  />
+  <circle cx="50" cy="55" fill="#F8F9FA" r="3.4" />
+  <circle cx="70" cy="55" fill="#F8F9FA" r="3.4" />
+  <path
+    d="M52,66 q8,5 16,0"
+    fill="none"
+    stroke="#4FD1E8"
+    stroke-linecap="round"
+    stroke-width="2"
+  />
+  <rect
+    fill="#2E86AB"
+    height="24"
+    opacity="0.18"
+    rx="7"
+    width="24"
+    x="48"
+    y="86"
+  />
+  <g transform="translate(52,90) scale(0.16)">
+    <path
+      d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z"
+      fill="url(#ra)"
+      stroke="url(#ra)"
+      stroke-linejoin="round"
+      stroke-width="4"
+    />
+    <path d="M16,18 H84 V36 H16 Z" fill="url(#rb)" opacity="0.92" />
+  </g>
+  <circle
+    cx="88"
+    cy="78"
+    fill="none"
+    r="9"
+    stroke="#4FD1E8"
+    stroke-width="2.5"
+  />
+  <line
+    stroke="#4FD1E8"
+    stroke-linecap="round"
+    stroke-width="3"
+    x1="94"
+    x2="101"
+    y1="84"
+    y2="91"
+  />
 </svg>

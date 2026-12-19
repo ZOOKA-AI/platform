@@ -13,12 +13,12 @@ export function arabicFontPath(): string {
 }
 
 export function loadArabicFont(): Buffer {
-  if (cachedFont) return cachedFont;
+  if (cachedFont) {
+    return cachedFont;
+  }
   cachedFont = fs.readFileSync(arabicFontPath());
   return cachedFont;
 }
-
-
 
 /**
  * Draws a pure-Arabic line so the glyphs land right-to-left but the text stream
@@ -126,10 +126,17 @@ export async function renderPdf(doc: ExportDocument): Promise<Buffer> {
   const align = rtl ? "right" : "left";
   const x = pdf.page.margins.left;
 
-  const writeLine = (text: string, size: number, options: { gapAfter?: number; boldish?: boolean } = {}) => {
+  const writeLine = (
+    text: string,
+    size: number,
+    options: { gapAfter?: number; boldish?: boolean } = {}
+  ) => {
     pdf.fontSize(size);
-    if (options.boldish) pdf.fillColor("#111111");
-    else pdf.fillColor("#1f2937");
+    if (options.boldish) {
+      pdf.fillColor("#111111");
+    } else {
+      pdf.fillColor("#1f2937");
+    }
 
     // Any line carrying Arabic is placed run by run: the Arabic words stay in logical order in
     // the stream and the Latin or numeric words keep their own order, so extraction returns the
@@ -137,13 +144,17 @@ export async function renderPdf(doc: ExportDocument): Promise<Buffer> {
     if (rtl && hasArabic(text)) {
       const nextY = drawRtlLogical(pdf, text, { x, width, y: pdf.y, size });
       pdf.y = nextY;
-      if (options.gapAfter) pdf.moveDown(options.gapAfter);
+      if (options.gapAfter) {
+        pdf.moveDown(options.gapAfter);
+      }
       return;
     }
 
     const visual = toPdfVisualText(text, direction);
     pdf.text(visual, x, pdf.y, { width, align, lineGap: 2 });
-    if (options.gapAfter) pdf.moveDown(options.gapAfter);
+    if (options.gapAfter) {
+      pdf.moveDown(options.gapAfter);
+    }
   };
 
   writeLine(doc.title, 20, { gapAfter: 0.8 });
@@ -151,7 +162,9 @@ export async function renderPdf(doc: ExportDocument): Promise<Buffer> {
   pdf.strokeColor("#c4b5fd").lineWidth(1).moveDown(0.4);
 
   for (const block of doc.blocks) {
-    if (pdf.y > pdf.page.height - pdf.page.margins.bottom - 40) pdf.addPage();
+    if (pdf.y > pdf.page.height - pdf.page.margins.bottom - 40) {
+      pdf.addPage();
+    }
 
     if (block.type === "heading") {
       writeLine(block.text, block.level === 1 ? 16 : 13, { gapAfter: 0.4 });
@@ -177,7 +190,9 @@ export async function renderPdf(doc: ExportDocument): Promise<Buffer> {
     const cellWidth = width / columns;
     const pad = 6;
     const drawRow = (cells: string[], size: number, header: boolean) => {
-      if (pdf.y > pdf.page.height - pdf.page.margins.bottom - 40) pdf.addPage();
+      if (pdf.y > pdf.page.height - pdf.page.margins.bottom - 40) {
+        pdf.addPage();
+      }
       const top = pdf.y;
       pdf.fontSize(size).fillColor(header ? "#111111" : "#1f2937");
       let bottom = top;
@@ -187,36 +202,66 @@ export async function renderPdf(doc: ExportDocument): Promise<Buffer> {
         const innerWidth = cellWidth - pad * 2;
         let end: number;
         if (rtl && hasArabic(cell)) {
-          end = drawRtlLogical(pdf, cell, { x: cellX, width: innerWidth, y: top + pad, size });
+          end = drawRtlLogical(pdf, cell, {
+            x: cellX,
+            width: innerWidth,
+            y: top + pad,
+            size,
+          });
         } else {
-          pdf.text(toPdfVisualText(cell, direction), cellX, top + pad, { width: innerWidth, align });
+          pdf.text(toPdfVisualText(cell, direction), cellX, top + pad, {
+            width: innerWidth,
+            align,
+          });
           end = pdf.y;
         }
         bottom = Math.max(bottom, end);
       });
       const height = bottom - top + pad;
       if (header) {
-        pdf.save().fillOpacity(0.12).rect(x, top, width, height).fill("#7c3aed").restore();
+        pdf
+          .save()
+          .fillOpacity(0.12)
+          .rect(x, top, width, height)
+          .fill("#7c3aed")
+          .restore();
         // Redraw the header text over the fill.
         pdf.fillColor("#111111");
         cells.slice(0, columns).forEach((cell, index) => {
           const column = rtl ? columns - 1 - index : index;
           const cellX = x + column * cellWidth + pad;
           if (rtl && hasArabic(cell)) {
-            drawRtlLogical(pdf, cell, { x: cellX, width: cellWidth - pad * 2, y: top + pad, size });
+            drawRtlLogical(pdf, cell, {
+              x: cellX,
+              width: cellWidth - pad * 2,
+              y: top + pad,
+              size,
+            });
           } else {
-            pdf.text(toPdfVisualText(cell, direction), cellX, top + pad, { width: cellWidth - pad * 2, align });
+            pdf.text(toPdfVisualText(cell, direction), cellX, top + pad, {
+              width: cellWidth - pad * 2,
+              align,
+            });
           }
         });
       }
-      pdf.lineWidth(0.6).strokeColor("#d1d5db").rect(x, top, width, height).stroke();
+      pdf
+        .lineWidth(0.6)
+        .strokeColor("#d1d5db")
+        .rect(x, top, width, height)
+        .stroke();
       for (let column = 1; column < columns; column += 1) {
-        pdf.moveTo(x + column * cellWidth, top).lineTo(x + column * cellWidth, top + height).stroke();
+        pdf
+          .moveTo(x + column * cellWidth, top)
+          .lineTo(x + column * cellWidth, top + height)
+          .stroke();
       }
       pdf.y = top + height;
     };
     drawRow(block.headers, 11, true);
-    for (const row of block.rows) drawRow(row, 10, false);
+    for (const row of block.rows) {
+      drawRow(row, 10, false);
+    }
     pdf.y += 10;
   }
 

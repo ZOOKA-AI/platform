@@ -17,7 +17,7 @@
     "views": [
       {
         "viewport": "stripe.dashboard.drawer.default",
-        "component": "CollectionsHome"
+        "component": "collections"
       }
     ],
     "content_security_policy": {

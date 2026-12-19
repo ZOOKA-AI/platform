@@ -1,7 +1,12 @@
 import type { ArtifactKind } from "@/components/artifact";
+import {
+  documentDownload,
+  draftFromDocument,
+} from "@/lib/artifacts/document-save";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   deleteDocumentsByIdAfterTimestamp,
+  getDocumentById,
   getDocumentsById,
   saveDocument,
 } from "@/lib/db/queries";
@@ -41,6 +46,7 @@ async function GETImpl(request: Request) {
 
   const documents = await getDocumentsById({
     id,
+    userId: context.user.id,
     organizationId: context.organizationId,
   });
 
@@ -48,6 +54,29 @@ async function GETImpl(request: Request) {
 
   if (!document) {
     return new ChatbotError("not_found:document").toResponse();
+  }
+
+  if (searchParams.get("download") === "1") {
+    const latest = documents.at(-1);
+    if (
+      !latest ||
+      latest.userId !== context.user.id ||
+      latest.organizationId !== context.organizationId
+    ) {
+      return new ChatbotError("not_found:document").toResponse();
+    }
+    const { blob, filename } = documentDownload(
+      draftFromDocument(latest),
+      true
+    );
+    return new Response(blob, {
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
   }
 
   return Response.json(documents, {
@@ -89,6 +118,13 @@ async function POSTImpl(request: Request) {
   }: { content: string; title: string; kind: ArtifactKind } =
     await request.json();
 
+  const current = await getDocumentById({
+    id,
+    organizationId: context.organizationId,
+  });
+  if (current && current.userId !== context.user.id) {
+    return new ChatbotError("not_found:document").toResponse();
+  }
   const document = await saveDocument({
     id,
     content,
@@ -144,6 +180,7 @@ async function DELETEImpl(request: Request) {
 
   const documents = await getDocumentsById({
     id,
+    userId: context.user.id,
     organizationId: context.organizationId,
   });
 
@@ -155,7 +192,8 @@ async function DELETEImpl(request: Request) {
 
   const documentsDeleted = await deleteDocumentsByIdAfterTimestamp({
     id,
-    timestamp: new Date(timestamp),
+    timestamp: new Date(Number(timestamp)),
+    userId: context.user.id,
     organizationId: context.organizationId,
   });
 

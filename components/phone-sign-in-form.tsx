@@ -45,7 +45,10 @@ const copy = {
   },
 } as const;
 
-function messageFor(error: string, t: (typeof copy)["ar"] | (typeof copy)["en"]) {
+function messageFor(
+  error: string,
+  t: (typeof copy)["ar"] | (typeof copy)["en"]
+) {
   switch (error) {
     case "invalid_phone":
       return t.invalidPhone;
@@ -64,7 +67,13 @@ function messageFor(error: string, t: (typeof copy)["ar"] | (typeof copy)["en"])
   }
 }
 
-export function PhoneSignInForm({ lang, callbackUrl = "/" }: { lang: Lang; callbackUrl?: string }) {
+export function PhoneSignInForm({
+  lang,
+  callbackUrl = "/",
+}: {
+  lang: Lang;
+  callbackUrl?: string;
+}) {
   const t = copy[lang];
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -127,7 +136,7 @@ export function PhoneSignInForm({ lang, callbackUrl = "/" }: { lang: Lang; callb
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy) {
-              void requestCode();
+              requestCode();
             }
           }}
         >
@@ -144,7 +153,7 @@ export function PhoneSignInForm({ lang, callbackUrl = "/" }: { lang: Lang; callb
             value={phone}
           />
           <button
-            className="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary font-medium text-primary-foreground text-sm disabled:opacity-50"
+            className="bg-primary text-primary-foreground inline-flex h-10 w-full items-center justify-center rounded-md text-sm font-medium disabled:opacity-50"
             disabled={busy}
             type="submit"
           >
@@ -157,7 +166,7 @@ export function PhoneSignInForm({ lang, callbackUrl = "/" }: { lang: Lang; callb
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy) {
-              void verifyCode();
+              verifyCode();
             }
           }}
         >
@@ -179,7 +188,7 @@ export function PhoneSignInForm({ lang, callbackUrl = "/" }: { lang: Lang; callb
             value={code}
           />
           <button
-            className="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary font-medium text-primary-foreground text-sm disabled:opacity-50"
+            className="bg-primary text-primary-foreground inline-flex h-10 w-full items-center justify-center rounded-md text-sm font-medium disabled:opacity-50"
             disabled={busy || code.length !== 6}
             type="submit"
           >

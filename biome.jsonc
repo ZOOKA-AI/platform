@@ -19,14 +19,17 @@
       "!node_modules",
       "!.next",
       "!ai-sdk",
-      "!components/ui",
-      "!lib/utils.ts",
-      "!hooks/use-mobile.ts",
       "!!**/*.md",
       "!!**/*.yml",
       "!!**/*.yaml"
     ]
   },
+  "overrides": [
+    {
+      "includes": ["**/*.module.css"],
+      "css": { "parser": { "cssModules": true } }
+    }
+  ],
   "linter": {
     "rules": {
       "suspicious": {

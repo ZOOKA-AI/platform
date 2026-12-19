@@ -12,32 +12,47 @@ import { beforeEach, describe, test, vi } from "vitest";
  */
 
 const holder = vi.hoisted(() => ({
-  runs: [] as Array<Record<string, unknown>>,
+  runs: [] as Record<string, unknown>[],
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderTenant: <T,>(handler: T) => handler }));
+vi.mock("@/lib/agents/admission", () => ({
+  admittedStep: () => (work: () => Promise<unknown>) => work(),
+  admitWorkspaceRun: async () => true,
+}));
 vi.mock("@/lib/agents/command-center", () => ({
   authenticateAgent: async () => ({
     id: "agent-1",
     organizationId: "org-a",
+    scopes: ["task:claim", "task:report"],
     allowedTools: ["github_repo_inspect"],
     status: "active",
   }),
-  listTasks: async () => [
-    { id: "22222222-2222-4222-8222-222222222222", payload: { repo: "ZOOKA-AI/chatbot" } },
+  workerCandidates: async () => [
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      payload: { repo: "ZOOKA-AI/chatbot" },
+    },
   ],
 }));
 vi.mock("@/lib/agents/worker", () => ({
   WORKER_TOOLS: { github_repo_inspect: {}, vercel_deployment_inspect: {} },
   runTask: async (_agent: unknown, input: Record<string, unknown>) => {
     holder.runs.push(input);
-    return { ok: true, taskId: input.taskId, status: "completed", tool: input.tool };
+    return {
+      ok: true,
+      taskId: input.taskId,
+      status: "completed",
+      tool: input.tool,
+    };
   },
   executionReport: async () => [],
 }));
 vi.mock("@/lib/validation/api", () => ({
-  validateJson: async (request: Request) => ({ ok: true, data: await request.json() }),
+  validateJson: async (request: Request) => ({
+    ok: true,
+    data: await request.json(),
+  }),
 }));
 
 const { POST } = await import("@/app/api/agents/worker/route");
@@ -46,7 +61,10 @@ const post = (body: unknown) =>
   POST(
     new Request("http://localhost/api/agents/worker", {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer zk_test" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer zk_test",
+      },
       body: JSON.stringify(body),
     })
   );
@@ -66,13 +84,18 @@ describe("the route never invents a payload", () => {
   });
 
   test("an explicit payload is passed through untouched", async () => {
-    await post({ tool: "github_repo_inspect", payload: { repo: "ZOOKA-AI/other" } });
+    await post({
+      tool: "github_repo_inspect",
+      payload: { repo: "ZOOKA-AI/other" },
+    });
     assert.deepEqual(holder.runs[0].payload, { repo: "ZOOKA-AI/other" });
   });
 
   test("an empty queue runs nothing and says so", async () => {
     const mod = await import("@/lib/agents/command-center");
-    const spy = vi.spyOn(mod, "listTasks").mockResolvedValueOnce([] as never);
+    const spy = vi
+      .spyOn(mod, "workerCandidates")
+      .mockResolvedValueOnce([] as never);
     const response = await post({ tool: "github_repo_inspect" });
     const body = await response.json();
     assert.equal(body.ran, false);

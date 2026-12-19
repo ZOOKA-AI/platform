@@ -15,23 +15,26 @@ const run = promisify(execFile);
 
 export type LocalEngineId = "ffmpeg" | "ffprobe" | "piper";
 
-export type LocalEngineState = {
+export interface LocalEngineState {
   id: LocalEngineId;
   ready: boolean;
   /** Why it is not ready, in the words the panel shows. Null when ready. */
   detail: string | null;
-};
+}
 
-export type LocalEngineOptions = {
+export interface LocalEngineOptions {
   /** Injected for tests: the real probe must not fork a process there. */
   runner?: LocalEngineRunner;
   /** Injected for tests: keeps the cache deterministic. */
   now?: number;
   /** Bypass the cache and probe again. */
   fresh?: boolean;
-};
+}
 
-export type LocalEngineRunner = (command: string, args: string[]) => Promise<unknown>;
+export type LocalEngineRunner = (
+  command: string,
+  args: string[]
+) => Promise<unknown>;
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -44,17 +47,19 @@ const PROBE_ARGS: Record<LocalEngineId, string[]> = {
 };
 
 const defaultRunner: LocalEngineRunner = async (command, args) =>
-  run(command, args, { timeout: 5_000, maxBuffer: 1024 * 1024 });
+  run(command, args, { timeout: 5000, maxBuffer: 1024 * 1024 });
 
 /** One engine, from a real invocation rather than from configuration. */
 export async function probeLocalEngine(
   id: LocalEngineId,
-  options: LocalEngineOptions = {},
+  options: LocalEngineOptions = {}
 ): Promise<LocalEngineState> {
   const now = options.now ?? Date.now();
   if (!options.fresh) {
     const hit = cache.get(id);
-    if (hit && now - hit.at < CACHE_TTL_MS) return hit.state;
+    if (hit && now - hit.at < CACHE_TTL_MS) {
+      return hit.state;
+    }
   }
 
   const runner = options.runner ?? defaultRunner;
@@ -68,7 +73,9 @@ export async function probeLocalEngine(
     state = {
       id,
       ready: false,
-      detail: missing ? `${id} is not installed on this runtime` : `${id} probe failed: ${message.slice(0, 200)}`,
+      detail: missing
+        ? `${id} is not installed on this runtime`
+        : `${id} probe failed: ${message.slice(0, 200)}`,
     };
   }
 
@@ -85,14 +92,22 @@ export function resetLocalEngineCache(): void {
  * checked where narration is offered so a missing voice model does not hide working editing.
  */
 export async function localMediaReadiness(
-  options: LocalEngineOptions = {},
+  options: LocalEngineOptions = {}
 ): Promise<{ ready: boolean; blocked: string | null; detail: string | null }> {
   const [ffmpeg, ffprobe] = await Promise.all([
     probeLocalEngine("ffmpeg", options),
     probeLocalEngine("ffprobe", options),
   ]);
-  if (ffmpeg.ready && ffprobe.ready) return { ready: true, blocked: null, detail: null };
+  if (ffmpeg.ready && ffprobe.ready) {
+    return { ready: true, blocked: null, detail: null };
+  }
 
-  const reasons = [ffmpeg, ffprobe].filter((state) => !state.ready).map((state) => state.detail);
-  return { ready: false, blocked: "engine_missing", detail: reasons.filter(Boolean).join("; ") || null };
+  const reasons = [ffmpeg, ffprobe]
+    .filter((state) => !state.ready)
+    .map((state) => state.detail);
+  return {
+    ready: false,
+    blocked: "engine_missing",
+    detail: reasons.filter(Boolean).join("; ") || null,
+  };
 }

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { requireTestFixture, requireTestMethod } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -40,7 +41,10 @@ import {
   pkceChallengeFor,
 } from "@/lib/integrations/oauth/app-connect";
 import { appConnectRenewer } from "@/lib/integrations/oauth/app-connect-refresh";
-import { finishAppConnect, startAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
+import {
+  finishAppConnect,
+  startAppConnect,
+} from "@/lib/integrations/oauth/app-connect-routes";
 
 const ORIGIN = "https://app.example.test";
 const runDb = <T>(fn: () => Promise<T>) => fn();
@@ -90,16 +94,28 @@ describe("one-tap connect providers", () => {
     const authorize = new URL(
       APP_CONNECT.hubspot.authorizeUrl({ client, state: "s1", shop: null })
     );
-    expect(authorize.origin + authorize.pathname).toBe("https://app.hubspot.com/oauth/authorize");
+    expect(authorize.origin + authorize.pathname).toBe(
+      "https://app.hubspot.com/oauth/authorize"
+    );
     expect(authorize.searchParams.get("scope")).toBe(
       "oauth crm.objects.contacts.read crm.objects.deals.read"
     );
-    const exchange = APP_CONNECT.hubspot.tokenRequest({ client, code: "c", shop: null });
+    const exchange = APP_CONNECT.hubspot.tokenRequest({
+      client,
+      code: "c",
+      shop: null,
+    });
     expect(exchange.url).toBe("https://api.hubapi.com/oauth/v1/token");
     const body = new URLSearchParams(String(exchange.init.body));
     expect(body.get("grant_type")).toBe("authorization_code");
     expect(body.get("client_secret")).toBe("test-only-secret");
-    const refresh = APP_CONNECT.hubspot.refreshRequest!({ client, refreshToken: "r1" });
+    const refresh = requireTestMethod(
+      APP_CONNECT.hubspot,
+      "refreshRequest"
+    )({
+      client,
+      refreshToken: "r1",
+    });
     const refreshBody = new URLSearchParams(String(refresh.init.body));
     expect(refreshBody.get("grant_type")).toBe("refresh_token");
     expect(refreshBody.get("refresh_token")).toBe("r1");
@@ -108,11 +124,20 @@ describe("one-tap connect providers", () => {
   test("Airtable uses PKCE and Basic client auth", () => {
     expect(APP_CONNECT.airtable.pkce).toBe(true);
     const authorize = new URL(
-      APP_CONNECT.airtable.authorizeUrl({ client, state: "s1", shop: null, codeChallenge: "ch" })
+      APP_CONNECT.airtable.authorizeUrl({
+        client,
+        state: "s1",
+        shop: null,
+        codeChallenge: "ch",
+      })
     );
-    expect(authorize.origin + authorize.pathname).toBe("https://airtable.com/oauth2/v1/authorize");
+    expect(authorize.origin + authorize.pathname).toBe(
+      "https://airtable.com/oauth2/v1/authorize"
+    );
     expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(authorize.searchParams.get("scope")).toBe("data.records:read schema.bases:read");
+    expect(authorize.searchParams.get("scope")).toBe(
+      "data.records:read schema.bases:read"
+    );
     const exchange = APP_CONNECT.airtable.tokenRequest({
       client,
       code: "c",
@@ -123,21 +148,30 @@ describe("one-tap connect providers", () => {
     expect(headers.Authorization).toBe(
       `Basic ${Buffer.from("cid:test-only-secret").toString("base64")}`
     );
-    expect(new URLSearchParams(String(exchange.init.body)).get("code_verifier")).toBe("v");
+    expect(
+      new URLSearchParams(String(exchange.init.body)).get("code_verifier")
+    ).toBe("v");
   });
 
   test("token metadata reads refresh and expiry and never invents one", () => {
-    expect(oauthTokenMetadata({ refresh_token: "r", expires_in: 1800 }, 0)).toEqual({
+    expect(
+      oauthTokenMetadata({ refresh_token: "r", expires_in: 1800 }, 0)
+    ).toEqual({
       refreshToken: "r",
       expiresAt: new Date(1_800_000).toISOString(),
     });
-    expect(oauthTokenMetadata({})).toEqual({ refreshToken: undefined, expiresAt: null });
+    expect(oauthTokenMetadata({})).toEqual({
+      refreshToken: undefined,
+      expiresAt: null,
+    });
   });
 
   test("an Airtable token alone parses; a half-named table does not", () => {
-    const spec = getConnectorSpec("airtable")!;
+    const spec = requireTestFixture(getConnectorSpec("airtable"));
     expect(spec.parse("tok")).toEqual({ token: "tok" });
-    expect(() => spec.parse("tok|appBase")).toThrow(/missing credential fields/);
+    expect(() => spec.parse("tok|appBase")).toThrow(
+      /missing credential fields/
+    );
     const records = spec.operations.find((op) => op.id === "list_records");
     expect(records?.requiredCredentialField).toBe("tableId");
   });
@@ -159,17 +193,26 @@ describe("HubSpot one-tap round trip", () => {
       `${ORIGIN}/api/integrations/hubspot/callback`
     );
     const cookie =
-      /oauth_state_hubspot=([^;]+)/.exec(start.headers.get("set-cookie") ?? "")?.[1] ?? "";
+      /oauth_state_hubspot=([^;]+)/.exec(
+        start.headers.get("set-cookie") ?? ""
+      )?.[1] ?? "";
     guardedFetch
       .mockResolvedValueOnce(
-        json({ access_token: "hub-access", refresh_token: "hub-refresh", expires_in: 1800 })
+        json({
+          access_token: "hub-access",
+          refresh_token: "hub-refresh",
+          expires_in: 1800,
+        })
       )
       .mockResolvedValueOnce(json({ results: [{ id: "1" }] }));
     const state = location.searchParams.get("state") ?? "";
     const response = await finishAppConnect(
-      new Request(`${ORIGIN}/api/integrations/hubspot/callback?code=c1&state=${state}`, {
-        headers: { cookie: `oauth_state_hubspot=${cookie}` },
-      }),
+      new Request(
+        `${ORIGIN}/api/integrations/hubspot/callback?code=c1&state=${state}`,
+        {
+          headers: { cookie: `oauth_state_hubspot=${cookie}` },
+        }
+      ),
       "hubspot"
     );
     expect(response.headers.get("location")).toContain("hubspot=success");
@@ -203,12 +246,17 @@ describe("one-tap renewal", () => {
       json({ access_token: "new", refresh_token: "r-new", expires_in: 3600 })
     );
     expect(await appConnectRenewer("airtable")("org-a", runDb)).toBe("new");
-    expect(guardedFetch.mock.calls[0][0]).toBe("https://airtable.com/oauth2/v1/token");
+    expect(guardedFetch.mock.calls[0][0]).toBe(
+      "https://airtable.com/oauth2/v1/token"
+    );
     expect(replaceTokensIfUnchanged).toHaveBeenCalledWith(
       expect.objectContaining({
         previousEncrypted: "v1.stored",
         providerId: "airtable",
-        tokens: expect.objectContaining({ accessToken: "new", refreshToken: "r-new" }),
+        tokens: expect.objectContaining({
+          accessToken: "new",
+          refreshToken: "r-new",
+        }),
       })
     );
   });
@@ -218,11 +266,16 @@ describe("one-tap renewal", () => {
       accessToken: "old",
       connectedVia: "oauth",
       refreshToken: "r",
-      oauthRedirectUri: "https://platform.example.test/api/integrations/hubspot/callback",
+      oauthRedirectUri:
+        "https://platform.example.test/api/integrations/hubspot/callback",
     });
-    guardedFetch.mockResolvedValueOnce(json({ access_token: "new", expires_in: 1800 }));
+    guardedFetch.mockResolvedValueOnce(
+      json({ access_token: "new", expires_in: 1800 })
+    );
     await appConnectRenewer("hubspot")("org-a", runDb);
-    const body = new URLSearchParams(String(guardedFetch.mock.calls[0][1].body));
+    const body = new URLSearchParams(
+      String(guardedFetch.mock.calls[0][1].body)
+    );
     expect(body.get("redirect_uri")).toBe(
       "https://platform.example.test/api/integrations/hubspot/callback"
     );
@@ -245,12 +298,18 @@ describe("one-tap renewal", () => {
 });
 
 describe("renewal never overwrites a newer state", () => {
-  const grant = { accessToken: "old", connectedVia: "oauth", refreshToken: "r-old" };
+  const grant = {
+    accessToken: "old",
+    connectedVia: "oauth",
+    refreshToken: "r-old",
+  };
 
   test("a disconnect or reconnect during the exchange drops this result", async () => {
     stored(grant);
     replaceTokensIfUnchanged.mockResolvedValue(false);
-    guardedFetch.mockResolvedValueOnce(json({ access_token: "new", refresh_token: "r-new" }));
+    guardedFetch.mockResolvedValueOnce(
+      json({ access_token: "new", refresh_token: "r-new" })
+    );
     // The credential that was not stored is never handed back for a retry.
     expect(await appConnectRenewer("airtable")("org-a", runDb)).toBeNull();
     expect(saveIntegrationConnection).not.toHaveBeenCalled();
@@ -265,7 +324,11 @@ describe("renewal never overwrites a newer state", () => {
   test("parallel reads in one process spend the refresh token once", async () => {
     stored(grant);
     let release: (value: Response) => void = () => undefined;
-    guardedFetch.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }));
+    guardedFetch.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      })
+    );
     const renew = appConnectRenewer("airtable");
     const both = Promise.all([renew("org-a", runDb), renew("org-a", runDb)]);
     await Promise.resolve();
@@ -282,8 +345,14 @@ describe("renewal never overwrites a newer state", () => {
       appConnectRenewer("airtable")("org-a", runDb),
       appConnectRenewer("airtable")("org-b", runDb),
     ]);
-    expect(readActiveTokenSnapshot.mock.calls.map((call) => call[0]).sort()).toEqual(["org-a", "org-b"]);
-    expect(replaceTokensIfUnchanged.mock.calls.map((call) => call[0].workspaceId).sort()).toEqual(["org-a", "org-b"]);
+    expect(
+      readActiveTokenSnapshot.mock.calls.map((call) => call[0]).sort()
+    ).toEqual(["org-a", "org-b"]);
+    expect(
+      replaceTokensIfUnchanged.mock.calls
+        .map((call) => call[0].workspaceId)
+        .sort()
+    ).toEqual(["org-a", "org-b"]);
   });
 });
 

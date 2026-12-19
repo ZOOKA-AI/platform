@@ -1,17 +1,19 @@
+import { redisUrl } from "@/lib/redis-url";
+
 /**
  * Which runtime settings this deployment has, by name only. A value is never read beyond
  * "is it set", so the result is safe to show an admin and to log at startup. Production
  * 2026-12-12: previews ran without database and search settings that production had, and nobody
  * could see that until a chat failed.
  */
-export type EnvCheck = {
+export interface EnvCheck {
   name: string;
   present: boolean;
   /** required: the feature is broken without it; optional: the feature is off or degraded. */
   level: "required" | "optional";
   purposeAr: string;
   purposeEn: string;
-};
+}
 
 const CHECKS: Omit<EnvCheck, "present">[] = [
   {
@@ -105,7 +107,9 @@ export function envReadiness(
 ): EnvCheck[] {
   return CHECKS.map((check) => ({
     ...check,
-    present: Boolean(env[check.name]?.trim()),
+    present: Boolean(
+      check.name === "REDIS_URL" ? redisUrl(env) : env[check.name]?.trim()
+    ),
   }));
 }
 

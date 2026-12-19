@@ -9,11 +9,20 @@ vi.mock("server-only", () => ({}));
 // Readiness now comes from running the binaries, which a test runner may or may not have. The probe
 // is mocked so the adapter's own behaviour is what is under test, not the machine it runs on.
 vi.mock("@/lib/studio/local-engines", () => ({
-  localMediaReadiness: vi.fn(async () => ({ ready: true, blocked: null, detail: null })),
+  localMediaReadiness: vi.fn(async () => ({
+    ready: true,
+    blocked: null,
+    detail: null,
+  })),
 }));
 
 import { localMediaReadiness } from "@/lib/studio/local-engines";
-import { comfyEndpoint, createComfyProvider, localProvider, providerRegistry } from "@/lib/studio/providers";
+import {
+  comfyEndpoint,
+  createComfyProvider,
+  localProvider,
+  providerRegistry,
+} from "@/lib/studio/providers";
 
 /**
  * The provider adapter, tested without a GPU.
@@ -29,7 +38,10 @@ async function workflowFixture() {
   await writeFile(
     path,
     JSON.stringify({
-      graph: { "6": { class_type: "CLIPTextEncode", inputs: { text: "" } }, "9": { class_type: "SaveImage", inputs: {} } },
+      graph: {
+        "6": { class_type: "CLIPTextEncode", inputs: { text: "" } },
+        "9": { class_type: "SaveImage", inputs: {} },
+      },
       promptNodeId: "6",
       outputNodeId: "9",
     })
@@ -76,9 +88,15 @@ describe("the local provider refuses to be sold as generation", () => {
   test("it reports ready for editing and refuses a prompt", async () => {
     const status = await localProvider.status();
     assert.equal(status.ready, true);
-    const result = await localProvider.generate({ organizationId: "org", prompt: "قطة", capability: "image" });
+    const result = await localProvider.generate({
+      organizationId: "org",
+      prompt: "قطة",
+      capability: "image",
+    });
     assert.equal(result.ok, false);
-    if (result.ok === false) assert.equal(result.code, "not_generative");
+    if (result.ok === false) {
+      assert.equal(result.code, "not_generative");
+    }
   });
 
   test("a runtime without ffmpeg is not ready, and names the missing engine", async () => {
@@ -101,36 +119,55 @@ describe("what the adapter says when nothing is configured", () => {
     const provider = createComfyProvider({ env: {} });
     const status = await provider.status();
     assert.equal(status.ready, false);
-    if (status.ready === false) assert.equal(status.blocked, "endpoint_not_configured");
+    if (status.ready === false) {
+      assert.equal(status.blocked, "endpoint_not_configured");
+    }
   });
 
   test("an endpoint without a workflow is its own blocker", async () => {
     const provider = createComfyProvider({
-      env: { COMFYUI_ENDPOINT: "http://127.0.0.1:8188", COMFYUI_ALLOW_PRIVATE_NETWORK: "1" },
+      env: {
+        COMFYUI_ENDPOINT: "http://127.0.0.1:8188",
+        COMFYUI_ALLOW_PRIVATE_NETWORK: "1",
+      },
       fetchImpl: fakeFetch(() => new Response("{}", { status: 200 })).impl,
     });
     const status = await provider.status();
     assert.equal(status.ready, false);
-    if (status.ready === false) assert.equal(status.blocked, "workflow_not_configured");
+    if (status.ready === false) {
+      assert.equal(status.blocked, "workflow_not_configured");
+    }
   });
 
   test("an unreachable endpoint is reported, and the endpoint is never invented", async () => {
     const workflow = await workflowFixture();
     const provider = createComfyProvider({
-      env: { COMFYUI_ENDPOINT: "http://127.0.0.1:8188", COMFYUI_ALLOW_PRIVATE_NETWORK: "1", COMFYUI_WORKFLOW_FILE: workflow },
+      env: {
+        COMFYUI_ENDPOINT: "http://127.0.0.1:8188",
+        COMFYUI_ALLOW_PRIVATE_NETWORK: "1",
+        COMFYUI_WORKFLOW_FILE: workflow,
+      },
       fetchImpl: fakeFetch(() => {
         throw new TypeError("fetch failed");
       }).impl,
     });
     const status = await provider.status();
     assert.equal(status.ready, false);
-    if (status.ready === false) assert.equal(status.blocked, "endpoint_unreachable");
+    if (status.ready === false) {
+      assert.equal(status.blocked, "endpoint_unreachable");
+    }
   });
 
   test("only an http(s) endpoint is accepted, and a trailing slash is normalised", () => {
-    assert.equal(comfyEndpoint({ COMFYUI_ENDPOINT: "http://gpu.local:8188/" }), "http://gpu.local:8188");
+    assert.equal(
+      comfyEndpoint({ COMFYUI_ENDPOINT: "http://gpu.local:8188/" }),
+      "http://gpu.local:8188"
+    );
     assert.equal(comfyEndpoint({ COMFYUI_ENDPOINT: "gpu.local:8188" }), null);
-    assert.equal(comfyEndpoint({ COMFYUI_ENDPOINT: "file:///etc/passwd" }), null);
+    assert.equal(
+      comfyEndpoint({ COMFYUI_ENDPOINT: "file:///etc/passwd" }),
+      null
+    );
     assert.equal(comfyEndpoint({}), null);
   });
 });
@@ -141,32 +178,61 @@ describe("a real job against an answering endpoint", () => {
     const state = { polls: 0 };
     const { impl, calls } = fakeFetch((url) => {
       if (url.endsWith("/system_stats")) {
-        return new Response(JSON.stringify({ devices: [{ name: "cpu" }] }), { status: 200 });
+        return new Response(JSON.stringify({ devices: [{ name: "cpu" }] }), {
+          status: 200,
+        });
       }
       if (url.endsWith("/prompt")) {
-        return new Response(JSON.stringify({ prompt_id: "job-1" }), { status: 200 });
+        return new Response(JSON.stringify({ prompt_id: "job-1" }), {
+          status: 200,
+        });
       }
       if (url.includes("/history/job-1")) {
         state.polls += 1;
         // First poll: still working. Second: finished.
-        if (state.polls < 2) return new Response(JSON.stringify({}), { status: 200 });
+        if (state.polls < 2) {
+          return new Response(JSON.stringify({}), { status: 200 });
+        }
         return new Response(
-          JSON.stringify({ "job-1": { status: { status_str: "success" }, outputs: { "9": { images: [{ filename: "out.png", subfolder: "", type: "output" }] } } } }),
+          JSON.stringify({
+            "job-1": {
+              status: { status_str: "success" },
+              outputs: {
+                "9": {
+                  images: [
+                    { filename: "out.png", subfolder: "", type: "output" },
+                  ],
+                },
+              },
+            },
+          }),
           { status: 200 }
         );
       }
       if (url.includes("/view?")) {
-        return new Response(new Uint8Array(pngBytes), { status: 200, headers: { "content-type": "image/png" } });
+        return new Response(new Uint8Array(pngBytes), {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
       }
       return new Response("{}", { status: 404 });
     });
 
     const provider = createComfyProvider({
-      env: { COMFYUI_ENDPOINT: "http://127.0.0.1:8188", COMFYUI_ALLOW_PRIVATE_NETWORK: "1", COMFYUI_WORKFLOW_FILE: workflow, COMFYUI_POLL_MS: "1" },
+      env: {
+        COMFYUI_ENDPOINT: "http://127.0.0.1:8188",
+        COMFYUI_ALLOW_PRIVATE_NETWORK: "1",
+        COMFYUI_WORKFLOW_FILE: workflow,
+        COMFYUI_POLL_MS: "1",
+      },
       fetchImpl: impl,
     });
 
-    const result = await provider.generate({ organizationId: "org-alpha", prompt: "لوحة", capability: "image" });
+    const result = await provider.generate({
+      organizationId: "org-alpha",
+      prompt: "لوحة",
+      capability: "image",
+    });
     assert.equal(result.ok, true);
     if (result.ok === true) {
       assert.equal(result.provider, "comfyui");
@@ -183,56 +249,106 @@ describe("a real job against an answering endpoint", () => {
 
   test("a job with no tenant is refused before any request is made", async () => {
     const workflow = await workflowFixture();
-    const { impl, calls } = fakeFetch(() => new Response("{}", { status: 200 }));
+    const { impl, calls } = fakeFetch(
+      () => new Response("{}", { status: 200 })
+    );
     const provider = createComfyProvider({
-      env: { COMFYUI_ENDPOINT: "http://127.0.0.1:8188", COMFYUI_ALLOW_PRIVATE_NETWORK: "1", COMFYUI_WORKFLOW_FILE: workflow },
+      env: {
+        COMFYUI_ENDPOINT: "http://127.0.0.1:8188",
+        COMFYUI_ALLOW_PRIVATE_NETWORK: "1",
+        COMFYUI_WORKFLOW_FILE: workflow,
+      },
       fetchImpl: impl,
     });
-    const result = await provider.generate({ organizationId: "", prompt: "x", capability: "image" });
+    const result = await provider.generate({
+      organizationId: "",
+      prompt: "x",
+      capability: "image",
+    });
     assert.equal(result.ok, false);
-    if (result.ok === false) assert.equal(result.code, "tenant_required");
+    if (result.ok === false) {
+      assert.equal(result.code, "tenant_required");
+    }
     assert.equal(calls.length, 0, "no network call without a tenant");
   });
 
   test("a workflow that reports an error is a failure, not an empty success", async () => {
     const workflow = await workflowFixture();
     const { impl } = fakeFetch((url) => {
-      if (url.endsWith("/system_stats")) return new Response("{}", { status: 200 });
-      if (url.endsWith("/prompt")) return new Response(JSON.stringify({ prompt_id: "job-2" }), { status: 200 });
-      return new Response(JSON.stringify({ "job-2": { status: { status_str: "error" } } }), { status: 200 });
+      if (url.endsWith("/system_stats")) {
+        return new Response("{}", { status: 200 });
+      }
+      if (url.endsWith("/prompt")) {
+        return new Response(JSON.stringify({ prompt_id: "job-2" }), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify({ "job-2": { status: { status_str: "error" } } }),
+        { status: 200 }
+      );
     });
     const provider = createComfyProvider({
-      env: { COMFYUI_ENDPOINT: "http://127.0.0.1:8188", COMFYUI_ALLOW_PRIVATE_NETWORK: "1", COMFYUI_WORKFLOW_FILE: workflow, COMFYUI_POLL_MS: "1" },
+      env: {
+        COMFYUI_ENDPOINT: "http://127.0.0.1:8188",
+        COMFYUI_ALLOW_PRIVATE_NETWORK: "1",
+        COMFYUI_WORKFLOW_FILE: workflow,
+        COMFYUI_POLL_MS: "1",
+      },
       fetchImpl: impl,
     });
-    const result = await provider.generate({ organizationId: "org", prompt: "x", capability: "image" });
+    const result = await provider.generate({
+      organizationId: "org",
+      prompt: "x",
+      capability: "image",
+    });
     assert.equal(result.ok, false);
-    if (result.ok === false) assert.equal(result.code, "job_failed");
+    if (result.ok === false) {
+      assert.equal(result.code, "job_failed");
+    }
   });
 
   test("a job that never finishes hits the deadline instead of hanging", async () => {
     const workflow = await workflowFixture();
     const { impl } = fakeFetch((url) => {
-      if (url.endsWith("/system_stats")) return new Response("{}", { status: 200 });
-      if (url.endsWith("/prompt")) return new Response(JSON.stringify({ prompt_id: "job-3" }), { status: 200 });
+      if (url.endsWith("/system_stats")) {
+        return new Response("{}", { status: 200 });
+      }
+      if (url.endsWith("/prompt")) {
+        return new Response(JSON.stringify({ prompt_id: "job-3" }), {
+          status: 200,
+        });
+      }
       return new Response("{}", { status: 200 });
     });
     const provider = createComfyProvider({
       env: {
-        COMFYUI_ENDPOINT: "http://127.0.0.1:8188", COMFYUI_ALLOW_PRIVATE_NETWORK: "1",
+        COMFYUI_ENDPOINT: "http://127.0.0.1:8188",
+        COMFYUI_ALLOW_PRIVATE_NETWORK: "1",
         COMFYUI_WORKFLOW_FILE: workflow,
         COMFYUI_POLL_MS: "1",
         COMFYUI_TIMEOUT_MS: "60",
       },
       fetchImpl: impl,
     });
-    const result = await provider.generate({ organizationId: "org", prompt: "x", capability: "image" });
+    const result = await provider.generate({
+      organizationId: "org",
+      prompt: "x",
+      capability: "image",
+    });
     assert.equal(result.ok, false);
-    if (result.ok === false) assert.equal(result.code, "timeout");
+    if (result.ok === false) {
+      assert.equal(result.code, "timeout");
+    }
   });
 
   test("the registry lists the local provider first, the owner's adapter second, then the free tiers", () => {
     const ids = providerRegistry({ env: {} }).map((provider) => provider.id);
-    assert.deepEqual(ids, ["local-ffmpeg", "comfyui", "cloudflare-workers-ai", "ovhcloud-sdxl"]);
+    assert.deepEqual(ids, [
+      "local-ffmpeg",
+      "comfyui",
+      "cloudflare-workers-ai",
+      "ovhcloud-sdxl",
+    ]);
   });
 });

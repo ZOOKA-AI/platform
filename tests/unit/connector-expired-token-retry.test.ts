@@ -39,7 +39,10 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 test("an expired one-click token is renewed and the read retried with the new one", async () => {
-  catalog.getIntegrationTokens.mockResolvedValue({ accessToken: "old-token", connectedVia: "oauth" });
+  catalog.getIntegrationTokens.mockResolvedValue({
+    accessToken: "old-token",
+    connectedVia: "oauth",
+  });
   refresh.getTokenRenewer.mockReturnValue(() => null);
   refresh.renewProviderToken.mockResolvedValue("fresh-token");
   const seen: string[] = [];
@@ -67,7 +70,9 @@ test("an expired one-click token is renewed and the read retried with the new on
 });
 
 test("a provider with no renewer is not retried", async () => {
-  catalog.getIntegrationTokens.mockResolvedValue({ accessToken: "fixture-access-token-1" });
+  catalog.getIntegrationTokens.mockResolvedValue({
+    accessToken: "fixture-access-token-1",
+  });
   refresh.getTokenRenewer.mockReturnValue(undefined);
   const fetchSpy = vi.fn(async () => jsonResponse({ ok: false }, 401));
   vi.stubGlobal("fetch", fetchSpy);
@@ -84,7 +89,10 @@ test("a provider with no renewer is not retried", async () => {
 });
 
 test("a refused renewal leaves the first answer in place", async () => {
-  catalog.getIntegrationTokens.mockResolvedValue({ accessToken: "old-token", connectedVia: "oauth" });
+  catalog.getIntegrationTokens.mockResolvedValue({
+    accessToken: "old-token",
+    connectedVia: "oauth",
+  });
   refresh.getTokenRenewer.mockReturnValue(() => null);
   refresh.renewProviderToken.mockResolvedValue(null);
   const fetchSpy = vi.fn(async () => jsonResponse({ message: "expired" }, 401));

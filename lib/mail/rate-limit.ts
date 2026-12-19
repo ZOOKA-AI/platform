@@ -31,10 +31,12 @@ const throttles = {
 export type MailLimitKind = keyof typeof throttles;
 
 export type MailLimitDecision =
-  | { allowed: true }
-  | { allowed: false; retryAfterMs: number };
+  { allowed: true } | { allowed: false; retryAfterMs: number };
 
-export function checkMailLimit(kind: MailLimitKind, key: string): MailLimitDecision {
+export function checkMailLimit(
+  kind: MailLimitKind,
+  key: string
+): MailLimitDecision {
   return throttles[kind].check(`${kind}:${key}`);
 }
 

@@ -21,9 +21,11 @@ async function POSTImpl(request: Request) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const body = (await request.json().catch(() => null)) as
-    | { mediaUrl?: unknown; caption?: unknown; jobKey?: unknown }
-    | null;
+  const body = (await request.json().catch(() => null)) as {
+    mediaUrl?: unknown;
+    caption?: unknown;
+    jobKey?: unknown;
+  } | null;
   if (!body || typeof body.mediaUrl !== "string") {
     return NextResponse.json({ error: "mediaUrl_required" }, { status: 400 });
   }

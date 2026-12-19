@@ -4,7 +4,12 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/saas/stripe", () => ({ getStripe: vi.fn() }));
 vi.mock("@/lib/db/queries", () => ({ adminDb: vi.fn() }));
 
-import { type AuditRow, classify, ownerKind, short } from "@/lib/admin/billing-audit";
+import {
+  type AuditRow,
+  classify,
+  ownerKind,
+  short,
+} from "@/lib/admin/billing-audit";
 
 const NOW = Date.UTC(2026, 11, 3);
 
@@ -44,14 +49,38 @@ describe("classify", () => {
 
   it("flags an active paid plan whose period has ended", () => {
     expect(
-      classify(row({ plan: "pro", stripeSubscriptionId: "sub_1", periodEnd: "2026-11-24T00:00:00.000Z" }), NOW)
+      classify(
+        row({
+          plan: "pro",
+          stripeSubscriptionId: "sub_1",
+          periodEnd: "2026-11-24T00:00:00.000Z",
+        }),
+        NOW
+      )
     ).toBe("paid_expired_still_active");
   });
 
   it("a paid plan inside its period, or canceled, is ok", () => {
-    expect(classify(row({ plan: "pro", stripeSubscriptionId: "sub_1", periodEnd: "2026-12-24T00:00:00.000Z" }), NOW)).toBe("ok");
     expect(
-      classify(row({ plan: "pro", status: "canceled", stripeSubscriptionId: "sub_1", periodEnd: "2026-11-24T00:00:00.000Z" }), NOW)
+      classify(
+        row({
+          plan: "pro",
+          stripeSubscriptionId: "sub_1",
+          periodEnd: "2026-12-24T00:00:00.000Z",
+        }),
+        NOW
+      )
+    ).toBe("ok");
+    expect(
+      classify(
+        row({
+          plan: "pro",
+          status: "canceled",
+          stripeSubscriptionId: "sub_1",
+          periodEnd: "2026-11-24T00:00:00.000Z",
+        }),
+        NOW
+      )
     ).toBe("ok");
   });
 });

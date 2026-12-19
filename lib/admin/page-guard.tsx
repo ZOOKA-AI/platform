@@ -8,7 +8,7 @@ import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getLang, type Lang } from "@/lib/i18n";
 
-export type AdminPageContext = {
+export interface AdminPageContext {
   lang: Lang;
   /** The admin's own workspace, for the sections that are still workspace-scoped. */
   organizationId: string;
@@ -16,7 +16,7 @@ export type AdminPageContext = {
   role: string;
   platformRole: PlatformRoleName;
   userId: string;
-};
+}
 
 /**
  * The per-page half of the admin gate.
@@ -65,7 +65,10 @@ async function resolveAdminPageContext(
 
 export function AdminDenied({ lang = "ar" }: { lang?: Lang }) {
   return (
-    <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+    <div
+      className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200"
+      role="alert"
+    >
       {lang === "ar"
         ? "هذا القسم لإدارة المنصة فقط. ملكية مساحة عمل لا تمنح الوصول."
         : "This section is for platform administrators only. Owning a workspace does not grant access."}

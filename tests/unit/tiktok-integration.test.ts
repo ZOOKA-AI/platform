@@ -5,10 +5,7 @@ import { test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import {
-  initInboxUpload,
-  putChunk,
-} from "@/lib/integrations/tiktok/api";
+import { initInboxUpload, putChunk } from "@/lib/integrations/tiktok/api";
 import {
   isTiktokConfigured,
   TIKTOK_SCOPES,
@@ -81,7 +78,10 @@ test("a forged, replayed or mismatched callback is refused", () => {
     SECRET
   );
   assert.equal(readTiktokState(ticket.cookie, "different-nonce", SECRET), null);
-  assert.equal(readTiktokState(ticket.cookie, ticket.nonce, "other-secret"), null);
+  assert.equal(
+    readTiktokState(ticket.cookie, ticket.nonce, "other-secret"),
+    null
+  );
   assert.equal(readTiktokState(undefined, ticket.nonce, SECRET), null);
   assert.equal(readTiktokState("garbage", ticket.nonce, SECRET), null);
 
@@ -98,7 +98,9 @@ test("state expires after 600 seconds and cannot be re-dated", () => {
   const now = Date.now();
   assert.ok(readTiktokState(ticket.cookie, ticket.nonce, SECRET, now));
   // 599s: still inside the window.
-  assert.ok(readTiktokState(ticket.cookie, ticket.nonce, SECRET, now + 599_000));
+  assert.ok(
+    readTiktokState(ticket.cookie, ticket.nonce, SECRET, now + 599_000)
+  );
   // 601s: outside it, even though the HMAC is intact.
   assert.equal(
     readTiktokState(ticket.cookie, ticket.nonce, SECRET, now + 601_000),
@@ -144,18 +146,18 @@ test("chunk plan obeys the 5MB floor and covers the file exactly", () => {
 
 test("content-range header matches the documented byte form", () => {
   assert.equal(
-    contentRangeHeader({ start: 0, end: 10485759 }, 10485760),
+    contentRangeHeader({ start: 0, end: 10_485_759 }, 10_485_760),
     "bytes 0-10485759/10485760"
   );
   // The last segment is the TOTAL file size. A 21MB file split into chunks must
   // announce 21MB on every chunk, not the chunk size (the original defect: a
   // 30MB upload told TikTok it was sending 10MB).
   assert.equal(
-    contentRangeHeader({ start: 0, end: 10485759 }, 22020096),
+    contentRangeHeader({ start: 0, end: 10_485_759 }, 22_020_096),
     "bytes 0-10485759/22020096"
   );
   assert.equal(
-    contentRangeHeader({ start: 20971520, end: 22020095 }, 22020096),
+    contentRangeHeader({ start: 20_971_520, end: 22_020_095 }, 22_020_096),
     "bytes 20971520-22020095/22020096"
   );
   // A full-file single chunk is valid; an end past the file or a zero total is not.
@@ -166,7 +168,10 @@ test("content-range header matches the documented byte form", () => {
 });
 
 test("media validation refuses empty, oversized and non-video files", () => {
-  assert.equal(checkTiktokMedia({ size: 0, mime: "video/mp4" }).problem, "empty_file");
+  assert.equal(
+    checkTiktokMedia({ size: 0, mime: "video/mp4" }).problem,
+    "empty_file"
+  );
   assert.equal(
     checkTiktokMedia({ size: TIKTOK_MAX_UPLOAD_BYTES + 1, mime: "video/mp4" })
       .problem,
@@ -186,7 +191,10 @@ test("inbox init sends FILE_UPLOAD chunk math and never a privacy level", async 
     calls.push({ url: String(url), body: JSON.parse(String(init.body)) });
     return new Response(
       JSON.stringify({
-        data: { publish_id: "v_pub_file~1", upload_url: "https://upload.example/1" },
+        data: {
+          publish_id: "v_pub_file~1",
+          upload_url: "https://upload.example/1",
+        },
         error: { code: "ok", message: "" },
       }),
       { status: 200, headers: { "content-type": "application/json" } }
@@ -202,7 +210,10 @@ test("inbox init sends FILE_UPLOAD chunk math and never a privacy level", async 
 
   assert.equal(result.ok, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/");
+  assert.equal(
+    calls[0].url,
+    "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
+  );
   const body = calls[0].body as { source_info: Record<string, unknown> };
   assert.deepEqual(body.source_info, {
     source: "FILE_UPLOAD",
@@ -215,7 +226,7 @@ test("inbox init sends FILE_UPLOAD chunk math and never a privacy level", async 
 });
 
 test("an upload chunk carries the exact Content-Range and length", async () => {
-  const seen: Array<Record<string, string>> = [];
+  const seen: Record<string, string>[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     seen.push(init.headers as Record<string, string>);
@@ -238,7 +249,10 @@ test("an upload chunk carries the exact Content-Range and length", async () => {
 
 test("the pending migration file equals the DDL the admin path executes", () => {
   const file = readFileSync(
-    join(process.cwd(), "lib/db/migrations/pending/0064_tiktok_integration.sql"),
+    join(
+      process.cwd(),
+      "lib/db/migrations/pending/0064_tiktok_integration.sql"
+    ),
     "utf8"
   );
   const statements = file

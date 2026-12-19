@@ -6,7 +6,15 @@
 //   QUOTA_PG_URL=postgresql://postgres@127.0.0.1:55433/postgres pnpm vitest run tests/unit/stored-grant-renewal-concurrency.test.ts
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -21,11 +29,11 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
   const runDb = <T>(work: () => Promise<T>) => work();
 
   beforeAll(async () => {
-    root = postgres(URL_ as string, { max: 1, onnotice: () => {} });
+    root = postgres(URL_ as string, { max: 1, onnotice: () => undefined });
     await root.unsafe(`CREATE DATABASE ${dbName}`);
     const url = new URL(URL_ as string);
     url.pathname = `/${dbName}`;
-    admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    admin = postgres(url.toString(), { max: 1, onnotice: () => undefined });
     await admin.unsafe(`
       CREATE TABLE integration_connection (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -63,14 +71,20 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
       db?: { $client?: { end?: () => Promise<void> } };
     };
     await queries?.db?.$client?.end?.().catch(() => undefined);
-    await root?.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`).catch(() => undefined);
+    await root
+      ?.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`)
+      .catch(() => undefined);
     await root?.end();
   });
 
   const WS = "org-a";
   const OTHER = "org-b";
 
-  async function connect(workspace: string, accessToken: string, refreshToken: string) {
+  async function connect(
+    workspace: string,
+    accessToken: string,
+    refreshToken: string
+  ) {
     await admin`DELETE FROM integration_connection WHERE workspace_id = ${workspace}`;
     await admin`
       INSERT INTO integration_connection
@@ -81,18 +95,29 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
 
   async function row(workspace = WS) {
     const [found] = await admin<
-      { encrypted_tokens: string; status: string; revoked_at: Date | null; scopes: unknown; connected_by: string | null }[]
+      {
+        encrypted_tokens: string;
+        status: string;
+        revoked_at: Date | null;
+        scopes: unknown;
+        connected_by: string | null;
+      }[]
     >`
       SELECT encrypted_tokens, status, revoked_at, scopes, connected_by
       FROM integration_connection WHERE workspace_id = ${workspace} AND provider = 'airtable'`;
     return {
       ...found,
-      tokens: found.encrypted_tokens ? catalog.decryptTokens(found.encrypted_tokens) : null,
+      tokens: found.encrypted_tokens
+        ? catalog.decryptTokens(found.encrypted_tokens)
+        : null,
     };
   }
 
   /** A provider exchange that waits until the test lets it answer. */
-  function gatedExchange(answer: { accessToken: string; refreshToken: string }) {
+  function gatedExchange(answer: {
+    accessToken: string;
+    refreshToken: string;
+  }) {
     let open: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       open = resolve;
@@ -126,7 +151,10 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
     });
     expect(result).toBe("a-2");
     const after = await row();
-    expect(after.tokens).toMatchObject({ accessToken: "a-2", refreshToken: "r-2" });
+    expect(after.tokens).toMatchObject({
+      accessToken: "a-2",
+      refreshToken: "r-2",
+    });
     expect(after.scopes).toEqual(["data.records:read"]);
     expect(after.connected_by).toBe("owner-1");
     expect((await row(OTHER)).tokens).toMatchObject({ accessToken: "b-1" });
@@ -134,7 +162,12 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
 
   it("a disconnect during the exchange stays disconnected", async () => {
     const provider = gatedExchange({ accessToken: "a-2", refreshToken: "r-2" });
-    const pending = renewal.renewStoredGrant({ workspaceId: WS, providerId: "airtable", runDb, exchange: provider.exchange });
+    const pending = renewal.renewStoredGrant({
+      workspaceId: WS,
+      providerId: "airtable",
+      runDb,
+      exchange: provider.exchange,
+    });
     await provider.started;
     await catalog.disconnectIntegration(WS, "airtable", "owner-1");
     provider.open();
@@ -147,18 +180,30 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
 
   it("a reconnect during the exchange keeps the new connection", async () => {
     const provider = gatedExchange({ accessToken: "a-2", refreshToken: "r-2" });
-    const pending = renewal.renewStoredGrant({ workspaceId: WS, providerId: "airtable", runDb, exchange: provider.exchange });
+    const pending = renewal.renewStoredGrant({
+      workspaceId: WS,
+      providerId: "airtable",
+      runDb,
+      exchange: provider.exchange,
+    });
     await provider.started;
     await catalog.saveIntegrationConnection({
       workspaceId: WS,
       providerId: "airtable",
-      tokens: { accessToken: "fresh", refreshToken: "r-fresh", connectedVia: "oauth" },
+      tokens: {
+        accessToken: "fresh",
+        refreshToken: "r-fresh",
+        connectedVia: "oauth",
+      },
       scopes: ["data.records:read"],
       connectedBy: "owner-1",
     });
     provider.open();
     expect(await pending).toBeNull();
-    expect((await row()).tokens).toMatchObject({ accessToken: "fresh", refreshToken: "r-fresh" });
+    expect((await row()).tokens).toMatchObject({
+      accessToken: "fresh",
+      refreshToken: "r-fresh",
+    });
   });
 
   it("of two renewals racing on separate servers, exactly one write lands", async () => {
@@ -166,7 +211,12 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
     const two = gatedExchange({ accessToken: "a-y", refreshToken: "r-y" });
     // Different provider ids would not race, so the second server is modelled by reading the
     // same row through the catalog directly and writing with the same version it read.
-    const first = renewal.renewStoredGrant({ workspaceId: WS, providerId: "airtable", runDb, exchange: one.exchange });
+    const first = renewal.renewStoredGrant({
+      workspaceId: WS,
+      providerId: "airtable",
+      runDb,
+      exchange: one.exchange,
+    });
     await one.started;
     const snapshot = await catalog.readActiveTokenSnapshot(WS, "airtable");
     one.open();
@@ -175,18 +225,30 @@ describe.skipIf(!URL_)("stored grant renewal on real PostgreSQL", () => {
       workspaceId: WS,
       providerId: "airtable",
       previousEncrypted: snapshot?.encrypted ?? "",
-      tokens: { accessToken: "a-y", refreshToken: "r-y", connectedVia: "oauth" },
+      tokens: {
+        accessToken: "a-y",
+        refreshToken: "r-y",
+        connectedVia: "oauth",
+      },
       expiresAt: null,
     });
     expect(second).toBe(false);
-    expect((await row()).tokens).toMatchObject({ accessToken: "a-x", refreshToken: "r-x" });
+    expect((await row()).tokens).toMatchObject({
+      accessToken: "a-x",
+      refreshToken: "r-x",
+    });
     two.open();
   });
 
   it("a refused renewal changes nothing", async () => {
     const before = await row();
     expect(
-      await renewal.renewStoredGrant({ workspaceId: WS, providerId: "airtable", runDb, exchange: async () => null })
+      await renewal.renewStoredGrant({
+        workspaceId: WS,
+        providerId: "airtable",
+        runDb,
+        exchange: async () => null,
+      })
     ).toBeNull();
     expect((await row()).encrypted_tokens).toBe(before.encrypted_tokens);
   });

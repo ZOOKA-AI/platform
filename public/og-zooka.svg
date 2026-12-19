@@ -1,12 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-<defs>
- <radialGradient id="g1" cx="20%" cy="10%" r="60%"><stop offset="0" stop-color="#10D4FF" stop-opacity=".28"/><stop offset="1" stop-color="#10D4FF" stop-opacity="0"/></radialGradient>
- <radialGradient id="g2" cx="85%" cy="90%" r="60%"><stop offset="0" stop-color="#A23B72" stop-opacity=".30"/><stop offset="1" stop-color="#A23B72" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="1200" height="630" fill="#0B1220"/><rect width="1200" height="630" fill="url(#g1)"/><rect width="1200" height="630" fill="url(#g2)"/>
-<g transform="translate(96,150) scale(1.7)"><defs><linearGradient id="zkGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10D4FF"/><stop offset="0.55" stop-color="#2E86AB"/><stop offset="1" stop-color="#A23B72"/></linearGradient><filter id="zkGlow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3"/></filter></defs><path d="M60 14 L106 40 L106 92 L60 118 L14 92 L14 40 Z" fill="none" stroke="url(#zkGrad)" stroke-width="6" stroke-linejoin="round" filter="url(#zkGlow)"/><path d="M42 46 H78 L44 84 H80" fill="none" stroke="url(#zkGrad)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" filter="url(#zkGlow)"/><circle cx="60" cy="40" r="4" fill="url(#zkGrad)"/><circle cx="44" cy="96" r="3" fill="url(#zkGrad)"/><circle cx="80" cy="62" r="3" fill="url(#zkGrad)"/></g>
-<text x="96" y="440" font-family="Inter,sans-serif" font-size="76" font-weight="800" fill="#F8F9FA">ZOOKA AI</text>
-<text x="98" y="492" font-family="Inter,sans-serif" font-size="30" fill="#10D4FF">Innovate • Automate • Grow</text>
-<text x="98" y="542" font-family="Inter,sans-serif" font-size="26" fill="#93a4bd" direction="rtl">تقنية بإيمان، تقدّم بأخلاق</text>
-<text x="98" y="590" font-family="Inter,sans-serif" font-size="22" fill="#F8F9FA" opacity=".7">zooka-ai.com</text>
+<svg
+  height="630"
+  viewBox="0 0 1200 630"
+  width="1200"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <defs>
+    <radialGradient cx="20%" cy="10%" id="g1" r="60%">
+      <stop offset="0" stop-color="#10D4FF" stop-opacity=".28" />
+      <stop offset="1" stop-color="#10D4FF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient cx="85%" cy="90%" id="g2" r="60%">
+      <stop offset="0" stop-color="#A23B72" stop-opacity=".30" />
+      <stop offset="1" stop-color="#A23B72" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect fill="#0B1220" height="630" width="1200" />
+  <rect fill="url(#g1)" height="630" width="1200" />
+  <rect fill="url(#g2)" height="630" width="1200" />
+  <g transform="translate(96,150) scale(1.7)">
+    <defs>
+      <linearGradient id="zkGrad" x1="0" x2="1" y1="0" y2="1">
+        <stop offset="0" stop-color="#10D4FF" />
+        <stop offset="0.55" stop-color="#2E86AB" />
+        <stop offset="1" stop-color="#A23B72" />
+      </linearGradient>
+      <filter height="180%" id="zkGlow" width="180%" x="-40%" y="-40%">
+        <feGaussianBlur stdDeviation="3" />
+      </filter>
+    </defs>
+    <path
+      d="M60 14 L106 40 L106 92 L60 118 L14 92 L14 40 Z"
+      fill="none"
+      filter="url(#zkGlow)"
+      stroke="url(#zkGrad)"
+      stroke-linejoin="round"
+      stroke-width="6"
+    />
+    <path
+      d="M42 46 H78 L44 84 H80"
+      fill="none"
+      filter="url(#zkGlow)"
+      stroke="url(#zkGrad)"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-width="7"
+    />
+    <circle cx="60" cy="40" fill="url(#zkGrad)" r="4" />
+    <circle cx="44" cy="96" fill="url(#zkGrad)" r="3" />
+    <circle cx="80" cy="62" fill="url(#zkGrad)" r="3" />
+  </g>
+  <text
+    fill="#F8F9FA"
+    font-family="Inter,sans-serif"
+    font-size="76"
+    font-weight="800"
+    x="96"
+    y="440"
+  >
+    ZOOKA AI
+  </text>
+  <text
+    fill="#10D4FF"
+    font-family="Inter,sans-serif"
+    font-size="30"
+    x="98"
+    y="492"
+  >
+    Innovate • Automate • Grow
+  </text>
+  <text
+    direction="rtl"
+    fill="#93a4bd"
+    font-family="Inter,sans-serif"
+    font-size="26"
+    x="98"
+    y="542"
+  >
+    تقنية بإيمان، تقدّم بأخلاق
+  </text>
+  <text
+    fill="#F8F9FA"
+    font-family="Inter,sans-serif"
+    font-size="22"
+    opacity=".7"
+    x="98"
+    y="590"
+  >
+    zooka-ai.com
+  </text>
 </svg>

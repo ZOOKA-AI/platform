@@ -10,13 +10,16 @@ export const MAIL_FOLDERS = ["inbox", "sent", "drafts", "archive"] as const;
 export type MailFolder = (typeof MAIL_FOLDERS)[number];
 
 export function isMailFolder(value: unknown): value is MailFolder {
-  return typeof value === "string" && (MAIL_FOLDERS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (MAIL_FOLDERS as readonly string[]).includes(value)
+  );
 }
 
 export type MailAddressStatus = "reserved" | "active" | "suspended";
 export type MailProviderId = "hosted" | "gmail" | "outlook";
 
-export type MailAddressRecord = {
+export interface MailAddressRecord {
   id: string;
   organizationId: string;
   userId: string;
@@ -25,9 +28,9 @@ export type MailAddressRecord = {
   status: MailAddressStatus;
   provider: MailProviderId;
   createdAt: Date;
-};
+}
 
-export type MailMessageRecord = {
+export interface MailMessageRecord {
   id: string;
   organizationId: string;
   mailAddressId: string;
@@ -43,9 +46,9 @@ export type MailMessageRecord = {
   isRead: boolean;
   hasAttachments: boolean;
   aiSummary: string | null;
-};
+}
 
-export type MailDraftRecord = {
+export interface MailDraftRecord {
   id: string;
   organizationId: string;
   mailAddressId: string;
@@ -57,17 +60,17 @@ export type MailDraftRecord = {
   status: "draft" | "sent" | "discarded";
   createdAt: Date;
   updatedAt: Date;
-};
+}
 
-export type MailAuditRecord = {
+export interface MailAuditRecord {
   organizationId: string;
   userId: string | null;
   action: string;
   targetId: string | null;
   metadata: Record<string, unknown>;
-};
+}
 
-export type MailRepository = {
+export interface MailRepository {
   /** Returns null when the name is already taken; the unique index decides. */
   insertAddress(input: {
     organizationId: string;
@@ -77,8 +80,14 @@ export type MailRepository = {
     provider: MailProviderId;
   }): Promise<MailAddressRecord | null>;
   findAddressByLocalPart(localPart: string): Promise<MailAddressRecord | null>;
-  getAddress(organizationId: string, id: string): Promise<MailAddressRecord | null>;
-  listAddresses(organizationId: string, userId: string): Promise<MailAddressRecord[]>;
+  getAddress(
+    organizationId: string,
+    id: string
+  ): Promise<MailAddressRecord | null>;
+  listAddresses(
+    organizationId: string,
+    userId: string
+  ): Promise<MailAddressRecord[]>;
   countAddresses(organizationId: string, userId?: string): Promise<number>;
   listMessages(input: {
     organizationId: string;
@@ -105,7 +114,10 @@ export type MailRepository = {
     providerMessageId?: string | null;
     toAddresses?: string[];
   }): Promise<MailMessageRecord | null>;
-  getMessage(organizationId: string, id: string): Promise<MailMessageRecord | null>;
+  getMessage(
+    organizationId: string,
+    id: string
+  ): Promise<MailMessageRecord | null>;
   setMessageSummary(input: {
     organizationId: string;
     messageId: string;
@@ -126,6 +138,9 @@ export type MailRepository = {
     aiGenerated: boolean;
   }): Promise<MailDraftRecord>;
   getDraft(organizationId: string, id: string): Promise<MailDraftRecord | null>;
-  listDrafts(organizationId: string, userId: string): Promise<MailDraftRecord[]>;
+  listDrafts(
+    organizationId: string,
+    userId: string
+  ): Promise<MailDraftRecord[]>;
   insertAudit(input: MailAuditRecord): Promise<void>;
-};
+}

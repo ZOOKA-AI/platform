@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { afterEach, beforeEach, test, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { afterEach, beforeEach, test, vi } from "vitest";
 
 const { getToken } = vi.hoisted(() => ({ getToken: vi.fn() }));
 vi.mock("next-auth/jwt", () => ({ getToken }));
@@ -56,7 +56,9 @@ function routePaths(dir = "app/api", acc: string[] = []): string[] {
       routePaths(full, acc);
       continue;
     }
-    if (entry !== "route.ts") continue;
+    if (entry !== "route.ts") {
+      continue;
+    }
     const segment = relative("app", dir).split("/").slice(1).join("/");
     acc.push(`/api${segment ? `/${segment}` : ""}`.replace(/\/+/g, "/"));
   }
@@ -75,7 +77,8 @@ function covered(pathname: string): boolean {
   return false;
 }
 
-const passes = (response: Response) => response.headers.get("x-middleware-next") === "1";
+const passes = (response: Response) =>
+  response.headers.get("x-middleware-next") === "1";
 
 beforeEach(() => {
   getToken.mockResolvedValue(null);
@@ -86,24 +89,43 @@ afterEach(() => {
 
 test("no API route outside the documented list is reachable without a session", async () => {
   const paths = routePaths();
-  assert.ok(paths.length > 80, `expected the whole API surface, found ${paths.length}`);
+  assert.ok(
+    paths.length > 80,
+    `expected the whole API surface, found ${paths.length}`
+  );
   const leaked: string[] = [];
   for (const pathname of paths) {
-    if (covered(pathname)) continue;
+    if (covered(pathname)) {
+      continue;
+    }
     for (const method of ["GET", "POST"]) {
       const response = await proxy(
-        new NextRequest(`${ORIGIN}${pathname}`, { method, headers: { accept: "application/json" } })
+        new NextRequest(`${ORIGIN}${pathname}`, {
+          method,
+          headers: { accept: "application/json" },
+        })
       );
-      if (passes(response)) leaked.push(`${method} ${pathname}`);
+      if (passes(response)) {
+        leaked.push(`${method} ${pathname}`);
+      }
     }
   }
-  assert.deepEqual(leaked, [], `these routes answered an anonymous caller: ${leaked.join(", ")}`);
+  assert.deepEqual(
+    leaked,
+    [],
+    `these routes answered an anonymous caller: ${leaked.join(", ")}`
+  );
 });
 
 test("the documented list has no entry that no longer exists", () => {
   const paths = new Set(routePaths());
   const stale = [...MACHINE_OR_PUBLIC].filter((exempt) => {
-    if (exempt.endsWith("/") || exempt === "/api/auth" || exempt === "/api/webhooks" || exempt === "/api/blog") {
+    if (
+      exempt.endsWith("/") ||
+      exempt === "/api/auth" ||
+      exempt === "/api/webhooks" ||
+      exempt === "/api/blog"
+    ) {
       return ![...paths].some((pathname) => pathname.startsWith(exempt));
     }
     return !paths.has(exempt);
@@ -113,7 +135,9 @@ test("the documented list has no entry that no longer exists", () => {
 
 test("the n8n doorway is the only machine route that is POST-only", async () => {
   const response = await proxy(
-    new NextRequest(`${ORIGIN}/api/integrations/n8n/tiktok/run`, { method: "GET" })
+    new NextRequest(`${ORIGIN}/api/integrations/n8n/tiktok/run`, {
+      method: "GET",
+    })
   );
   assert.equal(response.status, 401);
   const body = (await response.json()) as Record<string, unknown>;

@@ -17,12 +17,11 @@
  * seam".
  */
 
-import { guardedFetch } from "@/lib/studio/outbound-guard";
 import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 import { displayName, htmlToText, sanitizeHtml } from "./sanitize";
 import type { MailFolder, MailProviderId } from "./types";
-
 
 export class MailProviderNotActivated extends Error {
   readonly providerId: MailProviderId;
@@ -33,7 +32,7 @@ export class MailProviderNotActivated extends Error {
   }
 }
 
-export type ProviderMessage = {
+export interface ProviderMessage {
   providerMessageId: string;
   fromAddress: string;
   fromName: string | null;
@@ -42,9 +41,9 @@ export type ProviderMessage = {
   bodyHtml: string;
   bodyText: string;
   receivedAt: Date;
-};
+}
 
-export type MailboxProvider = {
+export interface MailboxProvider {
   id: MailProviderId;
   label: string;
   labelAr: string;
@@ -53,7 +52,7 @@ export type MailboxProvider = {
   send: boolean;
   /** What would have to exist for this adapter to become real. */
   requirement: string;
-};
+}
 
 export const MAIL_PROVIDERS: MailboxProvider[] = [
   {
@@ -83,7 +82,8 @@ export const MAIL_PROVIDERS: MailboxProvider[] = [
     status: "not_activated",
     read: false,
     send: false,
-    requirement: "Register an Outlook OAuth app and add it to the connector registry.",
+    requirement:
+      "Register an Outlook OAuth app and add it to the connector registry.",
   },
 ];
 
@@ -93,10 +93,15 @@ export function getMailProvider(id: string): MailboxProvider | null {
 
 const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
-type GmailHeader = { name?: string; value?: string };
+interface GmailHeader {
+  name?: string;
+  value?: string;
+}
 
 function header(headers: GmailHeader[] | undefined, name: string): string {
-  const found = headers?.find((entry) => (entry.name ?? "").toLowerCase() === name.toLowerCase());
+  const found = headers?.find(
+    (entry) => (entry.name ?? "").toLowerCase() === name.toLowerCase()
+  );
   return found?.value ?? "";
 }
 
@@ -115,7 +120,9 @@ function extractBody(payload: any): { html: string; text: string } {
   let text = "";
 
   const visit = (part: any) => {
-    if (!part || typeof part !== "object") return;
+    if (!part || typeof part !== "object") {
+      return;
+    }
     const mime = String(part.mimeType ?? "");
     const data = part.body?.data;
     if (mime === "text/html" && typeof data === "string" && !html) {
@@ -124,7 +131,9 @@ function extractBody(payload: any): { html: string; text: string } {
     if (mime === "text/plain" && typeof data === "string" && !text) {
       text = decodeBase64Url(data);
     }
-    for (const child of part.parts ?? []) visit(child);
+    for (const child of part.parts ?? []) {
+      visit(child);
+    }
   };
 
   visit(payload);
@@ -133,7 +142,11 @@ function extractBody(payload: any): { html: string; text: string } {
 
 export type GmailReadResult =
   | { ok: true; messages: ProviderMessage[] }
-  | { ok: false; reason: "not_connected" | "provider_error" | "blocked"; detail?: string };
+  | {
+      ok: false;
+      reason: "not_connected" | "provider_error" | "blocked";
+      detail?: string;
+    };
 
 /**
  * Reads the newest messages of the connected Gmail account.
@@ -147,12 +160,19 @@ export async function readGmailMessages(input: {
   folder?: MailFolder;
   limit?: number;
 }): Promise<GmailReadResult> {
-  const tokens = await getIntegrationTokens(input.workspaceId, "gmail").catch(() => null);
-  const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
-  if (!token) return { ok: false, reason: "not_connected" };
+  const tokens = await getIntegrationTokens(input.workspaceId, "gmail").catch(
+    () => null
+  );
+  const token =
+    typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
+  if (!token) {
+    return { ok: false, reason: "not_connected" };
+  }
 
   // Only the inbox maps onto Gmail's own labels; the other folders are ours.
-  if (input.folder && input.folder !== "inbox") return { ok: true, messages: [] };
+  if (input.folder && input.folder !== "inbox") {
+    return { ok: true, messages: [] };
+  }
   const limit = Math.min(Math.max(input.limit ?? 10, 1), 25);
 
   try {
@@ -161,10 +181,18 @@ export async function readGmailMessages(input: {
       { headers: { Authorization: `Bearer ${token}` } }
     );
     if (!listResponse.ok) {
-      return { ok: false, reason: "provider_error", detail: String(listResponse.status) };
+      return {
+        ok: false,
+        reason: "provider_error",
+        detail: String(listResponse.status),
+      };
     }
-    const list = (await listResponse.json()) as { messages?: Array<{ id?: string }> };
-    const ids = (list.messages ?? []).map((entry) => entry.id).filter(Boolean) as string[];
+    const list = (await listResponse.json()) as {
+      messages?: Array<{ id?: string }>;
+    };
+    const ids = (list.messages ?? [])
+      .map((entry) => entry.id)
+      .filter(Boolean) as string[];
 
     const messages: ProviderMessage[] = [];
     for (const id of ids) {
@@ -172,13 +200,17 @@ export async function readGmailMessages(input: {
         `${GMAIL_API}/messages/${encodeURIComponent(id)}?format=full`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      if (!detailResponse.ok) continue;
+      if (!detailResponse.ok) {
+        continue;
+      }
       const detail = (await detailResponse.json()) as any;
       const payload = detail.payload ?? {};
       const body = extractBody(payload);
       messages.push({
         providerMessageId: id,
-        fromAddress: header(payload.headers, "from").replace(/.*<([^>]+)>.*/, "$1").trim(),
+        fromAddress: header(payload.headers, "from")
+          .replace(/.*<([^>]+)>.*/, "$1")
+          .trim(),
         fromName: displayName(header(payload.headers, "from")),
         subject: header(payload.headers, "subject") || "(no subject)",
         snippet: String(detail.snippet ?? "").slice(0, 200),

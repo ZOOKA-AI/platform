@@ -7,8 +7,15 @@ import { isKnownTool } from "@/lib/agents/agent-tools";
 import { registerAgent, updateAgentConfig } from "@/lib/agents/command-center";
 
 export type TemplateAgentResult =
-  | { ok: true; agent: { id: string; slug: string; displayName: string }; runTool: string }
-  | { ok: false; error: "unknown_template" | "template_tool_missing" | "not_saved" };
+  | {
+      ok: true;
+      agent: { id: string; slug: string; displayName: string };
+      runTool: string;
+    }
+  | {
+      ok: false;
+      error: "unknown_template" | "template_tool_missing" | "not_saved";
+    };
 
 /**
  * Adds a ready-made agent to a workspace: registers it, then gives it the template's tools and
@@ -22,8 +29,13 @@ export async function createAgentFromTemplate(input: {
   displayName?: string | null;
 }): Promise<TemplateAgentResult> {
   const template = getAgentTemplate(input.templateId);
-  if (!template) return { ok: false, error: "unknown_template" };
-  if (!template.allowedTools.every(isKnownTool) || !isKnownTool(template.runTool)) {
+  if (!template) {
+    return { ok: false, error: "unknown_template" };
+  }
+  if (
+    !template.allowedTools.every(isKnownTool) ||
+    !isKnownTool(template.runTool)
+  ) {
     return { ok: false, error: "template_tool_missing" };
   }
   const name = (input.displayName?.trim() || template.name.ar).slice(0, 120);
@@ -37,12 +49,21 @@ export async function createAgentFromTemplate(input: {
   const configured = await updateAgentConfig({
     organizationId: input.organizationId,
     agentId: created.agent.id,
-    patch: { allowedTools: template.allowedTools, instructions: template.instructions },
+    patch: {
+      allowedTools: template.allowedTools,
+      instructions: template.instructions,
+    },
   });
-  if (!configured) return { ok: false, error: "not_saved" };
+  if (!configured) {
+    return { ok: false, error: "not_saved" };
+  }
   return {
     ok: true,
-    agent: { id: created.agent.id, slug: created.agent.slug, displayName: created.agent.displayName },
+    agent: {
+      id: created.agent.id,
+      slug: created.agent.slug,
+      displayName: created.agent.displayName,
+    },
     runTool: template.runTool,
   };
 }

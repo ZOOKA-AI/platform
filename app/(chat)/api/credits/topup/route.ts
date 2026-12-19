@@ -4,16 +4,16 @@ import { z } from "zod";
 
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { creditBalance } from "@/lib/saas/credits";
+import { CREDIT_PACKS } from "@/lib/saas/credit-packs";
 import {
-  TOPUP_METADATA_KIND,
   creditsTopupEnabled,
   getTopupStripe,
   planTopup,
+  TOPUP_METADATA_KIND,
   topupDescription,
   topupTestConfigured,
 } from "@/lib/saas/credit-topup";
-import { CREDIT_PACKS } from "@/lib/saas/credit-packs";
+import { creditBalance } from "@/lib/saas/credits";
 
 const schema = z.object({
   pack: z.enum(CREDIT_PACKS.map((pack) => pack.id) as [string, ...string[]]),
@@ -39,19 +39,29 @@ function origin(request: Request) {
 async function POSTImpl(request: Request) {
   const context = await requireWorkspaceRole("admin");
   if (!context || context.user.type !== "regular") {
-    return NextResponse.json({ error: "Workspace admin access required" }, { status: 403 });
+    return NextResponse.json(
+      { error: "Workspace admin access required" },
+      { status: 403 }
+    );
   }
 
   // Test mode only, behind its own switch: without both, nothing is created at all.
   if (!creditsTopupEnabled()) {
     return NextResponse.json(
-      { error: "credits_topup_disabled", message: "Buying credits is not open yet." },
+      {
+        error: "credits_topup_disabled",
+        message: "Buying credits is not open yet.",
+      },
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
   if (!topupTestConfigured()) {
     return NextResponse.json(
-      { error: "credits_topup_unavailable", message: "Test checkout and its credit settlement webhook must both be configured." },
+      {
+        error: "credits_topup_unavailable",
+        message:
+          "Test checkout and its credit settlement webhook must both be configured.",
+      },
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -72,18 +82,30 @@ async function POSTImpl(request: Request) {
   }
 
   // Pack-only JSON clients start a new purchase. Clients retrying a purchase send the same UUID.
-  const attempt = z.uuid().safeParse(request.headers.get("Idempotency-Key") ?? randomUUID());
+  const attempt = z
+    .uuid()
+    .safeParse(request.headers.get("Idempotency-Key") ?? randomUUID());
   if (!attempt.success) {
-    return NextResponse.json({ error: "Invalid Idempotency-Key" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid Idempotency-Key" },
+      { status: 400 }
+    );
   }
   const balance = await creditBalance(context.organizationId).catch(() => null);
   if (balance === null) {
     return NextResponse.json(
-      { error: "credits_ledger_unavailable", message: "Test credit checkout is unavailable while the workspace balance cannot be read." },
+      {
+        error: "credits_ledger_unavailable",
+        message:
+          "Test credit checkout is unavailable while the workspace balance cannot be read.",
+      },
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
-  const headers = { "Cache-Control": "no-store", "Idempotency-Key": attempt.data };
+  const headers = {
+    "Cache-Control": "no-store",
+    "Idempotency-Key": attempt.data,
+  };
   const base = origin(request);
   try {
     const stripe = getTopupStripe();
@@ -111,10 +133,15 @@ async function POSTImpl(request: Request) {
         success_url: `${base}/workspace/billing/credits?topup=success&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${base}/workspace/billing/credits?topup=cancelled`,
       },
-      { idempotencyKey: `topup:${context.organizationId}:${context.user.id}:${plan.packId}:${attempt.data}` }
+      {
+        idempotencyKey: `topup:${context.organizationId}:${context.user.id}:${plan.packId}:${attempt.data}`,
+      }
     );
     if (session.livemode !== false || !session.url) {
-      return NextResponse.json({ error: "credits_topup_unavailable" }, { status: 502, headers });
+      return NextResponse.json(
+        { error: "credits_topup_unavailable" },
+        { status: 502, headers }
+      );
     }
     return NextResponse.json(
       {
@@ -129,7 +156,9 @@ async function POSTImpl(request: Request) {
       { headers }
     );
   } catch (error) {
-    const message = (error instanceof Error ? error.message : String(error)).slice(0, 160);
+    const message = (
+      error instanceof Error ? error.message : String(error)
+    ).slice(0, 160);
     return NextResponse.json(
       { error: "credits_topup_failed", message },
       { status: 502, headers }

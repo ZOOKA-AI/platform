@@ -2,7 +2,11 @@
 
 import { useEffect, useRef } from "react";
 
-type Vec3 = { x: number; y: number; z: number };
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
 
 const MARKERS: { lat: number; lon: number; label: string }[] = [
   { lat: 25.2, lon: 55.27, label: "Dubai" },
@@ -48,9 +52,13 @@ export function Globe3D({ size = 260 }: { size?: number }) {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) {
+      return;
+    }
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) {
+      return;
+    }
 
     const dots = buildDots(900);
     const markers = MARKERS.map((m) => ({ ...m, v: toVec(m.lat, m.lon) }));
@@ -58,7 +66,10 @@ export function Globe3D({ size = 260 }: { size?: number }) {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
+    const dpr = Math.min(
+      typeof window === "undefined" ? 1 : window.devicePixelRatio || 1,
+      2
+    );
     canvas.width = size * dpr;
     canvas.height = size * dpr;
     canvas.style.width = `${size}px`;
@@ -82,7 +93,14 @@ export function Globe3D({ size = 260 }: { size?: number }) {
       ctx.clearRect(0, 0, size, size);
 
       // soft halo behind the sphere
-      const halo = ctx.createRadialGradient(cx, cy, radius * 0.4, cx, cy, radius * 1.25);
+      const halo = ctx.createRadialGradient(
+        cx,
+        cy,
+        radius * 0.4,
+        cx,
+        cy,
+        radius * 1.25
+      );
       halo.addColorStop(0, "rgba(59,130,246,0.16)");
       halo.addColorStop(0.6, "rgba(99,102,241,0.07)");
       halo.addColorStop(1, "rgba(0,0,0,0)");
@@ -112,7 +130,9 @@ export function Globe3D({ size = 260 }: { size?: number }) {
       for (const dot of dots) {
         const p = rotate(dot, angle);
         const depth = (p.z + 1) / 2; // 0 back .. 1 front
-        if (depth <= 0.02) continue;
+        if (depth <= 0.02) {
+          continue;
+        }
         const px = cx + p.x * radius;
         const py = cy - p.y * radius;
         const alpha = 0.1 + depth * 0.5;
@@ -127,7 +147,9 @@ export function Globe3D({ size = 260 }: { size?: number }) {
       const pulse = (frame % 120) / 120;
       for (const marker of markers) {
         const p = rotate(marker.v, angle);
-        if (p.z <= 0.05) continue;
+        if (p.z <= 0.05) {
+          continue;
+        }
         const px = cx + p.x * radius;
         const py = cy - p.y * radius;
         const glow = ctx.createRadialGradient(px, py, 0, px, py, 14);
@@ -169,13 +191,18 @@ export function Globe3D({ size = 260 }: { size?: number }) {
     draw();
 
     return () => {
-      if (raf) cancelAnimationFrame(raf);
+      if (raf) {
+        cancelAnimationFrame(raf);
+      }
     };
   }, [size]);
 
   return (
-    <div className="relative flex items-center justify-center" aria-hidden="true">
-      <canvas ref={canvasRef} className="block" />
+    <div
+      aria-hidden="true"
+      className="relative flex items-center justify-center"
+    >
+      <canvas className="block" ref={canvasRef} />
     </div>
   );
 }

@@ -157,8 +157,11 @@ test("AI TV plays a brand video with captions and an English cut", async ({
 test("support center makes no 24/7 live-support claim", async ({ page }) => {
   await page.goto("/support");
   await expect(page.locator("h1")).toBeVisible();
-  const text = (await page.locator("main").innerText()).toLowerCase();
-  expect(text).not.toMatch(/24\/7 (live )?support available/);
+  const main = page.locator("main");
+  await expect(main).toBeVisible();
+  await expect(main).not.toContainText(/24\/7 (live )?support available/i, {
+    useInnerText: true,
+  });
   await expect(
     page.locator('a[href="mailto:info@zooka-ai.com"]').first()
   ).toBeVisible();

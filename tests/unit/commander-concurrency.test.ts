@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
-
-import * as schema from "@/lib/db/schema";
+import { schema } from "./drizzle-fixture";
+import { requireTestFixture } from "./require-test-fixture";
 
 /**
  * Commander concurrency and authorization.
@@ -19,7 +19,9 @@ import * as schema from "@/lib/db/schema";
  * command-center functions through a mocked db seam.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof drizzle>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
@@ -31,11 +33,11 @@ vi.mock("@/lib/db/queries", () => ({
 import {
   cancelTask,
   claimTask,
-  decideApproval,
-  reportTask,
-  reportLoadedSkill,
-  requestApproval,
   createTask,
+  decideApproval,
+  reportLoadedSkill,
+  reportTask,
+  requestApproval,
 } from "@/lib/agents/command-center";
 
 let pg: PGlite;
@@ -60,21 +62,73 @@ function agent(organizationId: string, id = A_ID) {
 async function apply(sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await pg.exec(statement);
+    if (statement) {
+      await pg.exec(statement);
+    }
   }
 }
 
 beforeAll(async () => {
   pg = new PGlite();
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/0027_agent_command_center.sql"), "utf8"));
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0028_agent_tenant_scope.sql"), "utf8"));
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0033_decision_audit_uniqueness.sql"), "utf8"));
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0038_schedule_and_agent_model.sql"), "utf8"));
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0039_launch_plan.sql"), "utf8"));
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0040_agent_tools_and_instructions.sql"), "utf8"));
+  await apply(
+    readFileSync(
+      join(process.cwd(), "lib/db/migrations/0027_agent_command_center.sql"),
+      "utf8"
+    )
+  );
+  await apply(
+    readFileSync(
+      join(
+        process.cwd(),
+        "lib/db/migrations/pending/0028_agent_tenant_scope.sql"
+      ),
+      "utf8"
+    )
+  );
+  await apply(
+    readFileSync(
+      join(
+        process.cwd(),
+        "lib/db/migrations/pending/0033_decision_audit_uniqueness.sql"
+      ),
+      "utf8"
+    )
+  );
+  await apply(
+    readFileSync(
+      join(
+        process.cwd(),
+        "lib/db/migrations/pending/0038_schedule_and_agent_model.sql"
+      ),
+      "utf8"
+    )
+  );
+  await apply(
+    readFileSync(
+      join(process.cwd(), "lib/db/migrations/pending/0039_launch_plan.sql"),
+      "utf8"
+    )
+  );
+  await apply(
+    readFileSync(
+      join(
+        process.cwd(),
+        "lib/db/migrations/pending/0040_agent_tools_and_instructions.sql"
+      ),
+      "utf8"
+    )
+  );
   // The Drizzle schema declares AgentTask.projectId, so this database must carry the column that
   // backs it; without 0041 every insert selects a column the schema built here does not have.
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0041_workspace_projects.sql"), "utf8"));
+  await apply(
+    readFileSync(
+      join(
+        process.cwd(),
+        "lib/db/migrations/pending/0041_workspace_projects.sql"
+      ),
+      "utf8"
+    )
+  );
   db = drizzle(pg, { schema });
   holder.db = db;
 }, 60_000);
@@ -84,7 +138,13 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ["AgentApproval", "AgentTask", "AgentDecision", "AgentDeployment", "AgentIdentity"]) {
+  for (const table of [
+    "AgentApproval",
+    "AgentTask",
+    "AgentDecision",
+    "AgentDeployment",
+    "AgentIdentity",
+  ]) {
     await pg.exec(`delete from "${table}"`);
   }
   await pg.query(
@@ -107,22 +167,46 @@ describe("skill snapshot reporting", () => {
   test("stores full escaped instructions and keeps completed evidence immutable", async () => {
     const task = await newTask();
     await claimTask(agent(ORG_A), task.id);
-    const instructions = "\"\\\n\u0000".repeat(4000);
-    const row = await reportLoadedSkill(agent(ORG_A), { taskId: task.id, name: "writing", instructions });
+    const instructions = '"\\\n\u0000'.repeat(4000);
+    const row = await reportLoadedSkill(agent(ORG_A), {
+      taskId: task.id,
+      name: "writing",
+      instructions,
+    });
     assert.ok(row);
-    assert.ok(row.evidence!.length > 16000);
-    assert.deepEqual(JSON.parse(row.evidence!).result, { name: "writing", instructions });
-    assert.equal(await reportTask(agent(ORG_A), { taskId: task.id, status: "completed", evidence: "overwrite" }), null);
-    const [persisted] = (await pg.query<{ evidence: string }>(
-      `select evidence from "AgentTask" where id = $1`, [task.id]
-    )).rows;
-    assert.deepEqual(JSON.parse(persisted.evidence).result, { name: "writing", instructions });
+    assert.ok(requireTestFixture(row.evidence).length > 16_000);
+    assert.deepEqual(JSON.parse(requireTestFixture(row.evidence)).result, {
+      name: "writing",
+      instructions,
+    });
+    assert.equal(
+      await reportTask(agent(ORG_A), {
+        taskId: task.id,
+        status: "completed",
+        evidence: "overwrite",
+      }),
+      null
+    );
+    const [persisted] = (
+      await pg.query<{ evidence: string }>(
+        `select evidence from "AgentTask" where id = $1`,
+        [task.id]
+      )
+    ).rows;
+    assert.deepEqual(JSON.parse(persisted.evidence).result, {
+      name: "writing",
+      instructions,
+    });
   });
 
   test("ordinary reports retain the existing evidence limit", async () => {
     const task = await newTask();
     await claimTask(agent(ORG_A), task.id);
-    const row = await reportTask(agent(ORG_A), { taskId: task.id, status: "completed", evidence: "x".repeat(16000) });
+    const row = await reportTask(agent(ORG_A), {
+      taskId: task.id,
+      status: "completed",
+      evidence: "x".repeat(16_000),
+    });
     assert.equal(row?.evidence?.length, 8000);
   });
 });
@@ -145,12 +229,21 @@ describe("claiming", () => {
     const task = await newTask(ORG_A);
     const result = await claimTask(agent(ORG_B, B_ID), task.id);
     assert.equal(result.ok, false);
-    assert.equal(result.ok === false && result.error, "task_not_found", "not even existence leaks");
+    assert.equal(
+      result.ok === false && result.error,
+      "task_not_found",
+      "not even existence leaks"
+    );
   });
 
   test("a cancelled task cannot be claimed", async () => {
     const task = await newTask();
-    await cancelTask({ organizationId: ORG_A, taskId: task.id, reason: "owner stopped it", by: "owner-1" });
+    await cancelTask({
+      organizationId: ORG_A,
+      taskId: task.id,
+      reason: "owner stopped it",
+      by: "owner-1",
+    });
 
     const result = await claimTask(agent(ORG_A, A_ID), task.id);
     assert.equal(result.ok, false);
@@ -174,8 +267,19 @@ describe("approvals", () => {
 
   test("simultaneous approve and reject: exactly one decision sticks", async () => {
     const results = await Promise.all([
-      decideApproval({ organizationId: ORG_A, approvalId, decision: "approved", decidedBy: "owner-1" }),
-      decideApproval({ organizationId: ORG_A, approvalId, decision: "rejected", reason: "not safe", decidedBy: "owner-1" }),
+      decideApproval({
+        organizationId: ORG_A,
+        approvalId,
+        decision: "approved",
+        decidedBy: "owner-1",
+      }),
+      decideApproval({
+        organizationId: ORG_A,
+        approvalId,
+        decision: "rejected",
+        reason: "not safe",
+        decidedBy: "owner-1",
+      }),
     ]);
 
     const applied = results.filter(Boolean);
@@ -186,7 +290,11 @@ describe("approvals", () => {
       [approvalId]
     );
     assert.ok(["approved", "rejected"].includes(rows[0].status));
-    assert.equal(rows[0].status, applied[0]!.status, "the stored value is the winner's");
+    assert.equal(
+      rows[0].status,
+      requireTestFixture(applied[0]).status,
+      "the stored value is the winner's"
+    );
   });
 
   test("a second decision after the first changes nothing", async () => {
@@ -199,7 +307,9 @@ describe("approvals", () => {
     const second = await decideApproval({
       organizationId: ORG_A,
       approvalId,
-      decision: "rejected", reason: "not safe", decidedBy: "owner-1",
+      decision: "rejected",
+      reason: "not safe",
+      decidedBy: "owner-1",
     });
 
     assert.ok(first);
@@ -223,8 +333,17 @@ describe("approvals", () => {
   });
 
   test("a rejected task is never executable, even if someone claims it directly", async () => {
-    await decideApproval({ organizationId: ORG_A, approvalId, decision: "rejected", reason: "not safe", decidedBy: "owner-1" });
-    await pg.query(`update "AgentTask" set "approvalRequired" = true where id = $1`, [taskId]);
+    await decideApproval({
+      organizationId: ORG_A,
+      approvalId,
+      decision: "rejected",
+      reason: "not safe",
+      decidedBy: "owner-1",
+    });
+    await pg.query(
+      `update "AgentTask" set "approvalRequired" = true where id = $1`,
+      [taskId]
+    );
 
     const claim = await claimTask(agent(ORG_A, A_ID), taskId);
     assert.equal(claim.ok, false);
@@ -232,8 +351,16 @@ describe("approvals", () => {
   });
 
   test("an approved task becomes claimable", async () => {
-    await decideApproval({ organizationId: ORG_A, approvalId, decision: "approved", decidedBy: "owner-1" });
-    await pg.query(`update "AgentTask" set "approvalRequired" = true where id = $1`, [taskId]);
+    await decideApproval({
+      organizationId: ORG_A,
+      approvalId,
+      decision: "approved",
+      decidedBy: "owner-1",
+    });
+    await pg.query(
+      `update "AgentTask" set "approvalRequired" = true where id = $1`,
+      [taskId]
+    );
 
     const claim = await claimTask(agent(ORG_A, A_ID), taskId);
     assert.equal(claim.ok, true);
@@ -260,7 +387,11 @@ describe("cancellation during execution", () => {
       status: "completed",
       evidence: "done anyway",
     });
-    assert.equal(report, null, "cancelled work must not be resurrected as completed");
+    assert.equal(
+      report,
+      null,
+      "cancelled work must not be resurrected as completed"
+    );
 
     const { rows } = await pg.query<{ status: string }>(
       `select status from "AgentTask" where id = $1`,
@@ -271,15 +402,30 @@ describe("cancellation during execution", () => {
 
   test("cancelling twice is harmless and the second attempt returns nothing", async () => {
     const task = await newTask();
-    const first = await cancelTask({ organizationId: ORG_A, taskId: task.id, reason: "r", by: "o" });
-    const second = await cancelTask({ organizationId: ORG_A, taskId: task.id, reason: "r2", by: "o" });
+    const first = await cancelTask({
+      organizationId: ORG_A,
+      taskId: task.id,
+      reason: "r",
+      by: "o",
+    });
+    const second = await cancelTask({
+      organizationId: ORG_A,
+      taskId: task.id,
+      reason: "r2",
+      by: "o",
+    });
     assert.ok(first);
     assert.equal(second, null);
   });
 
   test("another organisation cannot cancel the task", async () => {
     const task = await newTask(ORG_A);
-    const result = await cancelTask({ organizationId: ORG_B, taskId: task.id, reason: "x", by: "owner-2" });
+    const result = await cancelTask({
+      organizationId: ORG_B,
+      taskId: task.id,
+      reason: "x",
+      by: "owner-2",
+    });
     assert.equal(result, null);
   });
 });
@@ -327,7 +473,11 @@ describe("reporting and idempotency", () => {
   test("a retry may report again from a failed state", async () => {
     const task = await newTask();
     await claimTask(agent(ORG_A, A_ID), task.id);
-    await reportTask(agent(ORG_A, A_ID), { taskId: task.id, status: "failed", evidence: "timeout" });
+    await reportTask(agent(ORG_A, A_ID), {
+      taskId: task.id,
+      status: "failed",
+      evidence: "timeout",
+    });
     const retried = await reportTask(agent(ORG_A, A_ID), {
       taskId: task.id,
       status: "completed",

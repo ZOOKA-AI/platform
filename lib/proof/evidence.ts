@@ -28,7 +28,7 @@ export type ProofKind =
  */
 export type ProofVerification = "VERIFIED" | "REJECTED" | "CLAIMED";
 
-export type Proof = {
+export interface Proof {
   status: ProofStatus;
   kind?: ProofKind;
   ref?: string;
@@ -43,10 +43,10 @@ export type Proof = {
     storedAt?: string;
   };
   checkedAt?: string;
-};
+}
 
 /** Field name → what it proves, most specific first. */
-const EVIDENCE_FIELDS: Array<[string, ProofKind]> = [
+const EVIDENCE_FIELDS: [string, ProofKind][] = [
   ["transactionId", "payment"],
   ["paymentIntentId", "payment"],
   ["deploymentId", "deployment"],
@@ -71,10 +71,16 @@ const EVIDENCE_FIELDS: Array<[string, ProofKind]> = [
 const REQUIRES_EVIDENCE = new Set(["CREATE", "UPDATE"]);
 
 export function cleanRef(value: unknown): string | null {
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (typeof value !== "string") return null;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
   const text = value.trim();
-  if (text.length < 2 || text.length > 300 || /\s|@/.test(text)) return null;
+  if (text.length < 2 || text.length > 300 || /\s|@/.test(text)) {
+    return null;
+  }
   if (/^https?:\/\//i.test(text)) {
     try {
       const url = new URL(text);
@@ -89,7 +95,9 @@ export function cleanRef(value: unknown): string | null {
 function findEvidence(record: Record<string, unknown>): Proof | null {
   for (const [field, kind] of EVIDENCE_FIELDS) {
     const ref = cleanRef(record[field]);
-    if (ref) return { status: "PROVEN", kind, ref };
+    if (ref) {
+      return { status: "PROVEN", kind, ref };
+    }
   }
   return null;
 }
@@ -111,21 +119,29 @@ export function proofFor(
     !Array.isArray(output)
   ) {
     const declared = cleanRef((output as Record<string, unknown>).evidencePath);
-    if (declared) return { status: "PROVEN", kind: "file", ref: declared };
+    if (declared) {
+      return { status: "PROVEN", kind: "file", ref: declared };
+    }
   }
-  if (status !== "SUCCESS" || !action || !REQUIRES_EVIDENCE.has(action))
+  if (status !== "SUCCESS" || !action || !REQUIRES_EVIDENCE.has(action)) {
     return { status: "NOT_REQUIRED" };
-  if (!output || typeof output !== "object" || Array.isArray(output))
+  }
+  if (!output || typeof output !== "object" || Array.isArray(output)) {
     return { status: "UNPROVEN" };
+  }
   const record = output as Record<string, unknown>;
   const direct = findEvidence(record);
-  if (direct) return direct;
+  if (direct) {
+    return direct;
+  }
   // One level down, for tools that wrap their result as { data: {...} } or { result: {...} }.
   for (const key of ["data", "result", "file", "document", "asset"]) {
     const nested = record[key];
     if (nested && typeof nested === "object" && !Array.isArray(nested)) {
       const found = findEvidence(nested as Record<string, unknown>);
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
   }
   return { status: "UNPROVEN" };

@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const waitUntil = vi.fn();
-vi.mock("@vercel/functions", () => ({ waitUntil: (p: Promise<unknown>) => waitUntil(p) }));
+vi.mock("@vercel/functions", () => ({
+  waitUntil: (p: Promise<unknown>) => waitUntil(p),
+}));
 
 import { DeadlineExceeded, withDeadline } from "@/lib/async/deadline";
 import { section } from "@/lib/dashboard/sections";
-import { attachPostgresPool, holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
+import {
+  attachPostgresPool,
+  holdUntilIdle,
+  poolLifecycleOptions,
+} from "@/lib/db/pool-lifecycle";
 
 /**
  * /admin and /workspace/home went blank in production: a pooled postgres.js connection that survived
  * an instance freeze left queries waiting forever (Postgres showed them `active` in `ClientRead`).
  */
 
-const never = () => new Promise<never>(() => {});
+const never = () => new Promise<never>(() => undefined);
 
 describe("pool lifecycle keeps the instance awake until idle connections close", () => {
   const saved = process.env.VERCEL;
@@ -68,13 +74,18 @@ describe("pool lifecycle keeps the instance awake until idle connections close",
       options: { parsers: {}, serializers: {} },
     };
     const client = attachPostgresPool(() => raw) as typeof raw;
-    expect(client.unsafe("update t set x = 1" as never)).toBe("ran update t set x = 1");
+    expect(client.unsafe("update t set x = 1" as never)).toBe(
+      "ran update t set x = 1"
+    );
     await expect(client.begin()).resolves.toBe("committed");
     expect(waitUntil).toHaveBeenCalledTimes(2);
   });
 
   it("idle connections are short-lived and never reused for long", () => {
-    expect(poolLifecycleOptions()).toEqual({ idle_timeout: 5, max_lifetime: 60 });
+    expect(poolLifecycleOptions()).toEqual({
+      idle_timeout: 5,
+      max_lifetime: 60,
+    });
   });
 });
 
@@ -83,20 +94,31 @@ describe("a stuck read cannot blank a page", () => {
   afterEach(() => vi.useRealTimers());
 
   it("a dashboard card that never settles renders as unavailable after its limit", async () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
     const result = section(never, "wallet", 8000);
     await vi.advanceTimersByTimeAsync(8000);
     await expect(result).resolves.toEqual({ ok: false });
-    expect(errors).toHaveBeenCalledWith("dashboard section unavailable", "wallet", expect.stringMatching(/timed out/));
+    expect(errors).toHaveBeenCalledWith(
+      "dashboard section unavailable",
+      "wallet",
+      expect.stringMatching(/timed out/)
+    );
     errors.mockRestore();
   });
 
   it("a healthy card still returns its data", async () => {
-    await expect(section(async () => 42, "plan")).resolves.toEqual({ ok: true, data: 42 });
+    await expect(section(async () => 42, "plan")).resolves.toEqual({
+      ok: true,
+      data: 42,
+    });
   });
 
   it("the admin gate rejects with a named deadline instead of waiting forever", async () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
     const gate = withDeadline(never(), 10_000, "admin.page.context");
     const assertion = expect(gate).rejects.toBeInstanceOf(DeadlineExceeded);
     await vi.advanceTimersByTimeAsync(10_000);

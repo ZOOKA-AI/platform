@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { actionForTool, requiresHumanApproval } from "@/lib/agent/permissions";
 
 import {
   buildRegistry,
@@ -56,6 +57,14 @@ describe("integration registry", () => {
     expect(readOAuthIds().size).toBe(5);
   });
 
+  test("registers document readback as a read, separate from the two write tools", () => {
+    expect(registry.tools.get("document-tools")).toBe(1);
+    expect(actionForTool("readDocument")).toBe("READ");
+    expect(requiresHumanApproval("readDocument")).toBe(false);
+    expect(actionForTool("createDocument")).toBe("CREATE");
+    expect(actionForTool("updateDocument")).toBe("UPDATE");
+  });
+
   test("every agent tool file is accounted for", () => {
     const tools = registry.tools;
     expect(tools.size).toBeGreaterThan(0);
@@ -63,12 +72,17 @@ describe("integration registry", () => {
     // GitHub now has five additional read tools and one approved batch-write tool.
     expect(tools.get("github")).toBe(13);
     expect(tools.get("scoped-services")).toBe(7);
-    expect(total).toBe(104);
-    const staged = [...tools.entries()].filter(([name]) => STAGED_TOOL_FILES.has(name)).reduce((sum, [, count]) => sum + count, 0);
+    expect(total).toBe(105);
+    const staged = [...tools.entries()]
+      .filter(([name]) => STAGED_TOOL_FILES.has(name))
+      .reduce((sum, [, count]) => sum + count, 0);
     expect(staged).toBe(7);
-    expect(total - staged).toBe(97);
+    expect(total - staged).toBe(98);
     // Do not silently advertise the staged scope as active in the existing chat handler.
-    const route = readFileSync(join(process.cwd(), "app/(chat)/api/chat/route.ts"), "utf8");
+    const route = readFileSync(
+      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      "utf8"
+    );
     expect(route).not.toContain("createScopedServiceTools");
     expect(route).not.toContain("scoped-services");
   });

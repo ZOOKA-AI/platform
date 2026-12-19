@@ -23,12 +23,19 @@ export function restoreDateSerializers(client: postgres.Sql): void {
   const serializers = client?.options?.serializers as
     | Record<string, (v: unknown) => unknown>
     | undefined;
-  if (!serializers) return;
-  for (const type of DATE_TYPES) serializers[type] = dateSafeSerialize;
+  if (!serializers) {
+    return;
+  }
+  for (const type of DATE_TYPES) {
+    serializers[type] = dateSafeSerialize;
+  }
 }
 
 /** drizzle() that leaves Date parameters in raw sql templates working. */
-export function drizzleDateSafe(client: postgres.Sql, config?: { logger?: boolean }) {
+export function drizzleDateSafe(
+  client: postgres.Sql,
+  config?: { logger?: boolean }
+) {
   const db = config ? drizzle(client, config) : drizzle(client);
   // drizzle() rewrites the serializers on every call, so re-apply each time.
   restoreDateSerializers(client);

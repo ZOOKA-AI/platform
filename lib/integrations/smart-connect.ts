@@ -1,16 +1,22 @@
-import { reauthorizationUrl, safeReturnPath } from "@/lib/agent/connector-status";
+import {
+  reauthorizationUrl,
+  safeReturnPath,
+} from "@/lib/agent/connector-status";
 import {
   GOOGLE_CALENDAR_SCOPE,
   GOOGLE_DRIVE_SCOPE,
   GOOGLE_GMAIL_SCOPE,
   GOOGLE_GMAIL_SEND_SCOPE,
 } from "@/lib/integrations/google-drive/token-response";
-import { isOAuthProviderId, OAUTH_PROVIDERS } from "@/lib/integrations/oauth/config";
 import {
   APP_CONNECT,
   isAppConnectConfigured,
   isAppConnectProviderId,
 } from "@/lib/integrations/oauth/app-connect";
+import {
+  isOAuthProviderId,
+  OAUTH_PROVIDERS,
+} from "@/lib/integrations/oauth/config";
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
 
 /**
@@ -20,9 +26,14 @@ import { isTokenProviderId } from "@/lib/integrations/token-providers";
  */
 export type ConnectMethod = "oauth" | "api_key" | "webhook" | "mcp";
 
-export type ScopeLine = { scope: string; ar: string; en: string; write: boolean };
+export interface ScopeLine {
+  scope: string;
+  ar: string;
+  en: string;
+  write: boolean;
+}
 
-export type ConnectPlan = {
+export interface ConnectPlan {
   providerId: string;
   method: ConnectMethod;
   /** Where the Connect button goes: the provider's own consent screen, or the settings card. */
@@ -34,69 +45,185 @@ export type ConnectPlan = {
   readOnlyNote: { ar: string; en: string } | null;
   /** The user must paste something (key, URL); false when a consent screen exists. */
   needsPastedSecret: boolean;
-};
+}
 
 const GOOGLE_PRODUCTS = new Set(["google_drive", "gmail", "google_calendar"]);
 const WEBHOOK_PROVIDERS = new Set(["n8n"]);
 const MCP_PROVIDERS = new Set(["ryze"]);
 
-const GOOGLE_SCOPE_TEXT: Array<[string, { ar: string; en: string; write: boolean }]> = [
-  [GOOGLE_DRIVE_SCOPE, { ar: "قراءة ملفات Google Drive", en: "Read Google Drive files", write: false }],
-  [GOOGLE_GMAIL_SCOPE, { ar: "قراءة رسائل Gmail", en: "Read Gmail messages", write: false }],
-  [GOOGLE_GMAIL_SEND_SCOPE, { ar: "إرسال رسائل من Gmail", en: "Send Gmail messages", write: true }],
-  [GOOGLE_CALENDAR_SCOPE, { ar: "قراءة أحداث التقويم وإنشاؤها", en: "Read and create calendar events", write: true }],
+const GOOGLE_SCOPE_TEXT: [
+  string,
+  { ar: string; en: string; write: boolean },
+][] = [
+  [
+    GOOGLE_DRIVE_SCOPE,
+    {
+      ar: "قراءة ملفات Google Drive",
+      en: "Read Google Drive files",
+      write: false,
+    },
+  ],
+  [
+    GOOGLE_GMAIL_SCOPE,
+    { ar: "قراءة رسائل Gmail", en: "Read Gmail messages", write: false },
+  ],
+  [
+    GOOGLE_GMAIL_SEND_SCOPE,
+    { ar: "إرسال رسائل من Gmail", en: "Send Gmail messages", write: true },
+  ],
+  [
+    GOOGLE_CALENDAR_SCOPE,
+    {
+      ar: "قراءة أحداث التقويم وإنشاؤها",
+      en: "Read and create calendar events",
+      write: true,
+    },
+  ],
 ];
 
 const SCOPE_TEXT: Record<string, { ar: string; en: string; write: boolean }> = {
   ...Object.fromEntries(GOOGLE_SCOPE_TEXT),
-  repo: { ar: "الوصول إلى المستودعات، ومنها الخاصة", en: "Repository access, including private", write: true },
-  "read:user": { ar: "قراءة ملفك الشخصي", en: "Read your profile", write: false },
+  repo: {
+    ar: "الوصول إلى المستودعات، ومنها الخاصة",
+    en: "Repository access, including private",
+    write: true,
+  },
+  "read:user": {
+    ar: "قراءة ملفك الشخصي",
+    en: "Read your profile",
+    write: false,
+  },
   openid: { ar: "تسجيل الهوية", en: "Sign-in identity", write: false },
   profile: { ar: "الاسم والصورة", en: "Name and picture", write: false },
   email: { ar: "البريد الإلكتروني", en: "Email address", write: false },
-  w_member_social: { ar: "النشر باسمك (بموافقتك)", en: "Post as you (you approve each)", write: true },
+  w_member_social: {
+    ar: "النشر باسمك (بموافقتك)",
+    en: "Post as you (you approve each)",
+    write: true,
+  },
   "tweet.read": { ar: "قراءة التغريدات", en: "Read posts", write: false },
-  "tweet.write": { ar: "النشر (بموافقتك)", en: "Post (you approve each)", write: true },
+  "tweet.write": {
+    ar: "النشر (بموافقتك)",
+    en: "Post (you approve each)",
+    write: true,
+  },
   "users.read": { ar: "قراءة الحساب", en: "Read the account", write: false },
-  "offline.access": { ar: "البقاء متصلاً دون إعادة الدخول", en: "Stay connected without signing in again", write: false },
+  "offline.access": {
+    ar: "البقاء متصلاً دون إعادة الدخول",
+    en: "Stay connected without signing in again",
+    write: false,
+  },
   pages_show_list: { ar: "عرض صفحاتك", en: "List your pages", write: false },
-  pages_read_engagement: { ar: "قراءة تفاعل الصفحات", en: "Read page engagement", write: false },
-  pages_manage_posts: { ar: "نشر منشورات الصفحات (بموافقتك)", en: "Publish page posts (you approve each)", write: true },
-  instagram_basic: { ar: "قراءة حساب Instagram", en: "Read the Instagram account", write: false },
-  instagram_content_publish: { ar: "النشر على Instagram (بموافقتك)", en: "Publish to Instagram (you approve each)", write: true },
-  read_products: { ar: "قراءة منتجات المتجر", en: "Read store products", write: false },
-  read_orders: { ar: "قراءة طلبات المتجر", en: "Read store orders", write: false },
+  pages_read_engagement: {
+    ar: "قراءة تفاعل الصفحات",
+    en: "Read page engagement",
+    write: false,
+  },
+  pages_manage_posts: {
+    ar: "نشر منشورات الصفحات (بموافقتك)",
+    en: "Publish page posts (you approve each)",
+    write: true,
+  },
+  instagram_basic: {
+    ar: "قراءة حساب Instagram",
+    en: "Read the Instagram account",
+    write: false,
+  },
+  instagram_content_publish: {
+    ar: "النشر على Instagram (بموافقتك)",
+    en: "Publish to Instagram (you approve each)",
+    write: true,
+  },
+  read_products: {
+    ar: "قراءة منتجات المتجر",
+    en: "Read store products",
+    write: false,
+  },
+  read_orders: {
+    ar: "قراءة طلبات المتجر",
+    en: "Read store orders",
+    write: false,
+  },
   "channels:read": { ar: "عرض القنوات", en: "List channels", write: false },
-  "team:read": { ar: "قراءة بيانات مساحة العمل", en: "Read workspace info", write: false },
-  "chat:write": { ar: "إرسال رسائل (بموافقتك)", en: "Send messages (you approve each)", write: true },
-  read_content: { ar: "قراءة الصفحات التي تختارها", en: "Read the pages you choose", write: false },
-  offline: { ar: "البقاء متصلاً دون إعادة الدخول", en: "Stay connected without signing in again", write: false },
-  "workspaces:read": { ar: "قراءة مساحات العمل", en: "Read workspaces", write: false },
+  "team:read": {
+    ar: "قراءة بيانات مساحة العمل",
+    en: "Read workspace info",
+    write: false,
+  },
+  "chat:write": {
+    ar: "إرسال رسائل (بموافقتك)",
+    en: "Send messages (you approve each)",
+    write: true,
+  },
+  read_content: {
+    ar: "قراءة الصفحات التي تختارها",
+    en: "Read the pages you choose",
+    write: false,
+  },
+  offline: {
+    ar: "البقاء متصلاً دون إعادة الدخول",
+    en: "Stay connected without signing in again",
+    write: false,
+  },
+  "workspaces:read": {
+    ar: "قراءة مساحات العمل",
+    en: "Read workspaces",
+    write: false,
+  },
   "projects:read": { ar: "قراءة المشاريع", en: "Read projects", write: false },
-  oauth: { ar: "ربط الحساب بزوكا", en: "Link the account to ZOOKA", write: false },
-  "crm.objects.contacts.read": { ar: "قراءة جهات الاتصال", en: "Read contacts", write: false },
-  "crm.objects.deals.read": { ar: "قراءة الصفقات", en: "Read deals", write: false },
-  "data.records:read": { ar: "قراءة سجلات الجداول التي تختارها", en: "Read records in the bases you choose", write: false },
-  "schema.bases:read": { ar: "قراءة أسماء القواعد والجداول", en: "Read base and table names", write: false },
+  oauth: {
+    ar: "ربط الحساب بزوكا",
+    en: "Link the account to ZOOKA",
+    write: false,
+  },
+  "crm.objects.contacts.read": {
+    ar: "قراءة جهات الاتصال",
+    en: "Read contacts",
+    write: false,
+  },
+  "crm.objects.deals.read": {
+    ar: "قراءة الصفقات",
+    en: "Read deals",
+    write: false,
+  },
+  "data.records:read": {
+    ar: "قراءة سجلات الجداول التي تختارها",
+    en: "Read records in the bases you choose",
+    write: false,
+  },
+  "schema.bases:read": {
+    ar: "قراءة أسماء القواعد والجداول",
+    en: "Read base and table names",
+    write: false,
+  },
 };
 
 function lines(scopes: string[]): ScopeLine[] {
   return scopes.map((scope) => ({
     scope,
-    ...(SCOPE_TEXT[scope] ?? { ar: scope, en: scope, write: /write|manage|publish|send|events/i.test(scope) }),
+    ...(SCOPE_TEXT[scope] ?? {
+      ar: scope,
+      en: scope,
+      write: /write|manage|publish|send|events/i.test(scope),
+    }),
   }));
 }
 
 function withQuery(url: string, extra: Record<string, string>): string {
   const [path, query = ""] = url.split("?");
   const params = new URLSearchParams(query);
-  for (const [key, value] of Object.entries(extra)) params.set(key, value);
+  for (const [key, value] of Object.entries(extra)) {
+    params.set(key, value);
+  }
   const text = params.toString();
   return text ? `${path}?${text}` : path;
 }
 
 /** How this provider connects, what it asks for, and where the button goes. */
-export function connectPlanFor(providerId: string, returnTo?: string | null): ConnectPlan {
+export function connectPlanFor(
+  providerId: string,
+  returnTo?: string | null
+): ConnectPlan {
   const settings = `/settings/integrations#${providerId}`;
 
   if (GOOGLE_PRODUCTS.has(providerId)) {
@@ -106,12 +233,21 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
       providerId,
       method: "oauth",
       connectUrl,
-      readOnlyConnectUrl: calendar ? null : withQuery(connectUrl, { access: "read" }),
-      scopes: lines([GOOGLE_DRIVE_SCOPE, GOOGLE_GMAIL_SCOPE, GOOGLE_GMAIL_SEND_SCOPE, GOOGLE_CALENDAR_SCOPE]),
-      readOnlyNote: calendar ? {
-        ar: "ربط التقويم يتطلب الموافقة على صلاحية التقويم. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
-        en: "Connecting Calendar requires permission for calendar events. The Drive and Gmail read-only option does not connect Calendar.",
-      } : null,
+      readOnlyConnectUrl: calendar
+        ? null
+        : withQuery(connectUrl, { access: "read" }),
+      scopes: lines([
+        GOOGLE_DRIVE_SCOPE,
+        GOOGLE_GMAIL_SCOPE,
+        GOOGLE_GMAIL_SEND_SCOPE,
+        GOOGLE_CALENDAR_SCOPE,
+      ]),
+      readOnlyNote: calendar
+        ? {
+            ar: "ربط التقويم يتطلب الموافقة على صلاحية التقويم. خيار القراءة لـ Drive وGmail لا يربط التقويم.",
+            en: "Connecting Calendar requires permission for calendar events. The Drive and Gmail read-only option does not connect Calendar.",
+          }
+        : null,
       needsPastedSecret: false,
     };
   }
@@ -144,7 +280,10 @@ export function connectPlanFor(providerId: string, returnTo?: string | null): Co
   }
 
   // One-click consent for apps that used to need a pasted token, once ZOOKA's app is registered.
-  if (isAppConnectProviderId(providerId) && isAppConnectConfigured(providerId)) {
+  if (
+    isAppConnectProviderId(providerId) &&
+    isAppConnectConfigured(providerId)
+  ) {
     const safe = safeReturnPath(returnTo ?? null);
     const back = safe ? `?returnTo=${encodeURIComponent(safe)}` : "";
     return {
@@ -224,14 +363,18 @@ export const N8N_WEBHOOK_TEMPLATE = {
       position: [0, 0],
     },
     {
-      parameters: { values: { string: [{ name: "status", value: "received" }] } },
+      parameters: {
+        values: { string: [{ name: "status", value: "received" }] },
+      },
       name: "Reply",
       type: "n8n-nodes-base.set",
       typeVersion: 3,
       position: [260, 0],
     },
   ],
-  connections: { "ZOOKA webhook": { main: [[{ node: "Reply", type: "main", index: 0 }]] } },
+  connections: {
+    "ZOOKA webhook": { main: [[{ node: "Reply", type: "main", index: 0 }]] },
+  },
 } as const;
 
 export function mcpClientTemplate(origin: string) {

@@ -4,10 +4,9 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
-
-import * as schema from "@/lib/db/schema";
 import { agentAllowsTool } from "@/lib/agents/agent-tools";
 import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
+import { schema } from "./drizzle-fixture";
 
 /**
  * Can the internal-write allowlist be used to get around a permission or an approval?
@@ -17,7 +16,9 @@ import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
  * approval". Both of those are separate gates, and these tests hold them apart.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof drizzle>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
@@ -26,8 +27,13 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 
+import {
+  claimTask,
+  createTask,
+  decideApproval,
+  requestApproval,
+} from "@/lib/agents/command-center";
 import { WORKER_TOOLS } from "@/lib/agents/worker";
-import { claimTask, createTask, decideApproval, requestApproval } from "@/lib/agents/command-center";
 
 const WRITE_TOOL = "project_document_create";
 const ORG = "org-alpha";
@@ -49,7 +55,9 @@ const agent = () =>
 async function apply(sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await pg.exec(statement);
+    if (statement) {
+      await pg.exec(statement);
+    }
   }
 }
 
@@ -64,7 +72,9 @@ beforeAll(async () => {
     "pending/0040_agent_tools_and_instructions.sql",
     "pending/0041_workspace_projects.sql",
   ]) {
-    await apply(readFileSync(join(process.cwd(), "lib/db/migrations", file), "utf8"));
+    await apply(
+      readFileSync(join(process.cwd(), "lib/db/migrations", file), "utf8")
+    );
   }
   db = drizzle(pg, { schema });
   holder.db = db;
@@ -75,7 +85,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ["AgentApproval", "AgentTask", "AgentDecision", "AgentIdentity"]) {
+  for (const table of [
+    "AgentApproval",
+    "AgentTask",
+    "AgentDecision",
+    "AgentIdentity",
+  ]) {
     await pg.exec(`delete from "${table}"`);
   }
   await pg.query(
@@ -87,29 +102,55 @@ beforeEach(async () => {
 
 describe("the allowlist grants the ability to write, nothing else", () => {
   test("a tool on the write list is still refused to an agent that was not granted it", () => {
-    assert.equal(INTERNAL_WRITE_TOOLS.has(WRITE_TOOL), true, "the tool must be allowlisted for this test to mean anything");
-    assert.equal(agentAllowsTool({ allowedTools: ["workspace_readiness_inspect"] }, WRITE_TOOL), false);
+    assert.equal(
+      INTERNAL_WRITE_TOOLS.has(WRITE_TOOL),
+      true,
+      "the tool must be allowlisted for this test to mean anything"
+    );
+    assert.equal(
+      agentAllowsTool(
+        { allowedTools: ["workspace_readiness_inspect"] },
+        WRITE_TOOL
+      ),
+      false
+    );
     assert.equal(agentAllowsTool({ allowedTools: [] }, WRITE_TOOL), false);
-    assert.equal(agentAllowsTool({ allowedTools: [WRITE_TOOL] }, WRITE_TOOL), true);
+    assert.equal(
+      agentAllowsTool({ allowedTools: [WRITE_TOOL] }, WRITE_TOOL),
+      true
+    );
   });
 
   test("an assigned agent gets the write tool and nothing else", () => {
     const assigned = { allowedTools: [WRITE_TOOL] };
     assert.equal(agentAllowsTool(assigned, WRITE_TOOL), true);
-    assert.equal(agentAllowsTool(assigned, "workspace_readiness_inspect"), false, "one grant must not imply another");
+    assert.equal(
+      agentAllowsTool(assigned, "workspace_readiness_inspect"),
+      false,
+      "one grant must not imply another"
+    );
   });
 
   test("every writing tool in the registry is on the list, and the list holds no phantom", () => {
-    const writers = Object.values(WORKER_TOOLS).filter((tool) => !tool.readOnly).map((tool) => tool.name);
+    const writers = Object.values(WORKER_TOOLS)
+      .filter((tool) => !tool.readOnly)
+      .map((tool) => tool.name);
     assert.deepEqual(writers.sort(), [...INTERNAL_WRITE_TOOLS].sort());
     for (const name of INTERNAL_WRITE_TOOLS) {
-      assert.ok(WORKER_TOOLS[name], `${name} is allowlisted but not registered as a tool`);
-      assert.equal(WORKER_TOOLS[name].internalWrite, true, `${name} is allowlisted without declaring internalWrite`);
+      assert.ok(
+        WORKER_TOOLS[name],
+        `${name} is allowlisted but not registered as a tool`
+      );
+      assert.equal(
+        WORKER_TOOLS[name].internalWrite,
+        true,
+        `${name} is allowlisted without declaring internalWrite`
+      );
     }
   });
 
   test("an unknown tool name is not in the registry at all", () => {
-    assert.equal(WORKER_TOOLS["project_document_delete"], undefined);
+    assert.equal(WORKER_TOOLS.project_document_delete, undefined);
   });
 });
 
@@ -119,15 +160,24 @@ describe("the allowlist does not bypass approval", () => {
       organizationId: ORG,
       title: `write: ${WRITE_TOOL}`,
       instruction: "produce the document",
-      payload: { tool: WRITE_TOOL, projectId: "11111111-1111-4111-8111-111111111112" },
+      payload: {
+        tool: WRITE_TOOL,
+        projectId: "11111111-1111-4111-8111-111111111112",
+      },
       approvalRequired: true,
       createdBy: "owner-1",
     });
-    await requestApproval(agent(), { organizationId: ORG, taskId: task.id, reason: "a document will be written" });
+    await requestApproval(agent(), {
+      organizationId: ORG,
+      taskId: task.id,
+      reason: "a document will be written",
+    });
 
     const blocked = await claimTask(agent(), task.id);
     assert.equal(blocked.ok, false);
-    if (!blocked.ok) assert.equal(blocked.error, "approval_required");
+    if (!blocked.ok) {
+      assert.equal(blocked.error, "approval_required");
+    }
 
     const [approval] = await db.select().from(schema.agentApproval).limit(1);
     await decideApproval({
@@ -138,7 +188,11 @@ describe("the allowlist does not bypass approval", () => {
     });
 
     const allowed = await claimTask(agent(), task.id);
-    assert.equal(allowed.ok, true, "after the decision the same task becomes claimable");
+    assert.equal(
+      allowed.ok,
+      true,
+      "after the decision the same task becomes claimable"
+    );
   });
 
   test("a rejected write task stays unclaimable", async () => {
@@ -150,7 +204,11 @@ describe("the allowlist does not bypass approval", () => {
       approvalRequired: true,
       createdBy: "owner-1",
     });
-    await requestApproval(agent(), { organizationId: ORG, taskId: task.id, reason: "a document will be written" });
+    await requestApproval(agent(), {
+      organizationId: ORG,
+      taskId: task.id,
+      reason: "a document will be written",
+    });
     const [approval] = await db.select().from(schema.agentApproval).limit(1);
     await decideApproval({
       organizationId: ORG,
@@ -162,6 +220,8 @@ describe("the allowlist does not bypass approval", () => {
 
     const result = await claimTask(agent(), task.id);
     assert.equal(result.ok, false);
-    if (!result.ok) assert.equal(result.error, "approval_rejected");
+    if (!result.ok) {
+      assert.equal(result.error, "approval_rejected");
+    }
   });
 });

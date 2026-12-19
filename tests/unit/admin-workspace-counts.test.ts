@@ -15,9 +15,11 @@ const state: {
   executes: number;
 } = { batchRow: null, batchFails: false, batchError: null, executes: 0 };
 
-const chain: unknown = new Proxy(function () {} as unknown as object, {
+const chain: unknown = new Proxy((() => undefined) as unknown as object, {
   get: (_target, property) => {
-    if (property === "then") return (resolve: (value: unknown) => void) => resolve([]);
+    if (property === "then") {
+      return (resolve: (value: unknown) => void) => resolve([]);
+    }
     return () => chain;
   },
   apply: () => chain,
@@ -27,14 +29,21 @@ vi.mock("@/lib/db/queries", () => ({
   adminDb: () => ({
     execute: async () => {
       state.executes += 1;
-      if (state.batchError) throw state.batchError;
-      if (state.batchFails) throw new Error('relation "AgentTask" does not exist');
+      if (state.batchError) {
+        throw state.batchError;
+      }
+      if (state.batchFails) {
+        throw new Error('relation "AgentTask" does not exist');
+      }
       return state.batchRow ? [state.batchRow] : [{}];
     },
     select: () => chain,
   }),
   getAdminUsers: async () => [],
-  getWorkspaceBilling: async () => ({ subscription: null, usage: { messages: 0, agentRuns: 0, webSearches: 0 } }),
+  getWorkspaceBilling: async () => ({
+    subscription: null,
+    usage: { messages: 0, agentRuns: 0, webSearches: 0 },
+  }),
 }));
 
 const { readWorkspaceCounts } = await import("@/lib/admin/workspace-counts");
@@ -99,7 +108,9 @@ describe("workspace counts", () => {
     expect(state.executes).toBe(1);
     expect(section.metrics).toHaveLength(15);
     const chats = section.metrics.find((metric) => metric.key === "chats");
-    const open = section.metrics.find((metric) => metric.key === "agent_tasks_pending");
+    const open = section.metrics.find(
+      (metric) => metric.key === "agent_tasks_pending"
+    );
     expect(chats?.value).toBe(119);
     expect(chats?.state).toBe("ok");
     expect(open?.value).toBe(3);

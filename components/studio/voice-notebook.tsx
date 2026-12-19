@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { speakText, stopSpeaking } from "@/hooks/use-voice-mode";
 import styles from "./studio.module.css";
 
-type Recognition = {
+interface Recognition {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -18,7 +18,7 @@ type Recognition = {
     | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
-};
+}
 function engine() {
   const w = window as unknown as {
     SpeechRecognition?: new () => Recognition;
@@ -42,7 +42,9 @@ export function VoiceNotebook() {
     setSupported(window.isSecureContext && !!engine());
     setTts("speechSynthesis" in window);
     return () => {
-      if (timer.current) clearTimeout(timer.current);
+      if (timer.current) {
+        clearTimeout(timer.current);
+      }
       if (ref.current) {
         ref.current.onresult = null;
         ref.current.onerror = null;
@@ -54,7 +56,9 @@ export function VoiceNotebook() {
   }, []);
   const start = () => {
     const Ctor = engine();
-    if (!Ctor || ref.current || !consent) return;
+    if (!Ctor || ref.current || !consent) {
+      return;
+    }
     stopSpeaking();
     base.current = text.trim();
     setLive("");
@@ -67,10 +71,12 @@ export function VoiceNotebook() {
     r.onresult = (event) => {
       let final = "";
       let interim = "";
-      for (let i = 0; i < event.results.length; i++) {
-        const item = event.results[i];
-        if (item.isFinal) final += ` ${item[0].transcript}`;
-        else interim += ` ${item[0].transcript}`;
+      for (const item of Array.from(event.results)) {
+        if (item.isFinal) {
+          final += ` ${item[0].transcript}`;
+        } else {
+          interim += ` ${item[0].transcript}`;
+        }
       }
       setText(`${base.current} ${final}`.trim().slice(0, 6000));
       setLive(interim.trim());
@@ -85,7 +91,9 @@ export function VoiceNotebook() {
       ref.current = null;
       setListening(false);
       setLive("");
-      if (timer.current) clearTimeout(timer.current);
+      if (timer.current) {
+        clearTimeout(timer.current);
+      }
     };
     try {
       r.start();
@@ -189,10 +197,11 @@ export function VoiceNotebook() {
           className={styles.secondary}
           disabled={!tts || !text.trim() || listening}
           onClick={() => {
-            if (!speakText(text, lang))
+            if (!speakText(text, lang)) {
               setMessage(
                 "القراءة غير متاحة أو النص فارغ. أصوات الجهاز قد لا تدعم العربية."
               );
+            }
           }}
           type="button"
         >
@@ -209,7 +218,9 @@ export function VoiceNotebook() {
         <button
           className={styles.secondary}
           disabled={!text.trim() || listening}
-          onClick={() => void copy()}
+          onClick={() => {
+            copy();
+          }}
           type="button"
         >
           <Copy size={16} /> نسخ النص

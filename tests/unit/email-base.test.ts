@@ -36,7 +36,10 @@ describe("mail links land on a domain a recipient can actually open", () => {
       CANONICAL_APP_ORIGIN
     );
     expect(
-      resolveEmailBase({ EMAIL_PUBLIC_BASE_URL: "  ", NEXT_PUBLIC_APP_URL: "//x" })
+      resolveEmailBase({
+        EMAIL_PUBLIC_BASE_URL: "  ",
+        NEXT_PUBLIC_APP_URL: "//x",
+      })
     ).toBe(CANONICAL_APP_ORIGIN);
   });
 });

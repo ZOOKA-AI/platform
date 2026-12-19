@@ -9,18 +9,19 @@
  * availability endpoint reports as servable, so it can never point at a dead id.
  */
 
-export type AgentPreset = {
+export interface AgentPreset {
   id: string;
   /** Preference order; the first id that is not in the unavailable set wins. */
   modelIds: readonly string[];
   label: { ar: string; en: string };
   prompt: { ar: string; en: string };
-};
+}
 
 /** Order matters: the first servable model is used, so keep the best first. */
 const SERVABLE_ORDER = [
   "openai/gpt-4.1-mini",
   "google/gemini-2.5-flash-lite",
+  "groq/gpt-oss-120b",
 ] as const;
 
 export const agentPresets: readonly AgentPreset[] = [

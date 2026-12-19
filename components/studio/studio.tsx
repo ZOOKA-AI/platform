@@ -63,6 +63,7 @@ import { ProviderIcon } from "./provider-icon";
 import { ScreenRecorder } from "./screen-recorder";
 import styles from "./studio.module.css";
 import { TaskBoard } from "./task-board";
+import { useStudioConfirmation } from "./use-studio-confirmation";
 import { VoiceNotebook } from "./voice-notebook";
 
 const sectionIcons = [
@@ -130,6 +131,9 @@ export function Studio({
   lang?: "ar" | "en";
 }) {
   const t = (ar: string, en: string) => (lang === "en" ? en : ar);
+  // The initial project must not reload over unsaved edits on a language change.
+  const [openingText] = useState(() => t);
+  const { confirmation, requestConfirmation } = useStudioConfirmation(lang);
   const router = useRouter();
   const createDialog = useRef<HTMLDialogElement>(null);
 
@@ -137,7 +141,9 @@ export function Studio({
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   useEffect(() => {
-    if (actionsOpen) createDialog.current?.showModal();
+    if (actionsOpen) {
+      createDialog.current?.showModal();
+    }
   }, [actionsOpen]);
   const [projects, setProjects] = useState<LocalProject[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -185,7 +191,10 @@ export function Studio({
         local = parseLocalProjects(localStorage.getItem(PROJECT_STORAGE_KEY));
       } catch {
         setNotice(
-          t("التخزين المحلي غير متاح.", "Local storage is unavailable.")
+          openingText(
+            "التخزين المحلي غير متاح.",
+            "Local storage is unavailable."
+          )
         );
       }
       try {
@@ -229,23 +238,29 @@ export function Studio({
           setPreviewCode(saved.html);
           setProjectName(saved.name);
           setActiveProjectId(saved.id);
-        } else
+        } else {
           setNotice(
-            t(
+            openingText(
               "لم يُعثر على هذا المشروع في هذا المتصفح.",
               "This project was not found in this browser."
             )
           );
+        }
       } catch {
         setNotice(
-          t("تعذّر فتح المشروع المحلي.", "Could not open the local project.")
+          openingText(
+            "تعذّر فتح المشروع المحلي.",
+            "Could not open the local project."
+          )
         );
       }
     }
-  }, []);
+  }, [openingText]);
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty) {
+      return;
+    }
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
@@ -254,7 +269,9 @@ export function Studio({
   }, [dirty]);
 
   useEffect(() => {
-    if (!actionsOpen && !menuOpen && !inspectorOpen) return;
+    if (!actionsOpen && !menuOpen && !inspectorOpen) {
+      return;
+    }
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setActionsOpen(false);
@@ -267,18 +284,22 @@ export function Studio({
   }, [actionsOpen, menuOpen, inspectorOpen]);
 
   const navigate = (id: StudioSection) => {
-    if (
-      dirty &&
-      !window.confirm(
-        t(
+    const leave = () => {
+      setMenuOpen(false);
+      router.push(sectionHref(id));
+    };
+    if (dirty) {
+      requestConfirmation({
+        message: t(
           "لديك تعديلات غير محفوظة. هل تريد مغادرة المحرر؟",
           "You have unsaved changes. Leave the editor?"
-        )
-      )
-    )
+        ),
+        label: t("مغادرة", "Leave"),
+        accept: leave,
+      });
       return;
-    setMenuOpen(false);
-    router.push(sectionHref(id));
+    }
+    leave();
   };
   const persist = (next: LocalProject[]) => {
     try {
@@ -297,7 +318,9 @@ export function Studio({
   };
 
   const saveToCloud = async () => {
-    if (!projectName.trim() || !code) return;
+    if (!projectName.trim() || !code) {
+      return;
+    }
     try {
       const res = await fetch("/api/studio/projects", {
         method: "POST",
@@ -378,18 +401,23 @@ export function Studio({
     }
   };
   const openTemplate = (id: string) => {
-    if (!templateIds.has(id)) return;
-    if (
-      dirty &&
-      !window.confirm(
-        t(
+    if (!templateIds.has(id)) {
+      return;
+    }
+    const open = () =>
+      window.location.assign(`/studio/code?template=${encodeURIComponent(id)}`);
+    if (dirty) {
+      requestConfirmation({
+        message: t(
           "فتح القالب سيستبدل تعديلاتك غير المحفوظة. متابعة؟",
           "Opening the template replaces your unsaved changes. Continue?"
-        )
-      )
-    )
+        ),
+        label: t("فتح القالب", "Open template"),
+        accept: open,
+      });
       return;
-    window.location.assign(`/studio/code?template=${encodeURIComponent(id)}`);
+    }
+    open();
   };
   const currentSection = studioSections.find((s) => s.id === section);
   const title = lang === "en" ? currentSection?.labelEn : currentSection?.label;
@@ -403,6 +431,7 @@ export function Studio({
       dir={lang === "en" ? "ltr" : "rtl"}
       lang={lang}
     >
+      {confirmation}
       <a className={styles.skip} href="#studio-main">
         {t("تخطَّ إلى المحتوى", "Skip to content")}
       </a>
@@ -696,21 +725,21 @@ export function Studio({
           {section === "projects" && (
             <>
               <PageHeading
+                description={t(
+                  "ملفات HTML محفوظة في هذا المتصفح فقط. لا مزامنة سحابية في هذه النسخة.",
+                  "HTML files saved in this browser only. No cloud sync in this version."
+                )}
                 eyebrow={t(
                   "كل فكرة تستحق مساحة",
                   "Every idea deserves a space"
                 )}
                 title={t("مشاريعك", "Your projects")}
-                description={t(
-                  "ملفات HTML محفوظة في هذا المتصفح فقط. لا مزامنة سحابية في هذه النسخة.",
-                  "HTML files saved in this browser only. No cloud sync in this version."
-                )}
               />
               <div className={styles.toolbar}>
                 <SearchField
-                  value={query}
                   onChange={setQuery}
                   placeholder={t("ابحث عن مشروع…", "Search projects…")}
+                  value={query}
                 />
                 <button
                   className={styles.primary}
@@ -722,87 +751,90 @@ export function Studio({
               </div>
               <ProjectTransfer
                 lang={lang}
+                onNotice={setNotice}
+                onSave={persist}
                 projects={projects}
                 ready={loaded}
-                onSave={persist}
-                onNotice={setNotice}
               />
-              {!loaded ? (
+              {loaded ? (
+                filteredProjects.length === 0 ? (
+                  <div className={styles.empty}>
+                    <FolderOpen size={40} />
+                    <h2>
+                      {query
+                        ? t("لا توجد نتائج", "No results")
+                        : t(
+                            "هنا تبدأ حكاية مشروعك",
+                            "Your project story starts here"
+                          )}
+                    </h2>
+                    <p>
+                      {query
+                        ? t("جرّب اسماً آخر.", "Try another name.")
+                        : t(
+                            "اختر قالباً، عدّل الكود ثم احفظ مشروعك ليظهر هنا.",
+                            "Pick a template, edit the code, then save your project to see it here."
+                          )}
+                    </p>
+                    <button
+                      className={styles.secondary}
+                      onClick={() => navigate("templates")}
+                      type="button"
+                    >
+                      {t("استكشف القوالب", "Explore templates")}{" "}
+                      <ArrowUpLeft size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <div className={styles.quickGrid}>
+                    {filteredProjects.map((p) => (
+                      <article className={styles.projectCard} key={p.id}>
+                        <span className={`${styles.tileIcon} ${styles.mint}`}>
+                          <Code2 size={22} />
+                        </span>
+                        <h2>{p.name}</h2>
+                        <p>
+                          {t("آخر حفظ:", "Last saved:")}{" "}
+                          {new Date(p.updatedAt).toLocaleString(
+                            lang === "en" ? "en-US" : "ar"
+                          )}
+                        </p>
+                        <div className={styles.row}>
+                          <a
+                            className={styles.secondary}
+                            href={`/studio/code?project=${encodeURIComponent(p.id)}`}
+                          >
+                            {t("فتح المحرر", "Open editor")}
+                          </a>
+                          <button
+                            aria-label={`${t("حذف", "Delete")} ${p.name}`}
+                            className={styles.iconButton}
+                            onClick={() => {
+                              requestConfirmation({
+                                message:
+                                  lang === "en"
+                                    ? `Delete “${p.name}” from this browser? This cannot be undone.`
+                                    : `حذف «${p.name}» من هذا المتصفح؟ لا يمكن التراجع.`,
+                                label: t("حذف", "Delete"),
+                                accept: () =>
+                                  persist(
+                                    projects.filter((item) => item.id !== p.id)
+                                  ),
+                              });
+                            }}
+                            type="button"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )
+              ) : (
                 <p>
                   {t("جارٍ قراءة المشاريع المحلية…", "Reading local projects…")}
                 </p>
-              ) : filteredProjects.length === 0 ? (
-                <div className={styles.empty}>
-                  <FolderOpen size={40} />
-                  <h2>
-                    {query
-                      ? t("لا توجد نتائج", "No results")
-                      : t(
-                          "هنا تبدأ حكاية مشروعك",
-                          "Your project story starts here"
-                        )}
-                  </h2>
-                  <p>
-                    {query
-                      ? t("جرّب اسماً آخر.", "Try another name.")
-                      : t(
-                          "اختر قالباً، عدّل الكود ثم احفظ مشروعك ليظهر هنا.",
-                          "Pick a template, edit the code, then save your project to see it here."
-                        )}
-                  </p>
-                  <button
-                    className={styles.secondary}
-                    onClick={() => navigate("templates")}
-                    type="button"
-                  >
-                    {t("استكشف القوالب", "Explore templates")}{" "}
-                    <ArrowUpLeft size={16} />
-                  </button>
-                </div>
-              ) : (
-                <div className={styles.quickGrid}>
-                  {filteredProjects.map((p) => (
-                    <article className={styles.projectCard} key={p.id}>
-                      <span className={`${styles.tileIcon} ${styles.mint}`}>
-                        <Code2 size={22} />
-                      </span>
-                      <h2>{p.name}</h2>
-                      <p>
-                        {t("آخر حفظ:", "Last saved:")}{" "}
-                        {new Date(p.updatedAt).toLocaleString(
-                          lang === "en" ? "en-US" : "ar"
-                        )}
-                      </p>
-                      <div className={styles.row}>
-                        <a
-                          className={styles.secondary}
-                          href={`/studio/code?project=${encodeURIComponent(p.id)}`}
-                        >
-                          {t("فتح المحرر", "Open editor")}
-                        </a>
-                        <button
-                          aria-label={`${t("حذف", "Delete")} ${p.name}`}
-                          className={styles.iconButton}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                lang === "en"
-                                  ? `Delete “${p.name}” from this browser? This cannot be undone.`
-                                  : `حذف «${p.name}» من هذا المتصفح؟ لا يمكن التراجع.`
-                              )
-                            )
-                              persist(
-                                projects.filter((item) => item.id !== p.id)
-                              );
-                          }}
-                          type="button"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
               )}
             </>
           )}
@@ -811,12 +843,12 @@ export function Studio({
           {section === "extensions" && (
             <>
               <PageHeading
-                eyebrow={t("قابل للتوسّع", "Extensible")}
-                title={t("مساحة التطوير", "Developer space")}
                 description={t(
                   "أماكن محجوزة لإضافات مستقبلية. ليست ميزات مفعّلة أو وعود مواعيد؛ لن تظهر أزرار تشغيل قبل تنفيذ كل إضافة واختبارها.",
                   "Reserved slots for future extensions. They are not live features or promised dates; no run buttons appear until each extension is built and tested."
                 )}
+                eyebrow={t("قابل للتوسّع", "Extensible")}
+                title={t("مساحة التطوير", "Developer space")}
               />
               <div className={styles.quickGrid}>
                 {studioExtensionSlots.map((slot) => (
@@ -847,12 +879,12 @@ export function Studio({
           {section === "media" && (
             <>
               <PageHeading
-                eyebrow={t("أدوات بإذن واضح", "Tools with clear permission")}
-                title={t("الصوت وتسجيل الشاشة", "Voice and screen recording")}
                 description={t(
                   "إملاء وقراءة من المتصفح وتسجيل ملف من المصدر الذي تختاره. لا اتصال صوتي حي بنموذج، ولا مراقبة للشاشة أو تشغيل خفي.",
                   "Dictation and read-aloud in the browser, and recording a file from the source you choose. No live voice call to a model, no screen monitoring, nothing runs in the background."
                 )}
+                eyebrow={t("أدوات بإذن واضح", "Tools with clear permission")}
+                title={t("الصوت وتسجيل الشاشة", "Voice and screen recording")}
               />
               <VoiceNotebook />
               <ScreenRecorder />
@@ -862,12 +894,12 @@ export function Studio({
           {section === "templates" && (
             <>
               <PageHeading
-                eyebrow={t("لا تبدأ من الصفر", "Don't start from zero")}
-                title={t("قوالب تصنع انطلاقتك", "Templates that launch you")}
                 description={t(
                   "ستة قوالب HTML مستقلة. افتح القالب، غيّر النصوص والألوان، ثم نزّل الكود.",
                   "Six standalone HTML templates. Open one, change the text and colours, then download the code."
                 )}
+                eyebrow={t("لا تبدأ من الصفر", "Don't start from zero")}
+                title={t("قوالب تصنع انطلاقتك", "Templates that launch you")}
               />
               <TemplateGrid lang={lang} onOpen={openTemplate} />
               <div className={styles.releaseNote}>
@@ -884,12 +916,12 @@ export function Studio({
           {section === "code" && (
             <>
               <PageHeading
-                eyebrow={t("مساحة البناء", "Build space")}
-                title={t("الكود، ثم النتيجة", "The code, then the result")}
                 description={t(
                   "محرر HTML حقيقي ومعاينة معزولة. لا تُنفَّذ السكربتات ولا تُرسل النماذج ولا تُحمّل موارد خارجية في المعاينة.",
                   "A real HTML editor with an isolated preview. Scripts do not run, forms do not submit and no external resources load in the preview."
                 )}
+                eyebrow={t("مساحة البناء", "Build space")}
+                title={t("الكود، ثم النتيجة", "The code, then the result")}
               />
               <div className={styles.editorToolbar}>
                 <input
@@ -940,16 +972,16 @@ export function Studio({
                 <div className={styles.editorTop}>
                   <div className={styles.segment}>
                     <button
-                      disabled={!loaded}
                       aria-pressed={editorTab === "preview"}
+                      disabled={!loaded}
                       onClick={() => setEditorTab("preview")}
                       type="button"
                     >
                       <Globe2 size={16} /> {t("المعاينة", "Preview")}
                     </button>
                     <button
-                      disabled={!loaded}
                       aria-pressed={editorTab === "code"}
+                      disabled={!loaded}
                       onClick={() => setEditorTab("code")}
                       type="button"
                     >
@@ -1036,12 +1068,12 @@ export function Studio({
           {section === "integrations" && (
             <>
               <PageHeading
-                eyebrow={t("أدواتك، في مكان واحد", "Your tools, in one place")}
-                title={t("مركز التكاملات", "Integrations hub")}
                 description={t(
                   "ابحث عن أدواتك، وافتح إعداد الربط المتاح. لا يعني ظهور أيقونة أن الخدمة متصلة أو أن الوكيل يستطيع تنفيذ كل عملياتها.",
                   "Find your tools and open the available connection setup. An icon here does not mean the service is connected or that the agent can perform all of its operations."
                 )}
+                eyebrow={t("أدواتك، في مكان واحد", "Your tools, in one place")}
+                title={t("مركز التكاملات", "Integrations hub")}
               />
               <div className={styles.integrationBanner}>
                 <ShieldCheck size={28} />
@@ -1066,12 +1098,12 @@ export function Studio({
               </div>
               <div className={styles.toolbar}>
                 <SearchField
-                  value={query}
                   onChange={setQuery}
                   placeholder={t(
                     "ابحث عن n8n، واتساب، GitHub…",
                     "Search n8n, WhatsApp, GitHub…"
                   )}
+                  value={query}
                 />
                 <label className={styles.selectLabel}>
                   {t("التصنيف", "Category")}
@@ -1207,15 +1239,15 @@ export function Studio({
           {section === "browser" && (
             <>
               <PageHeading
+                description={t(
+                  "المعاينة المحلية متاحة الآن. جلسات المتصفح البعيد التفاعلية تحتاج خدمة تشغيل منفصلة ولم تُربط في هذه النسخة.",
+                  "The local preview is available now. Interactive remote browser sessions need a separate service that is not connected in this version."
+                )}
                 eyebrow={t(
                   "حدود واضحة، تجربة آمنة",
                   "Clear limits, safe experience"
                 )}
                 title={t("المتصفح", "Browser")}
-                description={t(
-                  "المعاينة المحلية متاحة الآن. جلسات المتصفح البعيد التفاعلية تحتاج خدمة تشغيل منفصلة ولم تُربط في هذه النسخة.",
-                  "The local preview is available now. Interactive remote browser sessions need a separate service that is not connected in this version."
-                )}
               />
               <div className={styles.browserFrame}>
                 <div className={styles.browserBar}>
@@ -1288,12 +1320,12 @@ export function Studio({
           {section === "profile" && (
             <>
               <PageHeading
-                eyebrow={t("هويتك ومساحتك", "Your identity and space")}
-                title={t("الملف الشخصي", "Profile")}
                 description={t(
                   "هذه صفحة مراجعة عامة؛ لا تعرض بيانات حسابك الحقيقي ولا تحمل أسرار مساحة العمل.",
                   "This is a public review page: it shows none of your real account data and holds no workspace secrets."
                 )}
+                eyebrow={t("هويتك ومساحتك", "Your identity and space")}
+                title={t("الملف الشخصي", "Profile")}
               />
               <div className={styles.profileCard}>
                 <span className={styles.largeAvatar}>Z</span>
@@ -1458,16 +1490,16 @@ export function Studio({
       )}
       {guideProvider && (
         <ProviderGuide
-          provider={guideProvider}
           onClose={() => setGuideProvider(null)}
+          provider={guideProvider}
         />
       )}
       {actionsOpen && (
         <dialog
-          ref={createDialog}
+          aria-labelledby="create-title"
           className={styles.modalBackdrop}
           onClose={() => setActionsOpen(false)}
-          aria-labelledby="create-title"
+          ref={createDialog}
         >
           <section className={styles.actionSheet}>
             <div className={styles.sectionHeading}>

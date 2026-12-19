@@ -21,7 +21,12 @@ function sql() {
   if (!url) {
     throw new Error("POSTGRES_URL is not configured");
   }
-  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions(), ...postgresTlsOptions(url) });
+  client = postgres(url, {
+    max: 1,
+    prepare: false,
+    ...poolLifecycleOptions(),
+    ...postgresTlsOptions(url),
+  });
   return client;
 }
 

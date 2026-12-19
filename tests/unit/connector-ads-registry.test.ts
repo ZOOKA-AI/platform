@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 
 import { AD_CONNECTOR_SPECS } from "@/lib/integrations/connectors/ads-registry";
+import { buildHeaders } from "@/lib/integrations/connectors/auth";
 import {
   CONNECTOR_SPECS,
   connectorProviderIds,
   getConnectorSpec,
 } from "@/lib/integrations/connectors/registry";
-import { buildHeaders } from "@/lib/integrations/connectors/auth";
 
 /**
  * The advertising and CRM set is data, so these tests check the data itself:
@@ -49,14 +50,24 @@ test("the new connectors add to the core set instead of replacing it", () => {
 
 test("every connector is https-only, documented, and read-only", () => {
   for (const spec of CONNECTOR_SPECS) {
-    assert.ok(spec.docsUrl.startsWith("https://"), `${spec.providerId} docsUrl`);
-    assert.ok(spec.labelAr.length > 1, `${spec.providerId} has no Arabic label`);
+    assert.ok(
+      spec.docsUrl.startsWith("https://"),
+      `${spec.providerId} docsUrl`
+    );
+    assert.ok(
+      spec.labelAr.length > 1,
+      `${spec.providerId} has no Arabic label`
+    );
     assert.ok(
       spec.writeStatus.length > 20,
       `${spec.providerId} must explain why writes are absent`
     );
     for (const operation of spec.operations) {
-      assert.equal(operation.kind, "read", `${spec.providerId}.${operation.id} is a write`);
+      assert.equal(
+        operation.kind,
+        "read",
+        `${spec.providerId}.${operation.id} is a write`
+      );
       assert.ok(
         operation.docsUrl?.startsWith("https://"),
         `${spec.providerId}.${operation.id} has no docs link`
@@ -79,7 +90,7 @@ test("verify URLs resolve to the provider's own host", () => {
     airtable: "api.airtable.com",
   };
   for (const [providerId, host] of Object.entries(hosts)) {
-    const spec = getConnectorSpec(providerId)!;
+    const spec = requireTestFixture(getConnectorSpec(providerId));
     const fields =
       providerId === "amazon_ads"
         ? spec.parse("tok|client|profile")
@@ -95,28 +106,56 @@ test("verify URLs resolve to the provider's own host", () => {
 });
 
 test("a credential missing its account id is refused before any request", () => {
-  for (const id of ["meta_ads", "tiktok_ads", "snapchat_ads", "linkedin_ads", "pinterest_ads", "reddit_ads", "x_ads"]) {
-    const spec = getConnectorSpec(id)!;
-    assert.throws(() => spec.parse("only-a-token"), /missing credential fields/, `${id}`);
+  for (const id of [
+    "meta_ads",
+    "tiktok_ads",
+    "snapchat_ads",
+    "linkedin_ads",
+    "pinterest_ads",
+    "reddit_ads",
+    "x_ads",
+  ]) {
+    const spec = requireTestFixture(getConnectorSpec(id));
+    assert.throws(
+      () => spec.parse("only-a-token"),
+      /missing credential fields/,
+      `${id}`
+    );
   }
-  assert.throws(() => getConnectorSpec("amazon_ads")!.parse("tok|client"), /missing credential fields/);
-  assert.throws(() => getConnectorSpec("airtable")!.parse("tok|appBase"), /missing credential fields/);
-  assert.throws(() => getConnectorSpec("hubspot")!.parse("   "), /missing credential fields/);
+  assert.throws(
+    () =>
+      requireTestFixture(getConnectorSpec("amazon_ads")).parse("tok|client"),
+    /missing credential fields/
+  );
+  assert.throws(
+    () => requireTestFixture(getConnectorSpec("airtable")).parse("tok|appBase"),
+    /missing credential fields/
+  );
+  assert.throws(
+    () => requireTestFixture(getConnectorSpec("hubspot")).parse("   "),
+    /missing credential fields/
+  );
 });
 
 test("headers carry the tenant token and nothing else", () => {
-  const linkedin = getConnectorSpec("linkedin_ads")!;
-  const linkedinHeaders = buildHeaders(linkedin, linkedin.parse("secret-token|123"));
+  const linkedin = requireTestFixture(getConnectorSpec("linkedin_ads"));
+  const linkedinHeaders = buildHeaders(
+    linkedin,
+    linkedin.parse("secret-token|123")
+  );
   assert.equal(linkedinHeaders.Authorization, "Bearer secret-token");
   assert.equal(linkedinHeaders["LinkedIn-Version"], "202411");
 
-  const tiktok = getConnectorSpec("tiktok_ads")!;
+  const tiktok = requireTestFixture(getConnectorSpec("tiktok_ads"));
   const tiktokHeaders = buildHeaders(tiktok, tiktok.parse("secret-token|123"));
   assert.equal(tiktokHeaders["Access-Token"], "secret-token");
   assert.equal(tiktokHeaders.Authorization, undefined);
 
-  const amazon = getConnectorSpec("amazon_ads")!;
-  const amazonHeaders = buildHeaders(amazon, amazon.parse("tok|client|profile"));
+  const amazon = requireTestFixture(getConnectorSpec("amazon_ads"));
+  const amazonHeaders = buildHeaders(
+    amazon,
+    amazon.parse("tok|client|profile")
+  );
   assert.equal(amazonHeaders.Authorization, "Bearer tok");
   assert.equal(amazonHeaders["Amazon-Advertising-API-ClientId"], "client");
   assert.equal(amazonHeaders["Amazon-Advertising-API-Scope"], "profile");
@@ -127,10 +166,16 @@ test("the agent sees a compact collection path for every list operation", () => 
   // purpose: declaring one would make the executor read a field that is not there.
   const bareArray = new Set(["amazon_ads"]);
   for (const id of ADS) {
-    const spec = getConnectorSpec(id)!;
-    const listOps = spec.operations.filter((operation) => operation.collectionPath);
+    const spec = requireTestFixture(getConnectorSpec(id));
+    const listOps = spec.operations.filter(
+      (operation) => operation.collectionPath
+    );
     if (bareArray.has(id)) {
-      assert.equal(listOps.length, 0, `${id} declares a path for an array response`);
+      assert.equal(
+        listOps.length,
+        0,
+        `${id} declares a path for an array response`
+      );
     } else {
       assert.ok(listOps.length >= 1, `${id} exposes no listable collection`);
     }

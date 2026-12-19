@@ -32,7 +32,7 @@ describe("studio review", () => {
       updatedAt: "2026-10-31T18:00:00Z",
     };
     expect(
-      parseLocalProjects(JSON.stringify([null, project, { id: "two" }])),
+      parseLocalProjects(JSON.stringify([null, project, { id: "two" }]))
     ).toEqual([project]);
   });
   it("ships complete, unique starter documents", () => {

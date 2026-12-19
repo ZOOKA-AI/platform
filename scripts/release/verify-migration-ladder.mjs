@@ -16,9 +16,10 @@
  *
  * Exit code 0 only when every check passes.
  */
-import { PGlite } from "@electric-sql/pglite";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
 
 const DUMP =
   process.argv.find((a) => a.startsWith("--dump="))?.slice(7) ||
@@ -26,12 +27,22 @@ const DUMP =
   "/tmp/schema17.sql";
 const MIGRATIONS = "lib/db/migrations";
 const PENDING = join(MIGRATIONS, "pending");
-const SEED_ONLY = ["User", "Organization", "OrganizationMember", "Chat", "Message_v2", "Document", "integration_connection"];
+const SEED_ONLY = [
+  "User",
+  "Organization",
+  "OrganizationMember",
+  "Chat",
+  "Message_v2",
+  "Document",
+  "integration_connection",
+];
 
 const checks = [];
 function check(name, ok, detail = "") {
   checks.push({ name, ok, detail });
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`);
+  console.log(
+    `${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`
+  );
 }
 
 const db = new PGlite();
@@ -89,7 +100,9 @@ function statements(sql) {
     }
     if (ch === ";") {
       const stmt = buf.trim();
-      if (stmt && !stmt.startsWith("--")) out.push(stmt);
+      if (stmt && !stmt.startsWith("--")) {
+        out.push(stmt);
+      }
       buf = "";
       i++;
       continue;
@@ -98,7 +111,9 @@ function statements(sql) {
     i++;
   }
   const tail = buf.trim();
-  if (tail && !tail.startsWith("--")) out.push(tail);
+  if (tail && !tail.startsWith("--")) {
+    out.push(tail);
+  }
   return out;
 }
 
@@ -131,17 +146,26 @@ async function loadProductionSchema() {
       stmt = stmt
         .replace(/(?:\w+\.)?vector\s*\(\s*\d+\s*\)/gi, "float8[]")
         .replace(/(?:\w+\.)?\bvector\b/gi, "float8[]");
-      adapted.push(`vector -> float8[] in: ${stmt.slice(0, 50).replace(/\s+/g, " ")}`);
+      adapted.push(
+        `vector -> float8[] in: ${stmt.slice(0, 50).replace(/\s+/g, " ")}`
+      );
     }
     const isNoise =
       /^(SET|SELECT pg_catalog\.set_config|BEGIN|COMMIT|START)/i.test(stmt) ||
-      /^(CREATE SCHEMA|CREATE EXTENSION|ALTER .* OWNER TO|COMMENT ON|GRANT |REVOKE )/i.test(stmt);
+      /^(CREATE SCHEMA|CREATE EXTENSION|ALTER .* OWNER TO|COMMENT ON|GRANT |REVOKE )/i.test(
+        stmt
+      );
     try {
       await db.exec(stmt);
       ok++;
     } catch (error) {
-      if (isNoise) continue;
-      skipped.push({ stmt: stmt.slice(0, 60).replace(/\s+/g, " "), error: error.message.slice(0, 90) });
+      if (isNoise) {
+        continue;
+      }
+      skipped.push({
+        stmt: stmt.slice(0, 60).replace(/\s+/g, " "),
+        error: error.message.slice(0, 90),
+      });
     }
   }
   // The dump opens with `SET row_security = off` (pg_dump's own preference). Left in place
@@ -178,13 +202,32 @@ async function fkTargets(table) {
 
 function syntheticValue(col, index) {
   const t = `${col.data_type} ${col.udt_name}`.toLowerCase();
-  if (t.includes("uuid")) return `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-  if (t.includes("bool")) return "false";
-  if (t.includes("timestamp")) return "now()";
-  if (t.includes("date")) return "current_date";
-  if (t.includes("int") || t.includes("numeric") || t.includes("double") || t.includes("real")) return String(index);
-  if (t.includes("json")) return "'{}'";
-  if (t.includes("array")) return "'{}'";
+  if (t.includes("uuid")) {
+    return `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  }
+  if (t.includes("bool")) {
+    return "false";
+  }
+  if (t.includes("timestamp")) {
+    return "now()";
+  }
+  if (t.includes("date")) {
+    return "current_date";
+  }
+  if (
+    t.includes("int") ||
+    t.includes("numeric") ||
+    t.includes("double") ||
+    t.includes("real")
+  ) {
+    return String(index);
+  }
+  if (t.includes("json")) {
+    return "'{}'";
+  }
+  if (t.includes("array")) {
+    return "'{}'";
+  }
   return `'seed-${index}'`;
 }
 
@@ -200,13 +243,17 @@ async function seed(tables) {
     const next = [];
     for (const table of pending) {
       const fks = await fkTargets(table);
-      const deps = fks.map((f) => f.ref_table).filter((r) => tables.includes(r) && !seeded.has(r));
+      const deps = fks
+        .map((f) => f.ref_table)
+        .filter((r) => tables.includes(r) && !seeded.has(r));
       if (deps.length) {
         next.push(table);
         continue;
       }
       const cols = await columnsOf(table);
-      const fill = cols.filter((c) => c.is_nullable === "NO" && !c.column_default);
+      const fill = cols.filter(
+        (c) => c.is_nullable === "NO" && !c.column_default
+      );
       const names = [];
       const values = [];
       for (const col of fill) {
@@ -224,22 +271,35 @@ async function seed(tables) {
         }
       }
       try {
-        if (!names.length) {
-          await db.exec(`insert into "${table}" default values`);
+        if (names.length) {
+          await db.exec(
+            `insert into "${table}" (${names.join(",")}) values (${values.join(",")})`
+          );
         } else {
-          await db.exec(`insert into "${table}" (${names.join(",")}) values (${values.join(",")})`);
+          await db.exec(`insert into "${table}" default values`);
         }
       } catch (error) {
-        console.log(`  seed skipped ${table}: ${String(error.message).slice(0, 70)}`);
+        console.log(
+          `  seed skipped ${table}: ${String(error.message).slice(0, 70)}`
+        );
         continue;
       }
-      const { rows } = await db.query(`select count(*)::int as n from "${table}"`);
-      seeded.set(table, names.includes('"id"') ? values[names.indexOf('"id"')].replace(/'/g, "") : null);
+      const { rows } = await db.query(
+        `select count(*)::int as n from "${table}"`
+      );
+      seeded.set(
+        table,
+        names.includes('"id"')
+          ? values[names.indexOf('"id"')].replace(/'/g, "")
+          : null
+      );
       order.push({ table, rows: rows[0].n });
       if (!seeded.get(table)) {
         const hasId = cols.some((c) => c.column_name === "id");
         if (hasId) {
-          const { rows: idRows } = await db.query(`select id from "${table}" limit 1`);
+          const { rows: idRows } = await db.query(
+            `select id from "${table}" limit 1`
+          );
           seeded.set(table, idRows[0]?.id ?? null);
         }
       }
@@ -256,7 +316,10 @@ function migrationFiles() {
     .sort();
   // The ladder this release needs: the two prerequisites production is missing,
   // then every pending migration in numeric order.
-  const prereq = ["0017_client_projects.sql", "0027_agent_command_center.sql"].filter((f) => base.includes(f));
+  const prereq = [
+    "0017_client_projects.sql",
+    "0027_agent_command_center.sql",
+  ].filter((f) => base.includes(f));
   const pend = existsSync(PENDING)
     ? readdirSync(PENDING)
         .filter((f) => f.endsWith(".sql") && !f.endsWith(".down.sql"))
@@ -268,7 +331,10 @@ function migrationFiles() {
 async function applyLadder(files) {
   const applied = [];
   for (const file of files) {
-    const path = join(existsSync(join(MIGRATIONS, file)) ? MIGRATIONS : PENDING, file);
+    const path = join(
+      existsSync(join(MIGRATIONS, file)) ? MIGRATIONS : PENDING,
+      file
+    );
     const sql = readFileSync(path, "utf8");
     try {
       await db.exec(sql);
@@ -300,9 +366,13 @@ if (!existsSync(DUMP)) {
 // auth.uid() raises "schema auth does not exist" at query time. The stubs return null,
 // which is exactly what those functions return for a connection with no JWT, so the
 // measured behaviour stays faithful instead of optimistic.
-await db.exec(`create schema if not exists auth`);
-await db.exec(`create or replace function auth.uid() returns uuid language sql stable as 'select null::uuid'`);
-await db.exec(`create or replace function auth.role() returns text language sql stable as 'select null::text'`);
+await db.exec("create schema if not exists auth");
+await db.exec(
+  `create or replace function auth.uid() returns uuid language sql stable as 'select null::uuid'`
+);
+await db.exec(
+  `create or replace function auth.role() returns text language sql stable as 'select null::text'`
+);
 
 const load = await loadProductionSchema();
 const prodTables = await count(
@@ -313,9 +383,13 @@ check(
   prodTables >= 39 && load.skipped.length === 0,
   `${prodTables} tables, ${load.ok}/${load.total} statements, ${load.skipped.length} skipped, ${load.adapted.length} adapted`
 );
-for (const a of load.adapted) console.log(`     adapted: ${a}`);
+for (const a of load.adapted) {
+  console.log(`     adapted: ${a}`);
+}
 if (load.skipped.length) {
-  for (const s of load.skipped.slice(0, 5)) console.log(`     skipped: ${s.stmt} -> ${s.error}`);
+  for (const s of load.skipped.slice(0, 5)) {
+    console.log(`     skipped: ${s.stmt} -> ${s.error}`);
+  }
 }
 
 // ---------------------------------------------------------------- 1. seed existing data
@@ -331,37 +405,63 @@ check(
 // behaviour first, then prove the guard fires, then remove the duplicate and continue.
 let duplicateAllowed = false;
 try {
-  await db.exec(`insert into "User" (id, email) values (gen_random_uuid(), 'seed-2')`);
+  await db.exec(
+    `insert into "User" (id, email) values (gen_random_uuid(), 'seed-2')`
+  );
   duplicateAllowed = true;
 } catch (error) {
   duplicateAllowed = !/duplicate|unique/i.test(error.message);
 }
 check(
-  duplicateAllowed ? "production ALLOWS duplicate emails (measured, not assumed)" : "production already rejects duplicate emails",
+  duplicateAllowed
+    ? "production ALLOWS duplicate emails (measured, not assumed)"
+    : "production already rejects duplicate emails",
   true,
-  duplicateAllowed ? "so 0029 must refuse until duplicates are merged" : "no conflicting rows for 0029"
+  duplicateAllowed
+    ? "so 0029 must refuse until duplicates are merged"
+    : "no conflicting rows for 0029"
 );
 
 let guardFired = null;
 if (duplicateAllowed) {
   try {
-    await db.exec(readFileSync(join(PENDING, "0029_auth_email_verification.sql"), "utf8"));
+    await db.exec(
+      readFileSync(join(PENDING, "0029_auth_email_verification.sql"), "utf8")
+    );
     guardFired = false;
   } catch (error) {
     guardFired = error.message.includes("duplicated");
   }
-  check("0029 refuses to run while duplicates exist", guardFired === true, "guard message confirms the precondition, no silent data loss");
-  await db.exec(`delete from "User" where ctid not in (select min(ctid) from "User" group by lower(email))`);
-  const dupes = await count(`select count(*)::int as n from (select lower(email) from "User" group by 1 having count(*)>1) d`);
-  check("duplicates merged, ladder may continue", dupes === 0, `${dupes} remaining`);
+  check(
+    "0029 refuses to run while duplicates exist",
+    guardFired === true,
+    "guard message confirms the precondition, no silent data loss"
+  );
+  await db.exec(
+    `delete from "User" where ctid not in (select min(ctid) from "User" group by lower(email))`
+  );
+  const dupes = await count(
+    `select count(*)::int as n from (select lower(email) from "User" group by 1 having count(*)>1) d`
+  );
+  check(
+    "duplicates merged, ladder may continue",
+    dupes === 0,
+    `${dupes} remaining`
+  );
 }
 
 // ---------------------------------------------------------------- 2. the ladder
 const { ladder } = migrationFiles();
-console.log(`ladder: ${ladder.length} files (${ladder[0]} .. ${ladder[ladder.length - 1]})`);
+console.log(
+  `ladder: ${ladder.length} files (${ladder[0]} .. ${ladder.at(-1)})`
+);
 const applied = await applyLadder(ladder);
 const failed = applied.filter((a) => !a.ok);
-check(`ladder applies ${applied.filter((a) => a.ok).length}/${ladder.length}`, failed.length === 0, failed[0]?.error?.slice(0, 120) ?? "");
+check(
+  `ladder applies ${applied.filter((a) => a.ok).length}/${ladder.length}`,
+  failed.length === 0,
+  failed[0]?.error?.slice(0, 120) ?? ""
+);
 
 // ---------------------------------------------------------------- 3. what survived
 for (const s of seeded) {
@@ -375,16 +475,32 @@ const postTables = await count(
 const fks = await count(
   `select count(*)::int as n from information_schema.table_constraints where constraint_type='FOREIGN KEY' and table_schema='public'`
 );
-const policies = await count(`select count(*)::int as n from pg_policies where schemaname='public'`);
-check("tables created", postTables > prodTables, `${prodTables} → ${postTables}`);
+const policies = await count(
+  `select count(*)::int as n from pg_policies where schemaname='public'`
+);
+check(
+  "tables created",
+  postTables > prodTables,
+  `${prodTables} → ${postTables}`
+);
 check("foreign keys intact", fks > 0, `${fks} foreign keys`);
-check("row level security policies present", policies > 0, `${policies} policies`);
+check(
+  "row level security policies present",
+  policies > 0,
+  `${policies} policies`
+);
 
 // ---------------------------------------------------------------- 4. runtime role
 const role = await db.query(
   `select rolname, rolsuper, rolbypassrls, rolcanlogin from pg_roles where rolname='zooka_runtime'`
 );
-check("zooka_runtime exists and cannot bypass RLS", role.rows.length === 1 && role.rows[0].rolbypassrls === false && role.rows[0].rolsuper === false, JSON.stringify(role.rows[0] ?? {}));
+check(
+  "zooka_runtime exists and cannot bypass RLS",
+  role.rows.length === 1 &&
+    role.rows[0].rolbypassrls === false &&
+    role.rows[0].rolsuper === false,
+  JSON.stringify(role.rows[0] ?? {})
+);
 
 const grants = await count(
   `select count(*)::int as n from information_schema.role_table_grants where grantee='zooka_runtime'`
@@ -401,22 +517,35 @@ const chatOrg = (
 ).rows[0]?.org;
 let isolation = "not tested";
 try {
-  await db.exec(`begin`);
-  await db.exec(`set local role zooka_runtime`);
+  await db.exec("begin");
+  await db.exec("set local role zooka_runtime");
   await db.exec(`select set_config('app.organization_id', '${chatOrg}', true)`);
   const own = await count(`select count(*)::int as n from "Chat"`);
-  await db.exec(`select set_config('app.organization_id', '11111111-1111-4111-8111-111111111111', true)`);
+  await db.exec(
+    `select set_config('app.organization_id', '11111111-1111-4111-8111-111111111111', true)`
+  );
   const foreign = await count(`select count(*)::int as n from "Chat"`);
-  await db.exec(`rollback`);
+  await db.exec("rollback");
   isolation = `own=${own} foreign=${foreign}`;
 } catch (error) {
   isolation = `error: ${error.message.slice(0, 90)}`;
-  try { await db.exec(`rollback`); } catch {}
+  try {
+    await db.exec("rollback");
+  } catch {
+    // Preserve the original isolation failure if rollback also fails.
+  }
 }
-check("runtime role sees its own tenant and nothing else", isolation === "own=1 foreign=0", isolation);
+check(
+  "runtime role sees its own tenant and nothing else",
+  isolation === "own=1 foreign=0",
+  isolation
+);
 
 // ---------------------------------------------------------------- 6. rollback
-const downs = readdirSync(PENDING).filter((f) => f.endsWith(".down.sql")).sort().reverse();
+const downs = readdirSync(PENDING)
+  .filter((f) => f.endsWith(".down.sql"))
+  .sort()
+  .reverse();
 let rolled = 0;
 const refused = [];
 for (const file of downs) {
@@ -434,10 +563,16 @@ check(
 );
 
 for (const s of seeded) {
-  const n = await count(`select count(*)::int as n from "${s.table}"`).catch(() => -1);
-  if (n >= 0) check(`rows still present after rollback in ${s.table}`, n >= 1, `${n}`);
+  const n = await count(`select count(*)::int as n from "${s.table}"`).catch(
+    () => -1
+  );
+  if (n >= 0) {
+    check(`rows still present after rollback in ${s.table}`, n >= 1, `${n}`);
+  }
 }
 
 const ok = checks.every((c) => c.ok);
-console.log(`\n${ok ? "ALL CHECKS PASSED" : "CHECKS FAILED"}: ${checks.filter((c) => c.ok).length}/${checks.length}`);
+console.log(
+  `\n${ok ? "ALL CHECKS PASSED" : "CHECKS FAILED"}: ${checks.filter((c) => c.ok).length}/${checks.length}`
+);
 process.exit(ok ? 0 : 1);

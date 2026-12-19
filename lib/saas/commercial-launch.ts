@@ -12,7 +12,9 @@ import { checkoutDecision } from "../policy/owner-registry";
  * it) tried to open checkout by default; a switch that takes money must be an explicit opt-in,
  * never the absence of a variable. The two-key idea comes from #445.
  */
-export function publicCheckoutEnabled(value = process.env.PUBLIC_PAID_SUBSCRIPTIONS_ENABLED) {
+export function publicCheckoutEnabled(
+  value = process.env.PUBLIC_PAID_SUBSCRIPTIONS_ENABLED
+) {
   return ownerCheckoutDecision() === "open" && value === "true";
 }
 
@@ -35,17 +37,19 @@ export function ownerCheckoutDecision(): string {
  */
 export type LaunchMode = "closed" | "allowlist" | "open";
 
-export type LaunchDecision = {
+export interface LaunchDecision {
   allowed: boolean;
   mode: LaunchMode;
   /** Why a request was refused: the switch, or an identity that is not on the list. */
   reason?: "switch_off" | "not_listed";
-};
+}
 
 const SEPARATOR = /[,\s]+/;
 
 /** Reads the allowlist from one comma/space separated variable, lower-cased and trimmed. */
-export function launchAllowlist(value = process.env.PUBLIC_PAID_ALLOWLIST): Set<string> {
+export function launchAllowlist(
+  value = process.env.PUBLIC_PAID_ALLOWLIST
+): Set<string> {
   const entries = (value ?? "")
     .split(SEPARATOR)
     .map((entry) => entry.trim().toLowerCase())
@@ -72,7 +76,10 @@ export function launchDecision(
     return { allowed: true, mode: "open" };
   }
   const candidates = [identity.email, identity.organizationId]
-    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .filter(
+      (value): value is string =>
+        typeof value === "string" && value.trim().length > 0
+    )
     .map((value) => value.trim().toLowerCase());
   const allowed = candidates.some((candidate) => allowlist.has(candidate));
   return allowed

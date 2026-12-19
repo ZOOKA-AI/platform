@@ -1,7 +1,7 @@
 import {
+  type ConnectorSpec,
   requireFields,
   splitCredential,
-  type ConnectorSpec,
 } from "@/lib/integrations/connectors/types";
 import { normalizeShopDomain } from "@/lib/integrations/oauth/app-connect";
 
@@ -40,7 +40,9 @@ function shopifyData(payload: Record<string, unknown>) {
 }
 
 function productId(raw: unknown) {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string") {
+    return null;
+  }
   const converted = Number(raw);
   return Number.isSafeInteger(converted) ? converted : raw;
 }
@@ -81,8 +83,9 @@ export const SHOPIFY_CONNECTOR_SETTINGS: Omit<ConnectorSpec, "providerId"> = {
   describe: (payload) => {
     const shop = object(shopifyData(payload).shop);
     const shopDomain = text(shop?.myshopifyDomain);
-    if (!shopDomain)
+    if (!shopDomain) {
       throw new Error("Shopify returned no store for this token");
+    }
     return {
       accountId: text(object(shop?.primaryDomain)?.host) ?? shopDomain,
       accountName: text(shop?.name),
@@ -100,8 +103,9 @@ export const SHOPIFY_CONNECTOR_SETTINGS: Omit<ConnectorSpec, "providerId"> = {
       ),
       mapResponse: (payload) => {
         const nodes = object(shopifyData(payload).products)?.nodes;
-        if (!Array.isArray(nodes))
+        if (!Array.isArray(nodes)) {
           throw new Error("Shopify returned no product list");
+        }
         return {
           products: nodes.map((value) => {
             const row = object(value);

@@ -28,16 +28,25 @@ export async function withCommanderScope<T>(
     return work();
   }
   if (!organizationId) {
-    throw new TenantScopeError("missing_context", "no authenticated organisation");
+    throw new TenantScopeError(
+      "missing_context",
+      "no authenticated organisation"
+    );
   }
   // The policies resolve the organisation through app_platform_org(), which honours
   // it only for an authenticated member (request.jwt.claims.sub). Without the user
   // every owner read came back empty and every insert failed its WITH CHECK.
-  return runInTenantTransaction({ organizationId, userId: userId ?? null }, work);
+  return runInTenantTransaction(
+    { organizationId, userId: userId ?? null },
+    work
+  );
 }
 
 type SimpleHandler = (request: Request) => Promise<Response>;
-type HandlerWithContext<C> = (request: Request, context: C) => Promise<Response>;
+type HandlerWithContext<C> = (
+  request: Request,
+  context: C
+) => Promise<Response>;
 
 /**
  * Wraps a route handler so its Commander work happens inside the caller's tenant.
@@ -46,12 +55,16 @@ type HandlerWithContext<C> = (request: Request, context: C) => Promise<Response>
  * produces its own 401/403, which keeps the auth responses exactly as they are.
  */
 export function withCommanderTenant(handler: SimpleHandler): SimpleHandler;
-export function withCommanderTenant<C>(handler: HandlerWithContext<C>): HandlerWithContext<C>;
+export function withCommanderTenant<C>(
+  handler: HandlerWithContext<C>
+): HandlerWithContext<C>;
 export function withCommanderTenant(
   handler: (request: Request, context?: never) => Promise<Response>
 ): (request: Request, context?: never) => Promise<Response> {
   return async (request: Request, context?: never) => {
-    if (!tenantScopeEnabled()) return handler(request, context);
+    if (!tenantScopeEnabled()) {
+      return handler(request, context);
+    }
 
     const caller = await resolveCaller(request);
     const organizationId = caller
@@ -59,9 +72,15 @@ export function withCommanderTenant(
         ? caller.agent.organizationId
         : caller.organizationId
       : null;
-    if (!organizationId) return handler(request, context);
+    if (!organizationId) {
+      return handler(request, context);
+    }
 
     const userId = caller && caller.kind === "owner" ? caller.userId : null;
-    return withCommanderScope(organizationId, () => handler(request, context), userId);
+    return withCommanderScope(
+      organizationId,
+      () => handler(request, context),
+      userId
+    );
   };
 }

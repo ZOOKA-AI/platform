@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GUEST_FREE_MESSAGES } from "@/lib/copy";
 
-type QuotaState = {
+interface QuotaState {
   used: number;
   limit: number;
   resetsAt: string | null;
   loaded: boolean;
-};
+}
 
 /*
  * Client view of the anonymous allowance. The server stays the source of truth
@@ -46,7 +46,7 @@ export function useGuestQuota() {
   }, []);
 
   useEffect(() => {
-    void load();
+    load();
   }, [load]);
 
   // When the daily window rolls over, reset the count instead of leaving a
@@ -61,7 +61,7 @@ export function useGuestQuota() {
     }
     const timer = window.setTimeout(() => {
       setState((current) => ({ ...current, used: 0 }));
-      void load();
+      load();
     }, delay + 1000);
     return () => window.clearTimeout(timer);
   }, [load, state.resetsAt]);

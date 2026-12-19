@@ -38,7 +38,9 @@ export function ManageSubscriptionButton({
       }
       if (!response.ok || !data?.url) {
         throw new Error(
-          ar ? "تعذّر فتح إدارة الاشتراك." : "Unable to open subscription management"
+          ar
+            ? "تعذّر فتح إدارة الاشتراك."
+            : "Unable to open subscription management"
         );
       }
       window.location.href = data.url;
@@ -57,7 +59,7 @@ export function ManageSubscriptionButton({
   return (
     <div className="flex flex-col gap-2">
       <button
-        className="w-fit rounded-full bg-primary px-5 py-2.5 font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-60"
+        className="bg-primary text-primary-foreground hover:bg-primary/90 w-fit rounded-full px-5 py-2.5 font-semibold shadow-sm transition-colors disabled:opacity-60"
         disabled={pending}
         onClick={openPortal}
         type="button"

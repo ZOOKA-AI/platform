@@ -14,7 +14,9 @@ import { InvalidToolInputError } from "ai";
  */
 
 function stripNulls(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripNulls);
+  if (Array.isArray(value)) {
+    return value.map(stripNulls);
+  }
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
@@ -27,9 +29,13 @@ function stripNulls(value: unknown): unknown {
 
 export function repairToolInputText(input: string): string | null {
   let text = (input ?? "").trim();
-  if (text === "" || text === "null") return "{}";
+  if (text === "" || text === "null") {
+    return "{}";
+  }
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(text);
-  if (fenced) text = fenced[1].trim();
+  if (fenced) {
+    text = fenced[1].trim();
+  }
   const tryParse = (
     candidate: string
   ): { ok: true; value: unknown } | { ok: false } => {
@@ -43,12 +49,16 @@ export function repairToolInputText(input: string): string | null {
   if (!attempt.ok) {
     const start = text.indexOf("{");
     const end = text.lastIndexOf("}");
-    if (start >= 0 && end > start) text = text.slice(start, end + 1);
+    if (start >= 0 && end > start) {
+      text = text.slice(start, end + 1);
+    }
     // Trailing commas before a closing brace or bracket.
     text = text.replace(/,\s*([}\]])/g, "$1");
     attempt = tryParse(text);
   }
-  if (!attempt.ok) return null;
+  if (!attempt.ok) {
+    return null;
+  }
   let parsed: unknown = attempt.value;
   // A double-encoded object: "{\"a\":1}".
   if (typeof parsed === "string") {
@@ -58,8 +68,9 @@ export function repairToolInputText(input: string): string | null {
       return null;
     }
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return null;
+  }
   return JSON.stringify(stripNulls(parsed));
 }
 
@@ -70,9 +81,13 @@ export async function repairToolCallInput({
   toolCall: LanguageModelV3ToolCall;
   error: unknown;
 }): Promise<LanguageModelV3ToolCall | null> {
-  if (!InvalidToolInputError.isInstance(error)) return null;
+  if (!InvalidToolInputError.isInstance(error)) {
+    return null;
+  }
   const repaired = repairToolInputText(toolCall.input);
-  if (repaired === null || repaired === toolCall.input) return null;
+  if (repaired === null || repaired === toolCall.input) {
+    return null;
+  }
   console.info(
     JSON.stringify({
       event: "tool_call_input_repaired",

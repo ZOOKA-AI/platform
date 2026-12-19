@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_NAV, GROUP_LABELS, findSection } from "@/lib/admin/nav";
+import { ADMIN_NAV, findSection, GROUP_LABELS } from "@/lib/admin/nav";
 import { messageOf, stateOf } from "@/lib/admin/probe";
 
 /**
@@ -15,8 +15,16 @@ import { messageOf, stateOf } from "@/lib/admin/probe";
 describe("admin navigation", () => {
   it("every section has a page behind it", () => {
     for (const item of ADMIN_NAV) {
-      const route = item.href === "/admin" ? "" : item.href.replace("/admin/", "");
-      const file = join(process.cwd(), "app", "(chat)", "admin", route, "page.tsx");
+      const route =
+        item.href === "/admin" ? "" : item.href.replace("/admin/", "");
+      const file = join(
+        process.cwd(),
+        "app",
+        "(chat)",
+        "admin",
+        route,
+        "page.tsx"
+      );
       expect(existsSync(file), `missing page for ${item.href}`).toBe(true);
     }
   });
@@ -37,8 +45,12 @@ describe("admin navigation", () => {
 
 describe("evidence states", () => {
   it("treats a missing table as not configured, not as zero", () => {
-    expect(stateOf(new Error('relation "AdminReport" does not exist'))).toBe("not_configured");
-    expect(stateOf(new Error("undefined table: media_job"))).toBe("not_configured");
+    expect(stateOf(new Error('relation "AdminReport" does not exist'))).toBe(
+      "not_configured"
+    );
+    expect(stateOf(new Error("undefined table: media_job"))).toBe(
+      "not_configured"
+    );
   });
 
   it("keeps other failures as errors", () => {
@@ -76,11 +88,23 @@ describe("fail-closed access", () => {
 
   it("re-checks the role inside every admin page", () => {
     for (const item of ADMIN_NAV) {
-      const route = item.href === "/admin" ? "" : item.href.replace("/admin/", "");
-      const file = join(process.cwd(), "app", "(chat)", "admin", route, "page.tsx");
+      const route =
+        item.href === "/admin" ? "" : item.href.replace("/admin/", "");
+      const file = join(
+        process.cwd(),
+        "app",
+        "(chat)",
+        "admin",
+        route,
+        "page.tsx"
+      );
       const source = readFileSync(file, "utf8");
-      expect(source, `${item.href} must call adminPageContext`).toContain("adminPageContext");
-      expect(source, `${item.href} must render the refusal`).toContain("AdminDenied");
+      expect(source, `${item.href} must call adminPageContext`).toContain(
+        "adminPageContext"
+      );
+      expect(source, `${item.href} must render the refusal`).toContain(
+        "AdminDenied"
+      );
     }
   });
 });

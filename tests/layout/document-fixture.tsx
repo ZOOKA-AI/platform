@@ -1,16 +1,17 @@
 // Local-only contract fixture; no application route is committed.
 "use client";
-import type { ChatMessage, Attachment } from "@/lib/types";
 import { useEffect, useState } from "react";
 import { SWRConfig } from "swr";
 import { Artifact } from "@/components/artifact";
-import { SidebarProvider } from "@/components/ui/sidebar";
+import { DataStreamHandler } from "@/components/data-stream-handler";
 import {
   DataStreamProvider,
   useDataStream,
 } from "@/components/data-stream-provider";
-import { DataStreamHandler } from "@/components/data-stream-handler";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { useArtifact } from "@/hooks/use-artifact";
+import type { Attachment, ChatMessage } from "@/lib/types";
+
 function Fixture() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -19,7 +20,7 @@ function Fixture() {
   const { artifact } = useArtifact();
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  const send = async () => {};
+  const send = async () => undefined;
   return (
     <>
       <main
@@ -30,6 +31,7 @@ function Fixture() {
         <button
           data-testid="chat-action"
           onClick={() => setInput("chat works")}
+          type="button"
         >
           Chat remains reachable
         </button>
@@ -48,12 +50,14 @@ function Fixture() {
               },
             ])
           }
+          type="button"
         >
           Generate fixture
         </button>
         <button
           data-testid="finish"
           onClick={() => setDataStream([{ type: "data-finish", data: null }])}
+          type="button"
         >
           Finish fixture
         </button>
@@ -68,25 +72,25 @@ function Fixture() {
       </main>
       <DataStreamHandler />
       <Artifact
+        addToolApprovalResponse={send}
+        agentMode={false}
+        attachments={attachments}
         chatId="fixture-chat"
         input={input}
+        isReadonly={true}
+        messages={messages}
+        onAgentModeChange={() => undefined}
+        onRetry={() => undefined}
+        regenerate={send}
+        selectedModelId="openai/gpt-4.1-mini"
+        selectedVisibilityType="private"
+        sendMessage={send}
+        setAttachments={setAttachments}
         setInput={setInput}
+        setMessages={setMessages}
         status="ready"
         stop={send}
-        attachments={attachments}
-        setAttachments={setAttachments}
-        messages={messages}
-        setMessages={setMessages}
         votes={[]}
-        sendMessage={send}
-        regenerate={send}
-        addToolApprovalResponse={send}
-        isReadonly={true}
-        selectedVisibilityType="private"
-        selectedModelId="openai/gpt-4.1-mini"
-        agentMode={false}
-        onAgentModeChange={() => {}}
-        onRetry={() => {}}
       />
     </>
   );

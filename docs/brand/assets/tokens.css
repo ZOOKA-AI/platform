@@ -4,25 +4,25 @@
    ships with the design branch and is wired in only after owner approval. */
 :root {
   /* brand */
-  --zk-blue: #2E86AB;          /* electric blue, primary */
-  --zk-purple: #A23B72;        /* purple, accent */
-  --zk-ice: #F8F9FA;           /* ice white */
-  --zk-navy: #0B1220;          /* dark navy background */
-  --zk-navy-raised: #111A2B;   /* cards, panels */
-  --zk-navy-line: #1E2A3D;     /* hairlines, dividers */
-  --zk-cyan: #4FD1E8;          /* controlled neon: focus, glow, active */
-  --zk-ink: #0A1019;           /* text on light surfaces */
+  --zk-blue: #2e86ab; /* electric blue, primary */
+  --zk-purple: #a23b72; /* purple, accent */
+  --zk-ice: #f8f9fa; /* ice white */
+  --zk-navy: #0b1220; /* dark navy background */
+  --zk-navy-raised: #111a2b; /* cards, panels */
+  --zk-navy-line: #1e2a3d; /* hairlines, dividers */
+  --zk-cyan: #4fd1e8; /* controlled neon: focus, glow, active */
+  --zk-ink: #0a1019; /* text on light surfaces */
 
   /* text */
-  --zk-text-on-dark: #F8F9FA;
-  --zk-text-muted-on-dark: #8FA3B8;
-  --zk-text-on-light: #0A1019;
-  --zk-text-muted-on-light: #5B6B7C;
+  --zk-text-on-dark: #f8f9fa;
+  --zk-text-muted-on-dark: #8fa3b8;
+  --zk-text-on-light: #0a1019;
+  --zk-text-muted-on-light: #5b6b7c;
 
   /* functional */
-  --zk-success: #2FBF71;
-  --zk-warn: #E2A03F;
-  --zk-danger: #D9534F;
+  --zk-success: #2fbf71;
+  --zk-warn: #e2a03f;
+  --zk-danger: #d9534f;
 
   /* type: Cairo for Arabic, Inter for Latin, Geist Mono for code */
   --zk-font-ar: Cairo, Tahoma, sans-serif;
@@ -40,16 +40,31 @@
   --zk-ls-brand: 0.06em;
 
   /* spacing: 4px base */
-  --zk-1: 0.25rem; --zk-2: 0.5rem; --zk-3: 0.75rem; --zk-4: 1rem;
-  --zk-5: 1.25rem; --zk-6: 1.5rem; --zk-8: 2rem; --zk-10: 2.5rem;
-  --zk-12: 3rem; --zk-16: 4rem; --zk-24: 6rem;
+  --zk-1: 0.25rem;
+  --zk-2: 0.5rem;
+  --zk-3: 0.75rem;
+  --zk-4: 1rem;
+  --zk-5: 1.25rem;
+  --zk-6: 1.5rem;
+  --zk-8: 2rem;
+  --zk-10: 2.5rem;
+  --zk-12: 3rem;
+  --zk-16: 4rem;
+  --zk-24: 6rem;
 
   /* radii and elevation */
-  --zk-r-sm: 8px; --zk-r-md: 12px; --zk-r-lg: 18px; --zk-r-xl: 24px; --zk-r-pill: 999px;
-  --zk-glow: 0 0 0 1px rgba(79,209,232,0.35), 0 8px 32px rgba(46,134,171,0.18);
+  --zk-r-sm: 8px;
+  --zk-r-md: 12px;
+  --zk-r-lg: 18px;
+  --zk-r-xl: 24px;
+  --zk-r-pill: 999px;
+  --zk-glow:
+    0 0 0 1px rgba(79, 209, 232, 0.35), 0 8px 32px rgba(46, 134, 171, 0.18);
 
   /* motion: short, quiet, never bouncing */
-  --zk-dur-fast: 120ms; --zk-dur-base: 200ms; --zk-dur-slow: 320ms;
+  --zk-dur-fast: 120ms;
+  --zk-dur-base: 200ms;
+  --zk-dur-slow: 320ms;
   --zk-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
   /* layout */
@@ -61,5 +76,9 @@
    purple on navy is 3.04:1, so it is never body text there; the blue CTA with ice text
    is 3.9:1, so its label is at least 18px/600 or the button switches to cyan on navy. */
 @media (prefers-reduced-motion: reduce) {
-  :root { --zk-dur-fast: 0ms; --zk-dur-base: 0ms; --zk-dur-slow: 0ms; }
+  :root {
+    --zk-dur-fast: 0ms;
+    --zk-dur-base: 0ms;
+    --zk-dur-slow: 0ms;
+  }
 }

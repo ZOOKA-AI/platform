@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, createSecretKey, timingSafeEqual } from "node:crypto";
 
 /**
  * LiveKit access tokens, signed here and nowhere else.
@@ -12,13 +12,16 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  */
 
 export type LiveConfig =
-  | { configured: false; reason: "live_not_configured" | "live_invalid_endpoint" }
+  | {
+      configured: false;
+      reason: "live_not_configured" | "live_invalid_endpoint";
+    }
   | { configured: true; url: string; apiKey: string; apiSecret: string };
 
 const ROOM_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 export function readLiveConfig(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = process.env
 ): LiveConfig {
   const url = (env.LIVEKIT_URL ?? "").trim();
   const apiKey = (env.LIVEKIT_API_KEY ?? "").trim();
@@ -31,10 +34,17 @@ export function readLiveConfig(
     const localDevelopment =
       env.NODE_ENV === "development" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
-    const secure = endpoint.protocol === "wss:" || endpoint.protocol === "https:";
-    const local = localDevelopment &&
+    const secure =
+      endpoint.protocol === "wss:" || endpoint.protocol === "https:";
+    const local =
+      localDevelopment &&
       (endpoint.protocol === "ws:" || endpoint.protocol === "http:");
-    if ((!secure && !local) || endpoint.username || endpoint.password || endpoint.hash) {
+    if (
+      (!secure && !local) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.hash
+    ) {
       return { configured: false, reason: "live_invalid_endpoint" };
     }
   } catch {
@@ -59,16 +69,19 @@ export function roomNameFor(organizationId: string, slug: string): string {
   return `ws_${org}__${slug}`;
 }
 
-function base64url(input: string | Buffer): string {
-  const raw = typeof input === "string" ? Buffer.from(input, "utf8") : input;
-  return raw
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+const HEADER = Buffer.from(
+  JSON.stringify({ alg: "HS256", typ: "JWT" })
+).toString("base64url");
+
+// LiveKit uses the public API key as the issuer. Only the server secret
+// supplies key material for the RFC 7518 HS256 signature.
+function signJwt(message: string, secret: string): string {
+  const key = createSecretKey(secret, "utf8");
+  const bytes = new TextEncoder().encode(message);
+  return createHmac("sha256", key).update(bytes).digest("base64url");
 }
 
-export type AccessTokenInput = {
+export interface AccessTokenInput {
   apiKey: string;
   apiSecret: string;
   room: string;
@@ -76,9 +89,12 @@ export type AccessTokenInput = {
   name?: string;
   ttlSeconds?: number;
   now?: number;
-};
+}
 
-export type AccessToken = { token: string; expiresAt: number };
+export interface AccessToken {
+  token: string;
+  expiresAt: number;
+}
 
 /**
  * HS256 JWT in the shape LiveKit verifies: iss = API key, sub = participant identity,
@@ -92,11 +108,10 @@ export function createAccessToken(input: AccessTokenInput): AccessToken {
   if (!room || !identity) {
     throw new Error("live_room_or_identity_missing");
   }
-  const ttl = Math.min(Math.max(input.ttlSeconds ?? 3600, 60), 21600);
+  const ttl = Math.min(Math.max(input.ttlSeconds ?? 3600, 60), 21_600);
   const now = input.now ?? Math.floor(Date.now() / 1000);
   const exp = now + ttl;
 
-  const header = { alg: "HS256", typ: "JWT" };
   const payload = {
     iss: apiKey,
     sub: identity,
@@ -112,28 +127,27 @@ export function createAccessToken(input: AccessTokenInput): AccessToken {
     },
   };
 
-  const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
-  // HS256 is HMAC-SHA256 by definition (RFC 7518 section 3.2), and LiveKit verifies exactly
-  // that. This is a message authentication code over a server-issued high-entropy API secret,
-  // not a password hash, so a slow KDF would break interoperability and add nothing:
-  // codeql[js/insufficient-password-hash]
-  const signature = base64url(createHmac("sha256", apiSecret).update(signingInput).digest());
+  const claims = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signingInput = `${HEADER}.${claims}`;
+  const signature = signJwt(signingInput, apiSecret);
 
   return { token: `${signingInput}.${signature}`, expiresAt: exp };
 }
 
 /** Verification lives here too so a test can prove the signature, not just the shape. */
-export function verifyAccessToken(token: string, apiSecret: string): Record<string, unknown> {
+export function verifyAccessToken(
+  token: string,
+  apiSecret: string
+): Record<string, unknown> {
   const parts = token.split(".");
   if (parts.length !== 3) {
     throw new Error("token_malformed");
   }
   const [header, payload, signature] = parts;
-  // Same HMAC as above: this is signature verification, not password hashing. The marker
-  // must sit on the line directly above the call, or CodeQL does not read it.
-  // codeql[js/insufficient-password-hash]
-  const expectedHmac = createHmac("sha256", apiSecret).update(`${header}.${payload}`).digest();
-  const expected = base64url(expectedHmac);
+  if (header !== HEADER || !payload || !signature) {
+    throw new Error("token_malformed");
+  }
+  const expected = signJwt(`${header}.${payload}`, apiSecret);
   const expectedBytes = Buffer.from(expected, "utf8");
   const actualBytes = Buffer.from(signature, "utf8");
   // Constant-time comparison: a byte-by-byte early exit leaks how much of a forged
@@ -144,5 +158,7 @@ export function verifyAccessToken(token: string, apiSecret: string): Record<stri
   ) {
     throw new Error("token_signature_invalid");
   }
-  return JSON.parse(Buffer.from(payload, "base64").toString("utf8")) as Record<string, unknown>;
+  return JSON.parse(
+    Buffer.from(payload, "base64url").toString("utf8")
+  ) as Record<string, unknown>;
 }

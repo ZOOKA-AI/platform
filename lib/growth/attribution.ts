@@ -103,8 +103,7 @@ const INTERNAL_HOSTS = ["zooka-ai.com", "localhost"];
 export function isInternalHost(host: string): boolean {
   const normalized = host.toLowerCase();
   return INTERNAL_HOSTS.some(
-    (internal) =>
-      normalized === internal || normalized.endsWith(`.${internal}`)
+    (internal) => normalized === internal || normalized.endsWith(`.${internal}`)
   );
 }
 

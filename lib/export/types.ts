@@ -8,31 +8,34 @@ export type ExportBlock =
   | { type: "bullets"; items: string[] }
   | { type: "table"; headers: string[]; rows: string[][] };
 
-export type ExportDocument = {
+export interface ExportDocument {
   title: string;
   blocks: ExportBlock[];
   /** Text direction. Defaults to rtl, because Arabic is the primary audience. */
   direction?: "rtl" | "ltr";
   author?: string;
   subject?: string;
-};
+}
 
-export type RenderedExport = {
+export interface RenderedExport {
   buffer: Buffer;
   contentType: string;
   extension: ExportFormat;
   filename: string;
-};
+}
 
 export const EXPORT_LIMITS = {
   maxBlocks: 2000,
-  maxTextLength: 20000,
+  maxTextLength: 20_000,
   maxTableRows: 5000,
   maxTableColumns: 40,
 } as const;
 
 export function isExportFormat(value: unknown): value is ExportFormat {
-  return typeof value === "string" && (exportFormats as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (exportFormats as readonly string[]).includes(value)
+  );
 }
 
 export function exportContentType(format: ExportFormat): string {
@@ -43,6 +46,8 @@ export function exportContentType(format: ExportFormat): string {
       return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     case "pdf":
       return "application/pdf";
+    default:
+      throw new Error("Unsupported export format");
   }
 }
 

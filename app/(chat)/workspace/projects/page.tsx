@@ -17,7 +17,9 @@ export default async function WorkspaceProjectsPage() {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4">
       <header>
-        <h1 className="text-lg font-semibold">{lang === "ar" ? "المشاريع" : "Projects"}</h1>
+        <h1 className="text-lg font-semibold">
+          {lang === "ar" ? "المشاريع" : "Projects"}
+        </h1>
         <p className="text-sm opacity-70">
           {lang === "ar"
             ? "يجمع المشروع الوكلاء المكلّفين والمهام وأدلة تنفيذها. حذف المشروع يُبقي سجل الأعمال المنفّذة."

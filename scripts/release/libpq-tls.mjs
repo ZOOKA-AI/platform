@@ -18,15 +18,23 @@ import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
  */
 export async function withLibpqTls(connectionString, work) {
   const { ssl } = postgresTlsOptions(connectionString);
-  if (!ssl) return work(undefined);
+  if (!ssl) {
+    return work(undefined);
+  }
   const pem = Array.isArray(ssl.ca) ? ssl.ca.join("\n") : ssl.ca;
-  if (!pem) throw new Error("libpq_tls_ca_missing");
+  if (!pem) {
+    throw new Error("libpq_tls_ca_missing");
+  }
 
   const directory = await mkdtemp(join(tmpdir(), "zooka-libpq-ca-"));
   try {
     await chmod(directory, 0o700);
     const certificate = join(directory, "root.crt");
-    await writeFile(certificate, pem, { encoding: "utf8", mode: 0o600, flag: "wx" });
+    await writeFile(certificate, pem, {
+      encoding: "utf8",
+      mode: 0o600,
+      flag: "wx",
+    });
     return await work({ ...process.env, PGSSLROOTCERT: certificate });
   } finally {
     await rm(directory, { recursive: true, force: true });

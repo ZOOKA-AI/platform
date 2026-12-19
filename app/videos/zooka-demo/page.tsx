@@ -1,6 +1,6 @@
-import { jsonLd as serializeJsonLd } from "@/lib/seo/json-ld";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { jsonLd as serializeJsonLd } from "@/lib/seo/json-ld";
 
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
@@ -64,7 +64,12 @@ export default function DemoVideoPage() {
       {
         "@type": "BreadcrumbList",
         itemListElement: [
-          { "@type": "ListItem", position: 1, name: "الرئيسية", item: SITE_URL },
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "الرئيسية",
+            item: SITE_URL,
+          },
           {
             "@type": "ListItem",
             position: 2,
@@ -78,10 +83,7 @@ export default function DemoVideoPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl px-5 py-14">
-      <script
-        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
-        type="application/ld+json"
-      />
+      <script type="application/ld+json">{serializeJsonLd(jsonLd)}</script>
 
       <nav aria-label="مسار التنقل" className="text-muted-foreground text-sm">
         <Link className="hover:text-foreground" href="/">
@@ -92,13 +94,13 @@ export default function DemoVideoPage() {
       </nav>
 
       <header className="mt-6">
-        <span className="text-emerald-500 text-xs uppercase tracking-widest">
+        <span className="text-xs tracking-widest text-emerald-500 uppercase">
           فيديو تعريفي
         </span>
-        <h1 className="mt-2 font-semibold text-3xl sm:text-4xl">
+        <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">
           جولة مصوّرة في زوكا AI
         </h1>
-        <p className="mt-3 max-w-2xl text-muted-foreground">
+        <p className="text-muted-foreground mt-3 max-w-2xl">
           {VIDEO.description}
         </p>
       </header>
@@ -118,16 +120,19 @@ export default function DemoVideoPage() {
       </div>
 
       <section className="mt-10 flex flex-wrap gap-3">
-        <Link
-          className="zk-btn-primary px-6"
-          href="/register"
-        >
+        <Link className="zk-btn-primary px-6" href="/register">
           ابدأ مجانًا
         </Link>
-        <Link className="rounded-lg border px-6 py-3 font-medium" href="/pricing">
+        <Link
+          className="rounded-lg border px-6 py-3 font-medium"
+          href="/pricing"
+        >
           الأسعار
         </Link>
-        <Link className="rounded-lg border px-6 py-3 font-medium" href="/contact">
+        <Link
+          className="rounded-lg border px-6 py-3 font-medium"
+          href="/contact"
+        >
           تحدث مع الفريق
         </Link>
       </section>

@@ -89,19 +89,19 @@ export function PlatformSite({
                 <ShieldCheck size={17} />
                 {text(
                   "حدود واضحة، ثقة أكبر",
-                  "Clear boundaries, greater trust",
+                  "Clear boundaries, greater trust"
                 )}
               </span>
               <h1>
                 {text(
                   "ما الذي يعمل، وما الذي يحتاج خطوة أخرى؟",
-                  "What works, and what needs another step?",
+                  "What works, and what needs another step?"
                 )}
               </h1>
               <p>
                 {text(
                   "دليل جاهزية وظيفي، وليس لوحة مراقبة مباشرة أو ضمان توافر. لا نخفي المتطلبات خلف زر ملوّن.",
-                  "A functional readiness guide, not a live monitor or availability guarantee. A colored button is not proof of a connection.",
+                  "A functional readiness guide, not a live monitor or availability guarantee. A colored button is not proof of a connection."
                 )}
               </p>
               <Link className={styles.secondary} href="/studio/integrations">
@@ -125,13 +125,13 @@ export function PlatformSite({
                   <h2>
                     {text(
                       "قبل أي تفعيل خارجي",
-                      "Before any external activation",
+                      "Before any external activation"
                     )}
                   </h2>
                   <p>
                     {text(
                       "يلزم تطبيق رسمي وصلاحيات المزوّد، تخزين رموز آمن، عزل مساحات العمل واختبار العمليات. لا تُرسل الأسرار في المحادثة أو ملفات المشاريع. تغيير DNS ليس علاجاً لخطأ في حفظ الرسائل.",
-                      "Provider registration, authorization, secure token storage, workspace isolation and operation tests are required. Never send secrets in chat or project files. DNS changes do not fix message persistence errors.",
+                      "Provider registration, authorization, secure token storage, workspace isolation and operation tests are required. Never send secrets in chat or project files. DNS changes do not fix message persistence errors."
                     )}
                   </p>
                 </div>
@@ -146,7 +146,7 @@ export function PlatformSite({
                   <span />
                   {text(
                     "ZOOKA / من الفكرة إلى مساحة عمل",
-                    "ZOOKA / From idea to workspace",
+                    "ZOOKA / From idea to workspace"
                   )}
                 </span>
                 <h1>
@@ -157,7 +157,7 @@ export function PlatformSite({
                 <p>
                   {text(
                     "محادثة، قوالب، كود ومهام في تجربة واحدة. مساحة عربية للإبداع والعمل، تُظهر لك المتاح فعلاً والخطوة التالية دون وعود وهمية.",
-                    "Chat, templates, code and tasks in one connected experience. A creative workspace that shows what is available and what comes next, without invented capabilities.",
+                    "Chat, templates, code and tasks in one connected experience. A creative workspace that shows what is available and what comes next, without invented capabilities."
                   )}
                 </p>
                 <div className={styles.heroActions}>
@@ -191,7 +191,7 @@ export function PlatformSite({
                   <span>
                     {text(
                       "تجربة فعلية، لا محاكاة اتصال",
-                      "Real tools, not fake connections",
+                      "Real tools, not fake connections"
                     )}
                   </span>
                 </div>
@@ -232,7 +232,7 @@ export function PlatformSite({
                   <ShieldCheck size={17} />
                   {text(
                     "اعرف حالة الجاهزية قبل أن تبدأ",
-                    "Check readiness before you begin",
+                    "Check readiness before you begin"
                   )}
                   <ArrowUpLeft size={16} />
                 </Link>
@@ -242,7 +242,7 @@ export function PlatformSite({
               <span>
                 {text(
                   "أدوات واضحة. قرارات بيدك.",
-                  "Clear tools. Your decisions.",
+                  "Clear tools. Your decisions."
                 )}
               </span>
               <Link href="/privacy">
@@ -266,7 +266,7 @@ export function PlatformSite({
                 <p>
                   {text(
                     "ادخل من الفكرة أو المشروع أو الأداة. تنقّل دون أن تفقد الطريق.",
-                    "Start with an idea, a project or a tool. Stay oriented as you move.",
+                    "Start with an idea, a project or a tool. Stay oriented as you move."
                   )}
                 </p>
               </div>
@@ -302,13 +302,13 @@ export function PlatformSite({
                 <h2>
                   {text(
                     "ابدأ صغيراً. طوّر بثقة.",
-                    "Start small. Build with confidence.",
+                    "Start small. Build with confidence."
                   )}
                 </h2>
                 <p>
                   {text(
                     "لا نحتاج إلى عشرات الأزرار الوهمية. نحتاج خطوات تفتح أدوات حقيقية.",
-                    "Not dozens of pretend buttons. Clear steps that open real tools.",
+                    "Not dozens of pretend buttons. Clear steps that open real tools."
                   )}
                 </p>
               </div>
@@ -318,11 +318,11 @@ export function PlatformSite({
                     n: "01",
                     title: text(
                       "اختر نقطة البداية",
-                      "Choose your starting point",
+                      "Choose your starting point"
                     ),
                     desc: text(
                       "ستة قوالب فعلية قابلة للتطوير.",
-                      "Six real templates ready to customize.",
+                      "Six real templates ready to customize."
                     ),
                     href: "/studio/templates",
                   },
@@ -331,7 +331,7 @@ export function PlatformSite({
                     title: text("عدّل وشاهد النتيجة", "Edit and inspect"),
                     desc: text(
                       "محرر ومعاينة HTML معزولة.",
-                      "Editor and isolated HTML preview.",
+                      "Editor and isolated HTML preview."
                     ),
                     href: "/studio/code",
                   },
@@ -340,7 +340,7 @@ export function PlatformSite({
                     title: text("احفظ وانقل مشروعك", "Save and take your work"),
                     desc: text(
                       "حفظ محلي ونسخ احتياطية واستيراد.",
-                      "Local save, backup and import.",
+                      "Local save, backup and import."
                     ),
                     href: "/studio/projects",
                   },
@@ -365,13 +365,13 @@ export function PlatformSite({
                   <h2>
                     {text(
                       "تريد المحادثة والذكاء الاصطناعي؟",
-                      "Looking for AI chat?",
+                      "Looking for AI chat?"
                     )}
                   </h2>
                   <p>
                     {text(
                       "المحادثة داخل حسابك، وليست أداة توليد وهمية في صفحة التعريف. سجّل الدخول لاختبار حسابك وبياناتك.",
-                      "Chat lives in your account, not a pretend generator on this page. Sign in to test your own account and data.",
+                      "Chat lives in your account, not a pretend generator on this page. Sign in to test your own account and data."
                     )}
                   </p>
                 </div>
@@ -396,41 +396,41 @@ export function PlatformSite({
                   {
                     q: text(
                       "هل كل الأدوات والتكاملات مفعّلة؟",
-                      "Are all tools and integrations active?",
+                      "Are all tools and integrations active?"
                     ),
                     a: text(
                       "لا. أدوات الاستوديو المحلية قابلة للتجربة. الكتالوج يوضح موصلات لها مسار إعداد وأخرى تحتاج تنفيذًا وموافقة المزوّد. ظهور الشعار لا يعني اتصال حسابك.",
-                      "No. Local Studio tools can be tried. The catalog distinguishes existing setup paths from connectors requiring implementation and approval. A logo is not a connection.",
+                      "No. Local Studio tools can be tried. The catalog distinguishes existing setup paths from connectors requiring implementation and approval. A logo is not a connection."
                     ),
                   },
                   {
                     q: text(
                       "أين تُحفظ المشاريع والمهام؟",
-                      "Where are projects and tasks stored?",
+                      "Where are projects and tasks stored?"
                     ),
                     a: text(
                       "على متصفحك فقط في هذه النسخة، دون مزامنة سحابية. صدّر نسخًا احتياطية؛ الملفات غير مشفّرة ولا ينبغي تخزين أسرار فيها.",
-                      "Only in this browser in this revision, without cloud sync. Export backups; files are unencrypted and must not contain secrets.",
+                      "Only in this browser in this revision, without cloud sync. Export backups; files are unencrypted and must not contain secrets."
                     ),
                   },
                   {
                     q: text(
                       "هل توجد باقات أو اشتراكات؟",
-                      "Are there subscription plans?",
+                      "Are there subscription plans?"
                     ),
                     a: text(
                       "توجد صفحة باقات منفصلة تعتمد إعدادات التطبيق الفعلية. لا تنطبق الأسعار المقترحة في النماذج التصميمية تلقائيًا، ولا تضمن الباقة تشغيل موصل غير منفّذ.",
-                      "The plans page uses actual application configuration. Prices in design mockups do not apply automatically, and a subscription cannot activate an unimplemented connector.",
+                      "The plans page uses actual application configuration. Prices in design mockups do not apply automatically, and a subscription cannot activate an unimplemented connector."
                     ),
                   },
                   {
                     q: text(
                       "هل هذه منصة فتاوى معتمدة أو محفظة مالية؟",
-                      "Is this certified religious advice or a financial wallet?",
+                      "Is this certified religious advice or a financial wallet?"
                     ),
                     a: text(
                       "لا ندّعي اعتمادًا شرعيًا أو نسب دقة أو خدمة مالية أو اتصالات فضائية غير موثقة. يمكن توسيع المنتج بعد تنفيذ المتطلبات والتحقق منها، لا بمجرد وصفها.",
-                      "We claim no unverified religious certification, accuracy percentage, financial service or satellite connection. Expansion requires implementation and verification, not just a description.",
+                      "We claim no unverified religious certification, accuracy percentage, financial service or satellite connection. Expansion requires implementation and verification, not just a description."
                     ),
                   },
                 ].map((item) => (
@@ -448,7 +448,7 @@ export function PlatformSite({
               <h2>
                 {text(
                   "شيء حقيقي تبدأه اليوم.",
-                  "Something real to start today.",
+                  "Something real to start today."
                 )}
               </h2>
               <div className={styles.heroActions}>

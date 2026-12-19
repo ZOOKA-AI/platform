@@ -19,18 +19,22 @@ export async function sendOwnerAlert(
   now = Date.now()
 ): Promise<"sent" | "throttled" | "logged" | "failed"> {
   const previous = lastSent.get(key);
-  if (previous !== undefined && now - previous < throttleMs) return "throttled";
+  if (previous !== undefined && now - previous < throttleMs) {
+    return "throttled";
+  }
   lastSent.set(key, now);
   console.error(String(event.event ?? key), event);
   const url = process.env.ALERT_WEBHOOK_URL;
-  if (!url) return "logged";
+  if (!url) {
+    return "logged";
+  }
   try {
     const result = await fetch(url, {
       method: "POST",
       headers: alertWebhookHeaders(),
       body: JSON.stringify({ ...event, text }),
       redirect: "error",
-      signal: AbortSignal.timeout(2_000),
+      signal: AbortSignal.timeout(2000),
     });
     if (!result.ok) {
       console.error("Owner alert rejected", { status: result.status });
@@ -51,7 +55,9 @@ export async function checkStuckTasks(
   now = new Date(),
   minIntervalMs = 5 * 60_000
 ): Promise<number | null> {
-  if (now.getTime() - lastStuckCheck < minIntervalMs) return null;
+  if (now.getTime() - lastStuckCheck < minIntervalMs) {
+    return null;
+  }
   lastStuckCheck = now.getTime();
   const cutoff = new Date(now.getTime() - STUCK_TASK_AFTER_MS);
   const [row] = await adminDb()
@@ -87,16 +93,19 @@ export function recordModelOutcome(
   now = Date.now()
 ) {
   outcomes.push({ at: now, model, ok });
-  while (outcomes.length > 0 && now - (outcomes[0]?.at ?? now) > HOUR_MS)
+  while (outcomes.length > 0 && now - (outcomes[0]?.at ?? now) > HOUR_MS) {
     outcomes.shift();
-  if (ok) return;
+  }
+  if (ok) {
+    return;
+  }
   const recent = outcomes.filter((entry) => entry.model === model);
   const failures = recent.filter((entry) => !entry.ok).length;
   if (
     failures >= MODEL_FAILURE_MIN_COUNT &&
     failures / recent.length >= MODEL_FAILURE_RATE
   ) {
-    void sendOwnerAlert(
+    sendOwnerAlert(
       `model_failures:${model}`,
       {
         event: "model_failure_rate_high",

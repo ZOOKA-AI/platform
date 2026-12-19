@@ -14,7 +14,10 @@ export const workspaceCapabilities = [
     },
   },
   {
-    title: { ar: "المستودعات وحالة النشر", en: "Repositories and deployment status" },
+    title: {
+      ar: "المستودعات وحالة النشر",
+      en: "Repositories and deployment status",
+    },
     body: {
       ar: "بعد ربط الحساب المطلوب، يمكنك عرض مستودعات GitHub أو مشروعات Vercel وحالة نشر الإنتاج لكل مشروع إن توفرت.",
       en: "With the relevant account connected, you can list GitHub repositories or Vercel projects and see each project's production deployment status when available.",

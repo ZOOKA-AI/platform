@@ -8,7 +8,7 @@ import type { Lang } from "@/lib/i18n";
  * workspace go ahead, while deleting, sending messages in the user's name and spending always
  * wait for approval. A template never widens those.
  */
-export type AgentTemplate = {
+export interface AgentTemplate {
   id: string;
   role: string;
   icon: string;
@@ -17,7 +17,7 @@ export type AgentTemplate = {
   instructions: string;
   allowedTools: string[];
   runTool: string;
-};
+}
 
 export const AGENT_TEMPLATES: AgentTemplate[] = [
   {
@@ -31,7 +31,11 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     },
     instructions:
       "Check this workspace's readiness. Report what is connected, what is missing and the one next step for each gap. Never invent a status.",
-    allowedTools: ["workspace_readiness_inspect", "connector_status", "connector_catalog"],
+    allowedTools: [
+      "workspace_readiness_inspect",
+      "connector_status",
+      "connector_catalog",
+    ],
     runTool: "workspace_readiness_inspect",
   },
   {
@@ -45,7 +49,12 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     },
     instructions:
       "Read only from connectors this workspace has authorised and summarise what matters. Quote numbers exactly as the connector returned them.",
-    allowedTools: ["connector_catalog", "connector_status", "connector_read", "project_document_create"],
+    allowedTools: [
+      "connector_catalog",
+      "connector_status",
+      "connector_read",
+      "project_document_create",
+    ],
     runTool: "connector_catalog",
   },
   {
@@ -103,4 +112,6 @@ export function getAgentTemplate(id: string): AgentTemplate | undefined {
   return AGENT_TEMPLATES.find((template) => template.id === id);
 }
 
-export const AGENT_TEMPLATE_IDS = AGENT_TEMPLATES.map((template) => template.id) as [string, ...string[]];
+export const AGENT_TEMPLATE_IDS = AGENT_TEMPLATES.map(
+  (template) => template.id
+) as [string, ...string[]];

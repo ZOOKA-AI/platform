@@ -16,7 +16,11 @@ export type StatusOutcome<T> =
 
 export async function loadIntegrationStatus<T>(
   provider: string,
-  options: { fetchImpl?: typeof fetch; timeoutMs?: number; signal?: AbortSignal } = {}
+  options: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<StatusOutcome<T>> {
   const doFetch = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 10_000;
@@ -24,7 +28,10 @@ export async function loadIntegrationStatus<T>(
   // AbortSignal.timeout cannot be combined with an outer signal without a controller, and the outer
   // one matters when the panel is closed mid-request.
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error("timeout")), timeoutMs);
+  const timer = setTimeout(
+    () => controller.abort(new Error("timeout")),
+    timeoutMs
+  );
   const onOuterAbort = () => controller.abort(new Error("cancelled"));
   options.signal?.addEventListener("abort", onOuterAbort, { once: true });
 
@@ -35,13 +42,19 @@ export async function loadIntegrationStatus<T>(
       cache: "no-store",
       signal: controller.signal,
     });
-    if (!response.ok) return { ok: false, reason: "http" };
+    if (!response.ok) {
+      return { ok: false, reason: "http" };
+    }
     const body = (await response.json()) as unknown;
-    if (!body || typeof body !== "object") return { ok: false, reason: "shape" };
+    if (!body || typeof body !== "object") {
+      return { ok: false, reason: "shape" };
+    }
     return { ok: true, status: body as T };
   } catch (error) {
     const name = error instanceof Error ? error.name : "";
-    if (name === "AbortError" || name === "TimeoutError") return { ok: false, reason: "timeout" };
+    if (name === "AbortError" || name === "TimeoutError") {
+      return { ok: false, reason: "timeout" };
+    }
     return { ok: false, reason: "network" };
   } finally {
     clearTimeout(timer);

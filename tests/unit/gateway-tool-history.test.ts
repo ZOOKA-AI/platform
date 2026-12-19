@@ -18,7 +18,7 @@ import { z } from "zod";
 import { recoverUnknownTool } from "@/lib/ai/agent/unknown-tool-recovery";
 import { restrictedModelFallbackMiddleware } from "@/lib/ai/providers";
 
-const modelId = "openai/gpt-5-mini";
+const modelId = "openai/gpt-6.1-terra";
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
   outputTokens: { total: 1, text: 1, reasoning: 0 },

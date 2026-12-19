@@ -1,9 +1,12 @@
 import { put } from "@vercel/blob";
 import { tool } from "ai";
 import { z } from "zod";
-import { absoluteFileUrl, blobPathToUrl } from "@/lib/blob-path";
 import { requestOrigin } from "@/lib/app-origin";
-import { countWorkspaceUsageSince, trackWorkspaceUsage } from "@/lib/db/queries";
+import { absoluteFileUrl, blobPathToUrl } from "@/lib/blob-path";
+import {
+  countWorkspaceUsageSince,
+  trackWorkspaceUsage,
+} from "@/lib/db/queries";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { renderExport } from "@/lib/export";
 import { EXPORT_LIMITS } from "@/lib/export/types";
@@ -44,10 +47,7 @@ const blockSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("table"),
     headers: z.array(cellSchema).min(1).max(EXPORT_LIMITS.maxTableColumns),
-    rows: z
-      .array(z.array(cellSchema))
-      .min(1)
-      .max(EXPORT_LIMITS.maxTableRows),
+    rows: z.array(z.array(cellSchema)).min(1).max(EXPORT_LIMITS.maxTableRows),
   }),
 ]);
 
@@ -93,8 +93,12 @@ export const createExportDocument = ({
       // first, then the safety cap, then the work itself.
       // The agent route already checked access and reserved this run. Its
       // reservation can consume the final slot before the exporter runs.
-      const phase = <T>(work: () => Promise<T>) => runInTenantPhase(context, work);
-      if (!authorizedAgentRun && !(await getWorkspaceEntitlements(organizationId, phase)).canUseAgentMode) {
+      const phase = <T>(work: () => Promise<T>) =>
+        runInTenantPhase(context, work);
+      if (
+        !authorizedAgentRun &&
+        !(await getWorkspaceEntitlements(organizationId, phase)).canUseAgentMode
+      ) {
         return {
           error: "upgrade_required",
           message:
@@ -117,7 +121,9 @@ export const createExportDocument = ({
         }
         return null;
       });
-      if (refusal) return refusal;
+      if (refusal) {
+        return refusal;
+      }
 
       // Finish admission before rendering or Blob storage, so neither keeps a
       // database transaction open.
@@ -158,7 +164,7 @@ export const createExportDocument = ({
           format,
           bytes: rendered.buffer.byteLength,
           preview: previewOf({ title, format, direction, blocks }),
-          note: `The file is ready. Give the user this exact link and one short sentence; do not paste the file contents again, and never rewrite or shorten the link.`,
+          note: "The file is ready. Give the user this exact link and one short sentence; do not paste the file contents again, and never rewrite or shorten the link.",
         };
       } catch {
         return {

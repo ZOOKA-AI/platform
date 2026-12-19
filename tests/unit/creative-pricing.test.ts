@@ -3,8 +3,8 @@ import { describe, it } from "vitest";
 import {
   CREATIVE_PACKS,
   CREATIVE_TARGET_MARGIN,
-  WEIGHTED_TOKENS_PER_USD,
   priceForUnit,
+  WEIGHTED_TOKENS_PER_USD,
 } from "@/lib/saas/creative-pricing";
 
 describe("creative pricing", () => {
@@ -28,7 +28,10 @@ describe("creative pricing", () => {
   it("prices every pack at unit price times units with margin intact", () => {
     for (const pack of CREATIVE_PACKS) {
       const unit = priceForUnit(pack.kind);
-      assert.equal(pack.priceUsd, Math.ceil(unit.priceUsd * pack.units * 100) / 100);
+      assert.equal(
+        pack.priceUsd,
+        Math.ceil(unit.priceUsd * pack.units * 100) / 100
+      );
       assert.ok(pack.margin >= CREATIVE_TARGET_MARGIN - 1e-9);
     }
   });

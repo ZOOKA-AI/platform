@@ -4,7 +4,10 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { normalizeCode } from "@/lib/affiliate";
-import { recordPlatformAudit, requirePlatformRole } from "@/lib/auth/platform-role";
+import {
+  recordPlatformAudit,
+  requirePlatformRole,
+} from "@/lib/auth/platform-role";
 import { db } from "@/lib/db/queries";
 import { affiliate } from "@/lib/db/schema";
 
@@ -14,20 +17,27 @@ import { affiliate } from "@/lib/db/schema";
  * checked by Next) instead of the GET query string it used to ride on.
  */
 export async function addAffiliateAction(formData: FormData) {
-  const admin = await requirePlatformRole("super_admin", "admin.referrals.upsert");
+  const admin = await requirePlatformRole(
+    "super_admin",
+    "admin.referrals.upsert"
+  );
   if (!admin) {
     return;
   }
   const text = (key: string) => {
     const value = formData.get(key);
-    return typeof value === "string" && value.trim() ? value.trim().slice(0, 120) : undefined;
+    return typeof value === "string" && value.trim()
+      ? value.trim().slice(0, 120)
+      : undefined;
   };
   const normalized = normalizeCode(text("code") ?? "");
   if (!normalized) {
     return;
   }
   const parsed = Number.parseInt(text("pct") ?? "20", 10);
-  const commissionPct = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 100) : 20;
+  const commissionPct = Number.isFinite(parsed)
+    ? Math.min(Math.max(parsed, 0), 100)
+    : 20;
   const values = {
     name: text("name") ?? null,
     platform: text("platform") ?? null,
@@ -49,7 +59,13 @@ export async function addAffiliateAction(formData: FormData) {
         commissionPct,
       })
       .where(eq(affiliate.code, normalized));
-    await recordPlatformAudit({ actorUserId: admin.userId, action: "admin.referrals.upsert", target: normalized, outcome: "allowed", metadata: { ...values, mode: "update" } });
+    await recordPlatformAudit({
+      actorUserId: admin.userId,
+      action: "admin.referrals.upsert",
+      target: normalized,
+      outcome: "allowed",
+      metadata: { ...values, mode: "update" },
+    });
     revalidatePath("/admin/referrals");
     return;
   }

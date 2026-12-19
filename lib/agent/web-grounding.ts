@@ -6,7 +6,11 @@
  * hands the results to the agent as clearly-marked untrusted context.
  */
 
-export type WebSource = { title: string; url: string; content: string };
+export interface WebSource {
+  title: string;
+  url: string;
+  content: string;
+}
 
 const SEARCH_INTENT = [
   // Arabic

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 // Exercise approved-policy spend controls without changing the deployed owner decision.
 vi.mock("@/lib/policy/owner-registry", () => ({
@@ -7,9 +8,17 @@ vi.mock("@/lib/policy/owner-registry", () => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null, commanderContextEnded: () => false }));
+vi.mock("@/lib/db/tenant-context", () => ({
+  commanderActiveDb: () => null,
+  commanderContextEnded: () => false,
+}));
 
-import { actionPayload, findAction, matchActionsForRequest } from "@/lib/actions/catalog";
+import {
+  actionPayload,
+  findAction,
+  matchActionsForRequest,
+} from "@/lib/actions/catalog";
+
 /*
  * Approval consumption lives in the database and is proven against a real one in spend-approvals.test.ts.
  * Here the stub records the spend so this file can assert the order of operations: authorise, then submit.
@@ -41,26 +50,43 @@ function stubFetch(balance = 500_000) {
     vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(url), method: init?.method ?? "GET" });
       if (String(url).includes("/v2/balance")) {
-        return new Response(JSON.stringify({ balance_microdollars: balance, balance_usd: balance / 1_000_000, currency: "USD" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({
+            balance_microdollars: balance,
+            balance_usd: balance / 1_000_000,
+            currency: "USD",
+          }),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }
+        );
       }
       if (String(url).includes("/v1/models?")) {
         return new Response(
           JSON.stringify({
             models: [
-              { model_id: "blackforestlabs/flux-1-kontext/dev/image-to-image", display_name: "Flux Dev", categories: ["text-to-image"], base_price_usd: 0.06, price_unit: "output", required_inputs: ["prompt"] },
+              {
+                model_id: "blackforestlabs/flux-1-kontext/dev/image-to-image",
+                display_name: "Flux Dev",
+                categories: ["text-to-image"],
+                base_price_usd: 0.06,
+                price_unit: "output",
+                required_inputs: ["prompt"],
+              },
             ],
             total: 1,
           }),
           { status: 200, headers: { "content-type": "application/json" } }
         );
       }
-      return new Response(JSON.stringify({ request_id: "req_1", status: "completed" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ request_id: "req_1", status: "completed" }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }
+      );
     })
   );
 }
@@ -84,7 +110,9 @@ afterEach(() => {
 describe("nothing is submitted without every condition", () => {
   test("no credential is not_configured, and touches no network at all", async () => {
     stubFetch();
-    const result = await studioAiGenerate.run(context({ prompt: "صورة إعلانية احترافية" }) as never);
+    const result = await studioAiGenerate.run(
+      context({ prompt: "صورة إعلانية احترافية" }) as never
+    );
     assert.equal(result.ok, false);
     assert.equal((result as { error: string }).error, "not_configured");
     assert.equal(calls.length, 0);
@@ -95,7 +123,9 @@ describe("nothing is submitted without every condition", () => {
     process.env.PAID_GENERATION_ENABLED = "true";
     stubFetch();
 
-    const result = await studioAiGenerate.run(context({ prompt: "صورة إعلانية احترافية لشركة تنظيف" }) as never);
+    const result = await studioAiGenerate.run(
+      context({ prompt: "صورة إعلانية احترافية لشركة تنظيف" }) as never
+    );
     assert.equal(result.ok, false);
     assert.equal((result as { error: string }).error, "spend_not_authorized");
     assert.match(String(result.summary), /approval_required/);
@@ -107,7 +137,10 @@ describe("nothing is submitted without every condition", () => {
     stubFetch();
 
     const result = await studioAiGenerate.run(
-      context({ prompt: "صورة إعلانية احترافية لشركة تنظيف", approvalId: "approval-1" }) as never
+      context({
+        prompt: "صورة إعلانية احترافية لشركة تنظيف",
+        approvalId: "approval-1",
+      }) as never
     );
     assert.equal(result.ok, false);
     assert.match(String(result.summary), /paid_generation_disabled/);
@@ -117,7 +150,9 @@ describe("nothing is submitted without every condition", () => {
   test("an empty prompt is refused before any provider call", async () => {
     process.env.RUNCOMFY_API_TOKEN = "rc_test_only";
     stubFetch();
-    const result = await studioAiGenerate.run(context({ prompt: "  " }) as never);
+    const result = await studioAiGenerate.run(
+      context({ prompt: "  " }) as never
+    );
     assert.equal((result as { error: string }).error, "prompt_required");
     assert.equal(calls.length, 0);
   });
@@ -128,7 +163,10 @@ describe("nothing is submitted without every condition", () => {
     stubFetch(10_000); // $0.01 against a $0.06 model
 
     const result = await studioAiGenerate.run(
-      context({ prompt: "صورة إعلانية احترافية لشركة تنظيف", approvalId: "approval-1" }) as never
+      context({
+        prompt: "صورة إعلانية احترافية لشركة تنظيف",
+        approvalId: "approval-1",
+      }) as never
     );
     assert.equal(result.ok, false);
     assert.match(String(result.summary), /insufficient_balance/);
@@ -138,15 +176,23 @@ describe("nothing is submitted without every condition", () => {
 
 describe("the sentence reaches the billable action, and only the billable one", () => {
   test("an explicit AI request routes to the generator", () => {
-    assert.deepEqual(matchActionsForRequest("أنشئ صورة إعلانية بالذكاء الاصطناعي"), ["studio_ai_generate"]);
+    assert.deepEqual(
+      matchActionsForRequest("أنشئ صورة إعلانية بالذكاء الاصطناعي"),
+      ["studio_ai_generate"]
+    );
   });
 
   test("the deterministic promo film still routes to its own action", () => {
-    assert.deepEqual(matchActionsForRequest("اعمل فيديو ترويجي قصير بتعليق عربي ولوجو شركتي"), ["studio_promo_video"]);
+    assert.deepEqual(
+      matchActionsForRequest("اعمل فيديو ترويجي قصير بتعليق عربي ولوجو شركتي"),
+      ["studio_promo_video"]
+    );
   });
 
   test("a plain film request still goes to the local renderer", () => {
-    assert.deepEqual(matchActionsForRequest("اعمل فيديو من صوري"), ["studio_video_render"]);
+    assert.deepEqual(matchActionsForRequest("اعمل فيديو من صوري"), [
+      "studio_video_render",
+    ]);
   });
 
   test("the action is marked as requiring a decision, because it bills", () => {
@@ -158,7 +204,7 @@ describe("the sentence reaches the billable action, and only the billable one", 
   });
 
   test("the payload carries the approval reference and the kind", () => {
-    const template = findAction("studio_ai_generate")!;
+    const template = requireTestFixture(findAction("studio_ai_generate"));
     const { tool, payload } = actionPayload(template, {
       prompt: "صورة إعلانية احترافية",
       capability: "video",

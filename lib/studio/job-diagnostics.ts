@@ -26,23 +26,41 @@ export function jobDiagnostic(code: DiagnosticCode): string {
 }
 
 export function readJobDiagnostic(value: string | null) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
   try {
     const parsed: unknown = JSON.parse(value);
-    if (typeof parsed !== "object" || parsed === null || !("code" in parsed)) return null;
+    if (typeof parsed !== "object" || parsed === null || !("code" in parsed)) {
+      return null;
+    }
     const code = parsed.code;
-    if (typeof code !== "string" || !Object.hasOwn(details, code)) return null;
-    return { code: code as DiagnosticCode, detail: details[code as DiagnosticCode] };
+    if (typeof code !== "string" || !Object.hasOwn(details, code)) {
+      return null;
+    }
+    return {
+      code: code as DiagnosticCode,
+      detail: details[code as DiagnosticCode],
+    };
   } catch {
     return null;
   }
 }
 
-export function processFailure(error: unknown, fallback: DiagnosticCode): DiagnosticCode {
+export function processFailure(
+  error: unknown,
+  fallback: DiagnosticCode
+): DiagnosticCode {
   if (typeof error === "object" && error !== null) {
-    if ("code" in error && error.code === "ENOENT") return "engine_missing";
-    if (("code" in error && error.code === "ETIMEDOUT") ||
-        ("killed" in error && error.killed === true)) return "timeout";
+    if ("code" in error && error.code === "ENOENT") {
+      return "engine_missing";
+    }
+    if (
+      ("code" in error && error.code === "ETIMEDOUT") ||
+      ("killed" in error && error.killed === true)
+    ) {
+      return "timeout";
+    }
   }
   return fallback;
 }
@@ -65,18 +83,26 @@ export async function recordStudioFailure(
   operation: "studio_edit" | "studio_render" | "studio_tts" | "studio_upload",
   error: unknown
 ) {
-  const code = error instanceof StudioError && Object.hasOwn(details, error.code)
-    ? error.code as DiagnosticCode
-    : "studio_failed";
+  const code =
+    error instanceof StudioError && Object.hasOwn(details, error.code)
+      ? (error.code as DiagnosticCode)
+      : "studio_failed";
   try {
-    const [job] = await db.transaction((tx) => tx.insert(mediaJob).values({
-        organizationId,
-        actionType: operation,
-        prompt: "",
-        status: "failed",
-        error: jobDiagnostic(code),
-      }).returning({ id: mediaJob.id }));
-    if (error instanceof StudioError && job) error.jobId = job.id;
+    const [job] = await db.transaction((tx) =>
+      tx
+        .insert(mediaJob)
+        .values({
+          organizationId,
+          actionType: operation,
+          prompt: "",
+          status: "failed",
+          error: jobDiagnostic(code),
+        })
+        .returning({ id: mediaJob.id })
+    );
+    if (error instanceof StudioError && job) {
+      error.jobId = job.id;
+    }
     return job?.id;
   } catch {
     // Preserve the original operation error when diagnostics cannot be saved.

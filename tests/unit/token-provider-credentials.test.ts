@@ -9,7 +9,9 @@ import { TOKEN_PROVIDERS } from "@/lib/integrations/token-providers";
 describe("token provider credentials", () => {
   it("sends the ImprovMX key as a Basic password with an empty username", () => {
     const header = TOKEN_PROVIDERS.improvmx.auth("sk_live_key").Authorization;
-    expect(header).toBe(`Basic ${Buffer.from(":sk_live_key").toString("base64")}`);
+    expect(header).toBe(
+      `Basic ${Buffer.from(":sk_live_key").toString("base64")}`
+    );
   });
 
   it("names the Stripe account from its own dashboard label", () => {
@@ -24,7 +26,9 @@ describe("token provider credentials", () => {
   });
 
   it("refuses to describe a Stripe response with no account id", () => {
-    expect(() => TOKEN_PROVIDERS.stripe.describe({ error: { message: "bad key" } })).toThrow();
+    expect(() =>
+      TOKEN_PROVIDERS.stripe.describe({ error: { message: "bad key" } })
+    ).toThrow();
   });
 
   it("counts Supabase projects from the bare array the API returns", () => {
@@ -45,7 +49,9 @@ describe("token provider credentials", () => {
 
 describe("settings page resilience", () => {
   it("never throws from the detail builder, whatever the stored rows look like", async () => {
-    const { getConnectorDetails } = await import("@/lib/integrations/connectors/detail");
+    const { getConnectorDetails } = await import(
+      "@/lib/integrations/connectors/detail"
+    );
     const map = await getConnectorDetails("not-a-real-workspace");
     expect(map).toBeInstanceOf(Map);
   });

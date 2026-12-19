@@ -46,10 +46,10 @@ function computeDiff(oldDoc: ProsemirrorNode, newDoc: ProsemirrorNode) {
   return diffEditor(diffSchema, oldDoc.toJSON(), newDoc.toJSON());
 }
 
-type DiffEditorProps = {
+interface DiffEditorProps {
   oldContent: string;
   newContent: string;
-};
+}
 
 export const DiffView = ({ oldContent, newContent }: DiffEditorProps) => {
   const editorRef = useRef<HTMLDivElement>(null);

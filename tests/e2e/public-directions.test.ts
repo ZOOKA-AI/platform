@@ -19,7 +19,9 @@ test.beforeEach(async ({ context }) => {
 });
 
 for (const path of ARABIC_PAGES) {
-  test(`${path} answers a visitor in Arabic, right to left`, async ({ page }) => {
+  test(`${path} answers a visitor in Arabic, right to left`, async ({
+    page,
+  }) => {
     const response = await page.goto(path, { waitUntil: "domcontentloaded" });
     expect(response?.status(), path).toBeLessThan(400);
     await expect(page.getByRole("main").first()).toBeVisible();
@@ -30,10 +32,13 @@ for (const path of ARABIC_PAGES) {
   });
 }
 
-test("the /en entry redirects home and renders English left to right", async ({ request, page }) => {
+test("the /en entry redirects home and renders English left to right", async ({
+  request,
+  page,
+}) => {
   const response = await request.get("/en", { maxRedirects: 0 });
   expect(response.status()).toBe(307);
-  expect(response.headers()["location"]).toMatch(/\/$/);
+  expect(response.headers().location).toMatch(/\/$/);
 
   await page.goto("/en", { waitUntil: "domcontentloaded" });
   await expect(page).toHaveURL("/");
@@ -43,14 +48,18 @@ test("the /en entry redirects home and renders English left to right", async ({ 
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
 });
 
-test("a mobile viewport does not overflow horizontally on the landing page", async ({ page }) => {
+test("a mobile viewport does not overflow horizontally on the landing page", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("main").first()).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
   );
   expect(overflow).toBeLessThanOrEqual(2);
 });

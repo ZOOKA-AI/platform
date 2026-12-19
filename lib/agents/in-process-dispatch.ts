@@ -23,24 +23,42 @@ export function namedWorkerTool(
   instruction: string,
   payload: Record<string, unknown> | null | undefined
 ): string | null {
-  const declared = payload && typeof payload.tool === "string" ? payload.tool : null;
-  if (declared) return WORKER_TOOLS[declared] ? declared : null;
+  const declared =
+    payload && typeof payload.tool === "string" ? payload.tool : null;
+  if (declared) {
+    return WORKER_TOOLS[declared] ? declared : null;
+  }
   const text = `${title}\n${instruction}`;
   let best: { name: string; at: number } | null = null;
   for (const name of Object.keys(WORKER_TOOLS)) {
     const at = text.indexOf(name);
-    if (at >= 0 && (best === null || at < best.at)) best = { name, at };
+    if (at >= 0 && (best === null || at < best.at)) {
+      best = { name, at };
+    }
   }
   return best?.name ?? null;
 }
 
 /** Must run inside the workspace's commander scope. */
-export async function canRunInProcess(organizationId: string, tool: string): Promise<boolean> {
+export async function canRunInProcess(
+  organizationId: string,
+  tool: string
+): Promise<boolean> {
   return Boolean(await firstAgentIdentityWithTool(organizationId, tool));
 }
 
-/** Runs the task once the response has been sent; a failure is recorded on the task, never thrown. */
-export function startInBackground(organizationId: string, taskId: string, userId: string | null) {
+export { perWorkspaceLimit } from "@/lib/agents/admission";
+
+/**
+ * Runs the task once the response has been sent; a failure is recorded on the task, never thrown.
+ * runOwnedTask admits the run atomically with its claim, so a workspace at its limit keeps the
+ * task pending for the scheduler, which applies the same limit.
+ */
+export function startInBackground(
+  organizationId: string,
+  taskId: string,
+  userId: string | null
+) {
   const work = async () => {
     let ranNow: unknown;
     try {
@@ -54,6 +72,6 @@ export function startInBackground(organizationId: string, taskId: string, userId
     after(work);
   } catch {
     // Outside a request (a script or a test) there is no after(): run it now, still detached.
-    void work();
+    work();
   }
 }

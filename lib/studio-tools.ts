@@ -10,26 +10,31 @@ export const taskStages = [
   { id: "done", label: "مكتملة" },
 ] as const;
 export type TaskStage = (typeof taskStages)[number]["id"];
-export type LocalTask = {
+export interface LocalTask {
   id: string;
   title: string;
   stage: TaskStage;
   priority: "normal" | "high";
   dueDate: string;
   createdAt: string;
-};
+}
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 const byteSize = (value: string) => new TextEncoder().encode(value).length;
 export function validateHtmlImport(
   filename: string,
-  html: string,
+  html: string
 ): string | null {
-  if (!/\.html?$/i.test(filename)) return "اختر ملفاً بامتداد HTML أو HTM.";
-  if (byteSize(html) > MAX_HTML_BYTES)
+  if (!/\.html?$/i.test(filename)) {
+    return "اختر ملفاً بامتداد HTML أو HTM.";
+  }
+  if (byteSize(html) > MAX_HTML_BYTES) {
     return "حجم ملف HTML يجب ألا يتجاوز 1 ميجابايت.";
-  if (!html.trim()) return "ملف HTML فارغ.";
+  }
+  if (!html.trim()) {
+    return "ملف HTML فارغ.";
+  }
   return null;
 }
 export function createProjectBackup(projects: LocalProject[]): string {
@@ -41,12 +46,13 @@ export function createProjectBackup(projects: LocalProject[]): string {
       projects,
     },
     null,
-    2,
+    2
   );
 }
 export function readProjectBackup(raw: string): LocalProject[] {
-  if (byteSize(raw) > MAX_BACKUP_BYTES)
+  if (byteSize(raw) > MAX_BACKUP_BYTES) {
     throw new Error("حجم النسخة أكبر من 5 ميجابايت.");
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -61,8 +67,9 @@ export function readProjectBackup(raw: string): LocalProject[] {
   ) {
     throw new Error("هذا ليس ملف نسخة احتياطية يدعمه Zooka Studio.");
   }
-  if (parsed.projects.length > MAX_PROJECTS)
+  if (parsed.projects.length > MAX_PROJECTS) {
     throw new Error("الحد الأقصى 100 مشروع في النسخة.");
+  }
   const projects: LocalProject[] = [];
   for (const p of parsed.projects) {
     if (
@@ -90,10 +97,14 @@ export function readProjectBackup(raw: string): LocalProject[] {
   return projects;
 }
 export function parseLocalTasks(raw: string | null): LocalTask[] {
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
     const ids = new Set<string>();
     return parsed.filter((t): t is LocalTask => {
       if (
@@ -110,8 +121,9 @@ export function parseLocalTasks(raw: string | null): LocalTask[] {
         (t.dueDate !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(t.dueDate)) ||
         typeof t.createdAt !== "string" ||
         !Number.isFinite(Date.parse(t.createdAt))
-      )
+      ) {
         return false;
+      }
       ids.add(t.id);
       return true;
     });

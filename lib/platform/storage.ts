@@ -17,15 +17,24 @@ import type { PlatformConfig } from "./config";
  * input like any other.
  */
 
-export type StoredObject = { key: string; size: number; contentType: string; url: string };
+export interface StoredObject {
+  key: string;
+  size: number;
+  contentType: string;
+  url: string;
+}
 
-export type StorageDriver = {
+export interface StorageDriver {
   name: string;
-  put(key: string, body: Uint8Array, contentType: string): Promise<StoredObject>;
+  put(
+    key: string,
+    body: Uint8Array,
+    contentType: string
+  ): Promise<StoredObject>;
   get(key: string): Promise<{ body: Uint8Array; contentType: string } | null>;
   delete(key: string): Promise<void>;
   url(key: string): string;
-};
+}
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   png: "image/png",
@@ -46,7 +55,9 @@ export function contentTypeForKey(key: string): string {
 
 /** Rejects absolute paths, `..` segments and NUL bytes. */
 export function assertSafeKey(key: string): string {
-  if (!key || key.includes("\0")) throw new Error("storage key is empty or contains a NUL byte");
+  if (!key || key.includes("\0")) {
+    throw new Error("storage key is empty or contains a NUL byte");
+  }
   // Checked before normalisation on purpose: `org/1/../../secret` normalises cleanly to
   // `secret`, which is exactly the traversal this must refuse.
   const segments = key.split(/[/\\]/);
@@ -62,7 +73,9 @@ export function assertSafeKey(key: string): string {
 
 export function localDriver(config: PlatformConfig): StorageDriver {
   const root = resolve(config.storage.localDir);
-  const base = config.storage.publicBaseUrl ?? `${config.publicUrl.replace(/\/$/, "")}/api/files`;
+  const base =
+    config.storage.publicBaseUrl ??
+    `${config.publicUrl.replace(/\/$/, "")}/api/files`;
 
   const pathFor = (key: string) => {
     const safe = assertSafeKey(key);
@@ -79,15 +92,25 @@ export function localDriver(config: PlatformConfig): StorageDriver {
       const { full, safe } = pathFor(key);
       await mkdir(dirname(full), { recursive: true });
       await writeFile(full, body);
-      return { key: safe, size: body.byteLength, contentType, url: `${base}/${safe}` };
+      return {
+        key: safe,
+        size: body.byteLength,
+        contentType,
+        url: `${base}/${safe}`,
+      };
     },
     async get(key) {
       const { full, safe } = pathFor(key);
       try {
         const body = await readFile(full);
-        return { body: new Uint8Array(body), contentType: contentTypeForKey(safe) };
+        return {
+          body: new Uint8Array(body),
+          contentType: contentTypeForKey(safe),
+        };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return null;
+        }
         throw error;
       }
     },
@@ -102,7 +125,10 @@ export function localDriver(config: PlatformConfig): StorageDriver {
 }
 
 function encodeRfc3986(value: string): string {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
 }
 
 function hmac(key: Buffer | string, data: string): Buffer {
@@ -127,7 +153,11 @@ export function signS3Request(input: {
   now?: Date;
   /** Injectable for tests; real signing uses `new Date()`. */
   service?: string;
-}): { headers: Record<string, string>; canonicalRequest: string; signature: string } {
+}): {
+  headers: Record<string, string>;
+  canonicalRequest: string;
+  signature: string;
+} {
   const url = new URL(input.url);
   const now = input.now ?? new Date();
   const amzDate = `${now.toISOString().replace(/[-:]/g, "").split(".")[0]}Z`;
@@ -139,10 +169,14 @@ export function signS3Request(input: {
     "x-amz-content-sha256": input.payloadHash,
     "x-amz-date": amzDate,
   };
-  if (input.contentType) headers["content-type"] = input.contentType;
+  if (input.contentType) {
+    headers["content-type"] = input.contentType;
+  }
 
   const sortedKeys = Object.keys(headers).sort();
-  const canonicalHeaders = sortedKeys.map((k) => `${k}:${headers[k].trim()}\n`).join("");
+  const canonicalHeaders = sortedKeys
+    .map((k) => `${k}:${headers[k].trim()}\n`)
+    .join("");
   const signedHeaders = sortedKeys.join(";");
   const canonicalQuery = [...url.searchParams.entries()]
     .map(([k, v]) => [encodeRfc3986(k), encodeRfc3986(v)] as const)
@@ -168,8 +202,16 @@ export function signS3Request(input: {
     createHash("sha256").update(canonicalRequest, "utf8").digest("hex"),
   ].join("\n");
 
-  const signingKey = hmac(hmac(hmac(hmac(`AWS4${input.secretAccessKey}`, dateStamp), input.region), service), "aws4_request");
-  const signature = createHmac("sha256", signingKey).update(stringToSign, "utf8").digest("hex");
+  const signingKey = hmac(
+    hmac(
+      hmac(hmac(`AWS4${input.secretAccessKey}`, dateStamp), input.region),
+      service
+    ),
+    "aws4_request"
+  );
+  const signature = createHmac("sha256", signingKey)
+    .update(stringToSign, "utf8")
+    .digest("hex");
 
   return {
     signature,
@@ -181,22 +223,38 @@ export function signS3Request(input: {
   };
 }
 
-export function s3Driver(config: PlatformConfig, fetchImpl: typeof fetch = fetch): StorageDriver {
+export function s3Driver(
+  config: PlatformConfig,
+  fetchImpl: typeof fetch = fetch
+): StorageDriver {
   const s3 = config.storage.s3;
-  if (!s3) throw new Error("STORAGE_DRIVER=s3 requires S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY");
+  if (!s3) {
+    throw new Error(
+      "STORAGE_DRIVER=s3 requires S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY"
+    );
+  }
 
   const objectUrl = (key: string) => {
     const safe = assertSafeKey(key);
     if (s3.endpoint) {
       const base = s3.endpoint.replace(/\/$/, "");
-      return s3.forcePathStyle ? `${base}/${s3.bucket}/${safe}` : `${base.replace("://", `://${s3.bucket}.`)}/${safe}`;
+      return s3.forcePathStyle
+        ? `${base}/${s3.bucket}/${safe}`
+        : `${base.replace("://", `://${s3.bucket}.`)}/${safe}`;
     }
     return `https://${s3.bucket}.s3.${s3.region}.amazonaws.com/${safe}`;
   };
 
-  const signedFetch = async (method: "PUT" | "GET" | "DELETE", key: string, body?: Uint8Array, contentType?: string) => {
+  const signedFetch = async (
+    method: "PUT" | "GET" | "DELETE",
+    key: string,
+    body?: Uint8Array,
+    contentType?: string
+  ) => {
     const url = objectUrl(key);
-    const payloadHash = createHash("sha256").update(body ?? new Uint8Array()).digest("hex");
+    const payloadHash = createHash("sha256")
+      .update(body ?? new Uint8Array())
+      .digest("hex");
     const { headers } = signS3Request({
       method,
       url,
@@ -206,7 +264,11 @@ export function s3Driver(config: PlatformConfig, fetchImpl: typeof fetch = fetch
       payloadHash,
       contentType,
     });
-    return fetchImpl(url, { method, headers, body: body ? new Uint8Array(body) : undefined });
+    return fetchImpl(url, {
+      method,
+      headers,
+      body: body ? new Uint8Array(body) : undefined,
+    });
   };
 
   return {
@@ -214,20 +276,39 @@ export function s3Driver(config: PlatformConfig, fetchImpl: typeof fetch = fetch
     async put(key, body, contentType) {
       const safe = assertSafeKey(key);
       const response = await signedFetch("PUT", safe, body, contentType);
-      if (!response.ok) throw new Error(`s3 put failed: ${response.status} ${await response.text()}`);
-      return { key: safe, size: body.byteLength, contentType, url: objectUrl(safe) };
+      if (!response.ok) {
+        throw new Error(
+          `s3 put failed: ${response.status} ${await response.text()}`
+        );
+      }
+      return {
+        key: safe,
+        size: body.byteLength,
+        contentType,
+        url: objectUrl(safe),
+      };
     },
     async get(key) {
       const safe = assertSafeKey(key);
       const response = await signedFetch("GET", safe);
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`s3 get failed: ${response.status}`);
-      return { body: new Uint8Array(await response.arrayBuffer()), contentType: response.headers.get("content-type") ?? contentTypeForKey(safe) };
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw new Error(`s3 get failed: ${response.status}`);
+      }
+      return {
+        body: new Uint8Array(await response.arrayBuffer()),
+        contentType:
+          response.headers.get("content-type") ?? contentTypeForKey(safe),
+      };
     },
     async delete(key) {
       const safe = assertSafeKey(key);
       const response = await signedFetch("DELETE", safe);
-      if (!response.ok && response.status !== 404) throw new Error(`s3 delete failed: ${response.status}`);
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`s3 delete failed: ${response.status}`);
+      }
     },
     url: objectUrl,
   };
@@ -239,7 +320,11 @@ export function s3Driver(config: PlatformConfig, fetchImpl: typeof fetch = fetch
  */
 export function vercelBlobDriver(config: PlatformConfig): StorageDriver {
   const token = process.env.BLOB_READ_WRITE_TOKEN;
-  if (!token) throw new Error("STORAGE_DRIVER=vercel-blob requires BLOB_READ_WRITE_TOKEN");
+  if (!token) {
+    throw new Error(
+      "STORAGE_DRIVER=vercel-blob requires BLOB_READ_WRITE_TOKEN"
+    );
+  }
 
   const load = async () => {
     const mod = (await import("@vercel/blob")) as typeof import("@vercel/blob");
@@ -250,23 +335,38 @@ export function vercelBlobDriver(config: PlatformConfig): StorageDriver {
     name: "vercel-blob",
     async put(key, body, contentType) {
       const { put } = await load();
-      const result = await put(assertSafeKey(key), Buffer.from(body), { access: "public", contentType, token, addRandomSuffix: false });
-      return { key: assertSafeKey(key), size: body.byteLength, contentType, url: result.url };
+      const result = await put(assertSafeKey(key), Buffer.from(body), {
+        access: "public",
+        contentType,
+        token,
+        addRandomSuffix: false,
+      });
+      return {
+        key: assertSafeKey(key),
+        size: body.byteLength,
+        contentType,
+        url: result.url,
+      };
     },
     async get(key) {
       const { head } = await load();
       try {
         const meta = await head(key, { token });
         const response = await fetch(meta.url);
-        if (!response.ok) return null;
-        return { body: new Uint8Array(await response.arrayBuffer()), contentType: meta.contentType ?? contentTypeForKey(key) };
+        if (!response.ok) {
+          return null;
+        }
+        return {
+          body: new Uint8Array(await response.arrayBuffer()),
+          contentType: meta.contentType ?? contentTypeForKey(key),
+        };
       } catch {
         return null;
       }
     },
     async delete(key) {
       const { del } = await load();
-      await del(key, { token }).catch(() => {});
+      await del(key, { token }).catch(() => undefined);
     },
     url(key) {
       return `${config.storage.publicBaseUrl ?? ""}/${assertSafeKey(key)}`;
@@ -274,7 +374,10 @@ export function vercelBlobDriver(config: PlatformConfig): StorageDriver {
   };
 }
 
-export function storageDriver(config: PlatformConfig, fetchImpl?: typeof fetch): StorageDriver {
+export function storageDriver(
+  config: PlatformConfig,
+  fetchImpl?: typeof fetch
+): StorageDriver {
   switch (config.storage.driver) {
     case "local":
       return localDriver(config);

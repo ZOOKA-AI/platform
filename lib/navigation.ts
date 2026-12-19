@@ -45,14 +45,12 @@ interface NavigationItem {
   capability?: boolean;
   platformAdminOnly?: boolean;
   workspaceAdminOnly?: boolean;
+  /** Old pinned tools and bookmarks resolve to this entry without a second menu item. */
+  legacy?: { id: string; href: string };
 }
 
 export type WorkspaceNavigationRole =
-  | "owner"
-  | "admin"
-  | "member"
-  | null
-  | undefined;
+  "owner" | "admin" | "member" | null | undefined;
 
 export const navigationSections: {
   id: NavigationSection;
@@ -146,13 +144,15 @@ export const workspaceNavigation: NavigationItem[] = [
     section: "studio",
   },
   {
-    id: "integrations-hub",
-    href: "/workspace/integrations",
+    id: "integrations",
+    href: "/settings/integrations",
+    legacy: { id: "integrations-hub", href: "/workspace/integrations" },
     icon: Cable,
-    labelAr: "مركز التكاملات",
-    labelEn: "Integrations hub",
+    labelAr: "التكاملات",
+    labelEn: "Integrations",
     workspaceOnly: true,
     section: "integrations",
+    capability: true,
   },
   {
     id: "workspace-usage",
@@ -211,16 +211,6 @@ export const workspaceNavigation: NavigationItem[] = [
     platformAdminOnly: true,
   },
   {
-    id: "integrations",
-    href: "/settings/integrations",
-    icon: Cable,
-    labelAr: "التكاملات",
-    labelEn: "Integrations",
-    workspaceOnly: true,
-    section: "integrations",
-    capability: true,
-  },
-  {
     id: "projects",
     href: "/workspace/projects",
     icon: BriefcaseBusiness,
@@ -248,16 +238,6 @@ export const workspaceNavigation: NavigationItem[] = [
     labelEn: "Quotes",
     workspaceOnly: true,
     section: "projects",
-  },
-  {
-    id: "automations",
-    href: "/workspace/automations",
-    icon: Sparkles,
-    labelAr: "الأتمتة",
-    labelEn: "Automations",
-    workspaceOnly: true,
-    section: "automation",
-    capability: true,
   },
   {
     id: "schedules",
@@ -303,8 +283,8 @@ export const workspaceNavigation: NavigationItem[] = [
     id: "notifications",
     href: "/settings#notifications",
     icon: Bell,
-    labelAr: "الإشعارات · غير متاحة بعد",
-    labelEn: "Notifications · Not ready",
+    labelAr: "الإشعارات · تبويب المحادثة",
+    labelEn: "Notifications · Chat tab",
     workspaceOnly: true,
     section: "settings",
   },
@@ -321,11 +301,13 @@ export const workspaceNavigation: NavigationItem[] = [
   {
     id: "n8n-admin",
     href: "/workspace/admin/n8n",
+    legacy: { id: "automations", href: "/workspace/automations" },
     icon: Cable,
-    labelAr: "أتمتة n8n",
-    labelEn: "n8n automation",
+    labelAr: "إدارة n8n · للقراءة فقط",
+    labelEn: "n8n admin · read-only",
     workspaceOnly: true,
-    section: "automation",
+    section: "admin",
+    capability: true,
     workspaceAdminOnly: true,
   },
   {
@@ -510,9 +492,23 @@ export const workspaceNavigation: NavigationItem[] = [
   },
 ];
 
-export const workspaceCapabilities = workspaceNavigation.filter(
-  (item) => item.capability && item.workspaceOnly
-);
+export function workspaceCapabilitiesFor(role?: WorkspaceNavigationRole) {
+  return workspaceNavigationFor(false, role).filter((item) => item.capability);
+}
+
+export const workspaceCapabilities = workspaceCapabilitiesFor();
+
+export function normalizeWorkspacePins(saved: unknown[]): string[] {
+  const ids = saved.filter((id): id is string => typeof id === "string");
+  return [
+    ...new Set(
+      ids.map(
+        (id) =>
+          workspaceNavigation.find((item) => item.legacy?.id === id)?.id ?? id
+      )
+    ),
+  ];
+}
 
 export function workspaceNavigationFor(
   isPlatformAdmin: boolean,

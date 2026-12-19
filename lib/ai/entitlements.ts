@@ -1,8 +1,8 @@
 import type { UserType } from "@/app/(auth)/auth";
 
-type Entitlements = {
+interface Entitlements {
   maxMessagesPerHour: number;
-};
+}
 
 export const entitlementsByUserType: Record<UserType, Entitlements> = {
   /*

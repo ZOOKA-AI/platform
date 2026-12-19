@@ -42,13 +42,14 @@ export async function decideApproval(
 ): Promise<DecideResult> {
   // An unattributed decision is not a decision: the audit trail must name who
   // accepted or refused, so an empty decider is refused before any read.
-  const decidedBy = typeof input.decidedBy === "string" ? input.decidedBy.trim() : "";
+  const decidedBy =
+    typeof input.decidedBy === "string" ? input.decidedBy.trim() : "";
   if (!decidedBy) {
     return { outcome: "unauthorized", reason: "decided_by_required" };
   }
 
   const now = input.now ?? new Date();
-  const cutoff = new Date(now.getTime() - APPROVAL_TTL_HOURS * 3600_000);
+  const cutoff = new Date(now.getTime() - APPROVAL_TTL_HOURS * 3_600_000);
 
   const rows = await exec(
     `select id, "taskId", status, "createdAt" from "AgentApproval" where id = $1`,
@@ -106,7 +107,7 @@ export async function expireStaleApprovals(
   exec: SqlExecutor,
   now: Date = new Date()
 ) {
-  const cutoff = new Date(now.getTime() - APPROVAL_TTL_HOURS * 3600_000);
+  const cutoff = new Date(now.getTime() - APPROVAL_TTL_HOURS * 3_600_000);
   const rows = await exec(
     `update "AgentApproval" set status = 'expired', "decidedAt" = $2
       where status = 'pending' and "createdAt" < $1

@@ -17,7 +17,9 @@ function readScenes(payload: Record<string, unknown>): PromoScene[] {
   const raw = payload.scenes;
   if (Array.isArray(raw)) {
     return raw.map((entry) => {
-      if (typeof entry === "string") return { title: entry };
+      if (typeof entry === "string") {
+        return { title: entry };
+      }
       const record = (entry ?? {}) as Record<string, unknown>;
       return {
         title: String(record.title ?? ""),
@@ -28,7 +30,9 @@ function readScenes(payload: Record<string, unknown>): PromoScene[] {
   // A single line of text with separators is accepted too: a customer typing one instruction should
   // not have to produce JSON.
   const text = String(raw ?? "").trim();
-  if (!text) return [];
+  if (!text) {
+    return [];
+  }
   return text
     .split(/[،,\n|]+/)
     .map((part) => part.trim())
@@ -58,7 +62,9 @@ export const studioPromoVideo: WorkerTool = {
 
     try {
       const logoRef = payload.logo == null ? null : String(payload.logo).trim();
-      const logo = logoRef ? await resolveAssetRef(organizationId, logoRef, "image") : null;
+      const logo = logoRef
+        ? await resolveAssetRef(organizationId, logoRef, "image")
+        : null;
       if (logoRef && !logo) {
         return {
           ok: false,
@@ -67,17 +73,26 @@ export const studioPromoVideo: WorkerTool = {
         };
       }
 
-      const backdropRefs = Array.isArray(payload.images) ? (payload.images as unknown[]).map((entry) => String(entry)) : [];
+      const backdropRefs = Array.isArray(payload.images)
+        ? (payload.images as unknown[]).map((entry) => String(entry))
+        : [];
       const backdrops: string[] = [];
       for (const reference of backdropRefs) {
         const asset = await resolveAssetRef(organizationId, reference, "image");
         if (!asset) {
-          return { ok: false, summary: `No image in this workspace matches "${reference}".`, error: "image_not_found" };
+          return {
+            ok: false,
+            summary: `No image in this workspace matches "${reference}".`,
+            error: "image_not_found",
+          };
         }
         backdrops.push(asset.storagePath);
       }
 
-      const aspect = payload.aspect == null ? undefined : (String(payload.aspect) as "9:16" | "1:1" | "16:9");
+      const aspect =
+        payload.aspect == null
+          ? undefined
+          : (String(payload.aspect) as "9:16" | "1:1" | "16:9");
       const result = await composePromo({
         organizationId,
         createdBy: null,
@@ -109,12 +124,20 @@ export const studioPromoVideo: WorkerTool = {
       if (error instanceof StudioError) {
         return {
           ok: false,
-          summary: `${error.code}${error.detail ? `: ${error.detail}` : ""}`.slice(0, 300),
+          summary:
+            `${error.code}${error.detail ? `: ${error.detail}` : ""}`.slice(
+              0,
+              300
+            ),
           error: error.code,
         };
       }
       const message = error instanceof Error ? error.message : String(error);
-      return { ok: false, summary: "The promo composition failed.", error: message.slice(0, 200) };
+      return {
+        ok: false,
+        summary: "The promo composition failed.",
+        error: message.slice(0, 200),
+      };
     }
   },
 };

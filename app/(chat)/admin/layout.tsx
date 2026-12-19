@@ -13,7 +13,11 @@ import { getLang } from "@/lib/i18n";
  * here, before a single page below this layout runs its queries. Each page also re-checks the role, so
  * a future route added without this layout cannot quietly inherit access.
  */
-export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+export default async function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const context = await getWorkspaceContext();
   if (!context) {
     redirect("/login");
@@ -27,7 +31,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!allowed) {
     return (
       <main className="mx-auto w-full max-w-2xl p-6">
-        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+        <div
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200"
+          role="alert"
+        >
           <p className="font-medium">
             {lang === "ar"
               ? "هذه اللوحة لإدارة المنصة فقط."
@@ -45,18 +52,20 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
-      <aside className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:overflow-y-auto lg:border-b-0 lg:border-e">
+      <aside className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:overflow-y-auto lg:border-e lg:border-b-0">
         <div className="mb-4 px-2">
           <p className="text-sm font-semibold text-white">
             {lang === "ar" ? "مركز قيادة ZOOKA-AI" : "ZOOKA-AI command center"}
           </p>
-          <p dir="ltr" className="font-mono text-[10px] text-white/40">
+          <p className="font-mono text-[10px] text-white/40" dir="ltr">
             /admin · {admin?.role}
           </p>
         </div>
         <AdminNav lang={lang} />
       </aside>
-      <main className="min-w-0 flex-1 bg-[#0b1220] p-4 pb-24 lg:p-6 lg:pb-6">{children}</main>
+      <main className="min-w-0 flex-1 bg-[#0b1220] p-4 pb-24 lg:p-6 lg:pb-6">
+        {children}
+      </main>
       <AdminBottomNav lang={lang} />
     </div>
   );

@@ -9,10 +9,10 @@ describe("frame embedding decision", () => {
 
   it("refuses X-Frame-Options DENY and SAMEORIGIN when the framer is unknown", () => {
     expect(embedVerdict({ xFrameOptions: "DENY" }).reason).toBe(
-      "x_frame_options",
+      "x_frame_options"
     );
     expect(embedVerdict({ xFrameOptions: "SAMEORIGIN" }).reason).toBe(
-      "x_frame_options",
+      "x_frame_options"
     );
   });
 
@@ -27,7 +27,7 @@ describe("frame embedding decision", () => {
 
   it("allows an explicit wildcard", () => {
     expect(
-      embedVerdict({ contentSecurityPolicy: "frame-ancestors *" }).embeddable,
+      embedVerdict({ contentSecurityPolicy: "frame-ancestors *" }).embeddable
     ).toBe(true);
   });
 });
@@ -39,7 +39,9 @@ describe("SAMEORIGIN is a permission for the site's own origin", () => {
   };
 
   it("allows zooka-ai.com to frame zooka-ai.com", () => {
-    expect(embedVerdict({ xFrameOptions: "SAMEORIGIN" }, context)).toMatchObject({
+    expect(
+      embedVerdict({ xFrameOptions: "SAMEORIGIN" }, context)
+    ).toMatchObject({
       embeddable: true,
       reason: "allowed",
       sameOrigin: true,
@@ -54,8 +56,8 @@ describe("SAMEORIGIN is a permission for the site's own origin", () => {
         {
           embedderOrigin: "https://chatbot-preview.vercel.app",
           targetUrl: "https://zooka-ai.com/workspace",
-        },
-      ),
+        }
+      )
     ).toMatchObject({ embeddable: false, reason: "x_frame_options" });
   });
 
@@ -73,8 +75,8 @@ describe("SAMEORIGIN is a permission for the site's own origin", () => {
         {
           embedderOrigin: "http://zooka-ai.com",
           targetUrl: "https://zooka-ai.com/",
-        },
-      ).embeddable,
+        }
+      ).embeddable
     ).toBe(false);
   });
 });
@@ -86,14 +88,14 @@ describe("frame-ancestors with a real origin", () => {
     expect(
       embedVerdict(
         { contentSecurityPolicy: "frame-ancestors 'self'" },
-        { embedderOrigin, targetUrl: "https://zooka-ai.com/pricing" },
-      ).embeddable,
+        { embedderOrigin, targetUrl: "https://zooka-ai.com/pricing" }
+      ).embeddable
     ).toBe(true);
     expect(
       embedVerdict(
         { contentSecurityPolicy: "frame-ancestors 'self'" },
-        { embedderOrigin, targetUrl: "https://example.com/" },
-      ).embeddable,
+        { embedderOrigin, targetUrl: "https://example.com/" }
+      ).embeddable
     ).toBe(false);
   });
 
@@ -104,8 +106,8 @@ describe("frame-ancestors with a real origin", () => {
           contentSecurityPolicy:
             "frame-ancestors 'self' https://zooka-ai.com https://app.example.com",
         },
-        { embedderOrigin, targetUrl: "https://example.com/" },
-      ),
+        { embedderOrigin, targetUrl: "https://example.com/" }
+      )
     ).toMatchObject({ embeddable: true, via: "listed" });
   });
 
@@ -113,8 +115,8 @@ describe("frame-ancestors with a real origin", () => {
     expect(
       embedVerdict(
         { contentSecurityPolicy: "frame-ancestors https://other.example.com" },
-        { embedderOrigin, targetUrl: "https://example.com/" },
-      ),
+        { embedderOrigin, targetUrl: "https://example.com/" }
+      )
     ).toMatchObject({ embeddable: false, reason: "frame_ancestors" });
   });
 
@@ -122,8 +124,8 @@ describe("frame-ancestors with a real origin", () => {
     expect(
       embedVerdict(
         { xFrameOptions: "ALLOW-FROM https://zooka-ai.com" },
-        { embedderOrigin, targetUrl: "https://example.com/" },
-      ).embeddable,
+        { embedderOrigin, targetUrl: "https://example.com/" }
+      ).embeddable
     ).toBe(true);
   });
 });

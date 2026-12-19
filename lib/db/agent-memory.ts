@@ -10,19 +10,19 @@ import { db } from "@/lib/db/queries";
  * application role holds no CREATE privilege.
  */
 
-export type AgentMemory = {
+export interface AgentMemory {
   key: string;
   value: string;
   importance: number;
-};
+}
 
-export type SaveMemoryArgs = {
+export interface SaveMemoryArgs {
   userId: string;
   organizationId: string;
   key: string;
   value: string;
   importance?: number;
-};
+}
 
 export async function saveAgentMemory({
   userId,

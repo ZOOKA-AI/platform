@@ -3,10 +3,11 @@
 import { Analytics } from "@vercel/analytics/next";
 import Link from "next/link";
 import Script from "next/script";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Lang } from "@/lib/i18n";
 
-const CONSENT_KEY = "zooka-cookie-consent";
+import { consentKey, read, save, watch } from "@/lib/settings/preferences";
+
 // GA4 measurement ID. Override with NEXT_PUBLIC_GA_MEASUREMENT_ID so a new
 // owner can point the site at their own property without a code change.
 const GA_MEASUREMENT_ID =
@@ -15,16 +16,25 @@ const GA_MEASUREMENT_ID =
 export function CookieConsent({ lang }: { lang: Lang }) {
   const [consent, setConsent] = useState<"accepted" | "rejected" | null>(null);
 
-  useEffect(() => {
-    const savedConsent = localStorage.getItem(CONSENT_KEY);
-    if (savedConsent === "accepted" || savedConsent === "rejected") {
-      setConsent(savedConsent);
-    }
-  }, []);
+  const loaded = useRef(false);
+  useEffect(
+    () =>
+      watch(() => {
+        const value = read(consentKey);
+        if (loaded.current && value !== "accepted") {
+          window.location.reload();
+          return;
+        }
+        loaded.current = value === "accepted";
+        setConsent(value === "accepted" || value === "rejected" ? value : null);
+      }),
+    []
+  );
 
   const saveConsent = (value: "accepted" | "rejected") => {
-    localStorage.setItem(CONSENT_KEY, value);
-    setConsent(value);
+    if (!save(consentKey, value)) {
+      setConsent("rejected");
+    }
   };
 
   return (
@@ -49,7 +59,7 @@ gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: true });`}
           aria-label={
             lang === "ar" ? "إعدادات ملفات الارتباط" : "Cookie preferences"
           }
-          className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-3 z-50 mx-auto flex max-w-3xl flex-col gap-3 rounded-xl border bg-background p-4 shadow-xl sm:flex-row sm:items-center sm:justify-between"
+          className="bg-background fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-3xl flex-col gap-3 rounded-xl border p-4 shadow-xl sm:flex-row sm:items-center sm:justify-between md:bottom-3"
           dir={lang === "ar" ? "rtl" : "ltr"}
           lang={lang}
           role="dialog"
@@ -71,7 +81,7 @@ gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: true });`}
               {lang === "ar" ? "الضروري فقط" : "Necessary only"}
             </button>
             <button
-              className="min-h-11 rounded-md bg-foreground px-4 py-2.5 text-sm text-background"
+              className="bg-foreground text-background min-h-11 rounded-md px-4 py-2.5 text-sm"
               onClick={() => saveConsent("accepted")}
               type="button"
             >

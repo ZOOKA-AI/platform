@@ -10,25 +10,24 @@ export async function LegalPage({ page }: { page: LegalPageId }) {
     <>
       <SiteHeader lang={lang} />
       <main
-      className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 p-6 py-12"
-      dir={dirOf(lang)}
-      lang={lang}
-      style={{ fontFamily: fontOf(lang) }}
-    >
-      <div className="absolute top-4 end-4 z-10">
-      </div>
-      <article className="flex flex-col gap-6">
-        <h1 className="font-semibold text-3xl">{copy.title}</h1>
-        {copy.sections.map((section) => (
-          <section className="flex flex-col gap-2" key={section.title}>
-            <h2 className="font-medium text-xl">{section.title}</h2>
-            <p className="whitespace-pre-line text-muted-foreground leading-7">
-              {section.body}
-            </p>
-          </section>
-        ))}
-      </article>
-    </main>
+        className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-8 p-6 py-12"
+        dir={dirOf(lang)}
+        lang={lang}
+        style={{ fontFamily: fontOf(lang) }}
+      >
+        <div className="absolute end-4 top-4 z-10" />
+        <article className="flex flex-col gap-6">
+          <h1 className="text-3xl font-semibold">{copy.title}</h1>
+          {copy.sections.map((section) => (
+            <section className="flex flex-col gap-2" key={section.title}>
+              <h2 className="text-xl font-medium">{section.title}</h2>
+              <p className="text-muted-foreground leading-7 whitespace-pre-line">
+                {section.body}
+              </p>
+            </section>
+          ))}
+        </article>
+      </main>
     </>
   );
 }

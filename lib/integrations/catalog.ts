@@ -1,13 +1,13 @@
 import "server-only";
 
-import { belongsToOtherProject } from "@/lib/integrations/project-isolation";
-
 import { sql } from "drizzle-orm";
+import { adminDb, db } from "@/lib/db/queries";
+import { parseWhatsAppCredential } from "@/lib/integrations/connectors/whatsapp";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
-import { adminDb, db } from "@/lib/db/queries";
+import { belongsToOtherProject } from "@/lib/integrations/project-isolation";
 import { normalizeScopes } from "@/lib/integrations/scopes";
 
 /**
@@ -20,7 +20,7 @@ import { normalizeScopes } from "@/lib/integrations/scopes";
 
 export type ProviderStatus = "available" | "beta" | "coming_soon";
 
-export type IntegrationProvider = {
+export interface IntegrationProvider {
   id: string;
   name: string;
   nameAr: string;
@@ -34,9 +34,9 @@ export type IntegrationProvider = {
   capabilities: string[];
   docsUrl: string | null;
   sortOrder: number;
-};
+}
 
-export type WorkspaceIntegration = {
+export interface WorkspaceIntegration {
   providerId: string;
   displayName: string | null;
   accountEmail: string | null;
@@ -45,16 +45,16 @@ export type WorkspaceIntegration = {
   expiresAt: Date | null;
   lastUsedAt: Date | null;
   lastError: string | null;
-};
+}
 
-export type IntegrationTokens = {
+export interface IntegrationTokens {
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: string | number | null;
   tokenType?: string;
   scope?: string;
   [key: string]: unknown;
-};
+}
 
 function encryptionKey() {
   const key =
@@ -101,28 +101,67 @@ export async function listProviderCatalog(): Promise<IntegrationProvider[]> {
   }));
 }
 
+// Derive the badge from the current credential on every read. A format error
+// happens before any provider call or audit write, so the saved status alone
+// can stay "connected" forever. Never return the credential or parser error.
+function credentialIssue(providerId: string, encrypted: unknown) {
+  if (typeof encrypted !== "string" || !encrypted) {
+    return "credential_unavailable";
+  }
+  let token: unknown;
+  try {
+    token = decryptTokens(encrypted)?.accessToken;
+  } catch {
+    return "credential_unavailable";
+  }
+  if (typeof token !== "string" || !token.trim()) {
+    return "invalid_credentials";
+  }
+  if (providerId === "whatsapp") {
+    try {
+      parseWhatsAppCredential(token);
+    } catch {
+      return "invalid_credentials";
+    }
+  }
+  return null;
+}
+
 export async function listWorkspaceIntegrations(
   workspaceId: string
 ): Promise<WorkspaceIntegration[]> {
   const rows = (await db.execute(sql`
     select provider, display_name, account_email, scopes, status, expires_at,
-           last_used_at, last_error
+           last_used_at, last_error,
+           case when provider = 'whatsapp' and status in ('connected', 'error')
+                then encrypted_tokens end as whatsapp_credential
     from integration_connection
     where workspace_id = ${workspaceId} and revoked_at is null
     order by provider asc
   `)) as unknown as Record<string, unknown>[];
   return (
     rows
-      .map((row) => ({
-        providerId: row.provider as string,
-        displayName: (row.display_name as string) ?? null,
-        accountEmail: (row.account_email as string) ?? null,
-        scopes: normalizeScopes(row.scopes),
-        status: row.status as WorkspaceIntegration["status"],
-        expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
-        lastUsedAt: row.last_used_at ? new Date(row.last_used_at as string) : null,
-        lastError: (row.last_error as string) ?? null,
-      }))
+      .map((row) => {
+        const issue =
+          row.provider === "whatsapp" &&
+          (row.status === "connected" || row.status === "error")
+            ? credentialIssue(row.provider, row.whatsapp_credential)
+            : null;
+        return {
+          providerId: row.provider as string,
+          displayName: (row.display_name as string) ?? null,
+          accountEmail: (row.account_email as string) ?? null,
+          scopes: normalizeScopes(row.scopes),
+          status: (issue
+            ? "error"
+            : row.status) as WorkspaceIntegration["status"],
+          expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
+          lastUsedAt: row.last_used_at
+            ? new Date(row.last_used_at as string)
+            : null,
+          lastError: issue ?? (row.last_error as string) ?? null,
+        };
+      })
       // Assets of the other business are read-boundary excluded, never deleted.
       .filter((row) => !belongsToOtherProject(row))
   );
@@ -141,7 +180,9 @@ export async function saveIntegrationConnection(input: {
   const encrypted = encryptTokens(input.tokens);
   const expiresAt =
     input.expiresAt ??
-    (input.tokens.expiresAt ? new Date(input.tokens.expiresAt as string) : null);
+    (input.tokens.expiresAt
+      ? new Date(input.tokens.expiresAt as string)
+      : null);
   await db.execute(sql`
     insert into integration_connection
       (workspace_id, provider, provider_id, display_name, account_email, scopes,
@@ -189,7 +230,9 @@ export async function readActiveTokenSnapshot(
     limit 1
   `)) as unknown as Record<string, unknown>[];
   const encrypted = rows[0]?.encrypted_tokens;
-  if (typeof encrypted !== "string" || encrypted.length === 0) return null;
+  if (typeof encrypted !== "string" || encrypted.length === 0) {
+    return null;
+  }
   try {
     return { encrypted, tokens: decryptTokens(encrypted) };
   } catch {
@@ -248,24 +291,20 @@ export async function hasIntegrationAccessToken(
   const row = rows[0];
   if (
     !row ||
+    (providerId === "whatsapp" && row.status !== "connected") ||
     row.status === "expired" ||
     row.status === "revoked" ||
     typeof row.encrypted_tokens !== "string"
   ) {
     return false;
   }
-  try {
-    const tokens = decryptTokens(row.encrypted_tokens);
-    return typeof tokens?.accessToken === "string" && tokens.accessToken.length > 0;
-  } catch {
-    return false;
-  }
+  return credentialIssue(providerId, row.encrypted_tokens) === null;
 }
 
 export async function getIntegrationTokens(
   workspaceId: string,
   providerId: string,
-  options?: { recordUse?: boolean },
+  options?: { recordUse?: boolean }
 ): Promise<IntegrationTokens | null> {
   const rows = (await db.execute(sql`
     select encrypted_tokens, status
@@ -335,10 +374,7 @@ export async function recordIntegrationUsage(
 }
 
 /** Current usage for a metric in the active monthly period (0 when unused). */
-export async function getIntegrationUsage(
-  workspaceId: string,
-  metric: string
-) {
+export async function getIntegrationUsage(workspaceId: string, metric: string) {
   const rows = (await adminDb().execute(sql`
     select used from usage_counter
     where workspace_id = ${workspaceId}

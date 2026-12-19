@@ -24,7 +24,9 @@ export const codeDocumentHandler = createDocumentHandler<"code">({
     });
 
     for await (const delta of fullStream) {
-      if (delta.type === "error") throw delta.error;
+      if (delta.type === "error") {
+        throw delta.error;
+      }
       abortSignal?.throwIfAborted();
       const { type } = delta;
 
@@ -67,7 +69,9 @@ export const codeDocumentHandler = createDocumentHandler<"code">({
     });
 
     for await (const delta of fullStream) {
-      if (delta.type === "error") throw delta.error;
+      if (delta.type === "error") {
+        throw delta.error;
+      }
       abortSignal?.throwIfAborted();
       const { type } = delta;
 

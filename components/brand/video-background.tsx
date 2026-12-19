@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 
 import { slotBackground, type VideoSlot } from "@/lib/brand/video-backgrounds";
@@ -33,10 +34,14 @@ export function VideoBackground({
   const [allowed, setAllowed] = useState(false);
 
   useEffect(() => {
-    if (!background) return;
+    if (!background) {
+      return;
+    }
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const connection = (
-      navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
     ).connection;
     const metered =
       connection?.saveData === true ||
@@ -50,22 +55,28 @@ export function VideoBackground({
     return () => motion.removeEventListener("change", decide);
   }, [background]);
 
-  if (!background) return null;
+  if (!background) {
+    return null;
+  }
 
   return (
     <div
       aria-hidden="true"
-      className={cn("pointer-events-none absolute inset-0 overflow-hidden", className)}
+      className={cn(
+        "pointer-events-none absolute inset-0 overflow-hidden",
+        className
+      )}
       data-slot={slot}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
+      <Image
         alt=""
         className="size-full object-cover"
         decoding="async"
         fetchPriority={priority ? "high" : "low"}
+        fill
         loading={priority ? "eager" : "lazy"}
         src={background.poster}
+        unoptimized
       />
       {allowed ? (
         <video
@@ -81,7 +92,9 @@ export function VideoBackground({
           <source src={background.mp4} type="video/mp4" />
         </video>
       ) : null}
-      <div className={cn("absolute inset-0 bg-[#0D1324]/70", overlayClassName)} />
+      <div
+        className={cn("absolute inset-0 bg-[#0D1324]/70", overlayClassName)}
+      />
     </div>
   );
 }

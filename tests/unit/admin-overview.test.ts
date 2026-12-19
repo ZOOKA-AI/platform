@@ -3,9 +3,12 @@ import { renderToPipeableStream } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import AdminOverviewPage from "@/app/(chat)/admin/page";
-import { adminPageContext } from "@/lib/admin/page-guard";
-import { type CommandCenter, getCommandCenter } from "@/lib/admin/command-center";
+import {
+  type CommandCenter,
+  getCommandCenter,
+} from "@/lib/admin/command-center";
 import { getCommandOverview } from "@/lib/admin/overview";
+import { adminPageContext } from "@/lib/admin/page-guard";
 
 vi.mock("@/lib/admin/overview", () => ({ getCommandOverview: vi.fn() }));
 vi.mock("@/lib/admin/command-center", () => ({ getCommandCenter: vi.fn() }));
@@ -26,7 +29,14 @@ const admin = {
 function overview(label: string) {
   return {
     metrics: [
-      { key: label, labelEn: label, labelAr: label, state: "ok" as const, value: 5, source: "test" },
+      {
+        key: label,
+        labelEn: label,
+        labelAr: label,
+        state: "ok" as const,
+        value: 5,
+        source: "test",
+      },
     ],
     tables: [],
   };
@@ -51,7 +61,16 @@ function center(label: string): CommandCenter {
       },
     ],
     services: [],
-    users: { total: 5, real: 3, guests: 1, internal: 1, newReal7d: 1, active7d: 2, plans: [], reason: null },
+    users: {
+      total: 5,
+      real: 3,
+      guests: 1,
+      internal: 1,
+      newReal7d: 1,
+      active7d: 2,
+      plans: [],
+      reason: null,
+    },
     approvals: { pending: 0, items: [], reason: null },
     audit: { items: [], reason: null },
     revenue: { state: "unavailable", reason: "no source" },
@@ -88,12 +107,16 @@ describe("admin overview rendering", () => {
   it("streams workspace data before a stuck platform aggregate times out", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.mocked(adminPageContext).mockResolvedValue(admin);
-    vi.mocked(getCommandCenter).mockReturnValue(new Promise(() => {}));
-    vi.mocked(getCommandOverview).mockResolvedValue(overview("Workspace members"));
+    vi.mocked(getCommandCenter).mockReturnValue(new Promise(() => undefined));
+    vi.mocked(getCommandOverview).mockResolvedValue(
+      overview("Workspace members")
+    );
 
     const stream = await streamOverview();
     try {
-      await vi.waitFor(() => expect(stream.html()).toContain("Workspace members"));
+      await vi.waitFor(() =>
+        expect(stream.html()).toContain("Workspace members")
+      );
       expect(stream.html()).toContain("Loading");
       expect(stream.html()).not.toContain("unavailable right now");
       await vi.advanceTimersByTimeAsync(10_000);
@@ -108,7 +131,9 @@ describe("admin overview rendering", () => {
   it("renders platform data and a retry state when the workspace aggregate rejects", async () => {
     vi.mocked(adminPageContext).mockResolvedValue(admin);
     vi.mocked(getCommandCenter).mockResolvedValue(center("Total users"));
-    vi.mocked(getCommandOverview).mockRejectedValue(new Error("internal database error"));
+    vi.mocked(getCommandOverview).mockRejectedValue(
+      new Error("internal database error")
+    );
 
     const { finished } = await streamOverview();
     const html = await finished;

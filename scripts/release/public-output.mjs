@@ -9,7 +9,8 @@
 export const PUBLIC_OUTPUT = process.env.GITHUB_ACTIONS === "true";
 
 /** Where the details are: locally, with production access, which only admins hold. */
-export const DETAILS_HINT = "Details: run the same script locally with production access (platform admins only).";
+export const DETAILS_HINT =
+  "Details: run the same script locally with production access (platform admins only).";
 
 if (PUBLIC_OUTPUT) {
   // Node's default report of an uncaught error prints the error's own fields, which for a driver
@@ -24,6 +25,11 @@ if (PUBLIC_OUTPUT) {
 
 /** A database error reduced to its SQLSTATE: the message can name tables or roles. */
 export function publicError(error) {
-  const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-  return /^[0-9A-Z]{5}$/.test(code) ? `SQLSTATE ${code}` : "error (details withheld from the public log)";
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? String(error.code)
+      : "";
+  return /^[0-9A-Z]{5}$/.test(code)
+    ? `SQLSTATE ${code}`
+    : "error (details withheld from the public log)";
 }

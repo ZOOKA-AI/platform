@@ -1,7 +1,7 @@
+import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { embedVerdict } from "@/lib/browser/embed-policy";
 import { assessUrl } from "@/lib/browser/url-policy";
-import { OutboundBlocked, guardedFetch } from "@/lib/studio/outbound-guard";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { guardedFetch, OutboundBlocked } from "@/lib/studio/outbound-guard";
 
 /**
  * Can this page be shown inside our own panel?
@@ -11,7 +11,7 @@ import { getWorkspaceContext } from "@/lib/auth/workspace";
  * interactive but only works when the site allows framing, so it is decided per URL from the site's
  * real response headers instead of by trial and error in the panel.
  */
-type Verdict = {
+interface Verdict {
   embeddable: boolean;
   reason:
     | "allowed"
@@ -25,7 +25,7 @@ type Verdict = {
   embedderOrigin: string | null;
   sameOrigin: boolean;
   via: "none" | "same_origin" | "wildcard" | "listed" | "denied" | null;
-};
+}
 
 /**
  * The origin of the app asking. Taken from the request itself so a preview host and the production
@@ -82,7 +82,7 @@ export async function GET(request: Request) {
         xFrameOptions: response.headers.get("x-frame-options"),
         contentSecurityPolicy: response.headers.get("content-security-policy"),
       },
-      { embedderOrigin, targetUrl: finalUrl },
+      { embedderOrigin, targetUrl: finalUrl }
     );
 
     const verdict: Verdict = {
@@ -106,7 +106,9 @@ export async function GET(request: Request) {
         sameOrigin: false,
         via: null,
       };
-      return Response.json(blocked, { headers: { "cache-control": "no-store" } });
+      return Response.json(blocked, {
+        headers: { "cache-control": "no-store" },
+      });
     }
     const verdict: Verdict = {
       embeddable: false,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { afterEach, test, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { afterEach, test, vi } from "vitest";
 
 vi.mock("next-auth/jwt", () => ({ getToken: vi.fn().mockResolvedValue(null) }));
 
@@ -13,8 +13,17 @@ afterEach(() => {
 
 test("production auth routes redirect to the canonical host with method and query intact", async () => {
   vi.stubEnv("VERCEL_ENV", "production");
-  for (const host of ["www.zooka-ai.com", "chatbot-seven-lilac-41.vercel.app", "other.vercel.app"]) {
-    for (const path of ["/login", "/register", "/api/auth", "/api/auth/callback/google"]) {
+  for (const host of [
+    "www.zooka-ai.com",
+    "chatbot-seven-lilac-41.vercel.app",
+    "other.vercel.app",
+  ]) {
+    for (const path of [
+      "/login",
+      "/register",
+      "/api/auth",
+      "/api/auth/callback/google",
+    ]) {
       const response = await proxy(
         new NextRequest(`https://${host}${path}?code=a%2Bb&state=xyz`, {
           method: "POST",
@@ -50,6 +59,9 @@ test("canonical, preview, and unrelated routes are not canonicalized", async () 
 
 test("Auth.js trusts Vercel and uses its secure host-only cookie defaults outside development", () => {
   assert.equal(authConfig.trustHost, true);
-  assert.equal(authConfig.useSecureCookies, process.env.NODE_ENV !== "development");
+  assert.equal(
+    authConfig.useSecureCookies,
+    process.env.NODE_ENV !== "development"
+  );
   assert.equal(authConfig.pages.error, "/login");
 });

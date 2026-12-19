@@ -68,106 +68,26 @@
     "usage_counter"
   ],
   "new_columns": [
-    [
-      "Chat",
-      "deletedAt",
-      "timestamp without time zone"
-    ],
-    [
-      "Document",
-      "embedding",
-      "vector(1536)"
-    ],
-    [
-      "MediaJob",
-      "provider",
-      "character varying(32)"
-    ],
-    [
-      "MediaJob",
-      "providerRef",
-      "text"
-    ],
-    [
-      "MediaJob",
-      "model",
-      "character varying(64)"
-    ],
-    [
-      "MediaJob",
-      "estimatedCostUsd",
-      "numeric(10,4)"
-    ],
-    [
-      "MediaJob",
-      "costUsd",
-      "numeric(10,4)"
-    ],
-    [
-      "Organization",
-      "slug",
-      "character varying(64)"
-    ],
-    [
-      "Organization",
-      "ownerId",
-      "uuid"
-    ],
-    [
-      "Organization",
-      "plan",
-      "character varying(32)"
-    ],
-    [
-      "Organization",
-      "deletedAt",
-      "timestamp without time zone"
-    ],
-    [
-      "User",
-      "name",
-      "character varying(255)"
-    ],
-    [
-      "User",
-      "emailVerified",
-      "timestamp without time zone"
-    ],
-    [
-      "User",
-      "image",
-      "text"
-    ],
-    [
-      "User",
-      "emailVerifiedAt",
-      "timestamp without time zone"
-    ],
-    [
-      "User",
-      "createdAt",
-      "timestamp without time zone"
-    ],
-    [
-      "User",
-      "signupSource",
-      "character varying(64)"
-    ],
-    [
-      "User",
-      "signupMedium",
-      "character varying(64)"
-    ],
-    [
-      "User",
-      "signupCampaign",
-      "character varying(64)"
-    ],
-    [
-      "User",
-      "signupReferrer",
-      "character varying(190)"
-    ]
+    ["Chat", "deletedAt", "timestamp without time zone"],
+    ["Document", "embedding", "vector(1536)"],
+    ["MediaJob", "provider", "character varying(32)"],
+    ["MediaJob", "providerRef", "text"],
+    ["MediaJob", "model", "character varying(64)"],
+    ["MediaJob", "estimatedCostUsd", "numeric(10,4)"],
+    ["MediaJob", "costUsd", "numeric(10,4)"],
+    ["Organization", "slug", "character varying(64)"],
+    ["Organization", "ownerId", "uuid"],
+    ["Organization", "plan", "character varying(32)"],
+    ["Organization", "deletedAt", "timestamp without time zone"],
+    ["User", "name", "character varying(255)"],
+    ["User", "emailVerified", "timestamp without time zone"],
+    ["User", "image", "text"],
+    ["User", "emailVerifiedAt", "timestamp without time zone"],
+    ["User", "createdAt", "timestamp without time zone"],
+    ["User", "signupSource", "character varying(64)"],
+    ["User", "signupMedium", "character varying(64)"],
+    ["User", "signupCampaign", "character varying(64)"],
+    ["User", "signupReferrer", "character varying(190)"]
   ],
   "new_constraints": 181,
   "new_indexes": 99,

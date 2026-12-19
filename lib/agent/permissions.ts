@@ -14,25 +14,38 @@
  * Pure module so the chat route, the UI and the unit tests share one implementation.
  */
 
-import { platformRoleSatisfies, type PlatformRoleName } from "@/lib/auth/platform-role-policy";
+import {
+  type PlatformRoleName,
+  platformRoleSatisfies,
+} from "@/lib/auth/platform-role-policy";
 
-export const AGENT_ACTIONS = ["READ", "CREATE", "UPDATE", "DELETE", "EXECUTE"] as const;
+export const AGENT_ACTIONS = [
+  "READ",
+  "CREATE",
+  "UPDATE",
+  "DELETE",
+  "EXECUTE",
+] as const;
 export type AgentAction = (typeof AGENT_ACTIONS)[number];
 
 export type WorkspaceRole = "member" | "admin" | "owner";
 
-export type AgentPrincipal = {
+export interface AgentPrincipal {
   userId: string;
   workspaceRole: WorkspaceRole;
   /** From the PlatformRole table only. Null for nearly every user. */
   platformRole: PlatformRoleName | null;
   /** Paid plan or launch claim: may the agent run tools at all. */
   agentEntitled: boolean;
-};
+}
 
 export type ToolScope = "workspace" | "admin";
 
-const ROLE_RANK: Record<WorkspaceRole, number> = { member: 0, admin: 1, owner: 2 };
+const ROLE_RANK: Record<WorkspaceRole, number> = {
+  member: 0,
+  admin: 1,
+  owner: 2,
+};
 
 /** Explicit classes for tools whose names do not follow the verb convention. */
 const EXPLICIT: Record<string, AgentAction> = {
@@ -77,11 +90,33 @@ const EXPLICIT: Record<string, AgentAction> = {
 /** Classify a tool by name. Unknown verbs are EXECUTE: the safe default needs approval. */
 export function actionForTool(toolName: string): AgentAction {
   const explicit = EXPLICIT[toolName];
-  if (explicit) return explicit;
-  if (/^(list|read|get|search|describe|check|verify|test|inspect|show|find)/.test(toolName)) return "READ";
-  if (/^(create|add|generate|publish|post|send|commit|comment|save|upload|invite)/.test(toolName)) return "CREATE";
-  if (/^(update|edit|rename|set|toggle|enable|disable|move|pin|patch)/.test(toolName)) return "UPDATE";
-  if (/^(delete|remove|archive|revoke|cancel|purge)/.test(toolName)) return "DELETE";
+  if (explicit) {
+    return explicit;
+  }
+  if (
+    /^(list|read|get|search|describe|check|verify|test|inspect|show|find)/.test(
+      toolName
+    )
+  ) {
+    return "READ";
+  }
+  if (
+    /^(create|add|generate|publish|post|send|commit|comment|save|upload|invite)/.test(
+      toolName
+    )
+  ) {
+    return "CREATE";
+  }
+  if (
+    /^(update|edit|rename|set|toggle|enable|disable|move|pin|patch)/.test(
+      toolName
+    )
+  ) {
+    return "UPDATE";
+  }
+  if (/^(delete|remove|archive|revoke|cancel|purge)/.test(toolName)) {
+    return "DELETE";
+  }
   return "EXECUTE";
 }
 
@@ -96,7 +131,13 @@ const MINIMUM_ROLE: Record<AgentAction, WorkspaceRole> = {
 
 export type PermissionDecision =
   | { allowed: true; needsApproval: boolean }
-  | { allowed: false; reason: "agent_not_entitled" | "platform_role_required" | "workspace_role_required" };
+  | {
+      allowed: false;
+      reason:
+        | "agent_not_entitled"
+        | "platform_role_required"
+        | "workspace_role_required";
+    };
 
 export function decide(
   principal: AgentPrincipal,
@@ -109,12 +150,19 @@ export function decide(
      * workspace project). The workspace role and the user's approval still apply.
      */
     requiresAgentEntitlement?: boolean;
-  },
+  }
 ): PermissionDecision {
-  if (!principal.agentEntitled && request.action !== "READ" && request.requiresAgentEntitlement !== false) {
+  if (
+    !principal.agentEntitled &&
+    request.action !== "READ" &&
+    request.requiresAgentEntitlement !== false
+  ) {
     return { allowed: false, reason: "agent_not_entitled" };
   }
-  if (request.scope === "admin" && !platformRoleSatisfies(principal.platformRole, "admin")) {
+  if (
+    request.scope === "admin" &&
+    !platformRoleSatisfies(principal.platformRole, "admin")
+  ) {
     return { allowed: false, reason: "platform_role_required" };
   }
   const minimum = request.minimumRole ?? MINIMUM_ROLE[request.action];
@@ -124,7 +172,10 @@ export function decide(
   return { allowed: true, needsApproval: request.action !== "READ" };
 }
 
-type ToolLike = { execute?: unknown; needsApproval?: unknown };
+interface ToolLike {
+  execute?: unknown;
+  needsApproval?: unknown;
+}
 
 /**
  * Non-READ tools that only touch this workspace's own drafts inside ZOOKA and have no effect
@@ -146,7 +197,9 @@ export const INTERNAL_DRAFT_TOOLS = new Set([
 
 /** True when a call of this tool must wait for the user's explicit approval. */
 export function requiresHumanApproval(toolName: string): boolean {
-  return actionForTool(toolName) !== "READ" && !INTERNAL_DRAFT_TOOLS.has(toolName);
+  return (
+    actionForTool(toolName) !== "READ" && !INTERNAL_DRAFT_TOOLS.has(toolName)
+  );
 }
 
 /**
@@ -154,7 +207,9 @@ export function requiresHumanApproval(toolName: string): boolean {
  * `needsApproval: true`. A tool that already asks (or decides per input) keeps its own rule.
  * Returns the names that were tightened, for the log.
  */
-export function enforceApprovals<T extends Record<string, unknown>>(tools: T): { tools: T; tightened: string[] } {
+export function enforceApprovals<T extends Record<string, unknown>>(
+  tools: T
+): { tools: T; tightened: string[] } {
   const tightened: string[] = [];
   const out: Record<string, unknown> = {};
   for (const [name, definition] of Object.entries(tools)) {
@@ -180,10 +235,14 @@ export function agentModeLevel(input: {
   authorized: boolean;
   toolNames: string[];
 }): "off" | "limited" | "full" {
-  if (!input.requested) return "off";
-  if (!input.authorized) return "limited";
+  if (!input.requested) {
+    return "off";
+  }
+  if (!input.authorized) {
+    return "limited";
+  }
   const acting = input.toolNames.filter(
-    (name) => actionForTool(name) !== "READ" && !INTERNAL_DRAFT_TOOLS.has(name),
+    (name) => actionForTool(name) !== "READ" && !INTERNAL_DRAFT_TOOLS.has(name)
   );
   return acting.length > 0 ? "full" : "limited";
 }

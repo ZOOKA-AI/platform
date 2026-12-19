@@ -2,17 +2,12 @@ import type { Lang } from "@/lib/i18n";
 import { fillLegalTokens } from "@/lib/legal-entity";
 
 type LegalPageId =
-  | "about"
-  | "contact"
-  | "cookies"
-  | "privacy"
-  | "refund"
-  | "terms";
+  "about" | "contact" | "cookies" | "privacy" | "refund" | "terms";
 
-type LegalPageCopy = {
+interface LegalPageCopy {
   title: string;
   sections: { title: string; body: string }[];
-};
+}
 
 const legalCopy: Record<Lang, Record<LegalPageId, LegalPageCopy>> = {
   ar: {

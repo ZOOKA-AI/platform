@@ -23,14 +23,21 @@ export function describeToolAssignment(agent: { allowedTools?: unknown }): {
   mode: "restricted" | "legacy_unrestricted" | "unreadable";
   tools: string[];
 } {
-  if (!agent || typeof agent !== "object")
+  if (!agent || typeof agent !== "object") {
     return { mode: "unreadable", tools: [] };
+  }
   const raw = agent.allowedTools;
   // Absent means the load did not carry the policy. Deny rather than inherit a permissive default.
-  if (raw === undefined) return { mode: "unreadable", tools: [] };
+  if (raw === undefined) {
+    return { mode: "unreadable", tools: [] };
+  }
   // An explicit NULL is the only path to unrestrained behaviour, and it is reported as legacy.
-  if (raw === null) return { mode: "legacy_unrestricted", tools: [] };
-  if (!Array.isArray(raw)) return { mode: "restricted", tools: [] };
+  if (raw === null) {
+    return { mode: "legacy_unrestricted", tools: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { mode: "restricted", tools: [] };
+  }
   return {
     mode: "restricted",
     tools: raw.filter((tool): tool is string => typeof tool === "string"),
@@ -43,9 +50,15 @@ export function agentAllowsTool(
 ): boolean {
   // No identity is no permission. This used to return true, which made every caller that lost its
   // agent object silently unrestricted.
-  if (!agent) return false;
+  if (!agent) {
+    return false;
+  }
   const policy = describeToolAssignment(agent);
-  if (policy.mode === "legacy_unrestricted") return true;
-  if (policy.mode === "unreadable") return false;
+  if (policy.mode === "legacy_unrestricted") {
+    return true;
+  }
+  if (policy.mode === "unreadable") {
+    return false;
+  }
   return policy.tools.includes(tool);
 }

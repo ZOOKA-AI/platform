@@ -5,16 +5,21 @@ import {
   getWorkspaceForUser,
   trackWorkspaceUsage,
 } from "@/lib/db/queries";
-import { getWorkspaceEntitlements, type EntitlementDbPhase } from "@/lib/saas/entitlements";
+import {
+  type EntitlementDbPhase,
+  getWorkspaceEntitlements,
+} from "@/lib/saas/entitlements";
 import { getQuotaStatus, type QuotaFeature } from "@/lib/saas/quota-utils";
 
 export async function checkQuota(
   userId: string,
   feature: QuotaFeature,
   organizationId: string,
-  runDb: EntitlementDbPhase = (work) => work(),
+  runDb: EntitlementDbPhase = (work) => work()
 ) {
-  const workspace = await runDb(() => getWorkspaceForUser(userId, organizationId));
+  const workspace = await runDb(() =>
+    getWorkspaceForUser(userId, organizationId)
+  );
   if (!workspace) {
     return {
       allowed: false,

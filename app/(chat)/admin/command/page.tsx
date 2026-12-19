@@ -25,8 +25,8 @@ export default async function AdminCommandPage() {
       <AdminAgentWorkbench
         lang={admin.lang}
         organizationId={admin.organizationId}
-        userId={admin.userId}
         title={ar ? "الوكيل الأعلى" : "Super admin agent"}
+        userId={admin.userId}
       />
     </>
   );

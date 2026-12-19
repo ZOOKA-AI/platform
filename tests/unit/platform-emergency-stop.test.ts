@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-type Row = {
+interface Row {
   value: unknown;
   note: string | null;
   updatedBy: string | null;
   updatedAt: Date | null;
-};
+}
 
 const state: {
   row: Row | null;
@@ -22,7 +22,9 @@ vi.mock("@/lib/db/queries", () => ({
       from: () => ({
         where: () => ({
           limit: async () => {
-            if (state.failure) throw state.failure;
+            if (state.failure) {
+              throw state.failure;
+            }
             return state.row ? [state.row] : [];
           },
         }),
@@ -45,7 +47,8 @@ vi.mock("@/lib/db/queries", () => ({
   }),
 }));
 
-const { readEmergencyStop, writeEmergencyStop, isPlatformStopped } = await import("@/lib/platform/emergency-stop");
+const { readEmergencyStop, writeEmergencyStop, isPlatformStopped } =
+  await import("@/lib/platform/emergency-stop");
 
 /**
  * The switch has to survive the two situations that actually happen: no row yet, and a database
@@ -93,7 +96,10 @@ describe("emergency stop flag", () => {
   });
 
   it("treats a missing PlatformFlag table as unconfigured, not as a stop", async () => {
-    const missing = Object.assign(new Error('relation "PlatformFlag" does not exist'), { code: "42P01" });
+    const missing = Object.assign(
+      new Error('relation "PlatformFlag" does not exist'),
+      { code: "42P01" }
+    );
     state.failure = missing;
 
     const result = await readEmergencyStop();
@@ -109,7 +115,11 @@ describe("emergency stop flag", () => {
   });
 
   it("upserts on the key so repeated stops share one row, then reads back engaged", async () => {
-    await writeEmergencyStop({ engaged: true, reason: "provider outage", actorUserId: "user-1" });
+    await writeEmergencyStop({
+      engaged: true,
+      reason: "provider outage",
+      actorUserId: "user-1",
+    });
 
     expect(state.inserted).toHaveLength(1);
     expect(state.conflict[0]).toMatchObject({ target: expect.anything() });
@@ -122,7 +132,12 @@ describe("emergency stop flag", () => {
   it("answers the agent bridge with stopped only when the flag is engaged", async () => {
     expect((await isPlatformStopped()).stopped).toBe(false);
 
-    state.row = { value: { engaged: true }, note: null, updatedBy: null, updatedAt: null };
+    state.row = {
+      value: { engaged: true },
+      note: null,
+      updatedBy: null,
+      updatedAt: null,
+    };
     expect((await isPlatformStopped()).stopped).toBe(true);
   });
 });

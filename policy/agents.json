@@ -10,8 +10,24 @@
       "kind": "external",
       "role": "operations and integration execution",
       "channel": "base44_gateway",
-      "capabilities": ["repo_read", "repo_write_pr", "vercel", "github", "supabase_read", "browser", "publish_evidence"],
-      "scopes": ["task:read", "task:claim", "task:report", "decision:write", "approval:request", "deployment:write", "heartbeat"],
+      "capabilities": [
+        "repo_read",
+        "repo_write_pr",
+        "vercel",
+        "github",
+        "supabase_read",
+        "browser",
+        "publish_evidence"
+      ],
+      "scopes": [
+        "task:read",
+        "task:claim",
+        "task:report",
+        "decision:write",
+        "approval:request",
+        "deployment:write",
+        "heartbeat"
+      ],
       "status": "pending_key",
       "evidence": "Acts today through the owner's chat and GitHub; no AgentIdentity row issued yet."
     },
@@ -105,12 +121,37 @@
     }
   ],
   "channels": [
-    { "id": "whatsapp_group", "label": "[ZOOKA-AI] Notifications", "role": "owner channel only", "agent_membership": false,
-      "note": "Agents are not phone numbers and are never added to the group. Owner commands arrive here and are turned into Hub tasks by a gateway." },
-    { "id": "telegram", "label": "@HaroonOwnerZookaBot", "role": "owner command center", "agent_membership": false },
-    { "id": "base44_gateway", "label": "Base44 Superagent", "role": "communication and coordination gateway", "agent_membership": false },
-    { "id": "app", "label": "zooka-ai.com / admin", "role": "hub of record", "agent_membership": true },
-    { "id": "github", "label": "ZOOKA-AI/platform #344", "role": "engineering registry", "agent_membership": true }
+    {
+      "id": "whatsapp_group",
+      "label": "[ZOOKA-AI] Notifications",
+      "role": "owner channel only",
+      "agent_membership": false,
+      "note": "Agents are not phone numbers and are never added to the group. Owner commands arrive here and are turned into Hub tasks by a gateway."
+    },
+    {
+      "id": "telegram",
+      "label": "@HaroonOwnerZookaBot",
+      "role": "owner command center",
+      "agent_membership": false
+    },
+    {
+      "id": "base44_gateway",
+      "label": "Base44 Superagent",
+      "role": "communication and coordination gateway",
+      "agent_membership": false
+    },
+    {
+      "id": "app",
+      "label": "zooka-ai.com / admin",
+      "role": "hub of record",
+      "agent_membership": true
+    },
+    {
+      "id": "github",
+      "label": "ZOOKA-AI/platform #344",
+      "role": "engineering registry",
+      "agent_membership": true
+    }
   ],
   "invariants": [
     "ZOOKA AI owns the task registry, memory, policy and evidence; gateways are replaceable.",

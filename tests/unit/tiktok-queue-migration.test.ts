@@ -21,7 +21,10 @@ const UP = readFileSync(
   "utf8"
 );
 const DOWN = readFileSync(
-  join(process.cwd(), "lib/db/migrations/pending/0065_tiktok_publish_jobs.down.sql"),
+  join(
+    process.cwd(),
+    "lib/db/migrations/pending/0065_tiktok_publish_jobs.down.sql"
+  ),
   "utf8"
 );
 
@@ -84,7 +87,11 @@ test("0065 creates the queue with RLS, a membership policy and both foreign keys
   const audit = await db.query<{ relrowsecurity: boolean }>(
     `select relrowsecurity from pg_class where relname = 'TikTokPublishEvent'`
   );
-  assert.equal(audit.rows[0]?.relrowsecurity, true, "the audit table needs RLS too");
+  assert.equal(
+    audit.rows[0]?.relrowsecurity,
+    true,
+    "the audit table needs RLS too"
+  );
   const auditPolicy = await db.query<{ qual: string }>(
     `select qual from pg_policies where policyname = 'TikTokPublishEvent_tenant'`
   );
@@ -137,13 +144,16 @@ test("one workspace cannot read another workspace's queue", async () => {
     values ('${ORG_A}','${USER_A}','a-1','https://cdn.example.com/a.mp4'),
            ('${ORG_B}','${USER_A}','b-1','https://cdn.example.com/b.mp4');
   `);
-  await db.exec(`set role zooka_runtime;`);
+  await db.exec("set role zooka_runtime;");
 
   await db.exec(`select set_config('app.organization_id','${ORG_A}',false);`);
   const a = await db.query<{ jobKey: string }>(
     `select "jobKey" from "TikTokPublishJob"`
   );
-  assert.deepEqual(a.rows.map((r) => r.jobKey), ["a-1"]);
+  assert.deepEqual(
+    a.rows.map((r) => r.jobKey),
+    ["a-1"]
+  );
 
   await db.exec(`select set_config('app.organization_id','${ORG_B}',false);`);
   const b = await db.query(`select "jobKey" from "TikTokPublishJob"`);
@@ -152,7 +162,7 @@ test("one workspace cannot read another workspace's queue", async () => {
   await db.exec(`select set_config('app.organization_id','',false);`);
   const none = await db.query(`select "jobKey" from "TikTokPublishJob"`);
   assert.equal(none.rows.length, 0, "an empty tenant context fails closed");
-  await db.exec(`reset role;`);
+  await db.exec("reset role;");
   await db.close();
 });
 
