@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   runTask: vi.fn(),
   scopes: [] as string[],
   failedRunError: null as unknown,
+  terminalDetail: null as unknown,
   failQueueScan: false,
   failRunInsert: false,
   unlock: vi.fn(),
@@ -131,6 +132,14 @@ vi.mock("@/lib/db/platform-client", () => ({
         text.includes("status='failed'")
       ) {
         state.failedRunError = values[0];
+        state.terminalDetail = values[1];
+        return [];
+      }
+      if (
+        text.includes('update "SchedulerRun"') &&
+        text.includes("status='idle'")
+      ) {
+        state.terminalDetail = values[1];
         return [];
       }
       if (text.includes('from "AgentTask"')) {
@@ -198,6 +207,7 @@ beforeEach(async () => {
   state.agent = { id: "agent", organizationId: ORG_A };
   state.scopes = [];
   state.failedRunError = null;
+  state.terminalDetail = null;
   state.failQueueScan = false;
   state.failRunInsert = false;
   state.unlock.mockReset();
@@ -547,6 +557,14 @@ test("scheduler stores and returns a fixed reason for database errors", async ()
   expect(state.runTask).not.toHaveBeenCalled();
 });
 
+test("a failed workspace pass retains the scope without recording an exception", async () => {
+  state.reclaim.mockRejectedValueOnce(new Error("private"));
+  await expect(runScheduler({ organizationId: ORG_A })).rejects.toThrow(
+    /^scheduler_execution_failed$/
+  );
+  expect(state.terminalDetail).toEqual({ config: { organizationId: ORG_A } });
+});
+
 test("a manual pass limits lease repair and due schedules to the owner's workspace", async () => {
   await pg.exec(`INSERT INTO "AgentExecution"
     SELECT i::text, i::text, 'workspace-b', 'read', 'running', now() - interval '1 minute'
@@ -575,6 +593,9 @@ test("live and unleased work in other workspaces still consumes global capacity"
   await queue();
   const result = await runScheduler({ organizationId: ORG_A, globalLimit: 2 });
   expect(result.reason).toBe("global_limit_reached");
+  expect(state.terminalDetail).toMatchObject({
+    config: { organizationId: ORG_A },
+  });
   expect(state.runTask).not.toHaveBeenCalled();
 });
 

@@ -115,6 +115,7 @@ async function cluster(run) {
     await sql`CREATE ROLE anon NOLOGIN`;
     await sql`CREATE ROLE authenticated NOLOGIN`;
     await sql`CREATE ROLE engineer_ro NOLOGIN`;
+    await sql`CREATE ROLE service_role NOLOGIN`;
     return await run({ id, sql });
   } finally {
     try {
@@ -259,9 +260,9 @@ async function seedMembership(sql) {
 
 async function verifyPersonalConnections(sql) {
   const elevated = await sql`SELECT rolname FROM pg_roles
-    WHERE rolname IN ('anon', 'authenticated', 'engineer_ro')
+    WHERE rolname IN ('anon', 'authenticated', 'engineer_ro', 'service_role')
       AND has_table_privilege(oid, 'public.personal_integration_connection',
-        'SELECT,INSERT,UPDATE,DELETE')`;
+        'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES,MAINTAIN')`;
   requireMatch(elevated.length, 0);
   const [total] =
     await sql`SELECT count(*)::int AS n FROM personal_integration_connection`;
@@ -303,12 +304,16 @@ const after = await cluster(async ({ id, sql }) => {
     Array.from(users, (row) => row.id),
     actors
   );
+  await sql`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role`;
   await sql.begin((tx) => tx.unsafe(connectorMigration));
+  await sql`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM service_role`;
   for (const actor of actors) {
     await sql`INSERT INTO personal_integration_connection
       (organization_id, user_id, provider_id, source, encrypted_tokens)
       VALUES (${workspace}, ${actor}, 'fixture', 'oauth', 'synthetic')`;
   }
+  await verifyPersonalConnections(sql);
+  await sql`GRANT ALL ON TABLE public.personal_integration_connection TO service_role`;
   await sql.begin((tx) => tx.unsafe(connectorMigration));
   await verifyPersonalConnections(sql);
   await migrate(sql, "applied");

@@ -10,6 +10,8 @@ import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 import { withPlatformClient } from "@/lib/db/platform-client";
 import { serviceConnectionAvailable, serviceDb } from "@/lib/db/service-client";
+import { tenantScopeEnabled } from "@/lib/db/tenant";
+import { runInTenantTransaction } from "@/lib/db/tenant-client";
 import { skillBundleNames, skillName } from "@/lib/workspace/skills/validation";
 import { materialiseDueSchedules } from "./schedule";
 import { toolPayloadFor } from "./tool-payload";
@@ -424,7 +426,8 @@ export async function readWorkspaceQueue(
 }
 
 export async function runScheduler(
-  overrides: Partial<SchedulerConfig> = {}
+  overrides: Partial<SchedulerConfig> = {},
+  ownerUserId: string | null = null
 ): Promise<SchedulerResult> {
   const config = schedulerConfig(overrides);
 
@@ -445,6 +448,9 @@ export async function runScheduler(
       };
     }
 
+    // Keep the same scope marker on every terminal outcome, including
+    // failures and capacity skips, so a manual run cannot mask a missed cron.
+    const scope = { config: { organizationId: config.organizationId } };
     let runId: string | undefined;
     try {
       runId = (
@@ -470,9 +476,20 @@ export async function runScheduler(
       let materialised = { created: 0, advanced: 0, skipped: 0 };
       let materialiseError: string | null = null;
       try {
-        materialised = await materialiseDueSchedules(
-          config.organizationId ? { organizationId: config.organizationId } : {}
-        );
+        // The manual route holds the owner's transaction until the response.
+        // Its inserts must commit before the separate queue scan can see them.
+        // Keep the caller identity out of the persisted scheduler configuration.
+        const organizationId = config.organizationId;
+        const materialise = () =>
+          materialiseDueSchedules(organizationId ? { organizationId } : {});
+        materialised =
+          organizationId && tenantScopeEnabled()
+            ? await runInTenantTransaction(
+                { organizationId, userId: ownerUserId },
+                materialise,
+                { independent: true }
+              )
+            : await materialise();
       } catch {
         // A schedule that cannot be materialised must not stop existing work.
         // Persist only a fixed reason, because exceptions can contain private data.
@@ -508,7 +525,7 @@ export async function runScheduler(
       if (capacity === 0) {
         await sql`update "SchedulerRun" set status='idle', "finishedAt"=now(),
                   "reclaimedCount"=${repaired.length},
-                  detail=${sql.json({ reason: "global_limit_reached", totalRunning, materialised, materialiseError })}
+                  detail=${sql.json({ ...scope, reason: "global_limit_reached", totalRunning, materialised, materialiseError })}
                   where id = ${runId}`;
         return {
           ran: true,
@@ -750,7 +767,8 @@ export async function runScheduler(
       // Driver/provider exceptions can contain SQL parameters and credentials.
       const message = "scheduler_execution_failed";
       if (runId) {
-        await sql`update "SchedulerRun" set status='failed', "finishedAt"=now(), error=${message}
+        await sql`update "SchedulerRun" set status='failed', "finishedAt"=now(), error=${message},
+                  detail=${sql.json(scope)}
                   where id = ${runId}`.catch(() => undefined);
       }
       throw new Error(message);

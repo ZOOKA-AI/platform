@@ -16,6 +16,7 @@ const databases = [
   "zooka_atomic_test",
   "zooka_recovery_ledger_test",
   "zooka_scheduler_http_test",
+  "zooka_manual_scheduler_test",
   "zooka_settings_replay_test",
   "zooka_studio_approval_test",
   "zooka_document_cycle_test",

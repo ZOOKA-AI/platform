@@ -59,5 +59,8 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engineer_ro') THEN
     REVOKE ALL ON public.personal_integration_connection FROM engineer_ro;
   END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    REVOKE ALL ON public.personal_integration_connection FROM service_role;
+  END IF;
 END $$;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.personal_integration_connection TO zooka_app, zooka_runtime;

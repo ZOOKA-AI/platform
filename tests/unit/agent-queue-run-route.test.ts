@@ -59,22 +59,28 @@ test.each(["batchSize", "perOrganizationLimit", "globalLimit"])(
       organizationId: owner.organizationId,
       limit: 1,
     });
-    expect(mocks.runScheduler).toHaveBeenCalledWith({
-      organizationId: owner.organizationId,
-      batchSize: 1,
-      dispatchTimeoutMs: expect.any(Number),
-    });
+    expect(mocks.runScheduler).toHaveBeenCalledWith(
+      {
+        organizationId: owner.organizationId,
+        batchSize: 1,
+        dispatchTimeoutMs: expect.any(Number),
+      },
+      owner.user.id
+    );
   }
 );
 
 test("a small batch keeps the configured admission limits and shorter deadline", async () => {
   mocks.schedulerConfig.mockReturnValue({ ...limits, dispatchTimeoutMs: 500 });
   await run({});
-  expect(mocks.runScheduler).toHaveBeenCalledWith({
-    organizationId: owner.organizationId,
-    batchSize: 1,
-    dispatchTimeoutMs: 500,
-  });
+  expect(mocks.runScheduler).toHaveBeenCalledWith(
+    {
+      organizationId: owner.organizationId,
+      batchSize: 1,
+      dispatchTimeoutMs: 500,
+    },
+    owner.user.id
+  );
 });
 
 test.each([270_000, 0, -1, Number.NaN])(

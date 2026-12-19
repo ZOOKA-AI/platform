@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, gte, lt, ne, sql } from "drizzle-orm";
 import { adminDb, db as queriesModuleDb } from "@/lib/db/queries";
 import { agentExecution, agentTask, schedulerRun } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
@@ -80,6 +80,71 @@ function minutes(ms: number): string {
     return `${Math.round(ms / MINUTE)}m`;
   }
   return `${Math.round(ms / (60 * MINUTE))}h`;
+}
+
+// Vercel calls the production route at 02:00 UTC (vercel.json). Allow
+// ten minutes for invocation and the five-minute handler, then require a
+// completed pass since the due slot. A late pass never shifts tomorrow's slot.
+const DAILY_GRACE_MS = 10 * MINUTE;
+
+function latestDueSlot(now: Date) {
+  const slot = new Date(now);
+  slot.setUTCHours(2, 0, 0, 0);
+  if (now.getTime() < slot.getTime() + DAILY_GRACE_MS) {
+    slot.setUTCDate(slot.getUTCDate() - 1);
+  }
+  return slot;
+}
+
+async function schedulerSignal(now: Date): Promise<HealthSignal> {
+  // Read only global outcomes via the bootstrap connection (0052). An owner
+  // running a single queue cannot refresh health or disclose errors to others.
+  // INSERT grants allow status only. Until the terminal UPDATE supplies
+  // scope, even an abandoned "running" row has unknown ownership. It cannot
+  // reset the deadline or override the last known global outcome.
+  const production = process.env.VERCEL_ENV === "production";
+  const daily = production && Boolean(process.env.CRON_SECRET);
+  const [pass] = await adminDb()
+    .select({
+      startedAt: schedulerRun.startedAt,
+      status: schedulerRun.status,
+      scheduleError: sql<boolean>`${schedulerRun.detail}->>'materialiseError' is not null`,
+    })
+    .from(schedulerRun)
+    .where(
+      and(
+        sql`${schedulerRun.detail}->'config'->>'organizationId' is null`,
+        ne(schedulerRun.status, "running")
+      )
+    )
+    .orderBy(sql`${schedulerRun.startedAt} desc, ${schedulerRun.id} desc`)
+    .limit(1);
+  const name = "scheduler";
+  if (!pass) {
+    return {
+      name,
+      status: production ? "critical" : "warn",
+      detail: "no scheduler pass has been recorded for the global queue",
+    };
+  }
+  const startedAt = new Date(pass.startedAt);
+  const age = now.getTime() - startedAt.getTime();
+  if (pass.status === "failed" || pass.scheduleError) {
+    return {
+      name,
+      status: "critical",
+      detail: `last pass failed or incomplete ${minutes(age)} ago`,
+    };
+  }
+  const stale = daily
+    ? startedAt < latestDueSlot(now)
+    : age >= SCHEDULER_STALE_MS;
+  const completed = pass.status === "finished" || pass.status === "succeeded";
+  return {
+    name,
+    status: stale || age < 0 ? "critical" : completed ? "ok" : "warn",
+    detail: `last pass ${minutes(age)} ago (${pass.status})`,
+  };
 }
 
 /**
@@ -185,39 +250,7 @@ export async function workspaceExecutionHealth(
         }
   );
 
-  // SchedulerRun is global telemetry owned by the system, not by a tenant, so it
-  // is read on the bootstrap connection (0052 revokes runtime access to it).
-  const [scheduler] = await adminDb()
-    .select({
-      startedAt: schedulerRun.startedAt,
-      status: schedulerRun.status,
-      error: schedulerRun.error,
-    })
-    .from(schedulerRun)
-    .orderBy(sql`${schedulerRun.startedAt} desc`)
-    .limit(1);
-
-  if (scheduler) {
-    const age = now.getTime() - new Date(scheduler.startedAt).getTime();
-    const stale = age >= SCHEDULER_STALE_MS;
-    signals.push({
-      name: "scheduler",
-      status: stale || scheduler.status === "failed" ? "critical" : "ok",
-      detail:
-        scheduler.status === "failed"
-          ? `last pass failed ${minutes(age)} ago: ${(scheduler.error ?? "").slice(0, 80)}`
-          : `last pass ${minutes(age)} ago (${scheduler.status})`,
-    });
-  } else {
-    // Honest and important: no scheduler pass has ever been recorded, so the
-    // queue cannot drain no matter how healthy everything else looks.
-    signals.push({
-      name: "scheduler",
-      status: "warn",
-      detail:
-        "no scheduler pass has been recorded, so nothing can be dispatched",
-    });
-  }
+  signals.push(await schedulerSignal(now));
 
   if (approvalsWaiting > 0) {
     signals.push({

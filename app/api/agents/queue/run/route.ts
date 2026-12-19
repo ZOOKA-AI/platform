@@ -68,14 +68,17 @@ async function POSTHandler(request: Request) {
     return json({ error: "scheduler_unavailable" }, 503);
   }
 
-  const result = await runScheduler({
-    organizationId,
-    batchSize: limit,
-    dispatchTimeoutMs:
-      config.dispatchTimeoutMs > 0
-        ? Math.min(config.dispatchTimeoutMs, dispatchBudgetMs)
-        : dispatchBudgetMs,
-  });
+  const result = await runScheduler(
+    {
+      organizationId,
+      batchSize: limit,
+      dispatchTimeoutMs:
+        config.dispatchTimeoutMs > 0
+          ? Math.min(config.dispatchTimeoutMs, dispatchBudgetMs)
+          : dispatchBudgetMs,
+    },
+    caller.userId
+  );
 
   return json({ ok: true, organizationId, limit, result });
 }

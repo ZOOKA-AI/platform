@@ -96,8 +96,9 @@ beforeAll(async () => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='engineer_ro') THEN CREATE ROLE engineer_ro NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
     END $$;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated, engineer_ro;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated, engineer_ro, service_role;
     CREATE TABLE "Organization" (id uuid PRIMARY KEY);
     CREATE TABLE "User" (id uuid PRIMARY KEY);
     CREATE TABLE "OrganizationMember" ("organizationId" uuid, "userId" uuid,
@@ -111,7 +112,7 @@ beforeAll(async () => {
   await exec(membership);
   await exec(migration);
   initialRestrictedGrants = await run(
-    "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated','engineer_ro') ORDER BY rolname"
+    "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated','engineer_ro','service_role') ORDER BY rolname"
   );
   await exec(migration);
   const dialect = new PgDialect();
@@ -173,20 +174,21 @@ describe("personal connector ownership in actual PostgreSQL", () => {
     ]);
   });
 
-  it("removes browser and engineer grants at creation and on replay", async () => {
+  it("removes browser, service and engineer grants at creation and on replay", async () => {
     const denied = [
       { rolname: "anon", allowed: false },
       { rolname: "authenticated", allowed: false },
       { rolname: "engineer_ro", allowed: false },
+      { rolname: "service_role", allowed: false },
     ];
     expect(initialRestrictedGrants).toEqual(denied);
     await exec(
-      "GRANT ALL ON personal_integration_connection TO anon, authenticated, engineer_ro"
+      "GRANT ALL ON personal_integration_connection TO anon, authenticated, engineer_ro, service_role"
     );
     await exec(migration);
     expect(
       await run(
-        "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated','engineer_ro') ORDER BY rolname"
+        "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated','engineer_ro','service_role') ORDER BY rolname"
       )
     ).toEqual(denied);
   });
