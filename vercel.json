@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "codex/queue-integration-ci-only": false,
-      "codex/settings-six-controls": false
+      "codex/settings-six-controls": false,
+      "codex/zooka-cleanup-v5-ci-only": false
     }
   },
   "crons": [
