@@ -460,6 +460,132 @@ describe.skipIf(!ready)("scheduler", () => {
     );
   });
 
+  for (const maxWorkspaceScan of [1, 100]) {
+    test(`a full pass rotates past a workspace pinned by a held task (scan ${maxWorkspaceScan})`, async () => {
+      await admin`delete from "SchedulerRun"`;
+      await admin`delete from "AgentExecution"`;
+      await admin`delete from "AgentApproval"`;
+      await admin`delete from "AgentTask"`;
+      const [held] = await queue(ORG_A, 1);
+      await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+                values (${held}, ${ORG_A}, 'owner sign-off', 'pending')`;
+      const [ready] = await queue(ORG_B, 1);
+      await queue(ORG_A, 2);
+      await admin`update "AgentTask" set payload='{"tool":"github_repo_inspect","repo":"zooka-ai/chatbot"}'
+        where "organizationId" in (${ORG_A},${ORG_B}) and id <> ${held}`;
+      const config = {
+        batchSize: 1,
+        globalLimit: 1,
+        perOrganizationLimit: 1,
+        maxWorkspaceScan,
+        fetchImpl: okFetch,
+      };
+      const first = await runScheduler(config);
+      assert.equal(first.succeeded, 1);
+      assert.equal(first.failed, 0);
+      assert.deepEqual(
+        first.outcomes.map((o) => o.organizationId),
+        [ORG_A]
+      );
+      const second = await runScheduler(config);
+      assert.equal(second.succeeded, 1);
+      assert.equal(second.failed, 0);
+      assert.deepEqual(
+        second.outcomes.map((o) => o.taskId),
+        [ready]
+      );
+      const [task] =
+        await admin`select status from "AgentTask" where id = ${held}`;
+      assert.equal(task.status, "pending");
+    });
+  }
+
+  test("a growing backlog cannot extend a rotation past the last waiting workspace", async () => {
+    await admin`delete from "SchedulerRun"`;
+    await admin`delete from "AgentExecution"`;
+    await admin`delete from "AgentApproval"`;
+    await admin`delete from "AgentTask"`;
+    const third = randomUUID();
+    await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId")
+              values (${randomUUID()},'c-agent','C','worker','hc',${third})`;
+    try {
+      const [held] = await queue(ORG_A, 1);
+      await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+                values (${held}, ${ORG_A}, 'owner sign-off', 'pending')`;
+      await queue(ORG_A, 2);
+      for (const org of [ORG_B, third, ORG_B, third]) {
+        await queue(org, 1);
+      }
+      await admin`update "AgentTask" set payload='{"tool":"github_repo_inspect","repo":"zooka-ai/chatbot"}'
+        where "organizationId" in (${ORG_A},${ORG_B},${third}) and id <> ${held}`;
+      for (const expected of [ORG_A, ORG_B, third, ORG_A]) {
+        const result = await runScheduler({
+          batchSize: 1,
+          globalLimit: 1,
+          perOrganizationLimit: 1,
+          fetchImpl: okFetch,
+        });
+        assert.equal(result.succeeded, 1);
+        assert.deepEqual(
+          result.outcomes.map((o) => o.organizationId),
+          [expected]
+        );
+      }
+    } finally {
+      await admin`delete from "AgentExecution" where "organizationId"=${third}`;
+      await admin`delete from "AgentTask" where "organizationId"=${third}`;
+      await admin`delete from "AgentIdentity" where "organizationId"=${third}`;
+    }
+  });
+
+  for (const pinned of [true, false]) {
+    test(`a two-slot pass fills across rounds without repeat visits (held: ${pinned})`, async () => {
+      await admin`delete from "SchedulerRun"`;
+      await admin`delete from "AgentExecution"`;
+      await admin`delete from "AgentApproval"`;
+      await admin`delete from "AgentTask"`;
+      const third = randomUUID();
+      const spaces = [ORG_A, ORG_B, third];
+      await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId")
+              values (${randomUUID()},'c-agent','C','worker','hc',${third})`;
+      try {
+        if (pinned) {
+          for (const org of spaces) {
+            const [held] = await queue(org, 1);
+            await admin`insert into "AgentApproval" ("taskId","organizationId",reason,status)
+                values (${held}, ${org}, 'owner sign-off', 'pending')`;
+          }
+        }
+        for (const org of [...spaces, ...spaces]) {
+          const [ready] = await queue(org, 1);
+          await admin`update "AgentTask" set payload='{"tool":"github_repo_inspect","repo":"zooka-ai/chatbot"}' where id=${ready}`;
+        }
+        for (const expected of [
+          [ORG_A, ORG_B],
+          [third, ORG_A],
+          [ORG_B, third],
+        ]) {
+          const result = await runScheduler({
+            batchSize: 2,
+            globalLimit: 2,
+            perOrganizationLimit: 1,
+            fetchImpl: okFetch,
+          });
+          assert.equal(result.succeeded, 2);
+          assert.deepEqual(
+            result.outcomes.map((o) => o.organizationId),
+            expected
+          );
+        }
+      } finally {
+        await admin`delete from "AgentExecution" where "organizationId"=${third}`;
+        await admin`delete from "AgentApproval" where "organizationId"=${third}`;
+        await admin`delete from "AgentTask" where "organizationId"=${third}`;
+        await admin`delete from "AgentIdentity" where "organizationId"=${third}`;
+      }
+    });
+  }
+
   test("an old pending approval does not hide a newer decision", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentApproval"`;

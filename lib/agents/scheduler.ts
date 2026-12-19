@@ -49,13 +49,15 @@ export interface SchedulerConfig {
   dispatchTimeoutMs: number;
 }
 
-export type WorkspaceKey = Record<"oldest" | "organizationId", string>;
+export type WorkspaceKey = Record<"oldest" | "organizationId", string> & {
+  roundEnd?: string;
+};
 
 function validKey(value: unknown): WorkspaceKey | null {
   if (!value || typeof value !== "object") {
     return null;
   }
-  const { oldest, organizationId } = value as Record<string, unknown>;
+  const { oldest, organizationId, roundEnd } = value as Record<string, unknown>;
   if (typeof oldest !== "string" || typeof organizationId !== "string") {
     return null;
   }
@@ -66,7 +68,18 @@ function validKey(value: unknown): WorkspaceKey | null {
   ) {
     return null;
   }
-  return { oldest, organizationId };
+  // Existing cursors predate roundEnd. Start a new window for those.
+  return {
+    oldest,
+    organizationId,
+    roundEnd:
+      typeof roundEnd === "string" &&
+      roundEnd.length === 26 &&
+      roundEnd >= oldest &&
+      !Number.isNaN(Date.parse(roundEnd))
+        ? roundEnd
+        : undefined,
+  };
 }
 
 type PlatformSql = Parameters<Parameters<typeof withPlatformClient>[0]>[0];
@@ -94,42 +107,57 @@ async function resumeKey(sql: PlatformSql, runId: string) {
 /**
  * Workspaces with pending work, ordered by their oldest pending task, read in pages.
  *
- * With a resume point, the scan reads the workspaces after it first and then wraps round to the
- * start, stopping before it reaches the resume point again, so no workspace is read twice.
+ * Finish the saved rotation, then wrap once. The visited set is local to this pass and bounded
+ * by maxWorkspaceScan. It never includes the extra key used to detect a full page.
  */
 export function workspaceScan(resumeFrom: WorkspaceKey | null) {
   let cursor: WorkspaceKey | null = resumeFrom;
   let wrapped = resumeFrom === null;
+  let roundEnd = resumeFrom?.roundEnd;
+  const visited = new Set<string>();
+  let more = false;
   return {
+    get hasMore() {
+      return more;
+    },
     async next(sql: PlatformSql, size: number): Promise<WorkspaceKey[]> {
+      more = false;
       if (size <= 0) {
         return [];
       }
-      // Migration 0028 leaves legacy tasks without a tenant as 'unclaimed'.
-      // Exclude them before pagination: they cannot enter a tenant transaction.
-      const read = (
-        after: WorkspaceKey | null,
-        upTo: WorkspaceKey | null
-      ) => sql<
-        { organizationId: string; oldest: string }[]
-      >`select "organizationId", to_char(min("createdAt"), 'YYYY-MM-DD"T"HH24:MI:SS.US') as oldest
-        from "AgentTask" where status = 'pending' and "organizationId" <> 'unclaimed' group by 1
-        having true
-          ${after ? sql`and (min("createdAt"), "organizationId") > (${after.oldest}::text::timestamp, ${after.organizationId}::text)` : sql``}
-          ${upTo ? sql`and (min("createdAt"), "organizationId") <= (${upTo.oldest}::text::timestamp, ${upTo.organizationId}::text)` : sql``}
-        order by min("createdAt") asc, "organizationId" asc limit ${size}`;
-      // Text, then cast in SQL: typed as a timestamp, the driver would round the key to milliseconds
-      // and the next page would start with the workspace the last one ended on.
-      let rows = await read(cursor, wrapped ? resumeFrom : null);
+      // Freeze the latest of the oldest timestamps so a moving backlog can't
+      // postpone the wrap forever. Compute it before excluding visited keys:
+      // they can still be due later in the next pass. Keep microseconds in text.
+      const read = () => sql<
+        { organizationId: string; oldest: string; roundEnd: string }[]
+      >`select "organizationId", to_char(oldest, 'YYYY-MM-DD"T"HH24:MI:SS.US') as oldest,
+          to_char(ceiling_at, 'YYYY-MM-DD"T"HH24:MI:SS.US') as "roundEnd"
+        from (
+          select "organizationId", min("createdAt") as oldest, max(min("createdAt")) over () as ceiling_at
+          from "AgentTask" where status = 'pending' and "organizationId" <> 'unclaimed' group by 1
+        ) pending
+        where true
+          ${cursor ? sql`and (oldest, "organizationId") > (${cursor.oldest}::text::timestamp, ${cursor.organizationId}::text)` : sql``}
+          ${roundEnd ? sql`and oldest <= ${roundEnd}::text::timestamp` : sql``}
+          ${visited.size ? sql`and not (${JSON.stringify([...visited])}::text::jsonb ? "organizationId")` : sql``}
+        order by pending.oldest asc, "organizationId" asc limit ${size + 1}`;
+      let rows = await read();
       if (rows.length === 0 && !wrapped) {
         wrapped = true;
+        roundEnd = undefined;
         cursor = null;
-        rows = await read(null, resumeFrom);
+        rows = await read();
       }
-      const page = rows.map((row) => ({
+      roundEnd ??= rows[0]?.roundEnd;
+      more = rows.length > size;
+      const page = rows.slice(0, size).map((row) => ({
         organizationId: row.organizationId,
         oldest: row.oldest,
+        roundEnd,
       }));
+      for (const key of page) {
+        visited.add(key.organizationId);
+      }
       cursor = page.at(-1) ?? cursor;
       return page;
     },
@@ -594,6 +622,7 @@ export async function runScheduler(
         const scan = workspaceScan(resumeFrom);
         let last: WorkspaceKey | null = null;
         let exhausted = false;
+        let unread = false;
         while (
           queueSummary.withRunnable < limit &&
           queueSummary.workspaces < maxScan
@@ -611,15 +640,21 @@ export async function runScheduler(
               queueSummary.withRunnable >= limit ||
               queueSummary.workspaces >= maxScan
             ) {
+              unread = true;
               break;
             }
             await visit(key.organizationId);
             last = key;
           }
         }
-        // Only a scan cut short by its bound, with work still unread, leaves a place to resume.
-        queueSummary.resumeAfter =
-          !exhausted && queueSummary.withRunnable < limit && last ? last : null;
+        // A held task can keep its workspace first even after successful
+        // dispatches. Rotate on a full batch too if later keys are waiting.
+        if (
+          !exhausted &&
+          (queueSummary.withRunnable < limit || unread || scan.hasMore)
+        ) {
+          queueSummary.resumeAfter = last;
+        }
       }
       const chosen = selectFairly(candidates, runningByOrg, config, capacity);
 
