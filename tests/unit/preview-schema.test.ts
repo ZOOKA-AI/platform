@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -6,6 +7,53 @@ import { verifyPreviewSchema } from "../../scripts/audit/verify-preview-database
 import { applySettingsMigration } from "../../scripts/release/settings-migration.mjs";
 
 const db = new PGlite();
+
+const releaseRef = "codex/zooka-cleanup-v5-ci-only";
+
+function buildProbe(env: Record<string, string | undefined>) {
+  return spawnSync(
+    process.execPath,
+    ["scripts/audit/verify-preview-database.mjs", "--release-build"],
+    { encoding: "utf8", env: { ...env, NODE_ENV: "test" } }
+  );
+}
+
+it("keeps the EU network check out of production, local and other branch builds", () => {
+  for (const env of [
+    {},
+    { VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: releaseRef },
+    { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "another-branch" },
+  ]) {
+    const result = buildProbe(env);
+    expect(result.status).toBe(0);
+    expect(result.stdout + result.stderr).toBe("");
+  }
+});
+
+it.each([
+  [undefined, "missing_preview_binding"],
+  ["post-settings", "missing_preview_binding"],
+  ["baseline", "invalid_schema_stage"],
+] as const)(
+  "fails closed for the release preview at stage %s",
+  (stage, code) => {
+    const result = buildProbe({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: releaseRef,
+      TENANT_RLS_ENABLED: "on",
+      PAID_GENERATION_ENABLED: "false",
+      ...(stage ? { ZOOKA_PREVIEW_SCHEMA_STAGE: stage } : {}),
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(JSON.parse(result.stderr)).toEqual({
+      event: "preview_database_network_acceptance",
+      phase: "configuration",
+      result: "failed",
+      code,
+    });
+  }
+);
 
 beforeAll(async () => {
   const names = [

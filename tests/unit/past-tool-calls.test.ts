@@ -242,3 +242,64 @@ test("a newer turn with a reused ID never supplies an older call's output", asyn
   ]);
   expect(next?.prompt.slice(1)).toEqual(prompt.slice(1));
 });
+
+for (const mode of ["stream", "generate"] as const) {
+  test(`${mode} keeps provider results separate from interrupted app calls`, async () => {
+    const shared = {
+      type: "dynamic-tool",
+      toolName: "inspect",
+      toolCallId: "same-id",
+    } as const;
+    const history: UIMessage[] = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "افحص" }] },
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          {
+            ...shared,
+            state: "input-available",
+            input: { value: "lost-app-input" },
+          },
+          { type: "step-start" },
+          {
+            ...shared,
+            providerExecuted: true,
+            state: "output-available",
+            input: { value: "provider-input" },
+            output: "provider-evidence",
+          },
+        ],
+      },
+      { id: "u2", role: "user", parts: [...user.content] },
+    ];
+    const before = structuredClone(history);
+    const wire = new MockLanguageModelV3({ doGenerate: stop, doStream: stop });
+    const options = {
+      model: wrapLanguageModel({
+        model: wire,
+        middleware: restrictedModelFallbackMiddleware(gpt),
+      }),
+      messages: await convertToModelMessages(history),
+      maxRetries: 0,
+    };
+    if (mode === "stream") {
+      const stream = streamText({ ...options, onError: vi.fn() });
+      for await (const _ of stream.fullStream) {
+        /* drain */
+      }
+    } else {
+      await expect(generateText(options)).rejects.toThrow(
+        "fixture received prompt"
+      );
+    }
+    const requests =
+      mode === "stream" ? wire.doStreamCalls : wire.doGenerateCalls;
+    expect(requests).toHaveLength(1);
+    const sent = JSON.stringify(requests[0].prompt);
+    expect(sent).toContain("provider-input");
+    expect(sent).toContain("provider-evidence");
+    expect(sent).not.toContain("lost-app-input");
+    expect(history).toEqual(before);
+  });
+}

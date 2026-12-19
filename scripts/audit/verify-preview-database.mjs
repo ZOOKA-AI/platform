@@ -194,9 +194,25 @@ async function runProbe() {
   const clients = [];
   let lockContext;
   let phase = "configuration";
-  const stage = process.argv[2] ?? "--post-settings";
+  let stage = process.argv[2] ?? "--post-settings";
   try {
     requireCondition(process.argv.length <= 3, "invalid_schema_stage");
+    if (stage === "--release-build") {
+      if (
+        process.env.VERCEL_ENV !== "preview" ||
+        process.env.VERCEL_GIT_COMMIT_REF !== "codex/zooka-cleanup-v5-ci-only"
+      ) {
+        return;
+      }
+      // Pin the reviewed stage explicitly. Never infer it from a partial schema.
+      const configured =
+        process.env.ZOOKA_PREVIEW_SCHEMA_STAGE ?? "pre-settings";
+      requireCondition(
+        configured === "pre-settings" || configured === "post-settings",
+        "invalid_schema_stage"
+      );
+      stage = `--${configured}`;
+    }
     expectedTables(stage);
     requireCondition(
       process.env.VERCEL_ENV === "preview",

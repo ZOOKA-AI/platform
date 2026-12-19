@@ -55,7 +55,9 @@ export function openAIToolHistory(
       | undefined;
     for (let j = message.content.length - 1; j >= 0; j--) {
       const part = message.content[j];
-      if (part.type === "tool-result") {
+      // SDK provider results live on assistant turns. Only tool messages
+      // supply outputs for application calls, even when IDs and names collide.
+      if (message.role === "tool" && part.type === "tool-result") {
         const key = JSON.stringify([part.toolCallId, part.toolName]);
         results.set(key, (results.get(key) ?? 0) + 1);
       } else if (
