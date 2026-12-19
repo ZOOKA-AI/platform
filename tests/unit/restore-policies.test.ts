@@ -11,7 +11,7 @@ it("restores both named policy targets without logins or privileges and detects 
   try {
     await db.exec("CREATE TABLE sample (id int); CREATE TABLE closed (id int)");
     const policy =
-      "CREATE POLICY sample_owner ON sample TO zooka_app, zooka_finance USING (true)";
+      "CREATE POLICY sample_owner ON sample TO zooka_app, zooka_finance USING (id > 0) WITH CHECK (id > 0)";
     await expect(db.exec(policy)).rejects.toMatchObject({ code: "42704" });
     await db.exec(prepareDrillRoles());
     await db.exec(prepareDrillRoles());
@@ -27,8 +27,20 @@ it("restores both named policy targets without logins or privileges and detects 
       expect.objectContaining({
         relation: "sample",
         targets: ["zooka_app", "zooka_finance"],
+        using_expression: expect.any(String),
+        check_expression: expect.any(String),
       })
     );
+    // Keep the policy name, command and role targets unchanged while altering
+    // only each expression. A restore with weakened predicates must fail.
+    await db.exec("ALTER POLICY sample_owner ON sample USING (id >= 0)");
+    expect(await bindings()).not.toEqual(before);
+    await db.exec("ALTER POLICY sample_owner ON sample USING (id > 0)");
+    expect(await bindings()).toEqual(before);
+    await db.exec("ALTER POLICY sample_owner ON sample WITH CHECK (id >= 0)");
+    expect(await bindings()).not.toEqual(before);
+    await db.exec("ALTER POLICY sample_owner ON sample WITH CHECK (id > 0)");
+    expect(await bindings()).toEqual(before);
     await db.exec("ALTER TABLE closed ENABLE ROW LEVEL SECURITY");
     const secured = await bindings();
     expect(secured).not.toEqual(before);

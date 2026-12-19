@@ -228,7 +228,9 @@ try {
   const targetBindings = await target.unsafe(policyBindings);
   const bindingsMatch =
     JSON.stringify(sourceBindings) === JSON.stringify(targetBindings);
-  console.log(`restore: policy bindings and RLS flags match: ${bindingsMatch}`);
+  console.log(
+    `restore: policy bindings, expressions and RLS flags match: ${bindingsMatch}`
+  );
   if (!bindingsMatch) {
     failed = true;
   }

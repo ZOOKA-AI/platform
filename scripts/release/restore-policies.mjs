@@ -25,11 +25,12 @@ export function prepareDrillRoles() {
     .join("\n");
 }
 
-// Compare policy bindings by name, not by cluster-local OID. Also check the
-// RLS flags on tables with no policies. Keep the actual metadata off stdout.
+// Compare policy bindings and expressions, not cluster-local OIDs. Also check
+// the RLS flags on tables with no policies. Keep the metadata off stdout.
 export const policyBindings = `
   SELECT c.relname AS relation, c.relrowsecurity AS enabled,
     c.relforcerowsecurity AS forced, p.policyname, p.cmd, p.permissive,
+    p.qual AS using_expression, p.with_check AS check_expression,
     ARRAY(SELECT r::text FROM unnest(p.roles) AS r ORDER BY r::text COLLATE "C") AS targets
   FROM pg_catalog.pg_class c
   LEFT JOIN pg_catalog.pg_policies p
