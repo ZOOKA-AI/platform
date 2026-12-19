@@ -11,6 +11,7 @@
 import postgres from "postgres";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 import { DETAILS_HINT, PUBLIC_OUTPUT } from "./public-output.mjs";
+import { schedulerColumns, schedulerQuery } from "./scheduler-report.mjs";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -143,14 +144,9 @@ try {
       parts.push(
         await section(
           tx,
-          "Scheduler (24 h)",
-          `
-      select count(*) as runs,
-             count(*) filter (where status <> 'succeeded') as not_succeeded,
-             coalesce(sum("failedCount"), 0) as failed_items,
-             round(extract(epoch from (now() - max("startedAt"))) / 60)::int as minutes_since_last_run
-      from "SchedulerRun" where "startedAt" > now() - interval '24 hours'`,
-          ["runs", "not_succeeded", "failed_items", "minutes_since_last_run"]
+          "Scheduler (24 h, by scope and run status)",
+          schedulerQuery,
+          schedulerColumns
         )
       );
 
