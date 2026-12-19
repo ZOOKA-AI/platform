@@ -19,6 +19,7 @@ import postgres from "postgres";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 import { withLibpqTls } from "./libpq-tls.mjs";
 import { PUBLIC_OUTPUT } from "./public-output.mjs";
+import { policyBindings, prepareDrillRoles } from "./restore-policies.mjs";
 
 const run = promisify(execFile);
 const SOURCE_URL = process.env.SOURCE_URL;
@@ -143,23 +144,12 @@ try {
     `dump: ${PUBLIC_OUTPUT ? "" : `${(size / 1024 / 1024).toFixed(2)} MiB `}in ${dumpSeconds}s (consistent snapshot: ${usedSnapshot})`
   );
 
+  const sourceBindings = await reserved.unsafe(policyBindings);
   const sourcePrints = await fingerprints(reserved, tables);
   await reserved`commit`;
   reserved.release();
 
-  // Roles referenced by policies/grants exist in production; create them (no login) so the
-  // restore does not fail on their names. Nothing else is created in the target.
-  for (const role of [
-    "zooka_runtime",
-    "engineer_ro",
-    "anon",
-    "authenticated",
-    "service_role",
-  ]) {
-    await target.unsafe(
-      `do $$ begin if not exists (select 1 from pg_roles where rolname = '${role}') then create role ${role} nologin; end if; end $$;`
-    );
-  }
+  await target.unsafe(prepareDrillRoles());
 
   // Supabase provides auth.uid()/auth.role()/auth.jwt(), which some production policies
   // reference. The throwaway target gets inert stand-ins so those policies restore too.
@@ -235,6 +225,13 @@ try {
     `restore: ${restoreSeconds}s${restoreWarnings ? (PUBLIC_OUTPUT ? " — ERRORS (details withheld from the public log)" : ` — ERRORS: ${restoreWarnings}`) : ""}`
   );
 
+  const targetBindings = await target.unsafe(policyBindings);
+  const bindingsMatch =
+    JSON.stringify(sourceBindings) === JSON.stringify(targetBindings);
+  console.log(`restore: policy bindings and RLS flags match: ${bindingsMatch}`);
+  if (!bindingsMatch) {
+    failed = true;
+  }
   const targetPrints = await fingerprints(target, tables.filter(Boolean));
   let mismatches = 0;
   if (!PUBLIC_OUTPUT) {
