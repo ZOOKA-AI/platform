@@ -19,7 +19,12 @@ import postgres from "postgres";
 import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 import { withLibpqTls } from "./libpq-tls.mjs";
 import { PUBLIC_OUTPUT } from "./public-output.mjs";
-import { policyBindings, prepareDrillRoles } from "./restore-policies.mjs";
+import {
+  drillGrantsClear,
+  policyBindings,
+  policyBindingsMatch,
+  prepareDrillRoles,
+} from "./restore-policies.mjs";
 
 const run = promisify(execFile);
 const SOURCE_URL = process.env.SOURCE_URL;
@@ -226,12 +231,16 @@ try {
   );
 
   const targetBindings = await target.unsafe(policyBindings);
-  const bindingsMatch =
-    JSON.stringify(sourceBindings) === JSON.stringify(targetBindings);
+  const bindingsMatch = policyBindingsMatch(sourceBindings, targetBindings);
   console.log(
     `restore: policy bindings, expressions and RLS flags match: ${bindingsMatch}`
   );
   if (!bindingsMatch) {
+    failed = true;
+  }
+  const [{ clear }] = await target.unsafe(drillGrantsClear);
+  console.log(`restore: isolated table and column grants clear: ${clear}`);
+  if (clear !== true) {
     failed = true;
   }
   const targetPrints = await fingerprints(target, tables.filter(Boolean));
