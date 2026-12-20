@@ -29,6 +29,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useLocalStorage, useWindowSize } from "usehooks-ts";
+import { useAgentStarter } from "@/components/agent-starter";
 import {
   ModelSelector,
   ModelSelectorContent,
@@ -226,10 +227,6 @@ function PureMultimodalInput({
     setLocalStorageInput(input);
   }, [input, setLocalStorageInput]);
 
-  const handleInput = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(event.target.value);
-  };
-
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadQueue, setUploadQueue] = useState<string[]>([]);
   const [extrasOpen, setExtrasOpen] = useState(false);
@@ -244,50 +241,73 @@ function PureMultimodalInput({
   }, [stop]);
   const extrasId = useId();
 
-  const submitForm = useCallback(() => {
-    if (input.length > MAX_CHAT_TEXT_LENGTH) {
-      toast.error(chatTextLimitMessage(lang));
-      return;
-    }
-    const workMode =
-      new URLSearchParams(window.location.search).get("mode") === "work"
-        ? "?mode=work"
-        : "";
-    window.history.pushState({}, "", `/chat/${chatId}${workMode}`);
+  const submitForm = useCallback(
+    (text = input) => {
+      if (text.length > MAX_CHAT_TEXT_LENGTH) {
+        toast.error(chatTextLimitMessage(lang));
+        return;
+      }
+      const workMode =
+        new URLSearchParams(window.location.search).get("mode") === "work"
+          ? "?mode=work"
+          : "";
+      window.history.pushState({}, "", `/chat/${chatId}${workMode}`);
 
-    sendMessage({
-      role: "user",
-      parts: [
-        ...attachments.map((attachment) => ({
-          type: "file" as const,
-          url: attachment.url,
-          name: attachment.name,
-          mediaType: attachment.contentType,
-        })),
-        ...(input.trim() ? [{ type: "text" as const, text: input }] : []),
-      ],
-    });
+      sendMessage({
+        role: "user",
+        parts: [
+          ...attachments.map((attachment) => ({
+            type: "file" as const,
+            url: attachment.url,
+            name: attachment.name,
+            mediaType: attachment.contentType,
+          })),
+          ...(text.trim() ? [{ type: "text" as const, text }] : []),
+        ],
+      });
 
-    setAttachments([]);
-    setLocalStorageInput("");
-    resetHeight();
-    setInput("");
+      setAttachments([]);
+      setLocalStorageInput("");
+      resetHeight();
+      setInput("");
 
-    if (width && width > 768) {
-      textareaRef.current?.focus();
-    }
-  }, [
-    input,
+      if (width && width > 768) {
+        textareaRef.current?.focus();
+      }
+    },
+    [
+      input,
+      lang,
+      setInput,
+      attachments,
+      sendMessage,
+      setAttachments,
+      setLocalStorageInput,
+      width,
+      chatId,
+      resetHeight,
+    ]
+  );
+
+  const starter = useAgentStarter({
+    enabled:
+      agentMode &&
+      agentModeAllowed &&
+      agentRunsRemaining > 0 &&
+      availability.ready &&
+      !blockedReason &&
+      !isGuest &&
+      !privateDraft &&
+      !voiceMode &&
+      status === "ready" &&
+      messages.length === 0 &&
+      input === "" &&
+      attachments.length === 0 &&
+      uploadQueue.length === 0 &&
+      queued.length === 0,
     lang,
-    setInput,
-    attachments,
-    sendMessage,
-    setAttachments,
-    setLocalStorageInput,
-    width,
-    chatId,
-    resetHeight,
-  ]);
+    send: submitForm,
+  });
 
   const queueForm = useCallback(() => {
     if (input.length > MAX_CHAT_TEXT_LENGTH) {
@@ -758,25 +778,39 @@ function PureMultimodalInput({
             )}
         <div className="min-w-0">
           <PromptInputTextarea
+            aria-label={
+              agentMode
+                ? lang === "ar"
+                  ? "رسالتك للوكيل"
+                  : "Message the agent"
+                : undefined
+            }
             className="text-foreground placeholder:text-muted-foreground/80 min-w-0 resize-none border-0! border-none! bg-transparent px-2.5 pt-2.5 pb-1 text-base leading-relaxed ring-0 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-none md:text-base"
             data-testid="multimodal-input"
             maxHeight={360}
             minHeight={48}
-            onChange={handleInput}
+            {...starter.field}
+            onChange={(event) => {
+              if (!starter.handleInput(event)) {
+                setInput(event.target.value);
+              }
+            }}
             placeholder={
-              agentMode
+              starter.placeholder ??
+              (agentMode
                 ? lang === "ar"
                   ? "اكتب المهمة للوكيل…"
                   : "Describe the task for the Agent…"
                 : lang === "ar"
                   ? "اكتب رسالتك…"
-                  : "Send a message…"
+                  : "Send a message…")
             }
             ref={textareaRef}
             rows={1}
             style={{ maxHeight: "min(360px, 40dvh)" }}
             value={input}
           />
+          {starter.hint}
           {chatTextCounterState(input.length) === "hidden" ? null : (
             <div
               aria-live="polite"

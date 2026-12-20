@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useAgentStarter } from "@/components/agent-starter";
+import { useBilling } from "@/components/billing-provider";
 import { Response } from "@/components/elements/response";
 
 interface Source {
@@ -43,8 +45,8 @@ export function AgentConsole({ plan, used, limit }: Props) {
     }
   }, [turns.length, pending]);
 
-  async function send() {
-    const message = input.trim();
+  async function send(text = input) {
+    const message = text.trim();
     if (!message || sending.current) {
       return;
     }
@@ -148,20 +150,38 @@ export function AgentConsole({ plan, used, limit }: Props) {
     }
   }
 
+  const { lang, isGuest, canUseAgentMode, agentRunsRemaining } = useBilling();
+  const ar = lang === "ar";
+  const starter = useAgentStarter({
+    enabled:
+      !isGuest &&
+      canUseAgentMode &&
+      agentRunsRemaining > 0 &&
+      usedNow < limit &&
+      !pending &&
+      !exportFormat &&
+      turns.length === 0 &&
+      input === "",
+    lang,
+    send,
+  });
+
   return (
     <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
         <div>
-          <p className="text-muted-foreground text-sm">الوكيل التنفيذي</p>
+          <p className="text-muted-foreground text-sm">
+            {ar ? "الوكيل التنفيذي" : "Executive agent"}
+          </p>
           <p className="text-lg font-semibold">
-            {usedNow} / {limit} تشغيل — خطة {plan}
+            {usedNow} / {limit} {ar ? "تشغيل — خطة" : "runs ·"} {plan}
           </p>
         </div>
         <Link
           className="hover:bg-accent rounded-lg border px-3 py-1.5 text-sm"
           href="/workspace/billing"
         >
-          إدارة الخطة
+          {ar ? "إدارة الخطة" : "Manage plan"}
         </Link>
       </div>
 
@@ -171,8 +191,9 @@ export function AgentConsole({ plan, used, limit }: Props) {
       >
         {turns.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            اكتب مهمتك: «لخّص آخر رسائل العملاء»، «جهّز خطة محتوى الأسبوع»، أو
-            «ابحث عن منافس في الشارقة».
+            {ar
+              ? "جرّب «لخّص آخر رسائل العملاء»، «جهّز خطة محتوى الأسبوع»، أو «ابحث عن منافس في الشارقة»."
+              : "Try “Summarize recent customer messages”, “Plan this week's content”, or “Find a competitor in Sharjah”."}
           </p>
         ) : null}
         {turns.map((turn) =>
@@ -212,7 +233,7 @@ export function AgentConsole({ plan, used, limit }: Props) {
         )}
         {pending ? (
           <p className="bg-card text-muted-foreground me-auto rounded-xl border px-3 py-2 text-sm">
-            الوكيل يعمل…
+            {ar ? "الوكيل يعمل…" : "Agent working…"}
           </p>
         ) : null}
       </div>
@@ -225,37 +246,56 @@ export function AgentConsole({ plan, used, limit }: Props) {
 
       <div className="flex flex-wrap gap-2">
         <select
-          aria-label="صيغة الرد"
-          className="rounded-xl border px-2 text-sm"
+          aria-label={ar ? "صيغة الرد" : "Response format"}
+          className="min-h-11 rounded-xl border px-2 text-sm"
           onChange={(event) => setExportFormat(event.target.value)}
           value={exportFormat}
         >
-          <option value="">رد نصي</option>
+          <option value="">{ar ? "رد نصي" : "Text"}</option>
           <option value="pdf">PDF</option>
           <option value="docx">Word</option>
           <option value="xlsx">Excel</option>
         </select>
         <textarea
-          className="focus:ring-ring min-h-[44px] flex-1 resize-none rounded-xl border px-3 py-2 text-sm outline-none focus:ring-2"
-          onChange={(event) => setInput(event.target.value)}
+          aria-label={ar ? "رسالتك للوكيل" : "Message the agent"}
+          className="focus:ring-ring placeholder:text-muted-foreground/80 min-h-[44px] min-w-0 flex-[1_1_18rem] resize-none rounded-xl border px-3 py-2 text-sm outline-none focus:ring-2"
+          {...starter.field}
+          onChange={(event) => {
+            if (!starter.handleInput(event)) {
+              setInput(event.target.value);
+            }
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            starter.field.onKeyDown?.(event);
+            if (
+              !event.defaultPrevented &&
+              !event.nativeEvent.isComposing &&
+              event.nativeEvent.keyCode !== 229 &&
+              event.key === "Enter" &&
+              !event.shiftKey
+            ) {
               event.preventDefault();
               send();
             }
           }}
-          placeholder="اكتب رسالتك… (Enter للإرسال)"
+          placeholder={
+            starter.placeholder ??
+            (ar
+              ? "اكتب رسالتك… (Enter للإرسال)"
+              : "Type a message… (Enter to send)")
+          }
           rows={1}
           value={input}
         />
         <button
-          className="bg-primary text-primary-foreground rounded-xl px-4 text-sm font-medium disabled:opacity-50"
+          className="bg-primary text-primary-foreground min-h-11 rounded-xl px-4 text-sm font-medium disabled:opacity-50"
           disabled={pending || !input.trim()}
-          onClick={send}
+          onClick={() => send()}
           type="button"
         >
-          إرسال
+          {ar ? "إرسال" : "Send"}
         </button>
+        {starter.hint}
       </div>
     </div>
   );

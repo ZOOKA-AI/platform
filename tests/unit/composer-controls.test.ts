@@ -8,12 +8,16 @@ type ButtonProps = ComponentProps<"button"> & { "data-testid"?: string };
 type ComposerProps = ComponentProps<typeof MultimodalInput>;
 const state = vi.hoisted(() => ({
   buttons: new Map<string, ButtonProps>(),
+  field: {} as ComponentProps<"textarea">,
   form: null as ComponentProps<"form"> | null,
   lang: "ar" as "ar" | "en",
   coolingDown: new Set<string>(),
   needsCredit: new Set<string>(),
   unavailable: new Set<string>(),
   ready: true,
+  allowed: true,
+  remaining: 10,
+  guest: false,
   storedInput: vi.fn(),
 }));
 
@@ -24,10 +28,10 @@ vi.mock("usehooks-ts", () => ({
 vi.mock("@/components/billing-provider", () => ({
   useBilling: () => ({
     lang: state.lang,
-    canUseAgentMode: true,
+    canUseAgentMode: state.allowed,
     hasAgentPlan: true,
-    agentRunsRemaining: 10,
-    isGuest: false,
+    agentRunsRemaining: state.remaining,
+    isGuest: state.guest,
   }),
 }));
 vi.mock("@/components/ai-elements/use-model-availability", () => ({
@@ -102,6 +106,12 @@ vi.mock("@/components/elements/prompt-input", async (importOriginal) => {
     await importOriginal<typeof import("@/components/elements/prompt-input")>();
   return {
     ...actual,
+    PromptInputTextarea: (
+      field: ComponentProps<typeof actual.PromptInputTextarea>
+    ) => {
+      state.field = field;
+      return createElement(actual.PromptInputTextarea, field);
+    },
     PromptInput: (props: ComponentProps<"form">) => {
       state.form = props;
       return createElement("form", props);
@@ -143,6 +153,8 @@ beforeEach(() => {
   state.coolingDown = new Set();
   state.needsCredit = new Set();
   state.ready = true;
+  state.allowed = true;
+  state.guest = false;
   state.storedInput.mockClear();
   vi.stubGlobal("window", {
     location: { search: "" },
@@ -153,8 +165,151 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Render the actual composer and invoke captured public controls. Voice/live and
-// storage are isolated boundaries; these tests never call a provider or microphone.
+// Render real controls with voice, storage and provider calls isolated.
+describe("agent starter", () => {
+  it.each([
+    ["ar", " ", "اسألني عن هدفي واقترح خطة"],
+    ["en", "Enter", "Ask my goal and suggest a plan"],
+  ] as const)("sends just the visible %s starter once", (lang, key, text) => {
+    state.lang = lang;
+    const input = props();
+    window.location.search = "?mode=work";
+    const html = render(input);
+    expect(html).toContain('data-testid="agent-starter"');
+    expect(state.field.placeholder).toBe(text);
+    expect(state.field.value).toBe("");
+    expect(state.buttons.get("send-button")?.disabled).toBe(true);
+    expect(input.sendMessage).not.toHaveBeenCalled();
+    const preventDefault = vi.fn();
+    for (let i = 0; i < 2; i++) {
+      state.field.onKeyDown?.({
+        key,
+        currentTarget: { value: "" },
+        nativeEvent: {},
+        preventDefault,
+      } as never);
+    }
+    expect(preventDefault).toHaveBeenCalled();
+    expect(input.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      role: "user",
+      parts: [{ type: "text", text }],
+    });
+    expect(window.history.pushState).toHaveBeenCalledExactlyOnceWith(
+      {},
+      "",
+      `/chat/${input.chatId}?mode=work`
+    );
+  });
+
+  it("leaves modified keys, IME, held keys, live drafts and paste alone", () => {
+    const input = props();
+    render(input);
+    const preventDefault = vi.fn();
+    for (const extra of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { repeat: true },
+      { nativeEvent: { isComposing: true } },
+      { nativeEvent: { keyCode: 229 } },
+      { defaultPrevented: true },
+      { currentTarget: { value: "draft" } },
+      { key: "Tab" },
+    ]) {
+      state.field.onKeyDown?.({
+        key: "Enter",
+        currentTarget: { value: "" },
+        nativeEvent: {},
+        preventDefault,
+        ...extra,
+      } as never);
+      state.field.onKeyUp?.({} as never);
+    }
+    for (const inputType of [
+      "insertFromPaste",
+      "insertFromDrop",
+      "insertCompositionText",
+      "insertReplacementText",
+    ]) {
+      const target = { value: " " };
+      state.field.onChange?.({
+        currentTarget: target,
+        target,
+        nativeEvent: { inputType, data: " " },
+      } as never);
+    }
+    expect(input.setInput).toHaveBeenCalledWith(" ");
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(input.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not start an agent behind the open browser dock", () => {
+    const input = props();
+    render(input);
+    vi.stubGlobal("document", {
+      getElementById: (id: string) =>
+        id === "agent-browser-panel" ? {} : null,
+    });
+    state.field.onKeyDown?.({
+      key: " ",
+      currentTarget: { value: "" },
+      nativeEvent: {},
+      preventDefault: vi.fn(),
+    } as never);
+    expect(input.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("accepts a plain soft-keyboard space without keydown", () => {
+    const input = props();
+    render(input);
+    const target = { value: " " };
+    state.field.onChange?.({
+      currentTarget: target,
+      target,
+      nativeEvent: { inputType: "insertText", data: " " },
+    } as never);
+    expect(input.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      role: "user",
+      parts: [{ type: "text", text: state.field.placeholder }],
+    });
+  });
+
+  it("never offers the shortcut outside a ready blank agent chat", () => {
+    function hidden(overrides: Partial<ComposerProps> = {}) {
+      expect(render(props(overrides))).not.toContain(
+        'data-testid="agent-starter"'
+      );
+      expect(state.field.onKeyDown).toBeUndefined();
+    }
+    hidden({ agentMode: false });
+    hidden({ privateDraft: true });
+    hidden({ input: " " });
+    hidden({ input: "مسودة" });
+    hidden({ messages: [{ role: "user", id: "previous", parts: [] }] });
+    hidden({
+      attachments: [{ name: "a.png", url: "/image", contentType: "image/png" }],
+    });
+    for (const status of ["streaming", "submitted", "error"] as const) {
+      hidden({ status });
+    }
+    state.guest = true;
+    hidden();
+    state.guest = false;
+    state.remaining = 0;
+    hidden();
+    state.remaining = 10;
+    state.allowed = false;
+    hidden();
+    state.allowed = true;
+    state.ready = false;
+    hidden();
+    state.ready = true;
+    state.unavailable.add("openai/gpt-4.1-mini");
+    hidden();
+  });
+});
+
 describe("composer actions", () => {
   it.each(["ready", "submitted", "streaming", "error"] as const)(
     "offers an explicit non-submit retry only after a failed request (%s)",
