@@ -3,7 +3,6 @@ import { type NextRequest, NextResponse } from "next/server";
 import { unavailableModelIds } from "@/lib/ai/model-availability";
 import { chatModels } from "@/lib/ai/models";
 import { GATEWAY_FALLBACK_MODEL, gatewayCreditProbe } from "@/lib/ai/providers";
-import { refreshGatewayCreditWithin } from "@/lib/ai/routing/gateway-credit";
 import { isAccessDenied, isCircuitOpen } from "@/lib/ai/routing/health";
 import {
   delistedModelIds,
@@ -29,9 +28,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(health, { headers });
   }
 
-  // Credit models are listed as available only after the gateway answered one (computed).
-  const probe = gatewayCreditProbe();
-  await refreshGatewayCreditWithin(probe);
+  // Catalog reads must not submit inference. Use only the existing, unexpired
+  // credit evidence from the execution path; constructing a probe does not run it.
+  const gatewaySupportsProbe = gatewayCreditProbe() !== null;
   const denied = gatewayDeniedModelIds();
   return NextResponse.json(
     {
@@ -47,7 +46,7 @@ export async function GET(request: NextRequest) {
       ...health,
       // Of those, the ones waiting only for AI Gateway credit, so the picker can say so.
       // Only where the gateway serves them: elsewhere credit would not help, and the picker says so.
-      needsCredit: probe
+      needsCredit: gatewaySupportsProbe
         ? denied.filter((id) => !registryModel(id)?.awaitingAccessVerification)
         : [],
       // Quota units one typical message uses on each model, per plan (usage-units.ts).

@@ -2,7 +2,10 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/models/availability/route";
 import { gatewayCreditProbe } from "@/lib/ai/providers";
-import { resetGatewayCredit } from "@/lib/ai/routing/gateway-credit";
+import {
+  refreshGatewayCredit,
+  resetGatewayCredit,
+} from "@/lib/ai/routing/gateway-credit";
 import {
   createTurnModelHealth,
   isCircuitOpen,
@@ -41,6 +44,7 @@ describe("per-turn model health in the picker", () => {
   });
 
   it("keeps unverified models unavailable without suggesting a top-up", async () => {
+    await refreshGatewayCredit(async () => undefined);
     vi.mocked(gatewayCreditProbe).mockReturnValueOnce(async () => undefined);
     const response = await GET(
       new NextRequest("https://example.invalid/api/models/availability")
@@ -54,6 +58,45 @@ describe("per-turn model health in the picker", () => {
       expect(body.unavailable).toContain(id);
       expect(body.needsCredit).not.toContain(id);
     }
+  });
+
+  it("does not submit a provider probe on a normal catalog read", async () => {
+    const probe = vi.fn(async () => undefined);
+    vi.mocked(gatewayCreditProbe).mockReturnValueOnce(probe);
+    const response = await GET(
+      new NextRequest("https://example.invalid/api/models/availability")
+    );
+    const body = await response.json();
+    expect(probe).not.toHaveBeenCalled();
+    expect(body.unavailable).toContain("anthropic/claude-haiku-5.5");
+    expect(body.needsCredit).toContain("anthropic/claude-haiku-5.5");
+  });
+
+  it("uses cached execution evidence without submitting another provider probe", async () => {
+    await refreshGatewayCredit(async () => undefined);
+    const probe = vi.fn(async () => undefined);
+    vi.mocked(gatewayCreditProbe).mockReturnValueOnce(probe);
+    const response = await GET(
+      new NextRequest("https://example.invalid/api/models/availability")
+    );
+    const body = await response.json();
+    expect(probe).not.toHaveBeenCalled();
+    expect(body.needsCredit).not.toContain("anthropic/claude-haiku-5.5");
+    expect(body.unavailable).toContain("openai/gpt-6-luna");
+  });
+
+  it("closes credit models when cached evidence expires without probing", async () => {
+    await refreshGatewayCredit(async () => undefined);
+    vi.advanceTimersByTime(30 * 60_000 + 1);
+    const probe = vi.fn(async () => undefined);
+    vi.mocked(gatewayCreditProbe).mockReturnValueOnce(probe);
+    const response = await GET(
+      new NextRequest("https://example.invalid/api/models/availability")
+    );
+    const body = await response.json();
+    expect(probe).not.toHaveBeenCalled();
+    expect(body.unavailable).toContain("anthropic/claude-haiku-5.5");
+    expect(body.needsCredit).toContain("anthropic/claude-haiku-5.5");
   });
 
   it("refreshes only circuit state without probing the gateway or caching the snapshot", async () => {
