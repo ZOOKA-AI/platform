@@ -74,33 +74,50 @@ describe("turn billing", () => {
 
 describe("model availability", () => {
   const ids = chatModels.map((model) => model.id);
+  const groq = ids.filter((id) => id.startsWith("groq/"));
+  const otherThanGroq = ids.filter((id) => !id.startsWith("groq/"));
+  const otherThanGoogle = ids.filter((id) => !id.startsWith("google/"));
 
-  it("hides groq models only when neither Groq nor the gateway can serve them", () => {
-    const directGoogleOnly = { GEMINI_API_KEY: "configured" };
-    expect(unavailableModelIds(ids, directGoogleOnly)).toEqual(
-      ids.filter((id) => id.startsWith("groq/"))
-    );
+  it("reports only Google IDs as servable in direct-Google-only mode", () => {
+    const env = { GEMINI_API_KEY: "configured" };
+    expect(unavailableModelIds(ids, env)).toEqual(otherThanGoogle);
     expect(
-      unavailableModelIds(ids, { ...directGoogleOnly, GROQ_API_KEY: "   " })
-    ).toEqual(ids.filter((id) => id.startsWith("groq/")));
-    // Gateway in use (no direct-Google fallback): the open models run there without a Groq key.
+      unavailableModelIds(ids, { ...env, GROQ_API_KEY: "   " })
+    ).toEqual(otherThanGoogle);
+  });
+
+  it("reports only Groq IDs as servable in Groq-only mode", () => {
+    expect(unavailableModelIds(ids, { GROQ_API_KEY: "configured" })).toEqual(
+      otherThanGroq
+    );
+  });
+
+  it("supports both direct providers without listing unavailable gateway models", () => {
+    expect(
+      unavailableModelIds(ids, {
+        GEMINI_API_KEY: "configured",
+        GROQ_API_KEY: "configured",
+      })
+    ).toEqual(otherThanGoogle.filter((id) => !groq.includes(id)));
+  });
+
+  it("retains the gateway path when explicitly configured or using OIDC", () => {
     expect(unavailableModelIds(ids, {})).toEqual([]);
     expect(
-      unavailableModelIds(["groq/gpt-oss-20b"], {
+      unavailableModelIds(ids, {
         AI_GATEWAY_API_KEY: "configured",
+        GEMINI_API_KEY: "configured",
+        GROQ_API_KEY: "configured",
       })
     ).toEqual([]);
   });
 
-  it("offers groq models when the key is configured, and never lists other providers", () => {
-    expect(unavailableModelIds(ids, { GROQ_API_KEY: "configured" })).toEqual(
-      []
-    );
+  it("matches provider precedence for a whitespace-only Google key with Groq", () => {
     expect(
-      unavailableModelIds(
-        ["openai/gpt-4.1-mini", "google/gemini-2.5-flash-lite"],
-        {}
-      )
-    ).toEqual([]);
+      unavailableModelIds(ids, {
+        GEMINI_API_KEY: "   ",
+        GROQ_API_KEY: "configured",
+      })
+    ).toEqual(otherThanGroq);
   });
 });
