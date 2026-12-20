@@ -2,7 +2,12 @@ import type { Lang } from "@/lib/i18n";
 import { fillLegalTokens } from "@/lib/legal-entity";
 
 type LegalPageId =
-  "about" | "contact" | "cookies" | "privacy" | "refund" | "terms";
+  | "about"
+  | "contact"
+  | "cookies"
+  | "privacy"
+  | "refund"
+  | "terms";
 
 interface LegalPageCopy {
   title: string;
@@ -42,7 +47,7 @@ const legalCopy: Record<Lang, Record<LegalPageId, LegalPageCopy>> = {
       sections: [
         {
           title: "الاستخدام",
-          body: "نستخدم التخزين المحلي والكوكيز الضرورية لتسجيل الدخول واختيار مساحة العمل وتفضيلات اللغة. لا نفعّل أدوات القياس (Vercel Analytics وGoogle Analytics 4) إلا بعد موافقتك من الشريط الظاهر في الموقع، وهي تستخدم معرّفات تقنية لقياس الزيارات.",
+          body: "نستخدم التخزين المحلي والكوكيز الضرورية لتسجيل الدخول واختيار مساحة العمل وتفضيلات اللغة. لا نفعّل أدوات القياس (Vercel Analytics وGoogle Analytics 4) إلا بعد موافقتك من الشريط الظاهر في الموقع، وهي تستخدم معرّفات تقنية لقياس الزيارات. نقيس سرعة بعض الصفحات العامة أيضًا عبر Vercel Speed Insights بعد الموافقة.",
         },
         {
           title: "اختيارك",
@@ -67,7 +72,7 @@ const legalCopy: Record<Lang, Record<LegalPageId, LegalPageCopy>> = {
         },
         {
           title: "ملفات تعريف الارتباط",
-          body: "نستخدم كوكيز ضرورية لتسجيل الدخول واختيار اللغة وتفضيلات الجلسة. وبعد موافقتك فقط نفعّل قياس زيارات الموقع عبر Vercel Analytics وGoogle Analytics 4 (قد تعالج Google بيانات الاستخدام وفق سياساتها). التفاصيل الكاملة في سياسة الكوكيز على zooka-ai.com/cookies.",
+          body: "نستخدم كوكيز ضرورية لتسجيل الدخول واختيار اللغة وتفضيلات الجلسة. وبعد موافقتك فقط نفعّل قياس زيارات الموقع عبر Vercel Analytics وGoogle Analytics 4 (قد تعالج Google بيانات الاستخدام وفق سياساتها). ويشمل القياس الاختياري سرعة بعض الصفحات العامة عبر Vercel Speed Insights. التفاصيل الكاملة في سياسة الكوكيز على zooka-ai.com/cookies.",
         },
         {
           title: "مدة الاحتفاظ والحذف",
@@ -170,7 +175,7 @@ const legalCopy: Record<Lang, Record<LegalPageId, LegalPageCopy>> = {
       sections: [
         {
           title: "Use",
-          body: "We use local storage and cookies needed for sign-in, workspace selection, and language preferences. We turn on measurement tools (Vercel Analytics and Google Analytics 4) only after you accept in the banner shown on the site; they use technical identifiers to measure site visits.",
+          body: "We use local storage and cookies needed for sign-in, workspace selection, and language preferences. We turn on measurement tools (Vercel Analytics and Google Analytics 4) only after you accept in the banner shown on the site; they use technical identifiers to measure site visits. After you consent we also measure the speed of selected public pages with Vercel Speed Insights.",
         },
         {
           title: "Your choice",
@@ -195,7 +200,7 @@ const legalCopy: Record<Lang, Record<LegalPageId, LegalPageCopy>> = {
         },
         {
           title: "Cookies",
-          body: "We set cookies required for sign-in, language choice and session preferences. Only after you consent do we enable site-visit measurement through Vercel Analytics and Google Analytics 4 (Google may process usage data under its own policies). The full breakdown is in the cookie policy at zooka-ai.com/cookies.",
+          body: "We set cookies required for sign-in, language choice and session preferences. Only after you consent do we enable site-visit measurement through Vercel Analytics and Google Analytics 4 (Google may process usage data under its own policies). Optional measurement also covers the speed of selected public pages through Vercel Speed Insights. The full breakdown is in the cookie policy at zooka-ai.com/cookies.",
         },
         {
           title: "Retention and deletion",

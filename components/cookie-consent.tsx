@@ -1,9 +1,10 @@
 "use client";
 
 import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import Link from "next/link";
 import Script from "next/script";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import type { Lang } from "@/lib/i18n";
 
 import { consentKey, read, save, watch } from "@/lib/settings/preferences";
@@ -12,6 +13,24 @@ import { consentKey, read, save, watch } from "@/lib/settings/preferences";
 // owner can point the site at their own property without a code change.
 const GA_MEASUREMENT_ID =
   process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "G-EJX3ENM55L";
+
+const publicPerformancePaths = new Set(["/", "/about", "/pricing"]);
+
+const publicPerformanceOnly: NonNullable<
+  ComponentProps<typeof SpeedInsights>["beforeSend"]
+> = (event) => {
+  if (!URL.canParse(event.url, window.location.origin)) {
+    return null;
+  }
+  const url = new URL(event.url, window.location.origin);
+  if (
+    url.origin !== window.location.origin ||
+    !publicPerformancePaths.has(url.pathname)
+  ) {
+    return null;
+  }
+  return { ...event, url: `${url.origin}${url.pathname}`, route: url.pathname };
+};
 
 export function CookieConsent({ lang }: { lang: Lang }) {
   const [consent, setConsent] = useState<"accepted" | "rejected" | null>(null);
@@ -42,6 +61,9 @@ export function CookieConsent({ lang }: { lang: Lang }) {
       {consent === "accepted" && (
         <>
           <Analytics />
+          {process.env.NEXT_PUBLIC_VERCEL_ENV === "production" && (
+            <SpeedInsights beforeSend={publicPerformanceOnly} />
+          )}
           <Script
             src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
             strategy="afterInteractive"

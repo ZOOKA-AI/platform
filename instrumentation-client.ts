@@ -1,5 +1,4 @@
 import { init } from "@sentry/nextjs";
-import { initBotId } from "botid/client/core";
 import { sentryOptions } from "./lib/observability/sentry-options";
 
 // Only literal NEXT_PUBLIC_ reads are inlined into the browser bundle, so each is named here.
@@ -12,12 +11,3 @@ const options = sentryOptions("client", {
 if (options.enabled) {
   init(options);
 }
-
-initBotId({
-  protect: [
-    {
-      path: "/api/chat",
-      method: "POST",
-    },
-  ],
-});

@@ -41,7 +41,6 @@ vi.mock("@vercel/functions", () => ({
   geolocation: () => ({}),
   ipAddress: () => "127.0.0.1",
 }));
-vi.mock("botid/server", () => ({ checkBotId: async () => ({ isBot: false }) }));
 vi.mock("resumable-stream", () => ({
   createResumableStreamContext: () => ({
     createNewResumableStream: mocks.startStream,
