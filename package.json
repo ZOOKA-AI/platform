@@ -95,7 +95,7 @@
     "next-auth": "5.0.0-beta.32",
     "next-themes": "^0.3.0",
     "orderedmap": "^2.1.1",
-    "papaparse": "^5.5.2",
+    "papaparse": "^5.7.1",
     "pdfkit": "^0.21.0",
     "playwright-core": "^1.55.1",
     "postgres": "^3.4.9",
