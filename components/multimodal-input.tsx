@@ -42,6 +42,7 @@ import {
   ModelSelectorTrigger,
 } from "@/components/ai-elements/model-selector";
 import { useBilling } from "@/components/billing-provider";
+import { CodeImportButton } from "@/components/code-import-button";
 import { LiveSessionConsole } from "@/components/live-session-console";
 import { RealtimeVoiceControl } from "@/components/realtime-voice-control";
 import { VoiceInputButton } from "@/components/voice-input-button";
@@ -57,6 +58,7 @@ import {
   paidModelIds,
 } from "@/lib/ai/models";
 import { registryModel } from "@/lib/ai/routing/registry";
+import { codeScopeHeaders, type ImportScope } from "@/lib/chat/code-scope";
 import {
   type QueuedMessage,
   queuedMessageParts,
@@ -134,8 +136,14 @@ function PureMultimodalInput({
   const presetsRef = useRef<HTMLDetailsElement>(null);
   const availability = useModelAvailability();
   const { width } = useWindowSize();
-  const { canUseAgentMode, hasAgentPlan, agentRunsRemaining, lang, isGuest } =
-    useBilling();
+  const {
+    canUseAgentMode,
+    hasAgentPlan,
+    agentRunsRemaining,
+    lang,
+    isGuest,
+    organizationId,
+  } = useBilling();
   const { voiceMode, toggleVoiceMode } = useVoiceMode();
   const { blockedReason } = resolveComposerModel(
     selectedModelId,
@@ -242,7 +250,7 @@ function PureMultimodalInput({
   const extrasId = useId();
 
   const submitForm = useCallback(
-    (text = input) => {
+    (text = input, scope?: ImportScope) => {
       if (text.length > MAX_CHAT_TEXT_LENGTH) {
         toast.error(chatTextLimitMessage(lang));
         return;
@@ -253,8 +261,8 @@ function PureMultimodalInput({
           : "";
       window.history.pushState({}, "", `/chat/${chatId}${workMode}`);
 
-      sendMessage({
-        role: "user",
+      const outgoing = {
+        role: "user" as const,
         parts: [
           ...attachments.map((attachment) => ({
             type: "file" as const,
@@ -264,7 +272,12 @@ function PureMultimodalInput({
           })),
           ...(text.trim() ? [{ type: "text" as const, text }] : []),
         ],
-      });
+      };
+      if (scope) {
+        sendMessage(outgoing, { headers: codeScopeHeaders(scope) });
+      } else {
+        sendMessage(outgoing);
+      }
 
       setAttachments([]);
       setLocalStorageInput("");
@@ -631,6 +644,25 @@ function PureMultimodalInput({
         </details>
       )}
 
+      {!isGuest && organizationId && selectedVisibilityType === "private" && (
+        <CodeImportButton
+          canSend={
+            !blockedReason &&
+            status === "ready" &&
+            !agentMode &&
+            !voiceMode &&
+            attachments.length === 0 &&
+            uploadQueue.length === 0 &&
+            queued.length === 0
+          }
+          key={JSON.stringify([chatId, organizationId])}
+          lang={lang}
+          onSend={submitForm}
+          organizationId={organizationId}
+          prompt={input}
+          target={textareaRef}
+        />
+      )}
       <PromptInput
         className="border-border/70 bg-background/95 focus-within:border-primary/40 rounded-[1.75rem] border p-2 shadow-[0_2px_12px_-4px_rgb(0_0_0/0.12)] backdrop-blur transition-[border-color,box-shadow] duration-200 focus-within:shadow-[0_4px_20px_-6px_rgb(0_0_0/0.18)] sm:p-2.5"
         data-testid="message-composer"
@@ -1090,6 +1122,7 @@ export const MultimodalInput = memo(
   PureMultimodalInput,
   (prevProps, nextProps) => {
     if (
+      prevProps.chatId !== nextProps.chatId ||
       prevProps.input !== nextProps.input ||
       prevProps.privateDraft !== nextProps.privateDraft
     ) {

@@ -4,6 +4,7 @@ import {
   draftFromDocument,
 } from "@/lib/artifacts/document-save";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { importScopeStatus } from "@/lib/chat/code-scope";
 import {
   deleteDocumentsByIdAfterTimestamp,
   getDocumentById,
@@ -40,7 +41,7 @@ async function GETImpl(request: Request) {
 
   const context = await getWorkspaceContext();
 
-  if (!context) {
+  if (!context || importScopeStatus(request, context) === "mismatch") {
     return new ChatbotError("unauthorized:document").toResponse();
   }
 
@@ -107,7 +108,7 @@ async function POSTImpl(request: Request) {
 
   const context = await getWorkspaceContext();
 
-  if (!context) {
+  if (!context || importScopeStatus(request, context) === "mismatch") {
     return new ChatbotError("not_found:document").toResponse();
   }
 

@@ -148,6 +148,7 @@ import {
   storedDocumentEvidence,
 } from "@/lib/artifacts/source-evidence";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { importScopeStatus } from "@/lib/chat/code-scope";
 import { CHAT_TEXT_TOO_LONG } from "@/lib/chat-input-limit";
 import {
   FIRST_PARTY_SECRET_KINDS,
@@ -300,6 +301,17 @@ async function POSTImpl(
     requestBody = parsed.data;
   } catch (_) {
     return new ChatbotError("bad_request:api").toResponse();
+  }
+
+  const importScope = importScopeStatus(request, workspaceContext);
+  if (
+    importScope === "mismatch" ||
+    (importScope === "match" &&
+      (requestBody.selectedVisibilityType !== "private" ||
+        requestBody.agentMode ||
+        workspaceContext.user.type === "guest"))
+  ) {
+    return new ChatbotError("forbidden:chat").toResponse();
   }
 
   try {
@@ -497,6 +509,9 @@ async function POSTImpl(
     let messagesFromDb: Awaited<ReturnType<typeof getMessagesByChatId>> = [];
     let titleMessage: Parameters<typeof generateChatTitle>[0] | null = null;
 
+    if (importScope === "match" && chat && chat.visibility !== "private") {
+      return new ChatbotError("forbidden:chat").toResponse();
+    }
     if (chat) {
       if (chat.visibility === "private" && chat.userId !== session.user.id) {
         return new ChatbotError("forbidden:chat").toResponse();
