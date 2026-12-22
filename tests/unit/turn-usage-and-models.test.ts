@@ -81,9 +81,9 @@ describe("model availability", () => {
   it("reports only Google IDs as servable in direct-Google-only mode", () => {
     const env = { GEMINI_API_KEY: "configured" };
     expect(unavailableModelIds(ids, env)).toEqual(otherThanGoogle);
-    expect(
-      unavailableModelIds(ids, { ...env, GROQ_API_KEY: "   " })
-    ).toEqual(otherThanGoogle);
+    expect(unavailableModelIds(ids, { ...env, GROQ_API_KEY: "   " })).toEqual(
+      otherThanGoogle
+    );
   });
 
   it("reports only Groq IDs as servable in Groq-only mode", () => {

@@ -2,12 +2,7 @@ import type { Lang } from "@/lib/i18n";
 import { fillLegalTokens } from "@/lib/legal-entity";
 
 type LegalPageId =
-  | "about"
-  | "contact"
-  | "cookies"
-  | "privacy"
-  | "refund"
-  | "terms";
+  "about" | "contact" | "cookies" | "privacy" | "refund" | "terms";
 
 interface LegalPageCopy {
   title: string;

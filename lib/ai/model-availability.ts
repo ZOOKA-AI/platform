@@ -10,12 +10,9 @@ export function unavailableModelIds(
   env: Record<string, string | undefined>
 ): string[] {
   const groqConfigured = Boolean(env.GROQ_API_KEY?.trim());
-  const directGoogle =
-    !env.AI_GATEWAY_API_KEY && Boolean(env.GEMINI_API_KEY);
+  const directGoogle = !env.AI_GATEWAY_API_KEY && Boolean(env.GEMINI_API_KEY);
   const groqOnly =
-    !env.AI_GATEWAY_API_KEY &&
-    !env.GEMINI_API_KEY?.trim() &&
-    groqConfigured;
+    !env.AI_GATEWAY_API_KEY && !env.GEMINI_API_KEY?.trim() && groqConfigured;
 
   return modelIds.filter((id) => {
     if (id.startsWith("groq/")) {

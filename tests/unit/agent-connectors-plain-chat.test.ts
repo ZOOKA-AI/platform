@@ -128,7 +128,7 @@ describe("a model the gateway refuses is substituted once, up front", () => {
     expect(gatewayDeniedModelIds()).not.toContain("openai/gpt-4.1-mini");
     expect(AVAILABILITY).toMatch(/const denied = gatewayDeniedModelIds\(\)/);
     expect(AVAILABILITY).toMatch(/\.\.\.denied,/);
-    expect(AVAILABILITY).toMatch(/await refreshGatewayCreditWithin\(probe\)/);
+    expect(AVAILABILITY).not.toMatch(/\brefreshGatewayCredit(?:Within)?\s*\(/);
     await refreshGatewayCredit(async () => undefined);
     // Credit clears only credit-based refusals. Never advertise an unverified
     // replacement as available just because a different gateway model answered.

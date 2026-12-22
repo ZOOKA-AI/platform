@@ -616,7 +616,15 @@
       "status": "OPEN",
       "acceptance": "شغّل فحوص الشيفرة والتبعيات وسياسات الأدوار على نسخة اختبار معزولة، وبرهن قراءة أو فعلاً مأذوناً ورفض عبور حساب أو مساحة.",
       "evidence": [],
-      "orders": ["ORD-001", "ORD-016", "ORD-019", "ORD-021", "ORD-036", "ORD-037", "ORD-039"]
+      "orders": [
+        "ORD-001",
+        "ORD-016",
+        "ORD-019",
+        "ORD-021",
+        "ORD-036",
+        "ORD-037",
+        "ORD-039"
+      ]
     },
     {
       "id": "ARC-QLT-03",
@@ -786,7 +794,14 @@
       "status": "OPEN",
       "acceptance": "نفّذ التسجيل والدخول والتنقل والمحادثة مع أكثر من نموذج واستئناف المشروع بحساب حقيقي على جهاز ثانٍ، واحتفظ بمخرجات الاختبار.",
       "evidence": [],
-      "orders": ["ORD-003", "ORD-008", "ORD-016", "ORD-017", "ORD-021", "ORD-039"]
+      "orders": [
+        "ORD-003",
+        "ORD-008",
+        "ORD-016",
+        "ORD-017",
+        "ORD-021",
+        "ORD-039"
+      ]
     },
     {
       "id": "ARC-END-02",
@@ -826,7 +841,14 @@
       "status": "OPEN",
       "acceptance": "طابق سجلات Vercel وGitHub بعد الترقية وأضف الروابط والوسم والالتزام الكامل ونتائج فحص النطاقات إلى السجل #344.",
       "evidence": [],
-      "orders": ["ORD-003", "ORD-008", "ORD-016", "ORD-017", "ORD-021", "ORD-039"]
+      "orders": [
+        "ORD-003",
+        "ORD-008",
+        "ORD-016",
+        "ORD-017",
+        "ORD-021",
+        "ORD-039"
+      ]
     },
     {
       "id": "ARC-DEL-02",
@@ -848,7 +870,17 @@
       "evidence": [
         "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7428466268"
       ],
-      "orders": ["ORD-003", "ORD-004", "ORD-009", "ORD-010", "ORD-017", "ORD-020", "ORD-021", "ORD-036", "ORD-039"]
+      "orders": [
+        "ORD-003",
+        "ORD-004",
+        "ORD-009",
+        "ORD-010",
+        "ORD-017",
+        "ORD-020",
+        "ORD-021",
+        "ORD-036",
+        "ORD-039"
+      ]
     },
     {
       "id": "ADD-OWNER-COMMAND",
@@ -1092,7 +1124,11 @@
       "owner": "هندسة المصنع والنطاقات",
       "status": "IN_PROGRESS",
       "acceptance": "نفّذ تحقق توافر وربط نطاق فرعي مصرح، وأثبت سجلات DNS وشهادة HTTPS وتحقق البريد. اختبر الحجز ورفض شراء غير مفوض دون إجراء شراء حقيقي. اختبر موصل Namecheap لكل مساحة، والتسجيل والتجديد والإدارة والربط من داخل زوكا. لا تفعيل مالي قبل إثبات التسعير والموافقة والتسوية والاسترداد.",
-      "evidence": ["docs/paas-release-gates.md", "tests/unit/zooka-domains.test.ts", "tests/unit/namecheap-token-route.test.ts"],
+      "evidence": [
+        "docs/paas-release-gates.md",
+        "tests/unit/zooka-domains.test.ts",
+        "tests/unit/namecheap-token-route.test.ts"
+      ],
       "orders": ["ORD-025", "ORD-040"]
     },
     {
@@ -2220,7 +2256,16 @@
       "status": "IN_PROGRESS",
       "acceptance": "نفّذ مهمة متكاملة من حساب المالك واحفظ نتيجة قابلة للفتح. أثبت رفض غير المخول وعزل بيانات مساحة ثانية وحفظ السياق بعد بدء جلسة جديدة.",
       "evidence": ["https://github.com/ZOOKA-AI/platform/pull/489"],
-      "orders": ["ORD-019", "ORD-020", "ORD-021", "ORD-032", "ORD-033", "ORD-036", "ORD-037", "ORD-039"]
+      "orders": [
+        "ORD-019",
+        "ORD-020",
+        "ORD-021",
+        "ORD-032",
+        "ORD-033",
+        "ORD-036",
+        "ORD-037",
+        "ORD-039"
+      ]
     },
     {
       "id": "SOV-CONTINUITY",
@@ -2233,7 +2278,14 @@
         "https://github.com/ZOOKA-AI/platform/pull/490",
         "https://github.com/ZOOKA-AI/platform/pull/491"
       ],
-      "orders": ["ORD-021", "ORD-031", "ORD-032", "ORD-036", "ORD-037", "ORD-039"]
+      "orders": [
+        "ORD-021",
+        "ORD-031",
+        "ORD-032",
+        "ORD-036",
+        "ORD-037",
+        "ORD-039"
+      ]
     },
     {
       "id": "SOV-BENCHMARK",
@@ -2770,9 +2822,7 @@
       "status": "OPEN",
       "acceptance": "اختبر 7999 و8000 و8001 حرف وملفات نصية كبيرة ومتعددة؛ اقترح أو نفّذ حفظًا واضحًا ومقيدًا للحجم والنوع، حفظ تجزئة ومصدر ومحتوى كامل، فهرسة/تجزئة ضمن حدود tokens، استرجاع وتنزيل وتعديل بإذن المستخدم، رفض مجلدات أو ملفات غير آمنة ووصول مساحة أخرى، لا قص صامت أو إنفاق غير مأذون.",
       "evidence": [],
-      "orders": [
-        "ORD-039"
-      ]
+      "orders": ["ORD-039"]
     },
     {
       "id": "V6-B2B-N8N",
@@ -2782,9 +2832,7 @@
       "status": "OPEN",
       "acceptance": "حدد المثيل وworkflow ومالك التفويض ونطاقه بدون أسرار، اختبر قائمة القراءات وإرجاع نتيجة حقيقية من fixture معزول ورفض مسار أو مساحة غير مخولة وidempotency وحالة الانقطاع، ثم تحقق من التنفيذ المأذون فقط إذا ثبت صفر تكلفة. لا إنشاء موصل مكرر أو استخدام مثيل مجهول.",
       "evidence": [],
-      "orders": [
-        "ORD-039"
-      ]
+      "orders": ["ORD-039"]
     }
   ],
   "historicalCrosswalk": [
