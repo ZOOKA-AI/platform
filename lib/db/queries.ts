@@ -1597,22 +1597,71 @@ export async function getVotesByChatId({
   }
 }
 
-export async function saveDocument({
-  id,
-  title,
-  kind,
-  content,
-  userId,
-  organizationId,
-}: {
-  id: string;
-  title: string;
-  kind: ArtifactKind;
-  content: string;
-  userId: string;
-  organizationId: string;
-}) {
+export async function saveDocument(
+  {
+    id,
+    title,
+    kind,
+    content,
+    userId,
+    organizationId,
+  }: {
+    id: string;
+    title: string;
+    kind: ArtifactKind;
+    content: string;
+    userId: string;
+    organizationId: string;
+  },
+  expectedTitle?: string | null
+) {
   try {
+    if (expectedTitle !== undefined) {
+      // Code imports and edits compare the revision again after the per-file
+      // lock. Two tabs that read one base cannot both replace it.
+      return await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`code-document:${organizationId}:${id}`},0))`
+        );
+        const [latest] = await tx
+          .select({
+            userId: document.userId,
+            title: document.title,
+            kind: document.kind,
+            createdAt: document.createdAt,
+          })
+          .from(document)
+          .where(
+            and(
+              eq(document.id, id),
+              eq(document.organizationId, organizationId)
+            )
+          )
+          .orderBy(desc(document.createdAt))
+          .limit(1);
+        if (
+          (latest?.title ?? null) !== expectedTitle ||
+          (latest && (latest.userId !== userId || latest.kind !== "text"))
+        ) {
+          return [];
+        }
+        const createdAt = new Date(
+          Math.max(Date.now(), (latest?.createdAt.getTime() ?? 0) + 1)
+        );
+        return tx
+          .insert(document)
+          .values({
+            id,
+            title,
+            content,
+            kind,
+            userId,
+            organizationId,
+            createdAt,
+          })
+          .returning();
+      });
+    }
     return await db
       .insert(document)
       .values({

@@ -4,6 +4,10 @@ import {
   draftFromDocument,
 } from "@/lib/artifacts/document-save";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import {
+  codeRevisionInfo,
+  verifiedCodeRevision,
+} from "@/lib/chat/code-revision";
 import { importScopeStatus } from "@/lib/chat/code-scope";
 import {
   deleteDocumentsByIdAfterTimestamp,
@@ -66,10 +70,12 @@ async function GETImpl(request: Request) {
     ) {
       return new ChatbotError("not_found:document").toResponse();
     }
-    const { blob, filename } = documentDownload(
+    const { blob, filename: defaultName } = documentDownload(
       draftFromDocument(latest),
       true
     );
+    const code = await verifiedCodeRevision(latest.title, latest.content ?? "");
+    const filename = code ? `${code.name}.txt` : defaultName;
     return new Response(blob, {
       headers: {
         "content-type": "text/plain; charset=utf-8",
@@ -126,15 +132,41 @@ async function POSTImpl(request: Request) {
   if (current && current.userId !== context.user.id) {
     return new ChatbotError("not_found:document").toResponse();
   }
-  const document = await saveDocument({
+  const imported = importScopeStatus(request, context) === "match";
+  if (imported) {
+    const revision =
+      kind === "text" && typeof title === "string"
+        ? await verifiedCodeRevision(title, content)
+        : null;
+    if (!revision) {
+      return new ChatbotError("bad_request:api").toResponse();
+    }
+    const previous =
+      current && current.kind === "text"
+        ? codeRevisionInfo(current.title)
+        : null;
+    const canUpdate =
+      previous &&
+      previous.name === revision.name &&
+      request.headers.get("x-zooka-code-base") === previous.digest;
+    if (revision.origin === "edit" ? !canUpdate : Boolean(current)) {
+      return Response.json({ error: "code_revision_changed" }, { status: 409 });
+    }
+  }
+  const input = {
     id,
     content,
     title,
     kind,
     userId: context.user.id,
     organizationId: context.organizationId,
-  });
-
+  };
+  const document = imported
+    ? await saveDocument(input, current?.title ?? null)
+    : await saveDocument(input);
+  if (imported && !document.length) {
+    return Response.json({ error: "code_revision_changed" }, { status: 409 });
+  }
   return Response.json(document, {
     status: 200,
     headers: { "cache-control": "private, no-store" },

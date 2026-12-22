@@ -23,7 +23,10 @@ const fixture = vi.hoisted(() => ({
   stop: vi.fn() as () => Promise<void>,
   retry: vi.fn() as () => void,
   retryArtifact: vi.fn() as () => void,
-  send: vi.fn() as (message: Omit<ChatMessage, "id">) => Promise<void>,
+  send: vi.fn() as (
+    message: Omit<ChatMessage, "id">,
+    options?: { headers: Record<string, string> }
+  ) => Promise<void>,
   status: "",
 }));
 vi.mock("@/lib/auth/workspace", () => ({
@@ -691,4 +694,48 @@ it("rejects an out-of-date turn and denies another member without handing out sa
   fixture.rows.mockClear();
   expect((await getReply(`/?recover=1&turnId=${turnId}`)).status).toBe(403);
   expect(fixture.rows).not.toHaveBeenCalled();
+});
+
+it("keeps the original code scope on manual retries without attaching it to an ordinary follow-up", async () => {
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "test" });
+  await mount([user, saved]);
+  fetchMock.mockImplementation(async () =>
+    Response.json({ code: "rate_limit:chat" }, { status: 429 })
+  );
+  const headers = {
+    "x-zooka-document-author": "actor",
+    "x-zooka-document-workspace": "original",
+  };
+  await act(async () => {
+    await fixture.send(
+      { role: "user", parts: [{ type: "text", text: "review code" }] },
+      { headers }
+    );
+  });
+  expect(fixture.status).toBe("error");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    fixture.retry();
+    fixture.retryArtifact();
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const inputs = fetchMock.mock.calls.map(
+    ([, init]) => JSON.parse(String(init?.body)).message
+  );
+  expect(inputs[0].id).toEqual(inputs[1].id);
+  for (const [, init] of fetchMock.mock.calls) {
+    const sent = new Headers(init?.headers);
+    expect(sent.get("x-zooka-document-author")).toBe("actor");
+    expect(sent.get("x-zooka-document-workspace")).toBe("original");
+  }
+  await act(async () => {
+    await fixture.send({
+      role: "user",
+      parts: [{ type: "text", text: "ordinary" }],
+    });
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  const next = new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
+  expect(next.has("x-zooka-document-author")).toBe(false);
+  expect(next.has("x-zooka-document-workspace")).toBe(false);
 });

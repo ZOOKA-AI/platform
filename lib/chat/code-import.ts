@@ -136,3 +136,54 @@ export function codeExcerpt(
   }
   return excerpt;
 }
+
+export const MAX_CODE_FILES = 4;
+
+export function pasteNeedsImport(
+  clipboard: string,
+  field: Pick<HTMLTextAreaElement, "value" | "selectionStart" | "selectionEnd">
+) {
+  const retained =
+    field.value.length - (field.selectionEnd - field.selectionStart);
+  return clipboard.length + retained > MAX_CHAT_TEXT_LENGTH;
+}
+
+export type CodeOrigin = "file" | "paste" | "edit";
+export interface CodeItem {
+  id: string;
+  source: ReturnType<typeof prepareCodeImport>;
+  origin: CodeOrigin;
+  state: "local" | "unconfirmed" | "saved";
+}
+
+// Select the first requested file, even when it was already present.
+// Resolve the whole batch before changing selection or adding any item.
+export function addCodeSources(
+  items: CodeItem[],
+  sources: ReturnType<typeof prepareCodeImport>[],
+  origin: CodeOrigin
+) {
+  const next = [...items];
+  let selection: number | undefined;
+  for (const source of sources) {
+    const existing = next.findIndex(
+      (row) =>
+        row.source.name === source.name &&
+        row.source.content === source.content &&
+        row.origin === origin
+    );
+    if (existing >= 0) {
+      selection ??= existing;
+      continue;
+    }
+    if (next.length >= MAX_CODE_FILES) {
+      throw new Error("CODE_FILE_LIMIT");
+    }
+    selection ??= next.length;
+    next.push({ id: crypto.randomUUID(), source, state: "local", origin });
+  }
+  if (selection === undefined) {
+    throw new Error("CODE_TEXT");
+  }
+  return { items: next, selection };
+}

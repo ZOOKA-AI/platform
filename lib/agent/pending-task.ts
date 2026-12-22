@@ -36,7 +36,18 @@ function store(): Storage | null {
   }
 }
 
-/** Called on every user send: the latest request in this chat. */
+/** Imported source is never a resumable connector instruction. */
+export function clearConnectorDraft(chatId: string) {
+  try {
+    const storage = store();
+    storage?.removeItem(LAST + chatId);
+    storage?.removeItem(PENDING + chatId);
+  } catch {
+    // The current message must stay out of storage even if it is unavailable.
+  }
+}
+
+/** Called on ordinary user sends: the latest request in this chat. */
 export function rememberLastUserMessage(chatId: string, text: string): void {
   const s = store();
   if (!s || !text.trim()) {

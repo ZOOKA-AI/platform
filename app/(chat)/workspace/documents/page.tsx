@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { CodeRevisionEditor } from "@/components/code-revision-editor";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import {
+  codeRevisionInfo,
+  verifiedCodeRevision,
+} from "@/lib/chat/code-revision";
 import { getDocumentById, listChatDocuments } from "@/lib/db/queries";
 import { withTenantPage } from "@/lib/db/request-tenant";
 import { listWorkspaceDocuments } from "@/lib/projects/documents";
@@ -36,6 +41,9 @@ async function DocumentsPage({
       ? selected
       : null;
 
+  const revision = current
+    ? await verifiedCodeRevision(current.title, current.content ?? "")
+    : null;
   return (
     <main className="mx-auto max-w-4xl px-4 py-10">
       <header className="mb-6">
@@ -59,18 +67,33 @@ async function DocumentsPage({
               dir="auto"
               id="current-draft"
             >
-              {current.title}
+              {revision?.name ?? current.title}
             </h2>
             <Link className="text-sm underline" href="/workspace/documents">
               إغلاق / Close
             </Link>
           </div>
-          <article
-            className="text-sm leading-7 break-words whitespace-pre-wrap"
-            dir="auto"
-          >
-            {current.content}
-          </article>
+          {revision ? (
+            <CodeRevisionEditor
+              digest={revision.digest}
+              id={current.id}
+              initial={current.content ?? ""}
+              key={current.title + current.id}
+              name={revision.name}
+              origin={revision.origin}
+              scope={{
+                userId: context.user.id,
+                organizationId: context.organizationId,
+              }}
+            />
+          ) : (
+            <article
+              className="text-sm leading-7 break-words whitespace-pre-wrap"
+              dir="auto"
+            >
+              {current.content}
+            </article>
+          )}
         </section>
       ) : null}
       <h2 className="mb-3 text-lg font-semibold">
@@ -89,7 +112,7 @@ async function DocumentsPage({
                 href={`/workspace/documents?artifact=${draft.id}`}
                 prefetch={false}
               >
-                {draft.title}
+                {codeRevisionInfo(draft.title)?.name ?? draft.title}
               </Link>
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <time

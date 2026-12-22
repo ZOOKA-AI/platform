@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  addCodeSources,
   CODE_FILE_ACCEPT,
   codeExcerpt,
   MAX_CODE_BYTES,
+  pasteNeedsImport,
   prepareCodeImport,
   readCodeImport,
 } from "@/lib/chat/code-import";
@@ -166,4 +168,30 @@ describe("private code import", () => {
     const oversized = { ...source, chunks: ["語".repeat(3000)] };
     expect(() => codeExcerpt(oversized, 0)).toThrow("CODE_PART");
   });
+});
+
+it("counts existing prompt and selected range before importing a paste", () => {
+  const field = { value: "Review", selectionStart: 6, selectionEnd: 6 };
+  expect(pasteNeedsImport("x".repeat(7994), field)).toBe(false);
+  expect(pasteNeedsImport("x".repeat(7999), field)).toBe(true);
+  expect(pasteNeedsImport("x".repeat(8000), field)).toBe(true);
+  expect(
+    pasteNeedsImport("x".repeat(8000), { ...field, selectionStart: 0 })
+  ).toBe(false);
+});
+it("selects an existing source by exact name, origin and content even at capacity", () => {
+  const [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map((name) =>
+    prepareCodeImport(`${name}.ts`, name)
+  );
+  const pair = addCodeSources([], [a, b], "file");
+  expect(addCodeSources(pair.items, [a], "file").selection).toBe(0);
+  const full = addCodeSources(pair.items, [b, c, d], "file");
+  expect(full.selection).toBe(1);
+  expect(full.items).toHaveLength(4);
+  expect(addCodeSources(full.items, [a], "file").items).toEqual(full.items);
+  expect(() => addCodeSources(full.items, [a, e], "file")).toThrow(
+    "CODE_FILE_LIMIT"
+  );
+  expect(full.items).toHaveLength(4);
+  expect(addCodeSources(pair.items, [a], "paste").items).toHaveLength(3);
 });

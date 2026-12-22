@@ -2,17 +2,23 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { postRequestBodySchema } from "@/app/(chat)/api/chat/schema";
 import { confirmCodeDocument, messageWithCode } from "@/lib/chat/code-document";
 import { prepareCodeImport } from "@/lib/chat/code-import";
+import {
+  codeRevisionInfo,
+  codeRevisionTitle,
+  verifiedCodeRevision,
+} from "@/lib/chat/code-revision";
 import { codeScopeHeaders, importScopeStatus } from "@/lib/chat/code-scope";
 
 const db = vi.hoisted(() => ({
   user: { id: "55555555-5555-4555-8555-555555555555" },
   organizationId: "44444444-4444-4444-8444-444444444444",
   saveDocument: vi.fn(),
+  getDocumentById: vi.fn(),
   getDocumentsById: vi.fn(),
 }));
 vi.mock("@/lib/db/queries", () => ({
   ...db,
-  getDocumentById: async () => null,
+
   deleteDocumentsByIdAfterTimestamp: vi.fn(),
 }));
 vi.mock("@/lib/auth/workspace", () => ({
@@ -39,9 +45,11 @@ const api: typeof fetch = (url, init) => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  db.getDocumentById.mockResolvedValue(null);
   db.getDocumentsById.mockResolvedValue([]);
   db.saveDocument.mockImplementation((input) => {
     const rows = [{ ...input, createdAt: new Date("2026-12-20T00:00:00Z") }];
+    db.getDocumentById.mockResolvedValue(rows[0]);
     db.getDocumentsById.mockResolvedValue(rows);
     return rows;
   });
@@ -56,13 +64,16 @@ it("verifies one private copy, reads by stable id after a lost acknowledgement, 
   };
   expect(await confirmCodeDocument(scope, id, source, false, lost)).toBe(id);
   expect(await confirmCodeDocument(scope, id, source, true, api)).toBe(id);
-  expect(db.saveDocument).toHaveBeenCalledExactlyOnceWith({
-    ...scope,
-    id,
-    content: source.content,
-    title: source.name,
-    kind: "text",
-  });
+  expect(db.saveDocument).toHaveBeenCalledExactlyOnceWith(
+    {
+      ...scope,
+      id,
+      content: source.content,
+      title: await codeRevisionTitle(source.name, source.content, "file"),
+      kind: "text",
+    },
+    null
+  );
   expect(db.getDocumentsById).toHaveBeenCalledWith({ ...scope, id });
   const download = await api(`/api/document?id=${id}&download=1`);
   expect(download.headers.get("content-type")).toMatch(/^text\/plain/);
@@ -115,7 +126,7 @@ it("rejects stale or incomplete save acknowledgements and never repeats a POST o
         ...scope,
         id,
         content: source.content,
-        title: source.name,
+        title: await codeRevisionTitle(source.name, source.content, "file"),
         kind: "text",
         createdAt: new Date(),
         ...change,
@@ -141,4 +152,55 @@ it("sends only the selected excerpt, and refuses to truncate an over-budget prom
       selectedVisibilityType: "private",
     }).success
   ).toBe(true);
+});
+
+it("retains origin and digest across edit and rejects a stale update", async () => {
+  await confirmCodeDocument(scope, id, source, false, api, "paste");
+  const original = db.saveDocument.mock.calls[0][0];
+  const info = await verifiedCodeRevision(original.title, original.content);
+  expect(info?.origin).toBe("paste");
+  expect(info?.digest).toHaveLength(64);
+  const edit = prepareCodeImport(source.name, "// revised");
+  await confirmCodeDocument(scope, id, edit, false, api, "edit", info?.digest);
+  const result = db.saveDocument.mock.calls[1][0];
+  expect(result.id).toBe(id);
+  expect(codeRevisionInfo(result.title)?.origin).toBe("edit");
+  expect(await verifiedCodeRevision(result.title, source.content)).toBeNull();
+  await expect(
+    confirmCodeDocument(scope, id, source, false, api, "edit", info?.digest)
+  ).rejects.toThrow();
+  expect(db.saveDocument).toHaveBeenCalledTimes(2);
+});
+it("preserves full length names within the existing library limit", async () => {
+  const name = `${"x".repeat(117)}.ts`;
+  const title = await codeRevisionTitle(name, "const a=1", "paste");
+  expect(title.length).toBeLessThanOrEqual(200);
+  expect(codeRevisionInfo(title)?.name).toBe(name);
+  expect(await verifiedCodeRevision(title, "changed")).toBeNull();
+  expect(codeRevisionInfo("regular document")).toBeNull();
+});
+it("checks the source title and bytes before accepting any scoped write", async () => {
+  const title = await codeRevisionTitle(source.name, source.content, "file");
+  const response = await api(`/api/document?id=${id}`, {
+    method: "POST",
+    headers: codeScopeHeaders(scope),
+    body: JSON.stringify({ kind: "text", content: "different", title }),
+  });
+  expect(response.status).toBe(400);
+  expect(db.saveDocument).not.toHaveBeenCalled();
+});
+
+it("reports a conflict if the base changes while the request waits for the document lock", async () => {
+  const title = await codeRevisionTitle(source.name, source.content, "file");
+  db.saveDocument.mockResolvedValueOnce([]);
+  const response = await api(`/api/document?id=${id}`, {
+    method: "POST",
+    headers: codeScopeHeaders(scope),
+    body: JSON.stringify({ kind: "text", title, content: source.content }),
+  });
+  expect(response.status).toBe(409);
+  expect(db.saveDocument).toHaveBeenCalledWith(
+    expect.objectContaining({ id, title }),
+    null
+  );
 });

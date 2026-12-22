@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   checkReturningConnection,
+  clearConnectorDraft,
   rememberLastUserMessage,
   restorePendingTask,
   savePendingTask,
@@ -135,4 +136,14 @@ it("a failed probe cannot replace a newer task saved in the same chat", () => {
 it.each(["null", "[]", "{"])("ignores a malformed stored task", (raw) => {
   storage.set(`zooka:pending-task:${chatId}`, raw);
   expect(takePendingTask(chatId, "google_drive", 100)).toBeNull();
+});
+
+it("does not resume a previous task after a private code turn", () => {
+  rememberLastUserMessage(chatId, "previous message");
+  expect(savePendingTask(chatId, "github", 100)).not.toBeNull();
+  rememberLastUserMessage("unrelated", "keep it");
+  clearConnectorDraft(chatId);
+  expect(savePendingTask(chatId, "github", 101)).toBeNull();
+  expect(takePendingTask(chatId, "github", 101)).toBeNull();
+  expect(savePendingTask("unrelated", "github", 101)?.text).toBe("keep it");
 });

@@ -4,7 +4,12 @@ import {
   readDocumentVersions,
   saveDocumentRevision,
 } from "@/lib/artifacts/document-save";
-import { codeExcerpt, type prepareCodeImport } from "@/lib/chat/code-import";
+import {
+  type CodeOrigin,
+  codeExcerpt,
+  type prepareCodeImport,
+} from "@/lib/chat/code-import";
+import { codeRevisionTitle } from "@/lib/chat/code-revision";
 import { codeScopeHeaders, type ImportScope } from "@/lib/chat/code-scope";
 import { MAX_CHAT_TEXT_LENGTH } from "@/lib/chat-input-limit";
 
@@ -27,18 +32,23 @@ export async function confirmCodeDocument(
   id: string,
   source: CodeSource,
   checkOnly: boolean,
-  request: typeof fetch = fetch
+  request: typeof fetch = fetch,
+  origin: CodeOrigin = "file",
+  previousDigest?: string
 ) {
   const draft: DocumentDraft = {
     id,
     kind: "text",
-    title: source.name,
+    title: await codeRevisionTitle(source.name, source.content, origin),
     content: source.content,
   };
   const scopedRequest: typeof fetch = (url, init) => {
     const headers = new Headers(init?.headers);
     for (const [name, value] of Object.entries(codeScopeHeaders(scope))) {
       headers.set(name, value);
+    }
+    if (previousDigest && init?.method === "POST") {
+      headers.set("x-zooka-code-base", previousDigest);
     }
     return request(url, { ...init, headers });
   };

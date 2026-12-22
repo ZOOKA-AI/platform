@@ -576,6 +576,35 @@ test("a private Arabic request creates one committed document, edits it and read
       reportBody,
       reviewBody,
     ]);
+    // Two tabs edit the same private source in independent transactions.
+    // Each calls the same guarded write as the document route.
+    const { saveDocument } = await import("@/lib/db/queries");
+    const codeId = randomUUID();
+    const append = (value: string, base: string | null) =>
+      runInTenantTransaction({ organizationId, userId }, () =>
+        saveDocument(
+          {
+            id: codeId,
+            organizationId,
+            userId,
+            kind: "text",
+            title: value,
+            content: value,
+          },
+          base
+        )
+      );
+    expect(await append("base", null)).toHaveLength(1);
+    const writers = await Promise.all([
+      append("first", "base"),
+      append("second", "base"),
+    ]);
+    expect(writers.map((rows) => rows.length).sort()).toEqual([0, 1]);
+    const copies =
+      await observer`select title from "Document" where id=${codeId} order by "createdAt"`;
+    expect(copies).toHaveLength(2);
+    expect(copies[0].title).toBe("base");
+    expect(["first", "second"]).toContain(copies[1].title);
     expect(writer.doStreamCalls).toHaveLength(8);
     expect(fetch).not.toHaveBeenCalled();
   } finally {

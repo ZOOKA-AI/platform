@@ -33,11 +33,17 @@ import {
 } from "@/lib/agent/agent-mode-preference";
 import {
   checkReturningConnection,
+  clearConnectorDraft,
   rememberLastUserMessage,
 } from "@/lib/agent/pending-task";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
 import { modelSupportsTools } from "@/lib/ai/models";
+import {
+  hasCodeScope,
+  type ImportScope,
+  restoreCodeScope,
+} from "@/lib/chat/code-scope";
 import {
   placeRecoveredReply,
   pollSavedReply,
@@ -133,6 +139,7 @@ export function Chat({
   const agentRunPendingRef = useRef(false);
   const [recovering, setRecovering] = useState(false);
   const retryInFlight = useRef(false);
+  const importScopes = useRef(new Map<string, ImportScope>());
   const reconnecting = useRef<string | null>(null);
   const noRecovery = useRef(false);
   const decisions = useRef(new Set<string>());
@@ -282,6 +289,16 @@ export function Chat({
           );
 
         const headers = new Headers(request.headers);
+        const turn = request.messages.findLast(
+          (message) => message.role === "user"
+        );
+        if (turn) {
+          restoreCodeScope(
+            importScopes.current,
+            JSON.stringify([request.id, turn.id]),
+            headers
+          );
+        }
         for (const [key, value] of Object.entries(
           await replyPushHeaders(sessionUserIdRef.current)
         )) {
@@ -501,7 +518,9 @@ export function Chat({
         .filter((part) => part.type === "text")
         .map((part) => part.text ?? "")
         .join("\n");
-      if (sentText) {
+      if (hasCodeScope(new Headers(args[1]?.headers))) {
+        clearConnectorDraft(id);
+      } else if (sentText) {
         rememberLastUserMessage(id, sentText);
       }
       decisions.current.clear();

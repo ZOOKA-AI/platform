@@ -17,19 +17,18 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { confirmCodeDocument, messageWithCode } from "@/lib/chat/code-document";
 import {
-  type CodeSource,
-  confirmCodeDocument,
-  messageWithCode,
-} from "@/lib/chat/code-document";
-import {
+  addCodeSources,
   CODE_FILE_ACCEPT,
+  type CodeItem,
   MAX_CODE_BYTES,
+  MAX_CODE_FILES,
+  pasteNeedsImport,
   prepareCodeImport,
   readCodeImport,
 } from "@/lib/chat/code-import";
 import type { ImportScope } from "@/lib/chat/code-scope";
-import { MAX_CHAT_TEXT_LENGTH } from "@/lib/chat-input-limit";
 
 interface Props {
   canSend: boolean;
@@ -39,13 +38,6 @@ interface Props {
   prompt: string;
   target: RefObject<HTMLTextAreaElement | null>;
 }
-interface Item {
-  id: string;
-  source: CodeSource;
-  state: "local" | "unconfirmed" | "saved";
-}
-const MAX_FILES = 4;
-
 export function CodeImportButton(props: Props) {
   const { data } = useSession();
   const userId = data?.user?.id;
@@ -63,7 +55,7 @@ function CodePicker({
 }: Props & { userId: string }) {
   const ar = lang === "ar";
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<CodeItem[]>([]);
   const [active, setActive] = useState(0);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -86,7 +78,7 @@ function CodePicker({
       const content = event.clipboardData?.getData("text/plain");
       if (
         !content ||
-        content.length <= MAX_CHAT_TEXT_LENGTH ||
+        !pasteNeedsImport(content, field) ||
         event.defaultPrevented
       ) {
         return;
@@ -94,7 +86,7 @@ function CodePicker({
       event.preventDefault();
       event.stopImmediatePropagation();
       setOpen(true);
-      if (lock.current || items.length >= MAX_FILES) {
+      if (lock.current) {
         toast.error(
           ar
             ? "انتظر أو أزل ملفًا ثم أعد اللصق."
@@ -104,19 +96,14 @@ function CodePicker({
       }
       try {
         const source = prepareCodeImport("paste.txt", content);
-        const existing = items.findIndex(
-          (row) => row.source.content === content
-        );
-        if (existing >= 0) {
-          select(existing);
+        const result = addCodeSources(items, [source], "paste");
+        setItems(result.items);
+        select(result.selection);
+      } catch (error) {
+        if (error instanceof Error && error.message === "CODE_FILE_LIMIT") {
+          toast.error(ar ? "الحد أربعة ملفات." : "Choose up to four files.");
           return;
         }
-        setItems([
-          ...items,
-          { id: crypto.randomUUID(), source, state: "local" },
-        ]);
-        select(items.length);
-      } catch {
         toast.error(
           ar
             ? "تعذّر الاستيراد. راجع الحجم والمحارف وأزل أي مفاتيح سرية."
@@ -132,7 +119,7 @@ function CodePicker({
     if (lock.current || !files.length) {
       return;
     }
-    if (files.length + items.length > MAX_FILES) {
+    if (files.length > MAX_CODE_FILES) {
       toast.error(ar ? "الحد أربعة ملفات." : "Choose up to four files.");
       return;
     }
@@ -140,21 +127,14 @@ function CodePicker({
     setBusy(true);
     try {
       const sources = await Promise.all(files.map(readCodeImport));
-      const next = [...items];
-      for (const source of sources) {
-        if (
-          !next.some(
-            (row) =>
-              row.source.name === source.name &&
-              row.source.content === source.content
-          )
-        ) {
-          next.push({ id: crypto.randomUUID(), source, state: "local" });
-        }
+      const result = addCodeSources(items, sources, "file");
+      setItems(result.items);
+      select(result.selection);
+    } catch (error) {
+      if (error instanceof Error && error.message === "CODE_FILE_LIMIT") {
+        toast.error(ar ? "الحد أربعة ملفات." : "Choose up to four files.");
+        return;
       }
-      setItems(next);
-      select(Math.min(items.length, next.length - 1));
-    } catch {
       toast.error(
         ar
           ? "لم تُضف الملفات. اختر كودًا نصيًا بصيغة UTF-8 دون مفاتيح سرية."
@@ -178,7 +158,9 @@ function CodePicker({
         { userId, organizationId },
         item.id,
         item.source,
-        item.state === "unconfirmed"
+        item.state === "unconfirmed",
+        fetch,
+        item.origin
       );
       confirmed = true;
     } catch {
@@ -230,7 +212,7 @@ function CodePicker({
           <input
             accept={CODE_FILE_ACCEPT}
             className="max-w-full min-w-0"
-            disabled={busy || items.length >= MAX_FILES}
+            disabled={busy}
             multiple
             onChange={(e) => {
               const files = Array.from(e.currentTarget.files ?? []);
