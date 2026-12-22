@@ -28,7 +28,7 @@ const envelope = (cmd: string, xml: string) =>
   new Response(
     `<ApiResponse Status="OK"><CommandResponse Type="namecheap.${cmd}">${xml}</CommandResponse></ApiResponse>`
   );
-function pricing(operation: string, price = "10.00") {
+function pricing(operation: string, price = "10.00", years = 1) {
   f.http.mockResolvedValueOnce(
     envelope(
       "domains.check",
@@ -46,14 +46,14 @@ function pricing(operation: string, price = "10.00") {
   f.http.mockResolvedValueOnce(
     envelope(
       "users.getPricing",
-      `<UserGetPricingResult><ProductType Name="DOMAIN"><ProductCategory Name="${operation}"><Product Name="com"><Price Duration="1" DurationType="YEAR" Currency="USD" Price="${price}"/></Product></ProductCategory></ProductType></UserGetPricingResult>`
+      `<UserGetPricingResult><ProductType Name="DOMAIN"><ProductCategory Name="${operation}"><Product Name="com"><Price Duration="${years}" DurationType="YEAR" Currency="USD" Price="${price}"/></Product></ProductCategory></ProductType></UserGetPricingResult>`
     )
   );
 }
-async function prepare(operation: string) {
-  pricing(operation);
+async function prepare(operation: string, years = 1) {
+  pricing(operation, "10.00", years);
   const { offer } = await (
-    await send({ action: "PRICE", product: { site, domain, operation } })
+    await send({ action: "PRICE", product: { site, domain, operation, years } })
   ).json();
   return {
     action: "CONFIRM_ORDER",
@@ -131,4 +131,37 @@ test("a timeout after submission requires reconciliation and never retries", asy
   expect((await (await send(input)).json()).code).toBe("RECONCILE");
   expect(f.http).toHaveBeenCalledTimes(5);
   expect(f.save).not.toHaveBeenCalled();
+});
+test("never substitutes a one-year rate for ten years", async () => {
+  pricing("REGISTER");
+  const result = await send({
+    action: "PRICE",
+    product: { site, domain, operation: "REGISTER", years: 10 },
+  });
+  expect((await result.json()).code).toBe("PRICE_UNCONFIRMED");
+  expect(f.store).not.toHaveBeenCalled();
+});
+test("ten-year registration uses the quoted duration and reports provider auto-renew", async () => {
+  const input = await prepare("REGISTER", 10);
+  expect(input.offer.years).toBe(10);
+  pricing("REGISTER", "10.00", 10);
+  f.http
+    .mockResolvedValueOnce(
+      envelope(
+        "domains.create",
+        '<DomainCreateResult Domain="example.com" Registered="true" ChargedAmount="100.00" OrderID="123"/>'
+      )
+    )
+    .mockResolvedValueOnce(
+      envelope(
+        "domains.getList",
+        '<DomainGetListResult><Domain Name="example.com" Expires="12/01/2036" IsExpired="false" AutoRenew="true"/></DomainGetListResult>'
+      )
+    );
+  const response = await (await send(input)).json();
+  expect(response).toMatchObject({ code: "CONFIRMED", autoRenew: true });
+  expect(new URLSearchParams(f.http.mock.calls[4][1].body).get("Years")).toBe(
+    "10"
+  );
+  expect(f.claim).toHaveBeenCalledOnce();
 });

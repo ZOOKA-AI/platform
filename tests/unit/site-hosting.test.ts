@@ -102,3 +102,13 @@ test("never replace external DNS or a competing ownership record", async () => {
     type: "TXT",
   });
 });
+test("preflight checks hosting without deploying or changing the revision", async () => {
+  f.http.mockResolvedValueOnce(Response.json({ user: { id: "test" } }));
+  expect(await (await run({ action: "PREFLIGHT" })).json()).toEqual({
+    code: "PREPARED",
+    version: 1,
+  });
+  f.token.mockResolvedValueOnce(null);
+  expect((await run({ action: "PREFLIGHT" })).status).toBe(409);
+  expect(f.save).not.toHaveBeenCalled();
+});

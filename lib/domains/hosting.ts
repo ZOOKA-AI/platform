@@ -12,6 +12,7 @@ const html = z.string().trim().min(1).max(300_000);
 const version = z.number().int().nonnegative();
 export const siteCommand = z.discriminatedUnion("action", [
   z.object({ action: z.literal("OPEN") }).strict(),
+  z.object({ action: z.literal("PREFLIGHT") }).strict(),
   z.object({ action: z.literal("SAVE"), html, version }).strict(),
   z.object({ action: z.enum(["DEPLOY", "ROUTE", "VERIFY"]), version }).strict(),
 ]);
@@ -85,7 +86,10 @@ export async function hostSite(
   if (command.action === "OPEN") {
     return reply("OPEN", 200, { state, domain });
   }
-  if (command.version !== state.version || state.pending) {
+  if (
+    (command.action !== "PREFLIGHT" && command.version !== state.version) ||
+    state.pending
+  ) {
     return reply("RELOAD_OR_RECONCILE", 409);
   }
   const save = async (next: typeof state) => {
@@ -117,6 +121,16 @@ export async function hostSite(
     return reply("CONNECT_VERCEL", 409);
   }
   try {
+    if (command.action === "PREFLIGHT") {
+      if (domain) {
+        return reply("SITE_CONFLICT", 409);
+      }
+      const account = await vercel(token, "/v2/user");
+      if (!account.user) {
+        return reply("CONNECT_VERCEL", 409);
+      }
+      return reply("PREPARED", 200, { version: state.version });
+    }
     if (command.action === "DEPLOY") {
       // Claim before the first POST. If its outcome is ambiguous, do not replay.
       if (!(await save({ ...state, pending: true }))) {

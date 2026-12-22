@@ -1,7 +1,18 @@
 "use client";
 import { useState } from "react";
 
+import { launchRegistration } from "@/lib/domains/launch";
+
+async function requestStep(payload: object) {
+  const response = await fetch("/api/domains", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return response.json();
+}
 interface Offer {
+  years: 1 | 10;
   price: string;
   icannFee: string;
   domain: string;
@@ -32,6 +43,8 @@ export function DomainOrder({
   lang: "ar" | "en";
   live: boolean;
 }) {
+  const [years, setYears] = useState<1 | 10>(1);
+  const [activation, setActivation] = useState("");
   const [offer, setOffer] = useState<Offer>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -42,8 +55,29 @@ export function DomainOrder({
     }
     setBusy(true);
     setStatus("");
-    const confirm = !!form;
+    let charging = false;
+    let version: number | undefined;
+    setActivation("");
     try {
+      if (operation === "REGISTER" && form?.get("launch") === "on") {
+        const check = await requestStep({
+          action: "SITE",
+          id: site,
+          command: { action: "PREFLIGHT" },
+        });
+        if (check.code !== "PREPARED" || !Number.isInteger(check.version)) {
+          setStatus(
+            t(
+              "لم نرسل طلب الدفع. احفظ الموقع وتحقق من اتصال الاستضافة.",
+              "Payment not submitted. Save the site and check hosting."
+            ) +
+              " " +
+              (check.code ?? "")
+          );
+          return;
+        }
+        version = check.version;
+      }
       const order = form
         ? {
             action: "CONFIRM_ORDER",
@@ -59,18 +93,60 @@ export function DomainOrder({
           }
         : {
             action: "PRICE",
-            product: { domain: domain.trim().toLowerCase(), operation, site },
+            product: {
+              domain: domain.trim().toLowerCase(),
+              operation,
+              site,
+              years: operation === "REGISTER" ? years : 1,
+            },
           };
+      charging = !!form;
       const response = await fetch("/api/domains", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(order),
       });
       const data = await response.json();
-      if (data.code === "CONFIRMED") {
+      if (response.ok && data.code === "CONFIRMED") {
+        setOffer(undefined);
+        const renewal =
+          operation === "RENEW"
+            ? ""
+            : t(" · التجديد التلقائي ", " · Auto-renew ") +
+              (data.autoRenew === true
+                ? t("مفعّل", "on")
+                : data.autoRenew === false
+                  ? t("متوقف", "off")
+                  : t("غير مؤكد", "unconfirmed"));
         setStatus(
-          `${t("أكد المسجل الطلب", "Registrar confirmed order")} ${data.result.orderId} · USD ${data.result.charged}`
+          `${t("أكد المسجل الطلب", "Registrar confirmed order")} ${data.result.orderId} · USD ${data.result.charged}${renewal}`
         );
+        if (
+          version !== undefined &&
+          offer &&
+          data.result.domain === offer.domain
+        ) {
+          try {
+            const url = await launchRegistration(
+              site,
+              offer.domain,
+              version,
+              requestStep,
+              setActivation
+            );
+            setActivation(url);
+          } catch {
+            setActivation(
+              (step) =>
+                step +
+                " · " +
+                t(
+                  "النشر غير مؤكد. راجع محرر الموقع ولا تكرر الدفع.",
+                  "Publishing unconfirmed. Check the site editor. Do not pay again."
+                )
+            );
+          }
+        }
       } else if (
         data.code === "RECONCILE" ||
         data.code === "DUPLICATE_OR_STALE"
@@ -90,7 +166,7 @@ export function DomainOrder({
     } catch {
       setOffer(undefined);
       setStatus(
-        confirm
+        charging
           ? t(
               "النتيجة غير مؤكدة. لا تكرر الدفع.",
               "Unknown outcome. Do not repeat payment."
@@ -107,8 +183,8 @@ export function DomainOrder({
       <legend>
         Namecheap ·{" "}
         {t(
-          "سنة واحدة من رصيد الحساب المرتبط",
-          "One year from the linked account balance"
+          "خصم واحد من رصيد الحساب المرتبط، بدون تقسيط",
+          "Single debit from linked balance, no installments"
         )}
       </legend>
       <p>
@@ -117,6 +193,23 @@ export function DomainOrder({
           "Standard com, net and org only. Manual renewal requires auto-renew off."
         )}
       </p>
+      {domain.trim().toLowerCase().endsWith(".com") && (
+        <label>
+          {t("مدة التسجيل", "Registration term")}{" "}
+          <select
+            className={style}
+            onChange={(e) => {
+              setYears(e.target.value === "10" ? 10 : 1);
+              setOffer(undefined);
+              setStatus("");
+            }}
+            value={years}
+          >
+            <option value="1">{t("سنة", "1 year")}</option>
+            <option value="10">{t("عشر سنوات", "10 years")}</option>
+          </select>
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         {(["REGISTER", "RENEW"] as const).map((op) => (
           <button
@@ -141,8 +234,13 @@ export function DomainOrder({
           }}
         >
           <strong dir="ltr">
-            {offer.account} · {offer.operation} · {offer.domain} · USD{" "}
-            {offer.price} · ICANN USD {offer.icannFee}
+            {offer.account} · {offer.operation} · {offer.domain} · {offer.years}{" "}
+            yr · USD {offer.price}/yr + ICANN USD {offer.icannFee}/yr ·{" "}
+            {t("تقدير", "Estimate")} USD{" "}
+            {(
+              (Number(offer.price) + Number(offer.icannFee)) *
+              offer.years
+            ).toFixed(2)}
           </strong>
           <p>
             {t(
@@ -177,11 +275,20 @@ export function DomainOrder({
                   required
                 />
               </label>
+              {offer.operation === "REGISTER" && (
+                <label>
+                  <input name="launch" type="checkbox" />{" "}
+                  {t(
+                    "بعد التسجيل انشر آخر نسخة محفوظة للعامة، واضبط DNS الفارغ واربط النطاق وتحقق من HTTPS. اترك الصفحة مفتوحة.",
+                    "After registration publish the saved site publicly, set up empty DNS, link and check HTTPS. Keep this page open."
+                  )}
+                </label>
+              )}
               <label>
                 <input name="consent" required type="checkbox" />{" "}
                 {t(
-                  "أوافق على الخصم الفعلي من حساب Namecheap بما فيه الرسوم والضرائب، وعلى إرسال معلومات التسجيل لكل جهات اتصال النطاق عند الشراء.",
-                  "I authorize a real Namecheap debit including fees and taxes and, for purchases, submission of my details for all domain contacts."
+                  "أوافق على خصم المدة كاملة دفعة واحدة من حساب Namecheap بما فيه الرسوم والضرائب، وعلى إرسال معلومات التسجيل لكل جهات اتصال النطاق عند الشراء.",
+                  "I authorize a single full-term Namecheap debit including fees and taxes and, for purchases, submission of my details for all domain contacts."
                 )}
               </label>
               <button className={style} type="submit">
@@ -200,7 +307,9 @@ export function DomainOrder({
           )}
         </form>
       )}
-      <p role="status">{busy ? t("جارٍ التحقق…", "Checking…") : status}</p>
+      <p role="status">
+        {status} {busy && t("جارٍ التحقق…", "Checking…")} {activation}
+      </p>
     </fieldset>
   );
 }

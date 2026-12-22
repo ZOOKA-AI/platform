@@ -189,6 +189,51 @@ export function SiteEditor({ lang }: { lang: "ar" | "en" }) {
             </p>
             <label>
               {t(
+                "استيراد صفحة محلية للمعاينة قبل الحفظ",
+                "Import a local page for preview before saving"
+              )}
+              <input
+                accept=".html,.htm,text/html"
+                className={field}
+                disabled={changed || state.pending}
+                onChange={async (e) => {
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (!file) {
+                    return;
+                  }
+                  setBusy(true);
+                  try {
+                    if (file.size > 1_200_000) {
+                      throw new Error("size");
+                    }
+                    const page = await file.text();
+                    if (!page.trim() || page.length > 300_000) {
+                      throw new Error("length");
+                    }
+                    setHtml(page);
+                    setMessage(
+                      t(
+                        "راجع المعاينة ثم احفظ النسخة.",
+                        "Review the preview and save the revision."
+                      )
+                    );
+                  } catch {
+                    setMessage(
+                      t(
+                        "تعذر فتح الملف. الحد الأقصى 300 ألف حرف.",
+                        "Cannot load this file. Maximum 300,000 characters."
+                      )
+                    );
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                type="file"
+              />
+            </label>
+            <label>
+              {t(
                 "ملف HTML واحد مع الأنماط المضمّنة",
                 "Single HTML file with inline styles"
               )}

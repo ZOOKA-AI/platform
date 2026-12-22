@@ -31,6 +31,7 @@ const product = z
     domain: z
       .string()
       .regex(/^(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(com|net|org)$/),
+    years: z.union([z.literal(1), z.literal(10)]).default(1),
     operation: z.enum(["REGISTER", "RENEW"]),
     site: z.string().uuid(),
   })
@@ -108,7 +109,10 @@ export async function order(
       { status, headers: { "Cache-Control": "no-store" } }
     );
   const item = input.action === "PRICE" ? input.product : input.offer;
-  const { operation, domain, site } = item;
+  const { operation, domain, site, years } = item;
+  if (years === 10 && (operation !== "REGISTER" || !domain.endsWith(".com"))) {
+    return reply("UNSUPPORTED_TERM", 409);
+  }
   if (!(await loadSite(org, site))) {
     return reply("SITE_NOT_FOUND", 404);
   }
@@ -201,7 +205,7 @@ export async function order(
     const one = (path: string) => rows.filter((n) => n.path === root + path);
     const prices = one("/ProductCategory/Product/Price").filter(
       (n) =>
-        n.attrs.Duration === "1" &&
+        n.attrs.Duration === String(years) &&
         n.attrs.DurationType === "YEAR" &&
         n.attrs.Currency === "USD"
     );
@@ -248,7 +252,7 @@ export async function order(
     }
     const params: Record<string, string> = {
       DomainName: domain,
-      Years: "1",
+      Years: String(years),
       IsPremiumDomain: "false",
     };
     if (register && input.contact) {
@@ -289,7 +293,18 @@ export async function order(
     if (!(await receipt(org, site, operationKey, result))) {
       return reply("RECONCILE", 502);
     }
-    return reply("CONFIRMED", 200, { result });
+    let autoRenew: boolean | null = null;
+    if (register) {
+      try {
+        const owned = domainRows(
+          await post(listRequest.body({ user, key }))
+        ).domains.find((d) => d.name === domain);
+        autoRenew = owned?.autoRenew ?? null;
+      } catch {
+        // A failed read after the receipt must never trigger a second charge.
+      }
+    }
+    return reply("CONFIRMED", 200, { result, autoRenew });
   } catch {
     return reply(claimed ? "RECONCILE" : "REGISTRAR_UNCONFIRMED", 502);
   }
