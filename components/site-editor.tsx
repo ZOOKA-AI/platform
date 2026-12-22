@@ -14,7 +14,13 @@ interface Site {
   name: string;
 }
 const field = "rounded-md border px-3 py-2 text-sm disabled:opacity-50";
-export function SiteEditor({ lang }: { lang: "ar" | "en" }) {
+export function SiteEditor({
+  lang,
+  publish = false,
+}: {
+  lang: "ar" | "en";
+  publish?: boolean;
+}) {
   const t = (ar: string, en: string) => (lang === "ar" ? ar : en);
   const [sites, setSites] = useState<Site[]>([]);
   const [id, setId] = useState("");
@@ -282,10 +288,15 @@ export function SiteEditor({ lang }: { lang: "ar" | "en" }) {
               title={t("معاينة محلية", "Local preview")}
             />
             <p>
-              {t(
-                "النشر عام على حساب Vercel المرتبط وقد يُحسب من حصته. لن تُنشر التغييرات غير المحفوظة.",
-                "Public deployment uses your connected Vercel account and may consume quota. Save changes first."
-              )}{" "}
+              {publish
+                ? t(
+                    "النشر عام على حساب Vercel المرتبط وقد يُحسب من حصته. لن تُنشر التغييرات غير المحفوظة.",
+                    "Public deployment uses your connected Vercel account and may consume quota. Save changes first."
+                  )
+                : t(
+                    "يمكنك حفظ نسخ خاصة ومعاينتها. النشر العام وتوجيه النطاق موقوفان حاليًا.",
+                    "You can save and preview private revisions. Public deployment and domain routing are paused."
+                  )}{" "}
               <Link
                 className="underline"
                 href={connectorSettingsHref("vercel")}
@@ -296,7 +307,7 @@ export function SiteEditor({ lang }: { lang: "ar" | "en" }) {
             <div className="flex flex-wrap gap-2">
               <button
                 className={field}
-                disabled={changed || !html || state.pending}
+                disabled={!publish || changed || !html || state.pending}
                 onClick={() => run("DEPLOY")}
                 type="button"
               >
@@ -304,7 +315,7 @@ export function SiteEditor({ lang }: { lang: "ar" | "en" }) {
               </button>
               <button
                 className={field}
-                disabled={!domain || !state.deployment || changed}
+                disabled={!publish || !domain || !state.deployment || changed}
                 onClick={() => run("ROUTE")}
                 type="button"
               >

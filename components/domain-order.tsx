@@ -37,11 +37,13 @@ export function DomainOrder({
   site,
   lang,
   live,
+  launch = false,
 }: {
   domain: string;
   site: string;
   lang: "ar" | "en";
   live: boolean;
+  launch?: boolean;
 }) {
   const [years, setYears] = useState<1 | 10>(1);
   const [activation, setActivation] = useState("");
@@ -50,7 +52,7 @@ export function DomainOrder({
   const [status, setStatus] = useState("");
   const t = (ar: string, en: string) => (lang === "ar" ? ar : en);
   async function submit(operation: "REGISTER" | "RENEW", form?: FormData) {
-    if (busy) {
+    if (busy || (form && !live)) {
       return;
     }
     setBusy(true);
@@ -59,7 +61,7 @@ export function DomainOrder({
     let version: number | undefined;
     setActivation("");
     try {
-      if (operation === "REGISTER" && form?.get("launch") === "on") {
+      if (launch && operation === "REGISTER" && form?.get("launch") === "on") {
         const check = await requestStep({
           action: "SITE",
           id: site,
@@ -182,10 +184,12 @@ export function DomainOrder({
     <fieldset className="grid gap-3 rounded border p-3" disabled={busy}>
       <legend>
         Namecheap ·{" "}
-        {t(
-          "خصم واحد من رصيد الحساب المرتبط، بدون تقسيط",
-          "Single debit from linked balance, no installments"
-        )}
+        {live
+          ? t(
+              "خصم واحد من رصيد الحساب المرتبط، بدون تقسيط",
+              "Single debit from linked balance, no installments"
+            )
+          : t("الأسعار التقديرية فقط", "Estimates only")}
       </legend>
       <p>
         {t(
@@ -275,7 +279,7 @@ export function DomainOrder({
                   required
                 />
               </label>
-              {offer.operation === "REGISTER" && (
+              {launch && offer.operation === "REGISTER" && (
                 <label>
                   <input name="launch" type="checkbox" />{" "}
                   {t(
@@ -300,8 +304,8 @@ export function DomainOrder({
           ) : (
             <p>
               {t(
-                "الدفع الفعلي متاح في الإنتاج فقط.",
-                "Real payments require production."
+                "التسجيل والتجديد موقوفان حاليًا. لا يتم خصم أي مبلغ.",
+                "Registration and renewal are paused. No payment will be taken."
               )}
             </p>
           )}
