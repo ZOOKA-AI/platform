@@ -635,8 +635,10 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     verifyEn: "Verify namecheap.domains.getList over HTTPS.",
     verifyAr: "التحقق من قائمة النطاقات عبر اتصال مشفر.",
-    limitsEn: "Read only. Registration and renewal are disabled.",
-    limitsAr: "للقراءة فقط. التسجيل والتجديد غير مفعّلين.",
+    limitsEn:
+      "Agent reads only. Owner-confirmed orders use the linked account in ZOOKA Domains.",
+    limitsAr:
+      "قراءة فقط للوكيل. يؤكد المالك الطلب من حسابه المرتبط عبر لوحة النطاقات.",
     docsUrl: "https://www.namecheap.com/support/api/",
   },
   {

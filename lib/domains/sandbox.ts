@@ -60,7 +60,7 @@ function orderConfirmed(xml: string, domain: string, register: boolean) {
     ) {
       if (
         confirmed ||
-        a.Domain?.toLowerCase() !== domain ||
+        a[register ? "Domain" : "DomainName"]?.toLowerCase() !== domain ||
         a[register ? "Registered" : "Renew"] !== "true" ||
         !/^[1-9]\d*$/.test(a.OrderID ?? "")
       ) {

@@ -462,7 +462,7 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     scopes: ["domains:read"],
     docsUrl: "https://www.namecheap.com/support/api/",
     writeStatus:
-      "DNS changes are excluded from this release; reads only, and only after the IP allowlist step.",
+      "The agent only reads domains. Owners initialize new empty zones in ZOOKA Domains.",
   },
   {
     // Lovable: OAuth (authorization code + PKCE, read-only scopes) once ZOOKA's Lovable app is

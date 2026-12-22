@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { connectorSettingsHref } from "@/lib/integrations/settings-link";
+import { DomainOrder } from "./domain-order";
 
 interface Site {
   id: string;
@@ -29,9 +30,13 @@ const button = "rounded-md border px-3 py-2 font-medium disabled:opacity-50";
 export function DomainsPanel({
   lang,
   sandbox,
+  owner = false,
+  live = false,
 }: {
   lang: "ar" | "en";
   sandbox: string | null;
+  owner?: boolean;
+  live?: boolean;
 }) {
   const t = (ar: string, en: string) => (lang === "ar" ? ar : en);
   const [domain, setDomain] = useState("");
@@ -54,6 +59,8 @@ export function DomainsPanel({
       | "CHECK"
       | "SITES"
       | "LIST"
+      | "INITIALIZE_DNS"
+      | "DNS"
       | "CHALLENGE"
       | "LINK"
   ) {
@@ -95,6 +102,14 @@ export function DomainsPanel({
           not_connected: t(
             "اربط حساب Namecheap من التكاملات.",
             "Connect Namecheap in Integrations first."
+          ),
+          EXTERNAL_DNS: t(
+            "النطاق غير مفوض لـ Vercel DNS. أضف سجل الإثبات فقط لدى مزود DNS الحالي.",
+            "External DNS. Add just the proof record at the current DNS provider."
+          ),
+          DNS_CONFLICT: t(
+            "يوجد سجل إثبات آخر. لم تتغير السجلات.",
+            "A different proof exists. No records were changed."
           ),
           DNS_PENDING: t(
             "لم يظهر سجل TXT المطلوب. تحقق منه وأعد المحاولة بعد انتشار DNS.",
@@ -147,6 +162,14 @@ export function DomainsPanel({
           );
         }
       }
+      if (action === "DNS" || action === "INITIALIZE_DNS") {
+        setMessage(
+          t(
+            "تحقق من انتشار السجل ثم احفظ الربط.",
+            "Check propagation and verify the link."
+          )
+        );
+      }
       if (action === "CHALLENGE") {
         setChallenge(data);
       }
@@ -190,7 +213,7 @@ export function DomainsPanel({
         >
           <input
             aria-label={t("اسم النطاق", "Domain name")}
-            className={`${input}flex-1`}
+            className={`${input} flex-1`}
             dir="ltr"
             maxLength={253}
             onChange={(event) => {
@@ -201,7 +224,7 @@ export function DomainsPanel({
             required
             value={domain}
           />
-          <button className={`${button}bg-teal-800 text-white`} type="submit">
+          <button className={`${button} bg-teal-800 text-white`} type="submit">
             {t("فحص التوفر", "Check availability")}
           </button>
         </form>
@@ -223,8 +246,8 @@ export function DomainsPanel({
         )}
         <p className="opacity-75">
           {t(
-            "الأسعار استرشادية. الشراء والتجديد الفعليان غير مفعّلين، ولا يتم الخصم.",
-            "Indicative prices only. Purchase and renewal are disabled. No charges."
+            "بحث Vercel استرشادي. أدخل النطاق واعرض المواقع واختر موقعًا لتسعير Namecheap.",
+            "Vercel prices are indicative. Enter a domain, load sites and select a site to request Namecheap pricing."
           )}
         </p>
         <div className="flex flex-wrap items-center gap-3">
@@ -275,11 +298,7 @@ export function DomainsPanel({
                 {t("اختر مشروع موقع", "Choose a site project")}
               </option>
               {sites.map((s) => (
-                <option
-                  disabled={!!s.customDomain || s.status !== "CREATING"}
-                  key={s.id}
-                  value={s.id}
-                >
+                <option key={s.id} value={s.id}>
                   {s.name} · {s.customDomain || s.status}
                 </option>
               ))}
@@ -294,6 +313,15 @@ export function DomainsPanel({
             </button>
           </>
         )}
+        {owner && site && domain && (
+          <DomainOrder
+            domain={domain}
+            key={site + domain}
+            lang={lang}
+            live={live}
+            site={site}
+          />
+        )}
         {challenge && (
           <div className="grid gap-2">
             <p>
@@ -302,6 +330,24 @@ export function DomainsPanel({
                 "Add the DNS TXT record, then verify to save the link."
               )}
             </p>
+            <button className={button} onClick={() => run("DNS")} type="button">
+              {t(
+                "إضافة سجل الإثبات عبر Vercel DNS",
+                "Add proof using Vercel DNS"
+              )}
+            </button>
+            {owner && live && (
+              <button
+                className={button}
+                onClick={() => run("INITIALIZE_DNS")}
+                type="button"
+              >
+                {t(
+                  "توجيه نطاق Namecheap جديد وفارغ للموقع وإضافة سجل الملكية",
+                  "Route a new empty Namecheap zone and add proof"
+                )}
+              </button>
+            )}
             <code className="break-all" dir="ltr">
               {challenge.host} TXT {challenge.value}
             </code>

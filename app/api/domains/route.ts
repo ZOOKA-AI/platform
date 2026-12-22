@@ -11,6 +11,8 @@ const domainSchema = z
       "RENEW",
       "TEST_REGISTER",
       "TEST_RENEW",
+      "DNS",
+      "INITIALIZE_DNS",
       "CHALLENGE",
       "LINK",
     ]),
@@ -26,6 +28,58 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "غير مصرح بالوصول" }, { status: 401 });
     }
     const body = await request.json().catch(() => null);
+    if (body?.action === "PRICE" || body?.action === "CONFIRM_ORDER") {
+      if (
+        context.role !== "owner" ||
+        request.headers.get("origin") !== new URL(request.url).origin ||
+        request.headers.get("content-type") !== "application/json"
+      ) {
+        return NextResponse.json({ code: "FORBIDDEN" }, { status: 403 });
+      }
+      if (
+        body.action === "CONFIRM_ORDER" &&
+        process.env.VERCEL_ENV !== "production"
+      ) {
+        return NextResponse.json({ code: "PRODUCTION_ONLY" }, { status: 403 });
+      }
+      const { order, orderInput } = await import("@/lib/domains/commerce");
+      const parsedOrder = orderInput.safeParse(body);
+      if (!parsedOrder.success) {
+        return NextResponse.json({ code: "INVALID_ORDER" }, { status: 400 });
+      }
+      return await order(
+        context.organizationId,
+        context.user.id,
+        parsedOrder.data
+      );
+    }
+    if (body?.action === "SITE") {
+      if (
+        context.role !== "owner" ||
+        request.headers.get("origin") !== new URL(request.url).origin ||
+        request.headers.get("content-type") !== "application/json"
+      ) {
+        return NextResponse.json({ code: "FORBIDDEN" }, { status: 403 });
+      }
+      const { hostSite, siteCommand } = await import("@/lib/domains/hosting");
+      const parsedSite = z
+        .object({
+          action: z.literal("SITE"),
+          id: z.string().uuid(),
+          command: siteCommand,
+        })
+        .strict()
+        .safeParse(body);
+      if (!parsedSite.success) {
+        return NextResponse.json({ code: "INVALID_SITE" }, { status: 400 });
+      }
+      return await hostSite(
+        context.organizationId,
+        context.user.id,
+        parsedSite.data.id,
+        parsedSite.data.command
+      );
+    }
     const list = z
       .object({ action: z.literal("LIST") })
       .strict()
@@ -65,7 +119,19 @@ export async function POST(request: Request) {
       const { sandboxOrder } = await import("@/lib/domains/sandbox");
       return await sandboxOrder(context.organizationId, action, domain);
     }
-    if (action === "LINK" || action === "CHALLENGE") {
+    if (
+      action === "LINK" ||
+      action === "CHALLENGE" ||
+      action === "DNS" ||
+      action === "INITIALIZE_DNS"
+    ) {
+      if (
+        (action === "DNS" || action === "INITIALIZE_DNS") &&
+        (context.role !== "owner" ||
+          request.headers.get("origin") !== new URL(request.url).origin)
+      ) {
+        return NextResponse.json({ code: "FORBIDDEN" }, { status: 403 });
+      }
       if (!["owner", "admin"].includes(context.role)) {
         return NextResponse.json({ code: "FORBIDDEN" }, { status: 403 });
       }
@@ -86,12 +152,12 @@ export async function POST(request: Request) {
       );
     }
     if (action === "PURCHASE" || action === "RENEW") {
-      // A provider key alone cannot enable payment: fulfillment does not exist yet.
+      // Legacy requests carry no account quote or debit consent.
       // Never collect money for a domain we cannot register and reconcile.
       return NextResponse.json(
         {
           error:
-            "شراء النطاقات وتجديدها غير مفعّل حتى اكتمال التسجيل والدفع والتحقق من الملكية. لم يُخصم أي مبلغ.",
+            "اطلب عرض سعر Namecheap ثم أكد العملية من لوحة النطاقات. لم يُخصم أي مبلغ.",
           code: "DOMAIN_FULFILLMENT_NOT_READY",
         },
         { status: 503 }

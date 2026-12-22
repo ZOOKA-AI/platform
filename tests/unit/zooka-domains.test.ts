@@ -113,7 +113,7 @@ test("test registration and renewal use only the sandbox, never replay an uncert
   ]) {
     f.http.mockResolvedValueOnce(
       new Response(
-        `<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.${command}"><${tag} Domain="${domainName}" ${flag}="true" OrderID="123"/></CommandResponse></ApiResponse>`
+        `<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.${command}"><${tag} ${command === "create" ? "Domain" : "DomainName"}="${domainName}" ${flag}="true" OrderID="123"/></CommandResponse></ApiResponse>`
       )
     );
     const result = await send(action);
@@ -131,4 +131,20 @@ test("test registration and renewal use only the sandbox, never replay an uncert
   f.write.mockRejectedValueOnce({ code: "EEXIST" });
   assert.equal((await send("TEST_RENEW")).status, 409);
   assert.equal(f.http.mock.calls.length, 3);
+});
+
+test("preview cannot submit a debit and non-owners cannot initialize DNS or publish", async () => {
+  vi.stubEnv("VERCEL_ENV", "preview");
+  assert.equal((await send("CONFIRM_ORDER")).status, 403);
+  f.context.mockResolvedValue({ ...owner, role: "admin" });
+  for (const action of [
+    "SITE",
+    "PRICE",
+    "CONFIRM_ORDER",
+    "INITIALIZE_DNS",
+    "DNS",
+  ]) {
+    assert.equal((await send(action)).status, 403);
+  }
+  assert.equal(f.http.mock.calls.length, 0);
 });
