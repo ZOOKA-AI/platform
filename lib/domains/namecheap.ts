@@ -56,6 +56,7 @@ export function domainRows(xml: string) {
     name: string;
     expires: string;
     autoRenew: boolean | null;
+    privacy?: boolean;
     expired: boolean | null;
   }[] = [];
   let found = false;
@@ -95,6 +96,11 @@ export function domainRows(xml: string) {
         name: domain,
         expires: a.Expires,
         autoRenew: flag(a.AutoRenew),
+        ...(a.WhoisGuard === "ENABLED"
+          ? { privacy: true }
+          : ["DISABLED", "NOTPRESENT"].includes(a.WhoisGuard ?? "")
+            ? { privacy: false }
+            : {}),
         expired: flag(a.IsExpired),
       });
     }

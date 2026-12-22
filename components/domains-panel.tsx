@@ -32,14 +32,18 @@ export function DomainsPanel({
   sandbox,
   owner = false,
   live = false,
+  initialDomain = "",
+  initialYears = 1,
 }: {
   lang: "ar" | "en";
   sandbox: string | null;
   owner?: boolean;
   live?: boolean;
+  initialDomain?: string;
+  initialYears?: 1 | 2 | 10;
 }) {
   const t = (ar: string, en: string) => (lang === "ar" ? ar : en);
-  const [domain, setDomain] = useState("");
+  const [domain, setDomain] = useState(initialDomain);
   const [sites, setSites] = useState<Site[]>([]);
   const [site, setSite] = useState("");
   const [domains, setDomains] = useState<Domain[]>([]);
@@ -199,6 +203,8 @@ export function DomainsPanel({
     <details
       className="rounded-xl border p-4 text-sm"
       dir={lang === "ar" ? "rtl" : "ltr"}
+      id="domains"
+      open={initialDomain ? true : undefined}
     >
       <summary className="cursor-pointer font-semibold">
         ZOOKA Domains · {t("النطاقات", "Domains")}
@@ -316,6 +322,7 @@ export function DomainsPanel({
         {owner && site && domain && (
           <DomainOrder
             domain={domain}
+            initialYears={domain === initialDomain ? initialYears : 1}
             key={site + domain}
             lang={lang}
             live={live}

@@ -3,10 +3,15 @@ import { DomainsPanel } from "@/components/domains-panel";
 import { ProjectConsole } from "@/components/project-console";
 import { SiteEditor } from "@/components/site-editor";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { registrationDefaults } from "@/lib/domains/registration-defaults";
 import { sandboxDomain } from "@/lib/domains/sandbox";
 import { getLang } from "@/lib/i18n";
 
-export default async function WorkspaceProjectsPage() {
+export default async function WorkspaceProjectsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const context = await getWorkspaceContext();
   if (!context) {
     redirect("/login");
@@ -15,6 +20,7 @@ export default async function WorkspaceProjectsPage() {
   // The page decides what to show; the API decides what is allowed.
   const canManage = ["owner", "admin"].includes(String(context.role));
   const lang = await getLang();
+  const preset = registrationDefaults(await searchParams);
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4">
@@ -31,6 +37,9 @@ export default async function WorkspaceProjectsPage() {
       {context.role === "owner" ? <SiteEditor lang={lang} /> : null}
       {canManage ? (
         <DomainsPanel
+          initialDomain={preset.domain}
+          initialYears={preset.years}
+          key={`${preset.domain}:${preset.years}`}
           lang={lang}
           live={process.env.VERCEL_ENV === "production"}
           owner={context.role === "owner"}

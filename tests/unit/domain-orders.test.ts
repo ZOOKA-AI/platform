@@ -165,3 +165,39 @@ test("ten-year registration uses the quoted duration and reports provider auto-r
   );
   expect(f.claim).toHaveBeenCalledOnce();
 });
+test("two-year registration requests free privacy and reports actual renewal status", async () => {
+  const input = await prepare("REGISTER", 2);
+  expect(input.offer.years).toBe(2);
+  pricing("REGISTER", "10.00", 2);
+  f.http
+    .mockResolvedValueOnce(
+      envelope(
+        "domains.create",
+        '<DomainCreateResult Domain="example.com" Registered="true" ChargedAmount="20.00" OrderID="123"/>'
+      )
+    )
+    .mockResolvedValueOnce(
+      envelope(
+        "domains.getList",
+        '<DomainGetListResult><Domain Name="example.com" Expires="12/01/2028" IsExpired="false" AutoRenew="false" WhoisGuard="ENABLED"/></DomainGetListResult>'
+      )
+    );
+  const response = await (await send(input)).json();
+  expect(response).toMatchObject({
+    code: "CONFIRMED",
+    autoRenew: false,
+    privacy: true,
+  });
+  const params = new URLSearchParams(f.http.mock.calls[4][1].body);
+  expect(params.get("Years")).toBe("2");
+  expect(params.get("AddFreeWhoisguard")).toBe("yes");
+  expect(params.get("WGEnabled")).toBe("yes");
+  expect(params.has("AddFreePositiveSSL")).toBe(false);
+  expect(f.claim).toHaveBeenCalledOnce();
+});
+test("two-year confirmation cannot fall back to one-year pricing", async () => {
+  const input = await prepare("REGISTER", 2);
+  pricing("REGISTER");
+  expect((await (await send(input)).json()).code).toBe("PRICE_UNCONFIRMED");
+  expect(f.claim).not.toHaveBeenCalled();
+});

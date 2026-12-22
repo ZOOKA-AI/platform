@@ -12,7 +12,7 @@ async function requestStep(payload: object) {
   return response.json();
 }
 interface Offer {
-  years: 1 | 10;
+  years: 1 | 2 | 10;
   price: string;
   icannFee: string;
   domain: string;
@@ -37,13 +37,15 @@ export function DomainOrder({
   site,
   lang,
   live,
+  initialYears = 1,
 }: {
   domain: string;
   site: string;
   lang: "ar" | "en";
   live: boolean;
+  initialYears?: 1 | 2 | 10;
 }) {
-  const [years, setYears] = useState<1 | 10>(1);
+  const [years, setYears] = useState<1 | 2 | 10>(initialYears);
   const [activation, setActivation] = useState("");
   const [offer, setOffer] = useState<Offer>();
   const [busy, setBusy] = useState(false);
@@ -118,8 +120,17 @@ export function DomainOrder({
                 : data.autoRenew === false
                   ? t("متوقف", "off")
                   : t("غير مؤكد", "unconfirmed"));
+        const privacy =
+          operation === "REGISTER" && offer?.domain.endsWith(".com")
+            ? t(" · خصوصية النطاق ", " · Domain privacy ") +
+              (data.privacy === true
+                ? t("مفعّلة", "enabled")
+                : data.privacy === false
+                  ? t("متوقفة", "disabled")
+                  : t("غير مؤكدة", "unconfirmed"))
+            : "";
         setStatus(
-          `${t("أكد المسجل الطلب", "Registrar confirmed order")} ${data.result.orderId} · USD ${data.result.charged}${renewal}`
+          `${t("أكد المسجل الطلب", "Registrar confirmed order")} ${data.result.orderId} · USD ${data.result.charged}${renewal}${privacy}`
         );
         if (
           version !== undefined &&
@@ -199,13 +210,16 @@ export function DomainOrder({
           <select
             className={style}
             onChange={(e) => {
-              setYears(e.target.value === "10" ? 10 : 1);
+              setYears(
+                e.target.value === "10" ? 10 : e.target.value === "2" ? 2 : 1
+              );
               setOffer(undefined);
               setStatus("");
             }}
             value={years}
           >
             <option value="1">{t("سنة", "1 year")}</option>
+            <option value="2">{t("سنتان", "2 years")}</option>
             <option value="10">{t("عشر سنوات", "10 years")}</option>
           </select>
         </label>
@@ -250,6 +264,15 @@ export function DomainOrder({
           </p>
           {live ? (
             <>
+              {offer.operation === "REGISTER" &&
+                offer.domain.endsWith(".com") && (
+                  <p>
+                    {t(
+                      "سنطلب خصوصية بيانات المالك مجانًا. يعرض الإيصال حالة التجديد التلقائي من المسجّل ولا يغيّرها.",
+                      "Free domain privacy will be requested. The receipt reports the registrar’s auto-renew setting without changing it."
+                    )}
+                  </p>
+                )}
               {offer.operation === "REGISTER" && (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {fields.map(([key, ar, en]) => (
