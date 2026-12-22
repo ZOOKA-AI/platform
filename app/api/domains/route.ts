@@ -2,6 +2,25 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { checkRegistrarDomain, normalizeDomain } from "@/lib/domains/registrar";
+import { domainWriteAccess } from "@/lib/domains/release";
+
+function ordersUnavailable() {
+  return NextResponse.json(
+    {
+      code: "DOMAIN_FULFILLMENT_NOT_READY",
+      error:
+        "التسعير متاح. التسجيل والتجديد غير متاحين حاليًا. لم يُخصم أي مبلغ.",
+    },
+    { status: 503 }
+  );
+}
+
+function writesUnavailable() {
+  return NextResponse.json(
+    { code: "PROVIDER_WRITES_DISABLED" },
+    { status: 503 }
+  );
+}
 
 const domainSchema = z
   .object({
@@ -42,6 +61,9 @@ export async function POST(request: Request) {
       ) {
         return NextResponse.json({ code: "PRODUCTION_ONLY" }, { status: 403 });
       }
+      if (body.action === "CONFIRM_ORDER" && !domainWriteAccess().orders) {
+        return ordersUnavailable();
+      }
       const { order, orderInput } = await import("@/lib/domains/commerce");
       const parsedOrder = orderInput.safeParse(body);
       if (!parsedOrder.success) {
@@ -72,6 +94,13 @@ export async function POST(request: Request) {
         .safeParse(body);
       if (!parsedSite.success) {
         return NextResponse.json({ code: "INVALID_SITE" }, { status: 400 });
+      }
+      const command = parsedSite.data.command.action;
+      if (
+        (command === "DEPLOY" || command === "ROUTE") &&
+        !domainWriteAccess().hosting
+      ) {
+        return writesUnavailable();
       }
       return await hostSite(
         context.organizationId,
@@ -142,6 +171,12 @@ export async function POST(request: Request) {
       ) {
         return NextResponse.json({ code: "INVALID_REQUEST" }, { status: 400 });
       }
+      if (
+        (action === "DNS" || action === "INITIALIZE_DNS") &&
+        !domainWriteAccess().dns
+      ) {
+        return writesUnavailable();
+      }
       const { manageDomain } = await import("@/lib/domains/manage");
       return await manageDomain(
         context.organizationId,
@@ -154,14 +189,7 @@ export async function POST(request: Request) {
     if (action === "PURCHASE" || action === "RENEW") {
       // Legacy requests carry no account quote or debit consent.
       // Never collect money for a domain we cannot register and reconcile.
-      return NextResponse.json(
-        {
-          error:
-            "اطلب عرض سعر Namecheap ثم أكد العملية من لوحة النطاقات. لم يُخصم أي مبلغ.",
-          code: "DOMAIN_FULFILLMENT_NOT_READY",
-        },
-        { status: 503 }
-      );
+      return ordersUnavailable();
     }
     try {
       const result = await checkRegistrarDomain(domain);

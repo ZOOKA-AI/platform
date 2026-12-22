@@ -31,6 +31,8 @@ export function DomainsPanel({
   lang,
   sandbox,
   owner = false,
+  dnsWrites = false,
+  launch = false,
   live = false,
   initialDomain = "",
   initialYears = 1,
@@ -38,6 +40,8 @@ export function DomainsPanel({
   lang: "ar" | "en";
   sandbox: string | null;
   owner?: boolean;
+  dnsWrites?: boolean;
+  launch?: boolean;
   live?: boolean;
   initialDomain?: string;
   initialYears?: 1 | 2 | 10;
@@ -180,8 +184,8 @@ export function DomainsPanel({
       if (action === "LINK") {
         setMessage(
           t(
-            "تم إثبات الملكية وحفظ النطاق. التوجيه وشهادة HTTPS قيد الانتظار.",
-            "Ownership verified and domain saved. Routing and HTTPS are pending."
+            "تم إثبات الملكية وحفظ النطاق. لم يبدأ إعداد التوجيه أو HTTPS.",
+            "Ownership verified and domain saved. No routing or HTTPS setup was started."
           )
         );
         setSites([]);
@@ -325,6 +329,7 @@ export function DomainsPanel({
             initialYears={domain === initialDomain ? initialYears : 1}
             key={site + domain}
             lang={lang}
+            launch={launch}
             live={live}
             site={site}
           />
@@ -337,13 +342,19 @@ export function DomainsPanel({
                 "Add the DNS TXT record, then verify to save the link."
               )}
             </p>
-            <button className={button} onClick={() => run("DNS")} type="button">
-              {t(
-                "إضافة سجل الإثبات عبر Vercel DNS",
-                "Add proof using Vercel DNS"
-              )}
-            </button>
-            {owner && live && (
+            {owner && dnsWrites && (
+              <button
+                className={button}
+                onClick={() => run("DNS")}
+                type="button"
+              >
+                {t(
+                  "إضافة سجل الإثبات عبر Vercel DNS",
+                  "Add proof using Vercel DNS"
+                )}
+              </button>
+            )}
+            {owner && dnsWrites && (
               <button
                 className={button}
                 onClick={() => run("INITIALIZE_DNS")}

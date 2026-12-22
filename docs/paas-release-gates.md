@@ -93,6 +93,22 @@ operation before the network call. Preserve pending records for reconciliation. 
 test lock cannot replace the production ledger. Tests use simulated XML, not live account evidence.
 Legacy PURCHASE and RENEW requests without verified offers always return 503.
 
+## Current release controls
+
+The server and Projects page use `lib/domains/release.ts` for separate order,
+hosting and DNS decisions. All three remain closed, including in production.
+A subscription entitlement or a connected provider does not activate them.
+The owner may request prices, save and restore private revisions and verify an
+existing deployment. Manual TXT verification remains available. No live order,
+public site deployment, provider routing or DNS write is available through this API.
+Keep the local sandbox separate.
+
+Review each capability before changing its decision. Orders require a guaranteed
+debit ceiling, reconciliation and refund evidence. Hosting needs isolated,
+cost-approved deployment and recovery tests. DNS requires safe zone handling,
+domain ownership checks and routing and HTTPS evidence. Automated launch needs
+all three decisions. The steps below describe the implementation after approval.
+
 ## Production integration candidate, pending hosted verification
 
 1. The owner can create a site in Projects → ZOOKA Sites, edit a single self-contained HTML file and restore any of five saved revisions. Saving changes does not publish. The preview blocks scripting and external assets. Site storage uses the existing Project.templateConfig JSON column. Verify its schema and runtime permissions before rollout.
