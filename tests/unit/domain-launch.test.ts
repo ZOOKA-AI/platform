@@ -4,7 +4,7 @@ import { launchRegistration } from "@/lib/domains/launch";
 const domain = "example.com";
 const deployed = { code: "SUBMITTED", state: { version: 4 } };
 const online = { code: "ONLINE" };
-const start = (send: ReturnType<typeof vi.fn>) =>
+const start = (send: Parameters<typeof launchRegistration>[3]) =>
   launchRegistration("site", domain, 1, send, vi.fn(), async () => undefined);
 test("polls readiness, DNS and TLS without replaying writes or billing", async () => {
   const send = vi.fn();
