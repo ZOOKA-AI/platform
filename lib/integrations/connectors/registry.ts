@@ -1,5 +1,10 @@
 import "server-only";
 
+import {
+  domainRows,
+  listRequest,
+  namecheapFields,
+} from "@/lib/domains/namecheap";
 import { AD_CONNECTOR_SPECS } from "@/lib/integrations/connectors/ads-registry";
 import { SHOPIFY_CONNECTOR_SETTINGS } from "@/lib/integrations/connectors/shopify";
 import {
@@ -428,29 +433,14 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
     credentialType: "token",
     credentialHintEn: "API user and key, pasted as API_USER|API_KEY",
     credentialHintAr: "مستخدم API والمفتاح بصيغة API_USER|API_KEY",
-    parse: (raw) => {
-      const [user, key] = splitCredential(raw);
-      return requireFields({ user: user ?? "", key: key ?? "" }, [
-        "user",
-        "key",
-      ]);
-    },
-    auth: { kind: "query", params: { ApiUser: "{user}", ApiKey: "{key}" } },
-    verify: {
-      method: "GET",
-      url: (f) =>
-        `https://api.namecheap.com/xml.response?ApiUser=${encodeURIComponent(f.user)}&ApiKey=${encodeURIComponent(f.key)}&UserName=${encodeURIComponent(f.user)}&ClientIp=127.0.0.1&Command=namecheap.users.getBalances`,
-    },
+    parse: namecheapFields,
+    auth: { kind: "headers", headers: { Accept: "application/xml" } },
+    verify: { ...listRequest, decode: domainRows },
     describe: (payload) => {
-      const status = String(payload["@status"] ?? "");
-      if (status && status !== "OK") {
-        throw new Error("namecheap rejected the credential");
+      if (!Array.isArray(payload.domains)) {
+        throw new Error("Namecheap verification failed");
       }
-      return {
-        accountId: null,
-        accountName: "Namecheap API",
-        extra: {},
-      };
+      return { accountId: null, accountName: "Namecheap API", extra: {} };
     },
     operations: [
       {
@@ -458,10 +448,9 @@ const CORE_CONNECTOR_SPECS: ConnectorSpec[] = [
         titleEn: "List domains",
         titleAr: "سرد النطاقات",
         kind: "read",
-        method: "GET",
-        url: (f) =>
-          `https://api.namecheap.com/xml.response?ApiUser=${encodeURIComponent(f.user)}&ApiKey=${encodeURIComponent(f.key)}&UserName=${encodeURIComponent(f.user)}&ClientIp=127.0.0.1&Command=namecheap.domains.getList&PageSize=20`,
-        responseKind: "text",
+        ...listRequest,
+        decode: domainRows,
+        collectionPath: "domains",
         docsUrl:
           "https://www.namecheap.com/support/api/methods/domains/get-list/",
       },

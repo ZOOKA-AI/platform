@@ -142,7 +142,16 @@ test("compound credentials parse into the fields their URLs need", () => {
   const namecheap = requireTestFixture(getConnectorSpec("namecheap"));
   const ncFields = namecheap.parse("helmy|key-123");
   assert.equal(ncFields.user, "helmy");
-  assert.match(namecheap.verify.url(ncFields), /ApiUser=helmy/);
+  vi.stubEnv("NAMECHEAP_CLIENT_IP", "203.0.113.8");
+  try {
+    assert.equal(
+      namecheap.verify.url(ncFields),
+      "https://api.namecheap.com/xml.response"
+    );
+    assert.match(namecheap.verify.body?.(ncFields) ?? "", /ApiUser=helmy/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test("auth strategies produce the exact headers the providers expect", () => {
@@ -228,6 +237,7 @@ test("every connector is documented and wired into the secure card", () => {
     "linkedin_ads",
     "lovable",
     "meta_ads",
+    "namecheap",
     "notion",
     "pinterest_ads",
     "reddit_ads",
@@ -246,8 +256,7 @@ test("every connector is documented and wired into the secure card", () => {
     assert.ok(definition, `${id} missing from TOKEN_PROVIDERS`);
     assert.ok(definition.validateUrl, `${id} has no validation endpoint`);
   }
-  // Namecheap cannot validate from our egress, so it must not offer a card.
-  assert.equal("namecheap" in TOKEN_PROVIDERS, false);
+  assert.equal(TOKEN_PROVIDERS.namecheap.validateMethod, "POST");
 });
 
 test("matrix reflects code, and never claims an unperformed verification", () => {
@@ -452,4 +461,54 @@ test("Shopify keeps the monthly cap and refuses credentials without a myshopify.
   const result = await verifyConnectorConnection(SHOPIFY_READ);
   assert.equal(result.ok, false);
   assert.equal(catalog.guardedFetch.mock.calls.length, 0);
+});
+
+test("Namecheap checks authenticated XML and keeps unrelated response fields out of tools", async () => {
+  const input = {
+    workspaceId: "org_1",
+    providerId: "namecheap",
+    operationId: "list_domains",
+  };
+  const xml =
+    '<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.getList"><DomainGetListResult><Domain Name="example.com" Expires="12/31/2027" AutoRenew="true" IsExpired="false" User="not-for-tools"/></DomainGetListResult></CommandResponse></ApiResponse>';
+  catalog.tokens = { accessToken: "fixture|test-fixture" };
+  catalog.used = 0;
+  try {
+    vi.stubEnv("NAMECHEAP_CLIENT_IP", "127.0.0.1");
+    assert.equal((await runConnectorOperation(input)).ok, false);
+    vi.stubEnv("NAMECHEAP_CLIENT_IP", "203.0.113.8");
+    catalog.guardedFetch.mockResolvedValueOnce(new Response(xml));
+    assert.equal((await verifyConnectorConnection(input)).ok, true);
+    catalog.guardedFetch.mockResolvedValueOnce(new Response(xml));
+    const result = await runConnectorOperation(input);
+    assert.ok(result.ok);
+    assert.deepEqual(result.summary, {
+      items: [
+        {
+          name: "example.com",
+          expires: "12/31/2027",
+          expired: false,
+          autoRenew: true,
+        },
+      ],
+      count: 1,
+    });
+    const [url, init] = catalog.guardedFetch.mock.lastCall ?? [];
+    assert.equal(url, "https://api.namecheap.com/xml.response");
+    assert.equal(init.method, "POST");
+    assert.equal(new URLSearchParams(init.body).get("ClientIp"), "203.0.113.8");
+    for (const invalid of [
+      xml.replace("OK", "ERROR"),
+      xml.replace("getList", "create"),
+      xml.slice(0, -2),
+      "<ApiResponse Status='OK'/>",
+      `<!DOCTYPE a>${xml}`,
+    ]) {
+      catalog.guardedFetch.mockResolvedValueOnce(new Response(invalid));
+      assert.equal((await runConnectorOperation(input)).ok, false);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    catalog.tokens = null;
+  }
 });

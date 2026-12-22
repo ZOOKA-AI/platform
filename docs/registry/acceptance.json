@@ -259,6 +259,12 @@
       "title": "ZOOKA MASTER ENGINEERING EXECUTION V6.0 — stable release #587, no additional cost, final owner approval",
       "date": "2026-12-20",
       "source": "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7877948294"
+    },
+    {
+      "id": "ORD-040",
+      "title": "ZOOKA Domains for the unified release, Namecheap connector and no-cost acceptance",
+      "date": "2026-12-22",
+      "source": "Owner request in the ZOOKA Domains implementation session, local candidate for #587"
     }
   ],
   "requirements": [
@@ -1084,10 +1090,10 @@
       "source": "ZOOKA_UNIVERSAL_DIGITAL_FACTORY",
       "requirement": "بحث النطاقات وتسجيلها بتفويض مالي، نطاقات فرعية ضمن الموارد المجانية، ربط الاستضافة وDNS وSSL وإعداد البريد التجاري.",
       "owner": "هندسة المصنع والنطاقات",
-      "status": "OPEN",
-      "acceptance": "نفّذ تحقق توافر وربط نطاق فرعي مصرح، وأثبت سجلات DNS وشهادة HTTPS وتحقق البريد. اختبر الحجز ورفض شراء غير مفوض دون إجراء شراء حقيقي.",
-      "evidence": [],
-      "orders": ["ORD-025"]
+      "status": "IN_PROGRESS",
+      "acceptance": "نفّذ تحقق توافر وربط نطاق فرعي مصرح، وأثبت سجلات DNS وشهادة HTTPS وتحقق البريد. اختبر الحجز ورفض شراء غير مفوض دون إجراء شراء حقيقي. اختبر موصل Namecheap لكل مساحة، والتسجيل والتجديد والإدارة والربط من داخل زوكا. لا تفعيل مالي قبل إثبات التسعير والموافقة والتسوية والاسترداد.",
+      "evidence": ["docs/paas-release-gates.md", "tests/unit/zooka-domains.test.ts", "tests/unit/namecheap-token-route.test.ts"],
+      "orders": ["ORD-025", "ORD-040"]
     },
     {
       "id": "ADD-FACTORY-DELIVERY",

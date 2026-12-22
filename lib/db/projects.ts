@@ -76,10 +76,14 @@ export async function attachDomain(
   customDomain: string
 ) {
   const q = sql();
-  const rows = await q<ProjectRow[]>`
-    UPDATE "Project"
-    SET "customDomain" = ${customDomain}, "updatedAt" = now()
-    WHERE "id" = ${projectId} AND "organizationId" = ${organizationId}
-    RETURNING "id", "organizationId", "name", "subdomain", "customDomain", "status"`;
-  return rows[0] ?? null;
+  return q.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${customDomain},0))`;
+    const rows = await tx<ProjectRow[]>`
+      UPDATE "Project" SET "customDomain"=${customDomain},"updatedAt"=now()
+      WHERE "id"=${projectId} AND "organizationId"=${organizationId}
+      AND "status"='CREATING' AND "customDomain" IS NULL
+      AND NOT EXISTS (SELECT 1 FROM "Project" WHERE lower("customDomain")=${customDomain})
+      RETURNING "id","organizationId","name","subdomain","customDomain","status"`;
+    return rows[0] ?? null;
+  });
 }

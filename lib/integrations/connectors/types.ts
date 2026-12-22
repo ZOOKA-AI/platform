@@ -26,6 +26,7 @@ export interface ConnectorOperation {
   body?: (fields: Record<string, string>) => string;
   contentType?: string;
   /** Field in the JSON payload that carries the rows, for compact summaries. */
+  decode?: (body: string) => Record<string, unknown>;
   collectionPath?: string;
   requiredCredentialField?: string;
   /** Some providers answer XML (Namecheap); the executor then returns raw text. */
@@ -55,6 +56,7 @@ export interface ConnectorSpec {
   parse: (raw: string) => Record<string, string>;
   auth: ConnectorAuth;
   verify: {
+    decode?: (body: string) => Record<string, unknown>;
     method: "GET" | "POST";
     url: (f: Record<string, string>) => string;
     body?: (f: Record<string, string>) => string;

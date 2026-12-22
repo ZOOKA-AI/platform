@@ -38,7 +38,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `cloudflare` | Cloudflare | dev | available | connector | 0 |
 | `github` | GitHub | dev | available | OAuth, platform-managed | 13 |
 | `lovable` | Lovable | dev | available | connector | 0 |
-| `namecheap` | Namecheap | dev | coming_soon | connector | 0 |
+| `namecheap` | Namecheap | dev | available | connector | 0 |
 | `supabase` | Supabase | dev | available | token | 0 |
 | `vercel` | Vercel | dev | available | OAuth | 0 |
 | `plaid` | Plaid / Open Banking | finance | coming_soon | — | 0 |

@@ -83,8 +83,8 @@ async function POSTImpl(
         {
           method: definition.validateMethod ?? "GET",
           headers: {
-            ...definition.auth(token),
             Accept: "application/json",
+            ...definition.auth(token),
             "User-Agent": "zooka-ai",
             ...(definition.validateMethod === "POST"
               ? {
@@ -125,8 +125,10 @@ async function POSTImpl(
           { status: 502 }
         );
       }
-      const payload = (await response.json()) as Record<string, unknown>;
       try {
+        const payload = definition.decode
+          ? definition.decode(await response.text())
+          : ((await response.json()) as Record<string, unknown>);
         account = definition.describe(payload);
         validatedToken = definition.tokenToPersist?.(payload, token) ?? token;
       } catch {
@@ -170,7 +172,10 @@ async function POSTImpl(
       }
       throw error;
     }
-    if (provider === "ryze" && !encryptedRoundTrip) {
+    if (
+      (provider === "ryze" || provider === "namecheap") &&
+      !encryptedRoundTrip
+    ) {
       return NextResponse.json({ error: "storage_failed" }, { status: 500 });
     }
     return NextResponse.json({

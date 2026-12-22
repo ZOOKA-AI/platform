@@ -121,7 +121,10 @@ function summarize(
   if (operation.collectionPath) {
     const value = payload[operation.collectionPath];
     if (Array.isArray(value)) {
-      return { items: compactRows(value), count: value.length };
+      return {
+        items: compactRows(value, operation.id === "list_domains" ? 100 : 5),
+        count: value.length,
+      };
     }
     if (value && typeof value === "object") {
       const nested = Object.values(value as Record<string, unknown>).find(
@@ -382,7 +385,13 @@ export async function runConnectorOperation(input: {
     );
     let payload: Record<string, unknown> | undefined;
     let failure = result.ok ? null : `provider returned ${result.status}`;
-    if (!failure && operation.mapResponse) {
+    if (!failure && operation.decode) {
+      try {
+        payload = operation.decode(result.body);
+      } catch {
+        failure = "Invalid provider response";
+      }
+    } else if (!failure && operation.mapResponse) {
       try {
         payload = operation.mapResponse(safeJson(result.body));
       } catch (error) {
@@ -553,7 +562,11 @@ export async function verifyConnectorConnection(input: {
         code: "provider_error",
       };
     }
-    const described = spec.describe(safeJson(result.body));
+    const described = spec.describe(
+      spec.verify.decode
+        ? spec.verify.decode(result.body)
+        : safeJson(result.body)
+    );
     await runDb(() =>
       appendAudit({
         workspaceId: input.workspaceId,

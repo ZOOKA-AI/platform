@@ -301,10 +301,10 @@ export const INTEGRATION_PROVIDERS: IntegrationProvider[] = [
     nameAr: "نيم تشيب",
     category: "dev",
     description:
-      "Read domains and DNS from the tenant Namecheap account. Blocked until Namecheap allowlists the egress IP.",
+      "Read domain expiry and renewal status after allowlisting the server IP.",
     descriptionAr:
-      "قراءة النطاقات وDNS من حساب نيم تشيب للمستأجر. محجوب حتى يسمح Namecheap بعنوان IP الصادر.",
-    status: "coming_soon",
+      "اقرأ مواعيد انتهاء النطاقات وحالة التجديد بعد السماح بعنوان الخادم.",
+    status: "available",
     managed: false,
   },
   {

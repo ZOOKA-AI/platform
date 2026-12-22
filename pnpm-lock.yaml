@@ -326,6 +326,9 @@ importers:
       resumable-stream:
         specifier: ^2.2.10
         version: 2.2.10
+      saxes:
+        specifier: 5.0.1
+        version: 5.0.1
       server-only:
         specifier: ^0.0.1
         version: 0.0.1

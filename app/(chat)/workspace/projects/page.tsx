@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-
+import { DomainsPanel } from "@/components/domains-panel";
 import { ProjectConsole } from "@/components/project-console";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { sandboxDomain } from "@/lib/domains/sandbox";
 import { getLang } from "@/lib/i18n";
 
 export default async function WorkspaceProjectsPage() {
@@ -26,6 +27,16 @@ export default async function WorkspaceProjectsPage() {
             : "A project groups its assigned agents, tasks, and execution evidence. Removing a project preserves the execution history."}
         </p>
       </header>
+      {canManage ? (
+        <DomainsPanel
+          lang={lang}
+          sandbox={
+            context.role === "owner"
+              ? sandboxDomain(context.organizationId)
+              : null
+          }
+        />
+      ) : null}
       <ProjectConsole canManage={canManage} lang={lang} />
     </main>
   );

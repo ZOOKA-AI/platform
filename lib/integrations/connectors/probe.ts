@@ -548,7 +548,13 @@ async function probeToken(
         },
         { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } }
       );
-      return { status: response.status, payload: await readJson(response) };
+      return {
+        status: response.status,
+        payload:
+          response.ok && definition.decode
+            ? definition.decode(await response.text())
+            : await readJson(response),
+      };
     });
 
   let outcome = await call(raw);

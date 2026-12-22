@@ -61,3 +61,32 @@ No hosting infrastructure, domains, payment configuration, credentials or
 production migrations were changed by this source work. The reference web
 page supplied by the user was not independently inspectable; no claim of design
 or functionality parity is made.
+
+## ZOOKA Domains · unified candidate #587
+
+Open Projects → ZOOKA Domains as the workspace owner or administrator.
+CHECK still uses Vercel. Namecheap is a separate account connection in Settings → Integrations.
+The service requires a stable server IPv4 configured as NAMECHEAP_CLIENT_IP and allowlisted on the Namecheap account.
+Use the secure connection card only. Its verification and list read use HTTPS POST to namecheap.domains.getList.
+The operator must check the owner's API eligibility before rollout. A catalogue entry does not prove connectivity.
+The panel shows up to 100 domains ordered by expiration. Auto-renew is reported, not changed.
+The platform sends no automatic renewal request.
+
+For an existing site project in CREATING, generate the project-specific TXT record.
+The DNS operator must currently publish that record. Verify and attach checks the live record
+before conditionally saving the domain. Recheck control before provisioning. Existing bindings
+are not replaced. Confirm database permissions and enforce global uniqueness across tenants before
+enabling routing. Routing, certificate issuance and provider DNS edits are still pending.
+
+### Local sandbox acceptance
+
+The sandbox controls are restricted to a local non-production owner session, with server-only
+NAMECHEAP_SANDBOX_WORKSPACE, NAMECHEAP_SANDBOX_DOMAIN (one ASCII .com, .net or .org),
+NAMECHEAP_SANDBOX_USER and NAMECHEAP_SANDBOX_KEY from a dedicated sandbox account.
+Allowlist the development egress IPv4 and configure NAMECHEAP_CLIENT_IP. Never share a production key.
+Enter the exact configured test domain in Projects to show the one-year test controls.
+Registration uses synthetic contact data. Confirm the sandbox order and expiry independently
+in the test account before attempting renewal. The local .zooka-sandbox directory locks each
+operation before the network call. Preserve pending records for reconciliation. This single-machine
+test lock cannot replace the production ledger. Tests use simulated XML, not live account evidence.
+PURCHASE and RENEW always return 503. No billing session, real purchase or renewal is enabled.

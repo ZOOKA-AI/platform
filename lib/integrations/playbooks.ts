@@ -604,8 +604,9 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
   },
   {
     providerId: "namecheap",
-    selfServe: false,
-    connection: "blocked",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "namecheap",
     credentialEn: "Namecheap API user + key, with the egress IP allowlisted",
     credentialAr: "مستخدم ومفتاح Namecheap API مع السماح لعنوان IP الصادر",
     prerequisites: [
@@ -624,20 +625,18 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "فعّل وصول API وانسخ مستخدم API والمفتاح.",
       },
       {
-        en: "Add the egress IP shown by our diagnostic to the allowlist in the same screen.",
-        ar: "أضف عنوان IP الصادر الذي يعرضه تشخيصنا إلى قائمة السماح في نفس الشاشة.",
+        en: "Allowlist the fixed outbound IPv4 address provided by your operator.",
+        ar: "أضف عنوان IPv4 الثابت للخادم الذي يوفره مسؤول المنصة إلى قائمة السماح.",
       },
       {
-        en: "Until the IP is allowlisted the connector cannot answer at all, so the card stays closed instead of failing silently.",
-        ar: "قبل السماح للـIP لا يستطيع الموصل الرد إطلاقًا، لذلك يبقى الكارت مغلقًا بدل الفشل الصامت.",
+        en: "Enter API_USER|API_KEY in the secure connection form only.",
+        ar: "أدخل API_USER|API_KEY في نموذج الربط الآمن فقط.",
       },
     ],
-    verifyEn:
-      "namecheap.users.getBalances over HTTPS with the client IP sent explicitly.",
-    verifyAr:
-      "نداء namecheap.users.getBalances عبر HTTPS مع إرسال IP العميل صراحةً.",
-    limitsEn: "Blocked by the IP allowlist today; reads only when it opens.",
-    limitsAr: "محجوب بقائمة السماح اليوم؛ قراءة فقط عند فتحها.",
+    verifyEn: "Verify namecheap.domains.getList over HTTPS.",
+    verifyAr: "التحقق من قائمة النطاقات عبر اتصال مشفر.",
+    limitsEn: "Read only. Registration and renewal are disabled.",
+    limitsAr: "للقراءة فقط. التسجيل والتجديد غير مفعّلين.",
     docsUrl: "https://www.namecheap.com/support/api/",
   },
   {
