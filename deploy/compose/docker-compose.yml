@@ -16,10 +16,30 @@ name: zooka
 
 x-app-env: &app-env
   DATABASE_URL: postgres://${POSTGRES_USER:-zooka}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-zooka}
+  DATABASE_URL_TENANT: ${DATABASE_URL_TENANT:-}
+  DATABASE_URL_SERVICE: ${DATABASE_URL_SERVICE:-}
+  DATABASE_URL_PLATFORM: ${DATABASE_URL_PLATFORM:-}
+  TENANT_RLS_ENABLED: ${TENANT_RLS_ENABLED:-}
+  DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
+  DATABASE_SSL: ${DATABASE_SSL:-prefer}
   PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
   AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
   STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
   STORAGE_LOCAL_DIR: /data/storage
+  STORAGE_PUBLIC_BASE_URL: ${STORAGE_PUBLIC_BASE_URL:-}
+  MODEL_PROVIDER: ${MODEL_PROVIDER:-}
+  MODEL_ID: ${MODEL_ID:-}
+  MODEL_BASE_URL: ${MODEL_BASE_URL:-}
+  MODEL_API_KEY: ${MODEL_API_KEY:-}
+  MODEL_TIMEOUT_MS: ${MODEL_TIMEOUT_MS:-}
+  ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+  ALERT_COOLDOWN_MINUTES: ${ALERT_COOLDOWN_MINUTES:-}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-}
 
 services:
   postgres:
@@ -62,9 +82,18 @@ services:
       NODE_ENV: production
       PORT: "3000"
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      # Loopback by default; set WEB_BIND_HOST=0.0.0.0 only behind a trusted reverse proxy.
+      - "${WEB_BIND_HOST:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     volumes:
       - storage:/data/storage
+    # /api/health requires an authenticated session in this deployment. Use the
+    # public liveness endpoint so Docker health reflects process availability.
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://' + require('os').hostname() + ':3000/ping').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     depends_on:
       postgres:
         condition: service_healthy
@@ -123,8 +152,8 @@ services:
     volumes:
       - minio-data:/data
     ports:
-      - "${MINIO_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "${MINIO_BIND_HOST:-127.0.0.1}:${MINIO_PORT:-9000}:9000"
+      - "${MINIO_BIND_HOST:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
 
 volumes:
   postgres-data:
