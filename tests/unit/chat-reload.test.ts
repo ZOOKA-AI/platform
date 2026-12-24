@@ -3,6 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PATCH } from "@/app/(chat)/api/chat/[id]/denial/route";
 import { GET } from "@/app/(chat)/api/chat/[id]/stream/route";
 import { Chat } from "@/components/chat";
+import {
+  checkReturningConnection,
+  rememberLastUserMessage,
+  savePendingTask,
+} from "@/lib/agent/pending-task";
 import { rebuildApprovalHistory } from "@/lib/ai/approval-history";
 import type { ChatMessage } from "@/lib/types";
 import { createClientComponentRoot } from "../support/client-component-dom";
@@ -738,4 +743,90 @@ it("keeps the original code scope on manual retries without attaching it to an o
   const next = new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
   expect(next.has("x-zooka-document-author")).toBe(false);
   expect(next.has("x-zooka-document-workspace")).toBe(false);
+});
+
+function connectorStorage() {
+  const values = new Map<string, string>();
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+  });
+}
+
+it.each([false, true])(
+  "actual Chat supersedes a pending OAuth request when sending (fileOnly=%s)",
+  async (fileOnly) => {
+    connectorStorage();
+    await mount([user, saved]);
+    rememberLastUserMessage(chatId, "Old request", "old-message");
+    savePendingTask(chatId, "gmail");
+    fetchMock.mockResolvedValue(
+      Response.json({ code: "rate_limit:chat" }, { status: 429 })
+    );
+    await act(async () => {
+      await fixture.send({
+        role: "user",
+        parts: fileOnly
+          ? [
+              {
+                type: "file",
+                mediaType: "image/png",
+                url: "https://fixture.invalid/image.png",
+                filename: "image.png",
+              },
+            ]
+          : [{ type: "text", text: "New request" }],
+      });
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    if (fileOnly) {
+      expect(savePendingTask(chatId, "gmail")).toBeNull();
+    } else {
+      expect(savePendingTask(chatId, "gmail")).toMatchObject({
+        text: "New request",
+      });
+    }
+  }
+);
+
+it("actual retry invalidates a slow OAuth probe before regeneration settles", async () => {
+  connectorStorage();
+  vi.stubGlobal("navigator", { onLine: true, userAgent: "test" });
+  await mount([user, saved]);
+  fetchMock.mockResolvedValue(
+    Response.json({ code: "rate_limit:chat" }, { status: 429 })
+  );
+  await act(async () => {
+    await fixture.send({
+      role: "user",
+      parts: [{ type: "text", text: "Current request" }],
+    });
+  });
+  expect(fixture.status).toBe("error");
+  savePendingTask(chatId, "gmail");
+  let finish: ((response: Response) => void) | undefined;
+  fetchMock.mockImplementation(async (url) => {
+    if (String(url).endsWith("/probe")) {
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    }
+    return Response.json({ code: "rate_limit:chat" }, { status: 429 });
+  });
+  const checking = checkReturningConnection(chatId, "google_drive");
+  await act(async () => {
+    fixture.retry();
+  });
+  if (!finish) {
+    throw new Error("Probe did not start");
+  }
+  finish(Response.json({ providerId: "gmail", state: "VERIFIED", ok: true }));
+  expect(await checking).toMatchObject({ verified: true, task: null });
+  expect(
+    fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/probe"))
+  ).toHaveLength(1);
 });

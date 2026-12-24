@@ -1,4 +1,8 @@
-import { connectorSettingsHref, safeReturnPath } from "@/lib/integrations/settings-link";
+import {
+  connectorSettingsHref,
+  safeReturnPath,
+} from "@/lib/integrations/settings-link";
+
 export { safeReturnPath } from "@/lib/integrations/settings-link";
 
 /**
@@ -189,19 +193,32 @@ export function needsReauthorization(state: ConnectorState): boolean {
 
 /** Providers whose official consent screen is reached through /api/integrations/<id>/connect. */
 const OAUTH_CONNECT = new Set(["github", "vercel", "x", "meta", "linkedin"]);
-export type WorkspaceGoogleProvider = "gmail" | "google_drive" | "google_calendar";
+export type WorkspaceGoogleProvider =
+  "gmail" | "google_drive" | "google_calendar";
 
-/** A same-origin chat path, or null. Anything else (absolute URL, //host, ..) is refused. */
-export function safeReturnPath(
-  value: string | null | undefined
-): string | null {
-  if (!value) {
-    return null;
+const googleProducts: Record<WorkspaceGoogleProvider, string> = {
+  gmail: "gmail",
+  google_drive: "drive",
+  google_calendar: "calendar",
+};
+
+export function googleConnectUrl(
+  provider: WorkspaceGoogleProvider | null,
+  returnTo?: string | null,
+  access?: "read" | "full"
+) {
+  const query = new URLSearchParams();
+  const back = safeReturnPath(returnTo ?? null);
+  if (back) {
+    query.set("returnTo", back);
   }
-  if (!/^\/chat\/[A-Za-z0-9-]{1,64}$/.test(value) && value !== "/") {
-    return null;
+  if (provider) {
+    query.set("product", googleProducts[provider]);
   }
-  return value;
+  if (access === "read" && provider !== "google_calendar") {
+    query.set("access", "read");
+  }
+  return `/api/integrations/google-drive/connect${query.size ? `?${query}` : ""}`;
 }
 
 /**
@@ -217,7 +234,11 @@ export function reauthorizationUrl(
     const query = back ? `?returnTo=${encodeURIComponent(back)}` : "";
     return `/api/integrations/${providerId}/connect${query}`;
   }
-  if (providerId === "gmail" || providerId === "google_drive" || providerId === "google_calendar") {
+  if (
+    providerId === "gmail" ||
+    providerId === "google_drive" ||
+    providerId === "google_calendar"
+  ) {
     return googleConnectUrl(providerId, back);
   }
   if (providerId === "tiktok") {

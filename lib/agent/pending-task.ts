@@ -20,20 +20,29 @@ export interface PendingTask {
   at: number;
 }
 
-type LastUserMessage = {
+interface LastUserMessage {
   version: 1;
   text: string;
   revision: string;
   messageId: string | null;
-};
+}
 
 function lastUserMessage(raw: string | null): LastUserMessage | null {
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   try {
     const value = JSON.parse(raw) as Partial<LastUserMessage> | null;
-    if (value?.version !== 1 || typeof value.text !== "string" || !value.text.trim() ||
-        typeof value.revision !== "string" || !value.revision ||
-        (value.messageId !== null && typeof value.messageId !== "string")) return null;
+    if (
+      value?.version !== 1 ||
+      typeof value.text !== "string" ||
+      !value.text.trim() ||
+      typeof value.revision !== "string" ||
+      !value.revision ||
+      (value.messageId !== null && typeof value.messageId !== "string")
+    ) {
+      return null;
+    }
     return value as LastUserMessage;
   } catch {
     // Legacy plain text cannot identify a particular send and must not enable auto-replay.
@@ -70,10 +79,14 @@ export function clearConnectorDraft(chatId: string) {
   }
 }
 
-/** Called on ordinary user sends: the latest request in this chat. */
-export function rememberLastUserMessage(chatId: string, text: string): void {
+/** A stable message id makes repeated saves idempotent; callers without one represent a new send. */
+export function rememberLastUserMessage(
+  chatId: string,
+  text: string,
+  messageId?: string
+): void {
   const s = store();
-  if (!s || !text.trim()) {
+  if (!s) {
     return;
   }
   try {
@@ -86,7 +99,13 @@ export function rememberLastUserMessage(chatId: string, text: string): void {
     const previous = lastUserMessage(s.getItem(LAST + chatId));
     const boundedText = text.slice(0, MAX_TEXT);
     const identity = messageId?.trim() || null;
-    if (identity && previous?.messageId === identity && previous.text === boundedText) return;
+    if (
+      identity &&
+      previous?.messageId === identity &&
+      previous.text === boundedText
+    ) {
+      return;
+    }
     const message: LastUserMessage = {
       version: 1,
       text: boundedText,
@@ -96,23 +115,36 @@ export function rememberLastUserMessage(chatId: string, text: string): void {
     s.setItem(LAST + chatId, JSON.stringify(message));
   } catch {
     // A failed save must not leave an older request eligible for replay.
-    try { s.removeItem(LAST + chatId); } catch { /* storage blocked */ }
+    try {
+      s.removeItem(LAST + chatId);
+    } catch {
+      /* storage blocked */
+    }
   }
 }
 
 /** An explicit send, edit or retry supersedes even an identical earlier request. */
 export function supersedePendingTask(chatId: string): void {
   const s = store();
-  if (!s) return;
+  if (!s) {
+    return;
+  }
   try {
     s.removeItem(PENDING + chatId);
     const message = lastUserMessage(s.getItem(LAST + chatId));
     if (message) {
       // Keep the current text for a later repair; invalidate an already-running probe by identity.
-      s.setItem(LAST + chatId, JSON.stringify({ ...message, revision: crypto.randomUUID() }));
+      s.setItem(
+        LAST + chatId,
+        JSON.stringify({ ...message, revision: crypto.randomUUID() })
+      );
     }
   } catch {
-    try { s.removeItem(LAST + chatId); } catch { /* storage blocked */ }
+    try {
+      s.removeItem(LAST + chatId);
+    } catch {
+      /* storage blocked */
+    }
   }
 }
 
@@ -127,15 +159,16 @@ export function savePendingTask(
     return null;
   }
   try {
-    const text = s.getItem(LAST + chatId);
-    if (!text) {
+    const message = lastUserMessage(s.getItem(LAST + chatId));
+    if (!message) {
       return null;
     }
     const task: PendingTask = {
       chatId,
       provider: connectFlowProvider(provider),
       requestedProvider: provider,
-      text,
+      messageRevision: message.revision,
+      text: message.text,
       at: now,
     };
     s.setItem(PENDING + chatId, JSON.stringify(task));
@@ -149,7 +182,8 @@ export function savePendingTask(
 export function takePendingTask(
   chatId: string,
   provider: string,
-  now = Date.now()
+  now = Date.now(),
+  grantedGoogleProducts: string[] | null = null
 ): PendingTask | null {
   const s = store();
   if (!s) {
@@ -177,6 +211,11 @@ export function takePendingTask(
     ) {
       return null;
     }
+    // Existing pending records have no send identity. Verify the connection, but never replay them.
+    if (typeof task.messageRevision !== "string" || !task.messageRevision) {
+      s.removeItem(PENDING + chatId);
+      return null;
+    }
     const age = now - task.at;
     if (age < 0 || age > PENDING_TASK_MAX_AGE_MS) {
       s.removeItem(PENDING + chatId);
@@ -192,11 +231,19 @@ export function takePendingTask(
     ) {
       return null;
     }
+    if (grantedGoogleProducts !== null && task.provider === "google_drive") {
+      if (!grantedGoogleProducts.includes(requestedProvider)) {
+        return null;
+      }
+    } else if (provider !== "google_drive" && requestedProvider !== provider) {
+      return null;
+    }
     s.removeItem(PENDING + chatId);
     return {
       chatId,
       provider: task.provider,
       requestedProvider,
+      messageRevision: task.messageRevision,
       text: task.text,
       at: task.at,
     };
@@ -232,9 +279,11 @@ function canResumeTask(task: PendingTask): boolean {
     const age = Date.now() - task.at;
     const last = lastUserMessage(s.getItem(`${LAST}${task.chatId}`));
     return (
-      age >= 0 && age <= PENDING_TASK_MAX_AGE_MS &&
+      age >= 0 &&
+      age <= PENDING_TASK_MAX_AGE_MS &&
       s.getItem(`${PENDING}${task.chatId}`) === null &&
-      last?.revision === task.messageRevision && last.text === task.text
+      last?.revision === task.messageRevision &&
+      last.text === task.text
     );
   } catch {
     return false;
@@ -244,9 +293,20 @@ function canResumeTask(task: PendingTask): boolean {
 /** Verify the actual requested product before the chat resends a task after OAuth. */
 export async function checkReturningConnection(
   chatId: string,
-  callbackProvider: string
+  callbackProvider: string,
+  googleProducts?: string | null
 ) {
-  const task = takePendingTask(chatId, callbackProvider);
+  // Callback parameters identify candidate products. Only the matching live
+  // product read below can authorize resuming a still-current request.
+  const granted =
+    googleProducts == null
+      ? null
+      : googleProducts
+          .split(",")
+          .filter((id) =>
+            ["google_drive", "gmail", "google_calendar"].includes(id)
+          );
+  const task = takePendingTask(chatId, callbackProvider, Date.now(), granted);
   const provider = task?.requestedProvider ?? callbackProvider;
   let state: string | null = null;
   let httpStatus: number | null = null;
@@ -269,8 +329,11 @@ export async function checkReturningConnection(
       httpStatus = result.httpStatus ?? null;
       if (response.ok && result.ok === true && state === "VERIFIED") {
         return {
-          verified: true, provider, task: task && canResumeTask(task) ? task : null,
-          state, httpStatus,
+          verified: true,
+          provider,
+          task: task && canResumeTask(task) ? task : null,
+          state,
+          httpStatus,
         };
       }
     }

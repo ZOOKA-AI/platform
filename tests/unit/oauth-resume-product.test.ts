@@ -34,7 +34,7 @@ it.each(["gmail", "google_calendar", "google_drive"])(
     expect(task?.requestedProvider).toBe(product);
     restorePendingTask(requireTestFixture(task));
     expect(
-      takePendingTask(chatId, "google_drive", 102)?.requestedProvider
+      takePendingTask(chatId, "google_drive", now + 2)?.requestedProvider
     ).toBe(product);
   }
 );
@@ -45,12 +45,10 @@ it("never auto-resumes a legacy Google task whose original product is unknown", 
   expect(takePendingTask(chatId, "google_drive", 101)).toBeNull();
 });
 
-it("can still resume a legacy single-product task", () => {
+it("does not resume a legacy single-product task without a send identity", () => {
   const legacy = { chatId, provider: "github", text: "my task", at: 100 };
   storage.set(`zooka:pending-task:${chatId}`, JSON.stringify(legacy));
-  expect(takePendingTask(chatId, "github", 101)?.requestedProvider).toBe(
-    "github"
-  );
+  expect(takePendingTask(chatId, "github", 101)).toBeNull();
 });
 
 it.each(["gmail", "google_calendar"])(

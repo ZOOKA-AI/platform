@@ -35,6 +35,7 @@ import {
   checkReturningConnection,
   clearConnectorDraft,
   rememberLastUserMessage,
+  supersedePendingTask,
 } from "@/lib/agent/pending-task";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
@@ -219,7 +220,7 @@ export function Chat({
     status,
     stop: stopRequest,
     clearError,
-    regenerate,
+    regenerate: rawRegenerate,
     resumeStream,
     addToolApprovalResponse: submitDecision,
   } = useChat<ChatMessage>({
@@ -469,6 +470,14 @@ export function Chat({
     },
   });
 
+  const regenerate = useCallback<typeof rawRegenerate>(
+    (...args) => {
+      supersedePendingTask(id);
+      return rawRegenerate(...args);
+    },
+    [id, rawRegenerate]
+  );
+
   // Both composers can receive a tap before React renders the submitted
   // state. Claim the retry synchronously and never interrupt read-only recovery.
   const retryResponse = useCallback(() => {
@@ -491,6 +500,8 @@ export function Chat({
 
   const sendMessage = useCallback<typeof rawSendMessage>(
     async (...args) => {
+      // Invalidate an outstanding OAuth probe synchronously, before any save can yield.
+      supersedePendingTask(id);
       // The denial endpoint can only update the last assistant message.
       // Keep that turn current until all outstanding writes have settled.
       while (pendingDenials.current.size) {
@@ -512,7 +523,7 @@ export function Chat({
         agentRunPendingRef.current = true;
       }
       const sent = args[0] as
-        | { parts?: Array<{ type: string; text?: string }> }
+        | { id?: string; parts?: Array<{ type: string; text?: string }> }
         | undefined;
       const sentText = (sent?.parts ?? [])
         .filter((part) => part.type === "text")
@@ -520,8 +531,8 @@ export function Chat({
         .join("\n");
       if (hasCodeScope(new Headers(args[1]?.headers))) {
         clearConnectorDraft(id);
-      } else if (sentText) {
-        rememberLastUserMessage(id, sentText);
+      } else {
+        rememberLastUserMessage(id, sentText, sent?.id);
       }
       decisions.current.clear();
       return rawSendMessage(...args);
@@ -702,14 +713,6 @@ export function Chat({
     []
   );
 
-  const regenerate = useCallback<typeof rawRegenerate>(
-    (...args) => {
-      supersedePendingTask(id);
-      return rawRegenerate(...args);
-    },
-    [id, rawRegenerate],
-  );
-
   // Back from a provider's consent screen (?connected=<provider> or ?connect_error=<provider>):
   // check the connection live, then resume the request that needed it. A failed check keeps the
   // request so Repair can resume it later; nothing is resent without a VERIFIED connection.
@@ -732,33 +735,35 @@ export function Chat({
       });
       return;
     }
-    checkReturningConnection(id, connected as string).then(
-      ({ verified, provider, task, state, httpStatus }) => {
-        if (verified) {
-          toast({
-            type: "success",
-            description:
-              lang === "ar"
-                ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}`
-                : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
-          });
-          if (task) {
-            sendMessage({
-              role: "user",
-              parts: [{ type: "text", text: task.text }],
-            });
-          }
-          return;
-        }
+    checkReturningConnection(
+      id,
+      connected as string,
+      searchParams.get("googleProducts")
+    ).then(({ verified, provider, task, state, httpStatus }) => {
+      if (verified) {
         toast({
-          type: "error",
+          type: "success",
           description:
             lang === "ar"
-              ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.`
-              : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
+              ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}`
+              : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
         });
+        if (task) {
+          sendMessage({
+            role: "user",
+            parts: [{ type: "text", text: task.text }],
+          });
+        }
+        return;
       }
-    );
+      toast({
+        type: "error",
+        description:
+          lang === "ar"
+            ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.`
+            : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
+      });
+    });
   }, [searchParams, id, lang, sendMessage]);
 
   // The workspace home opens a draft for review. Do not auto-send it or an
