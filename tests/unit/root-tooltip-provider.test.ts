@@ -3,7 +3,10 @@ import { SessionContext } from "next-auth/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-const navigation = vi.hoisted(() => ({ suspended: false }));
+const navigation = vi.hoisted(() => ({
+  suspended: false,
+  pathname: "/ar",
+}));
 const language = vi.hoisted(() => ({ value: "ar" }));
 
 vi.mock("next/navigation", () => ({

@@ -36,6 +36,10 @@ import { defaultWorkspaceNameForEmail } from "../workspace-name";
 import { primaryDatabaseUrl } from "./connection-policy";
 import { accountDatabaseError } from "./diagnostics";
 import { pgError } from "./errors";
+import {
+  type ChatApprovalTransition,
+  chatApprovalTransition,
+} from "./chat-approval-transition";
 import { type MediaJobUpdate, mediaJobUpdateQuery } from "./media-job-state";
 import {
   agentApproval,
@@ -1497,10 +1501,12 @@ export async function replaceChatApprovalPart(args: ChatApprovalTransition) {
 export async function getMessagesByChatId({
   id,
   organizationId,
+  viewerId,
   latestOnly = false,
 }: {
   id: string;
   organizationId: string;
+  viewerId?: string;
   latestOnly?: boolean;
 }) {
   try {

@@ -7,6 +7,11 @@ import { formatCompletedAssistantText } from "@/lib/assistant-response-text";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
+import { platformToolFromPart } from "@/lib/ai/platform-cards";
+import {
+  ExpiredToolApproval,
+  PlatformToolPart,
+} from "./agent/platform-tool-part";
 import { RunReportPanel } from "./agent/run-report";
 import { TaskProgressCard } from "./agent/task-progress-card";
 import { ToolExecutionCard } from "./agent/tool-execution-card";

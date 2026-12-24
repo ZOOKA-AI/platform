@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 
 const mediaPermissions = {
   key: "Permissions-Policy",

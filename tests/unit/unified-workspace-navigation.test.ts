@@ -15,6 +15,7 @@ import {
   workspaceNavigation,
   workspaceNavigationFor,
 } from "@/lib/navigation";
+import { ORPHANS_WIDGET_PATH } from "@/lib/orphans/widget-route";
 
 describe("unified workspace navigation", () => {
   it("uses the same ordered source for the sidebar and the mobile bar", () => {
