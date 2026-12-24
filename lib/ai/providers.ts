@@ -14,6 +14,7 @@ import {
   dropAllReasoning,
   dropPriorTurnReasoning,
   openAIToolHistory,
+  toolFreeGptOssHistory,
 } from "./openai-tool-history";
 import {
   CREDIT_PROBE_MODEL,
@@ -481,8 +482,10 @@ export function restrictedModelFallbackMiddleware(
       if (!modelId.startsWith("openai/") && !modelId.startsWith("groq/")) {
         return params;
       }
-      const prompt = dropPriorTurnReasoning(
-        openAIToolHistory(params.prompt, modelId)
+      const prompt = toolFreeGptOssHistory(
+        dropPriorTurnReasoning(openAIToolHistory(params.prompt, modelId)),
+        modelId,
+        Boolean(params.tools?.length)
       );
       return prompt === params.prompt ? params : { ...params, prompt };
     },
