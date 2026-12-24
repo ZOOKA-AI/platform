@@ -68,6 +68,24 @@ describe("workspace tools in chat", () => {
     ).toBe("search_knowledge_base");
     expect(platformToolFromPart({ type: "tool-constructor" })).toBeUndefined();
   });
+  it("distinguishes an unavailable knowledge search from an empty result", () => {
+    for (const lang of ["en", "ar"] as const) {
+      const html = render({
+        name: "search_knowledge_base",
+        lang,
+        part: {
+          state,
+          output: { results: [], error: "knowledge_search_unavailable" },
+        },
+      });
+      expect(html).toContain(
+        lang === "en" ? "currently unavailable" : "غير متاح حاليًا"
+      );
+      expect(html).not.toContain(
+        lang === "en" ? "No matching documents" : "لا توجد نتائج مطابقة"
+      );
+    }
+  });
   it("renders a quiet localized status while streaming and removes it after interruption or completion", () => {
     const name = "search_knowledge_base";
     const part = {

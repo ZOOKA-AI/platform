@@ -286,6 +286,43 @@ beforeEach(() => {
   });
 });
 
+it.each(["private", "public"] as const)(
+  "exposes only permitted tools to the model in a %s chat",
+  async (visibility) => {
+    const { POST } = await import("@/app/api/chat/route");
+    mocks.metered = true;
+    mocks.tenantOn = true;
+    mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility });
+    const response = await POST(post({ agentMode: true, message: message() }));
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(mocks.model).toHaveBeenCalledOnce();
+    const tools = mocks.model.mock.calls[0][0].tools;
+    expect(tools).toHaveProperty("getWeather");
+    if (visibility === "private") {
+      expect(tools).toHaveProperty("search_knowledge_base");
+      expect(tools).toHaveProperty("query_supabase_records");
+    } else {
+      expect(Object.keys(tools)).toEqual(
+        expect.not.arrayContaining([
+          "search_knowledge_base",
+          "query_supabase_records",
+        ])
+      );
+      expect(
+        Object.keys(tools).every((name) =>
+          [
+            "getWeather",
+            "searchWeb",
+            "readUrl",
+            "listConnectorMatrix",
+          ].includes(name)
+        )
+      ).toBe(true);
+    }
+  }
+);
+
 it("refuses an automatic turn before quota, title or model execution if no selectable model qualifies", async () => {
   const { POST } = await import("@/app/api/chat/route");
   const response = await POST(

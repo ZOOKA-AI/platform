@@ -336,7 +336,7 @@ export async function resolveOrphansAgentStore(
           .array(
             z.strictObject({
               label: z.string().max(160),
-              value: z.string().max(1024),
+              value: z.string().max(2048),
             })
           )
           .max(32)

@@ -1580,6 +1580,7 @@ async function POSTImpl(
           ...taskPlanTools,
           ...connectorStatusTools,
           ...platformTools,
+          ...workspaceAgentTools,
           ...browserTools,
         });
         if (approvalGate.tightened.length > 0) {
@@ -1591,13 +1592,20 @@ async function POSTImpl(
             })
           );
         }
+        const exposedTools: ToolSet = privateOwnerChat
+          ? approvalGate.tools
+          : Object.fromEntries(
+              Object.entries(approvalGate.tools).filter(([name]) =>
+                isPublicChatTool(name)
+              )
+            );
         const exclusions = toolExclusions(
           exclusionText,
-          Object.keys(approvalGate.tools),
+          Object.keys(exposedTools),
           turnText !== exclusionText
         );
         const tools: ToolSet = ledger.wrapTools(
-          approvalGate.tools,
+          exposedTools,
           exclusions.excluded
         );
 

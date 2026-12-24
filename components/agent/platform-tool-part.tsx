@@ -69,6 +69,7 @@ const recordsResult = z.object({
   hasMore: z.boolean(),
 });
 const searchResult = z.object({
+  error: z.literal("knowledge_search_unavailable").optional(),
   results: z
     .array(
       z.object({
@@ -424,7 +425,13 @@ function ToolResult({
         <Card
           title={ar ? "نتائج البحث في المعرفة" : "Knowledge search results"}
         >
-          {parsed.data.results.length === 0 ? (
+          {parsed.data.error ? (
+            <p>
+              {ar
+                ? "البحث في المعرفة غير متاح حاليًا. حاول مرة أخرى."
+                : "Knowledge search is currently unavailable. Try again."}
+            </p>
+          ) : parsed.data.results.length === 0 ? (
             <p>{ar ? "لا توجد نتائج مطابقة." : "No matching documents."}</p>
           ) : (
             <ul className="space-y-2">

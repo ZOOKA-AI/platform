@@ -180,6 +180,30 @@ describe.skipIf(!adminAddress || !runtimeAddress)("dedicated Orphansservice stor
     expect(await first.settleApproval(session,denied,{type:"result"})).toBe(false);
     expect((await first.history(session)).at(-1)).toEqual({type:"decided",approvalId:denied,approved:false});
   });
+  it("persists a complete supported workflow message for approval", async () => {
+    const session = randomUUID();
+    const message = "ن".repeat(2048);
+    await first.start(session);
+    const id = await first.propose(
+      session,
+      "trigger_n8n_workflow",
+      { payload: { message } },
+      "Confirm",
+      "Send",
+      [{ label: "Message", value: message }]
+    );
+    expect(await first.history(session)).toContainEqual(
+      expect.objectContaining({
+        approvalId: id,
+        details: [{ label: "Message", value: message }],
+      })
+    );
+    expect(() =>
+      first.propose(session, "trigger_n8n_workflow", {}, "Confirm", "Send", [
+        { label: "Message", value: "x".repeat(2049) },
+      ])
+    ).toThrow("orphans_store_unavailable");
+  });
   it("refuses use of existing scoped sessions when membership is revoked", async () => {
     const revoked=randomUUID(), session=randomUUID();
     await admin`INSERT INTO auth.users VALUES (${revoked})`;
