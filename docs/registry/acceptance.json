@@ -3535,10 +3535,7 @@
         "https://vercel.com/zooka-ai1/chatbot/923ZGMnHMo8bi5Z4gU59RzzFYQ2E",
         "https://zooka-ai.com/blog/automation-failure-reasons"
       ],
-      "requirementIds": [
-        "ADD-STABLE-PREVIEW-DELIVERY",
-        "ADD-RELEASE-QUALIFY"
-      ],
+      "requirementIds": ["ADD-STABLE-PREVIEW-DELIVERY", "ADD-RELEASE-QUALIFY"],
       "sha": "71805f5d37e39fdb15debd52edd2b109a80c13ec",
       "change": 536
     }
