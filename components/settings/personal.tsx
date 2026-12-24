@@ -60,7 +60,20 @@ export function ProfileEditor({ id, ar }: { id: string; ar: boolean }) {
     return <p>{ar ? "جارٍ التحميل…" : "Loading…"}</p>;
   }
   if (!data) {
-    return <p>{ar ? "تعذّر تحميل الملف الشخصي" : "Profile unavailable"}</p>;
+    return (
+      <div className="grid gap-2 text-sm" role="alert">
+        <p>{ar ? "تعذّر تحميل الملف الشخصي" : "Profile unavailable"}</p>
+        <button
+          className={button}
+          onClick={async () => {
+            await mutate().catch(() => null);
+          }}
+          type="button"
+        >
+          {ar ? "إعادة المحاولة" : "Retry"}
+        </button>
+      </div>
+    );
   }
   const draft = editing ?? data;
   async function commit(reset: boolean) {
@@ -93,6 +106,19 @@ export function ProfileEditor({ id, ar }: { id: string; ar: boolean }) {
           unoptimized
           width={56}
         />
+      )}
+      {draft.photo && (
+        <button
+          className={button}
+          disabled={busy}
+          onClick={() => {
+            setEditing({ ...draft, photo: "" });
+            setMessage("");
+          }}
+          type="button"
+        >
+          {ar ? "إزالة الصورة" : "Remove photo"}
+        </button>
       )}
       <label>
         {ar ? "اسم العرض" : "Display name"}
@@ -142,6 +168,19 @@ export function ProfileEditor({ id, ar }: { id: string; ar: boolean }) {
         >
           {ar ? "حفظ" : "Save"}
         </button>
+        {editing && (
+          <button
+            className={button}
+            disabled={busy}
+            onClick={() => {
+              setEditing(null);
+              setMessage("");
+            }}
+            type="button"
+          >
+            {ar ? "إلغاء التعديلات" : "Discard changes"}
+          </button>
+        )}
         <button
           className={button}
           disabled={busy}
