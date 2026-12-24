@@ -5,6 +5,7 @@ import { runScheduler, schedulerConfig } from "@/lib/agents/scheduler";
 import {
   passCounts,
   projectRuns,
+  type SchedulerPhase,
   type SchedulerRunLog,
   safeId,
 } from "@/lib/agents/scheduler-log";
@@ -61,24 +62,31 @@ async function POSTHandler(request: Request) {
   if (!authorize(request)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
+  let phase: SchedulerPhase = "configuration";
   try {
     const now = new Date();
     const workspaces = evolutionWorkspaces();
+    phase = "enqueue_evolution";
     const evolution = await enqueueDailyEvolution(workspaces, now);
+    phase = "dispatch_evolution";
     const evolutionRuns = await dispatchEvolution(evolution);
     // Today's cycle goes first. Recover a bounded number of already-queued jobs from yesterday.
+    phase = "recover_evolution";
     const evolutionRecovery = await findPreviousPendingEvolution(
       workspaces,
       now,
       schedulerConfig().batchSize
     );
+    phase = "dispatch_recovery";
     evolutionRuns.push(...(await dispatchEvolution(evolutionRecovery)));
     // Tasks nobody claimed for ten minutes alert the owner; a failed count never stops the pass.
+    phase = "check_stuck";
     await Promise.resolve()
       .then(() => checkStuckTasks(now, 0))
       .catch(() => null);
     let result: unknown;
     try {
+      phase = "queue_pass";
       result = await runScheduler();
     } catch (error) {
       // With no tenant-scoped work done, keep the explicit 503 below rather than a quiet 200.
@@ -115,6 +123,7 @@ async function POSTHandler(request: Request) {
     logRun({
       msg: "scheduler.run",
       outcome: "error",
+      phase,
       error:
         message === "platform_connection_required"
           ? "platform_connection_required"
