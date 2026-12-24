@@ -542,6 +542,7 @@ async function POSTImpl(
       messagesFromDb = await getMessagesByChatId({
         id,
         organizationId: workspaceContext.organizationId,
+        viewerId: session.user.id,
       });
     }
 

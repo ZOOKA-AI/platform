@@ -3,10 +3,15 @@ import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ToolUIPart } from "ai";
 import { useState } from "react";
 import { mergeRunReports, type RunReport } from "@/lib/ai/execution-status";
+import { platformToolFromPart } from "@/lib/ai/platform-cards";
 import { formatCompletedAssistantText } from "@/lib/assistant-response-text";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
+import {
+  ExpiredToolApproval,
+  PlatformToolPart,
+} from "./agent/platform-tool-part";
 import { RunReportPanel } from "./agent/run-report";
 import { TaskProgressCard } from "./agent/task-progress-card";
 import { ToolExecutionCard } from "./agent/tool-execution-card";
@@ -685,35 +690,37 @@ const PurePreviewMessage = ({
                         state === "approval-requested") && (
                         <ToolInput input={part.input} />
                       )}
-                      {state === "approval-requested" && canRespondToApproval && approvalId && (
-                        <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
-                          <button
-                            className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md px-3 py-1.5 text-sm transition-colors"
-                            onClick={() => {
-                              addToolApprovalResponse({
-                                id: approvalId,
-                                approved: false,
-                                reason: "User denied weather lookup",
-                              });
-                            }}
-                            type="button"
-                          >
-                            Deny
-                          </button>
-                          <button
-                            className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-sm transition-colors"
-                            onClick={() => {
-                              addToolApprovalResponse({
-                                id: approvalId,
-                                approved: true,
-                              });
-                            }}
-                            type="button"
-                          >
-                            Allow
-                          </button>
-                        </div>
-                      )}
+                      {state === "approval-requested" &&
+                        canRespondToApproval &&
+                        approvalId && (
+                          <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
+                            <button
+                              className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md px-3 py-1.5 text-sm transition-colors"
+                              onClick={() => {
+                                addToolApprovalResponse({
+                                  id: approvalId,
+                                  approved: false,
+                                  reason: "User denied weather lookup",
+                                });
+                              }}
+                              type="button"
+                            >
+                              Deny
+                            </button>
+                            <button
+                              className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-sm transition-colors"
+                              onClick={() => {
+                                addToolApprovalResponse({
+                                  id: approvalId,
+                                  approved: true,
+                                });
+                              }}
+                              type="button"
+                            >
+                              Allow
+                            </button>
+                          </div>
+                        )}
                     </ToolContent>
                   </Tool>
                 </div>

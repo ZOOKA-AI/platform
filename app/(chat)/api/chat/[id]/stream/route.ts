@@ -90,6 +90,7 @@ async function GETImpl(
   const rows = await getMessagesByChatId({
     id,
     organizationId: workspaceContext.organizationId,
+    viewerId: workspaceContext.session.user.id,
   });
   const turn = rows.findLast((row) => row.role === "user");
   // The browser might have a different latest turn from another tab. Never

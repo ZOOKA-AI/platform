@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 const path = join(
   process.cwd(),
   "lib/db/migrations/pending",
-  "0084_conversation_memory_views"
+  "0085_conversation_memory_views"
 );
 const workspaceA = "11111111-1111-4111-8111-111111111111";
 const workspaceB = "22222222-2222-4222-8222-222222222222";
@@ -103,8 +103,12 @@ it("exposes canonical chat sessions and messages to the scoped owner on PostgreS
     await setIdentity(workspaceA, owner);
     expect(await sessions()).toEqual([{ title: "owner" }]);
     expect(await messages()).toEqual([{ text: "owner" }]);
-    expect((await db.query("SELECT route_scope FROM public.chat_sessions")).rows).toEqual([{ route_scope: "/" }]);
-    expect((await db.query("SELECT route_scope FROM public.chat_messages")).rows).toEqual([{ route_scope: "/" }]);
+    expect(
+      (await db.query("SELECT route_scope FROM public.chat_sessions")).rows
+    ).toEqual([{ route_scope: "/" }]);
+    expect(
+      (await db.query("SELECT route_scope FROM public.chat_messages")).rows
+    ).toEqual([{ route_scope: "/" }]);
     await expect(
       db.query("UPDATE public.chat_sessions SET title = 'modified'")
     ).rejects.toThrow(/permission denied/i);
