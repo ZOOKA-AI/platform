@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   values: vi.fn(),
   persistFile: vi.fn(),
   persistBytes: vi.fn(),
+  assetStatus: "ready",
+  materialize: vi.fn(),
 }));
 
 vi.mock("node:child_process", async () => {
@@ -37,6 +39,7 @@ vi.mock("@/lib/db/queries", () => {
             {
               id: "asset",
               kind: "image",
+              status: mocks.assetStatus,
               storagePath: "blob:source",
               projectId: null,
             },
@@ -54,7 +57,7 @@ vi.mock("@/lib/studio/storage", () => ({
   assertDurableStorageConfigured: vi.fn(),
   assertDurableStoragePath: (path: string) => path,
   deleteStoredBytes: vi.fn(),
-  materialize: vi.fn().mockResolvedValue("/tmp/source"),
+  materialize: mocks.materialize,
   persistBytes: mocks.persistBytes,
   persistFile: mocks.persistFile,
   readStoredBytes: vi.fn(),
@@ -69,7 +72,7 @@ vi.mock("@/lib/studio/local-engines", () => ({
 
 import { StudioError } from "@/lib/studio/errors";
 import { jobDiagnostic, readJobDiagnostic } from "@/lib/studio/job-diagnostics";
-import { editImage, inspect, store } from "@/lib/studio/media";
+import { editImage, inspect, renderVideo, store } from "@/lib/studio/media";
 import { synthesizeArabic } from "@/lib/studio/tts";
 
 function stored() {
@@ -79,6 +82,8 @@ function stored() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.assetStatus = "ready";
+  mocks.materialize.mockResolvedValue("/tmp/source");
   vi.stubEnv("STUDIO_PIPER_VOICE", "/voice.onnx");
   mocks.values.mockReturnValue({ returning: async () => [{ id: "job-1" }] });
   vi.mocked(access).mockResolvedValue(undefined);
@@ -279,3 +284,64 @@ it("records a timed-out clip probe without command output or private paths", asy
   expect(JSON.parse(diagnostic).code).toBe("timeout");
   expect(diagnostic).not.toMatch(/private|provider-secret|movie/);
 });
+
+it.each([
+  Number.NaN,
+  Number.POSITIVE_INFINITY,
+  Number.NEGATIVE_INFINITY,
+  0,
+  -1,
+  31,
+])(
+  "rejects invalid montage duration %s before invoking media tools",
+  async (seconds) => {
+    mocks.run.mockRejectedValue(new Error("encoder must not run"));
+    await expect(
+      renderVideo({
+        organizationId: "org-a",
+        aspect: "9:16",
+        scenes: [{ assetId: "asset", seconds }],
+      })
+    ).rejects.toMatchObject({ code: "invalid_scene_seconds" });
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.persistFile).not.toHaveBeenCalled();
+    expect(mocks.materialize).not.toHaveBeenCalled();
+  }
+);
+
+it.each(["pending", "failed", "processing"])(
+  "refuses a %s montage source before fetching its bytes",
+  async (status) => {
+    mocks.assetStatus = status;
+    mocks.run.mockRejectedValue(new Error("encoder must not run"));
+    await expect(
+      renderVideo({
+        organizationId: "org-a",
+        aspect: "9:16",
+        scenes: [{ assetId: "asset", seconds: 2 }],
+      })
+    ).rejects.toMatchObject({ code: "asset_not_ready" });
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.persistFile).not.toHaveBeenCalled();
+    expect(mocks.materialize).not.toHaveBeenCalled();
+  }
+);
+
+it.each([0.5, 2, 30])(
+  "allows a ready scene of %s seconds to reach the encoder",
+  async (seconds) => {
+    mocks.run.mockRejectedValue(new Error("fixture encode refusal"));
+    await expect(
+      renderVideo({
+        organizationId: "org-a",
+        aspect: "9:16",
+        scenes: [{ assetId: "asset", seconds }],
+      })
+    ).rejects.toMatchObject({ code: "ffmpeg_failed" });
+    expect(mocks.run).toHaveBeenCalledWith(
+      "ffmpeg",
+      expect.arrayContaining(["-t", String(seconds)]),
+      expect.any(Object)
+    );
+  }
+);

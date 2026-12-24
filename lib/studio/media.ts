@@ -661,15 +661,16 @@ async function renderVideoImpl(input: {
     transition: "cut" | "fade";
   }> = [];
   for (const scene of input.scenes) {
-    const asset = await getAsset(input.organizationId, scene.assetId);
-    if (!asset) {
-      throw new StudioError("asset_not_found");
+    if (
+      !Number.isFinite(scene.seconds) ||
+      scene.seconds < 0.5 ||
+      scene.seconds > 30
+    ) {
+      throw new StudioError("invalid_scene_seconds");
     }
+    const asset = await getReadyAsset(input.organizationId, scene.assetId);
     if (asset.kind !== "image" && asset.kind !== "video") {
       throw new StudioError("not_visual_media");
-    }
-    if (scene.seconds < 0.5 || scene.seconds > 30) {
-      throw new StudioError("invalid_scene_seconds");
     }
     sources.push({
       asset,
