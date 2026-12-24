@@ -208,7 +208,9 @@ describe("unified workspace navigation", () => {
     expect(isWorkspaceNavigationPath("/pricing")).toBe(false);
     expect(isWorkspaceNavigationPath("/about")).toBe(false);
     expect(isWorkspaceNavigationPath(ORPHANS_WIDGET_PATH)).toBe(false);
-    expect(workspaceNavigation.some(({ href }) => href === ORPHANS_WIDGET_PATH)).toBe(false);
+    expect(
+      workspaceNavigation.some(({ href }) => href === ORPHANS_WIDGET_PATH)
+    ).toBe(false);
   });
 
   it("links the public status page through the bilingual site footer", () => {

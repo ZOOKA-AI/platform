@@ -1,11 +1,11 @@
-import { createElement, useContext } from "react";
 import { SessionContext } from "next-auth/react";
+import { createElement, useContext } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
 const navigation = vi.hoisted(() => ({
-  suspended: false,
   pathname: "/ar",
+  suspended: false,
 }));
 const language = vi.hoisted(() => ({ value: "ar" }));
 

@@ -72,7 +72,12 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/orphansservice/assistant",
-        headers: [{ key: "Content-Security-Policy", value: `frame-ancestors ${getPlatformOrphansBinding()?.portalOrigin ?? "'none'"}; base-uri 'self'; object-src 'none'; form-action 'none'` }],
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors ${getPlatformOrphansBinding()?.portalOrigin ?? "'none'"}; base-uri 'self'; object-src 'none'; form-action 'none'`,
+          },
+        ],
       },
       // Next.js uses the last matching header value. Only chat pages with
       // the live console may ask for the user's camera; /embed stays denied.
