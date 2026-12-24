@@ -1,6 +1,7 @@
 import { DataTable, MetricGrid, SectionView } from "@/components/admin/ui";
 import { AdminDenied, adminPageContext } from "@/lib/admin/page-guard";
 import { getIntegrations } from "@/lib/admin/sections";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 export const metadata = { title: "التكاملات — ZOOKA-AI" };
 
@@ -9,7 +10,14 @@ export default async function IntegrationsPage() {
   if (!admin) {
     return <AdminDenied />;
   }
-  const data = await getIntegrations(admin.organizationId);
+  const data = await getIntegrations(
+    admin.organizationId,
+    admin.userId,
+    integrationDbPhases({
+      organizationId: admin.organizationId,
+      userId: admin.userId,
+    })
+  );
   const lang = admin.lang;
 
   return (

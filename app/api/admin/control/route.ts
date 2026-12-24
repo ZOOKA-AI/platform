@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { runBillingAudit } from "@/lib/admin/billing-audit";
@@ -11,8 +10,7 @@ import {
 import { ApprovalDecisionError } from "@/lib/agents/command-center";
 import { requirePlatformRole } from "@/lib/auth/platform-role";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { adminDb } from "@/lib/db/queries";
-import { agentApproval } from "@/lib/db/schema";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   describeStripeAccount,
   ensurePlanPrices,
@@ -43,7 +41,9 @@ export async function GET() {
   }
 
   try {
-    return NextResponse.json(await getControlSurface(caller), { headers: { "cache-control": "no-store" } });
+    return NextResponse.json(await getControlSurface(caller), {
+      headers: { "cache-control": "no-store" },
+    });
   } catch {
     return NextResponse.json({ error: "internal_error" }, { status: 500 });
   }
@@ -160,7 +160,10 @@ export async function POST(request: Request) {
           events: surface.events.length,
         },
       });
-      return NextResponse.json({ ok: true, surface }, { headers: { "cache-control": "no-store" } });
+      return NextResponse.json(
+        { ok: true, surface },
+        { headers: { "cache-control": "no-store" } }
+      );
     }
 
     if (body.action === "billing_audit") {
@@ -206,33 +209,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, emergency: state });
     }
 
-    const [approval] = await adminDb()
-      .select({
-        organizationId: agentApproval.organizationId,
-        status: agentApproval.status,
-      })
-      .from(agentApproval)
-      .where(eq(agentApproval.id, body.approvalId))
-      .limit(1);
-
-    if (!approval) {
-      await auditAction({
-        actorUserId: caller.userId,
-        action: "approval.decide",
-        target: body.approvalId,
-        outcome: "refused",
-        metadata: { reason: "approval_not_found" },
-      });
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
-    }
-
-    await decideApprovalFromAdmin({
-      organizationId: approval.organizationId,
-      approvalId: body.approvalId,
-      decision: body.decision,
-      decidedBy: caller.userId,
-      reason: body.reason,
-    }, integrationDbPhases(caller));
+    const decided = await decideApprovalFromAdmin(
+      {
+        organizationId: caller.organizationId,
+        approvalId: body.approvalId,
+        decision: body.decision,
+        decidedBy: caller.userId,
+        reason: body.reason,
+      },
+      integrationDbPhases(caller)
+    );
 
     if (!decided) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -246,7 +232,10 @@ export async function POST(request: Request) {
         action: "approval.decide",
         target: body.action === "approval" ? body.approvalId : null,
         outcome: "refused",
-        metadata: { organizationId: caller.organizationId, reason: error.message },
+        metadata: {
+          organizationId: caller.organizationId,
+          reason: error.message,
+        },
       });
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

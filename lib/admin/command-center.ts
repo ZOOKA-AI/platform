@@ -8,13 +8,13 @@ import {
   readHostingCost,
   readRevenue,
 } from "@/lib/admin/finance";
-import { messageOf, stateOf } from "@/lib/admin/probe";
 import {
+  type AdminPersonalViewer,
   adminApprovalAuditVisibility,
   adminPersonalViewer,
   adminTaskRecordVisibility,
-  type AdminPersonalViewer,
 } from "@/lib/admin/personal-visibility";
+import { messageOf, stateOf } from "@/lib/admin/probe";
 import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
 import { adminDb } from "@/lib/db/queries";
 import { agentApproval } from "@/lib/db/schema";
@@ -717,7 +717,9 @@ async function serviceProbes(): Promise<ServiceStatus[]> {
   return [database, ...vercelRows, github, n8n, neon, claude];
 }
 
-async function approvals(viewer: AdminPersonalViewer | null): Promise<CommandCenter["approvals"]> {
+async function approvals(
+  viewer: AdminPersonalViewer | null
+): Promise<CommandCenter["approvals"]> {
   try {
     const [count, list] = await Promise.all([
       rows(
@@ -726,9 +728,11 @@ async function approvals(viewer: AdminPersonalViewer | null): Promise<CommandCen
       rows(sql`select "id"::text as id, coalesce("status", 'unknown') as status, "reason"::text as reason,
                       "createdAt"::text as created_at
                from "AgentApproval"
-               where ${viewer
-                 ? sql`${agentApproval.organizationId} = ${viewer.organizationId} and ${adminTaskRecordVisibility(agentApproval.taskId, viewer.organizationId, viewer.userId)}`
-                 : sql`false`}
+               where ${
+                 viewer
+                   ? sql`${agentApproval.organizationId} = ${viewer.organizationId} and ${adminTaskRecordVisibility(agentApproval.taskId, viewer.organizationId, viewer.userId)}`
+                   : sql`false`
+               }
                order by "createdAt" desc limit 5`),
     ]);
     return {
@@ -750,7 +754,9 @@ async function approvals(viewer: AdminPersonalViewer | null): Promise<CommandCen
   }
 }
 
-async function auditLog(viewer: AdminPersonalViewer | null): Promise<CommandCenter["audit"]> {
+async function auditLog(
+  viewer: AdminPersonalViewer | null
+): Promise<CommandCenter["audit"]> {
   try {
     const list = await rows(sql`
       select "id"::text as id, coalesce("action", 'unknown') as action, "target"::text as target,
@@ -775,8 +781,10 @@ async function auditLog(viewer: AdminPersonalViewer | null): Promise<CommandCent
 }
 
 export async function getCommandCenter(
-  role: PlatformRoleName
+  role: PlatformRoleName,
+  viewer: AdminPersonalViewer | null = null
 ): Promise<CommandCenter> {
+  const actor = adminPersonalViewer(viewer?.organizationId, viewer?.userId);
   // Four independent groups, each one read where it used to be several: the series and the windows
   // are two statements instead of nine, and everything passes the shared ceiling in `limited`.
   const [

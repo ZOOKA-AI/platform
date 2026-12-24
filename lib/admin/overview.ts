@@ -2,6 +2,10 @@ import "server-only";
 
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import { limited } from "@/lib/admin/db-limit";
+import {
+  adminTaskRecordVisibility,
+  adminTaskVisibility,
+} from "@/lib/admin/personal-visibility";
 import { messageOf, probe, probeRows } from "@/lib/admin/probe";
 import type { AdminSection, AdminTable, Metric } from "@/lib/admin/types";
 import {
@@ -37,7 +41,8 @@ function startOfToday() {
  * so per metric instead of collapsing the page.
  */
 export async function getCommandOverview(
-  organizationId: string
+  organizationId: string,
+  viewerUserId: string | null = null
 ): Promise<AdminSection> {
   const db = adminDb();
   const today = startOfToday();
@@ -71,7 +76,16 @@ export async function getCommandOverview(
               startedAt: agentExecution.startedAt,
             })
             .from(agentExecution)
-            .where(eq(agentExecution.organizationId, organizationId))
+            .where(
+              and(
+                eq(agentExecution.organizationId, organizationId),
+                adminTaskRecordVisibility(
+                  agentExecution.taskId,
+                  organizationId,
+                  viewerUserId
+                )
+              )
+            )
             .orderBy(desc(agentExecution.startedAt))
             .limit(10);
           return rows.map((row) => ({
@@ -125,7 +139,8 @@ export async function getCommandOverview(
 }
 
 export async function getIncidents(
-  organizationId: string
+  organizationId: string,
+  viewerUserId: string | null = null
 ): Promise<AdminSection> {
   const db = adminDb();
 
