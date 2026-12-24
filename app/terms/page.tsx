@@ -14,6 +14,8 @@ import {
   CONTACT_EMAIL,
   LEGAL_ADDRESS,
   LEGAL_ENTITY_NAME,
+  SUPPORT_PHONE_DISPLAY,
+  SUPPORT_PHONE_E164,
 } from "@/lib/legal-entity";
 
 async function TermsContent() {
@@ -58,6 +60,14 @@ async function TermsContent() {
               {CONTACT_EMAIL}
             </a>
           </p>
+          {SUPPORT_PHONE_E164 && SUPPORT_PHONE_DISPLAY ? (
+            <p className="text-muted-foreground">
+              {ar ? "الهاتف: " : "Phone: "}
+              <a className="underline" dir="ltr" href={`tel:${SUPPORT_PHONE_E164}`}>
+                {SUPPORT_PHONE_DISPLAY}
+              </a>
+            </p>
+          ) : null}
         </section>
 
         <section className="flex flex-col gap-4 text-sm leading-relaxed">
