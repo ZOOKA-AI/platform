@@ -293,7 +293,7 @@ test("usage.status reports the entitlement plan, matching the header even with a
     canConnectIntegrations: true,
     canUseAgentMode: true,
     agentRunsRemaining: 4727,
-    messagesLimit: 10000,
+    messagesLimit: 10_000,
   });
   const { getWorkspaceBilling } = await import("@/lib/db/queries");
   vi.mocked(getWorkspaceBilling).mockResolvedValue({
