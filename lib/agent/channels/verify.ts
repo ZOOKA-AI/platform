@@ -15,7 +15,10 @@ export function safeEqual(a: string, b: string): boolean {
  * `x-telegram-bot-api-secret-token`. With no configured secret the route must
  * fail closed rather than accept anonymous updates.
  */
-export function verifyTelegramSecret(header: string | null, expected: string | null | undefined): boolean {
+export function verifyTelegramSecret(
+  header: string | null,
+  expected: string | null | undefined
+): boolean {
   if (!expected || expected.length < 16) {
     return false;
   }
@@ -25,7 +28,16 @@ export function verifyTelegramSecret(header: string | null, expected: string | n
   return safeEqual(header, expected);
 }
 
-export type SlackVerification = { ok: true } | { ok: false; reason: "not_configured" | "missing_headers" | "stale_timestamp" | "bad_signature" };
+export type SlackVerification =
+  | { ok: true }
+  | {
+      ok: false;
+      reason:
+        | "not_configured"
+        | "missing_headers"
+        | "stale_timestamp"
+        | "bad_signature";
+    };
 
 /**
  * Slack signs `v0:{timestamp}:{rawBody}` with the app signing secret. Requests

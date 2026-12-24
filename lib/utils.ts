@@ -3,13 +3,13 @@ import type {
   ToolModelMessage,
   UIMessage,
   UIMessagePart,
-} from 'ai';
-import { type ClassValue, clsx } from 'clsx';
-import { formatISO } from 'date-fns';
-import { twMerge } from 'tailwind-merge';
-import type { DBMessage, Document } from '@/lib/db/schema';
-import { ChatbotError, type ErrorCode } from './errors';
-import type { ChatMessage, ChatTools, CustomUIDataTypes } from './types';
+} from "ai";
+import { type ClassValue, clsx } from "clsx";
+import { formatISO } from "date-fns";
+import { twMerge } from "tailwind-merge";
+import type { DBMessage, Document } from "@/lib/db/schema";
+import { ChatbotError, type ErrorCode } from "./errors";
+import type { ChatMessage, ChatTools, CustomUIDataTypes } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -27,7 +27,9 @@ export const fetcher = async (url: string) => {
 };
 
 function getSourceRequest(input: RequestInfo | URL) {
-  if (typeof input === "string") return;
+  if (typeof input === "string") {
+    return;
+  }
   try {
     // Native getters recognize Requests from other windows without consuming
     // their bodies. URL objects have no Request method or signal.
@@ -36,13 +38,15 @@ function getSourceRequest(input: RequestInfo | URL) {
       signal: Reflect.get(Request.prototype, "signal", input) as AbortSignal,
     };
   } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
   }
 }
 
 export async function fetchWithErrorHandlers(
   input: RequestInfo | URL,
-  init?: RequestInit,
+  init?: RequestInit
 ) {
   const request = getSourceRequest(input);
   const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
@@ -53,8 +57,12 @@ export async function fetchWithErrorHandlers(
     init?.signal === undefined ? request?.signal : init.signal;
   const controller = new AbortController();
   const timeout = setTimeout(
-    () => controller.abort(new DOMException("Chat request timed out", "TimeoutError")),
-    58_000,
+    () =>
+      controller.abort(
+        new DOMException("Chat request timed out", "TimeoutError")
+      ),
+    // Just above the route's 285 s turn ceiling so the server's own timeout message arrives first.
+    295_000
   );
   const signal = requestSignal
     ? AbortSignal.any([controller.signal, requestSignal])
@@ -70,12 +78,14 @@ export async function fetchWithErrorHandlers(
         // `message` is the human sentence the route already chose for this code.
         // Dropping it left the UI with nothing to say but "the reply was
         // interrupted", which is exactly how a plain 401 looked like a crash.
-        const { code, cause, message } = await response
-          .json()
-          .catch(() => ({ code: "offline:chat", cause: undefined, message: undefined }));
+        const { code, cause, message } = await response.json().catch(() => ({
+          code: "offline:chat",
+          cause: undefined,
+          message: undefined,
+        }));
         throw new ChatbotError(
           code as ErrorCode,
-          cause ?? (typeof message === "string" ? message : undefined),
+          cause ?? (typeof message === "string" ? message : undefined)
         );
       }
 
@@ -120,7 +130,11 @@ export async function fetchWithErrorHandlers(
         attempt === 2
       ) {
         clearTimeout(timeout);
-        if (!signal.aborted && typeof navigator !== "undefined" && !navigator.onLine) {
+        if (
+          !signal.aborted &&
+          typeof navigator !== "undefined" &&
+          !navigator.onLine
+        ) {
           throw new ChatbotError("offline:chat");
         }
         throw error;
@@ -136,16 +150,16 @@ export async function fetchWithErrorHandlers(
 }
 
 export function getLocalStorage(key: string) {
-  if (typeof window !== 'undefined') {
-    return JSON.parse(localStorage.getItem(key) || '[]');
+  if (typeof window !== "undefined") {
+    return JSON.parse(localStorage.getItem(key) || "[]");
   }
   return [];
 }
 
 export function generateUUID(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
 }
@@ -154,16 +168,20 @@ type ResponseMessageWithoutId = ToolModelMessage | AssistantModelMessage;
 type ResponseMessage = ResponseMessageWithoutId & { id: string };
 
 export function getMostRecentUserMessage(messages: UIMessage[]) {
-  const userMessages = messages.filter((message) => message.role === 'user');
+  const userMessages = messages.filter((message) => message.role === "user");
   return userMessages.at(-1);
 }
 
 export function getDocumentTimestampByIndex(
   documents: Document[],
-  index: number,
+  index: number
 ) {
-  if (!documents) { return new Date(); }
-  if (index > documents.length) { return new Date(); }
+  if (!documents) {
+    return new Date();
+  }
+  if (index > documents.length) {
+    return new Date();
+  }
 
   return documents[index].createdAt;
 }
@@ -175,7 +193,9 @@ export function getTrailingMessageId({
 }): string | null {
   const trailingMessage = messages.at(-1);
 
-  if (!trailingMessage) { return null; }
+  if (!trailingMessage) {
+    return null;
+  }
 
   return trailingMessage.id;
 }
@@ -197,13 +217,13 @@ export function sameOriginFileLinks(text: string) {
 }
 
 export function sanitizeText(text: string) {
-  return sameOriginFileLinks(text.replace('<has_function_call>', ''));
+  return sameOriginFileLinks(text.replace("<has_function_call>", ""));
 }
 
 export function convertToUIMessages(messages: DBMessage[]): ChatMessage[] {
   return messages.map((message) => ({
     id: message.id,
-    role: message.role as 'user' | 'assistant' | 'system',
+    role: message.role as "user" | "assistant" | "system",
     parts: message.parts as UIMessagePart<CustomUIDataTypes, ChatTools>[],
     metadata: {
       createdAt: formatISO(message.createdAt),
@@ -213,7 +233,7 @@ export function convertToUIMessages(messages: DBMessage[]): ChatMessage[] {
 
 export function getTextFromMessage(message: ChatMessage | UIMessage): string {
   return message.parts
-    .filter((part) => part.type === 'text')
-    .map((part) => (part as { type: 'text'; text: string}).text)
-    .join('');
+    .filter((part) => part.type === "text")
+    .map((part) => (part as { type: "text"; text: string }).text)
+    .join("");
 }

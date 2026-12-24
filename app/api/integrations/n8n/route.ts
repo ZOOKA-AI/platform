@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
 import {
   deleteN8nCredentials,
@@ -8,7 +9,6 @@ import {
   saveN8nCredentials,
 } from "@/lib/integrations/n8n/store";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 
 async function GETImpl() {
   const context = await getWorkspaceContext();
@@ -78,7 +78,9 @@ async function DELETEImpl() {
   if (!["owner", "admin"].includes(context.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
-  const disconnected = await deleteN8nCredentials(context.organizationId).catch(() => false);
+  const disconnected = await deleteN8nCredentials(context.organizationId).catch(
+    () => false
+  );
   if (!disconnected) {
     return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
   }

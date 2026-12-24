@@ -1,5 +1,8 @@
 // DB boundaries are exercised with a real database in streamed-provider-phases.test.ts.
-vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_: unknown, work: () => unknown) => work() }));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_: unknown, work: () => unknown) => work(),
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -31,7 +34,9 @@ const mocks = vi.hoisted(() => ({
   ledger: [] as { event: string; id: string }[],
 }));
 
-vi.mock("@/lib/db/request-tenant", () => ({ withRequestTenantHandler: (fn: unknown) => fn }));
+vi.mock("@/lib/db/request-tenant", () => ({
+  withRequestTenantHandler: (fn: unknown) => fn,
+}));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => ({
     organizationId: "org-1",
@@ -58,7 +63,9 @@ vi.mock("@/lib/saas/quota", () => ({
   checkQuota: async () => ({ allowed: true }),
   recordUsage: vi.fn(),
 }));
-vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: mocks.entitlements }));
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: mocks.entitlements,
+}));
 
 // The webhook key is read once, when the route module is first imported.
 process.env.AGENT_WEBHOOK_KEY = "test-webhook-key";
@@ -81,11 +88,19 @@ beforeEach(() => {
   mocks.history.mockResolvedValue([]);
   mocks.append.mockResolvedValue(undefined);
   mocks.award.mockResolvedValue(undefined);
-  mocks.billing.mockResolvedValue({ subscription: null, usage: { agentRuns: 0 } });
+  mocks.billing.mockResolvedValue({
+    subscription: null,
+    usage: { agentRuns: 0 },
+  });
 
   // Same contract as the real helper: check and insert in one locked step.
   mocks.reserve.mockImplementation(
-    async (input: { event: string; limit: number; organizationId: string; userId: string }) => {
+    async (input: {
+      event: string;
+      limit: number;
+      organizationId: string;
+      userId: string;
+    }) => {
       const used = mocks.ledger.length;
       if (!(input.limit > 0) || used >= input.limit) {
         return { allowed: false, used };
@@ -96,22 +111,35 @@ beforeEach(() => {
     }
   );
   mocks.settle.mockImplementation(
-    async (input: { reservationId: string; outcome: "keep" | "void" | "failed" }) => {
+    async (input: {
+      reservationId: string;
+      outcome: "keep" | "void" | "failed";
+    }) => {
       if (input.outcome === "void") {
-        const index = mocks.ledger.findIndex((row) => row.id === input.reservationId);
-        if (index >= 0) mocks.ledger.splice(index, 1);
+        const index = mocks.ledger.findIndex(
+          (row) => row.id === input.reservationId
+        );
+        if (index >= 0) {
+          mocks.ledger.splice(index, 1);
+        }
       }
     }
   );
   mocks.track.mockImplementation(async (input: { event: string }) => {
-    mocks.ledger.push({ event: input.event, id: `tracked-${mocks.ledger.length + 1}` });
+    mocks.ledger.push({
+      event: input.event,
+      id: `tracked-${mocks.ledger.length + 1}`,
+    });
   });
 
   mocks.fetch.mockResolvedValue(
-    new Response(JSON.stringify({ ok: true, reply: "here is the plan", steps: 2 }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    })
+    new Response(
+      JSON.stringify({ ok: true, reply: "here is the plan", steps: 2 }),
+      {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }
+    )
   );
   vi.stubGlobal("fetch", mocks.fetch);
 });
@@ -120,7 +148,10 @@ describe("agent route monthly agent-run quota", () => {
   it("returns the same 429 when the reservation is refused and calls no provider", async () => {
     // The month already holds the whole Pro allowance of 500 agent runs.
     mocks.ledger.push(
-      ...Array.from({ length: 500 }, (_, index) => ({ event: "agent_run", id: `old-${index}` }))
+      ...Array.from({ length: 500 }, (_, index) => ({
+        event: "agent_run",
+        id: `old-${index}`,
+      }))
     );
     const { POST } = await import("@/app/api/agent/route");
 
@@ -194,7 +225,10 @@ describe("agent route monthly agent-run quota", () => {
     const response = await POST(post());
 
     expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({ error: "agent_error", status: 500 });
+    expect(await response.json()).toEqual({
+      error: "agent_error",
+      status: 500,
+    });
     expect(mocks.settle).toHaveBeenCalledWith({
       reservationId: "reservation-1",
       organizationId: "org-1",
@@ -223,7 +257,9 @@ describe("agent route monthly agent-run quota", () => {
   it("logs a failed void instead of hiding it, and still returns the real failure", async () => {
     mocks.fetch.mockRejectedValue(new Error("upstream unreachable"));
     mocks.settle.mockRejectedValue(new Error("deadlock detected"));
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
     const { POST } = await import("@/app/api/agent/route");
 
     const response = await POST(post());
@@ -246,22 +282,30 @@ describe("agent route monthly agent-run quota", () => {
 
 describe("agent route document reservations", () => {
   const documentReply = () =>
-    new Response(JSON.stringify({
-      reply: JSON.stringify({
-        title: "تقرير",
-        blocks: [{ type: "paragraph", text: "نتيجة الاختبار" }],
-      }),
-    }));
+    Response.json(
+      {
+        reply: JSON.stringify({
+          title: "تقرير",
+          blocks: [{ type: "paragraph", text: "نتيجة الاختبار" }],
+        }),
+      },
+      { headers: { "Content-Type": "text/plain;charset=UTF-8" } }
+    );
 
   it("exports the final reserved run and rejects a replay without charging again", async () => {
     mocks.ledger.push(
-      ...Array.from({ length: 499 }, (_, index) => ({ event: "agent_run", id: `old-${index}` }))
+      ...Array.from({ length: 499 }, (_, index) => ({
+        event: "agent_run",
+        id: `old-${index}`,
+      }))
     );
     mocks.entitlements.mockImplementation(async () => ({
       plan: "pro",
       canUseAgentMode: mocks.ledger.length < 500,
     }));
-    const execute = vi.fn().mockResolvedValue({ path: "/api/files/org-1/exports/report.pdf" });
+    const execute = vi
+      .fn()
+      .mockResolvedValue({ path: "/api/files/org-1/exports/report.pdf" });
     mocks.exportDocument.mockReturnValue({ execute });
     mocks.fetch.mockImplementation(async () => documentReply());
     const { POST } = await import("@/app/api/agent/route");
@@ -284,7 +328,8 @@ describe("agent route document reservations", () => {
   });
 
   it("voids a failed export reservation before a successful retry", async () => {
-    const execute = vi.fn()
+    const execute = vi
+      .fn()
       .mockResolvedValueOnce({ error: "storage" })
       .mockResolvedValueOnce({ path: "/api/files/org-1/exports/report.pdf" });
     mocks.exportDocument.mockReturnValue({ execute });
@@ -302,10 +347,12 @@ describe("agent route document reservations", () => {
 describe("agent malformed payload handling", () => {
   it("rejects a null request without reserving usage", async () => {
     const { POST } = await import("@/app/api/agent/route");
-    const response = await POST(new Request("https://example.test/api/agent", {
-      method: "POST",
-      body: "null",
-    }));
+    const response = await POST(
+      new Request("https://example.test/api/agent", {
+        method: "POST",
+        body: "null",
+      })
+    );
     expect(response.status).toBe(400);
     expect(mocks.reserve).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
@@ -316,8 +363,12 @@ describe("agent malformed payload handling", () => {
     const { POST } = await import("@/app/api/agent/route");
     const response = await POST(post("pdf"));
     expect(response.status).toBe(502);
-    expect(await response.json()).toMatchObject({ error: "agent_bad_response" });
-    expect(mocks.settle).toHaveBeenCalledWith(expect.objectContaining({ outcome: "void" }));
+    expect(await response.json()).toMatchObject({
+      error: "agent_bad_response",
+    });
+    expect(mocks.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "void" })
+    );
     expect(mocks.ledger).toHaveLength(0);
   });
 });

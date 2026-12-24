@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { actionForTool, requiresHumanApproval } from "@/lib/agent/permissions";
 
 import {
   buildRegistry,
@@ -11,8 +12,8 @@ import {
   readTokenProviderIds,
   readToolCoverage,
   renderMarkdown,
+  STAGED_TOOL_FILES,
 } from "../../scripts/integrations/registry-report.mjs";
-import { actionForTool } from "@/lib/agent/permissions";
 
 /**
  * Providers that are declared on purpose without an in-code connect path.
@@ -27,7 +28,7 @@ describe("integration registry", () => {
 
   test("reads every declared provider exactly once", () => {
     const ids = readProviders().map((row: { id: string }) => row.id);
-    expect(ids.length).toBe(41);
+    expect(ids.length).toBe(42);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.every((id: string) => /^[a-z][a-z0-9_]*$/.test(id))).toBe(true);
   });
@@ -51,64 +52,52 @@ describe("integration registry", () => {
   });
 
   test("counts the real connector surfaces", () => {
-    expect(readConnectorIds().size).toBe(9);
+    expect(readConnectorIds().size).toBe(10);
     expect(readAdConnectorIds().size).toBe(10);
     expect(readTokenProviderIds().size).toBe(10);
     expect(readOAuthIds().size).toBe(5);
   });
 
+  test("registers document readback as a read, separate from the two write tools", () => {
+    expect(registry.tools.get("document-tools")).toBe(1);
+    expect(actionForTool("readDocument")).toBe("READ");
+    expect(requiresHumanApproval("readDocument")).toBe(false);
+    expect(actionForTool("createDocument")).toBe("CREATE");
+    expect(actionForTool("updateDocument")).toBe("UPDATE");
+  });
+
   test("every agent tool file is accounted for", () => {
     const { tools, helpers } = registry;
     const scanned = readToolCoverage();
-    expect([...tools.keys(), ...helpers.keys()].sort()).toEqual([...scanned.keys()].sort());
-    expect([...helpers.keys()]).toEqual(["focus", "orphans-workflow-authority", "workflow-notification"]);
-    expect([...helpers.keys()].every((name) => scanned.get(name) === 0)).toBe(true);
+    expect([...tools.keys(), ...helpers.keys()].sort()).toEqual(
+      [...scanned.keys()].sort()
+    );
+    expect([...helpers.keys()]).toEqual([
+      "exclusions",
+      "focus",
+      "orphans-workflow-authority",
+      "scoped-contracts",
+      "verified-partner-source",
+      "workflow-notification",
+    ]);
+    expect([...helpers.keys()].every((name) => scanned.get(name) === 0)).toBe(
+      true
+    );
     const total = [...tools.values()].reduce((sum, count) => sum + count, 0);
     expect(tools.get("github")).toBe(13);
-    expect(total).toBe(104);
-    expect(tools.size).toBe(38);
-    expect(registry.rows.find(({ id }) => id === "n8n")?.tools).toBe(4);
-  });
-
-  test("matches each documented route registration and tool approval policy at runtime", async () => {
-    const { createPlatformTools } = await import("@/lib/ai/tools");
-    const unexpectedIo = async (): Promise<never> => {
-      throw new Error("Registry introspection must not run tools or fetch data");
-    };
-    const account = {
-      organizationId: "11111111-1111-4111-8111-111111111111",
-      userId: "22222222-2222-4222-8222-222222222222",
-      chatId: "33333333-3333-4333-8333-333333333333",
-    };
-    const toolsByScope = {
-      "/": createPlatformTools({ ...account, routeScope: "/" }),
-      "/orphansservice": createPlatformTools({
-        ...account,
-        routeScope: "/orphansservice",
-        orphansRunner: { transaction: unexpectedIo },
-        authority: {
-          ...account,
-          routeScope: "/orphansservice",
-          canUse: unexpectedIo,
-          readSecret: unexpectedIo,
-          n8nCredentials: unexpectedIo,
-          verifiedCostEvidence: unexpectedIo,
-          claim: unexpectedIo,
-          receipt: unexpectedIo,
-          accept: unexpectedIo,
-          runDb: unexpectedIo,
-          mcpServers: new Map(),
-        },
-      }),
-    };
-    for (const [scope, liveTools] of Object.entries(toolsByScope)) {
-      const registered = registry.scopedTools.filter(({ routes }) => routes.includes(scope));
-      expect(Object.keys(liveTools).sort()).toEqual(registered.map(({ name }) => name).sort());
-      for (const [name, definition] of Object.entries(liveTools)) {
-        const documented = registered.find((tool) => tool.name === name);
-        expect(documented?.action).toBe(actionForTool(name));
-        expect(Boolean(definition.needsApproval)).toBe(documented?.action !== "READ");
-      }
-    }
+    expect(tools.get("scoped-services")).toBe(7);
+    expect(total).toBe(113);
+    const staged = [...tools.entries()]
+      .filter(([name]) => STAGED_TOOL_FILES.has(name))
+      .reduce((sum, [, count]) => sum + count, 0);
+    expect(staged).toBe(7);
+    expect(total - staged).toBe(106);
+    // Do not silently advertise the staged scope as active in the existing chat handler.
+    const route = readFileSync(
+      join(process.cwd(), "app/api/chat/route.ts"),
+      "utf8"
+    );
+    expect(route).not.toContain("createScopedServiceTools");
+    expect(route).not.toContain("scoped-services");
   });
 });

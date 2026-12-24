@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
-import { withTenantPage } from "@/lib/db/request-tenant";
-import { AgentConsole } from "@/components/agent-console";
 import { AgentBrowserDock } from "@/components/agent-browser-dock";
+import { AgentConsole } from "@/components/agent-console";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getWorkspaceBilling } from "@/lib/db/queries";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
 

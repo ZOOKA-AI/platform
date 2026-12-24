@@ -3,15 +3,13 @@
 import { useChat } from "@ai-sdk/react";
 import { track } from "@vercel/analytics";
 import { DefaultChatTransport } from "ai";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { DEMO_ASK_EVENT } from "@/components/marketing/task-templates";
 import { VoiceInputButton } from "@/components/voice-input-button";
-import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
-import { PLANS } from "@/lib/billing/entitlements";
-import { freeUpsell } from "@/lib/billing/entitlements";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
+import { freeUpsell, PLANS } from "@/lib/billing/entitlements";
 import { generateUUID } from "@/lib/utils";
 
 // The markdown renderer pulls mermaid, katex, shiki and friends (~1.8 MB of JS).
@@ -29,7 +27,11 @@ type Lang = "ar" | "en";
 
 const STORAGE_KEY = "zooka-demo-handoff";
 
-type Starter = { emoji: string; ar: string; en: string };
+interface Starter {
+  emoji: string;
+  ar: string;
+  en: string;
+}
 
 const STARTERS: Starter[] = [
   {
@@ -54,7 +56,13 @@ const STARTERS: Starter[] = [
   },
 ];
 
-const SECTORS: { key: string; ar: string; en: string; promptAr: string; promptEn: string }[] = [
+const SECTORS: {
+  key: string;
+  ar: string;
+  en: string;
+  promptAr: string;
+  promptEn: string;
+}[] = [
   {
     key: "cleaning",
     ar: "🧽 تنظيف",
@@ -96,11 +104,36 @@ const SECTORS: { key: string; ar: string; en: string; promptAr: string; promptEn
 const LAST_TASK_KEY = "zooka-demo-last-task";
 
 const AGENT_STEPS: { icon: string; ar: string; en: string; tool: string }[] = [
-  { icon: "🔌", tool: "Gmail", ar: "يفتح صفحة موافقة جوجل الرسمية", en: "Opens Google's official consent screen" },
-  { icon: "📥", tool: "Gmail", ar: "يقرأ آخر 20 رسالة غير مقروءة", en: "Reads the last 20 unread emails" },
-  { icon: "📁", tool: "Drive", ar: "يبحث عن عرض السعر القديم في ملفاتك", en: "Finds the old quote in your files" },
-  { icon: "✍️", tool: "Agent", ar: "يجهّز ردًا لكل عميل بلغته", en: "Drafts a reply for each customer in their language" },
-  { icon: "🛡️", tool: "You", ar: "يتوقف ويطلب موافقتك قبل أي إرسال", en: "Stops and asks your approval before sending" },
+  {
+    icon: "🔌",
+    tool: "Gmail",
+    ar: "يفتح صفحة موافقة جوجل الرسمية",
+    en: "Opens Google's official consent screen",
+  },
+  {
+    icon: "📥",
+    tool: "Gmail",
+    ar: "يقرأ آخر 20 رسالة غير مقروءة",
+    en: "Reads the last 20 unread emails",
+  },
+  {
+    icon: "📁",
+    tool: "Drive",
+    ar: "يبحث عن عرض السعر القديم في ملفاتك",
+    en: "Finds the old quote in your files",
+  },
+  {
+    icon: "✍️",
+    tool: "Agent",
+    ar: "يجهّز ردًا لكل عميل بلغته",
+    en: "Drafts a reply for each customer in their language",
+  },
+  {
+    icon: "🛡️",
+    tool: "You",
+    ar: "يتوقف ويطلب موافقتك قبل أي إرسال",
+    en: "Stops and asks your approval before sending",
+  },
 ];
 
 function textOf(message: { parts?: unknown[] }) {
@@ -142,13 +175,18 @@ export function DemoChat({ lang }: { lang: Lang }) {
       async fetch(input, init) {
         const response = await fetch(input, init);
         if (!response.ok) {
-          const body = (await response.clone().json().catch(() => null)) as
-            | { code?: string; message?: string; retryAfter?: number }
-            | null;
+          const body = (await response
+            .clone()
+            .json()
+            .catch(() => null)) as {
+            code?: string;
+            message?: string;
+            retryAfter?: number;
+          } | null;
           const failure = new Error(
             body?.code === "demo_busy" && typeof body.retryAfter === "number"
               ? `demo_busy:${body.retryAfter}`
-              : body?.message ?? "offline:chat"
+              : (body?.message ?? "offline:chat")
           );
           failure.name = body?.code ?? "offline:chat";
           throw failure;
@@ -194,15 +232,16 @@ export function DemoChat({ lang }: { lang: Lang }) {
               "انقطع الرد قبل ما يكتمل. أعد المحاولة، ولن يُحسب من رصيدك.",
               "The reply stopped early. Try again, and it will not use one of your messages."
             )
-          : t("تعذّر إرسال الرسالة. أعد المحاولة.", "Could not send the message. Please try again.")
+          : t(
+              "تعذّر إرسال الرسالة. أعد المحاولة.",
+              "Could not send the message. Please try again."
+            )
       );
     },
   });
 
   const busy = status === "submitted" || status === "streaming";
-  const remaining = quota.loaded
-    ? quota.remaining
-    : PLANS.guest.dailyMessages;
+  const remaining = quota.loaded ? quota.remaining : PLANS.guest.dailyMessages;
 
   useEffect(() => {
     try {
@@ -215,14 +254,21 @@ export function DemoChat({ lang }: { lang: Lang }) {
     }
   }, []);
 
+  // The transcript changes as tokens stream, the typing indicator changes, and
+  // simulated steps advance independently of the message list.
+  const transcript = useMemo(
+    () => ({ messages, status, agentStep }),
+    [messages, status, agentStep]
+  );
+
   useEffect(() => {
     // Nothing to follow on first paint: scrolling here dragged the whole
     // page down to the demo before the visitor saw the hero.
-    if (messages.length === 0) {
+    if (transcript.messages.length === 0) {
       return;
     }
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [messages, status, agentStep]);
+  }, [transcript]);
 
   useEffect(() => {
     if (!agentRun) {
@@ -248,7 +294,12 @@ export function DemoChat({ lang }: { lang: Lang }) {
   }, [messages]);
 
   useEffect(() => {
-    if (!voiceOn || busy || !lastAssistantText || typeof window === "undefined") {
+    if (
+      !voiceOn ||
+      busy ||
+      !lastAssistantText ||
+      typeof window === "undefined"
+    ) {
       return;
     }
     if (!("speechSynthesis" in window)) {
@@ -285,7 +336,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
       // storage unavailable: the hand-off is a nice-to-have
     }
     // Start fetching the renderer now so it is ready by the first token.
-    void import("@/components/elements/response");
+    import("@/components/elements/response");
     if (messages.length === 0) {
       track("demo_started");
     }
@@ -297,7 +348,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
     }
     setInput("");
     lastPrompt.current = value;
-    void sendMessage({ text: value });
+    sendMessage({ text: value });
     if (/جيميل|درايف|ربط|اربط|gmail|drive|connect|integrat/i.test(value)) {
       setAgentRun(true);
     }
@@ -329,16 +380,16 @@ export function DemoChat({ lang }: { lang: Lang }) {
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 start-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-blue-500/25 blur-3xl"
+        className="pointer-events-none absolute start-1/2 -top-24 h-48 w-72 -translate-x-1/2 rounded-full bg-blue-500/25 blur-3xl"
       />
 
-      <div className="relative flex items-center justify-between gap-3 border-white/10 border-b px-4 py-3">
+      <div className="relative flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="relative flex size-2.5">
-            <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-emerald-400 opacity-60" />
+            <span className="absolute inline-flex size-full rounded-full bg-emerald-400 opacity-60 motion-safe:animate-ping" />
             <span className="relative inline-flex size-2.5 rounded-full bg-emerald-500" />
           </span>
-          <span className="font-medium text-sm">
+          <span className="text-sm font-medium">
             {t("جرّب زوكا الآن — بدون حساب", "Try Zooka now, no account")}
           </span>
         </div>
@@ -348,7 +399,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
             className={`rounded-full border px-2.5 py-1 transition-colors ${
               voiceOn
                 ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-300"
-                : "border-white/15 text-muted-foreground hover:bg-white/5"
+                : "text-muted-foreground border-white/15 hover:bg-white/5"
             }`}
             onClick={() => {
               setVoiceOn((v) => !v);
@@ -360,11 +411,15 @@ export function DemoChat({ lang }: { lang: Lang }) {
                 window.speechSynthesis.speak(unlock);
               }
             }}
+            title={t(
+              "يقرأ الرد بصوت عالٍ من متصفحك. ده مش مكالمة حية.",
+              "Reads the reply aloud in your browser. This is not a live call."
+            )}
             type="button"
           >
-            {t("🔊 صوتي", "🔊 Voice")}
+            {t("🔊 اقرأ الرد", "🔊 Read replies aloud")}
           </button>
-          <span className="rounded-full border border-white/15 px-2.5 py-1 text-muted-foreground">
+          <span className="text-muted-foreground rounded-full border border-white/15 px-2.5 py-1">
             {t(
               `مجانًا اليوم ${remaining}/${PLANS.guest.dailyMessages}`,
               `Free today ${remaining}/${PLANS.guest.dailyMessages}`
@@ -377,10 +432,13 @@ export function DemoChat({ lang }: { lang: Lang }) {
         {empty ? (
           <div className="flex min-h-full flex-col justify-center gap-4">
             <div>
-              <p className="font-semibold text-xl">
-                {t("ابدأ بطلب جاهز أو اكتب مهمتك", "Start from a ready request or write your task")}
+              <p className="text-xl font-semibold">
+                {t(
+                  "ابدأ بطلب جاهز أو اكتب مهمتك",
+                  "Start from a ready request or write your task"
+                )}
               </p>
-              <p className="mt-1 text-muted-foreground text-sm">
+              <p className="text-muted-foreground mt-1 text-sm">
                 {t(
                   "اختر طلبًا جاهزًا أو اكتب طلبك. لو ذكرت «جيميل» أو «درايف» تشوف محاكاة للخطوات. الربط الحقيقي من باقة الاحترافي بعد التسجيل.",
                   "Pick a ready request or type your own. Mentioning Gmail or Drive runs a preview of the steps; real connections start on Pro after sign-up."
@@ -448,11 +506,11 @@ export function DemoChat({ lang }: { lang: Lang }) {
                 >
                   {mine ? text : <Response>{text}</Response>}
                   {mine ? null : (
-                    <div className="mt-2 flex items-center gap-2 border-white/10 border-t pt-2 text-[11px] text-muted-foreground">
+                    <div className="text-muted-foreground mt-2 flex items-center gap-2 border-t border-white/10 pt-2 text-[11px]">
                       <button
-                        className="transition-colors hover:text-foreground"
+                        className="hover:text-foreground transition-colors"
                         onClick={() => {
-                          void navigator.clipboard
+                          navigator.clipboard
                             ?.writeText(text)
                             .then(() => setCopiedId(message.id))
                             .catch(() => undefined);
@@ -466,7 +524,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
                       </button>
                       <span aria-hidden="true">·</span>
                       <Link
-                        className="transition-colors hover:text-foreground"
+                        className="hover:text-foreground transition-colors"
                         href="/register?from=demo"
                         onClick={() => track("demo_signup_click")}
                       >
@@ -506,7 +564,11 @@ export function DemoChat({ lang }: { lang: Lang }) {
             <ul className="grid gap-1.5 text-xs">
               {AGENT_STEPS.map((step, index) => {
                 const state =
-                  agentStep > index ? "done" : agentStep === index ? "run" : "wait";
+                  agentStep > index
+                    ? "done"
+                    : agentStep === index
+                      ? "run"
+                      : "wait";
                 return (
                   <li
                     className={`flex items-center gap-2 rounded-lg px-2 py-1.5 transition-all ${
@@ -515,10 +577,12 @@ export function DemoChat({ lang }: { lang: Lang }) {
                     key={step.en}
                   >
                     <span>{step.icon}</span>
-                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="text-muted-foreground rounded bg-white/10 px-1.5 py-0.5 text-[10px]">
                       {step.tool}
                     </span>
-                    <span className="flex-1">{isArabic ? step.ar : step.en}</span>
+                    <span className="flex-1">
+                      {isArabic ? step.ar : step.en}
+                    </span>
                     <span aria-hidden="true">
                       {state === "done" ? "✅" : state === "run" ? "⏳" : "·"}
                     </span>
@@ -530,7 +594,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
         ) : null}
 
         {errorText ? (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-200 text-xs">
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
             <p>{errorText}</p>
             {lastPrompt.current ? (
               <button
@@ -564,9 +628,12 @@ export function DemoChat({ lang }: { lang: Lang }) {
         {limitHit || (remaining <= 0 && !busy && messages.length > 0) ? (
           <div className="rounded-2xl border border-blue-400/40 bg-gradient-to-br from-blue-600/25 to-emerald-500/15 p-4 text-center">
             <p className="font-semibold">
-              {t("عجبك؟ كمّل من حيث وقفت", "Liked it? Pick up right where you stopped")}
+              {t(
+                "عجبك؟ كمّل من حيث وقفت",
+                "Liked it? Pick up right where you stopped"
+              )}
             </p>
-            <p className="mt-1 text-muted-foreground text-xs">
+            <p className="text-muted-foreground mt-1 text-xs">
               {freeUpsell(lang)}{" "}
               {t(
                 "رسائلك المجانية بتترجع من جديد بكرة الصبح.",
@@ -575,7 +642,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               <Link
-                className="rounded-lg bg-foreground px-4 py-2 font-medium text-background text-sm"
+                className="bg-foreground text-background rounded-lg px-4 py-2 text-sm font-medium"
                 href="/register?from=demo"
                 onClick={() => track("demo_signup_click")}
               >
@@ -594,7 +661,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
       </div>
 
       <form
-        className="relative flex items-end gap-2 border-white/10 border-t p-3"
+        className="relative flex items-end gap-2 border-t border-white/10 p-3"
         onSubmit={(event) => {
           event.preventDefault();
           submit(input);
@@ -602,7 +669,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
       >
         <textarea
           aria-label={t("اكتب رسالتك", "Type your message")}
-          className="max-h-28 min-h-[2.75rem] flex-1 resize-none rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-blue-400/60"
+          className="placeholder:text-muted-foreground max-h-28 min-h-[2.75rem] flex-1 resize-none rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-sm transition-colors outline-none focus:border-blue-400/60"
           disabled={limitHit}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
@@ -630,7 +697,7 @@ export function DemoChat({ lang }: { lang: Lang }) {
           </button>
         ) : (
           <button
-            className="h-11 rounded-xl bg-blue-600 px-5 font-medium text-sm text-white transition-colors hover:bg-blue-500 disabled:opacity-40"
+            className="h-11 rounded-xl bg-blue-600 px-5 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-40"
             disabled={!input.trim() || limitHit}
             type="submit"
           >

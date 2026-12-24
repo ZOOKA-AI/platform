@@ -22,13 +22,13 @@ export const PROVIDER_UNIT_COST_USD: Record<CreativeKind, number> = {
   video: Number(process.env.CREATIVE_COST_VIDEO_USD ?? "0.35"),
 };
 
-export type UnitPrice = {
+export interface UnitPrice {
   kind: CreativeKind;
   costUsd: number;
   priceUsd: number;
   weightedTokens: number;
   margin: number;
-};
+}
 
 function ceilToCent(value: number): number {
   return Math.ceil(value * 100) / 100;
@@ -49,14 +49,14 @@ export function priceForUnit(kind: CreativeKind): UnitPrice {
   };
 }
 
-export type CreativePack = {
+export interface CreativePack {
   id: string;
   units: number;
   kind: CreativeKind;
   priceUsd: number;
   /** هامش الحزمة الفعلي بعد حساب السعر. */
   margin: number;
-};
+}
 
 /**
  * الحزم تُسعّر بالوحدة نفسها، فلا خصم يهبط بالهامش تحت 75%. الميزة التي

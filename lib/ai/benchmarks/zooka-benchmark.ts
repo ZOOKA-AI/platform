@@ -13,20 +13,15 @@ import { createHash } from "node:crypto";
  */
 
 export type BenchmarkCategory =
-  | "arabic"
-  | "egyptian"
-  | "gulf"
-  | "english"
-  | "code"
-  | "agent";
+  "arabic" | "egyptian" | "gulf" | "english" | "code" | "agent";
 
-export type BenchmarkTask = {
+export interface BenchmarkTask {
   id: string;
   category: BenchmarkCategory;
   prompt: string;
   /** Every check must pass for the task to count. Checks are plain text rules, never another model. */
   checks: Array<{ kind: "includes" | "excludes" | "regex"; value: string }>;
-};
+}
 
 /** Version 1 of the fixed set. Changing a task means a new set version, never an edit in place. */
 export const BENCHMARK_SET_VERSION = 1;
@@ -114,23 +109,29 @@ function compile(pattern: string): RegExp {
 
 export function passes(task: BenchmarkTask, answer: string): boolean {
   return task.checks.every((check) => {
-    if (check.kind === "includes") return answer.includes(check.value);
-    if (check.kind === "excludes")
+    if (check.kind === "includes") {
+      return answer.includes(check.value);
+    }
+    if (check.kind === "excludes") {
       return !answer.toLowerCase().includes(check.value.toLowerCase());
+    }
     return compile(check.value).test(answer);
   });
 }
 
-export type Generation = { text: string; costUsd: number };
-export type TaskResult = {
+export interface Generation {
+  text: string;
+  costUsd: number;
+}
+export interface TaskResult {
   id: string;
   category: BenchmarkCategory;
   passed: boolean;
   latencyMs: number;
   costUsd: number;
   error?: string;
-};
-export type BenchmarkReport = {
+}
+export interface BenchmarkReport {
   profileId: string;
   setVersion: number;
   setSignature: string;
@@ -142,7 +143,7 @@ export type BenchmarkReport = {
   totalCostUsd: number;
   costVerified: boolean;
   stoppedForBudget: boolean;
-};
+}
 
 /**
  * The caller supplies a conservative upper bound per task. A billable adapter
@@ -151,7 +152,10 @@ export type BenchmarkReport = {
  */
 export async function runBenchmark(
   profileId: string,
-  generate: (prompt: string, limit: { maxCostUsd: number }) => Promise<Generation>,
+  generate: (
+    prompt: string,
+    limit: { maxCostUsd: number }
+  ) => Promise<Generation>,
   options: {
     maxCostUsd: number;
     maxTaskCostUsd: number;
@@ -160,7 +164,9 @@ export async function runBenchmark(
   }
 ): Promise<BenchmarkReport> {
   const maxCostMicros = Math.floor(options.maxCostUsd * MICROS_PER_DOLLAR);
-  const maxTaskCostMicros = Math.ceil(options.maxTaskCostUsd * MICROS_PER_DOLLAR);
+  const maxTaskCostMicros = Math.ceil(
+    options.maxTaskCostUsd * MICROS_PER_DOLLAR
+  );
   if (
     !Number.isSafeInteger(maxCostMicros) ||
     maxCostMicros < 0 ||
@@ -245,8 +251,7 @@ export async function runBenchmark(
 }
 
 export type VersionDecision =
-  | { allowed: true; reason: string }
-  | { allowed: false; reason: string };
+  { allowed: true; reason: string } | { allowed: false; reason: string };
 
 function summarizeVerifiedResults(report: BenchmarkReport) {
   let passed = 0;
@@ -264,7 +269,11 @@ function summarizeVerifiedResults(report: BenchmarkReport) {
     cost += row.costUsd;
   }
   const quality = passed / BENCHMARK_TASKS.length;
-  if (!Number.isFinite(cost) || report.quality !== quality || report.totalCostUsd !== cost) {
+  if (
+    !Number.isFinite(cost) ||
+    report.quality !== quality ||
+    report.totalCostUsd !== cost
+  ) {
     return null;
   }
   return { quality, cost };
@@ -283,7 +292,11 @@ export function decideVersion(
 ): VersionDecision {
   const minGain = options.minGain ?? 0.05;
   const maxCostGrowth = options.maxCostGrowth ?? 0.25;
-  if (!(minGain > 0 && minGain <= 1) || !Number.isFinite(maxCostGrowth) || maxCostGrowth < 0) {
+  if (
+    !(minGain > 0 && minGain <= 1) ||
+    !Number.isFinite(maxCostGrowth) ||
+    maxCostGrowth < 0
+  ) {
     return { allowed: false, reason: "invalid_version_criteria" };
   }
   if (
@@ -297,13 +310,15 @@ export function decideVersion(
   if (
     current.costVerified !== true ||
     candidate.costVerified !== true ||
-    [current, candidate].some(({ results, stoppedForBudget }) =>
-      stoppedForBudget ||
-      results.length !== BENCHMARK_TASKS.length ||
-      results.some((result, index) =>
-        result.id !== BENCHMARK_TASKS[index].id ||
-        result.category !== BENCHMARK_TASKS[index].category
-      )
+    [current, candidate].some(
+      ({ results, stoppedForBudget }) =>
+        stoppedForBudget ||
+        results.length !== BENCHMARK_TASKS.length ||
+        results.some(
+          (result, index) =>
+            result.id !== BENCHMARK_TASKS[index].id ||
+            result.category !== BENCHMARK_TASKS[index].category
+        )
     )
   ) {
     return { allowed: false, reason: "incomplete_run" };
@@ -322,8 +337,9 @@ export function decideVersion(
   const regressed = candidate.results
     .filter((result) => passedBefore.has(result.id) && !result.passed)
     .map((result) => result.id);
-  if (regressed.length > 0)
+  if (regressed.length > 0) {
     return { allowed: false, reason: `regressed:${regressed.join(",")}` };
+  }
   if (proposed.cost > baseline.cost * (1 + maxCostGrowth)) {
     return { allowed: false, reason: "cost_growth" };
   }

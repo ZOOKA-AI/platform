@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { upsertLead } from "@/lib/db/leads";
-import { isLeadStatus } from "@/lib/leads/status";
 import { isLeadsIngestKeyValid } from "@/lib/integrations/leads/ingest-key";
+import { isLeadStatus } from "@/lib/leads/status";
 
 /**
  * Push endpoint for the WhatsApp bot, the booking form and n8n. It is the only
@@ -52,7 +52,8 @@ export async function POST(request: Request) {
   const failed: string[] = [];
 
   for (const lead of leads) {
-    const status = lead.status && isLeadStatus(lead.status) ? lead.status : "new";
+    const status =
+      lead.status && isLeadStatus(lead.status) ? lead.status : "new";
     try {
       const result = await upsertLead({
         organizationId,
@@ -76,5 +77,10 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ ok: failed.length === 0, inserted, updated, failed });
+  return NextResponse.json({
+    ok: failed.length === 0,
+    inserted,
+    updated,
+    failed,
+  });
 }

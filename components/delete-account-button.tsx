@@ -60,7 +60,7 @@ export function DeleteAccountButton({ lang }: { lang: Lang }) {
   return (
     <div className="flex flex-col items-start gap-3">
       {error && (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-destructive text-sm" role="alert">
           {error}
         </p>
       )}
@@ -94,7 +94,7 @@ export function DeleteAccountButton({ lang }: { lang: Lang }) {
             {ar ? "اكتب DELETE للتأكيد" : "Type DELETE to confirm"}
             <input
               autoComplete="off"
-              className="rounded-md border bg-background px-3 py-2"
+              className="bg-background rounded-md border px-3 py-2"
               onChange={(event) => setConfirmation(event.target.value)}
               value={confirmation}
             />

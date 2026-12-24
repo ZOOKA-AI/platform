@@ -1,4 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512" role="img" aria-label="ZOOKA AI">
-<defs><linearGradient id="sa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2E86AB"/><stop offset="1" stop-color="#A23B72"/></linearGradient><linearGradient id="sb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A23B72"/><stop offset="1" stop-color="#2E86AB"/></linearGradient><filter id="sf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feFlood flood-color="#2E86AB" flood-opacity="0.55" result="c"/><feComposite in="c" in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><rect width="100" height="100" rx="22" fill="#F8F9FA"/><g transform="translate(8,8) scale(0.84)" filter="url(#sf)"><path d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z" fill="url(#sa)" stroke="url(#sa)" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M16,18 H84 V36 H16 Z" fill="url(#sb)" opacity="0.92"/></g>
+<svg
+  aria-label="ZOOKA AI"
+  height="512"
+  role="img"
+  viewBox="0 0 100 100"
+  width="512"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <defs>
+    <linearGradient id="sa" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#2E86AB" />
+      <stop offset="1" stop-color="#A23B72" />
+    </linearGradient>
+    <linearGradient id="sb" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#A23B72" />
+      <stop offset="1" stop-color="#2E86AB" />
+    </linearGradient>
+    <filter height="180%" id="sf" width="180%" x="-40%" y="-40%">
+      <feGaussianBlur result="b" stdDeviation="3" />
+      <feFlood flood-color="#2E86AB" flood-opacity="0.55" result="c" />
+      <feComposite in="c" in2="b" operator="in" result="g" />
+      <feMerge>
+        <feMergeNode in="g" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+  <rect fill="#F8F9FA" height="100" rx="22" width="100" />
+  <g filter="url(#sf)" transform="translate(8,8) scale(0.84)">
+    <path
+      d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z"
+      fill="url(#sa)"
+      stroke="url(#sa)"
+      stroke-linejoin="round"
+      stroke-width="4"
+    />
+    <path d="M16,18 H84 V36 H16 Z" fill="url(#sb)" opacity="0.92" />
+  </g>
 </svg>

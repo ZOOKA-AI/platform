@@ -1,12 +1,17 @@
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import {
-  LEVEL_ONE_CAPABILITIES,
   engineRegistry,
+  LEVEL_ONE_CAPABILITIES,
   levelOneSelfSufficient,
   paidPolicy,
-  selectEngine,
   type StudioCapability,
+  selectEngine,
 } from "@/lib/studio/engine-policy";
 
 /**
@@ -18,11 +23,19 @@ import {
  */
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
-  void callerOrganizationId(caller);
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
+  callerOrganizationId(caller);
 
-  const capabilities: StudioCapability[] = [...LEVEL_ONE_CAPABILITIES, "image_generate", "video_generate"];
-  const decisions = capabilities.map((capability) => selectEngine({ capability }));
+  const capabilities: StudioCapability[] = [
+    ...LEVEL_ONE_CAPABILITIES,
+    "image_generate",
+    "video_generate",
+  ];
+  const decisions = capabilities.map((capability) =>
+    selectEngine({ capability })
+  );
   const policy = paidPolicy();
 
   return json({
@@ -35,7 +48,10 @@ async function GETHandler(request: Request) {
       configured: engine.configured(),
       note: engine.note,
     })),
-    paid: { enabled: policy.enabled, approvalCited: policy.approvalReference !== null },
+    paid: {
+      enabled: policy.enabled,
+      approvalCited: policy.approvalReference !== null,
+    },
     selfSufficient: levelOneSelfSufficient(),
   });
 }

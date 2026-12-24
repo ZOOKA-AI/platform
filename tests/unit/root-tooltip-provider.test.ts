@@ -3,13 +3,7 @@ import { SessionContext } from "next-auth/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-vi.mock("next/font/google", () => ({
-  Cairo: () => ({ variable: "font-cairo" }),
-  Geist: () => ({ variable: "font-geist" }),
-  Geist_Mono: () => ({ variable: "font-geist-mono" }),
-}));
-
-const navigation = vi.hoisted(() => ({ suspended: false, pathname: "/ar" }));
+const navigation = vi.hoisted(() => ({ suspended: false }));
 const language = vi.hoisted(() => ({ value: "ar" }));
 
 vi.mock("next/navigation", () => ({

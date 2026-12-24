@@ -5,7 +5,10 @@ import { test } from "vitest";
 
 import { color, space, tokens } from "@/lib/design/tokens";
 
-const CSS = readFileSync(join(process.cwd(), "styles/zooka-tokens.css"), "utf8");
+const CSS = readFileSync(
+  join(process.cwd(), "styles/zooka-tokens.css"),
+  "utf8"
+);
 
 test("the brand colours are exactly the approved identity", () => {
   assert.equal(color.brandBlue.toLowerCase(), "#2e86ab");
@@ -16,7 +19,9 @@ test("the brand colours are exactly the approved identity", () => {
 test("every token in TypeScript exists as a CSS variable", () => {
   const missing: string[] = [];
   const expected = [
-    ...Object.keys(color).map((key) => key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)),
+    ...Object.keys(color).map((key) =>
+      key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
+    ),
     "gradient-brand",
     "gradient-neural",
     ...Object.keys(space).map((key) => `space-${key}`),
@@ -46,7 +51,9 @@ test("every token in TypeScript exists as a CSS variable", () => {
       : suffix.startsWith("space-")
         ? `--zk-${suffix}`
         : `--zk-color-${suffix}`;
-    if (!CSS.includes(`${cssName}:`)) missing.push(cssName);
+    if (!CSS.includes(`${cssName}:`)) {
+      missing.push(cssName);
+    }
   }
   assert.deepEqual(missing, [], `CSS is missing: ${missing.join(", ")}`);
 });
@@ -54,9 +61,18 @@ test("every token in TypeScript exists as a CSS variable", () => {
 test("RTL and LTR are both served by the same sheet, with no physical left/right", () => {
   assert.match(CSS, /\[dir="rtl"\]/);
   assert.match(CSS, /\[dir="ltr"\]/);
-  assert.ok(CSS.includes(":lang(ar)"), "Arabic type stack must be selected by lang");
-  const physical = CSS.match(/(?<![a-z-])(margin-left|margin-right|padding-left|padding-right|left:|right:)/g);
-  assert.equal(physical, null, `physical properties break RTL: ${physical?.join(", ")}`);
+  assert.ok(
+    CSS.includes(":lang(ar)"),
+    "Arabic type stack must be selected by lang"
+  );
+  const physical = CSS.match(
+    /(?<![a-z-])(margin-left|margin-right|padding-left|padding-right|left:|right:)/g
+  );
+  assert.equal(
+    physical,
+    null,
+    `physical properties break RTL: ${physical?.join(", ")}`
+  );
 });
 
 test("motion can be disabled and mobile spacing is tighter", () => {

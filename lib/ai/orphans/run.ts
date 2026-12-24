@@ -1,6 +1,5 @@
 import "server-only";
 
-import { safeSourceFailure } from "@/lib/orphans/source-outcome";
 import { randomUUID } from "node:crypto";
 import { asSchema, type ToolSet } from "ai";
 import { z } from "zod";
@@ -8,25 +7,26 @@ import {
   createRouteToolBudget,
   scopeProfiles,
 } from "@/lib/ai/agent/route-scope";
-import { platformToolLabels } from "@/lib/ai/platform-cards";
 import {
-  ORPHANS_TOOLS,
-  planOrphansMessage,
   formatOrphansToolResult,
+  ORPHANS_TOOLS,
   type OrphansPlannerHistory,
+  planOrphansMessage,
 } from "@/lib/ai/orphans-planner";
-import { createPlatformTools } from "@/lib/ai/tools";
+import { platformToolLabels } from "@/lib/ai/platform-cards";
+import { createSharedAgentTools } from "@/lib/ai/tools";
 import { createOrphansWorkflowAuthority } from "@/lib/ai/tools/orphans-workflow-authority";
 import {
-  verifiedSourceInput,
   type VerifiedSourceRecord,
+  verifiedSourceInput,
 } from "@/lib/ai/tools/verified-sources";
 import type { getOrphansAgentStore } from "@/lib/db/orphans-agent";
+import { safeSourceFailure } from "@/lib/orphans/source-outcome";
 import {
-  orphansRequest,
+  type EventRecord,
+  type orphansRequest,
   publicHistory,
   scopedToolName,
-  type EventRecord,
 } from "./protocol";
 
 type Store = Awaited<ReturnType<typeof getOrphansAgentStore>>;
@@ -72,8 +72,9 @@ function approvalDetails(
         !/^[\p{L}\p{N}_ .-]{1,64}$/u.test(key) ||
         /token|secret|password|authorization|api.?key|signature/i.test(key)
     )
-  )
+  ) {
     throw new Error("invalid_payload_fields");
+  }
   return [
     { label: "سير العمل", value: String(input.workflowId) },
     { label: "النسخة", value: String(input.workflowVersion) },
@@ -92,7 +93,7 @@ function directoryCard(result: unknown) {
       }),
     })
     .safeParse(result);
-  if (list.success)
+  if (list.success) {
     return {
       title: "دليل الخدمات",
       items: list.data.data.services.map((s) => ({
@@ -100,6 +101,7 @@ function directoryCard(result: unknown) {
         value: s.id,
       })),
     };
+  }
   const servers = z
     .object({ servers: z.array(z.object({ id: z.string() })) })
     .safeParse(result);
@@ -132,7 +134,7 @@ export async function runOrphansRequest(
     emit({ type: "history", events: publicHistory(history) });
     return;
   }
-  const scopedTools = createPlatformTools({
+  const scopedTools = createSharedAgentTools({
     routeScope: "/orphansservice",
     userId: store.userId,
     organizationId: store.organizationId,
@@ -148,9 +150,12 @@ export async function runOrphansRequest(
       : "ar";
   async function runTool(name: string, raw: unknown, approvedId?: string) {
     const finish = async (event: EventRecord) => {
-      if (!approvedId) return save(event);
-      if (await store.settleApproval(sessionId, approvedId, event))
+      if (!approvedId) {
+        return save(event);
+      }
+      if (await store.settleApproval(sessionId, approvedId, event)) {
         emit({ ...event, approvalId: approvedId });
+      }
     };
     if (!budget.take()) {
       await finish({ type: "text", text: "بلغ الطلب حد استدعاءات الأدوات." });
@@ -231,12 +236,18 @@ export async function runOrphansRequest(
     await revalidate();
     emit({ type: "status", text: "جارِ استرجاع النص الكامل من المصدر..." });
     const args = verifiedSourceInput.parse(input);
-    const fetched = await scopedTools.retrieve_verified_sources.execute!(args, {
+    const retrieveTool = scopedTools.retrieve_verified_sources;
+    if (!retrieveTool.execute) {
+      throw new Error("verified_source_tool_unavailable");
+    }
+    const fetched = await retrieveTool.execute(args, {
       toolCallId: randomUUID(),
       messages: [],
       abortSignal: signal,
     });
-    if (!("ok" in fetched)) throw new Error("unexpected_source_stream");
+    if (!("ok" in fetched)) {
+      throw new Error("unexpected_source_stream");
+    }
     if (fetched.ok) {
       // Originals are persisted and rendered verbatim. No model, token budget,
       // transcript compactor or payment layer receives the content.
@@ -252,8 +263,12 @@ export async function runOrphansRequest(
       });
     }
   }
-  if (body.action === "source") return source(body.source);
-  if (body.action === "tool") return runTool(body.tool, body.input);
+  if (body.action === "source") {
+    return source(body.source);
+  }
+  if (body.action === "tool") {
+    return runTool(body.tool, body.input);
+  }
   if (body.action === "decision") {
     await revalidate();
     const approved = await store.decide(
@@ -261,8 +276,9 @@ export async function runOrphansRequest(
       body.approvalId,
       body.approved
     );
-    if (approved && body.approved)
+    if (approved && body.approved) {
       return runTool(approved.tool, approved.input, body.approvalId);
+    }
     const recorded = publicHistory(await store.history(sessionId)).findLast(
       (event) =>
         event.approvalId === body.approvalId && event.type !== "approval"
@@ -274,7 +290,9 @@ export async function runOrphansRequest(
   }
   await store.append(sessionId, { type: "user", text: body.text });
   const previous: OrphansPlannerHistory[] = history.flatMap((event) => {
-    if (event.type !== "tool_state") return [];
+    if (event.type !== "tool_state") {
+      return [];
+    }
     const tool = z.enum(ORPHANS_TOOLS).safeParse(event.tool);
     const input = z.record(z.string(), z.unknown()).safeParse(event.input);
     return tool.success && input.success
@@ -282,14 +300,20 @@ export async function runOrphansRequest(
       : [];
   });
   const steps = planOrphansMessage(body.text, previous);
-  if (steps.length > scopeProfiles["/orphansservice"].maxSteps)
+  if (steps.length > scopeProfiles["/orphansservice"].maxSteps) {
     throw new Error("step_limit");
+  }
   for (const step of steps) {
     signal.throwIfAborted();
-    if (step.type === "source") await source(step.source);
-    else if (step.type === "tool") {
+    if (step.type === "source") {
+      await source(step.source);
+    } else if (step.type === "tool") {
       await runTool(step.tool, step.input);
-      if (needsConsent(scopedToolName.parse(step.tool))) break;
-    } else await save({ type: "text", text: step.text });
+      if (needsConsent(scopedToolName.parse(step.tool))) {
+        break;
+      }
+    } else {
+      await save({ type: "text", text: step.text });
+    }
   }
 }

@@ -27,7 +27,9 @@ export default async function StudioPage({
 }) {
   const { section } = await params;
   const selected = section?.[0] ?? "home";
-  if ((section?.length ?? 0) > 1 || !isStudioSection(selected)) notFound();
+  if ((section?.length ?? 0) > 1 || !isStudioSection(selected)) {
+    notFound();
+  }
   return (
     <Suspense fallback={null}>
       <StudioWithLang section={selected} />

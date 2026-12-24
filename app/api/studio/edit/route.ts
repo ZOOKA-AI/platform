@@ -1,8 +1,18 @@
 import { z } from "zod";
 
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { editAudio, editImage, StudioError, type ImageOperation } from "@/lib/studio/media";
+import {
+  editAudio,
+  editImage,
+  type ImageOperation,
+  StudioError,
+} from "@/lib/studio/media";
 
 /**
  * Deterministic edits. Each answer is a new asset with its own lineage, so the original is never
@@ -13,7 +23,11 @@ const ImageSchema = z.object({
   kind: z.literal("image"),
   assetId: z.string().uuid(),
   operation: z.discriminatedUnion("op", [
-    z.object({ op: z.literal("resize"), width: z.number().int(), height: z.number().int() }),
+    z.object({
+      op: z.literal("resize"),
+      width: z.number().int(),
+      height: z.number().int(),
+    }),
     z.object({
       op: z.literal("crop"),
       width: z.number().int(),
@@ -51,11 +65,21 @@ const Body = z.discriminatedUnion("kind", [ImageSchema, AudioSchema]);
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
   const organizationId = callerOrganizationId(caller);
 
   const parsed = Body.safeParse(await request.json().catch(() => ({})));
-  if (!parsed.success) return json({ error: "invalid_request", issues: parsed.error.issues.map((i) => i.path.join(".")) }, 400);
+  if (!parsed.success) {
+    return json(
+      {
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => i.path.join(".")),
+      },
+      400
+    );
+  }
 
   try {
     if (parsed.data.kind === "image") {
@@ -80,8 +104,16 @@ async function POSTHandler(request: Request) {
     return json({ asset }, 201);
   } catch (error) {
     if (error instanceof StudioError) {
-      const status = error.code === "asset_not_found" ? 404 : error.code === "font_not_configured" ? 409 : 400;
-      return json({ error: error.code, detail: error.detail, jobId: error.jobId }, status);
+      const status =
+        error.code === "asset_not_found"
+          ? 404
+          : error.code === "font_not_configured"
+            ? 409
+            : 400;
+      return json(
+        { error: error.code, detail: error.detail, jobId: error.jobId },
+        status
+      );
     }
     return json({ error: "edit_failed" }, 500);
   }

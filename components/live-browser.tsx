@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * asking and this panel reports that decision instead of guessing from the header text.
  */
 
-type Verdict = {
+interface Verdict {
   embeddable: boolean;
   reason:
     | "allowed"
@@ -32,7 +32,7 @@ type Verdict = {
   embedderOrigin?: string | null;
   sameOrigin?: boolean;
   via?: "none" | "same_origin" | "wildcard" | "listed" | "denied" | null;
-};
+}
 
 const REFUSAL_TEXT: Record<Verdict["reason"], string> = {
   allowed: "",
@@ -46,8 +46,12 @@ const REFUSAL_TEXT: Record<Verdict["reason"], string> = {
 
 function normalise(input: string): string {
   const trimmed = input.trim();
-  if (!trimmed) return "";
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (!trimmed) {
+    return "";
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
   return `https://${trimmed}`;
 }
 
@@ -101,13 +105,15 @@ export function LiveBrowser({
   }, []);
 
   useEffect(() => {
-    void probe(target);
+    probe(target);
   }, [target, probe]);
 
   const go = useCallback(
     (raw: string) => {
       const url = normalise(raw);
-      if (!url) return;
+      if (!url) {
+        return;
+      }
       setAddress(url);
       setTarget(url);
       const next = [...history.slice(0, cursor + 1), url];
@@ -122,7 +128,9 @@ export function LiveBrowser({
     (delta: number) => {
       const index = cursor + delta;
       const url = history[index];
-      if (!url) return;
+      if (!url) {
+        return;
+      }
       setCursor(index);
       setAddress(url);
       setTarget(url);

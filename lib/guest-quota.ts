@@ -4,7 +4,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { ipAddress } from "@vercel/functions";
 import { cookies } from "next/headers";
 import { PLANS } from "@/lib/billing/entitlements";
-import { pruneDemoMinuteLimits, releaseGuestUsage, tryClaimDemoMinute, tryClaimGuestUsage } from "@/lib/db/queries";
+import {
+  pruneDemoMinuteLimits,
+  releaseGuestUsage,
+  tryClaimDemoMinute,
+  tryClaimGuestUsage,
+} from "@/lib/db/queries";
 import { GUEST_COOKIE, guestDayKey } from "@/lib/guest";
 
 /**
@@ -21,8 +26,7 @@ const GUEST_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type GuestHold =
-  | { ok: true; id: string; day: string }
-  | { ok: false; reason: "exhausted" };
+  { ok: true; id: string; day: string } | { ok: false; reason: "exhausted" };
 
 export async function reserveGuestMessage(
   request: Request

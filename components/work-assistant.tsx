@@ -49,7 +49,6 @@ const presets = {
   ],
 } as const;
 
-
 export function WorkAssistantOverview({
   canUseAgentMode,
   agentModeEnabled,
@@ -71,10 +70,10 @@ export function WorkAssistantOverview({
       dir={isArabic ? "rtl" : "ltr"}
     >
       <div>
-        <h1 className="font-semibold text-xl">
+        <h1 className="text-xl font-semibold">
           {isArabic ? "ابدأ بمهمة" : "Start with a task"}
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="text-muted-foreground mt-1 text-sm">
           {isArabic
             ? "اختر نقطة بداية أو اكتب طلبك. ستظهر نتائج الأدوات والمصادر الفعلية في المحادثة."
             : "Choose a starting point or write your own request. Actual tool results and sources appear in the conversation."}
@@ -83,7 +82,7 @@ export function WorkAssistantOverview({
       <div className="grid gap-3 sm:grid-cols-3">
         {presets[lang].map((preset, index) => (
           <Button
-            className="h-auto min-h-24 flex-col items-start whitespace-normal p-4 text-start"
+            className="h-auto min-h-24 flex-col items-start p-4 text-start whitespace-normal"
             data-testid={`work-assistant-preset-${index}`}
             disabled={!canUseAgentMode || !agentModeEnabled}
             key={preset.title}
@@ -99,7 +98,7 @@ export function WorkAssistantOverview({
         ))}
       </div>
       {!canUseAgentMode && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-muted-foreground text-sm">
           {isArabic
             ? "يتطلب مساعد العمل خطة Pro أو Business مع رصيد تشغيل متاح."
             : "The work assistant requires a Pro or Business plan with an available run."}{" "}
@@ -109,13 +108,13 @@ export function WorkAssistantOverview({
         </p>
       )}
       {canUseAgentMode && !agentModeEnabled && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-muted-foreground text-sm">
           {isArabic
             ? "فعّل وضع الوكيل واختر نموذجاً يدعم الأدوات لاستخدام مهام مساعد العمل."
             : "Enable Agent mode and choose a tool-capable model to use work presets."}
         </p>
       )}
-      <p className="text-sm text-muted-foreground">
+      <p className="text-muted-foreground text-sm">
         {isArabic ? "تحتاج إلى ملفات مساحة العمل؟" : "Need workspace files?"}{" "}
         <Link className="underline" href="/settings/integrations">
           {isArabic ? "تحقق من التكاملات" : "Check integrations"}
@@ -139,7 +138,7 @@ export function WorkAssistantProgress({
   return (
     <output
       aria-live="polite"
-      className="mx-auto w-full max-w-3xl rounded-md border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+      className="bg-muted/40 text-muted-foreground mx-auto w-full max-w-3xl rounded-md border px-4 py-3 text-sm"
       data-testid="work-assistant-progress"
     >
       {getWorkAssistantProgress({ lang, messages, status, stopped })}

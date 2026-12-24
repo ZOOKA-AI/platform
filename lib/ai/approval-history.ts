@@ -25,23 +25,37 @@ export const APPROVAL_TTL_MS = 30 * 60 * 1000;
 
 const MAX_REASON_LENGTH = 500;
 
-type PersistedMessage = {
+interface PersistedMessage {
   id: string;
   role: string;
   parts: unknown;
   createdAt: Date | string | null | undefined;
-};
+}
 
-type Decision = {
+interface Decision {
   toolCallId: string;
   type: string;
   approvalId: string;
   approved: boolean;
   reason?: string;
-};
+}
+
+export interface ApprovalClaim {
+  messageId: string;
+  expected: unknown[];
+  claimed: unknown[];
+  approved: boolean;
+}
 
 export type ApprovalRebuild<M> =
-  | { ok: true; messages: M[]; decisions: number; appliedApprovalToolCallIds: string[]; newUserMessage: boolean }
+  | {
+      ok: true;
+      messages: M[];
+      messagesForModel: M[];
+      claim?: ApprovalClaim;
+      decisions: number;
+      newUserMessage: boolean;
+    }
   | {
       ok: false;
       reason: "no_decision" | "unknown_or_used" | "expired" | "malformed";
@@ -56,9 +70,13 @@ function collectDecisions(
 ): Decision[] | null {
   const decisions: Decision[] = [];
   for (const message of clientMessages) {
-    if (!isRecord(message) || !Array.isArray(message.parts)) continue;
+    if (!isRecord(message) || !Array.isArray(message.parts)) {
+      continue;
+    }
     for (const part of message.parts) {
-      if (!isRecord(part) || part.state !== "approval-responded") continue;
+      if (!isRecord(part) || part.state !== "approval-responded") {
+        continue;
+      }
       const approval = part.approval;
       if (
         typeof part.type !== "string" ||
@@ -102,6 +120,94 @@ function trailingNewUserMessage(
   return { id: last.id, role: "user", parts: last.parts };
 }
 
+// The SDK can execute approvals from the final tool block before provider
+// middleware runs. Only this request's verified decisions may authorize work.
+// Project the cloned rows before UI conversion so even a copying converter
+// cannot break object identity checks. Retain original decisions for the UI.
+function projectForModel(rows: PersistedMessage[], fresh: ReadonlySet<object>) {
+  return rows.map((row) => {
+    if (row.role !== "assistant" || !Array.isArray(row.parts)) {
+      return row;
+    }
+    const parts = row.parts.map((part: unknown) => {
+      if (
+        !isRecord(part) ||
+        fresh.has(part) ||
+        typeof part.type !== "string" ||
+        !(part.type.startsWith("tool-") || part.type === "dynamic-tool") ||
+        !isRecord(part.approval) ||
+        part.approval.approved !== true
+      ) {
+        return part;
+      }
+      if (part.state === "output-available" || part.state === "output-error") {
+        // Keep the real call and result without resending the authorization.
+        const { approval: _approval, ...completed } = part;
+        return completed;
+      }
+      return {
+        type: "text",
+        text: "An earlier tool decision has no recorded outcome. Verify its status before repeating the action.",
+      };
+    });
+    return { ...row, parts };
+  });
+}
+
+// A resume can dispatch only the final assistant step. Claim its pending
+// calls in one database write before the SDK runs. An interrupted dispatch
+// must leave an unknown outcome, never a new executable approval.
+function prepareClaim(
+  last: PersistedMessage | undefined,
+  original: PersistedMessage | undefined,
+  fresh: ReadonlySet<object>
+): ApprovalClaim | undefined {
+  if (
+    !last ||
+    last.role !== "assistant" ||
+    !Array.isArray(last.parts) ||
+    !original ||
+    !Array.isArray(original.parts) ||
+    last.id !== original.id
+  ) {
+    return;
+  }
+  const boundary = last.parts.findLastIndex(
+    (p: unknown) => isRecord(p) && p.type === "step-start"
+  );
+  let count = 0;
+  let approved = false;
+  let partial = false;
+  const claimed = last.parts.map((part: unknown, index: number) => {
+    if (index <= boundary || !isRecord(part)) {
+      return part;
+    }
+    if (part.state === "approval-requested") {
+      partial = true;
+    }
+    if (!fresh.has(part) || !isRecord(part.approval)) {
+      return part;
+    }
+    count += 1;
+    if (part.approval.approved !== true) {
+      return { ...part, state: "output-denied" };
+    }
+    approved = true;
+    return {
+      ...part,
+      state: "output-error",
+      errorText:
+        part.type === "tool-updateDocument"
+          ? "document_edit_unverified"
+          : "tool_action_unverified",
+    };
+  });
+  if (partial || count !== fresh.size) {
+    return;
+  }
+  return { messageId: last.id, expected: original.parts, claimed, approved };
+}
+
 export function rebuildApprovalHistory<
   M extends { id: string; parts: unknown[] },
 >(
@@ -112,7 +218,9 @@ export function rebuildApprovalHistory<
 ): ApprovalRebuild<M> {
   const client = clientMessages ?? [];
   const decisions = collectDecisions(client);
-  if (decisions === null) return { ok: false, reason: "malformed" };
+  if (decisions === null) {
+    return { ok: false, reason: "malformed" };
+  }
 
   // Work on a deep copy: the persisted rows stay untouched.
   const rows = structuredClone([...persisted]) as PersistedMessage[];
@@ -120,17 +228,43 @@ export function rebuildApprovalHistory<
     string,
     { part: Record<string, unknown>; createdAt: PersistedMessage["createdAt"] }
   >();
+  // The SDK resolves these two IDs separately. Reject ambiguous bindings
+  // when a decision would authorize a pending call.
+  // Some models reuse a call ID on the next user turn. The approval ID
+  // must still be unique, and a call within one turn must be unambiguous.
+  const turnCalls = new Set<string>();
+  const duplicateCalls = new Set<string>();
+  const approvalIds = new Set<string>();
+  const duplicateApprovals = new Set<string>();
   for (const row of rows) {
-    if (row.role !== "assistant" || !Array.isArray(row.parts)) continue;
+    if (row.role === "user") {
+      turnCalls.clear();
+    }
+    if (row.role !== "assistant" || !Array.isArray(row.parts)) {
+      continue;
+    }
     for (const part of row.parts) {
       if (isRecord(part) && typeof part.toolCallId === "string") {
+        if (turnCalls.has(part.toolCallId)) {
+          duplicateCalls.add(part.toolCallId);
+        } else {
+          duplicateCalls.delete(part.toolCallId);
+          turnCalls.add(part.toolCallId);
+        }
+        if (isRecord(part.approval) && typeof part.approval.id === "string") {
+          const id = part.approval.id;
+          if (approvalIds.has(id)) {
+            duplicateApprovals.add(id);
+          }
+          approvalIds.add(id);
+        }
         stored.set(part.toolCallId, { part, createdAt: row.createdAt });
       }
     }
   }
 
   const seen = new Set<string>();
-  const appliedApprovalToolCallIds: string[] = [];
+  const fresh = new Set<object>();
   for (const decision of decisions) {
     if (seen.has(decision.toolCallId)) {
       return { ok: false, reason: "unknown_or_used" };
@@ -151,6 +285,12 @@ export function rebuildApprovalHistory<
       // Already decided or executed on the server: the stored state wins.
       continue;
     }
+    if (
+      duplicateCalls.has(decision.toolCallId) ||
+      duplicateApprovals.has(decision.approvalId)
+    ) {
+      return { ok: false, reason: "unknown_or_used" };
+    }
     const createdAt = entry.createdAt ? new Date(entry.createdAt) : null;
     if (
       !createdAt ||
@@ -165,22 +305,40 @@ export function rebuildApprovalHistory<
       approved: decision.approved,
       ...(decision.reason ? { reason: decision.reason } : {}),
     };
-    appliedApprovalToolCallIds.push(decision.toolCallId);
+    fresh.add(entry.part);
   }
 
   const persistedIds = new Set(rows.map((row) => row.id));
   const userMessage = trailingNewUserMessage(client, persistedIds);
-  if (appliedApprovalToolCallIds.length === 0 && !userMessage) {
+  if (fresh.size === 0 && !userMessage) {
     return { ok: false, reason: "no_decision" };
   }
 
+  const claim =
+    fresh.size > 0
+      ? prepareClaim(rows.at(-1), persisted.at(-1), fresh)
+      : undefined;
+  if (fresh.size > 0 && (!claim || (userMessage && claim.approved))) {
+    return { ok: false, reason: "unknown_or_used" };
+  }
+  // A local denial can accompany the next user message. Keep its terminal
+  // result in context without resuming the old step or granting permission.
+  const tail = rows.at(-1);
+  if (userMessage && claim && tail) {
+    tail.parts = claim.claimed;
+  }
+  const messagesForModel = toUiMessages(projectForModel(rows, fresh));
   const messages = toUiMessages(rows);
-  if (userMessage) messages.push(userMessage as unknown as M);
+  if (userMessage) {
+    messages.push(userMessage as unknown as M);
+    messagesForModel.push(userMessage as unknown as M);
+  }
   return {
     ok: true,
     messages,
-    decisions: appliedApprovalToolCallIds.length,
-    appliedApprovalToolCallIds,
+    messagesForModel,
+    ...(claim ? { claim } : {}),
+    decisions: fresh.size,
     newUserMessage: Boolean(userMessage),
   };
 }

@@ -12,15 +12,17 @@
  */
 export const CANONICAL_APP_ORIGIN = "https://zooka-ai.com";
 
-export type EmailBaseEnv = {
+export interface EmailBaseEnv {
   EMAIL_PUBLIC_BASE_URL?: string | undefined;
   NEXT_PUBLIC_APP_URL?: string | undefined;
-};
+}
 
 function originOf(value: string): string | null {
   try {
     const { protocol, hostname } = new URL(value);
-    if (!hostname) return null;
+    if (!hostname) {
+      return null;
+    }
     return `${protocol}//${hostname}`;
   } catch {
     return null;
@@ -35,14 +37,18 @@ function originOf(value: string): string | null {
  *  3. Anything else - no value, or a *.vercel.app deployment host - falls back to
  *     the canonical production origin.
  */
-export function resolveEmailBase(env: EmailBaseEnv = {
-  EMAIL_PUBLIC_BASE_URL: process.env.EMAIL_PUBLIC_BASE_URL,
-  NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
-}): string {
+export function resolveEmailBase(
+  env: EmailBaseEnv = {
+    EMAIL_PUBLIC_BASE_URL: process.env.EMAIL_PUBLIC_BASE_URL,
+    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+  }
+): string {
   const explicit = env.EMAIL_PUBLIC_BASE_URL?.trim();
   if (explicit) {
     const origin = originOf(explicit);
-    if (origin) return origin;
+    if (origin) {
+      return origin;
+    }
   }
 
   const configured = env.NEXT_PUBLIC_APP_URL?.trim();

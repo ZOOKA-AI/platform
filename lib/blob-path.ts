@@ -10,8 +10,12 @@ const FILES_PREFIX = "/api/files/";
  * workspace out of reach.
  */
 function isSafeSegment(segment: string): boolean {
-  if (segment === "" || segment === "." || segment === "..") return false;
-  if (/[\\/%]/.test(segment.replace(/%[0-9A-Fa-f]{2}/g, ""))) return false;
+  if (segment === "" || segment === "." || segment === "..") {
+    return false;
+  }
+  if (/[\\/%]/.test(segment.replace(/%[0-9A-Fa-f]{2}/g, ""))) {
+    return false;
+  }
 
   let decoded = segment;
   try {

@@ -29,7 +29,7 @@ import { type ArtifactKind, artifactDefinitions } from "./artifact";
 import type { ArtifactToolbarItem } from "./create-artifact";
 import { ArrowUpIcon, StopIcon, SummarizeIcon } from "./icons";
 
-type ToolProps = {
+interface ToolProps {
   description: string;
   icon: ReactNode;
   selectedTool: string | null;
@@ -43,7 +43,7 @@ type ToolProps = {
   }: {
     sendMessage: UseChatHelpers<ChatMessage>["sendMessage"];
   }) => void;
-};
+}
 
 const Tool = ({
   description,
@@ -76,11 +76,11 @@ const Tool = ({
       return;
     }
 
-    if (selectedTool !== description) {
-      setSelectedTool(description);
-    } else {
+    if (selectedTool === description) {
       setSelectedTool(null);
       onClick({ sendMessage });
+    } else {
+      setSelectedTool(description);
     }
   };
 
@@ -121,7 +121,7 @@ const Tool = ({
         </motion.div>
       </TooltipTrigger>
       <TooltipContent
-        className="rounded-2xl bg-foreground p-3 px-4 text-background"
+        className="bg-foreground text-background rounded-2xl p-3 px-4"
         side="left"
         sideOffset={16}
       >
@@ -179,7 +179,7 @@ const ReadingLevelSelector = ({
           key={id}
           transition={{ delay: 0.1 }}
         >
-          <div className="size-2 rounded-full bg-muted-foreground/40" />
+          <div className="bg-muted-foreground/40 size-2 rounded-full" />
         </motion.div>
       ))}
 
@@ -232,7 +232,7 @@ const ReadingLevelSelector = ({
             </motion.div>
           </TooltipTrigger>
           <TooltipContent
-            className="rounded-2xl bg-foreground p-3 px-4 text-background text-sm"
+            className="bg-foreground text-background rounded-2xl p-3 px-4 text-sm"
             side="left"
             sideOffset={16}
           >
@@ -396,7 +396,7 @@ const PureToolbar = ({
                 }
             : { opacity: 1, y: 0, height: 54, transition: { delay: 0 } }
         }
-        className="absolute right-6 bottom-6 flex cursor-pointer flex-col justify-end rounded-full border bg-background p-1.5 shadow-lg"
+        className="bg-background absolute right-6 bottom-6 flex cursor-pointer flex-col justify-end rounded-full border p-1.5 shadow-lg"
         exit={{ opacity: 0, y: -20, transition: { duration: 0.1 } }}
         initial={{ opacity: 0, y: -20, scale: 1 }}
         onAnimationComplete={() => {

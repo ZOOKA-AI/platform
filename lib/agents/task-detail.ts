@@ -1,6 +1,11 @@
 import "server-only";
 
-import { describeExecution, executionLine, summariseEvidence, type ExecutionView } from "./execution-progress";
+import {
+  describeExecution,
+  type ExecutionView,
+  executionLine,
+  summariseEvidence,
+} from "./execution-progress";
 
 /**
  * The single shape a chat message, a task page and a history row all read.
@@ -11,7 +16,7 @@ import { describeExecution, executionLine, summariseEvidence, type ExecutionView
  * place and "failed" in another.
  */
 
-export type TaskForDetail = {
+export interface TaskForDetail {
   id: string;
   title: string;
   status: string;
@@ -20,9 +25,9 @@ export type TaskForDetail = {
   approvalRequired?: boolean | null;
   createdAt?: Date | string | null;
   agentReport?: { evidence: string; reportedAt: Date } | null;
-};
+}
 
-export type ExecutionForDetail = {
+export interface ExecutionForDetail {
   status: string;
   tool?: string | null;
   startedAt?: Date | string | null;
@@ -33,10 +38,16 @@ export type ExecutionForDetail = {
   error?: string | null;
   attempt?: number | null;
   durationMs?: number | null;
-};
+}
 
-export type TaskDetail = {
-  task: { id: string; title: string; status: string; attempts: number; maxAttempts: number };
+export interface TaskDetail {
+  task: {
+    id: string;
+    title: string;
+    status: string;
+    attempts: number;
+    maxAttempts: number;
+  };
   progress: ExecutionView;
   line: string;
   evidence: {
@@ -47,9 +58,13 @@ export type TaskDetail = {
     size: number | null;
     reportedAt?: string;
   };
-  timing: { startedAt: string | null; finishedAt: string | null; durationMs: number | null };
+  timing: {
+    startedAt: string | null;
+    finishedAt: string | null;
+    durationMs: number | null;
+  };
   error: string | null;
-};
+}
 
 const REPORT_LABELS = {
   completed: "Agent reported completion",
@@ -64,12 +79,14 @@ export function buildTaskDetail(
   now: Date = new Date()
 ): TaskDetail {
   const reportStage =
-    task.status === "completed" || task.status === "failed" || task.status === "blocked"
+    task.status === "completed" ||
+    task.status === "failed" ||
+    task.status === "blocked"
       ? task.status
       : null;
   const report =
     !execution && reportStage && task.agentReport?.evidence.trim()
-      ? { ...task.agentReport, stage: reportStage } as const
+      ? ({ ...task.agentReport, stage: reportStage } as const)
       : null;
   const evidenceValue = execution?.resultSummary ?? report?.evidence ?? null;
   const summary = summariseEvidence({
@@ -122,7 +139,9 @@ export function buildTaskDetail(
       maxAttempts: task.maxAttempts ?? 3,
     },
     progress,
-    line: report ? `${progress.label}. Pending independent verification.` : executionLine(progress),
+    line: report
+      ? `${progress.label}. Pending independent verification.`
+      : executionLine(progress),
     evidence: {
       present: summary.present,
       tool: summary.tool,
@@ -132,8 +151,12 @@ export function buildTaskDetail(
       ...(report ? { reportedAt: report.reportedAt.toISOString() } : {}),
     },
     timing: {
-      startedAt: execution?.startedAt ? new Date(execution.startedAt).toISOString() : null,
-      finishedAt: execution?.finishedAt ? new Date(execution.finishedAt).toISOString() : null,
+      startedAt: execution?.startedAt
+        ? new Date(execution.startedAt).toISOString()
+        : null,
+      finishedAt: execution?.finishedAt
+        ? new Date(execution.finishedAt).toISOString()
+        : null,
       durationMs: execution?.durationMs ?? null,
     },
     error: execution?.error ?? null,

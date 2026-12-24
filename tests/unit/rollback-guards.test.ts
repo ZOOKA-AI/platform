@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { describe, test } from "vitest";
+import { describe, onTestFinished, test } from "vitest";
 
 /**
  * A rollback that drops a table holding rows is data loss with a zero exit code.
@@ -17,7 +17,10 @@ import { describe, test } from "vitest";
 
 const DIR = join(process.cwd(), "lib/db/migrations/pending");
 
-type DownFile = { name: string; sql: string };
+interface DownFile {
+  name: string;
+  sql: string;
+}
 
 function downFiles(): DownFile[] {
   return readdirSync(DIR)
@@ -45,9 +48,13 @@ describe("static coverage", () => {
     const offenders: string[] = [];
     for (const file of downFiles()) {
       const drops = (file.sql.match(/DROP\s+TABLE/gi) ?? []).length;
-      if (drops === 0) continue;
+      if (drops === 0) {
+        continue;
+      }
       const guards = guardsOf(file.sql).length;
-      if (guards < drops) offenders.push(`${file.name}: ${drops} drops, ${guards} guards`);
+      if (guards < drops) {
+        offenders.push(`${file.name}: ${drops} drops, ${guards} guards`);
+      }
     }
     assert.deepEqual(offenders, []);
   });
@@ -73,9 +80,18 @@ describe("static coverage", () => {
   });
 
   test("all ten guard files together protect every table they drop", () => {
-    const tables = downFiles().flatMap((f) => guardsOf(f.sql).map((g) => g.table));
-    assert.ok(tables.length >= 10, `expected at least ten guarded tables, saw ${tables.length}`);
-    assert.equal(new Set(tables).size, tables.length, "no table should be guarded twice in one file");
+    const tables = downFiles().flatMap((f) =>
+      guardsOf(f.sql).map((g) => g.table)
+    );
+    assert.ok(
+      tables.length >= 10,
+      `expected at least ten guarded tables, saw ${tables.length}`
+    );
+    assert.equal(
+      new Set(tables).size,
+      tables.length,
+      "no table should be guarded twice in one file"
+    );
   });
 });
 
@@ -87,7 +103,12 @@ describe("dynamic behaviour", () => {
   for (const { file, table, block } of guarded) {
     test(`${file}: refuses to drop "${table}" while it holds rows`, async () => {
       const pg = new PGlite();
-      await pg.exec(`CREATE TABLE "${table}" (id serial primary key); INSERT INTO "${table}" DEFAULT VALUES;`);
+      onTestFinished(async () => {
+        await pg.close();
+      });
+      await pg.exec(
+        `CREATE TABLE "${table}" (id serial primary key); INSERT INTO "${table}" DEFAULT VALUES;`
+      );
 
       await assert.rejects(
         () => pg.exec(block),
@@ -95,19 +116,33 @@ describe("dynamic behaviour", () => {
         "a populated table must stop the rollback"
       );
 
-      const { rows } = await pg.query<{ n: string }>(`SELECT count(*)::text AS n FROM "${table}"`);
+      const { rows } = await pg.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM "${table}"`
+      );
       assert.equal(rows[0].n, "1", "the row must survive the refusal");
     });
 
     test(`${file}: stays quiet when "${table}" is empty`, async () => {
       const pg = new PGlite();
+      onTestFinished(async () => {
+        await pg.close();
+      });
       await pg.exec(`CREATE TABLE "${table}" (id serial primary key);`);
       await pg.exec(block);
-      const { rows } = await pg.query(`SELECT to_regclass('public."${table}"') AS present`);
+      const { rows } = await pg.query(
+        `SELECT to_regclass('public."${table}"') AS present`
+      );
       const { present } = rows[0] as { present: string | null };
-      if (file === "0077_credit_ledger.down.sql") {
-        // This rollback drops the empty ledger inside the same block that locks and checks it.
-        assert.equal(present, null, "the empty ledger must be dropped under the lock");
+      if (
+        file === "0077_credit_ledger.down.sql" ||
+        file === "0082_personal_integration_connections.down.sql"
+      ) {
+        // These rollbacks check and drop empty tables under a single lock.
+        assert.equal(
+          present,
+          null,
+          "the empty table must be dropped under the lock"
+        );
       } else {
         assert.ok(present, "the guard alone must not drop an empty table");
       }
@@ -115,6 +150,9 @@ describe("dynamic behaviour", () => {
 
     test(`${file}: is a no-op when "${table}" never existed`, async () => {
       const pg = new PGlite();
+      onTestFinished(async () => {
+        await pg.close();
+      });
       await pg.exec(block);
     });
   }

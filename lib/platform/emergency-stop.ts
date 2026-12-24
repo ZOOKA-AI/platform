@@ -1,11 +1,10 @@
 import "server-only";
 
 import { eq } from "drizzle-orm";
-
+import type { EmergencyState } from "@/lib/admin/control-types";
+import { pgError } from "@/lib/db/errors";
 import { adminDb } from "@/lib/db/queries";
 import { platformFlag } from "@/lib/db/schema";
-import { pgError } from "@/lib/db/errors";
-import type { EmergencyState } from "@/lib/admin/control-types";
 
 /**
  * The platform-wide emergency stop.
@@ -24,9 +23,12 @@ import type { EmergencyState } from "@/lib/admin/control-types";
  */
 export const EMERGENCY_STOP_KEY = "emergency_stop";
 
-type FlagValue = { engaged?: boolean; reason?: string | null };
+interface FlagValue {
+  engaged?: boolean;
+  reason?: string | null;
+}
 
-function valueOf(raw: unknown): FlagValue {
+function parseFlagValue(raw: unknown): FlagValue {
   return raw && typeof raw === "object" ? (raw as FlagValue) : {};
 }
 
@@ -54,7 +56,7 @@ export async function readEmergencyStop(): Promise<EmergencyState> {
       };
     }
 
-    const value = valueOf(row.value);
+    const value = parseFlagValue(row.value);
     return {
       engaged: value.engaged === true,
       configured: true,
@@ -65,7 +67,8 @@ export async function readEmergencyStop(): Promise<EmergencyState> {
     };
   } catch (error) {
     const details = pgError(error);
-    const missing = details.code === "42P01" || /does not exist/i.test(details.message);
+    const missing =
+      details.code === "42P01" || /does not exist/i.test(details.message);
     return {
       engaged: false,
       configured: !missing,
@@ -113,7 +116,10 @@ export async function writeEmergencyStop(input: {
 }
 
 /** The one question the agent bridge asks before it does any work. */
-export async function isPlatformStopped(): Promise<{ stopped: boolean; state: EmergencyState }> {
+export async function isPlatformStopped(): Promise<{
+  stopped: boolean;
+  state: EmergencyState;
+}> {
   const state = await readEmergencyStop();
   return { stopped: state.engaged, state };
 }

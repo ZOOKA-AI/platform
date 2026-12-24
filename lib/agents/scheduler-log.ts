@@ -23,6 +23,7 @@ const RUN_ERROR_CODES = new Set([
   "emergency_stop",
   "lease_lost",
   "no_agent_identity",
+  "no_agent_with_tool",
   "retry_limit_reached",
   "stored_probe_mismatch",
   "task_has_no_tool",
@@ -40,6 +41,15 @@ export function safeId(value: unknown): string | null {
   return typeof value === "string" && UUID.test(value) ? value : null;
 }
 
+export type SchedulerPhase =
+  | "configuration"
+  | "enqueue_evolution"
+  | "dispatch_evolution"
+  | "recover_evolution"
+  | "dispatch_recovery"
+  | "check_stuck"
+  | "queue_pass";
+
 export interface SchedulerRunLog {
   msg: "scheduler.run";
   outcome: "ok" | "error";
@@ -51,7 +61,42 @@ export interface SchedulerRunLog {
   recovered?: number;
   runs?: { taskId: string | null; status: string; error: string | null }[];
   platformPass?: boolean;
+  /** Whether the owner-alert stuck-task query completed or failed without stopping the pass. */
+  stuckCheck?: "ok" | "failed";
+  /**
+   * What the ordinary queue pass did, as counts only. platformPass alone said true for an empty
+   * queue, a skipped task and a failed one alike, so a log could not show whether work moved.
+   */
+  pass?: {
+    attempted: number;
+    succeeded: number;
+    failed: number;
+    skipped: number;
+    reclaimed: number;
+  };
   error?: string;
+  /** Fixed stage only: never provider text or task payloads. */
+  phase?: SchedulerPhase;
+}
+
+/** Counts from a scheduler result, or undefined when there were none (overlap, unavailable). */
+export function passCounts(result: unknown): SchedulerRunLog["pass"] {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const r = result as Record<string, unknown>;
+  const n = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? value : 0;
+  if (typeof r.attempted !== "number") {
+    return undefined;
+  }
+  return {
+    attempted: n(r.attempted),
+    succeeded: n(r.succeeded),
+    failed: n(r.failed),
+    skipped: n(r.skipped),
+    reclaimed: n(r.reclaimed),
+  };
 }
 
 /** Projects worker outcomes onto the log contract: unknown statuses and errors become fixed codes. */

@@ -1,24 +1,7 @@
 import "server-only";
 
-import type { Attribution } from "@/lib/growth/attribution";
-import { accountDatabaseError } from "./diagnostics";
-import { type ChatApprovalTransition, chatApprovalTransition } from "./chat-approval-transition";
-import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
-import { serviceConnectionAvailable, serviceDb } from "./service-client";
-import { tenantScopeEnabled } from "./tenant";
-
-import {
-  agentApproval,
-  agentDecision,
-  agentExecution,
-  agentMessage,
-  agentSchedule,
-  agentTask,
-  browserSession,
-} from "./schema";
-
-import { del as deleteBlob, list as listBlobs } from "@vercel/blob";
 import { randomBytes } from "node:crypto";
+import { del as deleteBlob, list as listBlobs } from "@vercel/blob";
 import {
   and,
   asc,
@@ -38,27 +21,44 @@ import {
   sql,
   sum,
 } from "drizzle-orm";
-import { drizzleDateSafe } from "@/lib/db/date-params";
-import { attachPostgresPool, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
 import postgres from "postgres";
 import type { ArtifactKind } from "@/components/artifact";
 import type { VisibilityType } from "@/components/visibility-selector";
+import { claimPasswordResetToken } from "@/lib/auth/verification";
+import { drizzleDateSafe } from "@/lib/db/date-params";
+import {
+  attachPostgresPool,
+  poolLifecycleOptions,
+} from "@/lib/db/pool-lifecycle";
+import type { Attribution } from "@/lib/growth/attribution";
 import { ChatbotError } from "../errors";
 import { defaultWorkspaceNameForEmail } from "../workspace-name";
+import { primaryDatabaseUrl } from "./connection-policy";
+import { accountDatabaseError } from "./diagnostics";
+import { pgError } from "./errors";
+import { type MediaJobUpdate, mediaJobUpdateQuery } from "./media-job-state";
 import {
+  agentApproval,
+  agentDecision,
+  agentExecution,
+  agentMessage,
+  agentSchedule,
+  agentTask,
+  browserSession,
   type Chat,
   chat,
   type DBMessage,
   document,
   googleDriveConnection,
-  oauthConnection,
-  passwordResetToken,
   guestUsage,
   invitation,
+  mediaJob,
   message,
   messageDeprecated,
+  oauthConnection,
   organization,
   organizationMember,
+  passwordResetToken,
   type Suggestion,
   stream,
   subscription,
@@ -68,14 +68,12 @@ import {
   user,
   vote,
   voteDeprecated,
-  mediaJob,
 } from "./schema";
-import { generateHashedPassword } from "./utils";
-import { claimPasswordResetToken } from "@/lib/auth/verification";
-import { mediaJobUpdateQuery, type MediaJobUpdate } from "./media-job-state";
-import { pgError } from "./errors";
-import { primaryDatabaseUrl } from "./connection-policy";
+import { serviceConnectionAvailable, serviceDb } from "./service-client";
+import { tenantScopeEnabled } from "./tenant";
+import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
 import { postgresTlsOptions } from "./tls-options.mjs";
+import { generateHashedPassword } from "./utils";
 
 // Optionally, if not using email/pass login, you can
 // use the Drizzle adapter for Auth.js / NextAuth
@@ -92,13 +90,13 @@ const connectionString = primaryDatabaseUrl() as string;
 const client = attachPostgresPool(
   () =>
     postgres(connectionString, {
-    prepare: false,
-    max: 5,
-    connect_timeout: 10,
-    ...poolLifecycleOptions(),
-    ...postgresTlsOptions(connectionString),
-  }),
-    "main"
+      prepare: false,
+      max: 5,
+      connect_timeout: 10,
+      ...poolLifecycleOptions(),
+      ...postgresTlsOptions(connectionString),
+    }),
+  "main"
 );
 const sharedDb = drizzleDateSafe(client);
 
@@ -140,7 +138,10 @@ export const db = new Proxy(sharedDb as unknown as object, {
     if (commanderContextEnded()) {
       throw new Error("tenant_transaction_closed");
     }
-    const active = commanderActiveDb() as Record<string | symbol, unknown> | null;
+    const active = commanderActiveDb() as Record<
+      string | symbol,
+      unknown
+    > | null;
     const resolved = (active ?? target) as Record<string | symbol, unknown>;
     const value = Reflect.get(resolved, property, resolved);
     return typeof value === "function" ? value.bind(resolved) : value;
@@ -246,16 +247,32 @@ export function deleteAccountData(userId: string) {
     // failures before any external file operation, using this transaction's
     // actual role, including the runtime role's audit/account DELETE denials.
     const deleteTables = [
-      suggestion, invitation, usageEvent, document, agentMessage, organizationMember, user,
-      ...(chatIds.length > 0 ? [vote, voteDeprecated, message, messageDeprecated, stream, chat] : []),
-      ...(ownedOrganizationIds.length > 0 ? [
-        subscription, agentApproval, agentExecution, agentDecision, browserSession,
-        agentSchedule, agentTask, organization,
-      ] : []),
+      suggestion,
+      invitation,
+      usageEvent,
+      document,
+      agentMessage,
+      organizationMember,
+      user,
+      ...(chatIds.length > 0
+        ? [vote, voteDeprecated, message, messageDeprecated, stream, chat]
+        : []),
+      ...(ownedOrganizationIds.length > 0
+        ? [
+            subscription,
+            agentApproval,
+            agentExecution,
+            agentDecision,
+            browserSession,
+            agentSchedule,
+            agentTask,
+            organization,
+          ]
+        : []),
     ];
     const relations = sql.join(
       deleteTables.map((table) => sql`(${`public."${getTableName(table)}"`})`),
-      sql`, `,
+      sql`, `
     );
     const [permissions] = await tx.execute<{ allowed: boolean }>(sql`
       SELECT coalesce(bool_and(coalesce(
@@ -264,7 +281,10 @@ export function deleteAccountData(userId: string) {
       FROM (VALUES ${relations}) AS needed(relation)
     `);
     if (permissions?.allowed !== true) {
-      return { deleted: false as const, reason: "deletion_unavailable" as const };
+      return {
+        deleted: false as const,
+        reason: "deletion_unavailable" as const,
+      };
     }
 
     const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
@@ -614,7 +634,7 @@ export function createWorkspaceInvitation({
 
 export type UsageReservation =
   | { allowed: true; reservationId: string; used: number; settled?: boolean }
-  | { allowed: false; used: number };
+  | { allowed: false; used: number; approvalConflict?: true };
 
 function usagePeriodStart(now = new Date()) {
   // Same window as getWorkspaceBilling: the current UTC calendar month.
@@ -635,8 +655,15 @@ export async function reserveWorkspaceUsage(input: {
   organizationId: string;
   userId: string;
   event: "chat_message" | "agent_run";
+  approval?: ApprovalSnapshot;
   limit: number;
+  /** Units this event uses (lib/ai/usage-units.ts); 1 when omitted. */
+  quantity?: number;
 }): Promise<UsageReservation> {
+  const quantity =
+    Number.isSafeInteger(input.quantity) && (input.quantity as number) > 0
+      ? (input.quantity as number)
+      : 1;
   return await db.transaction(async (tx) => {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`usage:${input.organizationId}:${input.event}`}))`
@@ -652,8 +679,25 @@ export async function reserveWorkspaceUsage(input: {
         )
       );
     const used = Number(row?.used ?? 0);
-    if (!(input.limit > 0) || used >= input.limit) {
+    // The whole event must fit: with 1 unit left, an 8-unit message is refused, not overdrawn.
+    if (!(input.limit > 0) || used + quantity > input.limit) {
       return { allowed: false as const, used };
+    }
+    // Commit approval and quota together, including without an outer tenant
+    // transaction. A lost race never creates a second usage event.
+    if (
+      input.approval &&
+      (input.event !== "agent_run" ||
+        !(await claimToolApproval(
+          {
+            ...input.approval,
+            organizationId: input.organizationId,
+            userId: input.userId,
+          },
+          tx
+        )))
+    ) {
+      return { allowed: false as const, used, approvalConflict: true as const };
     }
     const [inserted] = await tx
       .insert(usageEvent)
@@ -661,7 +705,7 @@ export async function reserveWorkspaceUsage(input: {
         organizationId: input.organizationId,
         userId: input.userId,
         event: input.event,
-        quantity: 1,
+        quantity,
       })
       .returning({ id: usageEvent.id });
     if (!inserted?.id) {
@@ -669,6 +713,29 @@ export async function reserveWorkspaceUsage(input: {
     }
     return { allowed: true as const, reservationId: inserted.id, used };
   });
+}
+
+/**
+ * Lower a kept reservation to the units of the model that actually answered (a cheaper fallback
+ * after a refusal). It only ever lowers: LEAST(quantity, n), scoped by id and workspace.
+ */
+export async function lowerWorkspaceUsageReservation(input: {
+  reservationId: string;
+  organizationId: string;
+  quantity: number;
+}) {
+  if (!(Number.isSafeInteger(input.quantity) && input.quantity >= 1)) {
+    return;
+  }
+  await db
+    .update(usageEvent)
+    .set({ quantity: sql`LEAST(${usageEvent.quantity}, ${input.quantity})` })
+    .where(
+      and(
+        eq(usageEvent.id, input.reservationId),
+        eq(usageEvent.organizationId, input.organizationId)
+      )
+    );
 }
 
 /**
@@ -858,7 +925,12 @@ export async function pruneDemoMinuteLimits() {
   const cutoff = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
   await adminDb()
     .delete(guestUsage)
-    .where(and(like(guestUsage.key, "demo-minute:%"), lt(guestUsage.updatedAt, cutoff)));
+    .where(
+      and(
+        like(guestUsage.key, "demo-minute:%"),
+        lt(guestUsage.updatedAt, cutoff)
+      )
+    );
 }
 
 /* Hand a claimed unit back, e.g. when the reply failed before its first token. */
@@ -1019,7 +1091,9 @@ export async function saveChat({
       .onConflictDoNothing({ target: chat.id })
       .returning({ id: chat.id });
   } catch (error) {
-    if (pgError(error).code === "25006") throw error;
+    if (pgError(error).code === "25006") {
+      throw error;
+    }
     throw new ChatbotError("bad_request:database", "Failed to save chat");
   }
   if (inserted.length === 0) {
@@ -1237,10 +1311,55 @@ export async function getChatById({
   }
 }
 
+interface ApprovalSnapshot {
+  messageId: string;
+  chatId: string;
+  expected: unknown[];
+  claimed: unknown[];
+}
+
+/** Only the owner may atomically replace the exact assistant snapshot.
+ * The same comparison protects the final receipt against a newer update. */
+export async function claimToolApproval(
+  input: ApprovalSnapshot & { organizationId: string; userId: string },
+  database: Pick<typeof db, "select" | "update"> = db
+) {
+  const [claimed] = await database
+    .update(message)
+    .set({ parts: input.claimed })
+    .where(
+      and(
+        eq(message.id, input.messageId),
+        eq(message.chatId, input.chatId),
+        eq(message.role, "assistant"),
+        inArray(
+          message.chatId,
+          database
+            .select({ id: chat.id })
+            .from(chat)
+            .where(
+              and(
+                eq(chat.id, input.chatId),
+                eq(chat.organizationId, input.organizationId),
+                eq(chat.userId, input.userId)
+              )
+            )
+        ),
+        sql`${message.parts}::jsonb = ${JSON.stringify(input.expected)}::jsonb`
+      )
+    )
+    .returning({ id: message.id });
+  return Boolean(claimed);
+}
+
+export const claimDocumentEdit = claimToolApproval;
+
 export async function saveMessages({
   messages,
   organizationId,
+  insertOnce,
 }: {
+  insertOnce?: boolean;
   messages: DBMessage[];
   organizationId: string;
 }) {
@@ -1257,6 +1376,18 @@ export async function saveMessages({
     );
   if (tenantChats.length !== chatIds.length) {
     throw new ChatbotError("forbidden:chat");
+  }
+
+  if (insertOnce) {
+    if (messages.length !== 1 || messages[0].role !== "user") {
+      throw new ChatbotError("bad_request:chat");
+    }
+    const [inserted] = await db
+      .insert(message)
+      .values(messages[0])
+      .onConflictDoNothing({ target: message.id })
+      .returning({ id: message.id });
+    return Boolean(inserted);
   }
 
   // نفس المعرّف قد يصل مرة أخرى عند التعديل أو إعادة التوليد: نُحدّث النص بدل رفضه،
@@ -1309,7 +1440,9 @@ export async function saveMessages({
       chatIds,
       messageCount: uniqueMessages.length,
     });
-    if (details.code === "25006") throw error;
+    if (details.code === "25006") {
+      throw error;
+    }
     if (details.code === "23503") {
       throw new ChatbotError("bad_request:database", "Chat not found");
     }
@@ -1320,36 +1453,38 @@ export async function saveMessages({
 export async function updateMessage({
   id,
   parts,
+  expectedVersion,
   organizationId,
   expectedParts,
 }: {
   id: string;
   parts: DBMessage["parts"];
+  expectedVersion: string;
   organizationId: string;
   expectedParts?: DBMessage["parts"];
 }) {
   try {
-    return await db
+    const [updated] = await db
       .update(message)
       .set({ parts })
-      .where(and(
-        expectedParts === undefined
-          ? undefined
-          : sql`${message.parts}::jsonb = ${JSON.stringify(expectedParts)}::jsonb`,
-        inArray(
-          message.id,
-          db
-            .select({ id: message.id })
-            .from(message)
-            .innerJoin(chat, eq(message.chatId, chat.id))
-            .where(
-              and(eq(message.id, id), eq(chat.organizationId, organizationId))
-            )
+      .where(
+        and(
+          sql`xmin::text = ${expectedVersion}`,
+          inArray(
+            message.id,
+            db
+              .select({ id: message.id })
+              .from(message)
+              .innerJoin(chat, eq(message.chatId, chat.id))
+              .where(
+                and(eq(message.id, id), eq(chat.organizationId, organizationId))
+              )
+          )
         )
-      ))
+      )
       .returning({ id: message.id });
-  } catch (error) {
-    if (pgError(error).code === "25006") throw error;
+    return Boolean(updated);
+  } catch (_error) {
     throw new ChatbotError("bad_request:database", "Failed to update message");
   }
 }
@@ -1362,19 +1497,22 @@ export async function replaceChatApprovalPart(args: ChatApprovalTransition) {
 export async function getMessagesByChatId({
   id,
   organizationId,
-  viewerId,
+  latestOnly = false,
 }: {
   id: string;
   organizationId: string;
-  viewerId?: string;
+  latestOnly?: boolean;
 }) {
   try {
-    return await db
+    const query = db
       .select({
         id: message.id,
         chatId: message.chatId,
         role: message.role,
         parts: message.parts,
+        // A short-lived concurrency token for redaction, so the original
+        // unredacted text is never passed back as a query parameter.
+        rowVersion: sql<string>`${message}.xmin::text`,
         attachments: message.attachments,
         createdAt: message.createdAt,
       })
@@ -1384,7 +1522,8 @@ export async function getMessagesByChatId({
         and(eq(message.chatId, id), eq(chat.organizationId, organizationId), isNull(chat.deletedAt),
           viewerId ? or(eq(chat.userId, viewerId), and(eq(chat.visibility, "public"), sql`not "Chat"."privateSources"`)) : undefined)
       )
-      .orderBy(asc(message.createdAt), asc(message.id));
+      .orderBy(latestOnly ? desc(message.createdAt) : asc(message.createdAt));
+    return await (latestOnly ? query.limit(1) : query);
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",
@@ -1466,22 +1605,71 @@ export async function getVotesByChatId({
   }
 }
 
-export async function saveDocument({
-  id,
-  title,
-  kind,
-  content,
-  userId,
-  organizationId,
-}: {
-  id: string;
-  title: string;
-  kind: ArtifactKind;
-  content: string;
-  userId: string;
-  organizationId: string;
-}) {
+export async function saveDocument(
+  {
+    id,
+    title,
+    kind,
+    content,
+    userId,
+    organizationId,
+  }: {
+    id: string;
+    title: string;
+    kind: ArtifactKind;
+    content: string;
+    userId: string;
+    organizationId: string;
+  },
+  expectedTitle?: string | null
+) {
   try {
+    if (expectedTitle !== undefined) {
+      // Code imports and edits compare the revision again after the per-file
+      // lock. Two tabs that read one base cannot both replace it.
+      return await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`code-document:${organizationId}:${id}`},0))`
+        );
+        const [latest] = await tx
+          .select({
+            userId: document.userId,
+            title: document.title,
+            kind: document.kind,
+            createdAt: document.createdAt,
+          })
+          .from(document)
+          .where(
+            and(
+              eq(document.id, id),
+              eq(document.organizationId, organizationId)
+            )
+          )
+          .orderBy(desc(document.createdAt))
+          .limit(1);
+        if (
+          (latest?.title ?? null) !== expectedTitle ||
+          (latest && (latest.userId !== userId || latest.kind !== "text"))
+        ) {
+          return [];
+        }
+        const createdAt = new Date(
+          Math.max(Date.now(), (latest?.createdAt.getTime() ?? 0) + 1)
+        );
+        return tx
+          .insert(document)
+          .values({
+            id,
+            title,
+            content,
+            kind,
+            userId,
+            organizationId,
+            createdAt,
+          })
+          .returning();
+      });
+    }
     return await db
       .insert(document)
       .values({
@@ -1499,19 +1687,55 @@ export async function saveDocument({
   }
 }
 
+/** The chat library shows the newest saved revision once, scoped to its author.
+ * Do not load document bodies just to show titles, or duplicate a chat file
+ * into the shared project library. */
+export async function listChatDocuments(
+  organizationId: string,
+  userId: string
+) {
+  const latest = db
+    .selectDistinctOn([document.id], {
+      id: document.id,
+      title: document.title,
+      createdAt: document.createdAt,
+    })
+    .from(document)
+    .where(
+      and(
+        eq(document.organizationId, organizationId),
+        eq(document.userId, userId),
+        eq(document.kind, "text")
+      )
+    )
+    .orderBy(document.id, desc(document.createdAt))
+    .as("latest_chat_documents");
+  return db
+    .select()
+    .from(latest)
+    .orderBy(desc(latest.createdAt), latest.id)
+    .limit(100);
+}
+
 export async function getDocumentsById({
   id,
   organizationId,
+  userId,
 }: {
   id: string;
   organizationId: string;
+  userId: string;
 }) {
   try {
     const documents = await db
       .select()
       .from(document)
       .where(
-        and(eq(document.id, id), eq(document.organizationId, organizationId))
+        and(
+          eq(document.id, id),
+          eq(document.organizationId, organizationId),
+          eq(document.userId, userId)
+        )
       )
       .orderBy(asc(document.createdAt));
 
@@ -1538,7 +1762,8 @@ export async function getDocumentById({
       .where(
         and(eq(document.id, id), eq(document.organizationId, organizationId))
       )
-      .orderBy(desc(document.createdAt));
+      .orderBy(desc(document.createdAt))
+      .limit(1);
 
     return selectedDocument;
   } catch (_error) {
@@ -1553,27 +1778,36 @@ export async function deleteDocumentsByIdAfterTimestamp({
   id,
   timestamp,
   organizationId,
+  userId,
 }: {
   id: string;
   timestamp: Date;
   organizationId: string;
+  userId: string;
 }) {
   try {
-    await db
-      .delete(suggestion)
-      .where(
-        and(
-          eq(suggestion.documentId, id),
-          inArray(
-            suggestion.documentId,
-            db
-              .selectDistinct({ id: document.id })
-              .from(document)
-              .where(eq(document.organizationId, organizationId))
-          ),
-          gt(suggestion.documentCreatedAt, timestamp)
-        )
-      );
+    await db.delete(suggestion).where(
+      and(
+        eq(suggestion.documentId, id),
+        eq(suggestion.userId, userId),
+        // Document ids are reusable across workspaces. Match both parts of
+        // the version key, even when the same user owns both documents.
+        inArray(
+          suggestion.documentCreatedAt,
+          db
+            .select({ createdAt: document.createdAt })
+            .from(document)
+            .where(
+              and(
+                eq(document.id, id),
+                eq(document.organizationId, organizationId),
+                eq(document.userId, userId)
+              )
+            )
+        ),
+        gt(suggestion.documentCreatedAt, timestamp)
+      )
+    );
 
     return await db
       .delete(document)
@@ -1581,6 +1815,7 @@ export async function deleteDocumentsByIdAfterTimestamp({
         and(
           eq(document.id, id),
           eq(document.organizationId, organizationId),
+          eq(document.userId, userId),
           gt(document.createdAt, timestamp)
         )
       )
@@ -1633,9 +1868,11 @@ export async function saveSuggestions({
 export async function getSuggestionsByDocumentId({
   documentId,
   organizationId,
+  userId,
 }: {
   documentId: string;
   organizationId: string;
+  userId: string;
 }) {
   try {
     return await db
@@ -1661,7 +1898,9 @@ export async function getSuggestionsByDocumentId({
       .where(
         and(
           eq(suggestion.documentId, documentId),
-          eq(document.organizationId, organizationId)
+          eq(suggestion.userId, userId),
+          eq(document.organizationId, organizationId),
+          eq(document.userId, userId)
         )
       );
   } catch (_error) {
@@ -1865,9 +2104,11 @@ export async function createStreamId({
 export async function getStreamIdsByChatId({
   chatId,
   organizationId,
+  since,
 }: {
   chatId: string;
   organizationId: string;
+  since?: Date;
 }) {
   try {
     const streamIds = await db
@@ -1875,7 +2116,11 @@ export async function getStreamIdsByChatId({
       .from(stream)
       .innerJoin(chat, eq(stream.chatId, chat.id))
       .where(
-        and(eq(stream.chatId, chatId), eq(chat.organizationId, organizationId))
+        and(
+          eq(stream.chatId, chatId),
+          eq(chat.organizationId, organizationId),
+          since ? gte(stream.createdAt, since) : undefined
+        )
       )
       .orderBy(asc(stream.createdAt))
       .execute();
@@ -2147,7 +2392,9 @@ export async function deleteGrowthOAuthConnection({
     eq(oauthConnection.provider, "google_growth"),
   ];
   if (previousEncryptedTokens) {
-    conditions.push(eq(oauthConnection.encryptedTokens, previousEncryptedTokens));
+    conditions.push(
+      eq(oauthConnection.encryptedTokens, previousEncryptedTokens)
+    );
   }
   const deleted = await db
     .delete(oauthConnection)
@@ -2156,12 +2403,15 @@ export async function deleteGrowthOAuthConnection({
   return deleted.length > 0;
 }
 
-
-
-export async function createPasswordResetToken(userId: string, tokenHash: string) {
+export async function createPasswordResetToken(
+  userId: string,
+  tokenHash: string
+) {
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
   // Bootstrap-only table (0052): issued before any session exists.
-  await adminDb().insert(passwordResetToken).values({ tokenHash, userId, expiresAt });
+  await adminDb()
+    .insert(passwordResetToken)
+    .values({ tokenHash, userId, expiresAt });
 }
 
 /**
@@ -2196,7 +2446,10 @@ export async function consumePasswordResetToken(
     .update(passwordResetToken)
     .set({ usedAt: new Date() })
     .where(
-      and(eq(passwordResetToken.userId, userId), isNull(passwordResetToken.usedAt))
+      and(
+        eq(passwordResetToken.userId, userId),
+        isNull(passwordResetToken.usedAt)
+      )
     );
 
   return true;
@@ -2207,7 +2460,9 @@ export async function getWorkspaceUsageDetail(
   limit = 25
 ) {
   const now = new Date();
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const monthStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  );
 
   const breakdown = await db
     .select({
@@ -2273,7 +2528,9 @@ export async function getMediaJob(id: string, organizationId: string) {
   const [row] = await db
     .select()
     .from(mediaJob)
-    .where(and(eq(mediaJob.id, id), eq(mediaJob.organizationId, organizationId)))
+    .where(
+      and(eq(mediaJob.id, id), eq(mediaJob.organizationId, organizationId))
+    )
     .limit(1);
   return row ?? null;
 }
@@ -2447,7 +2704,9 @@ export async function getWorkspaceOwnerId(organizationId: string) {
 
 /** db.execute hands back a row array on this driver; tolerate a wrapped shape too. */
 function rowsOf(result: unknown): Record<string, unknown>[] {
-  if (Array.isArray(result)) return result as Record<string, unknown>[];
+  if (Array.isArray(result)) {
+    return result as Record<string, unknown>[];
+  }
   const wrapped = (result as { rows?: unknown } | null)?.rows;
   return Array.isArray(wrapped) ? (wrapped as Record<string, unknown>[]) : [];
 }

@@ -12,7 +12,7 @@ vi.mock("@/lib/ai/tools", async () => {
   const { tool } = await import("ai");
   const { z } = await import("zod");
   return {
-    createPlatformTools: () => ({
+    createSharedAgentTools: () => ({
       retrieve_verified_sources: tool({
         inputSchema: z.object({}),
         execute: source,
@@ -30,7 +30,9 @@ vi.mock("@/lib/ai/tools", async () => {
     }),
   };
 });
+
 import { POST } from "@/app/api/orphans-agent/route";
+
 const sessionId = randomUUID();
 const approvalId = randomUUID();
 const member = "65abcdef0123456789abcdef";
@@ -81,12 +83,16 @@ function makeStore() {
       }
     ),
     decide: vi.fn(async (_id: string, id: string, yes: boolean) => {
-      if (id !== approvalId) return null;
+      if (id !== approvalId) {
+        return null;
+      }
       const claim = pending;
-      if (claim)
+      if (claim) {
         events.push({ type: "decided", approvalId: id, approved: yes });
-      if (claim && yes)
+      }
+      if (claim && yes) {
         events.push({ type: "execution_unconfirmed", approvalId: id });
+      }
       pending = null;
       return yes ? claim : null;
     }),
@@ -124,7 +130,9 @@ function request(body: Record<string, unknown>, sign = true) {
 }
 async function send(body: Record<string, unknown>) {
   const result = await POST(request(body));
-  expect(result.status).toBe(200);
+  if (result.status !== 200) {
+    throw new Error(`expected status 200, received ${result.status}`);
+  }
   return (await result.text())
     .trim()
     .split("\n")

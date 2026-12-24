@@ -1,7 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
-import { parseBridgeBearer } from "@/lib/ai/orphans/issuer";
+import { adminPageDenial, isAdminPagePath } from "@/lib/auth/admin-page-access";
 import { safeCallbackPath } from "@/lib/auth/safe-callback";
+import { parseBridgeBearer } from "./lib/ai/orphans/issuer";
 import { guestRegex, isDevelopmentEnvironment } from "./lib/constants";
 import {
   ATTRIBUTION_COOKIE,
@@ -303,6 +304,19 @@ async function route(request: NextRequest, requestId: string) {
     return NextResponse.next();
   }
 
+  // The scheduler also accepts a dedicated machine header without a session.
+  // Verify it here and again in the route. It grants no other agent access.
+  if (
+    pathname === "/api/agents/scheduler" &&
+    (request.method === "GET" || request.method === "POST") &&
+    verifySharedSecret(
+      request.headers.get("x-scheduler-token"),
+      process.env.SCHEDULER_TOKEN
+    )
+  ) {
+    return NextResponse.next();
+  }
+
   // Agent command center: an agent presents a bearer key, not a browser
   // session, and every route under /api/agents authenticates it through
   // resolveCaller(). Without this the machine half of the API was unreachable:
@@ -387,6 +401,30 @@ async function route(request: NextRequest, requestId: string) {
       `${pathname}${request.nextUrl.search}`
     );
     return NextResponse.redirect(login);
+  }
+
+  // Only admin pages need this early HTTP status decision. A signed session
+  // identifies the actor; workspace roles or role claims in the cookie do not
+  // confer platform access. The existing layout/page/API checks remain in place.
+  if (token && isAdminPagePath(pathname)) {
+    const { getPlatformRole, recordPlatformAudit } = await import(
+      "@/lib/auth/platform-role"
+    );
+    const denied = await adminPageDenial(
+      pathname,
+      token.id,
+      getPlatformRole,
+      async (actorUserId) => {
+        await recordPlatformAudit({
+          actorUserId,
+          action: "admin.page.proxy",
+          outcome: "denied",
+        });
+      }
+    );
+    if (denied) {
+      return denied;
+    }
   }
 
   const isGuest = guestRegex.test(token?.email ?? "");

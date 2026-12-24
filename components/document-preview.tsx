@@ -11,8 +11,9 @@ import {
 } from "react";
 import useSWR from "swr";
 import { useArtifact } from "@/hooks/use-artifact";
+import { documentRevisionHasContentHistory } from "@/lib/artifacts/document-save";
 import type { Document } from "@/lib/db/schema";
-import { cn, fetcher } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { ArtifactKind, UIArtifact } from "./artifact";
 import { CodeEditor } from "./code-editor";
 import { DocumentToolCall, DocumentToolResult } from "./document";
@@ -22,11 +23,11 @@ import { ImageEditor } from "./image-editor";
 import { SpreadsheetEditor } from "./sheet-editor";
 import { Editor } from "./text-editor";
 
-type DocumentPreviewProps = {
+interface DocumentPreviewProps {
   isReadonly: boolean;
   result?: any;
   args?: any;
-};
+}
 
 export function DocumentPreview({
   isReadonly,
@@ -35,13 +36,24 @@ export function DocumentPreview({
 }: DocumentPreviewProps) {
   const { artifact, setArtifact } = useArtifact();
 
-  const { data: documents, isLoading: isDocumentsFetching, error: readError, mutate: reread } = useSWR<
-    Document[]
-  >(result?.id ? `/api/document?id=${result.id}` : null, async (url: string) => {
-    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) throw new Error("document_read_failed");
-    return response.json();
-  }, { errorRetryCount: 1 });
+  const {
+    data: documents,
+    isLoading: isDocumentsFetching,
+    error: readError,
+    mutate: reread,
+  } = useSWR<Document[]>(
+    result?.id ? `/api/document?id=${result.id}` : null,
+    async (url: string) => {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) {
+        throw new Error("document_read_failed");
+      }
+      return response.json();
+    },
+    { errorRetryCount: 1 }
+  );
 
   // The document API returns revisions from oldest to newest.
   const previewDocument = useMemo(() => documents?.at(-1), [documents]);
@@ -63,12 +75,21 @@ export function DocumentPreview({
     }
   }, [artifact.documentId, setArtifact]);
 
-  if (result?.error || readError || (artifact.error && artifact.documentId === (result?.id ?? artifact.documentId))) {
-    return <div role="alert">NOT_VERIFIED — تعذر تأكيد المستند.
-      <button type="button" onClick={() => reread()}>إعادة قراءة / Read saved copy</button>
-    </div>;
+  if (
+    result?.error ||
+    readError ||
+    (artifact.error &&
+      artifact.documentId === (result?.id ?? artifact.documentId))
+  ) {
+    return (
+      <div role="alert">
+        NOT_VERIFIED — تعذر تأكيد المستند.
+        <button onClick={() => reread()} type="button">
+          إعادة قراءة / Read saved copy
+        </button>
+      </div>
+    );
   }
-
 
   if (artifact.isVisible) {
     if (result) {
@@ -92,7 +113,6 @@ export function DocumentPreview({
     }
   }
 
-
   if (isDocumentsFetching) {
     return <LoadingSkeleton artifactKind={result.kind ?? args.kind} />;
   }
@@ -111,9 +131,18 @@ export function DocumentPreview({
         }
       : null;
 
-  if (!document || (artifact.status !== "streaming" && !document.content?.trim())) {
-    return artifact.status === "streaming" ? <LoadingSkeleton artifactKind={artifact.kind} />
-      : <div role="status">NOT_VERIFIED — لا يوجد محتوى محفوظ / No saved content</div>;
+  if (
+    !document ||
+    (artifact.status !== "streaming" &&
+      !documentRevisionHasContentHistory(document, documents ?? []))
+  ) {
+    return artifact.status === "streaming" ? (
+      <LoadingSkeleton artifactKind={artifact.kind} />
+    ) : (
+      <div role="status">
+        NOT_VERIFIED — لا يوجد محتوى محفوظ / No saved content
+      </div>
+    );
   }
 
   return (
@@ -135,23 +164,23 @@ export function DocumentPreview({
 
 const LoadingSkeleton = ({ artifactKind }: { artifactKind: ArtifactKind }) => (
   <div className="w-full max-w-[450px]">
-    <div className="flex h-[57px] flex-row items-center justify-between gap-2 rounded-t-2xl border border-b-0 p-4 dark:border-zinc-700 dark:bg-muted">
+    <div className="dark:bg-muted flex h-[57px] flex-row items-center justify-between gap-2 rounded-t-2xl border border-b-0 p-4 dark:border-zinc-700">
       <div className="flex flex-row items-center gap-3">
         <div className="text-muted-foreground">
-          <div className="size-4 animate-pulse rounded-md bg-muted-foreground/20" />
+          <div className="bg-muted-foreground/20 size-4 animate-pulse rounded-md" />
         </div>
-        <div className="h-4 w-24 animate-pulse rounded-lg bg-muted-foreground/20" />
+        <div className="bg-muted-foreground/20 h-4 w-24 animate-pulse rounded-lg" />
       </div>
       <div>
         <FullscreenIcon />
       </div>
     </div>
     {artifactKind === "image" ? (
-      <div className="overflow-y-scroll rounded-b-2xl border border-t-0 bg-muted dark:border-zinc-700">
-        <div className="h-[257px] w-full animate-pulse bg-muted-foreground/20" />
+      <div className="bg-muted overflow-y-scroll rounded-b-2xl border border-t-0 dark:border-zinc-700">
+        <div className="bg-muted-foreground/20 h-[257px] w-full animate-pulse" />
       </div>
     ) : (
-      <div className="overflow-y-scroll rounded-b-2xl border border-t-0 bg-muted p-8 pt-4 dark:border-zinc-700">
+      <div className="bg-muted overflow-y-scroll rounded-b-2xl border border-t-0 p-8 pt-4 dark:border-zinc-700">
         <InlineDocumentSkeleton />
       </div>
     )}
@@ -227,7 +256,7 @@ const PureDocumentHeader = ({
   kind: ArtifactKind;
   isStreaming: boolean;
 }) => (
-  <div className="flex flex-row items-start justify-between gap-2 rounded-t-2xl border border-b-0 p-4 sm:items-center dark:border-zinc-700 dark:bg-muted">
+  <div className="dark:bg-muted flex flex-row items-start justify-between gap-2 rounded-t-2xl border border-b-0 p-4 sm:items-center dark:border-zinc-700">
     <div className="flex flex-row items-start gap-3 sm:items-center">
       <div className="text-muted-foreground">
         {isStreaming ? (
@@ -261,7 +290,7 @@ const DocumentContent = ({ document }: { document: Document }) => {
   const { artifact } = useArtifact();
 
   const containerClassName = cn(
-    "h-[257px] overflow-y-scroll rounded-b-2xl border border-t-0 dark:border-zinc-700 dark:bg-muted",
+    "dark:bg-muted h-[257px] overflow-y-scroll rounded-b-2xl border border-t-0 dark:border-zinc-700",
     {
       "p-4 sm:px-14 sm:py-16": document.kind === "text",
       "p-0": document.kind === "code",

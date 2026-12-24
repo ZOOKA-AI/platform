@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   shared: { execute: vi.fn() },
 }));
-vi.mock("@/lib/db/pool-lifecycle", () => ({ attachPostgresPool: () => ({}), poolLifecycleOptions: () => ({}) }));
+vi.mock("@/lib/db/pool-lifecycle", () => ({
+  attachPostgresPool: () => ({}),
+  poolLifecycleOptions: () => ({}),
+}));
 vi.mock("@/lib/db/date-params", () => ({ drizzleDateSafe: () => m.shared }));
 
 import { db } from "@/lib/db/queries";
@@ -12,7 +15,9 @@ import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>((done) => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -42,16 +47,20 @@ describe("tenant context lifetime", () => {
     const transaction = { execute: vi.fn().mockResolvedValue([1]) };
     const lifetime = { active: true };
     let delayed!: Promise<unknown>;
-    await runWithCommanderDb(transaction, async () => {
-      delayed = (async () => {
-        await duringCommit.promise;
-        expect(commanderActiveDb()).toBe(transaction);
-        await db.execute(sql`select 1`);
-        checked.resolve();
-        await afterCommit.promise;
-        return db.execute(sql`select 2`);
-      })();
-    }, lifetime);
+    await runWithCommanderDb(
+      transaction,
+      async () => {
+        delayed = (async () => {
+          await duringCommit.promise;
+          expect(commanderActiveDb()).toBe(transaction);
+          await db.execute(sql`select 1`);
+          checked.resolve();
+          await afterCommit.promise;
+          return db.execute(sql`select 2`);
+        })();
+      },
+      lifetime
+    );
     duringCommit.resolve();
     await checked.promise;
     lifetime.active = false;

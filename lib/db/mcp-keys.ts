@@ -15,13 +15,13 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export type McpKeySummary = {
+export interface McpKeySummary {
   id: string;
   name: string;
   prefix: string;
   createdAt: string;
   lastUsedAt: string | null;
-};
+}
 
 export async function createMcpKey({
   organizationId,
@@ -114,11 +114,11 @@ export async function revokeMcpKey({
   return rows.length > 0;
 }
 
-export type VerifiedMcpKey = {
+export interface VerifiedMcpKey {
   keyId: string;
   organizationId: string;
   userId: string | null;
-};
+}
 
 export async function verifyMcpKey(
   token: string

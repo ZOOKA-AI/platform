@@ -26,15 +26,17 @@ export const GOOGLE_GROWTH_SCOPE_STRING = GOOGLE_GROWTH_SCOPES.join(" ");
 /** Stored in OAuthConnection.provider; never reused by another connector. */
 export const GOOGLE_GROWTH_PROVIDER = "google_growth";
 
-export type GoogleGrowthTokens = {
+export interface GoogleGrowthTokens {
   accessToken: string;
   refreshToken: string;
   /** Epoch milliseconds. */
   expiresAt: number;
   scope: string;
-};
+}
 
-export function grantedGrowthScopes(scope: string | null | undefined): string[] {
+export function grantedGrowthScopes(
+  scope: string | null | undefined
+): string[] {
   if (!scope) {
     return [];
   }
@@ -42,7 +44,26 @@ export function grantedGrowthScopes(scope: string | null | undefined): string[] 
   return GOOGLE_GROWTH_SCOPES.filter((required) => granted.has(required));
 }
 
-export function missingGrowthScopes(scope: string | null | undefined): string[] {
+/** Keep the stored token within both the requested and previously granted scopes. */
+export function validatedGrowthGrant(
+  reported: string,
+  previous?: string
+): string | null {
+  const allowed = new Set<string>(
+    previous === undefined
+      ? GOOGLE_GROWTH_SCOPES
+      : grantedGrowthScopes(previous)
+  );
+  const actual = new Set(reported.split(/\s+/).filter(Boolean));
+  if (actual.size === 0 || [...actual].some((scope) => !allowed.has(scope))) {
+    return null;
+  }
+  return [...actual].join(" ");
+}
+
+export function missingGrowthScopes(
+  scope: string | null | undefined
+): string[] {
   const granted = new Set(grantedGrowthScopes(scope));
   return GOOGLE_GROWTH_SCOPES.filter((required) => !granted.has(required));
 }

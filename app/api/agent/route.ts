@@ -1,27 +1,33 @@
-import { agentExportKeyPattern, withAgentExportReplay } from "@/lib/db/agent-export-replay";
-import { createExportDocument, exportDocumentInput } from "@/lib/ai/tools/export-document";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
-import { tenantScopeEnabled } from "@/lib/db/tenant";
-import { isPlatformStopped } from "@/lib/platform/emergency-stop";
-import {
-  appendAgentMessage,
-  getAgentHistory,
-  reserveWorkspaceUsage,
-  settleWorkspaceUsageReservation,
-} from "@/lib/db/queries";
-import { ChatbotError } from "@/lib/errors";
 import {
   groundedMessage,
   needsWebSearch,
   searchQueryFor,
   type WebSource,
 } from "@/lib/agent/web-grounding";
+import {
+  createExportDocument,
+  exportDocumentInput,
+} from "@/lib/ai/tools/export-document";
 import { searchTavily } from "@/lib/ai/tools/web-search";
+import { getWorkspaceContext } from "@/lib/auth/workspace";
+import {
+  agentExportKeyPattern,
+  withAgentExportReplay,
+} from "@/lib/db/agent-export-replay";
+import {
+  appendAgentMessage,
+  getAgentHistory,
+  reserveWorkspaceUsage,
+  settleWorkspaceUsageReservation,
+} from "@/lib/db/queries";
+import { tenantScopeEnabled } from "@/lib/db/tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { ChatbotError } from "@/lib/errors";
 import { awardFirstTask } from "@/lib/growth/referrals";
-import { checkQuota, recordUsage } from "@/lib/saas/quota";
+import { isPlatformStopped } from "@/lib/platform/emergency-stop";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
+import { checkQuota, recordUsage } from "@/lib/saas/quota";
 
 /**
  * Server-side bridge to the private n8n agent (the "brain").
@@ -38,7 +44,7 @@ export const maxDuration = 60;
 
 /**
  * Preview acceptance must never reach the production agent webhook. The
- * *_PREVIEW variables exist only on the Preview scope, so a preview deployment
+ *_PREVIEW variables exist only on the Preview scope, so a preview deployment
  * falls back to an isolated test webhook instead of the live agent, and the
  * production secret types are never widened by adding a Preview target.
  */
@@ -53,12 +59,12 @@ const WEBHOOK_KEY =
   process.env.SOLAS_AGENT_KEY ??
   "";
 
-type AgentResponse = {
+interface AgentResponse {
   ok?: boolean;
   reply?: string;
   steps?: number;
   error?: string;
-};
+}
 
 async function POSTImpl(request: Request) {
   const context = await getWorkspaceContext();
@@ -89,7 +95,11 @@ async function POSTImpl(request: Request) {
   let payload: { message?: unknown; exportFormat?: unknown };
   try {
     const incoming: unknown = await request.json();
-    if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming)) {
+    if (
+      typeof incoming !== "object" ||
+      incoming === null ||
+      Array.isArray(incoming)
+    ) {
       throw new Error("invalid_agent_request");
     }
     payload = incoming;
@@ -97,13 +107,19 @@ async function POSTImpl(request: Request) {
     return new ChatbotError("bad_request:api").toResponse();
   }
 
-  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  const message =
+    typeof payload.message === "string" ? payload.message.trim() : "";
   if (!message || message.length > 2000) {
     return new ChatbotError("bad_request:api").toResponse();
   }
 
   const { exportFormat } = payload;
-  if (exportFormat !== undefined && exportFormat !== "pdf" && exportFormat !== "docx" && exportFormat !== "xlsx") {
+  if (
+    exportFormat !== undefined &&
+    exportFormat !== "pdf" &&
+    exportFormat !== "docx" &&
+    exportFormat !== "xlsx"
+  ) {
     return new ChatbotError("bad_request:api").toResponse();
   }
 
@@ -112,13 +128,17 @@ async function POSTImpl(request: Request) {
     if (!agentExportKeyPattern.test(key)) {
       return new ChatbotError("bad_request:api").toResponse();
     }
-    return withAgentExportReplay({
-      organizationId: context.organizationId,
-      userId: context.user.id,
-      key,
-      message,
-      format: exportFormat,
-    }, (markExternalWorkStarted) => executeAgent(context, message, exportFormat, markExternalWorkStarted));
+    return withAgentExportReplay(
+      {
+        organizationId: context.organizationId,
+        userId: context.user.id,
+        key,
+        message,
+        format: exportFormat,
+      },
+      (markExternalWorkStarted) =>
+        executeAgent(context, message, exportFormat, markExternalWorkStarted)
+    );
   }
   return executeAgent(context, message, exportFormat);
 }
@@ -127,21 +147,28 @@ async function executeAgent(
   context: NonNullable<Awaited<ReturnType<typeof getWorkspaceContext>>>,
   message: string,
   exportFormat?: "pdf" | "docx" | "xlsx",
-  markExternalWorkStarted?: () => void,
+  markExternalWorkStarted?: () => void
 ) {
   // Same entitlement source as the usage and billing pages.
-  const phase = <T>(work: () => Promise<T>) => runInTenantPhase(
-    { organizationId: context.organizationId, userId: context.user.id }, work,
+  const phase = <T>(work: () => Promise<T>) =>
+    runInTenantPhase(
+      { organizationId: context.organizationId, userId: context.user.id },
+      work
+    );
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    phase
   );
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, phase);
   const plan = entitlements.plan;
   const limit = (workspacePlans[plan] ?? workspacePlans.free).monthlyAgentRuns;
-  const reservation = await phase(() => reserveWorkspaceUsage({
-    organizationId: context.organizationId,
-    userId: context.user.id,
-    event: "agent_run",
-    limit,
-  }));
+  const reservation = await phase(() =>
+    reserveWorkspaceUsage({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      event: "agent_run",
+      limit,
+    })
+  );
 
   // Atomic quota (#331): the monthly agent-run check and the UsageEvent it
   // counts are written in one transaction under a per-workspace, per-feature
@@ -172,11 +199,13 @@ async function executeAgent(
   // it is recorded instead of hidden (#331).
   const releaseReservation = async () => {
     try {
-      await phase(() => settleWorkspaceUsageReservation({
-        reservationId,
-        organizationId: context.organizationId,
-        outcome: "void",
-      }));
+      await phase(() =>
+        settleWorkspaceUsageReservation({
+          reservationId,
+          organizationId: context.organizationId,
+          outcome: "void",
+        })
+      );
     } catch (error) {
       console.error("Failed to void agent-run reservation", {
         reservationId,
@@ -202,13 +231,15 @@ async function executeAgent(
       context.user.id,
       "web_search",
       context.organizationId,
-      phase,
+      phase
     ).catch(() => ({ allowed: false }));
     if (quota.allowed) {
       try {
         markExternalWorkStarted?.();
         sources = await searchTavily(searchQueryFor(message));
-        await phase(() => recordUsage(context.user.id, "web_search", context.organizationId));
+        await phase(() =>
+          recordUsage(context.user.id, "web_search", context.organizationId)
+        );
       } catch {
         sources = [];
       }
@@ -219,9 +250,9 @@ async function executeAgent(
   const agentUserId = `${context.organizationId}:${context.user.id}`;
 
   // Conversation memory lives in Postgres, so it survives n8n rebuilds.
-  const history = await phase(() => getAgentHistory(context.organizationId, agentUserId, 10)).catch(
-    () => []
-  );
+  const history = await phase(() =>
+    getAgentHistory(context.organizationId, agentUserId, 10)
+  ).catch(() => []);
 
   let upstream: Response;
   try {
@@ -264,7 +295,11 @@ async function executeAgent(
   let data: AgentResponse;
   try {
     const incoming: unknown = await upstream.json();
-    if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming)) {
+    if (
+      typeof incoming !== "object" ||
+      incoming === null ||
+      Array.isArray(incoming)
+    ) {
       throw new Error("invalid_agent_response");
     }
     data = incoming;
@@ -287,7 +322,10 @@ async function executeAgent(
 
   if (exportFormat) {
     try {
-      const json = reply.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, "");
+      const json = reply.replace(
+        /^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi,
+        ""
+      );
       const value: unknown = JSON.parse(json);
       const document = exportDocumentInput.parse({
         ...(typeof value === "object" && value !== null ? value : {}),
@@ -299,7 +337,12 @@ async function executeAgent(
         authorizedAgentRun: true,
       }).execute?.(document, { toolCallId: "agent-export", messages: [] });
 
-      if (!result || typeof result !== "object" || !("path" in result) || !result.path) {
+      if (
+        !result ||
+        typeof result !== "object" ||
+        !("path" in result) ||
+        !result.path
+      ) {
         throw new Error("agent_export_failed");
       }
       reply = `[تنزيل ${exportFormat.toUpperCase()}](${result.path})`;

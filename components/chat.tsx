@@ -4,12 +4,14 @@ import { useChat } from "@ai-sdk/react";
 import { captureException } from "@sentry/nextjs";
 import { DefaultChatTransport } from "ai";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
 import { useBilling } from "@/components/billing-provider";
 import { ChatHeader } from "@/components/chat-header";
 import { GuestPaywallDialog } from "@/components/guest-paywall-dialog";
+import { NeuralBackground } from "@/components/neural-background";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,22 +26,44 @@ import { useArtifactSelector } from "@/hooks/use-artifact";
 import { useAutoResume } from "@/hooks/use-auto-resume";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
+import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
+import {
+  readAgentModePreference,
+  writeAgentModePreference,
+} from "@/lib/agent/agent-mode-preference";
+import {
+  checkReturningConnection,
+  clearConnectorDraft,
+  rememberLastUserMessage,
+} from "@/lib/agent/pending-task";
 import { localizeAgentModeErrorCause } from "@/lib/ai/agent-mode-errors";
-import { applyRecordedApproval, approvalPointer } from "@/lib/ai/chat-approval-decision";
-import { createChatApprovalDelivery } from "@/lib/ai/chat-approval-delivery";
-import { CHAT_TEXT_TOO_LONG, chatTextLimitMessage } from "@/lib/chat-input-limit";
 import { refreshAgentQuotaIfNeeded } from "@/lib/ai/agent-quota-refresh";
-import { useSession } from "next-auth/react";
-import { readAgentModePreference, writeAgentModePreference } from "@/lib/agent/agent-mode-preference";
-import { rememberLastUserMessage, restorePendingTask, takePendingTask } from "@/lib/agent/pending-task";
 import { modelSupportsTools } from "@/lib/ai/models";
-import { templateChatPrompt } from "@/lib/studio";
+import {
+  hasCodeScope,
+  type ImportScope,
+  restoreCodeScope,
+} from "@/lib/chat/code-scope";
+import {
+  placeRecoveredReply,
+  pollSavedReply,
+  waitingApprovalIds,
+} from "@/lib/chat/reply-recovery";
+import { takeWorkspaceDraft } from "@/lib/chat/workspace-draft";
+import {
+  CHAT_TEXT_TOO_LONG,
+  chatTextLimitMessage,
+} from "@/lib/chat-input-limit";
 import type { Vote } from "@/lib/db/schema";
-import { WRITE_RETRY_CODE, WRITE_RETRY_MESSAGE } from "@/lib/db/write-retry-message";
+import {
+  WRITE_RETRY_CODE,
+  WRITE_RETRY_MESSAGE,
+} from "@/lib/db/write-retry-message";
 import { ChatbotError } from "@/lib/errors";
+import { replyPushHeaders } from "@/lib/notifications/push-client";
+import { templateChatPrompt } from "@/lib/studio";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { fetcher, fetchWithErrorHandlers, generateUUID } from "@/lib/utils";
-import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import { AgentActivity } from "./agent-activity";
 import { Artifact } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
@@ -48,7 +72,6 @@ import { MultimodalInput } from "./multimodal-input";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
 import { toast } from "./toast";
 import type { VisibilityType } from "./visibility-selector";
-import { NeuralBackground } from "@/components/neural-background";
 
 export function Chat({
   id,
@@ -68,6 +91,11 @@ export function Chat({
   const router = useRouter();
   const { data: session } = useSession();
   const sessionUserId = session?.user?.id ?? null;
+
+  const sessionUserIdRef = useRef(sessionUserId);
+  useEffect(() => {
+    sessionUserIdRef.current = sessionUserId;
+  }, [sessionUserId]);
 
   const { visibilityType } = useChatVisibility({
     chatId: id,
@@ -92,10 +120,10 @@ export function Chat({
   const [showCreditCardAlert, setShowCreditCardAlert] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
   const [responseStopped, setResponseStopped] = useState(false);
-  const { isGuest, lang, canUseAgentMode, refreshAgentUsage } = useBilling();
+  const { isGuest, lang, canUseAgentMode, refreshAgentUsage, organizationId } =
+    useBilling();
   const { voiceMode } = useVoiceMode();
   const lastSpokenRef = useRef<string | null>(null);
-  const approvalDelivery = useMemo(() => createChatApprovalDelivery(id), [id]);
   const searchParams = useSearchParams();
   const guestQuota = useGuestQuota();
   const isWorkAssistant = searchParams.get("mode") === "work";
@@ -104,11 +132,36 @@ export function Chat({
     () =>
       searchParams.get("mode") === "work" &&
       canUseAgentMode &&
-      modelSupportsTools(initialChatModel),
+      modelSupportsTools(initialChatModel)
   );
   const currentModelIdRef = useRef(currentModelId);
   const agentModeRef = useRef(agentMode);
   const agentRunPendingRef = useRef(false);
+  const [recovering, setRecovering] = useState(false);
+  const retryInFlight = useRef(false);
+  const importScopes = useRef(new Map<string, ImportScope>());
+  const reconnecting = useRef<string | null>(null);
+  const noRecovery = useRef(false);
+  const decisions = useRef(new Set<string>());
+  const [savingDenial, setSavingDenial] = useState(false);
+  const pendingDenials = useRef(new Set<Promise<void>>());
+  const sentDecisions = useRef(new Set<string>());
+  const delayedContinue = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
+  const recoveryRef = useRef<AbortController | null>(null);
+  // Set by the server when a long run stopped at its limit; the client continues once by itself.
+  const pendingContinuationRef = useRef(false);
+  const autoContinuesRef = useRef(0);
+  const continueRef = useRef<(() => void) | null>(null);
+  const recoverRef = useRef<
+    | ((
+        turnId: string,
+        pendingApprovalIds?: string[],
+        background?: boolean
+      ) => void)
+    | null
+  >(null);
 
   useEffect(() => {
     currentModelIdRef.current = currentModelId;
@@ -121,24 +174,42 @@ export function Chat({
       setAgentMode(false);
     }
   }, [agentMode, canUseAgentMode]);
+  const restoredPreference = useRef<{ chatId: string; userId: string } | null>(
+    null
+  );
   // Restore the user's own choice after mount (never during render: storage is browser-only).
   // The server still decides on every request whether Agent mode may run.
   useEffect(() => {
-    if (searchParams.get("mode") === "work") return;
-    if (!sessionUserId) return;
+    if (!sessionUserId) {
+      restoredPreference.current = null;
+      return;
+    }
+    // Once per chat and user: later changes must come from the user's toggle.
+    if (
+      restoredPreference.current?.chatId === id &&
+      restoredPreference.current.userId === sessionUserId
+    ) {
+      return;
+    }
+    restoredPreference.current = { chatId: id, userId: sessionUserId };
+    if (isWorkAssistant) {
+      return;
+    }
     const remembered = readAgentModePreference(sessionUserId, id);
-    if (remembered && canUseAgentMode && modelSupportsTools(currentModelIdRef.current)) {
+    if (
+      remembered &&
+      canUseAgentMode &&
+      modelSupportsTools(currentModelIdRef.current)
+    ) {
       setAgentMode(true);
     }
-    // Once per chat and user (the session loads after mount): later changes come from the toggle.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, sessionUserId]);
+  }, [id, sessionUserId, isWorkAssistant, canUseAgentMode]);
   const changeAgentMode = useCallback(
     (next: boolean) => {
       setAgentMode(next);
       writeAgentModePreference(sessionUserId, id, next);
     },
-    [id, sessionUserId],
+    [id, sessionUserId]
   );
 
   const {
@@ -146,25 +217,102 @@ export function Chat({
     setMessages,
     sendMessage: rawSendMessage,
     status,
-    stop,
+    stop: stopRequest,
+    clearError,
     regenerate,
     resumeStream,
+    addToolApprovalResponse: submitDecision,
   } = useChat<ChatMessage>({
     id,
     messages: initialMessages,
     generateId: generateUUID,
+    sendAutomaticallyWhen: ({ messages: currentMessages }) => {
+      const last = currentMessages.at(-1);
+      if (!decisions.current.size || last?.role !== "assistant") {
+        return false;
+      }
+      const block = last.parts.slice(
+        last.parts.findLastIndex((p) => p.type === "step-start") + 1
+      );
+      const resume = block.some(
+        (part) =>
+          "state" in part &&
+          part.state === "approval-responded" &&
+          "approval" in part &&
+          decisions.current.has(part.approval.id) &&
+          (part.approval?.approved === true ||
+            part.type === "tool-updateDocument")
+      );
+      // Wait for every sibling so one click cannot consume a partial batch.
+      // Plain denials are saved separately and never start another run.
+      if (
+        !resume ||
+        block.some(
+          (part) => "state" in part && part.state === "approval-requested"
+        )
+      ) {
+        return false;
+      }
+      for (const id of decisions.current) {
+        sentDecisions.current.add(id);
+      }
+      decisions.current.clear();
+      return true;
+    },
     transport: new DefaultChatTransport({
       api: "/api/chat",
       fetch: fetchWithErrorHandlers,
-      prepareSendMessagesRequest(request) {
-        const lastMessage = request.messages.at(-1);
-        const isDecision = request.body && "approvalDecision" in request.body;
-
+      prepareReconnectToStreamRequest({ api, id, requestMetadata }) {
+        const turnId = (requestMetadata as { turnId: string }).turnId;
+        reconnecting.current = turnId;
+        noRecovery.current = false;
         return {
+          api: `${api}/${encodeURIComponent(id)}/stream?turnId=${encodeURIComponent(turnId)}`,
+        };
+      },
+      async prepareSendMessagesRequest(request) {
+        clearTimeout(delayedContinue.current);
+        recoveryRef.current?.abort();
+        setRecovering(false);
+        reconnecting.current = null;
+        noRecovery.current = false;
+        const lastMessage = request.messages.at(-1);
+        const isToolApprovalContinuation =
+          lastMessage?.role !== "user" ||
+          request.messages.some((msg) =>
+            msg.parts?.some((part) => {
+              const state = (part as { state?: string }).state;
+              return (
+                state === "approval-responded" || state === "output-denied"
+              );
+            })
+          );
+
+        const headers = new Headers(request.headers);
+        const turn = request.messages.findLast(
+          (message) => message.role === "user"
+        );
+        if (turn) {
+          restoreCodeScope(
+            importScopes.current,
+            JSON.stringify([request.id, turn.id]),
+            headers
+          );
+        }
+        for (const [key, value] of Object.entries(
+          await replyPushHeaders(sessionUserIdRef.current)
+        )) {
+          headers.set(key, value);
+        }
+        return {
+          headers,
           body: {
             id: request.id,
-            ...(!isDecision && lastMessage?.role === "user"
-              ? { message: lastMessage }
+            ...(isToolApprovalContinuation
+              ? { messages: request.messages }
+              : { message: lastMessage }),
+            ...(isGuest && !isToolApprovalContinuation
+              ? { history: request.messages.slice(0, -1) }
               : {}),
             routePath: "/",
             selectedChatModel: currentModelIdRef.current,
@@ -176,30 +324,80 @@ export function Chat({
       },
     }),
     onData: (dataPart) => {
-      if (dataPart.type === "data-chat-approval") {
-        approvalDelivery.acknowledge(dataPart.data);
+      if (dataPart.type === "data-appendMessage") {
+        const turnId = reconnecting.current;
+        if (turnId) {
+          const saved = JSON.parse(dataPart.data) as ChatMessage;
+          if (saved.role === "assistant" && Array.isArray(saved.parts)) {
+            setMessages((current) =>
+              placeRecoveredReply(current, saved, turnId)
+            );
+          }
+        }
+        return;
+      }
+      if (dataPart.type === "data-continuation") {
+        pendingContinuationRef.current = Boolean(dataPart.data?.autoContinue);
         return;
       }
       if (dataPart.type === "data-redacted-messages") {
-        const redacted = new Map(dataPart.data.map((message) => [message.id, message.parts]));
-        setMessages((current) => current.map((message) =>
-          redacted.has(message.id)
-            ? { ...message, parts: redacted.get(message.id) as ChatMessage["parts"] }
-            : message,
-        ));
+        const redacted = new Map(
+          dataPart.data.map((message) => [message.id, message.parts])
+        );
+        setMessages((current) =>
+          current.map((message) =>
+            redacted.has(message.id)
+              ? {
+                  ...message,
+                  parts: redacted.get(message.id) as ChatMessage["parts"],
+                }
+              : message
+          )
+        );
         return;
       }
       setDataStream((ds) => (ds ? [...ds, dataPart] : []));
     },
-    onFinish: ({ isAbort, isDisconnect, isError }) => {
+    onFinish: ({ isAbort, isDisconnect, isError, messages: completed }) => {
+      const resuming = reconnecting.current;
+      reconnecting.current = null;
+      const last = completed.at(-1);
+      const turn = completed.findLast((message) => message.role === "user");
       const interrupted = isAbort || isDisconnect || isError;
       setResponseStopped(interrupted);
+      const continueNow =
+        pendingContinuationRef.current && !interrupted && !resuming;
+      pendingContinuationRef.current = false;
+      if (continueNow && !isGuest && autoContinuesRef.current < 1) {
+        // One automatic "continue" per message the user sent, so a long task is not handed back
+        // half done; a second stop is left to the user.
+        delayedContinue.current = setTimeout(
+          () => continueRef.current?.(),
+          600
+        );
+      } else if (
+        !isAbort &&
+        !isGuest &&
+        !isReadonly &&
+        !noRecovery.current &&
+        turn &&
+        (isDisconnect ||
+          isError ||
+          (resuming === turn.id && last?.role === "user"))
+      ) {
+        // The SDK also calls onFinish when reconnect returned 204. There
+        // may be no Redis and the original POST can still be finishing.
+        recoverRef.current?.(
+          turn.id,
+          waitingApprovalIds(last?.parts ?? [], "approval-responded")
+        );
+      }
       const completedAgentRun =
         agentRunPendingRef.current || agentModeRef.current;
       agentRunPendingRef.current = false;
       refreshAgentQuotaIfNeeded({
         refresh: () => {
-          void refreshAgentUsage().catch(() => undefined);
+          refreshAgentUsage().catch(() => undefined);
         },
         agentMode: completedAgentRun,
         completed: !interrupted,
@@ -214,13 +412,16 @@ export function Chat({
       mutate(unstable_serialize(getChatHistoryPaginationKey));
     },
     onError: (error) => {
-      approvalDelivery.reportTransportError();
+      noRecovery.current =
+        (error instanceof ChatbotError && error.type !== "offline") ||
+        error.message === WRITE_RETRY_CODE ||
+        error.cause === WRITE_RETRY_CODE;
       setResponseStopped(true);
       const failedAgentRun = agentRunPendingRef.current || agentModeRef.current;
       agentRunPendingRef.current = false;
       refreshAgentQuotaIfNeeded({
         refresh: () => {
-          void refreshAgentUsage().catch(() => undefined);
+          refreshAgentUsage().catch(() => undefined);
         },
         agentMode: failedAgentRun,
         error,
@@ -228,9 +429,15 @@ export function Chat({
       captureException(new Error("Chat stream failed"), {
         tags: { area: "chat-stream" },
       });
-      if (error.message === WRITE_RETRY_CODE || error.cause === WRITE_RETRY_CODE) {
+      if (
+        error.message === WRITE_RETRY_CODE ||
+        error.cause === WRITE_RETRY_CODE
+      ) {
         toast({ type: "error", description: WRITE_RETRY_MESSAGE[lang] });
-      } else if (error instanceof ChatbotError && error.type === "payment_required") {
+      } else if (
+        error instanceof ChatbotError &&
+        error.type === "payment_required"
+      ) {
         guestQuota.markExhausted();
         setShowPaywall(true);
       } else if (
@@ -263,40 +470,38 @@ export function Chat({
     },
   });
 
-  const addToolApprovalResponse = useCallback(async ({
-    id: approvalId,
-    approved,
-  }: { id: string; approved: boolean }) => {
-    if (isReadonly || status === "submitted" || status === "streaming") {
+  // Both composers can receive a tap before React renders the submitted
+  // state. Claim the retry synchronously and never interrupt read-only recovery.
+  const retryResponse = useCallback(() => {
+    if (
+      status !== "error" ||
+      recovering ||
+      isReadonly ||
+      retryInFlight.current
+    ) {
       return;
     }
-    const decision = approvalPointer(messages.at(-1), approvalId, approved);
-    if (!decision) {
-      return;
-    }
-    const result = await approvalDelivery.submit(
-      decision,
-      () => rawSendMessage(undefined, { body: { approvalDecision: decision } }),
-    );
-    if (result.state === "recorded") {
-      // Apply after the SDK finishes writing its streaming snapshot. A real
-      // result already in the message takes precedence over the receipt.
-      setMessages((current) => current.map((message) =>
-        message.id === result.decision.messageId
-          ? { ...message, parts: applyRecordedApproval(message.parts, result.decision) as ChatMessage["parts"] }
-          : message,
-      ));
-    } else if (result.state === "unconfirmed" && !result.errorReported) {
-      toast({
-        type: "error",
-        description: lang === "ar" ? "لم يصل تأكيد تسجيل القرار. جرّب مرة أخرى." : "The decision was not confirmed. Try again.",
+    retryInFlight.current = true;
+    setResponseStopped(false);
+    regenerate()
+      .catch(() => setResponseStopped(true))
+      .finally(() => {
+        retryInFlight.current = false;
       });
-    }
-  }, [approvalDelivery, isReadonly, lang, messages, rawSendMessage, setMessages, status]);
+  }, [isReadonly, recovering, regenerate, status]);
 
   const sendMessage = useCallback<typeof rawSendMessage>(
-    (...args) => {
+    async (...args) => {
+      // The denial endpoint can only update the last assistant message.
+      // Keep that turn current until all outstanding writes have settled.
+      while (pendingDenials.current.size) {
+        await Promise.all(pendingDenials.current);
+      }
       setResponseStopped(false);
+      clearTimeout(delayedContinue.current);
+      setRecovering(false);
+      recoveryRef.current?.abort();
+      autoContinuesRef.current = 0;
       if (isGuest) {
         if (guestQuota.isExhausted()) {
           setShowPaywall(true);
@@ -307,12 +512,195 @@ export function Chat({
       if (!isGuest && agentModeRef.current) {
         agentRunPendingRef.current = true;
       }
-      const sent = args[0] as { parts?: Array<{ type: string; text?: string }> } | undefined;
-      const sentText = (sent?.parts ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");
-      if (sentText) rememberLastUserMessage(id, sentText);
+      const sent = args[0] as
+        | { parts?: Array<{ type: string; text?: string }> }
+        | undefined;
+      const sentText = (sent?.parts ?? [])
+        .filter((part) => part.type === "text")
+        .map((part) => part.text ?? "")
+        .join("\n");
+      if (hasCodeScope(new Headers(args[1]?.headers))) {
+        clearConnectorDraft(id);
+      } else if (sentText) {
+        rememberLastUserMessage(id, sentText);
+      }
+      decisions.current.clear();
       return rawSendMessage(...args);
     },
-    [isGuest, guestQuota, rawSendMessage, id],
+    [isGuest, guestQuota, rawSendMessage, id]
+  );
+
+  continueRef.current = () => {
+    sendMessage({
+      role: "user",
+      parts: [{ type: "text", text: lang === "ar" ? "كمّل" : "continue" }],
+    });
+    // sendMessage resets the counter for a new user turn; this send is the automatic one.
+    autoContinuesRef.current = 1;
+  };
+  const stop = useCallback<typeof stopRequest>(async () => {
+    clearTimeout(delayedContinue.current);
+    recoveryRef.current?.abort();
+    setRecovering(false);
+    pendingContinuationRef.current = false;
+    decisions.current.clear();
+    await stopRequest();
+  }, [stopRequest]);
+  const addToolApprovalResponse = useCallback<typeof submitDecision>(
+    async (answer) => {
+      if (
+        sentDecisions.current.has(answer.id) ||
+        decisions.current.has(answer.id)
+      ) {
+        return Promise.resolve();
+      }
+      recoveryRef.current?.abort();
+      setRecovering(false);
+      decisions.current.add(answer.id);
+      if (!answer.approved && !isGuest) {
+        const last = messages.at(-1);
+        const card = last?.parts.find(
+          (part) =>
+            "state" in part &&
+            part.state === "approval-requested" &&
+            "approval" in part &&
+            part.approval?.id === answer.id
+        );
+        if (!last || !card || !("toolCallId" in card)) {
+          decisions.current.delete(answer.id);
+          return;
+        }
+        if (card.type !== "tool-updateDocument") {
+          const save = (async () => {
+            try {
+              const response = await fetch(
+                `/api/chat/${encodeURIComponent(id)}/denial`,
+                {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  keepalive: true,
+                  signal: AbortSignal.timeout(15_000),
+                  body: JSON.stringify({
+                    messageId: last.id,
+                    toolCallId: card.toolCallId,
+                    approvalId: answer.id,
+                  }),
+                }
+              );
+              if (response.status !== 204) {
+                throw new Error("denial_not_confirmed");
+              }
+            } catch {
+              decisions.current.delete(answer.id);
+              toast({
+                type: "error",
+                description:
+                  lang === "ar"
+                    ? "تعذّر تأكيد حفظ الرفض. حدّث المحادثة وتحقق من حالة الطلب."
+                    : "Could not confirm the denial. Reload the chat to check the request.",
+              });
+              return;
+            }
+            // A persisted denial is final. Don't show it as executing or
+            // resubmit it against a later turn reusing the same call ID.
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === last.id
+                  ? {
+                      ...message,
+                      parts: message.parts.map((part) =>
+                        "toolCallId" in part &&
+                        part.toolCallId === card.toolCallId &&
+                        "state" in part &&
+                        (part.state === "approval-requested" ||
+                          part.state === "approval-responded") &&
+                        "approval" in part &&
+                        part.approval.id === answer.id &&
+                        part.approval.approved !== true
+                          ? {
+                              ...part,
+                              state: "output-denied" as const,
+                              approval: {
+                                id: answer.id,
+                                approved: false as const,
+                              },
+                            }
+                          : part
+                      ),
+                    }
+                  : message
+              )
+            );
+            // A sibling resume takes a snapshot immediately. Only trigger
+            // it after the confirmed denial is final in the SDK's history.
+            if (decisions.current.has(answer.id)) {
+              await submitDecision(answer);
+            }
+          })();
+          pendingDenials.current.add(save);
+          setSavingDenial(true);
+          try {
+            await save;
+          } finally {
+            pendingDenials.current.delete(save);
+            setSavingDenial(pendingDenials.current.size > 0);
+          }
+          return;
+        }
+      }
+      return submitDecision(answer);
+    },
+    [id, isGuest, lang, messages, submitDecision, setMessages]
+  );
+
+  recoverRef.current = (turnId, pendingApprovalIds, background = false) => {
+    recoveryRef.current?.abort();
+    const controller = new AbortController();
+    recoveryRef.current = controller;
+    if (!background) {
+      setRecovering(true);
+    }
+    pollSavedReply({
+      chatId: id,
+      turnId,
+      pendingApprovalIds,
+      notBefore: 0,
+      signal: controller.signal,
+    }).then((saved) => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      setRecovering(false);
+      if (!saved) {
+        if (!background) {
+          setResponseStopped(true);
+        }
+        return;
+      }
+      setMessages((current) =>
+        placeRecoveredReply(current, saved as unknown as ChatMessage, turnId)
+      );
+      clearError();
+      setResponseStopped(false);
+      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      toast({
+        type: "success",
+        description:
+          lang === "ar"
+            ? "استعدنا آخر رد محفوظ دون إعادة إرسال الطلب."
+            : "Restored the saved reply without resending the request.",
+      });
+    });
+  };
+  const watchApproval = useCallback((turnId: string, approvalIds: string[]) => {
+    recoverRef.current?.(turnId, approvalIds, true);
+  }, []);
+  useEffect(
+    () => () => {
+      clearTimeout(delayedContinue.current);
+      recoveryRef.current?.abort();
+    },
+    []
   );
 
   // Back from a provider's consent screen (?connected=<provider> or ?connect_error=<provider>):
@@ -322,41 +710,69 @@ export function Chat({
   useEffect(() => {
     const connected = searchParams.get("connected");
     const failed = searchParams.get("connect_error");
-    if (resumedRef.current || (!connected && !failed)) return;
+    if (resumedRef.current || (!connected && !failed)) {
+      return;
+    }
     resumedRef.current = true;
     window.history.replaceState({}, "", `/chat/${id}`);
     if (failed) {
       toast({
         type: "error",
-        description: lang === "ar" ? `لم يكتمل ربط ${failed}. استخدم «إصلاح الاتصال» من لوحة الموصلات.` : `Connecting ${failed} did not complete. Use Repair connection in the Connectors panel.`,
+        description:
+          lang === "ar"
+            ? `لم يكتمل ربط ${failed}. استخدم «إصلاح الاتصال» من لوحة الموصلات.`
+            : `Connecting ${failed} did not complete. Use Repair connection in the Connectors panel.`,
       });
       return;
     }
-    const provider = connected as string;
-    const task = takePendingTask(id, provider);
-    void fetch(`/api/integrations/${encodeURIComponent(provider)}/probe`, { method: "POST", cache: "no-store" })
-      .then((response) => response.json().catch(() => null))
-      .then((result: { state?: string; httpStatus?: number | null } | null) => {
-        if (result?.state === "VERIFIED") {
+    checkReturningConnection(id, connected as string).then(
+      ({ verified, provider, task, state, httpStatus }) => {
+        if (verified) {
           toast({
             type: "success",
-            description: lang === "ar" ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}` : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
+            description:
+              lang === "ar"
+                ? `تم التحقق من ${provider} بقراءة حية.${task ? " نستأنف طلبك." : ""}`
+                : `${provider} verified by a live read.${task ? " Resuming your request." : ""}`,
           });
           if (task) {
-            sendMessage({ role: "user", parts: [{ type: "text", text: task.text }] });
+            sendMessage({
+              role: "user",
+              parts: [{ type: "text", text: task.text }],
+            });
           }
           return;
         }
-        if (task) restorePendingTask(task);
         toast({
           type: "error",
-          description: lang === "ar" ? `${provider}: ${result?.state ?? "لم يُتحقق"} (HTTP ${result?.httpStatus ?? "—"}). لم نستأنف الطلب.` : `${provider}: ${result?.state ?? "not verified"} (HTTP ${result?.httpStatus ?? "—"}). The request was not resumed.`,
+          description:
+            lang === "ar"
+              ? `${provider}: ${state ?? "لم يُتحقق"} (HTTP ${httpStatus ?? "—"}). لم نستأنف الطلب.`
+              : `${provider}: ${state ?? "not verified"} (HTTP ${httpStatus ?? "—"}). The request was not resumed.`,
         });
-      })
-      .catch(() => {
-        if (task) restorePendingTask(task);
-      });
+      }
+    );
   }, [searchParams, id, lang, sendMessage]);
+
+  // The workspace home opens a draft for review. Do not auto-send it or an
+  // unrelated demo, support query or template on this navigation.
+  const [workspaceDraft] = useState(() => searchParams.get("workspaceDraft"));
+  useEffect(() => {
+    if (
+      workspaceDraft &&
+      sessionUserId &&
+      organizationId &&
+      !initialMessages.length
+    ) {
+      const text = takeWorkspaceDraft(
+        { userId: sessionUserId, organizationId },
+        workspaceDraft
+      );
+      if (text) {
+        setInput((current) => current || text);
+      }
+    }
+  }, [workspaceDraft, sessionUserId, organizationId, initialMessages.length]);
 
   const urlQuery = searchParams.get("query");
   // A studio template card hands the whole template over as chat context.
@@ -367,7 +783,12 @@ export function Chat({
   // in the app with that first request already running.
   const [demoHandoff, setDemoHandoff] = useState<string | null>(null);
   useEffect(() => {
-    if (isGuest || urlQuery || initialMessages.length > 0) {
+    if (
+      workspaceDraft !== null ||
+      isGuest ||
+      urlQuery ||
+      initialMessages.length > 0
+    ) {
       return;
     }
     try {
@@ -383,9 +804,10 @@ export function Chat({
     } catch {
       // ignore unreadable storage
     }
-  }, [isGuest, urlQuery, initialMessages.length]);
+  }, [workspaceDraft, isGuest, urlQuery, initialMessages.length]);
 
-  const query = urlQuery ?? templateQuery ?? demoHandoff;
+  const query =
+    workspaceDraft === null ? (urlQuery ?? templateQuery ?? demoHandoff) : null;
 
   const [hasAppendedQuery, setHasAppendedQuery] = useState(false);
 
@@ -403,17 +825,17 @@ export function Chat({
 
   const { data: votes } = useSWR<Vote[]>(
     messages.length >= 2 && !isGuest ? `/api/vote?chatId=${id}` : null,
-    fetcher,
+    fetcher
   );
 
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const isArtifactVisible = useArtifactSelector((state) => state.isVisible);
 
   useAutoResume({
-    autoResume,
+    autoResume: autoResume && !isReadonly && !isGuest,
     initialMessages,
     resumeStream,
-    setMessages,
+    watchApproval,
   });
 
   // Voice chat: read a finished assistant reply out loud when voice mode is on.
@@ -450,7 +872,7 @@ export function Chat({
   return (
     <>
       <div
-        className="overscroll-behavior-contain relative isolate flex h-dvh min-w-0 touch-pan-y flex-col bg-background"
+        className="overscroll-behavior-contain bg-background relative isolate flex h-dvh min-w-0 touch-pan-y flex-col"
         data-app-shell
       >
         <NeuralBackground />
@@ -471,31 +893,30 @@ export function Chat({
           lang={lang}
           messages={messages}
           onRetryDraft={(draft) =>
-            setInput((current) => current.trim() ? `${current}\n\n${draft}` : draft)
+            setInput((current) =>
+              current.trim() ? `${current}\n\n${draft}` : draft
+            )
           }
           onSelectWorkPrompt={setInput}
-          responseStopped={responseStopped}
           regenerate={regenerate}
+          responseStopped={responseStopped}
           selectedModelId={initialChatModel}
           setMessages={setMessages}
-          status={status}
+          status={recovering ? "submitted" : status}
           votes={votes}
         />
 
         <Artifact
-          lang={lang}
           addToolApprovalResponse={addToolApprovalResponse}
           agentMode={agentMode}
           attachments={attachments}
           chatId={id}
           input={input}
           isReadonly={isReadonly}
+          lang={lang}
           messages={messages}
           onAgentModeChange={changeAgentMode}
-          onRetry={() => {
-            setResponseStopped(false);
-            regenerate().catch(() => undefined);
-          }}
+          onRetry={retryResponse}
           regenerate={regenerate}
           selectedModelId={currentModelId}
           selectedVisibilityType={visibilityType}
@@ -503,12 +924,22 @@ export function Chat({
           setAttachments={setAttachments}
           setInput={setInput}
           setMessages={setMessages}
-          status={status}
+          status={recovering || savingDenial ? "submitted" : status}
           stop={stop}
           votes={votes}
         />
 
-        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] md:px-4 md:pb-4">
+        <div className="sticky bottom-0 z-1 mx-auto flex w-full max-w-4xl shrink-0 gap-2 border-t-0 bg-transparent pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] md:px-4 md:pb-4">
+          {recovering && (
+            <div
+              className="text-muted-foreground px-2 py-1 text-sm"
+              role="status"
+            >
+              {lang === "ar"
+                ? "جارٍ التحقق من الرد المحفوظ دون تكرار الطلب…"
+                : "Checking for a saved reply without resending…"}
+            </div>
+          )}
           {!isReadonly && (
             <MultimodalInput
               agentMode={agentMode}
@@ -523,17 +954,15 @@ export function Chat({
                   setAgentMode(false);
                 }
               }}
-              onRetry={() => {
-                setResponseStopped(false);
-                regenerate().catch(() => undefined);
-              }}
+              onRetry={retryResponse}
+              privateDraft={workspaceDraft !== null}
               selectedModelId={currentModelId}
               selectedVisibilityType={visibilityType}
               sendMessage={sendMessage}
               setAttachments={setAttachments}
               setInput={setInput}
               setMessages={setMessages}
-              status={status}
+              status={recovering || savingDenial ? "submitted" : status}
               stop={stop}
             />
           )}
@@ -563,7 +992,7 @@ export function Chat({
               onClick={() => {
                 window.open(
                   "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%3Fmodal%3Dadd-credit-card",
-                  "_blank",
+                  "_blank"
                 );
                 window.location.href = "/";
               }}

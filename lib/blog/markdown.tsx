@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { ReactNode } from "react";
 
 /**
@@ -25,7 +26,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith("`")) {
       nodes.push(
-        <code key={key} className="rounded bg-muted px-1 py-0.5 text-[0.9em]">
+        <code className="bg-muted rounded px-1 py-0.5 text-[0.9em]" key={key}>
           {token.slice(1, -1)}
         </code>
       );
@@ -35,10 +36,12 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       const external = href.startsWith("http");
       nodes.push(
         <a
-          key={key}
-          href={href}
           className="text-primary underline underline-offset-4"
-          {...(external ? { target: "_blank", rel: "noopener noreferrer nofollow" } : {})}
+          href={href}
+          key={key}
+          {...(external
+            ? { target: "_blank", rel: "noopener noreferrer nofollow" }
+            : {})}
         >
           {label}
         </a>
@@ -51,7 +54,9 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     match = pattern.exec(text);
   }
 
-  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
   return nodes;
 }
 
@@ -65,7 +70,9 @@ const IMAGE_LINE = /^!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)$/;
 export function firstImageUrl(markdown: string): string | null {
   for (const raw of markdown.replace(/\r\n/g, "\n").split("\n")) {
     const match = IMAGE_LINE.exec(raw.trim());
-    if (match) return match[2];
+    if (match) {
+      return match[2];
+    }
   }
   return null;
 }
@@ -80,23 +87,31 @@ export function renderMarkdown(markdown: string): ReactNode {
   let key = 0;
 
   const flushParagraph = () => {
-    if (!paragraph.length) return;
+    if (!paragraph.length) {
+      return;
+    }
     const text = paragraph.join(" ");
     blocks.push(<p key={`p${key++}`}>{renderInline(text, `p${key}`)}</p>);
     paragraph = [];
   };
   const flushList = () => {
-    if (!list) return;
-    const items = list.items.map((item, i) => (
-      <li key={`li${key}-${i}`}>{renderInline(item, `li${key}-${i}`)}</li>
-    ));
+    if (!list) {
+      return;
+    }
+    const occurrences = new Map<string, number>();
+    const items = list.items.map((item) => {
+      const count = (occurrences.get(item) ?? 0) + 1;
+      occurrences.set(item, count);
+      const itemKey = `${count}:${item}`;
+      return <li key={itemKey}>{renderInline(item, itemKey)}</li>;
+    });
     blocks.push(
       list.ordered ? (
-        <ol key={`ol${key++}`} className="list-decimal space-y-2 ps-6">
+        <ol className="list-decimal space-y-2 ps-6" key={`ol${key++}`}>
           {items}
         </ol>
       ) : (
-        <ul key={`ul${key++}`} className="list-disc space-y-2 ps-6">
+        <ul className="list-disc space-y-2 ps-6" key={`ul${key++}`}>
           {items}
         </ul>
       )
@@ -104,11 +119,13 @@ export function renderMarkdown(markdown: string): ReactNode {
     list = null;
   };
   const flushQuote = () => {
-    if (!quote.length) return;
+    if (!quote.length) {
+      return;
+    }
     blocks.push(
       <blockquote
+        className="border-primary/40 text-muted-foreground border-s-4 ps-4"
         key={`q${key++}`}
-        className="border-primary/40 border-s-4 ps-4 text-muted-foreground"
       >
         {renderInline(quote.join(" "), `q${key}`)}
       </blockquote>
@@ -128,9 +145,9 @@ export function renderMarkdown(markdown: string): ReactNode {
       if (code) {
         blocks.push(
           <pre
-            key={`c${key++}`}
-            className="overflow-x-auto rounded-xl bg-muted p-4 text-xs"
+            className="bg-muted overflow-x-auto rounded-xl p-4 text-xs"
             dir="ltr"
+            key={`c${key++}`}
           >
             <code>{code.join("\n")}</code>
           </pre>
@@ -156,14 +173,17 @@ export function renderMarkdown(markdown: string): ReactNode {
     if (image) {
       flushAll();
       blocks.push(
-        // eslint-disable-next-line @next/next/no-img-element -- stored Markdown, size unknown
-        <img
-          key={`img${key++}`}
-          src={image[2]}
+        // Reserve the site's cover ratio until the remote image supplies its own.
+        <Image
           alt={image[1]}
-          loading="lazy"
+          className="border-border my-6 h-auto w-full rounded-xl border object-cover"
           decoding="async"
-          className="my-6 w-full rounded-xl border border-border object-cover"
+          height={630}
+          key={`img${key++}`}
+          loading="lazy"
+          src={image[2]}
+          unoptimized
+          width={1200}
         />
       );
       continue;
@@ -180,8 +200,12 @@ export function renderMarkdown(markdown: string): ReactNode {
           : level === 3
             ? "mt-6 text-xl font-semibold"
             : "mt-5 text-lg font-semibold";
-      const Tag = (`h${level}` as unknown) as "h2";
-      blocks.push(<Tag key={`h${key++}`} className={className}>{renderInline(text, `h${key}`)}</Tag>);
+      const Tag = `h${level}` as unknown as "h2";
+      blocks.push(
+        <Tag className={className} key={`h${key++}`}>
+          {renderInline(text, `h${key}`)}
+        </Tag>
+      );
       continue;
     }
 
@@ -224,7 +248,11 @@ export function renderMarkdown(markdown: string): ReactNode {
 
   if (code) {
     blocks.push(
-      <pre key={`c${key++}`} className="overflow-x-auto rounded-xl bg-muted p-4 text-xs" dir="ltr">
+      <pre
+        className="bg-muted overflow-x-auto rounded-xl p-4 text-xs"
+        dir="ltr"
+        key={`c${key++}`}
+      >
         <code>{code.join("\n")}</code>
       </pre>
     );

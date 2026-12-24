@@ -2,9 +2,13 @@
 
 import { useState } from "react";
 
-import { CHANNEL_LABELS, CHANNEL_PROVIDERS, type ChannelProvider } from "@/lib/agent/channels/providers";
+import {
+  CHANNEL_LABELS,
+  CHANNEL_PROVIDERS,
+  type ChannelProvider,
+} from "@/lib/agent/channels/providers";
 
-type ChannelRow = {
+interface ChannelRow {
   id: string;
   provider: string;
   externalId: string;
@@ -13,12 +17,18 @@ type ChannelRow = {
   messageCount: number;
   lastSeenAt: string | null;
   secretName: string;
-};
+}
 
 const SENDER_HINTS: Record<ChannelProvider, { ar: string; en: string }> = {
   telegram: { ar: "معرّف المحادثة الرقمي (chat id)", en: "Numeric chat id" },
-  whatsapp: { ar: "رقم واتساب بالصيغة الدولية بلا +", en: "WhatsApp number in E.164 without +" },
-  slack: { ar: "معرّف القناة مثل C01234567", en: "Channel id such as C01234567" },
+  whatsapp: {
+    ar: "رقم واتساب بالصيغة الدولية بلا +",
+    en: "WhatsApp number in E.164 without +",
+  },
+  slack: {
+    ar: "معرّف القناة مثل C01234567",
+    en: "Channel id such as C01234567",
+  },
 };
 
 export function ChannelsSettings({
@@ -51,14 +61,23 @@ export function ChannelsSettings({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ provider, externalId, displayName, secretName }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { channel?: ChannelRow; error?: string };
+      const payload = (await response.json().catch(() => ({}))) as {
+        channel?: ChannelRow;
+        error?: string;
+      };
       if (!response.ok || !payload.channel) {
         setError(payload.error ?? t("تعذّر الربط", "Could not link"));
         return;
       }
       const linked = payload.channel;
       setChannels((current) => [
-        ...current.filter((row) => !(row.provider === linked.provider && row.externalId === linked.externalId)),
+        ...current.filter(
+          (row) =>
+            !(
+              row.provider === linked.provider &&
+              row.externalId === linked.externalId
+            )
+        ),
         { ...linked, messageCount: 0, lastSeenAt: null },
       ]);
       setExternalId("");
@@ -73,7 +92,9 @@ export function ChannelsSettings({
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/api/agent-channels/${id}`, { method: "DELETE" });
+      const response = await fetch(`/api/agent-channels/${id}`, {
+        method: "DELETE",
+      });
       if (response.ok) {
         setChannels((current) => current.filter((row) => row.id !== id));
       } else {
@@ -87,7 +108,9 @@ export function ChannelsSettings({
   return (
     <div className="space-y-8">
       <section className="space-y-2">
-        <h2 className="font-semibold text-lg">{t("ربط مرسل بقناة", "Link a sender to a channel")}</h2>
+        <h2 className="text-lg font-semibold">
+          {t("ربط مرسل بقناة", "Link a sender to a channel")}
+        </h2>
         <p className="text-muted-foreground text-sm">
           {t(
             "كل قناة تحتاج سرًّا محفوظًا في خزنة مساحة العمل بصيغة JSON: تلجرام {token} (وللرد بالعربية أضف replyLanguage بقيمة ar)، واتساب {token, phoneNumberId}، سلاك {token}. الربط لا يخزّن أي توكن في قاعدة البيانات.",
@@ -98,7 +121,10 @@ export function ChannelsSettings({
 
       {secretNames.length === 0 ? (
         <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-          {t("لا توجد أسرار في الخزنة بعد. أضف سرًّا أولًا ثم ارجع لهذه الصفحة.", "The vault is empty. Add a secret first, then come back.")}
+          {t(
+            "لا توجد أسرار في الخزنة بعد. أضف سرًّا أولًا ثم ارجع لهذه الصفحة.",
+            "The vault is empty. Add a secret first, then come back."
+          )}
         </p>
       ) : null}
 
@@ -107,7 +133,9 @@ export function ChannelsSettings({
           {t("القناة", "Channel")}
           <select
             className="mt-1 w-full rounded-md border bg-transparent p-2"
-            onChange={(event) => setProvider(event.target.value as ChannelProvider)}
+            onChange={(event) =>
+              setProvider(event.target.value as ChannelProvider)
+            }
             value={provider}
           >
             {CHANNEL_PROVIDERS.map((value) => (
@@ -123,7 +151,9 @@ export function ChannelsSettings({
           <input
             className="mt-1 w-full rounded-md border bg-transparent p-2"
             onChange={(event) => setExternalId(event.target.value)}
-            placeholder={isArabic ? SENDER_HINTS[provider].ar : SENDER_HINTS[provider].en}
+            placeholder={
+              isArabic ? SENDER_HINTS[provider].ar : SENDER_HINTS[provider].en
+            }
             required
             value={externalId}
           />
@@ -154,7 +184,11 @@ export function ChannelsSettings({
         </label>
 
         <div className="sm:col-span-2">
-          <button className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || !secretName} type="submit">
+          <button
+            className="bg-primary text-primary-foreground rounded-md px-4 py-2 disabled:opacity-50"
+            disabled={busy || !secretName}
+            type="submit"
+          >
             {busy ? t("جارٍ الربط…", "Linking…") : t("ربط", "Link")}
           </button>
         </div>
@@ -164,26 +198,44 @@ export function ChannelsSettings({
       {message ? <p className="text-sm text-emerald-500">{message}</p> : null}
 
       <section className="space-y-3">
-        <h2 className="font-semibold text-lg">{t("القنوات المرتبطة", "Linked channels")}</h2>
+        <h2 className="text-lg font-semibold">
+          {t("القنوات المرتبطة", "Linked channels")}
+        </h2>
         {channels.length === 0 ? (
-          <p className="text-muted-foreground text-sm">{t("لا توجد قنوات مرتبطة بعد.", "No channels linked yet.")}</p>
+          <p className="text-muted-foreground text-sm">
+            {t("لا توجد قنوات مرتبطة بعد.", "No channels linked yet.")}
+          </p>
         ) : (
           <ul className="divide-y rounded-md border">
             {channels.map((channel) => (
-              <li className="flex items-center justify-between gap-3 p-3 text-sm" key={channel.id}>
+              <li
+                className="flex items-center justify-between gap-3 p-3 text-sm"
+                key={channel.id}
+              >
                 <div>
                   <p className="font-medium">
-                    {isArabic ? CHANNEL_LABELS[channel.provider as ChannelProvider]?.ar ?? channel.provider : CHANNEL_LABELS[channel.provider as ChannelProvider]?.en ?? channel.provider}
+                    {isArabic
+                      ? (CHANNEL_LABELS[channel.provider as ChannelProvider]
+                          ?.ar ?? channel.provider)
+                      : (CHANNEL_LABELS[channel.provider as ChannelProvider]
+                          ?.en ?? channel.provider)}
                     {" · "}
                     {channel.externalId}
                   </p>
                   <p className="text-muted-foreground">
                     {channel.displayName ? `${channel.displayName} · ` : ""}
                     {t("الرسائل", "messages")}: {channel.messageCount}
-                    {channel.lastSeenAt ? ` · ${new Date(channel.lastSeenAt).toLocaleString(isArabic ? "ar" : "en")}` : ""}
+                    {channel.lastSeenAt
+                      ? ` · ${new Date(channel.lastSeenAt).toLocaleString(isArabic ? "ar" : "en")}`
+                      : ""}
                   </p>
                 </div>
-                <button className="rounded-md border px-3 py-1 disabled:opacity-50" disabled={busy} onClick={() => unlink(channel.id)} type="button">
+                <button
+                  className="rounded-md border px-3 py-1 disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => unlink(channel.id)}
+                  type="button"
+                >
                   {t("إلغاء الربط", "Unlink")}
                 </button>
               </li>
@@ -193,11 +245,28 @@ export function ChannelsSettings({
       </section>
 
       <section className="space-y-2 rounded-md border p-3 text-sm">
-        <h3 className="font-semibold">{t("ما يعمل فعليًا الآن", "What actually works now")}</h3>
-        <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
-          <li>{t("تلجرام: استقبال الرسائل والرد عليها من وكيل مساحة العمل.", "Telegram: inbound messages are answered by the workspace agent.")}</li>
-          <li>{t("سلاك: استقبال أحداث الرسائل والرد عليها بعد التحقق من توقيع سلاك.", "Slack: message events are answered after Slack signature verification.")}</li>
-          <li>{t("واتساب: إرسال ردود من الوكيل إلى الرقم المرتبط؛ الاستقبال يصل عبر webhook واتساب الحالي.", "WhatsApp: the agent can send to the linked number; inbound still arrives through the existing WhatsApp webhook.")}</li>
+        <h3 className="font-semibold">
+          {t("ما يعمل فعليًا الآن", "What actually works now")}
+        </h3>
+        <ul className="text-muted-foreground list-disc space-y-1 ps-5">
+          <li>
+            {t(
+              "تلجرام: استقبال الرسائل والرد عليها من وكيل مساحة العمل.",
+              "Telegram: inbound messages are answered by the workspace agent."
+            )}
+          </li>
+          <li>
+            {t(
+              "سلاك: استقبال أحداث الرسائل والرد عليها بعد التحقق من توقيع سلاك.",
+              "Slack: message events are answered after Slack signature verification."
+            )}
+          </li>
+          <li>
+            {t(
+              "واتساب: إرسال ردود من الوكيل إلى الرقم المرتبط؛ الاستقبال يصل عبر webhook واتساب الحالي.",
+              "WhatsApp: the agent can send to the linked number; inbound still arrives through the existing WhatsApp webhook."
+            )}
+          </li>
         </ul>
       </section>
     </div>

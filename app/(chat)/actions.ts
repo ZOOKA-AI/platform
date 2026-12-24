@@ -1,6 +1,5 @@
 "use server";
 
-import { withRequestTenantAction } from "@/lib/db/request-tenant";
 import { cookies } from "next/headers";
 import type { VisibilityType } from "@/components/visibility-selector";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -10,6 +9,7 @@ import {
   getMessageById,
   updateChatVisibilityById,
 } from "@/lib/db/queries";
+import { withRequestTenantAction } from "@/lib/db/request-tenant";
 
 async function saveChatModelAsCookieImpl(model: string) {
   const cookieStore = await cookies();
@@ -67,6 +67,12 @@ async function updateChatVisibilityImpl({
 }
 
 // Tenant-scoped actions: each mutation runs inside the caller's tenant transaction.
-export const saveChatModelAsCookie = withRequestTenantAction(saveChatModelAsCookieImpl);
-export const deleteTrailingMessages = withRequestTenantAction(deleteTrailingMessagesImpl);
-export const updateChatVisibility = withRequestTenantAction(updateChatVisibilityImpl);
+export const saveChatModelAsCookie = withRequestTenantAction(
+  saveChatModelAsCookieImpl
+);
+export const deleteTrailingMessages = withRequestTenantAction(
+  deleteTrailingMessagesImpl
+);
+export const updateChatVisibility = withRequestTenantAction(
+  updateChatVisibilityImpl
+);

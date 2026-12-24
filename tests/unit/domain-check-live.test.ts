@@ -24,6 +24,9 @@ describe.skipIf(!live)("live registry answers", () => {
     const probe = `zooka-launch-probe-${Date.now()}.com`;
     const result = await checkDomain(probe);
     // Either a registry answer or an honest unknown; never a false "taken".
-    assert.ok(["available", "unknown"].includes(result.status), JSON.stringify(result));
+    assert.ok(
+      ["available", "unknown"].includes(result.status),
+      JSON.stringify(result)
+    );
   }, 30_000);
 });

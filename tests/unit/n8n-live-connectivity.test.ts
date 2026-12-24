@@ -15,15 +15,23 @@ const apiKey = process.env.N8N_LIVE_API_KEY ?? "";
 
 describe.skipIf(!baseUrl || !apiKey)("live n8n connectivity", () => {
   test("an authorized key reaches the instance and reports a measured stage", async () => {
-    const { buildN8nAdminOverview } = await import("@/lib/integrations/n8n/admin-overview");
+    const { buildN8nAdminOverview } = await import(
+      "@/lib/integrations/n8n/admin-overview"
+    );
     const { vi } = await import("vitest");
     vi.doMock("@/lib/integrations/n8n/store", () => ({
       getN8nCredentials: async () => ({ baseUrl, apiKey }),
     }));
     const overview = await buildN8nAdminOverview("org-live");
     assert.notEqual(overview.stage, "not_configured");
-    assert.equal(overview.probeError, null, `probe failed: ${overview.probeError}`);
+    assert.equal(
+      overview.probeError,
+      null,
+      `probe failed: ${overview.probeError}`
+    );
     assert.ok(overview.workflowCount >= 0);
-    assert.ok(overview.workflows.every((row) => row.deepLink.startsWith(baseUrl)));
+    assert.ok(
+      overview.workflows.every((row) => row.deepLink.startsWith(baseUrl))
+    );
   }, 30_000);
 });

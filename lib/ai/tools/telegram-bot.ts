@@ -1,6 +1,9 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import {
   getTelegramBot,
   getTelegramChat,
@@ -12,8 +15,13 @@ import {
  * message. Sending is the only write here, and the tool description tells the
  * model to confirm the chat and the text with the user first.
  */
-export function createTelegramBotTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createTelegramBotTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   return {
     readTelegramBot: tool({
       description:
@@ -35,7 +43,11 @@ export function createTelegramBotTools(organizationId: string, userId?: string |
         chatId: z.string().describe("Numeric Telegram chat id."),
       }),
       execute: async ({ chatId }) => {
-        const result = await getTelegramChat(organizationId, chatId.trim(), runDb);
+        const result = await getTelegramChat(
+          organizationId,
+          chatId.trim(),
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }

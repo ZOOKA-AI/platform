@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    if (window.top === window)
+    if (window.top === window) {
       localStorage.setItem("zooka-cookie-consent", "rejected");
+    }
   });
 });
 
@@ -15,11 +16,11 @@ test("command search navigates to media with keyboard and Escape closes it", asy
   await page.getByRole("searchbox", { name: "ابحث عن قسم" }).fill("الصوت");
   await page.keyboard.press("Enter");
   await expect(
-    page.getByRole("heading", { name: "الصوت وتسجيل الشاشة", exact: true }),
+    page.getByRole("heading", { name: "الصوت وتسجيل الشاشة", exact: true })
   ).toBeVisible();
   await page.keyboard.press("Control+k");
   await expect(
-    page.getByRole("dialog", { name: "اذهب مباشرة إلى…" }),
+    page.getByRole("dialog", { name: "اذهب مباشرة إلى…" })
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -30,7 +31,7 @@ test("voice draft permits manual text and downloads without network transcriptio
 }) => {
   await page.goto("/studio/media");
   await expect(
-    page.getByRole("button", { name: "ابدأ الإملاء" }),
+    page.getByRole("button", { name: "ابدأ الإملاء" })
   ).toBeDisabled();
   await page
     .getByRole("textbox", { name: "نص دفتر الصوت" })
@@ -55,7 +56,7 @@ test("screen permission rejection never produces a fake recording", async ({
   await page.getByRole("button", { name: "ابدأ تسجيل الشاشة" }).click();
   await expect(page.getByRole("status")).toContainText("لم يبدأ التسجيل");
   await expect(page.getByRole("link", { name: "تنزيل التسجيل" })).toHaveCount(
-    0,
+    0
   );
 });
 
@@ -79,13 +80,13 @@ test("recording lifecycle uses actual MediaRecorder with a synthetic test stream
           }
         }, 50);
         const stream = canvas.captureStream(10);
-        stream.getTracks().forEach((track) => {
+        for (const track of stream.getTracks()) {
           const stop = track.stop.bind(track);
           track.stop = () => {
             clearInterval(timer);
             stop();
           };
-        });
+        }
         return stream;
       },
     });
@@ -93,7 +94,7 @@ test("recording lifecycle uses actual MediaRecorder with a synthetic test stream
   await page.goto("/studio/media");
   await page.getByRole("button", { name: "ابدأ تسجيل الشاشة" }).click();
   await expect(
-    page.getByRole("button", { name: "إيقاف مؤقت", exact: true }),
+    page.getByRole("button", { name: "إيقاف مؤقت", exact: true })
   ).toBeEnabled();
   await page.waitForTimeout(1200);
   await page.getByRole("button", { name: "إيقاف مؤقت", exact: true }).click();
@@ -105,7 +106,7 @@ test("recording lifecycle uses actual MediaRecorder with a synthetic test stream
   const downloading = page.waitForEvent("download");
   await link.click();
   expect((await downloading).suggestedFilename()).toMatch(
-    /^zooka-screen\.(webm|mp4)$/,
+    /^zooka-screen\.(webm|mp4)$/
   );
   await page.getByRole("button", { name: "حذف التسجيل" }).click();
   await expect(link).toHaveCount(0);
@@ -121,7 +122,7 @@ test("agent planner creates a reviewable draft without executing any tool", asyn
   await page.getByLabel("السياق والقيود").fill("دون نشر أو دفع");
   await page.getByRole("button", { name: "إعداد الطلب للمراجعة" }).click();
   await expect(
-    page.getByRole("textbox", { name: "مسودة طلب الوكيل" }),
+    page.getByRole("textbox", { name: "مسودة طلب الوكيل" })
   ).toContainText("تنظيم إطلاق موقعي");
   await expect(page.getByRole("status")).toContainText("لم يبدأ أي وكيل");
 });
@@ -171,7 +172,7 @@ test("dictation writes a reviewable draft using a mocked recognition event", asy
   await page.getByRole("button", { name: "ابدأ الإملاء" }).click();
   await page.getByRole("button", { name: "إيقاف الإملاء" }).click();
   await expect(
-    page.getByRole("textbox", { name: "نص دفتر الصوت" }),
+    page.getByRole("textbox", { name: "نص دفتر الصوت" })
   ).toHaveValue("مهمة من الصوت للمراجعة");
 });
 
@@ -186,10 +187,10 @@ test("unsupported screen capture is disabled rather than simulated", async ({
   });
   await page.goto("/studio/media");
   await expect(
-    page.getByRole("button", { name: "ابدأ تسجيل الشاشة" }),
+    page.getByRole("button", { name: "ابدأ تسجيل الشاشة" })
   ).toBeDisabled();
   await expect(
-    page.getByText(/المتصفح لا يوفّر تسجيل الشاشة هنا/),
+    page.getByText(/المتصفح لا يوفّر تسجيل الشاشة هنا/)
   ).toBeVisible();
 });
 
@@ -213,18 +214,18 @@ test("leaving the media section stops all generated capture tracks", async ({
   await page.goto("/studio/media");
   await page.getByRole("button", { name: "ابدأ تسجيل الشاشة" }).click();
   await expect(
-    page.getByRole("button", { name: "إيقاف مؤقت", exact: true }),
+    page.getByRole("button", { name: "إيقاف مؤقت", exact: true })
   ).toBeEnabled();
   await page.getByRole("button", { name: "لوحة المهام", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "لوحة المهام", exact: true }),
+    page.getByRole("heading", { name: "لوحة المهام", exact: true })
   ).toBeVisible();
   expect(
     await page.evaluate(() =>
       (window as unknown as { testCapture: MediaStream }).testCapture
         .getTracks()
-        .every((t) => t.readyState === "ended"),
-    ),
+        .every((t) => t.readyState === "ended")
+    )
   ).toBe(true);
 });
 
@@ -233,12 +234,12 @@ test("extension slots are reserved without fake activation buttons", async ({
 }) => {
   await page.goto("/studio/extensions");
   await expect(
-    page.getByRole("heading", { name: "مساحة التطوير", exact: true }),
+    page.getByRole("heading", { name: "مساحة التطوير", exact: true })
   ).toBeVisible();
   await expect(
-    page.getByText("مساحة محجوزة — غير مفعّل", { exact: true }),
+    page.getByText("مساحة محجوزة — غير مفعّل", { exact: true })
   ).toHaveCount(3);
   await expect(
-    page.getByRole("button", { name: "تفعيل", exact: true }),
+    page.getByRole("button", { name: "تفعيل", exact: true })
   ).toHaveCount(0);
 });

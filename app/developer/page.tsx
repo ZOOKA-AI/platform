@@ -1,9 +1,9 @@
-import { jsonLd } from "@/lib/seo/json-ld";
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_URL } from "@/lib/site";
 
 const PAGE_URL = `${SITE_URL}/developer`;
@@ -93,7 +93,10 @@ const BADGES = [
   {
     ar: "تعلّم مستمر",
     en: "Always learning",
-    note: { ar: "مسار تعلّم نشط حتى 2026", en: "Active learning path through 2026" },
+    note: {
+      ar: "مسار تعلّم نشط حتى 2026",
+      en: "Active learning path through 2026",
+    },
     tone: "from-amber-500/15 to-amber-500/0",
   },
 ] as const;
@@ -176,145 +179,148 @@ async function DeveloperContent() {
     <>
       <SiteHeader lang={lang} />
       <main
-      className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-12 p-6 py-16"
-      dir={dirOf(lang)}
-      lang={lang}
-      style={{ fontFamily: fontOf(lang) }}
-    >
-      <div className="flex items-center justify-between">
-        <Link className="text-muted-foreground text-sm hover:underline" href="/">
-          ← ZOOKA-AI
-        </Link>
-      </div>
-
-      <header className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-emerald-500/10 via-transparent to-sky-500/10 p-8 sm:p-12">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.12] [background-image:linear-gradient(to_right,currentColor_1px,transparent_1px),linear-gradient(to_bottom,currentColor_1px,transparent_1px)] [background-size:28px_28px]"
-        />
-        <p className="relative font-medium text-emerald-600 text-xs uppercase tracking-[0.18em] dark:text-emerald-400">
-          {ar ? "من يبني المنتج" : "Who builds this"}
-        </p>
-        <h1 className="relative mt-3 font-semibold text-3xl leading-tight sm:text-5xl">
-          {pageTitle[lang]}
-        </h1>
-        <p className="relative mt-4 max-w-2xl text-muted-foreground">
-          {ar
-            ? "ZOOKA-AI — مطوّر في Google Developer Program وGoogle Cloud Innovator. نبني وكلاء عرباً ينفّذون العمل فعلاً على أدوات الشركة، لا مجرد محادثة. للتواصل: info@zooka-ai.com"
-            : "ZOOKA-AI — a Google Developer Program member and Google Cloud Innovator, building Arabic agents that actually act on a company's tools instead of only chatting. Work enquiries: info@zooka-ai.com"}
-        </p>
-        <div className="relative mt-6 flex flex-wrap gap-3">
-          <a
-            className="zk-btn-primary min-h-10 rounded-full px-5 text-sm"
-            href="https://g.dev/zooka-ai"
-            rel="me noopener"
-            target="_blank"
-          >
-            {ar
-              ? "ملف مطوّر جوجل (يتطلب تسجيل الدخول بحساب Google)"
-              : "Google developer profile (requires a Google sign-in)"}
-          </a>
-          <a
-            className="inline-flex h-10 items-center rounded-full border px-5 font-medium text-sm hover:bg-accent"
-            href="https://github.com/ZOOKA-AI"
-            rel="me noopener"
-            target="_blank"
-          >
-            GitHub
-          </a>
-        </div>
-        <p className="relative mt-3 text-muted-foreground text-xs">
-          {ar
-            ? "المعرض الرسمي يستخدم حساب Google، وروابط البريد والتواصل في صفحة الاتصال."
-            : "The official profile lives on a Google account; contact routes are on the contact page."}
-        </p>
-      </header>
-
-      <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">
-          {ar ? "شارات وإنجازات" : "Badges and milestones"}
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {BADGES.map((badge) => (
-            <div
-              className={`rounded-2xl border bg-gradient-to-br ${badge.tone} p-5`}
-              key={badge.en}
-            >
-              <p className="font-medium">{ar ? badge.ar : badge.en}</p>
-              <p className="mt-1 text-muted-foreground text-sm">
-                {ar ? badge.note.ar : badge.note.en}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">
-          {ar ? "مجالات العمل" : "Where the work happens"}
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {FOCUS.map((item) => (
-            <div className="rounded-2xl border p-5" key={item.en}>
-              <p className="font-medium">{ar ? item.ar : item.en}</p>
-              <p className="mt-2 text-muted-foreground text-sm">
-                {ar ? item.body.ar : item.body.en}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">
-          {ar ? "ما بُني هنا" : "What was built here"}
-        </h2>
-        <ul className="flex flex-col gap-3">
-          {BUILT.map((item) => (
-            <li
-              className="flex items-start gap-3 rounded-xl border p-4 text-sm"
-              key={item.en}
-            >
-              <span aria-hidden="true" className="mt-0.5 text-emerald-500">
-                ✓
-              </span>
-              <span>{ar ? item.ar : item.en}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="flex flex-col gap-4 rounded-3xl border bg-muted/30 p-8">
-        <h2 className="font-semibold text-xl">
-          {ar ? "ابدأ من هنا" : "Start here"}
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          {ar
-            ? "جرّب الوكيل مجاناً بدون حساب، أو اقرأ ما يفعله فعلاً مقابل المساعدات العامة."
-            : "Try the agent free without an account, or read how it differs from general assistants."}
-        </p>
-        <div className="flex flex-wrap gap-3">
+        className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-12 p-6 py-16"
+        dir={dirOf(lang)}
+        lang={lang}
+        style={{ fontFamily: fontOf(lang) }}
+      >
+        <div className="flex items-center justify-between">
           <Link
-            className="zk-btn-primary min-h-10 rounded-full px-5 text-sm"
+            className="text-muted-foreground text-sm hover:underline"
             href="/"
           >
-            {ar ? "جرّب زوكا" : "Try Zooka"}
-          </Link>
-          <Link
-            className="inline-flex h-10 items-center rounded-full border px-5 font-medium text-sm hover:bg-accent"
-            href="/compare/chatgpt"
-          >
-            {ar ? "زوكا مقابل ChatGPT" : "Zooka vs ChatGPT"}
-          </Link>
-          <Link
-            className="inline-flex h-10 items-center rounded-full border px-5 font-medium text-sm hover:bg-accent"
-            href="/contact"
-          >
-            {ar ? "تواصل معنا" : "Contact"}
+            ← ZOOKA-AI
           </Link>
         </div>
-      </section>
-    </main>
+
+        <header className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-emerald-500/10 via-transparent to-sky-500/10 p-8 sm:p-12">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 [background-image:linear-gradient(to_right,currentColor_1px,transparent_1px),linear-gradient(to_bottom,currentColor_1px,transparent_1px)] [background-size:28px_28px] opacity-[0.12]"
+          />
+          <p className="relative text-xs font-medium tracking-[0.18em] text-emerald-600 uppercase dark:text-emerald-400">
+            {ar ? "من يبني المنتج" : "Who builds this"}
+          </p>
+          <h1 className="relative mt-3 text-3xl leading-tight font-semibold sm:text-5xl">
+            {pageTitle[lang]}
+          </h1>
+          <p className="text-muted-foreground relative mt-4 max-w-2xl">
+            {ar
+              ? "ZOOKA-AI — مطوّر في Google Developer Program وGoogle Cloud Innovator. نبني وكلاء عرباً ينفّذون العمل فعلاً على أدوات الشركة، لا مجرد محادثة. للتواصل: info@zooka-ai.com"
+              : "ZOOKA-AI — a Google Developer Program member and Google Cloud Innovator, building Arabic agents that actually act on a company's tools instead of only chatting. Work enquiries: info@zooka-ai.com"}
+          </p>
+          <div className="relative mt-6 flex flex-wrap gap-3">
+            <a
+              className="zk-btn-primary min-h-10 rounded-full px-5 text-sm"
+              href="https://g.dev/zooka-ai"
+              rel="me noopener"
+              target="_blank"
+            >
+              {ar
+                ? "ملف مطوّر جوجل (يتطلب تسجيل الدخول بحساب Google)"
+                : "Google developer profile (requires a Google sign-in)"}
+            </a>
+            <a
+              className="hover:bg-accent inline-flex h-10 items-center rounded-full border px-5 text-sm font-medium"
+              href="https://github.com/ZOOKA-AI"
+              rel="me noopener"
+              target="_blank"
+            >
+              GitHub
+            </a>
+          </div>
+          <p className="text-muted-foreground relative mt-3 text-xs">
+            {ar
+              ? "المعرض الرسمي يستخدم حساب Google، وروابط البريد والتواصل في صفحة الاتصال."
+              : "The official profile lives on a Google account; contact routes are on the contact page."}
+          </p>
+        </header>
+
+        <section className="flex flex-col gap-4">
+          <h2 className="text-xl font-semibold">
+            {ar ? "شارات وإنجازات" : "Badges and milestones"}
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {BADGES.map((badge) => (
+              <div
+                className={`rounded-2xl border bg-gradient-to-br ${badge.tone} p-5`}
+                key={badge.en}
+              >
+                <p className="font-medium">{ar ? badge.ar : badge.en}</p>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  {ar ? badge.note.ar : badge.note.en}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <h2 className="text-xl font-semibold">
+            {ar ? "مجالات العمل" : "Where the work happens"}
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {FOCUS.map((item) => (
+              <div className="rounded-2xl border p-5" key={item.en}>
+                <p className="font-medium">{ar ? item.ar : item.en}</p>
+                <p className="text-muted-foreground mt-2 text-sm">
+                  {ar ? item.body.ar : item.body.en}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <h2 className="text-xl font-semibold">
+            {ar ? "ما بُني هنا" : "What was built here"}
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {BUILT.map((item) => (
+              <li
+                className="flex items-start gap-3 rounded-xl border p-4 text-sm"
+                key={item.en}
+              >
+                <span aria-hidden="true" className="mt-0.5 text-emerald-500">
+                  ✓
+                </span>
+                <span>{ar ? item.ar : item.en}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="bg-muted/30 flex flex-col gap-4 rounded-3xl border p-8">
+          <h2 className="text-xl font-semibold">
+            {ar ? "ابدأ من هنا" : "Start here"}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {ar
+              ? "جرّب الوكيل مجاناً بدون حساب، أو اقرأ ما يفعله فعلاً مقابل المساعدات العامة."
+              : "Try the agent free without an account, or read how it differs from general assistants."}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              className="zk-btn-primary min-h-10 rounded-full px-5 text-sm"
+              href="/"
+            >
+              {ar ? "جرّب زوكا" : "Try Zooka"}
+            </Link>
+            <Link
+              className="hover:bg-accent inline-flex h-10 items-center rounded-full border px-5 text-sm font-medium"
+              href="/compare/chatgpt"
+            >
+              {ar ? "زوكا مقابل ChatGPT" : "Zooka vs ChatGPT"}
+            </Link>
+            <Link
+              className="hover:bg-accent inline-flex h-10 items-center rounded-full border px-5 text-sm font-medium"
+              href="/contact"
+            >
+              {ar ? "تواصل معنا" : "Contact"}
+            </Link>
+          </div>
+        </section>
+      </main>
     </>
   );
 }

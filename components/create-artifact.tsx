@@ -5,7 +5,7 @@ import type { Suggestion } from "@/lib/db/schema";
 import type { ChatMessage, CustomUIDataTypes } from "@/lib/types";
 import type { UIArtifact } from "./artifact";
 
-export type ArtifactActionContext<M = any> = {
+export interface ArtifactActionContext<M = any> {
   content: string;
   handleVersionChange: (type: "next" | "prev" | "toggle" | "latest") => void;
   currentVersionIndex: number;
@@ -13,27 +13,27 @@ export type ArtifactActionContext<M = any> = {
   mode: "edit" | "diff";
   metadata: M;
   setMetadata: Dispatch<SetStateAction<M>>;
-};
+}
 
-type ArtifactAction<M = any> = {
+interface ArtifactAction<M = any> {
   icon: ReactNode;
   label?: string;
   description: string;
   onClick: (context: ArtifactActionContext<M>) => Promise<void> | void;
   isDisabled?: (context: ArtifactActionContext<M>) => boolean;
-};
+}
 
-export type ArtifactToolbarContext = {
+export interface ArtifactToolbarContext {
   sendMessage: UseChatHelpers<ChatMessage>["sendMessage"];
-};
+}
 
-export type ArtifactToolbarItem = {
+export interface ArtifactToolbarItem {
   description: string;
   icon: ReactNode;
   onClick: (context: ArtifactToolbarContext) => void;
-};
+}
 
-type ArtifactContent<M = any> = {
+interface ArtifactContent<M = any> {
   title: string;
   content: string;
   mode: "edit" | "diff";
@@ -47,14 +47,14 @@ type ArtifactContent<M = any> = {
   isLoading: boolean;
   metadata: M;
   setMetadata: Dispatch<SetStateAction<M>>;
-};
+}
 
-type InitializeParameters<M = any> = {
+interface InitializeParameters<M = any> {
   documentId: string;
   setMetadata: Dispatch<SetStateAction<M>>;
-};
+}
 
-type ArtifactConfig<T extends string, M = any> = {
+interface ArtifactConfig<T extends string, M = any> {
   kind: T;
   description: string;
   content: ComponentType<ArtifactContent<M>>;
@@ -66,7 +66,7 @@ type ArtifactConfig<T extends string, M = any> = {
     setArtifact: Dispatch<SetStateAction<UIArtifact>>;
     streamPart: DataUIPart<CustomUIDataTypes>;
   }) => void;
-};
+}
 
 export class Artifact<T extends string, M = any> {
   readonly kind: T;

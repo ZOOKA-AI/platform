@@ -8,7 +8,7 @@ import type { ChatMessage } from "@/lib/types";
 import type { UIArtifact } from "./artifact";
 import { PreviewMessage, ThinkingMessage } from "./message";
 
-type ArtifactMessagesProps = {
+interface ArtifactMessagesProps {
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
   chatId: string;
   lang: "ar" | "en";
@@ -19,7 +19,7 @@ type ArtifactMessagesProps = {
   regenerate: UseChatHelpers<ChatMessage>["regenerate"];
   isReadonly: boolean;
   artifactStatus: UIArtifact["status"];
-};
+}
 
 function PureArtifactMessages({
   addToolApprovalResponse,

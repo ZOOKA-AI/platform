@@ -1,7 +1,13 @@
-import { classifyChatFailure, type ChatFailureCode } from "@/lib/saas/chat-failure-codes";
+import {
+  type ChatFailureCode,
+  classifyChatFailure,
+} from "@/lib/saas/chat-failure-codes";
 
-export { classifyChatFailure, sanitizeFailureMessage } from "@/lib/saas/chat-failure-codes";
 export type { ChatFailureCode } from "@/lib/saas/chat-failure-codes";
+export {
+  classifyChatFailure,
+  sanitizeFailureMessage,
+} from "@/lib/saas/chat-failure-codes";
 
 /**
  * Persist one failed turn with its cause. Best effort: a logging failure must never replace the

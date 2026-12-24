@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { limited, MAX_CONCURRENT_ADMIN_READS, adminReadsInFlight } = await import("@/lib/admin/db-limit");
+const { limited, MAX_CONCURRENT_ADMIN_READS, adminReadsInFlight } =
+  await import("@/lib/admin/db-limit");
 
 /**
  * The cap exists because a cold /admin used to hand the pooler thirty reads at once and the ones past

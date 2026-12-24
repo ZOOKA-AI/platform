@@ -17,15 +17,17 @@ import type {
 } from "./types";
 
 export type TenantResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; reason: "not_found" };
+  { ok: true; value: T } | { ok: false; reason: "not_found" };
 
 export async function loadMailbox(input: {
   repo: MailRepository;
   organizationId: string;
   mailAddressId: string;
 }): Promise<TenantResult<MailAddressRecord>> {
-  const record = await input.repo.getAddress(input.organizationId, input.mailAddressId);
+  const record = await input.repo.getAddress(
+    input.organizationId,
+    input.mailAddressId
+  );
   if (!record || record.organizationId !== input.organizationId) {
     // Same answer for "does not exist" and "belongs to someone else": a
     // different answer would confirm that an id is real.
@@ -42,7 +44,9 @@ export async function listFolder(input: {
   limit?: number;
 }): Promise<TenantResult<MailMessageRecord[]>> {
   const mailbox = await loadMailbox(input);
-  if (!mailbox.ok) return mailbox;
+  if (!mailbox.ok) {
+    return mailbox;
+  }
 
   const messages = await input.repo.listMessages({
     organizationId: input.organizationId,
@@ -54,6 +58,8 @@ export async function listFolder(input: {
   // Defence in depth: a repository bug must not be able to widen the tenant.
   return {
     ok: true,
-    value: messages.filter((message) => message.organizationId === input.organizationId),
+    value: messages.filter(
+      (message) => message.organizationId === input.organizationId
+    ),
   };
 }

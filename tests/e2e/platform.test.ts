@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    if (window.top === window)
+    if (window.top === window) {
       localStorage.setItem("zooka-cookie-consent", "rejected");
+    }
   });
 });
 test("visitor home connects public and internal tools without losing the return path", async ({
@@ -11,13 +12,13 @@ test("visitor home connects public and internal tools without losing the return 
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "فكّر بطموح. وابنِ بوضوح." }),
+    page.getByRole("heading", { name: "فكّر بطموح. وابنِ بوضوح." })
   ).toBeVisible();
   await page
     .getByRole("link", { name: "ابدأ من مساحة العمل", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "مساحة واحدة. لاحتمالات أكبر." }),
+    page.getByRole("heading", { name: "مساحة واحدة. لاحتمالات أكبر." })
   ).toBeVisible();
   await page
     .getByRole("navigation", { name: "روابط المنصة" })
@@ -26,7 +27,7 @@ test("visitor home connects public and internal tools without losing the return 
   await expect(
     page.getByRole("heading", {
       name: "ما الذي يعمل، وما الذي يحتاج خطوة أخرى؟",
-    }),
+    })
   ).toBeVisible();
   await expect(page.getByText("غير متصل", { exact: true })).toBeVisible();
   await page
@@ -34,7 +35,7 @@ test("visitor home connects public and internal tools without losing the return 
     .getByRole("link", { name: "القوالب", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "قوالب تصنع انطلاقتك" }),
+    page.getByRole("heading", { name: "قوالب تصنع انطلاقتك" })
   ).toBeVisible();
   await expect(page.getByRole("heading", { level: 3 })).toHaveCount(6);
 });
@@ -48,21 +49,21 @@ test("mobile public navigation has no overflow or placeholder links and FAQ expa
     .getByText("هل كل الأدوات والتكاملات مفعّلة؟", { exact: true })
     .click();
   await expect(page.locator("details[open]")).toContainText(
-    "ظهور الشعار لا يعني اتصال حسابك",
+    "ظهور الشعار لا يعني اتصال حسابك"
   );
   await expect(page.locator('a[href="#"]')).toHaveCount(0);
   expect(
     await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
   ).toBe(true);
   const nav = page.getByRole("navigation", { name: "تنقل المنصة" });
   await expect(
-    nav.getByRole("link", { name: "الباقات", exact: true }),
+    nav.getByRole("link", { name: "الباقات", exact: true })
   ).toHaveAttribute("href", "/pricing");
   await nav.getByRole("link", { name: "التكاملات", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "مركز التكاملات" }),
+    page.getByRole("heading", { name: "مركز التكاملات" })
   ).toBeVisible();
 });
 
@@ -77,7 +78,7 @@ test("English platform content and readiness use the language cookie", async ({
     ]);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Think boldly. Build clearly." }),
+    page.getByRole("heading", { name: "Think boldly. Build clearly." })
   ).toBeVisible();
   await page
     .getByRole("navigation", { name: "Platform navigation" })
@@ -86,7 +87,7 @@ test("English platform content and readiness use the language cookie", async ({
   await expect(
     page.getByRole("heading", {
       name: "What works, and what needs another step?",
-    }),
+    })
   ).toBeVisible();
   await expect(page.getByText("Not connected", { exact: true })).toBeVisible();
 });

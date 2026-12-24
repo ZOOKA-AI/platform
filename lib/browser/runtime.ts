@@ -19,15 +19,19 @@ import { assessUrl } from "@/lib/browser/url-policy";
  * worker has to record, not an exception that loses the evidence.
  */
 
-export type BrowserFailure = { ok: false; code: string; message: string };
+export interface BrowserFailure {
+  ok: false;
+  code: string;
+  message: string;
+}
 
-export type RuntimeConfig = {
+export interface RuntimeConfig {
   headless: boolean;
   navigationTimeoutMs: number;
   actionTimeoutMs: number;
   maxSteps: number;
   evidenceDir: string;
-};
+}
 
 const DEFAULT_CONFIG: RuntimeConfig = {
   headless: process.env.BROWSER_HEADLESS !== "0",
@@ -38,7 +42,7 @@ const DEFAULT_CONFIG: RuntimeConfig = {
     process.env.BROWSER_EVIDENCE_DIR ?? "/tmp/zooka-browser-evidence",
 };
 
-type AnyPage = {
+interface AnyPage {
   goto(url: string, options?: unknown): Promise<unknown>;
   click(selector: string, options?: unknown): Promise<void>;
   fill(selector: string, value: string, options?: unknown): Promise<void>;
@@ -48,7 +52,7 @@ type AnyPage = {
   url(): string;
   title(): Promise<string>;
   waitForTimeout(ms: number): Promise<void>;
-  innerText(selector: string): Promise<string>;
+  locator(selector: string): import("playwright-core").Locator;
   isClosed(): boolean;
   on(event: string, handler: (...args: unknown[]) => void): void;
   mouse: { click(x: number, y: number, options?: unknown): Promise<void> };
@@ -58,29 +62,29 @@ type AnyPage = {
   };
   textContent(selector: string): Promise<string | null>;
   close(): Promise<void>;
-};
+}
 
-type AnyContext = {
+interface AnyContext {
   newPage(): Promise<AnyPage>;
   close(): Promise<void>;
   cookies(): Promise<unknown[]>;
-};
+}
 
-type AnyBrowser = {
+interface AnyBrowser {
   newContext(options?: unknown): Promise<AnyContext>;
   close(): Promise<void>;
   version(): string;
   isConnected(): boolean;
-};
+}
 
-type SessionHandle = {
+interface SessionHandle {
   organizationId: string;
   context: AnyContext;
   page: AnyPage;
   steps: number;
   /** Set when Chromium reports a crash or the connection drops. Never cleared by guessing. */
   crashed: string | null;
-};
+}
 
 /**
  * The Chromium driver, loaded on demand.
@@ -98,9 +102,11 @@ type ChromiumLauncher = typeof import("playwright-core").chromium;
 let chromiumPromise: Promise<ChromiumLauncher> | null = null;
 
 export class BrowserUnavailableError extends Error {
+  readonly reason: string;
   readonly code = "browser_runtime_unavailable";
-  constructor(readonly reason: string) {
+  constructor(reason: string) {
     super(`browser_runtime_unavailable: ${reason}`);
+    this.reason = reason;
     this.name = "BrowserUnavailableError";
   }
 }
@@ -111,7 +117,9 @@ async function loadChromium(): Promise<ChromiumLauncher> {
     .catch((error: unknown) => {
       chromiumPromise = null;
       throw new BrowserUnavailableError(
-        error instanceof Error ? error.message.slice(0, 200) : "playwright-core did not load"
+        error instanceof Error
+          ? error.message.slice(0, 200)
+          : "playwright-core did not load"
       );
     });
   return chromiumPromise;
@@ -141,7 +149,9 @@ class BrowserRuntime {
   }
 
   private async ensureBrowser(): Promise<AnyBrowser> {
-    if (this.browser && this.browser.isConnected()) return this.browser;
+    if (this.browser && this.browser.isConnected()) {
+      return this.browser;
+    }
     const chromium = await loadChromium();
 
     // A deployed serverless function cannot launch Chromium, so a configured remote DevTools
@@ -153,7 +163,9 @@ class BrowserRuntime {
         remote.engine === "browserbase"
           ? ((await createBrowserbaseSession()) ?? "")
           : remote.url;
-      if (!endpoint) throw new Error("browser_runtime_unavailable");
+      if (!endpoint) {
+        throw new Error("browser_runtime_unavailable");
+      }
       this.browser = await chromium.connectOverCDP(endpoint);
       this.engineName = remote.engine;
       return this.browser;
@@ -173,7 +185,7 @@ class BrowserRuntime {
 
   async open(
     sessionId: string,
-    organizationId: string,
+    organizationId: string
   ): Promise<{ ok: true } | BrowserFailure> {
     const existing = this.sessions.get(sessionId);
     if (existing) {
@@ -211,7 +223,9 @@ class BrowserRuntime {
         handle.crashed = "page_crashed";
       });
       page.on("close", () => {
-        if (handle.crashed === null) handle.crashed = "page_closed";
+        if (handle.crashed === null) {
+          handle.crashed = "page_closed";
+        }
       });
       this.sessions.set(sessionId, handle);
       return { ok: true };
@@ -227,13 +241,17 @@ class BrowserRuntime {
   async close(sessionId: string): Promise<void> {
     const handle = this.sessions.get(sessionId);
     this.sessions.delete(sessionId);
-    if (handle) await handle.context.close().catch(() => {});
+    if (handle) {
+      await handle.context.close().catch(() => undefined);
+    }
   }
 
   async closeAll(): Promise<void> {
-    for (const id of [...this.sessions.keys()]) await this.close(id);
+    for (const id of [...this.sessions.keys()]) {
+      await this.close(id);
+    }
     if (this.browser) {
-      await this.browser.close().catch(() => {});
+      await this.browser.close().catch(() => undefined);
       this.browser = null;
     }
   }
@@ -243,17 +261,99 @@ class BrowserRuntime {
     return Boolean(handle && handle.organizationId === organizationId);
   }
 
-  private handle(
+  /**
+   * Bind an already-running browser back to a session.
+   *
+   * A serverless function keeps its memory for one request only, so the live tab created by
+   * "start" does not exist in the process that serves the next frame. Instead of pretending the
+   * session ended, the runtime reconnects to the same DevTools endpoint and adopts the tab that is
+   * already there. This only makes sense for an endpoint that outlives a connection (a persistent
+   * Chromium), which is exactly why it is opt-in through BROWSER_CDP_URL.
+   */
+  async reattach(
     sessionId: string,
     organizationId: string,
+    endpoint: string,
+    preferredUrl?: string
+  ): Promise<
+    { ok: true; adopted: "existing_tab" | "new_tab" } | BrowserFailure
+  > {
+    const existing = this.sessions.get(sessionId);
+    if (existing) {
+      return existing.organizationId === organizationId
+        ? { ok: true, adopted: "existing_tab" }
+        : {
+            ok: false,
+            code: "session_owned_by_another_workspace",
+            message: "refused",
+          };
+    }
+    try {
+      const chromium = await loadChromium();
+      const browser = await chromium.connectOverCDP(endpoint);
+      this.browser = browser;
+      this.engineName = "remote_cdp";
+      const openedContexts = browser.contexts();
+      const createdContext = openedContexts[0] ?? null;
+      const baseContext =
+        createdContext ??
+        (await browser.newContext({
+          viewport: { width: 1366, height: 900 },
+          acceptDownloads: true,
+          locale: "ar-AE",
+          timezoneId: "Asia/Dubai",
+          serviceWorkers: "block",
+        }));
+      // A remote engine may keep the live tab in any context it opened for this session, so look
+      // across all of them: matching the session's own pages beats the blank tab that a fresh
+      // connection always exposes first.
+      const pages = openedContexts.flatMap((candidate) => candidate.pages());
+      const tuned = preferredUrl
+        ? pages.find((candidate) => candidate.url().startsWith(preferredUrl))
+        : undefined;
+      const page =
+        tuned ??
+        pages.find((candidate) => candidate.url() !== "about:blank") ??
+        pages[0];
+      const adopted = page ? "existing_tab" : "new_tab";
+      const livePage = page ?? (await baseContext.newPage());
+      const context = page ? page.context() : baseContext;
+      const handle: SessionHandle = {
+        organizationId,
+        context,
+        page: livePage,
+        steps: 0,
+        crashed: null,
+      };
+      livePage.on("crash", () => {
+        handle.crashed = "page_crashed";
+      });
+      livePage.on("close", () => {
+        if (handle.crashed === null) {
+          handle.crashed = "page_closed";
+        }
+      });
+      this.sessions.set(sessionId, handle);
+      return { ok: true, adopted };
+    } catch (error) {
+      const message = describe(error);
+      console.error("[browser] reattach failed:", message);
+      return { ok: false, code: "reattach_failed", message };
+    }
+  }
+
+  private handle(
+    sessionId: string,
+    organizationId: string
   ): SessionHandle | BrowserFailure {
     const handle = this.sessions.get(sessionId);
-    if (!handle)
+    if (!handle) {
       return {
         ok: false,
         code: "session_not_running",
         message: "no live browser for this session",
       };
+    }
     if (handle.organizationId !== organizationId) {
       return {
         ok: false,
@@ -279,15 +379,19 @@ class BrowserRuntime {
   async navigate(
     sessionId: string,
     organizationId: string,
-    url: string,
+    url: string
   ): Promise<
     | { ok: true; url: string; title: string; status: number | null }
     | BrowserFailure
   > {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     const exhausted = this.budget(handle);
-    if (exhausted) return exhausted;
+    if (exhausted) {
+      return exhausted;
+    }
 
     const assessment = await assessUrl(url);
     if (!assessment.ok) {
@@ -317,12 +421,16 @@ class BrowserRuntime {
   async click(
     sessionId: string,
     organizationId: string,
-    selector: string,
+    selector: string
   ): Promise<{ ok: true; url: string } | BrowserFailure> {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     const exhausted = this.budget(handle);
-    if (exhausted) return exhausted;
+    if (exhausted) {
+      return exhausted;
+    }
     try {
       await handle.page.click(selector, {
         timeout: this.config.actionTimeoutMs,
@@ -338,18 +446,23 @@ class BrowserRuntime {
     sessionId: string,
     organizationId: string,
     selector: string,
-    text: string,
+    text: string
   ): Promise<{ ok: true } | BrowserFailure> {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     const exhausted = this.budget(handle);
-    if (exhausted) return exhausted;
-    if (text.length > 2000)
+    if (exhausted) {
+      return exhausted;
+    }
+    if (text.length > 2000) {
       return {
         ok: false,
         code: "text_too_long",
         message: `${text.length} characters`,
       };
+    }
     try {
       await handle.page.fill(selector, text, {
         timeout: this.config.actionTimeoutMs,
@@ -364,12 +477,16 @@ class BrowserRuntime {
     sessionId: string,
     organizationId: string,
     selector: string,
-    value: string,
+    value: string
   ): Promise<{ ok: true } | BrowserFailure> {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     const exhausted = this.budget(handle);
-    if (exhausted) return exhausted;
+    if (exhausted) {
+      return exhausted;
+    }
     try {
       await handle.page.selectOption(selector, value);
       return { ok: true };
@@ -381,12 +498,16 @@ class BrowserRuntime {
   async scroll(
     sessionId: string,
     organizationId: string,
-    deltaY: number,
+    deltaY: number
   ): Promise<{ ok: true; scrollY: number } | BrowserFailure> {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     const exhausted = this.budget(handle);
-    if (exhausted) return exhausted;
+    if (exhausted) {
+      return exhausted;
+    }
     try {
       const scrollY = await handle.page.evaluate<number>((by: number) => {
         window.scrollBy(0, by);
@@ -401,19 +522,27 @@ class BrowserRuntime {
   async read(
     sessionId: string,
     organizationId: string,
-    options: { selector?: string; maxChars?: number } = {},
+    options: { selector?: string; maxChars?: number } = {}
   ): Promise<
     { ok: true; url: string; title: string; text: string } | BrowserFailure
   > {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     const limit = Math.min(options.maxChars ?? 4000, 20_000);
     try {
-      const text = options.selector
-        ? await handle.page.innerText(options.selector)
-        : await handle.page.evaluate<string>(
-            "document.body ? document.body.innerText : ''",
-          );
+      // Page reads historically return the first matching element. Keep
+      // rendered text (including line breaks), never hidden descendant text.
+      const target = handle.page.locator(options.selector || "body").first();
+      if (options.selector) {
+        await target.waitFor({ state: "attached" });
+      }
+      const [rendered] = await target.allInnerTexts();
+      if (options.selector && typeof rendered !== "string") {
+        throw new Error("The selected HTML element is no longer available");
+      }
+      const text = rendered ?? "";
       return {
         ok: true,
         url: handle.page.url(),
@@ -428,15 +557,21 @@ class BrowserRuntime {
   /** Whether a live browser is attached, and whether it has died since it was opened. */
   health(
     sessionId: string,
-    organizationId: string,
+    organizationId: string
   ): { live: boolean; crashed: string | null } {
     const handle = this.sessions.get(sessionId);
-    if (!handle || handle.organizationId !== organizationId)
+    if (!handle || handle.organizationId !== organizationId) {
       return { live: false, crashed: null };
-    if (handle.crashed) return { live: false, crashed: handle.crashed };
-    if (handle.page.isClosed()) return { live: false, crashed: "page_closed" };
-    if (!this.browser?.isConnected())
+    }
+    if (handle.crashed) {
+      return { live: false, crashed: handle.crashed };
+    }
+    if (handle.page.isClosed()) {
+      return { live: false, crashed: "page_closed" };
+    }
+    if (!this.browser?.isConnected()) {
       return { live: false, crashed: "browser_disconnected" };
+    }
     return { live: true, crashed: null };
   }
 
@@ -450,10 +585,12 @@ class BrowserRuntime {
   async clickPoint(
     sessionId: string,
     organizationId: string,
-    point: { x: number; y: number },
+    point: { x: number; y: number }
   ): Promise<{ ok: true; url: string } | BrowserFailure> {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     if (
       !Number.isFinite(point.x) ||
       !Number.isFinite(point.y) ||
@@ -469,7 +606,9 @@ class BrowserRuntime {
       };
     }
     const exhausted = this.budget(handle);
-    if (exhausted) return exhausted;
+    if (exhausted) {
+      return exhausted;
+    }
     try {
       await handle.page.mouse.click(Math.round(point.x), Math.round(point.y));
       await handle.page.waitForTimeout(250);
@@ -484,20 +623,27 @@ class BrowserRuntime {
     sessionId: string,
     organizationId: string,
     text: string,
-    options: { submit?: boolean } = {},
+    options: { submit?: boolean } = {}
   ): Promise<{ ok: true; url: string } | BrowserFailure> {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
-    if (text.length > 500)
+    if ("ok" in handle) {
+      return handle;
+    }
+    if (text.length > 500) {
       return {
         ok: false,
         code: "text_too_long",
         message: `${text.length} characters`,
       };
+    }
     const exhausted = this.budget(handle);
-    if (exhausted) return exhausted;
+    if (exhausted) {
+      return exhausted;
+    }
     try {
-      if (text.length > 0) await handle.page.keyboard.type(text);
+      if (text.length > 0) {
+        await handle.page.keyboard.type(text);
+      }
       if (options.submit) {
         await handle.page.keyboard.press("Enter");
         await handle.page.waitForTimeout(300);
@@ -511,24 +657,26 @@ class BrowserRuntime {
   async screenshot(
     sessionId: string,
     organizationId: string,
-    label: string,
+    label: string
   ): Promise<
     | { ok: true; path: string; bytes: number; url: string; title: string }
     | BrowserFailure
   > {
     const handle = this.handle(sessionId, organizationId);
-    if ("ok" in handle) return handle;
+    if ("ok" in handle) {
+      return handle;
+    }
     try {
       const safeLabel =
         label.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60) || "frame";
       const directory = join(
         this.config.evidenceDir,
-        organizationId.replace(/[^a-zA-Z0-9_-]/g, "-"),
+        organizationId.replace(/[^a-zA-Z0-9_-]/g, "-")
       );
       await mkdir(directory, { recursive: true });
       const path = join(
         directory,
-        `${sessionId}-${Date.now()}-${safeLabel}.png`,
+        `${sessionId}-${Date.now()}-${safeLabel}.png`
       );
       const buffer = await handle.page.screenshot({ fullPage: false });
       await writeFile(path, buffer);

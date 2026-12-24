@@ -10,7 +10,7 @@ import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
  * Nothing here claims a live verification: authentication and read proofs are
  * recorded by the executor when a tenant actually connects and runs a read.
  */
-export type MatrixRow = {
+export interface MatrixRow {
   providerId: string;
   /** Canonical display name from the provider catalogue — never inferred. */
   name: string;
@@ -28,7 +28,7 @@ export type MatrixRow = {
   readOperations: string[];
   writeStatus: string | null;
   blockers: string[];
-};
+}
 
 /** Providers implemented with a hand-written module rather than a spec. */
 const BESPOKE_IMPLEMENTED = new Set([
@@ -74,7 +74,10 @@ const BESPOKE_AGENT_TOOLS = new Set([
  * workspace_id and encrypted with AES-256-GCM, so isolation is structural: the
  * executor can only fetch a credential by passing the calling workspace.
  */
-const ISOLATED = new Set([...BESPOKE_IMPLEMENTED, ...CONNECTOR_SPECS.map((s) => s.providerId)]);
+const ISOLATED = new Set([
+  ...BESPOKE_IMPLEMENTED,
+  ...CONNECTOR_SPECS.map((s) => s.providerId),
+]);
 
 export function buildIntegrationMatrix(): MatrixRow[] {
   const specByProvider = new Map(
@@ -96,7 +99,8 @@ export function buildIntegrationMatrix(): MatrixRow[] {
         `provider ${playbook.providerId} is missing from INTEGRATION_PROVIDERS`
       );
     }
-    const implemented = Boolean(spec) || BESPOKE_IMPLEMENTED.has(playbook.providerId);
+    const implemented =
+      Boolean(spec) || BESPOKE_IMPLEMENTED.has(playbook.providerId);
     rows.push({
       providerId: playbook.providerId,
       name: catalogEntry.name,
@@ -111,7 +115,9 @@ export function buildIntegrationMatrix(): MatrixRow[] {
       agentToolsVerified:
         Boolean(spec) || BESPOKE_AGENT_TOOLS.has(playbook.providerId),
       multiTenantIsolationVerified: ISOLATED.has(playbook.providerId),
-      readOperations: spec ? spec.operations.filter((op) => op.kind === "read").map((op) => op.id) : [],
+      readOperations: spec
+        ? spec.operations.filter((op) => op.kind === "read").map((op) => op.id)
+        : [],
       writeStatus: spec ? spec.writeStatus : null,
       blockers: spec ? spec.blockers : [],
     });

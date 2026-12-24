@@ -1,9 +1,4 @@
-import { cancelTask, getTask } from "@/lib/agents/command-center";
-import { buildTaskDetail } from "@/lib/agents/task-detail";
-import { executionReport } from "@/lib/agents/worker";
-import { completedSkillSnapshot, parseSkillSnapshot } from "@/lib/agents/skill-snapshot";
 import { z } from "zod";
-
 import {
   badRequest,
   callerOrganizationId,
@@ -13,8 +8,16 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { fields, validateJson } from "@/lib/validation/api";
+import { cancelTask, getTask } from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import {
+  completedSkillSnapshot,
+  parseSkillSnapshot,
+} from "@/lib/agents/skill-snapshot";
+import { taskAttemptBudget } from "@/lib/agents/task-attempts";
+import { buildTaskDetail } from "@/lib/agents/task-detail";
+import { executionReport } from "@/lib/agents/worker";
+import { fields, validateJson } from "@/lib/validation/api";
 
 /** Read the task in the caller's workspace. Submitted reports in this view are for managers. */
 async function GETHandler(
@@ -48,8 +51,24 @@ async function GETHandler(
     !parseSkillSnapshot(task.evidence)
       ? { evidence: task.evidence, reportedAt: task.reportedAt }
       : null;
-  const detail = buildTaskDetail({ ...task, agentReport }, execution);
-  const skillSnapshot = caller.kind === "owner" ? completedSkillSnapshot(task, execution) : null;
+  const budget = await taskAttemptBudget({
+    organizationId,
+    taskId: parsedId.data,
+    payload: task.payload,
+  });
+  const detail = buildTaskDetail(
+    {
+      ...task,
+      agentReport,
+      attempts: budget.attempts,
+      ...(budget.maxAttempts === null
+        ? {}
+        : { maxAttempts: budget.maxAttempts }),
+    },
+    execution
+  );
+  const skillSnapshot =
+    caller.kind === "owner" ? completedSkillSnapshot(task, execution) : null;
   return json(skillSnapshot ? { ...detail, skillSnapshot } : detail);
 }
 

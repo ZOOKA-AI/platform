@@ -1,9 +1,9 @@
 import { expect as baseExpect, test as baseTest } from "@playwright/test";
 import { ChatPage } from "./pages/chat";
 
-type Fixtures = {
+interface Fixtures {
   chatPage: ChatPage;
-};
+}
 
 export const test = baseTest.extend<Fixtures>({
   chatPage: async ({ page }, use) => {

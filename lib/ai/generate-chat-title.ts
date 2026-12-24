@@ -12,5 +12,8 @@ export async function generateChatTitle(message: UIMessage) {
     system: titlePrompt,
     prompt: getTextFromMessage(message),
   });
-  return text.replace(/^[#*"\s]+/, "").replace(/["]+$/, "").trim();
+  return text
+    .replace(/^[#*"\s]+/, "")
+    .replace(/["]+$/, "")
+    .trim();
 }

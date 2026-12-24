@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { simulateReadableStream, stepCountIs, streamText, tool } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { postRequestBodySchema } from "@/app/(chat)/api/chat/schema";
 import {
   createRouteToolBudget,
   scopeProfiles,
@@ -11,7 +12,6 @@ import {
   hasValidSupabaseIdentity,
   matchesToolSession,
 } from "@/lib/ai/tool-session";
-import { postRequestBodySchema } from "@/app/(chat)/api/chat/schema";
 
 const admitted = {
   organizationId: "workspace-a",
@@ -33,8 +33,9 @@ describe("chat tool dispatch", () => {
       { ...admitted, session: { user: { id: "account-b" } } },
       { ...admitted, role: "owner" },
       { ...admitted, session: { ...admitted.session, expires: "2000-01-01" } },
-    ])
+    ]) {
       expect(matchesToolSession(admitted, current)).toBe(false);
+    }
   });
 
   it("verifies supplied bearer tokens with the bound Supabase project and account", async () => {
@@ -77,7 +78,7 @@ describe("chat tool dispatch", () => {
     ).toBe(false);
   });
 
-  it("streams at most five model steps and rechecks authorization before every dispatch", async () => {
+  it("streams up to sixteen model steps and rechecks authorization before every dispatch", async () => {
     let sequence = 0;
     const model = new MockLanguageModelV3({
       doStream: async () => ({
@@ -122,16 +123,17 @@ describe("chat tool dispatch", () => {
       }),
     });
     await result.consumeStream();
-    expect((await result.steps).length).toBe(5);
-    expect(canRun).toHaveBeenCalledTimes(5);
+    expect((await result.steps).length).toBe(16);
+    expect(canRun).toHaveBeenCalledTimes(16);
     expect(execute).toHaveBeenCalledTimes(1);
-    expect(ledger.entries().map((e) => e.status)).toEqual([
-      "SUCCESS",
-      "BLOCKED",
-      "BLOCKED",
-      "BLOCKED",
-      "BLOCKED",
-    ]);
+    expect(ledger.entries()).toHaveLength(16);
+    expect(ledger.entries()[0].status).toBe("SUCCESS");
+    expect(
+      ledger
+        .entries()
+        .slice(1)
+        .every((e) => e.status === "BLOCKED")
+    ).toBe(true);
   });
 });
 
@@ -171,7 +173,9 @@ describe("route tool call budget", () => {
       release = resolve;
     });
     const execute = vi.fn(async () => {
-      if (++started === 5) release();
+      if (++started === 5) {
+        release();
+      }
       await allFiveStarted;
       return { ok: true };
     });
@@ -218,8 +222,9 @@ describe("route tool call budget", () => {
         execute,
       }),
     });
-    if (typeof fixture.needsApproval !== "function")
+    if (typeof fixture.needsApproval !== "function") {
       throw new Error("missing approval gate");
+    }
     const opts = (index: number) => ({
       toolCallId: String(index),
       messages: [],
@@ -233,17 +238,22 @@ describe("route tool call budget", () => {
       )
     );
     expect(decisions.filter(Boolean)).toHaveLength(5);
-    expect(await fixture.execute!({}, opts(7))).toMatchObject({
+    if (typeof fixture.execute !== "function") {
+      throw new Error("missing tool executor");
+    }
+    expect(await fixture.execute({}, opts(7))).toMatchObject({
       ok: false,
       code: "tool_call_limit",
     });
     expect(execute).not.toHaveBeenCalled();
-    expect(ledger.entries()[0]).toMatchObject({approved:false,attempts:0});
+    expect(ledger.entries()[0]).toMatchObject({ approved: false, attempts: 0 });
   });
 
   it("retains the original transient result when the fifth call leaves no slot for a read retry", async () => {
     const budget = createRouteToolBudget("/");
-    for (let index = 0; index < 4; index++) expect(budget.take()).toBe(true);
+    for (let index = 0; index < 4; index++) {
+      expect(budget.take()).toBe(true);
+    }
     const execute = vi.fn(async () => ({
       ok: false,
       httpStatus: 503,
@@ -256,8 +266,11 @@ describe("route tool call budget", () => {
     const { listGitHubRepos } = ledger.wrapTools({
       listGitHubRepos: tool({ inputSchema: z.strictObject({}), execute }),
     });
+    if (typeof listGitHubRepos.execute !== "function") {
+      throw new Error("missing tool executor");
+    }
     expect(
-      await listGitHubRepos.execute!(
+      await listGitHubRepos.execute(
         {},
         { toolCallId: "one-read", messages: [] }
       )

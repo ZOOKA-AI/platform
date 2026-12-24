@@ -36,7 +36,10 @@ describe("agent allowance", () => {
   });
 
   it("does not ask the billing-plan quota for an agent run", () => {
-    const gate = source.slice(source.indexOf("let agentQuotaAllowed"), source.indexOf("agentAccessAuthorized ="));
+    const gate = source.slice(
+      source.indexOf("let agentQuotaAllowed"),
+      source.indexOf("agentAccessAuthorized =")
+    );
     expect(gate).toContain("agentRunsLimit > 0");
     expect(gate).not.toContain("checkQuota(");
   });

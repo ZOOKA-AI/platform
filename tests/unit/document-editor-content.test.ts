@@ -2,6 +2,7 @@ import { DOMParser } from "prosemirror-model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentSchema } from "@/lib/editor/config";
 import { buildDocumentFromContent } from "@/lib/editor/functions";
+import { requireTestFixture } from "./require-test-fixture";
 
 // Decoration widgets do not participate in Markdown conversion.
 vi.mock("@/lib/editor/suggestions", () => ({
@@ -18,7 +19,7 @@ describe("synchronous document editor content", () => {
     // Exercise the real Response, Streamdown and React server renderer. Only the
     // DOM/ProseMirror parsing boundary is stubbed in this Node-only suite.
     vi.spyOn(DOMParser.fromSchema(documentSchema), "parse").mockReturnValue(
-      documentSchema.topNodeType.createAndFill()!
+      requireTestFixture(documentSchema.topNodeType.createAndFill())
     );
   });
 
@@ -40,13 +41,13 @@ describe("synchronous document editor content", () => {
     buildDocumentFromContent("# Saved heading\n\n**Verified text**");
 
     expect(container.innerHTML).toMatch(/<h1\b[^>]*>Saved heading<\/h1>/);
-    expect(container.innerHTML).toMatch(/<strong\b[^>]*>Verified text<\/strong>/);
+    expect(container.innerHTML).toMatch(
+      /<strong\b[^>]*>Verified text<\/strong>/
+    );
   });
 
   it("renders fenced code synchronously for the editor parser", () => {
-    buildDocumentFromContent(
-      "```text\nQA-FENCED-CODE\nsecond line\n```"
-    );
+    buildDocumentFromContent("```text\nQA-FENCED-CODE\nsecond line\n```");
 
     expect(container.innerHTML).toMatch(
       /<pre\b[^>]*>\s*<code\b[^>]*>QA-FENCED-CODE\nsecond line\n<\/code>\s*<\/pre>/

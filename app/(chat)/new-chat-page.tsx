@@ -1,5 +1,8 @@
 import { cookies } from "next/headers";
-import { LazyChat as Chat, LazyDataStreamHandler as DataStreamHandler } from "@/components/chat-lazy";
+import {
+  LazyChat as Chat,
+  LazyDataStreamHandler as DataStreamHandler,
+} from "@/components/chat-lazy";
 import { WorkspaceCapabilities } from "@/components/workspace-capabilities";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { starterTemplates } from "@/lib/studio";

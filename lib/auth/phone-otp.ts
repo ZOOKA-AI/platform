@@ -74,7 +74,6 @@ export async function issuePhoneCode({
   ip: string | null;
 }): Promise<IssueCodeResult> {
   try {
-
     const phoneRows = (await adminDb().execute<{ total: number }>(sql`
       SELECT count(*)::int AS total
       FROM "PhoneOtp"

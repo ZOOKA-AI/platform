@@ -1,16 +1,16 @@
 import { timingSafeEqual } from "node:crypto";
-import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
+import { NextResponse } from "next/server";
 import { db } from "@/lib/db/queries";
 import { platformAuditLog } from "@/lib/db/schema";
+import { SIGNUP_ATTRIBUTION_DDL } from "@/lib/growth/ddl";
 import { TIKTOK_DDL } from "@/lib/integrations/tiktok/ddl";
 import { TIKTOK_QUEUE_DDL } from "@/lib/integrations/tiktok/queue-ddl";
-import { PLATFORM_ROLES_DDL } from "@/lib/platform/ddl";
-import { PLATFORM_OWNER_BOOTSTRAP_DDL } from "@/lib/platform/bootstrap-owner-ddl";
 import { MAIL_DDL } from "@/lib/mail/ddl";
-import { SIGNUP_ATTRIBUTION_DDL } from "@/lib/growth/ddl";
-import { SUPPORT_INBOX_DDL } from "@/lib/support/ddl";
 import { VIDEO_JOB_DDL } from "@/lib/media/video-job-ddl";
+import { PLATFORM_OWNER_BOOTSTRAP_DDL } from "@/lib/platform/bootstrap-owner-ddl";
+import { PLATFORM_ROLES_DDL } from "@/lib/platform/ddl";
+import { SUPPORT_INBOX_DDL } from "@/lib/support/ddl";
 
 const TABLES: Record<string, string[]> = {
   // Video generation (migration 0071). A video job has to remember which provider
@@ -159,7 +159,7 @@ END $$`,
     'CREATE INDEX IF NOT EXISTS "MediaJob_organizationId_createdAt_idx" ON "MediaJob" ("organizationId", "createdAt")',
   ],
   BlogPost: [
-    'CREATE TABLE IF NOT EXISTS "BlogPost" ("slug" text PRIMARY KEY NOT NULL, "lang" varchar(8) DEFAULT \'en\' NOT NULL, "title" text NOT NULL, "excerpt" text, "body" text NOT NULL, "keyword" text, "status" varchar(16) DEFAULT \'draft\' NOT NULL, "author" text DEFAULT \'ZOOKA-AI\' NOT NULL, "published_at" timestamp, "created_at" timestamp DEFAULT now() NOT NULL, "updated_at" timestamp DEFAULT now() NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS "BlogPost" ("slug" text PRIMARY KEY NOT NULL, "lang" varchar(8) DEFAULT \'en\' NOT NULL, "title" text NOT NULL, "excerpt" text, "body" text NOT NULL, "keyword" text, "status" varchar(16) DEFAULT \'draft\' NOT NULL, "author" text DEFAULT \'Zooka AI\' NOT NULL, "published_at" timestamp, "created_at" timestamp DEFAULT now() NOT NULL, "updated_at" timestamp DEFAULT now() NOT NULL)',
     'CREATE INDEX IF NOT EXISTS "BlogPost_status_published_at_idx" ON "BlogPost" USING btree ("status", "published_at")',
     'ALTER TABLE "BlogPost" ENABLE ROW LEVEL SECURITY',
   ],
@@ -206,7 +206,7 @@ END $$`,
     `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'Chat' AND column_name = 'deletedAt') THEN RAISE EXCEPTION 'Chat.deletedAt was not created'; END IF; END $$`,
   ],
   runtime_least_privilege_guard_0057: [
-`DO $$
+    `DO $$
 DECLARE
   -- Tables the runtime role must never reach. Each entry answers "who reads
   -- this before a tenant context exists, or through the service connection?".
@@ -301,15 +301,14 @@ $$;`,
   ],
   security_lockdown_0022: [
     `DO $$ DECLARE r record; BEGIN FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', r.tablename); END LOOP; END $$`,
-    `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated`,
-    `REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated`,
+    "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated",
+    "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated",
     `DO $$ DECLARE r record; BEGIN FOR r IN SELECT c.relname AS v FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'v' LOOP EXECUTE format('ALTER VIEW public.%I SET (security_invoker = true)', r.v); END LOOP; END $$`,
   ],
   // 0067_signup_attribution; the reviewed statements live in lib/growth/ddl.ts
   // and a unit test keeps them equal to the .sql file.
   signup_attribution_0067: [...SIGNUP_ATTRIBUTION_DDL],
 };
-
 
 /**
  * Every statement here is idempotent and this route is called again after deploys, so most calls
@@ -324,14 +323,22 @@ const MIGRATE_STATEMENT_TIMEOUT = "60s";
 
 async function runBounded(statement: string) {
   await db.transaction(async (tx) => {
-    await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${MIGRATE_LOCK_TIMEOUT}'`));
-    await tx.execute(sql.raw(`SET LOCAL statement_timeout = '${MIGRATE_STATEMENT_TIMEOUT}'`));
+    await tx.execute(
+      sql.raw(`SET LOCAL lock_timeout = '${MIGRATE_LOCK_TIMEOUT}'`)
+    );
+    await tx.execute(
+      sql.raw(`SET LOCAL statement_timeout = '${MIGRATE_STATEMENT_TIMEOUT}'`)
+    );
     await tx.execute(sql.raw(statement));
   });
 }
 
 /** Every authorised call leaves a row; an audit failure never blocks the call it records. */
-async function audit(mode: string, outcome: string, metadata: Record<string, unknown>) {
+async function audit(
+  mode: string,
+  outcome: string,
+  metadata: Record<string, unknown>
+) {
   try {
     await db.insert(platformAuditLog).values({
       action: `schema.migrate.${mode}`,
@@ -349,23 +356,45 @@ export async function POST(request: Request) {
   const given = request.headers.get("x-migration-token");
   const tokenMatches =
     Boolean(expected && given) &&
-    Buffer.byteLength(expected as string) === Buffer.byteLength(given as string) &&
-    timingSafeEqual(Buffer.from(expected as string), Buffer.from(given as string));
+    Buffer.byteLength(expected as string) ===
+      Buffer.byteLength(given as string) &&
+    timingSafeEqual(
+      Buffer.from(expected as string),
+      Buffer.from(given as string)
+    );
   if (!tokenMatches) {
     // Logged, not written to the database: an unauthenticated caller must not be able to cause writes.
-    console.warn(JSON.stringify({ msg: "schema.migrate.unauthorized", hasToken: Boolean(given) }));
+    console.warn(
+      JSON.stringify({
+        msg: "schema.migrate.unauthorized",
+        hasToken: Boolean(given),
+      })
+    );
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   // Plan by default: a call with no explicit request (e.g. a post-deploy hook) runs no DDL. Apply
   // only the steps named in the body, with confirm=APPLY - the approval the release stage records
   // (.github/workflows/db-migrate-production.yml and docs/runbooks/migration-release-stage.md).
-  const body = (await request.json().catch(() => null)) as { apply?: unknown; confirm?: unknown } | null;
-  const requested = Array.isArray(body?.apply) ? body.apply.filter((s): s is string => typeof s === "string") : [];
-  const mode = requested.length > 0 && body?.confirm === "APPLY" ? "apply" : "plan";
+  const body = (await request.json().catch(() => null)) as {
+    apply?: unknown;
+    confirm?: unknown;
+  } | null;
+  const requested = Array.isArray(body?.apply)
+    ? body.apply.filter((s): s is string => typeof s === "string")
+    : [];
+  const mode =
+    requested.length > 0 && body?.confirm === "APPLY" ? "apply" : "plan";
   const unknownSteps = requested.filter((name) => !(name in TABLES));
   if (unknownSteps.length > 0) {
-    return NextResponse.json({ error: "unknown_steps", unknown: unknownSteps, steps: Object.keys(TABLES) }, { status: 400 });
+    return NextResponse.json(
+      {
+        error: "unknown_steps",
+        unknown: unknownSteps,
+        steps: Object.keys(TABLES),
+      },
+      { status: 400 }
+    );
   }
 
   const applied: string[] = [];
@@ -396,13 +425,20 @@ export async function POST(request: Request) {
     });
   }
 
-  await audit(mode, busy ? "busy" : Object.keys(failed).length > 0 ? "partial" : "ok", {
-    requested,
-    applied,
-    failed: Object.keys(failed),
-  });
+  await audit(
+    mode,
+    busy ? "busy" : Object.keys(failed).length > 0 ? "partial" : "ok",
+    {
+      requested,
+      applied,
+      failed: Object.keys(failed),
+    }
+  );
   if (busy) {
-    return NextResponse.json({ error: "migration_in_progress" }, { status: 409 });
+    return NextResponse.json(
+      { error: "migration_in_progress" },
+      { status: 409 }
+    );
   }
 
   const rows = (await db.execute(
@@ -421,7 +457,7 @@ export async function POST(request: Request) {
   // completed apply into a 500.
   const securityStats = (await db
     .execute(
-    sql`select
+      sql`select
       (select count(*) from pg_tables where schemaname = 'public' and rowsecurity) as rls_on,
       (select count(*) from pg_tables where schemaname = 'public' and not rowsecurity) as rls_off,
       (select count(*) from "Document" where "embedding" is not null) as doc_embeddings,
@@ -433,8 +469,10 @@ export async function POST(request: Request) {
       (select count(distinct table_name) from information_schema.role_table_grants where grantee = 'zooka_runtime' and privilege_type = 'SELECT') as runtime_select_tables,
       (select rolbypassrls from pg_roles where rolname = 'zooka_runtime') as runtime_bypassrls,
       (select has_schema_privilege('zooka_runtime', 'public', 'CREATE') from (select 1) x) as runtime_create_on_public`
-  )
-    .catch((error: Error) => [{ unavailable: error.message.split("\n")[0].slice(0, 120) }])) as unknown as Record<string, string>[];
+    )
+    .catch((error: Error) => [
+      { unavailable: error.message.split("\n")[0].slice(0, 120) },
+    ])) as unknown as Record<string, string>[];
 
   return NextResponse.json({
     mode,

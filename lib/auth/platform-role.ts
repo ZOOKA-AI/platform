@@ -12,11 +12,11 @@ import {
 import { adminDb } from "@/lib/db/queries";
 import { platformAuditLog, platformRole } from "@/lib/db/schema";
 
-export type PlatformAdmin = {
+export interface PlatformAdmin {
   userId: string;
   email: string | null;
   role: PlatformRoleName;
-};
+}
 
 /**
  * The platform role held by a user id, read from the database on every call.
@@ -25,8 +25,12 @@ export type PlatformAdmin = {
  * role field in the token would be one more thing to forge. Any failure (table
  * not migrated, connection refused) is "no role", so the gate fails closed.
  */
-export async function getPlatformRole(userId: string): Promise<PlatformRoleName | null> {
-  if (!isUserId(userId)) return null;
+export async function getPlatformRole(
+  userId: string
+): Promise<PlatformRoleName | null> {
+  if (!isUserId(userId)) {
+    return null;
+  }
   try {
     const [row] = await adminDb()
       .select({ role: platformRole.role })
@@ -109,5 +113,9 @@ export async function requirePlatformRole(
       metadata: { role },
     });
   }
-  return { userId, email: session?.user?.email ?? null, role: role as PlatformRoleName };
+  return {
+    userId,
+    email: session?.user?.email ?? null,
+    role: role as PlatformRoleName,
+  };
 }

@@ -56,7 +56,12 @@ function redirectResponse(location: string): Response {
 
 function stubFetch(handler: (url: string) => Response): void {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
     calls.push(url);
     return handler(url);
   });
@@ -64,7 +69,9 @@ function stubFetch(handler: (url: string) => Response): void {
 
 function askEmbed(url: string) {
   return embedCheck(
-    new Request(`https://zooka-ai.com/api/workspace/browser/embed-check?url=${encodeURIComponent(url)}`)
+    new Request(
+      `https://zooka-ai.com/api/workspace/browser/embed-check?url=${encodeURIComponent(url)}`
+    )
   );
 }
 
@@ -80,10 +87,17 @@ describe("embed check: the response decides the destination, not only the typed 
   test("a private address is refused before any request is made", async () => {
     stubFetch(() => jsonResponse({}));
     const response = await askEmbed("http://127.0.0.1:5432/");
-    const verdict = (await response.json()) as { embeddable: boolean; reason: string };
+    const verdict = (await response.json()) as {
+      embeddable: boolean;
+      reason: string;
+    };
     expect(verdict.embeddable).toBe(false);
     expect(verdict.reason).toBe("unsafe_url");
-    assert.deepEqual(calls, [], "no request may leave the process for a private address");
+    assert.deepEqual(
+      calls,
+      [],
+      "no request may leave the process for a private address"
+    );
   });
 
   test("a public page that redirects to the metadata service is a refusal, not a request", async () => {
@@ -94,21 +108,32 @@ describe("embed check: the response decides the destination, not only the typed 
     );
 
     const response = await askEmbed("https://example.com/panel");
-    const verdict = (await response.json()) as { embeddable: boolean; reason: string; detail: string };
+    const verdict = (await response.json()) as {
+      embeddable: boolean;
+      reason: string;
+      detail: string;
+    };
 
     expect(verdict.embeddable).toBe(false);
     expect(verdict.reason).toBe("unsafe_url");
     expect(verdict.detail).toBe("metadata_endpoint");
-    expect(calls.filter((url) => url.startsWith("http://169.254.169.254"))).toEqual([]);
+    expect(
+      calls.filter((url) => url.startsWith("http://169.254.169.254"))
+    ).toEqual([]);
   });
 
   test("a public page that redirects to loopback is a refusal too", async () => {
     stubFetch((url) =>
-      url.includes("127.0.0.1") ? jsonResponse({}) : redirectResponse("http://127.0.0.1:9000/admin")
+      url.includes("127.0.0.1")
+        ? jsonResponse({})
+        : redirectResponse("http://127.0.0.1:9000/admin")
     );
 
     const response = await askEmbed("https://example.com/panel");
-    const verdict = (await response.json()) as { embeddable: boolean; reason: string };
+    const verdict = (await response.json()) as {
+      embeddable: boolean;
+      reason: string;
+    };
     expect(verdict.reason).toBe("unsafe_url");
     expect(calls.some((url) => url.includes("127.0.0.1"))).toBe(false);
   });
@@ -123,7 +148,10 @@ describe("embed check: the response decides the destination, not only the typed 
     );
 
     const response = await askEmbed("https://example.com/");
-    const verdict = (await response.json()) as { embeddable: boolean; reason: string };
+    const verdict = (await response.json()) as {
+      embeddable: boolean;
+      reason: string;
+    };
     expect(verdict.reason).toBe("allowed");
     expect(verdict.embeddable).toBe(true);
     expect(calls.length).toBeGreaterThan(0);
@@ -134,7 +162,9 @@ describe("n8n health probe: a stored base URL is still an outbound destination",
   test("a base URL pointed at the metadata service never renders as connected", async () => {
     credentials.baseUrl = "http://169.254.169.254";
     stubFetch((url) => jsonResponse({ data: [], url }));
-    const overview = await buildN8nAdminOverview("11111111-1111-4111-8111-111111111111");
+    const overview = await buildN8nAdminOverview(
+      "11111111-1111-4111-8111-111111111111"
+    );
     credentials.baseUrl = "https://n8n.example.com";
 
     expect(overview.stage).toBe("configured");
@@ -145,9 +175,13 @@ describe("n8n health probe: a stored base URL is still an outbound destination",
   test("a base URL redirected into loopback is refused on the hop, not followed", async () => {
     credentials.baseUrl = "https://example.com";
     stubFetch((url) =>
-      url.includes("127.0.0.1") ? jsonResponse({ data: [] }) : redirectResponse("http://127.0.0.1:5678/api/v1/workflows")
+      url.includes("127.0.0.1")
+        ? jsonResponse({ data: [] })
+        : redirectResponse("http://127.0.0.1:5678/api/v1/workflows")
     );
-    const overview = await buildN8nAdminOverview("11111111-1111-4111-8111-111111111111");
+    const overview = await buildN8nAdminOverview(
+      "11111111-1111-4111-8111-111111111111"
+    );
 
     expect(overview.stage).toBe("configured");
     expect(overview.probeError).toBe("blocked_destination");
@@ -162,7 +196,14 @@ describe("n8n health probe: a stored base URL is still an outbound destination",
     stubFetch((url) =>
       jsonResponse({
         data: url.includes("workflows")
-          ? [{ id: "wf-1", name: "Daily", active: true, updatedAt: "2026-11-18T06:00:00Z" }]
+          ? [
+              {
+                id: "wf-1",
+                name: "Daily",
+                active: true,
+                updatedAt: "2026-11-18T06:00:00Z",
+              },
+            ]
           : [
               {
                 id: 1,
@@ -174,10 +215,14 @@ describe("n8n health probe: a stored base URL is still an outbound destination",
             ],
       })
     );
-    const overview = await buildN8nAdminOverview("11111111-1111-4111-8111-111111111111");
+    const overview = await buildN8nAdminOverview(
+      "11111111-1111-4111-8111-111111111111"
+    );
 
     expect(overview.probeError).toBeNull();
-    expect(["connected", "operational", "agent_ready"]).toContain(overview.stage);
+    expect(["connected", "operational", "agent_ready"]).toContain(
+      overview.stage
+    );
     expect(overview.workflowCount).toBe(1);
     credentials.baseUrl = "https://n8n.example.com";
   });

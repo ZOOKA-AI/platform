@@ -1,17 +1,24 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
 
-const { context, reserve, finish, generate, put, policyDecision } = vi.hoisted(() => ({
-  context: vi.fn(),
-  reserve: vi.fn(),
-  finish: vi.fn(),
-  generate: vi.fn(),
-  put: vi.fn(),
-  policyDecision: vi.fn(),
+const { context, reserve, finish, generate, put, policyDecision } = vi.hoisted(
+  () => ({
+    context: vi.fn(),
+    reserve: vi.fn(),
+    finish: vi.fn(),
+    generate: vi.fn(),
+    put: vi.fn(),
+    policyDecision: vi.fn(),
+  })
+);
+vi.mock("@/lib/policy/owner-registry", () => ({
+  paidGenerationDecision: policyDecision,
 }));
-vi.mock("@/lib/policy/owner-registry", () => ({ paidGenerationDecision: policyDecision }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: context }));
-vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: async (_context: unknown, work: () => Promise<unknown>) => work() }));
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_context: unknown, work: () => Promise<unknown>) =>
+    work(),
+}));
 vi.mock("@/lib/db/queries", () => ({
   reserveGatewayImage: reserve,
   finishMediaJob: finish,
@@ -62,31 +69,37 @@ test.each([
   ["disabled", "false"],
   ["approved", "false"],
   ["approved", ""],
-])("closed paid image gate (%s, %s) refuses before admission or provider work", async (decision, flag) => {
-  policyDecision.mockReturnValue(decision);
-  vi.stubEnv("PAID_GENERATION_ENABLED", flag);
-  for (const actionType of ["IMAGE", "CARTOON"]) {
-    const response = await POST(req(actionType));
-    assert.equal(response.status, 409);
-    const body = await response.json();
-    assert.equal(body.code, "paid_disabled");
-    assert.equal(body.jobId, undefined);
-    assert.equal(body.assetUrl, undefined);
+])(
+  "closed paid image gate (%s, %s) refuses before admission or provider work",
+  async (decision, flag) => {
+    policyDecision.mockReturnValue(decision);
+    vi.stubEnv("PAID_GENERATION_ENABLED", flag);
+    for (const actionType of ["IMAGE", "CARTOON"]) {
+      const response = await POST(req(actionType));
+      assert.equal(response.status, 409);
+      const body = await response.json();
+      assert.equal(body.code, "paid_disabled");
+      assert.equal(body.jobId, undefined);
+      assert.equal(body.assetUrl, undefined);
+    }
+    assert.equal(reserve.mock.calls.length, 0);
+    assert.equal(finish.mock.calls.length, 0);
+    assert.equal(generate.mock.calls.length, 0);
+    assert.equal(put.mock.calls.length, 0);
   }
-  assert.equal(reserve.mock.calls.length, 0);
-  assert.equal(finish.mock.calls.length, 0);
-  assert.equal(generate.mock.calls.length, 0);
-  assert.equal(put.mock.calls.length, 0);
-});
+);
 
 test("the shared image helper itself refuses closed spending before inference or Blob", async () => {
   policyDecision.mockReturnValue("disabled");
-  await assert.rejects(generateStoredImage({
-    organizationId: "test-workspace",
-    jobId: "unadmitted-job",
-    prompt: "A synthetic test scene",
-    cartoon: false,
-  }), { name: "ImageGenerationDisabledError", code: "paid_disabled" });
+  await assert.rejects(
+    generateStoredImage({
+      organizationId: "test-workspace",
+      jobId: "unadmitted-job",
+      prompt: "A synthetic test scene",
+      cartoon: false,
+    }),
+    { name: "ImageGenerationDisabledError", code: "paid_disabled" }
+  );
   assert.equal(generate.mock.calls.length, 0);
   assert.equal(put.mock.calls.length, 0);
 });
@@ -96,7 +109,11 @@ test("a shared-helper refusal after admission stays a policy refusal with no inf
   const response = await POST(req());
   assert.equal(response.status, 409);
   assert.equal((await response.json()).code, "paid_disabled");
-  assert.deepEqual(finish.mock.calls[0]?.[0], { id: "test-job", status: "failed", error: "paid_disabled" });
+  assert.deepEqual(finish.mock.calls[0]?.[0], {
+    id: "test-job",
+    status: "failed",
+    error: "paid_disabled",
+  });
   assert.equal(generate.mock.calls.length, 0);
   assert.equal(put.mock.calls.length, 0);
 });

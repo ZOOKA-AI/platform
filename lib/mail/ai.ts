@@ -34,10 +34,10 @@ export type AiGenerate = (input: {
   maxOutputTokens: number;
 }) => Promise<{ text: string }>;
 
-export type AiDeps = {
+export interface AiDeps {
   generate?: AiGenerate;
   model?: unknown;
-};
+}
 
 const defaultGenerate: AiGenerate = async (input) => {
   const result = await generateText({
@@ -49,15 +49,14 @@ const defaultGenerate: AiGenerate = async (input) => {
 };
 
 function resolveModel(deps: AiDeps): unknown {
-  if (deps.model) return deps.model;
+  if (deps.model) {
+    return deps.model;
+  }
   return getLanguageModel(DEFAULT_CHAT_MODEL);
 }
 
 function clean(text: string): string {
-  return text
-    .replace(/\u0000/g, "")
-    .trim()
-    .slice(0, MAX_OUTPUT_CHARS);
+  return text.replaceAll("\u0000", "").trim().slice(0, MAX_OUTPUT_CHARS);
 }
 
 /** Plain text of a message, from either body shape, with markup removed. */
@@ -81,7 +80,9 @@ export async function summarizeMessage(
   deps: AiDeps = {}
 ): Promise<string | null> {
   const source = messagePlainText(input).slice(0, MAX_SOURCE_CHARS);
-  if (source.length < MIN_SOURCE_CHARS) return null;
+  if (source.length < MIN_SOURCE_CHARS) {
+    return null;
+  }
 
   const language = input.lang === "en" ? "English" : "Arabic";
   const prompt = [
@@ -96,7 +97,11 @@ export async function summarizeMessage(
 
   try {
     const generate = deps.generate ?? defaultGenerate;
-    const result = await generate({ model: resolveModel(deps), prompt, maxOutputTokens: 220 });
+    const result = await generate({
+      model: resolveModel(deps),
+      prompt,
+      maxOutputTokens: 220,
+    });
     const text = clean(result?.text ?? "");
     return text.length > 0 ? text : null;
   } catch (error) {
@@ -115,7 +120,9 @@ export async function suggestDraft(
   deps: AiDeps = {}
 ): Promise<string | null> {
   const intent = input.intent?.trim() ?? "";
-  if (intent.length < 3) return null;
+  if (intent.length < 3) {
+    return null;
+  }
 
   const language = input.lang === "en" ? "English" : "Arabic";
   const tone = input.tone ?? "formal";
@@ -133,7 +140,11 @@ export async function suggestDraft(
 
   try {
     const generate = deps.generate ?? defaultGenerate;
-    const result = await generate({ model: resolveModel(deps), prompt, maxOutputTokens: 500 });
+    const result = await generate({
+      model: resolveModel(deps),
+      prompt,
+      maxOutputTokens: 500,
+    });
     const text = clean(result?.text ?? "");
     return text.length > 0 ? text : null;
   } catch (error) {

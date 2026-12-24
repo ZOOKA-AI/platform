@@ -1,3 +1,4 @@
+import type { ExpectStatic } from "vitest";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -44,7 +45,9 @@ describe("growth attribution", () => {
     );
     const parsed = parseAttribution(url, null);
     expect(parsed?.source).toHaveLength(64);
-    expect(parsed?.source).not.toMatch(/[\u0000-\u001f]/);
+    expect(
+      Array.from(parsed?.source ?? "").every((char) => char.charCodeAt(0) >= 32)
+    ).toBe(true);
   });
 
   test("a round trip through the cookie keeps the channel", () => {
@@ -61,7 +64,9 @@ describe("growth attribution", () => {
     expect(deserializeAttribution(null)).toBeNull();
     expect(deserializeAttribution("")).toBeNull();
     expect(deserializeAttribution("{oops")).toBeNull();
-    expect(deserializeAttribution(JSON.stringify({ medium: "social" }))).toBeNull();
+    expect(
+      deserializeAttribution(JSON.stringify({ medium: "social" }))
+    ).toBeNull();
   });
 });
 
@@ -72,7 +77,9 @@ describe("growth attribution", () => {
  */
 describe("acquisition paths", () => {
   test("Direct: no referrer and no tags claims nothing", () => {
-    expect(parseAttribution(new URL("https://zooka-ai.com/ar"), null)).toBeNull();
+    expect(
+      parseAttribution(new URL("https://zooka-ai.com/ar"), null)
+    ).toBeNull();
   });
 
   test("Google: an accounts.google.com referrer is a channel", () => {
@@ -80,7 +87,7 @@ describe("acquisition paths", () => {
       new URL("https://zooka-ai.com/register"),
       "https://accounts.google.com/o/oauth2/auth"
     );
-    assertChannel(parsed, "accounts.google.com", "referral");
+    assertChannel(expect, parsed, "accounts.google.com", "referral");
   });
 
   test("AI referral: chatgpt.com is a channel", () => {
@@ -88,7 +95,7 @@ describe("acquisition paths", () => {
       new URL("https://zooka-ai.com/"),
       "https://chatgpt.com/c/6a59a371"
     );
-    assertChannel(parsed, "chatgpt.com", "referral");
+    assertChannel(expect, parsed, "chatgpt.com", "referral");
   });
 
   test("Social: linkedin.com is a channel", () => {
@@ -96,7 +103,7 @@ describe("acquisition paths", () => {
       new URL("https://zooka-ai.com/ar"),
       "https://www.linkedin.com/feed/"
     );
-    assertChannel(parsed, "www.linkedin.com", "referral");
+    assertChannel(expect, parsed, "www.linkedin.com", "referral");
   });
 
   test("UTM campaign: tags win over the referrer and keep the campaign", () => {
@@ -106,7 +113,7 @@ describe("acquisition paths", () => {
       ),
       "https://www.youtube.com/watch?v=abc"
     );
-    assertChannel(parsed, "youtube", "video");
+    assertChannel(expect, parsed, "youtube", "video");
     expect(parsed?.campaign).toBe("launch-2026");
   });
 
@@ -116,7 +123,10 @@ describe("acquisition paths", () => {
       "https://chatgpt.com/c/1"
     );
     const cookie = serializeAttribution(first as never);
-    const laterDirect = parseAttribution(new URL("https://zooka-ai.com/"), null);
+    const laterDirect = parseAttribution(
+      new URL("https://zooka-ai.com/"),
+      null
+    );
     expect(laterDirect).toBeNull();
     expect(deserializeAttribution(cookie)?.source).toBe("chatgpt.com");
   });
@@ -132,6 +142,7 @@ describe("acquisition paths", () => {
 });
 
 function assertChannel(
+  expect: ExpectStatic,
   parsed: ReturnType<typeof parseAttribution>,
   source: string,
   medium: string

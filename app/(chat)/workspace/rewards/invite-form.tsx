@@ -2,50 +2,72 @@
 
 import { useActionState } from "react";
 
-import { sendInviteAction, type InviteState } from "./actions";
+import { type InviteState, sendInviteAction } from "./actions";
 
 const initial: InviteState = { status: "idle", message: "" };
 
 /** Invitations are always user initiated: nothing leaves until this form is submitted. */
 export function InviteForm({ lang }: { lang: "ar" | "en" }) {
-  const [state, formAction, pending] = useActionState(sendInviteAction, initial);
+  const [state, formAction, pending] = useActionState(
+    sendInviteAction,
+    initial
+  );
   const ar = lang === "ar";
   return (
     <form action={formAction} className="flex flex-col gap-3">
-      <label className="text-sm font-medium text-foreground" htmlFor="recipients">
+      <label
+        className="text-foreground text-sm font-medium"
+        htmlFor="recipients"
+      >
         {ar ? "ادعُ أصدقاءك بالبريد" : "Invite friends by email"}
       </label>
       <textarea
+        className="border-border bg-background w-full rounded-lg border px-3 py-2 text-sm"
+        dir="ltr"
         id="recipients"
         name="recipients"
-        rows={2}
-        dir="ltr"
         placeholder="name@example.com, second@example.com"
-        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+        rows={2}
       />
       <input
-        name="note"
+        className="border-border bg-background w-full rounded-lg border px-3 py-2 text-sm"
         maxLength={400}
+        name="note"
         placeholder={ar ? "رسالة قصيرة (اختياري)" : "Short note (optional)"}
-        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
       />
       <div className="flex items-center gap-3">
         <button
-          type="submit"
-          disabled={pending}
           className="rounded-lg bg-[#2E86AB] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+          disabled={pending}
+          type="submit"
         >
-          {pending ? (ar ? "جارٍ الإرسال…" : "Sending…") : ar ? "إرسال الدعوات" : "Send invitations"}
+          {pending
+            ? ar
+              ? "جارٍ الإرسال…"
+              : "Sending…"
+            : ar
+              ? "إرسال الدعوات"
+              : "Send invitations"}
         </button>
-        <span className="text-xs text-muted-foreground">
-          {ar ? "حتى 5 عناوين، 10 دعوات يوميًا" : "Up to 5 addresses, 10 per day"}
+        <span className="text-muted-foreground text-xs">
+          {ar
+            ? "حتى 5 عناوين، 10 دعوات يوميًا"
+            : "Up to 5 addresses, 10 per day"}
         </span>
       </div>
       {state.message ? (
-        <p className={state.status === "sent" ? "text-sm text-emerald-500" : "text-sm text-amber-500"}>
+        <p
+          className={
+            state.status === "sent"
+              ? "text-sm text-emerald-500"
+              : "text-sm text-amber-500"
+          }
+        >
           {state.message}
           {state.detail?.length ? (
-            <span className="block text-xs text-muted-foreground">{state.detail.join(" · ")}</span>
+            <span className="text-muted-foreground block text-xs">
+              {state.detail.join(" · ")}
+            </span>
           ) : null}
         </p>
       ) : null}

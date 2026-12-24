@@ -1,8 +1,14 @@
+import Image from "next/image";
 import Link from "next/link";
 
 type Lang = "ar" | "en";
 
-type Poster = { src: string; title: string; body: string; tag: string };
+interface Poster {
+  src: string;
+  title: string;
+  body: string;
+  tag: string;
+}
 
 function posters(lang: Lang): Poster[] {
   const ar = lang === "ar";
@@ -20,7 +26,10 @@ function posters(lang: Lang): Poster[] {
     {
       src: "/images/posters/poster-2.jpg",
       tag: ar ? "البريد والدرايف" : "EMAIL + DRIVE",
-      title: t("بريدك وملفاتك في المحادثة", "Your email and files inside the chat"),
+      title: t(
+        "بريدك وملفاتك في المحادثة",
+        "Your email and files inside the chat"
+      ),
       body: t(
         "يقرأ ويبحث ويرسل من حسابك بعد موافقتك، والرموز مشفّرة لمساحتك.",
         "Reads, searches and sends from your own account after consent, tokens encrypted per workspace."
@@ -72,13 +81,15 @@ export function PostersSection({ lang }: { lang: Lang }) {
       <div className="mx-auto w-full max-w-6xl px-5 py-16">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <span className="text-blue-400 text-xs uppercase tracking-widest">
+            <span className="text-xs tracking-widest text-blue-400 uppercase">
               {ar ? "البوسترات" : "Posters"}
             </span>
-            <h2 className="mt-2 font-semibold text-3xl">
-              {ar ? "التطبيق كله في 6 بوسترات" : "The whole product in six posters"}
+            <h2 className="mt-2 text-3xl font-semibold">
+              {ar
+                ? "التطبيق كله في 6 بوسترات"
+                : "The whole product in six posters"}
             </h2>
-            <p className="mt-3 max-w-2xl text-muted-foreground">
+            <p className="text-muted-foreground mt-3 max-w-2xl">
               {ar
                 ? "كل بوستر يشرح جزءًا واحدًا بوضوح: الربط، التنفيذ، التكاملات، الصوت، وأدوات المطورين. اضغط أي بوستر لعرضه بالحجم الكامل."
                 : "Each poster explains one thing clearly: connecting, executing, integrations, voice and developer tools. Tap any poster to open it full size."}
@@ -100,24 +111,24 @@ export function PostersSection({ lang }: { lang: Lang }) {
               rel="noopener"
               target="_blank"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <Image
                 alt={`${poster.tag} — ${poster.title}`}
                 className="aspect-[4/5] w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                 decoding="async"
                 height={450}
                 loading="lazy"
                 src={poster.src}
+                unoptimized
                 width={360}
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-4 pt-10">
                 <p
-                  className={`text-[11px] text-blue-300 tracking-widest ${ar ? "" : "uppercase"}`}
+                  className={`text-[11px] tracking-widest text-blue-300 ${ar ? "" : "uppercase"}`}
                 >
                   {poster.tag}
                 </p>
                 <h3 className="mt-1 font-medium text-white">{poster.title}</h3>
-                <p className="mt-1 line-clamp-2 text-neutral-300 text-xs">
+                <p className="mt-1 line-clamp-2 text-xs text-neutral-300">
                   {poster.body}
                 </p>
               </div>
@@ -148,29 +159,26 @@ export function VideoSection({ lang }: { lang: Lang }) {
           />
         </div>
         <div>
-          <span className="text-emerald-400 text-xs uppercase tracking-widest">
+          <span className="text-xs tracking-widest text-emerald-400 uppercase">
             {ar ? "فيديو تعريفي" : "Demo video"}
           </span>
-          <h2 className="mt-2 font-semibold text-3xl">
+          <h2 className="mt-2 text-3xl font-semibold">
             {ar ? "جولة مصوّرة في زوكا" : "An illustrated tour of ZOOKA"}
           </h2>
-          <p className="mt-3 text-muted-foreground">
+          <p className="text-muted-foreground mt-3">
             {ar
               ? "جولة صامتة في واجهة زوكا العامة ودليل التكاملات وقسم زوكا TV."
               : "A silent tour of the Arabic homepage, integration catalog and ZOOKA TV."}
           </p>
 
           <Link
-            className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2 font-medium text-sm hover:bg-white/5"
+            className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2 text-sm font-medium hover:bg-white/5"
             href="/videos/zooka-demo"
           >
             {ar ? "افتح صفحة الفيديو" : "Open the video page"}
           </Link>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              className="zk-btn-primary px-5 text-sm"
-              href="/register"
-            >
+            <Link className="zk-btn-primary px-5 text-sm" href="/register">
               {ar ? "أنشئ مساحة عملك" : "Create your workspace"}
             </Link>
             <Link
@@ -218,7 +226,7 @@ export function HowItWorks({ lang }: { lang: Lang }) {
         },
         {
           title: "Ask in plain Arabic",
-          body: "\"Summarise today's email and suggest replies\" — the agent opens the files, reads, and drafts.",
+          body: '"Summarise today\'s email and suggest replies" — the agent opens the files, reads, and drafts.',
         },
         {
           title: "You decide and send",
@@ -228,10 +236,10 @@ export function HowItWorks({ lang }: { lang: Lang }) {
   return (
     <section className="border-b border-white/10" id="how">
       <div className="mx-auto w-full max-w-6xl px-5 py-16">
-        <h2 className="font-semibold text-3xl">
+        <h2 className="text-3xl font-semibold">
           {ar ? "كيف يعمل في 4 خطوات" : "How it works in four steps"}
         </h2>
-        <p className="mt-3 max-w-2xl text-muted-foreground">
+        <p className="text-muted-foreground mt-3 max-w-2xl">
           {ar
             ? "من التسجيل لأول مهمة منفّذة، بدون إعداد تقني ولا طرف وسيط."
             : "From sign-up to your first finished task, with no technical setup and no middleman."}
@@ -239,11 +247,11 @@ export function HowItWorks({ lang }: { lang: Lang }) {
         <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {steps.map((step, index) => (
             <div className="zk-card p-5" key={step.title}>
-              <span className="inline-flex size-8 items-center justify-center rounded-full bg-blue-500/15 font-semibold text-blue-300 text-sm">
+              <span className="inline-flex size-8 items-center justify-center rounded-full bg-blue-500/15 text-sm font-semibold text-blue-300">
                 {index + 1}
               </span>
               <h3 className="mt-3 font-medium">{step.title}</h3>
-              <p className="mt-2 text-muted-foreground text-sm">{step.body}</p>
+              <p className="text-muted-foreground mt-2 text-sm">{step.body}</p>
             </div>
           ))}
         </div>
@@ -310,10 +318,10 @@ export function UseCases({ lang }: { lang: Lang }) {
   return (
     <section className="border-b border-white/10" id="use-cases">
       <div className="mx-auto w-full max-w-6xl px-5 py-16">
-        <h2 className="font-semibold text-3xl">
+        <h2 className="text-3xl font-semibold">
           {ar ? "لكل شغل… أمثلة حقيقية" : "For real work, real examples"}
         </h2>
-        <p className="mt-3 max-w-2xl text-muted-foreground">
+        <p className="text-muted-foreground mt-3 max-w-2xl">
           {ar
             ? "دي طلبات فعلية تقدر تكتبها زي ما هي في المحادثة."
             : "These are actual requests you can type into the chat as they are."}
@@ -322,9 +330,12 @@ export function UseCases({ lang }: { lang: Lang }) {
           {cases.map((item) => (
             <article className="zk-card p-5" key={item.title}>
               <h3 className="font-medium">{item.title}</h3>
-              <ul className="mt-3 flex flex-col gap-2 text-muted-foreground text-sm">
+              <ul className="text-muted-foreground mt-3 flex flex-col gap-2 text-sm">
                 {item.examples.map((example) => (
-                  <li className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2" key={example}>
+                  <li
+                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2"
+                    key={example}
+                  >
                     {example}
                   </li>
                 ))}
@@ -349,7 +360,11 @@ export function Compare({ lang }: { lang: Lang }) {
       ]
     : [
         ["Opens the consent screen and connects itself", "No", "Yes"],
-        ["Runs multi-step work on your tools to the end", "One reply", "Until done"],
+        [
+          "Runs multi-step work on your tools to the end",
+          "One reply",
+          "Until done",
+        ],
         ["Works with email, files, code and data", "Partly", "All four"],
         ["Arabic voice chat with spoken replies", "Rare", "Built in"],
         ["Audit trail for every integration action", "No", "Yes"],
@@ -357,10 +372,12 @@ export function Compare({ lang }: { lang: Lang }) {
   return (
     <section className="border-b border-white/10" id="compare">
       <div className="mx-auto w-full max-w-6xl px-5 py-16">
-        <h2 className="font-semibold text-3xl">
-          {ar ? "إيه الفرق عن مساعد محادثة عادي؟" : "What makes this different from a chat assistant?"}
+        <h2 className="text-3xl font-semibold">
+          {ar
+            ? "إيه الفرق عن مساعد محادثة عادي؟"
+            : "What makes this different from a chat assistant?"}
         </h2>
-        <p className="mt-3 text-muted-foreground text-sm">
+        <p className="text-muted-foreground mt-3 text-sm">
           {ar
             ? "هذا الفرق بين المنتج ومساعد محادثة عام. الربط وسجل التدقيق ووضع الوكيل ليست ضمن التجربة المجانية ولا الباقة المجانية."
             : "This is the difference between the product and a general chat assistant. Connections, the audit trail and Agent mode are not part of the free preview or the free plan."}{" "}
@@ -370,7 +387,7 @@ export function Compare({ lang }: { lang: Lang }) {
         </p>
         <div className="mt-6 overflow-hidden rounded-2xl border border-white/10">
           <table className="w-full text-sm">
-            <thead className="bg-white/[0.04] text-muted-foreground">
+            <thead className="text-muted-foreground bg-white/[0.04]">
               <tr>
                 <th className="p-3 text-start font-medium">
                   {ar ? "القدرة" : "Capability"}
@@ -385,9 +402,9 @@ export function Compare({ lang }: { lang: Lang }) {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr className="border-white/10 border-t" key={row[0]}>
+                <tr className="border-t border-white/10" key={row[0]}>
                   <td className="p-3">{row[0]}</td>
-                  <td className="p-3 text-muted-foreground">{row[1]}</td>
+                  <td className="text-muted-foreground p-3">{row[1]}</td>
                   <td className="p-3 font-medium text-emerald-400">{row[2]}</td>
                 </tr>
               ))}

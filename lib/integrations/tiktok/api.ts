@@ -1,6 +1,5 @@
 import "server-only";
 
-import { rateLimitDelayMs } from "@/lib/integrations/tiktok/queue";
 import {
   TIKTOK_API_BASE,
   TIKTOK_REVOKE_URL,
@@ -9,6 +8,7 @@ import {
   tiktokClientSecret,
   tiktokRedirectUri,
 } from "@/lib/integrations/tiktok/config";
+import { rateLimitDelayMs } from "@/lib/integrations/tiktok/queue";
 import { contentRangeHeader } from "@/lib/integrations/tiktok/validate";
 
 /**
@@ -63,16 +63,20 @@ async function postForm(
       body: new URLSearchParams(body).toString(),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    const payload = (await response.json().catch(() => null)) as
-      | Record<string, unknown>
-      | null;
+    const payload = (await response.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
     if (response.status === 429) {
       return rateLimitedFailure(response, "http_429");
     }
     if (!response.ok) {
       return {
         ok: false,
-        error: typeof payload?.error === "string" ? payload.error : `http_${response.status}`,
+        error:
+          typeof payload?.error === "string"
+            ? payload.error
+            : `http_${response.status}`,
         detail:
           typeof payload?.error_description === "string"
             ? payload.error_description
@@ -92,9 +96,13 @@ async function postForm(
   }
 }
 
-function tokensFromPayload(payload: Record<string, unknown>): TiktokResult<TiktokTokens> {
-  const accessToken = typeof payload.access_token === "string" ? payload.access_token : "";
-  const refreshToken = typeof payload.refresh_token === "string" ? payload.refresh_token : "";
+function tokensFromPayload(
+  payload: Record<string, unknown>
+): TiktokResult<TiktokTokens> {
+  const accessToken =
+    typeof payload.access_token === "string" ? payload.access_token : "";
+  const refreshToken =
+    typeof payload.refresh_token === "string" ? payload.refresh_token : "";
   const openId = typeof payload.open_id === "string" ? payload.open_id : "";
   const expiresIn = Number(payload.expires_in);
   const refreshExpiresIn = Number(payload.refresh_expires_in);
@@ -109,9 +117,13 @@ function tokensFromPayload(payload: Record<string, unknown>): TiktokResult<Tikto
       refreshToken,
       openId,
       scope: typeof payload.scope === "string" ? payload.scope : "",
-      accessExpiresAt: new Date(now + (Number.isFinite(expiresIn) ? expiresIn : 86_400) * 1000),
+      accessExpiresAt: new Date(
+        now + (Number.isFinite(expiresIn) ? expiresIn : 86_400) * 1000
+      ),
       refreshExpiresAt: new Date(
-        now + (Number.isFinite(refreshExpiresIn) ? refreshExpiresIn : 31_536_000) * 1000
+        now +
+          (Number.isFinite(refreshExpiresIn) ? refreshExpiresIn : 31_536_000) *
+            1000
       ),
     },
   };
@@ -187,17 +199,22 @@ async function getJson(
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    const payload = (await response.json().catch(() => null)) as
-      | Record<string, unknown>
-      | null;
+    const payload = (await response.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
     if (!response.ok) {
-      if (response.status === 429) return rateLimitedFailure(response, "http_429");
+      if (response.status === 429) {
+        return rateLimitedFailure(response, "http_429");
+      }
       return { ok: false, error: `http_${response.status}` };
     }
     if (!payload) {
       return { ok: false, error: "empty_response" };
     }
-    const error = payload.error as { code?: string; message?: string } | undefined;
+    const error = payload.error as
+      | { code?: string; message?: string }
+      | undefined;
     if (error?.code && error.code !== "ok") {
       return {
         ok: false,
@@ -222,7 +239,9 @@ export interface TiktokAccount {
   avatarUrl: string | null;
 }
 
-export async function fetchAccount(accessToken: string): Promise<TiktokResult<TiktokAccount>> {
+export async function fetchAccount(
+  accessToken: string
+): Promise<TiktokResult<TiktokAccount>> {
   const result = await getJson(
     `${TIKTOK_API_BASE}/v2/user/info/?fields=open_id,union_id,display_name,avatar_url`,
     accessToken
@@ -241,7 +260,8 @@ export async function fetchAccount(accessToken: string): Promise<TiktokResult<Ti
     value: {
       openId,
       unionId: typeof user.union_id === "string" ? user.union_id : null,
-      displayName: typeof user.display_name === "string" ? user.display_name : null,
+      displayName:
+        typeof user.display_name === "string" ? user.display_name : null,
       avatarUrl: typeof user.avatar_url === "string" ? user.avatar_url : null,
     },
   };
@@ -262,20 +282,27 @@ export async function queryCreatorInfo(
   const result = await postForm(
     `${TIKTOK_API_BASE}/v2/post/publish/creator_info/query/`,
     {},
-    { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json; charset=UTF-8" }
+    {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json; charset=UTF-8",
+    }
   );
   if (!result.ok) {
     return result;
   }
   const data = (result.value.data ?? {}) as Record<string, unknown>;
   const options = Array.isArray(data.privacy_level_options)
-    ? data.privacy_level_options.filter((item): item is string => typeof item === "string")
+    ? data.privacy_level_options.filter(
+        (item): item is string => typeof item === "string"
+      )
     : [];
   return {
     ok: true,
     value: {
       creatorUsername:
-        typeof data.creator_username === "string" ? data.creator_username : null,
+        typeof data.creator_username === "string"
+          ? data.creator_username
+          : null,
       maxVideoPostDurationSec:
         typeof data.max_video_post_duration_sec === "number"
           ? data.max_video_post_duration_sec
@@ -298,26 +325,32 @@ export async function initInboxUpload(
   input: { size: number; chunkSize: number; totalChunkCount: number }
 ): Promise<TiktokResult<TiktokUploadTicket>> {
   try {
-    const response = await fetch(`${TIKTOK_API_BASE}/v2/post/publish/inbox/video/init/`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json; charset=UTF-8",
-      },
-      body: JSON.stringify({
-        source_info: {
-          source: "FILE_UPLOAD",
-          video_size: input.size,
-          chunk_size: input.chunkSize,
-          total_chunk_count: input.totalChunkCount,
+    const response = await fetch(
+      `${TIKTOK_API_BASE}/v2/post/publish/inbox/video/init/`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json; charset=UTF-8",
         },
-      }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const payload = (await response.json().catch(() => null)) as
-      | Record<string, unknown>
-      | null;
-    const error = payload?.error as { code?: string; message?: string } | undefined;
+        body: JSON.stringify({
+          source_info: {
+            source: "FILE_UPLOAD",
+            video_size: input.size,
+            chunk_size: input.chunkSize,
+            total_chunk_count: input.totalChunkCount,
+          },
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }
+    );
+    const payload = (await response.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    const error = payload?.error as
+      | { code?: string; message?: string }
+      | undefined;
     if (!response.ok || (error?.code && error.code !== "ok")) {
       return {
         ok: false,
@@ -326,8 +359,10 @@ export async function initInboxUpload(
       };
     }
     const data = (payload?.data ?? {}) as Record<string, unknown>;
-    const publishId = typeof data.publish_id === "string" ? data.publish_id : "";
-    const uploadUrl = typeof data.upload_url === "string" ? data.upload_url : "";
+    const publishId =
+      typeof data.publish_id === "string" ? data.publish_id : "";
+    const uploadUrl =
+      typeof data.upload_url === "string" ? data.upload_url : "";
     if (!publishId || !uploadUrl) {
       return { ok: false, error: "missing_publish_id" };
     }
@@ -382,19 +417,25 @@ export async function fetchPublishStatus(
   publishId: string
 ): Promise<TiktokResult<TiktokPublishStatus>> {
   try {
-    const response = await fetch(`${TIKTOK_API_BASE}/v2/post/publish/status/fetch/`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json; charset=UTF-8",
-      },
-      body: JSON.stringify({ publish_id: publishId }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    const payload = (await response.json().catch(() => null)) as
-      | Record<string, unknown>
-      | null;
-    const error = payload?.error as { code?: string; message?: string } | undefined;
+    const response = await fetch(
+      `${TIKTOK_API_BASE}/v2/post/publish/status/fetch/`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json; charset=UTF-8",
+        },
+        body: JSON.stringify({ publish_id: publishId }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }
+    );
+    const payload = (await response.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    const error = payload?.error as
+      | { code?: string; message?: string }
+      | undefined;
     if (!response.ok || (error?.code && error.code !== "ok")) {
       return {
         ok: false,
@@ -407,7 +448,8 @@ export async function fetchPublishStatus(
       ok: true,
       value: {
         status: typeof data.status === "string" ? data.status : "UNKNOWN",
-        failReason: typeof data.fail_reason === "string" ? data.fail_reason : null,
+        failReason:
+          typeof data.fail_reason === "string" ? data.fail_reason : null,
         uploadedBytes:
           typeof data.uploaded_bytes === "number" ? data.uploaded_bytes : null,
       },

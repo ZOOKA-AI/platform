@@ -21,7 +21,9 @@ export function createFakeRepo() {
 
   const repo: MailRepository = {
     async insertAddress(input) {
-      if (addresses.has(input.localPart)) return null;
+      if (addresses.has(input.localPart)) {
+        return null;
+      }
       counter += 1;
       const record: MailAddressRecord = {
         id: `addr-${counter}`,
@@ -47,7 +49,8 @@ export function createFakeRepo() {
     },
     async listAddresses(organizationId, userId) {
       return [...addresses.values()].filter(
-        (entry) => entry.organizationId === organizationId && entry.userId === userId
+        (entry) =>
+          entry.organizationId === organizationId && entry.userId === userId
       );
     },
     async countAddresses(organizationId, userId) {
@@ -115,7 +118,8 @@ export function createFakeRepo() {
     },
     async listDrafts(organizationId, userId) {
       return [...drafts.values()].filter(
-        (entry) => entry.organizationId === organizationId && entry.userId === userId
+        (entry) =>
+          entry.organizationId === organizationId && entry.userId === userId
       );
     },
     async insertAudit(input) {
@@ -126,7 +130,9 @@ export function createFakeRepo() {
   return { repo, addresses, messages, drafts, audits };
 }
 
-export function makeMessage(overrides: Partial<MailMessageRecord> = {}): MailMessageRecord {
+export function makeMessage(
+  overrides: Partial<MailMessageRecord> = {}
+): MailMessageRecord {
   return {
     id: "msg-1",
     organizationId: "org-a",

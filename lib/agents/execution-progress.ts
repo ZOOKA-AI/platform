@@ -16,12 +16,12 @@ import "server-only";
  * `blocked`, `awaiting_approval`). Nothing is inferred from timing alone.
  */
 
-import { isTerminalStage, pollDelayMs, type ExecutionStage } from "./execution-stage";
+import type { ExecutionStage } from "./execution-stage";
 
-export { isTerminalStage, pollDelayMs } from "./execution-stage";
 export type { ExecutionStage } from "./execution-stage";
+export { isTerminalStage, pollDelayMs } from "./execution-stage";
 
-export type ExecutionRecord = {
+export interface ExecutionRecord {
   status: string;
   startedAt: Date | string | null;
   finishedAt?: Date | string | null;
@@ -30,24 +30,24 @@ export type ExecutionRecord = {
   error?: string | null;
   attempts?: number | null;
   leaseExpiresAt?: Date | string | null;
-};
+}
 
-export type TaskRecord = {
+export interface TaskRecord {
   status: string;
   attempts?: number | null;
   maxAttempts?: number | null;
   approvalRequired?: boolean | null;
-};
+}
 
-export type EvidenceSummary = {
+export interface EvidenceSummary {
   present: boolean;
   tool: string | null;
   /** Number of recorded steps or result keys, when the evidence is shaped like that. */
   size: number | null;
   error: string | null;
-};
+}
 
-export type ExecutionView = {
+export interface ExecutionView {
   stage: ExecutionStage;
   label: string;
   /** Plain-language next step, or null when there is nothing for the reader to do. */
@@ -57,14 +57,22 @@ export type ExecutionView = {
   canRetry: boolean;
   canCancel: boolean;
   retryReason: string | null;
-};
+  /**
+   * The attempt budget is spent on a finished task: retrying would only re-queue it to be
+   * stopped at the limit, so the honest action is a new task with a fresh budget.
+   */
+  canStartNew?: boolean;
+}
 
 const DEFAULT_MAX_ATTEMPTS = 3;
 const SUCCESS = new Set(["completed", "succeeded"]);
 
 function asTime(value: Date | string | null | undefined): number | null {
-  if (!value) return null;
-  const time = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  if (!value) {
+    return null;
+  }
+  const time =
+    value instanceof Date ? value.getTime() : new Date(value).getTime();
   return Number.isFinite(time) ? time : null;
 }
 
@@ -73,7 +81,9 @@ function leaseExpired(execution: ExecutionRecord, now: Date): boolean {
   return expiry !== null && expiry < now.getTime();
 }
 
-export function summariseEvidence(execution: ExecutionRecord | null): EvidenceSummary {
+export function summariseEvidence(
+  execution: ExecutionRecord | null
+): EvidenceSummary {
   const evidence = execution?.evidence;
   const tool = execution?.tool ?? null;
   const error = execution?.error ?? null;
@@ -83,7 +93,12 @@ export function summariseEvidence(execution: ExecutionRecord | null): EvidenceSu
   }
   if (typeof evidence === "string") {
     const trimmed = evidence.trim();
-    return { present: trimmed.length > 0, tool, size: trimmed.length || null, error };
+    return {
+      present: trimmed.length > 0,
+      tool,
+      size: trimmed.length || null,
+      error,
+    };
   }
   if (Array.isArray(evidence)) {
     return { present: evidence.length > 0, tool, size: evidence.length, error };
@@ -95,14 +110,41 @@ export function summariseEvidence(execution: ExecutionRecord | null): EvidenceSu
   return { present: true, tool, size: null, error };
 }
 
-function view(partial: Omit<ExecutionView, "evidenceVerified"> & { evidence: EvidenceSummary }): ExecutionView {
+function view(
+  partial: Omit<ExecutionView, "evidenceVerified"> & {
+    evidence: EvidenceSummary;
+  }
+): ExecutionView {
   return { ...partial, evidenceVerified: partial.evidence.present };
 }
+
+const RESTARTABLE_STAGES = new Set<ExecutionStage>([
+  "failed",
+  "timed_out",
+  "cancelled",
+]);
 
 export function describeExecution(
   execution: ExecutionRecord | null,
   task: TaskRecord,
   now: Date = new Date()
+): ExecutionView {
+  const result = describeExecutionStage(execution, task, now);
+  const attempts = task.attempts ?? execution?.attempts ?? 0;
+  const maxAttempts = task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  return {
+    ...result,
+    canStartNew:
+      !result.canRetry &&
+      attempts >= maxAttempts &&
+      RESTARTABLE_STAGES.has(result.stage),
+  };
+}
+
+function describeExecutionStage(
+  execution: ExecutionRecord | null,
+  task: TaskRecord,
+  now: Date
 ): ExecutionView {
   const attempts = task.attempts ?? execution?.attempts ?? 0;
   const maxAttempts = task.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
@@ -142,11 +184,13 @@ export function describeExecution(
     return view({
       stage: "blocked",
       label: "Blocked: a policy or permission stopped it",
-      hint: evidence.error ?? "The refusal reason is recorded on the execution.",
+      hint:
+        evidence.error ?? "The refusal reason is recorded on the execution.",
       evidence,
       canRetry: false,
       canCancel: true,
-      retryReason: "A retry would hit the same refusal until the cause is changed",
+      retryReason:
+        "A retry would hit the same refusal until the cause is changed",
     });
   }
 
@@ -154,7 +198,10 @@ export function describeExecution(
     return view({
       stage: "queued",
       label: task.status === "pending" ? "Queued" : "No execution recorded yet",
-      hint: task.status === "pending" ? "A worker will claim this on its next poll." : null,
+      hint:
+        task.status === "pending"
+          ? "A worker will claim this on its next poll."
+          : null,
       evidence,
       canRetry: false,
       canCancel: task.status === "pending",
@@ -162,7 +209,10 @@ export function describeExecution(
     });
   }
 
-  const running = task.status === "running" || execution.status === "running" || execution.status === "claimed";
+  const running =
+    task.status === "running" ||
+    execution.status === "running" ||
+    execution.status === "claimed";
   if (running && leaseExpired(execution, now)) {
     return view({
       stage: "stalled",
@@ -207,7 +257,9 @@ export function describeExecution(
       label: evidence.present
         ? "Completed, evidence recorded"
         : "Reported completed, but no evidence was recorded",
-      hint: evidence.present ? null : "Nothing in the record proves the tool ran, so treat this as unverified.",
+      hint: evidence.present
+        ? null
+        : "Nothing in the record proves the tool ran, so treat this as unverified.",
       evidence,
       canRetry: false,
       canCancel: false,
@@ -218,7 +270,9 @@ export function describeExecution(
   if (running) {
     return view({
       stage: "running",
-      label: execution.tool ? `Running ${execution.tool}` : "Claimed by a worker",
+      label: execution.tool
+        ? `Running ${execution.tool}`
+        : "Claimed by a worker",
       hint: null,
       evidence,
       canRetry: false,
@@ -248,7 +302,9 @@ export function executionLine(view: ExecutionView): string {
     case "awaiting_approval":
       return "Waiting for approval before it can run.";
     case "completed":
-      return view.evidenceVerified ? `Completed. ${view.evidence.tool ? `${view.evidence.tool} ` : ""}evidence is recorded.` : "Reported completed, but no evidence was recorded.";
+      return view.evidenceVerified
+        ? `Completed. ${view.evidence.tool ? `${view.evidence.tool} ` : ""}evidence is recorded.`
+        : "Reported completed, but no evidence was recorded.";
     case "failed":
       return view.evidence.error ? `Failed: ${view.evidence.error}` : "Failed.";
     case "timed_out":
@@ -259,5 +315,9 @@ export function executionLine(view: ExecutionView): string {
       return `Blocked. ${view.hint ?? ""}`.trim();
     case "stalled":
       return "Stalled: the worker stopped reporting.";
+    default: {
+      const unhandled: never = view.stage;
+      throw new Error(`Unhandled execution stage: ${unhandled}`);
+    }
   }
 }

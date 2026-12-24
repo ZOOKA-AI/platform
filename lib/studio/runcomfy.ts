@@ -42,7 +42,12 @@ export class RunComfyError extends Error {
   /** The provider's own numeric code when it sent one (400001, 400002, 400004, 403001, 404001). */
   readonly providerCode: number | null;
 
-  constructor(code: RunComfyErrorCode, detail: string, status: number | null = null, providerCode: number | null = null) {
+  constructor(
+    code: RunComfyErrorCode,
+    detail: string,
+    status: number | null = null,
+    providerCode: number | null = null
+  ) {
     super(detail.slice(0, 300));
     this.name = "RunComfyError";
     this.code = code;
@@ -51,7 +56,7 @@ export class RunComfyError extends Error {
   }
 }
 
-export type RunComfyModel = {
+export interface RunComfyModel {
   modelId: string;
   displayName: string;
   categories: string[];
@@ -62,22 +67,28 @@ export type RunComfyModel = {
   requiredInputs: string[];
   inputs?: string[];
   supportedBatchSize: number[];
-};
+}
 
-export type RunComfySubmitReceipt = {
+export interface RunComfySubmitReceipt {
   requestId: string;
   statusUrl: string | null;
   resultUrl: string | null;
   cancelUrl: string | null;
-};
+}
 
-export type RunComfyStatus = {
+export interface RunComfyStatus {
   requestId: string;
-  status: "in_queue" | "in_progress" | "completed" | "cancelled" | "succeeded" | "failed";
+  status:
+    | "in_queue"
+    | "in_progress"
+    | "completed"
+    | "cancelled"
+    | "succeeded"
+    | "failed";
   queuePosition: number | null;
-};
+}
 
-export type RunComfyResult = {
+export interface RunComfyResult {
   requestId: string;
   status: "succeeded" | "failed" | "in_queue" | "in_progress" | "cancelled";
   output: unknown;
@@ -85,47 +96,70 @@ export type RunComfyResult = {
   costUsd: number | null;
   createdAt: string | null;
   finishedAt: string | null;
-};
+}
 
-export type RunComfyBalance = {
+export interface RunComfyBalance {
   balanceUsd: number;
   balanceMicrodollars: number;
   currency: string;
-};
+}
 
-type CallOptions = {
+interface CallOptions {
   fetchImpl?: typeof fetch;
   token?: string | null;
   timeoutMs?: number;
   /** Retries for the cases where retrying is safe: 429, 5xx, and a dropped connection. */
   retries?: number;
-};
+}
 
 /** Reads the token on the server. A public variable would ship it to a browser, so it is not accepted. */
-export function runcomfyToken(env: Record<string, string | undefined> = process.env): string | null {
+export function runcomfyToken(
+  env: Record<string, string | undefined> = process.env
+): string | null {
   const token = env.RUNCOMFY_API_TOKEN?.trim();
   return token ? token : null;
 }
 
-export function isRunComfyConfigured(env: Record<string, string | undefined> = process.env): boolean {
+export function isRunComfyConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
   return runcomfyToken(env) !== null;
 }
 
 /** Removes the token from anything on its way to a log, a response, or a report. */
 function sanitise(text: string, token: string | null): string {
   let clean = text;
-  if (token) clean = clean.split(token).join("[redacted]");
+  if (token) {
+    clean = clean.split(token).join("[redacted]");
+  }
   // A Bearer header echoed back by a proxy is the same leak in a different shape.
-  return clean.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/g, "Bearer [redacted]").slice(0, 300);
+  return clean
+    .replace(/Bearer\s+[A-Za-z0-9._-]{8,}/g, "Bearer [redacted]")
+    .slice(0, 300);
 }
 
-function classify(status: number, providerCode: number | null): RunComfyErrorCode {
-  if (providerCode === 400002) return "insufficient_balance";
-  if (providerCode === 400004 || status === 401) return "unauthorized";
-  if (providerCode === 403001 || status === 403) return "unauthorized";
-  if (providerCode === 404001 || status === 404) return "not_found";
-  if (status === 429) return "rate_limited";
-  if (status >= 500) return "provider_unavailable";
+function classify(
+  status: number,
+  providerCode: number | null
+): RunComfyErrorCode {
+  if (providerCode === 400_002) {
+    return "insufficient_balance";
+  }
+  if (providerCode === 400_004 || status === 401) {
+    return "unauthorized";
+  }
+  if (providerCode === 403_001 || status === 403) {
+    return "unauthorized";
+  }
+  if (providerCode === 404_001 || status === 404) {
+    return "not_found";
+  }
+  if (status === 429) {
+    return "rate_limited";
+  }
+  if (status >= 500) {
+    return "provider_unavailable";
+  }
   return "invalid_request";
 }
 
@@ -136,7 +170,10 @@ async function callJson<T>(
 ): Promise<T> {
   const token = options.token ?? runcomfyToken();
   if (!token) {
-    throw new RunComfyError("not_configured", "RUNCOMFY_API_TOKEN is not set on the server");
+    throw new RunComfyError(
+      "not_configured",
+      "RUNCOMFY_API_TOKEN is not set on the server"
+    );
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -168,7 +205,10 @@ async function callJson<T>(
       } catch {
         throw new RunComfyError(
           "bad_response",
-          sanitise(`provider returned non-JSON (${response.status}): ${text.slice(0, 120)}`, token),
+          sanitise(
+            `provider returned non-JSON (${response.status}): ${text.slice(0, 120)}`,
+            token
+          ),
           response.status
         );
       }
@@ -176,7 +216,11 @@ async function callJson<T>(
       if (!response.ok) {
         const record = (body ?? {}) as Record<string, unknown>;
         const providerCode =
-          typeof record.code === "number" ? record.code : typeof record.error_code === "number" ? (record.error_code as number) : null;
+          typeof record.code === "number"
+            ? record.code
+            : typeof record.error_code === "number"
+              ? (record.error_code as number)
+              : null;
         const detail =
           typeof record.message === "string"
             ? record.message
@@ -185,23 +229,40 @@ async function callJson<T>(
               : `HTTP ${response.status}`;
         const code = classify(response.status, providerCode);
         // 429 and 5xx are the only codes worth a second attempt.
-        if ((code === "rate_limited" || code === "provider_unavailable") && attempt < retries) {
-          lastError = new RunComfyError(code, sanitise(detail, token), response.status, providerCode);
-          await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** attempt));
+        if (
+          (code === "rate_limited" || code === "provider_unavailable") &&
+          attempt < retries
+        ) {
+          lastError = new RunComfyError(
+            code,
+            sanitise(detail, token),
+            response.status,
+            providerCode
+          );
+          await new Promise((resolve) =>
+            setTimeout(resolve, 400 * 2 ** attempt)
+          );
           continue;
         }
-        throw new RunComfyError(code, sanitise(detail, token), response.status, providerCode);
+        throw new RunComfyError(
+          code,
+          sanitise(detail, token),
+          response.status,
+          providerCode
+        );
       }
 
       return body as T;
     } catch (error) {
       clearTimeout(timer);
       if (error instanceof RunComfyError) {
-        if (error.code === "rate_limited" || error.code === "provider_unavailable") {
-          if (attempt < retries) {
-            lastError = error;
-            continue;
-          }
+        if (
+          (error.code === "rate_limited" ||
+            error.code === "provider_unavailable") &&
+          attempt < retries
+        ) {
+          lastError = error;
+          continue;
         }
         throw error;
       }
@@ -209,66 +270,131 @@ async function callJson<T>(
       const message = error instanceof Error ? error.message : String(error);
       lastError = new RunComfyError(
         aborted ? "timeout" : "provider_unavailable",
-        sanitise(`${aborted ? "request timed out" : "network failure"}: ${message}`, token)
+        sanitise(
+          `${aborted ? "request timed out" : "network failure"}: ${message}`,
+          token
+        )
       );
-      if (attempt < retries) continue;
+      if (attempt < retries) {
+        continue;
+      }
       throw lastError;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  throw lastError ?? new RunComfyError("provider_unavailable", "request failed");
+  throw (
+    lastError ?? new RunComfyError("provider_unavailable", "request failed")
+  );
 }
 
 function toModel(raw: Record<string, unknown>): RunComfyModel {
-  const unit = raw.price_unit === "second" ? "second" : raw.price_unit === "output" ? "output" : null;
+  const unit =
+    raw.price_unit === "second"
+      ? "second"
+      : raw.price_unit === "output"
+        ? "output"
+        : null;
   return {
     modelId: String(raw.model_id ?? ""),
     displayName: String(raw.display_name ?? raw.model_id ?? ""),
-    categories: Array.isArray(raw.categories) ? raw.categories.map((entry) => String(entry)) : [],
+    categories: Array.isArray(raw.categories)
+      ? raw.categories.map((entry) => String(entry))
+      : [],
     kind: String(raw.kind ?? ""),
-    basePriceUsd: typeof raw.base_price_usd === "number" ? raw.base_price_usd : null,
+    basePriceUsd:
+      typeof raw.base_price_usd === "number" ? raw.base_price_usd : null,
     priceUnit: unit,
     pricingNote: typeof raw.pricing_note === "string" ? raw.pricing_note : null,
-    inputs: Array.isArray(raw.inputs) ? raw.inputs.filter((key): key is string => typeof key === "string") : undefined,
-    requiredInputs: Array.isArray(raw.required_inputs) ? raw.required_inputs.map((entry) => String(entry)) : [],
+    inputs: Array.isArray(raw.inputs)
+      ? raw.inputs.filter((key): key is string => typeof key === "string")
+      : undefined,
+    requiredInputs: Array.isArray(raw.required_inputs)
+      ? raw.required_inputs.map((entry) => String(entry))
+      : [],
     supportedBatchSize: Array.isArray(raw.supported_batch_size)
-      ? raw.supported_batch_size.filter((entry): entry is number => typeof entry === "number")
+      ? raw.supported_batch_size.filter(
+          (entry): entry is number => typeof entry === "number"
+        )
       : [],
   };
 }
 
 /** Lists models the account can run. Free: discovery is not inference. */
 export async function listModels(
-  input: { search?: string; category?: string; kind?: string; limit?: number; offset?: number } = {},
+  input: {
+    search?: string;
+    category?: string;
+    kind?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
   options: CallOptions = {}
 ): Promise<{ models: RunComfyModel[]; total: number }> {
   const params = new URLSearchParams();
-  if (input.search) params.set("search", input.search);
-  if (input.category) params.set("category", input.category);
-  if (input.kind) params.set("kind", input.kind);
+  if (input.search) {
+    params.set("search", input.search);
+  }
+  if (input.category) {
+    params.set("category", input.category);
+  }
+  if (input.kind) {
+    params.set("kind", input.kind);
+  }
   params.set("limit", String(Math.min(Math.max(input.limit ?? 50, 1), 500)));
-  if (input.offset) params.set("offset", String(input.offset));
+  if (input.offset) {
+    params.set("offset", String(input.offset));
+  }
 
-  const body = await callJson<Record<string, unknown>>(`/v1/models?${params.toString()}`, {}, options);
-  const models = Array.isArray(body.models) ? body.models.map((entry) => toModel(entry as Record<string, unknown>)) : [];
-  return { models, total: typeof body.total === "number" ? body.total : models.length };
+  const body = await callJson<Record<string, unknown>>(
+    `/v1/models?${params.toString()}`,
+    {},
+    options
+  );
+  const models = Array.isArray(body.models)
+    ? body.models.map((entry) => toModel(entry as Record<string, unknown>))
+    : [];
+  return {
+    models,
+    total: typeof body.total === "number" ? body.total : models.length,
+  };
 }
 
 /** One model's full record, including the input schema the request body must match. */
-export async function getModel(modelId: string, options: CallOptions = {}): Promise<Record<string, unknown>> {
-  if (!modelId.trim()) throw new RunComfyError("invalid_request", "model id is empty");
-  return callJson<Record<string, unknown>>(`/v1/models/${encodeURIComponent(modelId)}`, {}, options);
+export async function getModel(
+  modelId: string,
+  options: CallOptions = {}
+): Promise<Record<string, unknown>> {
+  if (!modelId.trim()) {
+    throw new RunComfyError("invalid_request", "model id is empty");
+  }
+  return callJson<Record<string, unknown>>(
+    `/v1/models/${encodeURIComponent(modelId)}`,
+    {},
+    options
+  );
 }
 
 /** The single wallet behind every RunComfy product. Free to read. */
-export async function getBalance(options: CallOptions = {}): Promise<RunComfyBalance> {
-  const body = await callJson<Record<string, unknown>>("/v2/balance", { base: RUNCOMFY_CORE_BASE }, options);
-  const micro = typeof body.balance_microdollars === "number" ? body.balance_microdollars : 0;
+export async function getBalance(
+  options: CallOptions = {}
+): Promise<RunComfyBalance> {
+  const body = await callJson<Record<string, unknown>>(
+    "/v2/balance",
+    { base: RUNCOMFY_CORE_BASE },
+    options
+  );
+  const micro =
+    typeof body.balance_microdollars === "number"
+      ? body.balance_microdollars
+      : 0;
   return {
     balanceMicrodollars: micro,
-    balanceUsd: typeof body.balance_usd === "number" ? body.balance_usd : micro / 1_000_000,
+    balanceUsd:
+      typeof body.balance_usd === "number"
+        ? body.balance_usd
+        : micro / 1_000_000,
     currency: typeof body.currency === "string" ? body.currency : "USD",
   };
 }
@@ -285,14 +411,22 @@ export async function submitRequest(
   payload: Record<string, unknown>,
   options: CallOptions = {}
 ): Promise<RunComfySubmitReceipt> {
-  if (!modelId.trim()) throw new RunComfyError("invalid_request", "model id is empty");
+  if (!modelId.trim()) {
+    throw new RunComfyError("invalid_request", "model id is empty");
+  }
   const body = await callJson<Record<string, unknown>>(
     `/v1/models/${encodeURIComponent(modelId)}`,
-    { method: "POST", body: JSON.stringify(payload), base: RUNCOMFY_MODEL_BASE },
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      base: RUNCOMFY_MODEL_BASE,
+    },
     { ...options, retries: 0 }
   );
   const requestId = String(body.request_id ?? "");
-  if (!requestId) throw new RunComfyError("bad_response", "provider returned no request_id");
+  if (!requestId) {
+    throw new RunComfyError("bad_response", "provider returned no request_id");
+  }
   return {
     requestId,
     statusUrl: typeof body.status_url === "string" ? body.status_url : null,
@@ -301,28 +435,46 @@ export async function submitRequest(
   };
 }
 
-export async function requestStatus(requestId: string, options: CallOptions = {}): Promise<RunComfyStatus> {
-  if (!requestId.trim()) throw new RunComfyError("invalid_request", "request id is empty");
+export async function requestStatus(
+  requestId: string,
+  options: CallOptions = {}
+): Promise<RunComfyStatus> {
+  if (!requestId.trim()) {
+    throw new RunComfyError("invalid_request", "request id is empty");
+  }
   const body = await callJson<Record<string, unknown>>(
     `/v1/requests/${encodeURIComponent(requestId)}/status`,
     {},
     options
   );
   const status = String(body.status ?? "");
-  const allowed = ["in_queue", "in_progress", "completed", "cancelled", "succeeded", "failed"] as const;
+  const allowed = [
+    "in_queue",
+    "in_progress",
+    "completed",
+    "cancelled",
+    "succeeded",
+    "failed",
+  ] as const;
   if (!allowed.includes(status as (typeof allowed)[number])) {
     throw new RunComfyError("bad_response", `unknown status "${status}"`);
   }
   return {
     requestId: String(body.request_id ?? requestId),
     status: status as RunComfyStatus["status"],
-    queuePosition: typeof body.queue_position === "number" ? body.queue_position : null,
+    queuePosition:
+      typeof body.queue_position === "number" ? body.queue_position : null,
   };
 }
 
 /** Fetches the result, asking for the real charge so a report can state what it cost rather than guess. */
-export async function requestResult(requestId: string, options: CallOptions = {}): Promise<RunComfyResult> {
-  if (!requestId.trim()) throw new RunComfyError("invalid_request", "request id is empty");
+export async function requestResult(
+  requestId: string,
+  options: CallOptions = {}
+): Promise<RunComfyResult> {
+  if (!requestId.trim()) {
+    throw new RunComfyError("invalid_request", "request id is empty");
+  }
   const body = await callJson<Record<string, unknown>>(
     `/v1/requests/${encodeURIComponent(requestId)}/result?include_cost=true`,
     {},
@@ -344,7 +496,9 @@ export async function cancelRequest(
   requestId: string,
   options: CallOptions = {}
 ): Promise<{ outcome: "cancelled" | "not_cancellable" | "unknown" }> {
-  if (!requestId.trim()) throw new RunComfyError("invalid_request", "request id is empty");
+  if (!requestId.trim()) {
+    throw new RunComfyError("invalid_request", "request id is empty");
+  }
   const body = await callJson<Record<string, unknown>>(
     `/v1/requests/${encodeURIComponent(requestId)}/cancel`,
     { method: "POST" },
@@ -352,7 +506,10 @@ export async function cancelRequest(
   );
   const outcome = String(body.outcome ?? "");
   return {
-    outcome: outcome === "cancelled" || outcome === "not_cancellable" ? outcome : "unknown",
+    outcome:
+      outcome === "cancelled" || outcome === "not_cancellable"
+        ? outcome
+        : "unknown",
   };
 }
 
@@ -377,8 +534,15 @@ export async function probeConnection(options: CallOptions = {}): Promise<{
     ]);
     const categories = new Set<string>();
     if (catalog.models.length > 0) {
-      const detailed = await listModels({ limit: 50 }, options).catch(() => ({ models: [], total: 0 }));
-      for (const model of detailed.models) for (const category of model.categories) categories.add(category);
+      const detailed = await listModels({ limit: 50 }, options).catch(() => ({
+        models: [],
+        total: 0,
+      }));
+      for (const model of detailed.models) {
+        for (const category of model.categories) {
+          categories.add(category);
+        }
+      }
     }
     return {
       connected: true,

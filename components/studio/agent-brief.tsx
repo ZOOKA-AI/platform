@@ -93,7 +93,9 @@ export function AgentBrief() {
               <button
                 className={styles.secondary}
                 disabled={!brief.trim()}
-                onClick={() => void copy()}
+                onClick={() => {
+                  copy();
+                }}
                 type="button"
               >
                 <Copy size={16} /> نسخ المسودة

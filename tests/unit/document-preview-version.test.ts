@@ -111,29 +111,72 @@ describe("saved document preview version", () => {
   it.each([
     { label: "not loaded", versions: undefined },
     { label: "empty result", versions: [] },
-  ])(
-    "keeps absent saved versions unverified ($label)",
-    ({ versions }) => {
-      mocks.versions = versions;
-
-      const html = renderPreview();
-
-      expect(html).toContain("NOT_VERIFIED");
-      expect(html).toContain("No saved content");
-      expect(mocks.editorContent).not.toHaveBeenCalled();
-    }
-  );
-
-  it("does not show old content when the latest saved version is empty", () => {
-    mocks.versions = [
-      version(1, "Old document", "Previously saved text"),
-      version(2, "Empty revision", "   "),
-    ];
+  ])("keeps absent saved versions unverified ($label)", ({ versions }) => {
+    mocks.versions = versions;
 
     const html = renderPreview();
 
     expect(html).toContain("NOT_VERIFIED");
-    expect(html).not.toContain("Previously saved text");
+    expect(html).toContain("No saved content");
     expect(mocks.editorContent).not.toHaveBeenCalled();
   });
+
+  it.each(["", "   "])(
+    "shows the latest saved empty manual revision (%j)",
+    (content) => {
+      mocks.versions = [
+        version(1, "Old document", "Previously saved text"),
+        version(2, "Empty revision", content),
+      ];
+
+      const html = renderPreview();
+
+      expect(html).not.toContain("NOT_VERIFIED");
+      expect(html).toContain("Empty revision");
+      expect(html).not.toContain("Previously saved text");
+      expect(mocks.editorContent).toHaveBeenCalledWith(content);
+    }
+  );
+
+  it("keeps a revision with missing content unverified", () => {
+    mocks.versions = [{ ...version(1, "Missing content", ""), content: null }];
+
+    const html = renderPreview();
+
+    expect(html).toContain("NOT_VERIFIED");
+    expect(mocks.editorContent).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "   "])(
+    "keeps an isolated title-only revision unverified (%j)",
+    (content) => {
+      mocks.versions = [version(1, "Title only", content)];
+
+      const html = renderPreview();
+
+      expect(html).toContain("NOT_VERIFIED");
+      expect(mocks.editorContent).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["same timestamp", "newer timestamp", "different document"])(
+    "does not use invalid content history as evidence for an empty revision (%s)",
+    (history) => {
+      const prior = version(
+        history === "newer timestamp" ? 3 : 2,
+        "Unrelated history",
+        "Existing text"
+      );
+      if (history === "different document") {
+        prior.id = "88888888-8888-4888-8888-888888888888";
+        prior.createdAt = new Date(Date.UTC(2026, 11, 8, 0, 0, 1));
+      }
+      mocks.versions = [prior, version(2, "Empty revision", "")];
+
+      const html = renderPreview();
+
+      expect(html).toContain("NOT_VERIFIED");
+      expect(mocks.editorContent).not.toHaveBeenCalled();
+    }
+  );
 });

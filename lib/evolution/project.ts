@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq } from "drizzle-orm";
 
-import * as queriesModule from "@/lib/db/queries";
+import { db as queriesModuleDb } from "@/lib/db/queries";
 import { agentProject } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 
@@ -14,7 +14,7 @@ export async function ensureEvolutionProject(
 ): Promise<string> {
   // Inside a commander scope (scheduler trigger) use its tenant transaction; otherwise the request's.
   const db =
-    (commanderActiveDb() as typeof queriesModule.db | null) ?? queriesModule.db;
+    (commanderActiveDb() as typeof queriesModuleDb | null) ?? queriesModuleDb;
   await db
     .insert(agentProject)
     .values({
@@ -35,6 +35,8 @@ export async function ensureEvolutionProject(
       )
     )
     .limit(1);
-  if (!row) throw new Error("evolution_project_unavailable");
+  if (!row) {
+    throw new Error("evolution_project_unavailable");
+  }
   return row.id;
 }

@@ -13,7 +13,8 @@ import { afterEach, describe, test } from "vitest";
  * exists because an unconditional foreign key broke exactly that case.
  */
 
-const migration = (name: string) => readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
+const migration = (name: string) =>
+  readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
 
 /**
  * The tables 0041 links to. Kept to the minimum so the test stays about 0041 rather than about
@@ -29,7 +30,9 @@ async function base(pg: PGlite) {
 async function apply(pg: PGlite, sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await pg.exec(statement);
+    if (statement) {
+      await pg.exec(statement);
+    }
   }
 }
 
@@ -45,7 +48,9 @@ afterEach(async () => {
 describe("0041 with the hosted-site table present", () => {
   test("creates the project table and the optional link", async () => {
     pg = new PGlite();
-    await pg.exec(`CREATE TABLE "Project" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "name" text)`);
+    await pg.exec(
+      `CREATE TABLE "Project" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid(), "name" text)`
+    );
     await base(pg);
     await apply(pg, migration("pending/0041_workspace_projects.sql"));
 

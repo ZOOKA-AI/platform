@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const runInTenantTransaction = vi.fn(async (_ctx: unknown, work: () => Promise<unknown>) => work());
+const runInTenantTransaction = vi.fn(
+  async (_ctx: unknown, work: () => Promise<unknown>) => work()
+);
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantTransaction }));
 
 const resolveCaller = vi.fn();
@@ -13,7 +15,9 @@ vi.mock("@/lib/db/tenant", () => ({
   TenantScopeError: class extends Error {},
 }));
 
-const { withCommanderScope, withCommanderTenant } = await import("@/lib/agents/commander-scope");
+const { withCommanderScope, withCommanderTenant } = await import(
+  "@/lib/agents/commander-scope"
+);
 
 describe("commander tenant scope carries the user", () => {
   beforeEach(() => {
@@ -22,7 +26,12 @@ describe("commander tenant scope carries the user", () => {
   });
 
   it("passes the owner's user id so app_platform_org() can honour the organisation", async () => {
-    resolveCaller.mockResolvedValue({ kind: "owner", userId: "u-1", organizationId: "org-1", role: "owner" });
+    resolveCaller.mockResolvedValue({
+      kind: "owner",
+      userId: "u-1",
+      organizationId: "org-1",
+      role: "owner",
+    });
     const handler = withCommanderTenant(async () => new Response("ok"));
     await handler(new Request("https://x.test/api"));
     expect(runInTenantTransaction).toHaveBeenCalledWith(
@@ -32,7 +41,10 @@ describe("commander tenant scope carries the user", () => {
   });
 
   it("keeps agent callers without a user", async () => {
-    resolveCaller.mockResolvedValue({ kind: "agent", agent: { id: "a-1", organizationId: "org-2" } });
+    resolveCaller.mockResolvedValue({
+      kind: "agent",
+      agent: { id: "a-1", organizationId: "org-2" },
+    });
     const handler = withCommanderTenant(async () => new Response("ok"));
     await handler(new Request("https://x.test/api"));
     expect(runInTenantTransaction).toHaveBeenCalledWith(

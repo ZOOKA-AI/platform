@@ -1,6 +1,12 @@
 "use client";
 
-import { Check, ChevronDown, Chrome, Loader2, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Chrome,
+  Loader2,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { isPlatformToolName } from "@/lib/ai/platform-cards";
 import type { ChatMessage } from "@/lib/types";
@@ -8,18 +14,21 @@ import { cn } from "@/lib/utils";
 
 type StepState = "running" | "done" | "error";
 
-type Step = {
+interface Step {
   id: string;
   label: string;
   detail: string;
   state: StepState;
-};
+}
 
 const TOOL_LABELS: Record<string, { ar: string; en: string }> = {
   searchWeb: { ar: "بحث في الويب", en: "Searching the web" },
   generateImage: { ar: "توليد صورة", en: "Generating an image" },
   readUrl: { ar: "قراءة صفحة ويب", en: "Reading a web page" },
-  searchGoogleDrive: { ar: "بحث في Google Drive", en: "Searching Google Drive" },
+  searchGoogleDrive: {
+    ar: "بحث في Google Drive",
+    en: "Searching Google Drive",
+  },
   readGoogleDriveFile: { ar: "قراءة ملف من Drive", en: "Reading a Drive file" },
   searchGmail: { ar: "بحث في Gmail", en: "Searching Gmail" },
   readGmailMessage: { ar: "قراءة رسالة بريد", en: "Reading an email" },
@@ -27,7 +36,10 @@ const TOOL_LABELS: Record<string, { ar: string; en: string }> = {
   createDocument: { ar: "إنشاء مستند", en: "Creating a document" },
   updateDocument: { ar: "تحديث مستند", en: "Updating a document" },
   requestSuggestions: { ar: "اقتراح تحسينات", en: "Drafting suggestions" },
-  runN8nWorkflow: { ar: "تشغيل workflow في n8n", en: "Running an n8n workflow" },
+  runN8nWorkflow: {
+    ar: "تشغيل workflow في n8n",
+    en: "Running an n8n workflow",
+  },
   getWeather: { ar: "جلب حالة الطقس", en: "Checking the weather" },
 };
 
@@ -165,7 +177,9 @@ export function AgentActivity({
   }
 
   const doneCount = steps.filter((step) => step.state === "done").length;
-  const runningStep = [...steps].reverse().find((step) => step.state === "running");
+  const runningStep = [...steps]
+    .reverse()
+    .find((step) => step.state === "running");
 
   return (
     <div
@@ -173,10 +187,10 @@ export function AgentActivity({
       data-testid="agent-activity"
     >
       {open ? (
-        <div className="w-[min(21rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-border bg-background shadow-lg">
-          <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2">
+        <div className="border-border bg-background w-[min(21rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border shadow-lg">
+          <div className="border-border bg-muted/40 flex items-center justify-between gap-2 border-b px-3 py-2">
             <span className="flex items-center gap-2 text-xs font-medium">
-              <Chrome className="size-4 text-primary" />
+              <Chrome className="text-primary size-4" />
               {isArabic ? "متصفح الوكيل" : "Agent browser"}
             </span>
             <button
@@ -202,7 +216,7 @@ export function AgentActivity({
                     ) : step.state === "error" ? (
                       <TriangleAlert className="size-3.5 text-amber-600" />
                     ) : (
-                      <Loader2 className="size-3.5 animate-spin text-primary" />
+                      <Loader2 className="text-primary size-3.5 animate-spin" />
                     )}
                   </span>
                   <span className="min-w-0 grow">
@@ -210,7 +224,7 @@ export function AgentActivity({
                       {step.label}
                     </span>
                     {step.detail ? (
-                      <span className="block truncate text-[11px] text-muted-foreground">
+                      <span className="text-muted-foreground block truncate text-[11px]">
                         {step.detail}
                       </span>
                     ) : null}
@@ -219,13 +233,13 @@ export function AgentActivity({
               ))
             )}
             {currentText ? (
-              <p className="border-border border-t pt-2 text-[11px] text-muted-foreground">
+              <p className="border-border text-muted-foreground border-t pt-2 text-[11px]">
                 {currentText.slice(0, 220)}
                 {currentText.length > 220 ? "…" : ""}
               </p>
             ) : null}
           </div>
-          <div className="flex items-center justify-between border-border border-t px-3 py-1.5 text-[11px] text-muted-foreground">
+          <div className="border-border text-muted-foreground flex items-center justify-between border-t px-3 py-1.5 text-[11px]">
             <span>
               {isArabic
                 ? `${doneCount} خطوة مكتملة · ${elapsed}ث`
@@ -245,22 +259,20 @@ export function AgentActivity({
       ) : null}
 
       <button
-        aria-label={
-          isArabic ? "متابعة عمل الوكيل" : "Follow the agent's work"
-        }
+        aria-label={isArabic ? "متابعة عمل الوكيل" : "Follow the agent's work"}
         className={cn(
-          "relative flex size-11 items-center justify-center rounded-full border border-border bg-background text-primary shadow-lg transition-transform hover:scale-105"
+          "border-border bg-background text-primary relative flex size-11 items-center justify-center rounded-full border shadow-lg transition-transform hover:scale-105"
         )}
         onClick={() => setOpen((value) => !value)}
         type="button"
       >
         <Chrome className="size-5" />
         <span className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center">
-          <span className="absolute inline-flex size-3.5 animate-ping rounded-full bg-primary/60" />
-          <span className="relative inline-flex size-2 rounded-full bg-primary" />
+          <span className="bg-primary/60 absolute inline-flex size-3.5 animate-ping rounded-full" />
+          <span className="bg-primary relative inline-flex size-2 rounded-full" />
         </span>
         {steps.length > 0 ? (
-          <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground">
+          <span className="bg-primary text-primary-foreground absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full text-[10px]">
             {steps.length}
           </span>
         ) : null}

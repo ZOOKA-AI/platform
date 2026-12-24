@@ -30,14 +30,16 @@ const COPY = {
     badge: "الحسابات الرسمية · Official Accounts",
     title: "حسابات ZOOKA-AI الرسمية",
     lead: "منظومة ذكاء اصطناعي تجمع الوكلاء الأذكياء والأتمتة وتطوير البرمجيات واستوديوهات الصور والفيديو في منصة واحدة.",
-    notice: "هذه القائمة هي المرجع الوحيد للحسابات الرسمية. أي حساب غير مذكور هنا لا يمثّل ZOOKA-AI. للتواصل:",
+    notice:
+      "هذه القائمة هي المرجع الوحيد للحسابات الرسمية. أي حساب غير مذكور هنا لا يمثّل ZOOKA-AI. للتواصل:",
     footer: "ZOOKA-AI · تقنية بإيمان، تقدّم بأخلاق ·",
   },
   en: {
     badge: "Official Accounts · الحسابات الرسمية",
     title: "Official ZOOKA-AI accounts",
     lead: "One AI platform for intelligent agents, automation, software development, and image and video studios.",
-    notice: "This list is the only reference for official accounts. Any account not listed here does not represent ZOOKA-AI. Contact:",
+    notice:
+      "This list is the only reference for official accounts. Any account not listed here does not represent ZOOKA-AI. Contact:",
     footer: "ZOOKA-AI · Technology with faith, progress with ethics ·",
   },
 } as const;
@@ -70,46 +72,50 @@ async function SocialContent() {
     <>
       <SiteHeader lang={lang} />
       <main
-      className="mx-auto flex min-h-dvh w-full min-w-0 max-w-3xl flex-col gap-10 px-4 py-10 sm:px-6 sm:py-14"
-      dir={lang === "ar" ? "rtl" : "ltr"}
-      lang={lang}
-    >
-      <script
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: static JSON-LD
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        type="application/ld+json"
-      />
+        className="mx-auto flex min-h-dvh w-full max-w-3xl min-w-0 flex-col gap-10 px-4 py-10 sm:px-6 sm:py-14"
+        dir={lang === "ar" ? "rtl" : "ltr"}
+        lang={lang}
+      >
+        <script
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: static JSON-LD
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          type="application/ld+json"
+        />
 
-      <header className="flex flex-col gap-4 text-center">
-        <span className="mx-auto w-fit rounded-full border px-3 py-1 text-muted-foreground text-xs">
-          {c.badge}
-        </span>
-        <h1 className="font-semibold text-2xl sm:text-3xl">{c.title}</h1>
-        <p className="text-muted-foreground text-sm leading-relaxed">
-          {c.lead}
-        </p>
-        <p className="text-muted-foreground text-sm leading-relaxed" dir="ltr" lang="en">
-          ZOOKA-AI | Beyond Artificial Intelligence.
-        </p>
-        <p className="mx-auto max-w-xl text-muted-foreground text-sm leading-relaxed">
-          {c.notice}{" "}
-          <a className="underline" href="mailto:info@zooka-ai.com">
-            info@zooka-ai.com
-          </a>
-        </p>
-      </header>
+        <header className="flex flex-col gap-4 text-center">
+          <span className="text-muted-foreground mx-auto w-fit rounded-full border px-3 py-1 text-xs">
+            {c.badge}
+          </span>
+          <h1 className="text-2xl font-semibold sm:text-3xl">{c.title}</h1>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            {c.lead}
+          </p>
+          <p
+            className="text-muted-foreground text-sm leading-relaxed"
+            dir="ltr"
+            lang="en"
+          >
+            ZOOKA-AI | Beyond Artificial Intelligence.
+          </p>
+          <p className="text-muted-foreground mx-auto max-w-xl text-sm leading-relaxed">
+            {c.notice}{" "}
+            <a className="underline" href="mailto:info@zooka-ai.com">
+              info@zooka-ai.com
+            </a>
+          </p>
+        </header>
 
-      <SocialHub lang={lang} />
+        <SocialHub lang={lang} />
 
-      <footer className="border-t pt-6 text-center text-muted-foreground text-xs">
-        <p>
-          {c.footer}{" "}
-          <a className="underline" href="https://zooka-ai.com">
-            zooka-ai.com
-          </a>
-        </p>
-      </footer>
-    </main>
+        <footer className="text-muted-foreground border-t pt-6 text-center text-xs">
+          <p>
+            {c.footer}{" "}
+            <a className="underline" href="https://zooka-ai.com">
+              zooka-ai.com
+            </a>
+          </p>
+        </footer>
+      </main>
     </>
   );
 }

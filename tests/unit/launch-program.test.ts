@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { LAUNCH_PROGRAM_SLOTS, isLaunchProgramOpen } from "@/lib/billing/launch-program";
+import {
+  isLaunchProgramOpen,
+  LAUNCH_PROGRAM_SLOTS,
+} from "@/lib/billing/launch-program";
 
 describe("launch testing program", () => {
   it("allocates exactly twenty slots", () => {

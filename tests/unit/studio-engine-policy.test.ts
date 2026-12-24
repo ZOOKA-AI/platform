@@ -6,14 +6,13 @@ vi.mock("@/lib/policy/owner-registry", () => ({
   paidGenerationDecision: () => "approved",
 }));
 
-
 import {
-  LEVEL_ONE_CAPABILITIES,
+  type Env,
   engineRegistry,
+  LEVEL_ONE_CAPABILITIES,
   levelOneSelfSufficient,
   paidPolicy,
   selectEngine,
-  type Env,
 } from "@/lib/studio/engine-policy";
 
 /**
@@ -26,7 +25,9 @@ import {
  */
 
 const EMPTY: Env = {};
-const READY_LOCAL: Env = { STUDIO_PIPER_VOICE: "/voices/ar_JO-kareem-medium.onnx" };
+const READY_LOCAL: Env = {
+  STUDIO_PIPER_VOICE: "/voices/ar_JO-kareem-medium.onnx",
+};
 const COMFY: Env = {
   ...READY_LOCAL,
   COMFYUI_ENDPOINT: "http://gpu.internal:8188",
@@ -42,14 +43,22 @@ describe("the platform's own work never depends on a provider", () => {
 
   test("narration alone reports its gap when no voice is installed, and nothing else does", () => {
     const result = levelOneSelfSufficient(EMPTY);
-    assert.deepEqual(result.gaps, ["narration"], "only the voice-backed capability is missing");
+    assert.deepEqual(
+      result.gaps,
+      ["narration"],
+      "only the voice-backed capability is missing"
+    );
   });
 
   test("a configured generation endpoint changes no level-one decision", () => {
     for (const capability of LEVEL_ONE_CAPABILITIES) {
       const withoutComfy = selectEngine({ capability, env: READY_LOCAL });
       const withComfy = selectEngine({ capability, env: COMFY });
-      assert.deepEqual(withComfy, withoutComfy, `${capability} must not change when a GPU appears`);
+      assert.deepEqual(
+        withComfy,
+        withoutComfy,
+        `${capability} must not change when a GPU appears`
+      );
     }
   });
 
@@ -61,7 +70,10 @@ describe("the platform's own work never depends on a provider", () => {
       COMFYUI_WORKFLOW_FILE: "/workflows/txt2img.json",
     };
     assert.equal(levelOneSelfSufficient(broken).ok, true);
-    assert.equal(selectEngine({ capability: "image_edit", env: broken }).chosen, "local-ffmpeg");
+    assert.equal(
+      selectEngine({ capability: "image_edit", env: broken }).chosen,
+      "local-ffmpeg"
+    );
   });
 });
 
@@ -76,7 +88,12 @@ describe("preference order is local, then self-hosted, then paid", () => {
   test("generation prefers the owner's instance over a rented one", () => {
     const decision = selectEngine({
       capability: "image_generate",
-      env: { ...COMFY, STUDIO_ALLOW_PAID_PROVIDERS: "1", STUDIO_CLOUD_GPU_ENDPOINT: "https://gpu.example/v1", STUDIO_PAID_APPROVAL_REF: "APR-1" },
+      env: {
+        ...COMFY,
+        STUDIO_ALLOW_PAID_PROVIDERS: "1",
+        STUDIO_CLOUD_GPU_ENDPOINT: "https://gpu.example/v1",
+        STUDIO_PAID_APPROVAL_REF: "APR-1",
+      },
       approvalReference: "APR-1",
     });
     assert.equal(decision.chosen, "comfyui");
@@ -91,9 +108,16 @@ describe("a paid engine needs a flag and an approval, not one of them", () => {
   };
 
   test("with no flag it is refused, whatever the endpoint", () => {
-    const decision = selectEngine({ capability: "image_generate", env: PAID_ENV });
+    const decision = selectEngine({
+      capability: "image_generate",
+      env: PAID_ENV,
+    });
     assert.equal(decision.chosen, null);
-    assert.ok(decision.refused.some((entry) => entry.reason === "paid_provider_not_enabled"));
+    assert.ok(
+      decision.refused.some(
+        (entry) => entry.reason === "paid_provider_not_enabled"
+      )
+    );
   });
 
   test("with the flag but no approval it is still refused", () => {
@@ -102,7 +126,11 @@ describe("a paid engine needs a flag and an approval, not one of them", () => {
       env: { ...PAID_ENV, STUDIO_ALLOW_PAID_PROVIDERS: "1" },
     });
     assert.equal(decision.chosen, null);
-    assert.ok(decision.refused.some((entry) => entry.reason === "paid_provider_not_approved"));
+    assert.ok(
+      decision.refused.some(
+        (entry) => entry.reason === "paid_provider_not_approved"
+      )
+    );
     assert.equal(decision.reason, "every_engine_refused");
   });
 
@@ -136,8 +164,15 @@ describe("a paid engine needs a flag and an approval, not one of them", () => {
 
   test("the flag comes from the environment, and the default is off", () => {
     assert.equal(paidPolicy({}).enabled, false);
-    assert.equal(paidPolicy({ STUDIO_ALLOW_PAID_PROVIDERS: "true" }).enabled, false, "only \"1\" enables it");
-    assert.equal(paidPolicy({ STUDIO_ALLOW_PAID_PROVIDERS: "1" }).enabled, true);
+    assert.equal(
+      paidPolicy({ STUDIO_ALLOW_PAID_PROVIDERS: "true" }).enabled,
+      false,
+      'only "1" enables it'
+    );
+    assert.equal(
+      paidPolicy({ STUDIO_ALLOW_PAID_PROVIDERS: "1" }).enabled,
+      true
+    );
   });
 });
 
@@ -161,9 +196,19 @@ describe("what the matrix says when nothing can answer", () => {
 
   test("a capability no engine offers is refused as such, not as a configuration problem", () => {
     // The registry has no voice-cloning engine, and this proves the absence is stated plainly.
-    const decision = selectEngine({ capability: "image_generate", env: { ...EMPTY, STUDIO_CLOUD_GPU_ENDPOINT: "x", STUDIO_ALLOW_PAID_PROVIDERS: "1", STUDIO_PAID_APPROVAL_REF: "A" } });
+    const decision = selectEngine({
+      capability: "image_generate",
+      env: {
+        ...EMPTY,
+        STUDIO_CLOUD_GPU_ENDPOINT: "x",
+        STUDIO_ALLOW_PAID_PROVIDERS: "1",
+        STUDIO_PAID_APPROVAL_REF: "A",
+      },
+    });
     assert.equal(decision.chosen, "cloud-gpu");
-    const none = engineRegistry(EMPTY).filter((engine) => engine.capabilities.includes("video_render"));
+    const none = engineRegistry(EMPTY).filter((engine) =>
+      engine.capabilities.includes("video_render")
+    );
     assert.equal(none.length, 1, "only the local renderer offers rendering");
     assert.equal(none[0].tier, "local");
   });

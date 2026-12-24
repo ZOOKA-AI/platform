@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 
 import { cn } from "@/lib/utils";
@@ -29,10 +30,14 @@ export function ZookaAgentAvatar({
   const [motionOk, setMotionOk] = useState(false);
 
   useEffect(() => {
-    if (!animated) return;
+    if (!animated) {
+      return;
+    }
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     const connection = (
-      navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
     ).connection;
     const metered =
       connection?.saveData === true ||
@@ -54,17 +59,18 @@ export function ZookaAgentAvatar({
         "ring-1 ring-[rgba(169,155,226,0.35)]",
         // While the agent works it floats up and down; never under reduced motion.
         motionOk && "zk-agent-bob",
-        className,
+        className
       )}
       style={{ height: size, width: size }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
+      <Image
         alt=""
         className="size-full object-contain p-[6%]"
         decoding="async"
         height={size}
+        loading="eager"
         src={motionOk ? "/agent/ghost-anim.webp" : "/agent/ghost-still.webp"}
+        unoptimized
         width={size}
       />
     </span>

@@ -1,19 +1,19 @@
 import "server-only";
 
 import postgres from "postgres";
-import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
 import { primaryDatabaseUrl } from "@/lib/db/connection-policy";
+import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
 
 export type BlogLang = "en" | "ar";
 
-export type BlogPostSummary = {
+export interface BlogPostSummary {
   slug: string;
   lang: BlogLang;
   title: string;
   excerpt: string | null;
   keyword: string | null;
   publishedAt: string;
-};
+}
 
 export type BlogPost = BlogPostSummary & {
   body: string;
@@ -28,14 +28,23 @@ export type BlogPost = BlogPostSummary & {
 let client: ReturnType<typeof postgres> | null = null;
 
 function db() {
-  if (client) return client;
+  if (client) {
+    return client;
+  }
   const url = primaryDatabaseUrl();
-  if (!url) throw new Error("blog_db_missing_connection_string");
-  client = postgres(url, { max: 1, prepare: false, idle_timeout: 20, ...postgresTlsOptions(url) });
+  if (!url) {
+    throw new Error("blog_db_missing_connection_string");
+  }
+  client = postgres(url, {
+    max: 1,
+    prepare: false,
+    idle_timeout: 20,
+    ...postgresTlsOptions(url),
+  });
   return client;
 }
 
-type Row = {
+interface Row {
   slug: string;
   lang: string;
   title: string;
@@ -44,23 +53,27 @@ type Row = {
   body: string;
   author: string | null;
   published_at: Date | string;
-};
+}
 
 function normaliseLang(value: string): BlogLang {
   return value === "ar" ? "ar" : "en";
 }
 
 function isoDate(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+  return value instanceof Date
+    ? value.toISOString()
+    : new Date(value).toISOString();
 }
 
-export async function listPublishedPosts(limit = 50): Promise<BlogPostSummary[]> {
+export async function listPublishedPosts(
+  limit = 50
+): Promise<BlogPostSummary[]> {
   try {
     const rows = await db()<Row[]>`
       select slug, lang, title, excerpt, keyword, body, author, published_at
       from "BlogPost"
       where status = 'published'
-      order by published_at desc nulls last
+      order by published_at desc nulls last, slug asc
       limit ${limit}
     `;
     return rows.map((row) => ({
@@ -86,7 +99,9 @@ export async function getPublishedPost(slug: string): Promise<BlogPost | null> {
       limit 1
     `;
     const row = rows[0];
-    if (!row) return null;
+    if (!row) {
+      return null;
+    }
     return {
       slug: row.slug,
       lang: normaliseLang(row.lang),
@@ -103,7 +118,7 @@ export async function getPublishedPost(slug: string): Promise<BlogPost | null> {
   }
 }
 
-export type PublishInput = {
+export interface PublishInput {
   slug: string;
   lang?: string;
   title: string;
@@ -113,7 +128,7 @@ export type PublishInput = {
   author?: string | null;
   status?: "draft" | "published";
   publishedAt?: string | null;
-};
+}
 
 export function slugify(input: string): string {
   return input
@@ -129,12 +144,20 @@ export function slugify(input: string): string {
 
 export async function publishPost(input: PublishInput) {
   const slug = slugify(input.slug || input.title);
-  if (!slug) throw new Error("blog_invalid_slug");
+  if (!slug) {
+    throw new Error("blog_invalid_slug");
+  }
   const status = input.status === "published" ? "published" : "draft";
   const publishedAt =
-    status === "published" ? input.publishedAt || new Date().toISOString() : input.publishedAt || null;
+    status === "published"
+      ? input.publishedAt || new Date().toISOString()
+      : input.publishedAt || null;
   const excerpt =
-    input.excerpt ?? `${input.body.replace(/[#*_>`\-\n]+/g, " ").trim().slice(0, 180)}…`;
+    input.excerpt ??
+    `${input.body
+      .replace(/[#*_>`\-\n]+/g, " ")
+      .trim()
+      .slice(0, 180)}…`;
 
   const rows = await db()`
     insert into "BlogPost" (slug, lang, title, excerpt, body, keyword, status, author, published_at)
@@ -162,5 +185,9 @@ export async function publishPost(input: PublishInput) {
     returning slug, status, published_at
   `;
 
-  return rows[0] as { slug: string; status: string; published_at: Date | string | null };
+  return rows[0] as {
+    slug: string;
+    status: string;
+    published_at: Date | string | null;
+  };
 }

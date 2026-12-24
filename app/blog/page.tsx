@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -36,7 +37,7 @@ async function BlogIndexContent() {
   const ar = lang === "ar";
   const posts = await listPublishedPosts(60);
 
-  const jsonLd = {
+  const blogLd = {
     "@context": "https://schema.org",
     "@type": "Blog",
     name: `${SITE_NAME} Blog`,
@@ -71,23 +72,28 @@ async function BlogIndexContent() {
       style={{ fontFamily: fontOf(lang) }}
     >
       <script
-        type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLd(blogLd) }}
+        type="application/ld+json"
       />
       {posts.length > 0 && (
         <script
-          type="application/ld+json"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList) }}
+          dangerouslySetInnerHTML={{ __html: jsonLd(itemList) }}
+          type="application/ld+json"
         />
       )}
 
       <header className="flex flex-col gap-3">
-        <Link href="/" className="text-muted-foreground text-sm hover:underline">
+        <Link
+          className="text-muted-foreground text-sm hover:underline"
+          href="/"
+        >
           {ar ? "← رجوع إلى زوكا" : "← Back to Zooka"}
         </Link>
-        <h1 className="font-semibold text-3xl">{ar ? "مدونة زوكا" : "Zooka Blog"}</h1>
+        <h1 className="text-3xl font-semibold">
+          {ar ? "مدونة زوكا" : "Zooka Blog"}
+        </h1>
         <p className="text-muted-foreground text-sm leading-relaxed">
           {ar
             ? "كيف تشغّل شركتك بمساعد ذكي ينفّذ المهام فعلاً: البريد، الملفات، التقويم، الكود، والأتمتة. مقالات عملية بدون حشو."
@@ -102,9 +108,12 @@ async function BlogIndexContent() {
       ) : (
         <ul className="flex flex-col divide-y">
           {posts.map((post) => (
-            <li key={post.slug} className="py-5 first:pt-0">
-              <Link href={`/blog/${post.slug}`} className="group flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-muted-foreground text-xs">
+            <li className="py-5 first:pt-0" key={post.slug}>
+              <Link
+                className="group flex flex-col gap-2"
+                href={`/blog/${post.slug}`}
+              >
+                <div className="text-muted-foreground flex items-center gap-2 text-xs">
                   <span className="rounded-full border px-2 py-0.5">
                     {post.lang === "ar" ? "عربي" : "English"}
                   </span>
@@ -112,7 +121,7 @@ async function BlogIndexContent() {
                     {formatDate(post.publishedAt, post.lang === "ar")}
                   </time>
                 </div>
-                <h2 className="font-semibold text-xl group-hover:underline">
+                <h2 className="text-xl font-semibold group-hover:underline">
                   {post.title}
                 </h2>
                 {post.excerpt && (
@@ -127,13 +136,19 @@ async function BlogIndexContent() {
       )}
 
       <footer className="flex flex-wrap items-center gap-3 border-t pt-6 text-sm">
-        <Link href="/register" className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">
+        <Link
+          className="bg-primary text-primary-foreground rounded-lg px-4 py-2"
+          href="/register"
+        >
           {ar ? "أنشئ مساحة عملك" : "Create your workspace"}
         </Link>
-        <Link href="/pricing" className="text-muted-foreground hover:underline">
+        <Link className="text-muted-foreground hover:underline" href="/pricing">
           {ar ? "الأسعار" : "Pricing"}
         </Link>
-        <Link href="/compare/chatgpt" className="text-muted-foreground hover:underline">
+        <Link
+          className="text-muted-foreground hover:underline"
+          href="/compare/chatgpt"
+        >
           {ar ? "زوكا مقابل ChatGPT" : "Zooka vs ChatGPT"}
         </Link>
       </footer>
@@ -145,7 +160,11 @@ export default function BlogIndexPage() {
   // The post list is read per request, so it must sit inside a Suspense
   // boundary for the route to prerender its static shell.
   return (
-    <Suspense fallback={<div className="mx-auto min-h-dvh w-full max-w-3xl p-6 py-16" />}>
+    <Suspense
+      fallback={
+        <div className="mx-auto min-h-dvh w-full max-w-3xl p-6 py-16" />
+      }
+    >
       <BlogIndexContent />
     </Suspense>
   );

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import { redirect } from "next/navigation";
 import { AgentConsole } from "@/components/base44/agent-console";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { isBase44AgentConfigured } from "@/lib/base44/agent";
 import { getBase44UsageThisMonth } from "@/lib/base44/store";
 import { getWorkspaceBilling } from "@/lib/db/queries";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 async function Base44AgentPageImpl() {
@@ -24,7 +24,7 @@ async function Base44AgentPageImpl() {
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6">
       <header className="flex flex-col gap-1">
         <p className="text-muted-foreground text-sm">Base44</p>
-        <h1 className="font-semibold text-2xl">وكيل Base44</h1>
+        <h1 className="text-2xl font-semibold">وكيل Base44</h1>
         <p className="text-muted-foreground text-sm">
           وكيل Superagent يعمل داخل مساحة عملك، ولكل عضو محادثته واستهلاكه
           المستقل.

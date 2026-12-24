@@ -22,10 +22,10 @@ export const INLINE_FALLBACK_MAX_BYTES = 128 * 1024;
  * Only PNG and JPEG: the chat API (`app/(chat)/api/chat/schema.ts`) accepts
  * exactly these two media types, so anything else would upload and then fail.
  */
-export type DetectedImage = {
+export interface DetectedImage {
   contentType: "image/png" | "image/jpeg";
   extension: "png" | "jpg";
-};
+}
 
 function startsWith(bytes: Uint8Array, signature: number[], offset = 0) {
   if (bytes.length < offset + signature.length) {

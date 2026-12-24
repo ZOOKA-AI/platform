@@ -4,39 +4,38 @@
      data-color="#2563eb"
      data-position="left|right" async></script>
 */
-(function () {
-  "use strict";
-  if (window.__zookaWidget) return;
+(() => {
+  if (window.__zookaWidget) {
+    return;
+  }
   window.__zookaWidget = true;
 
-  var current =
+  const current =
     document.currentScript ||
-    (function () {
-      var s = document.getElementsByTagName("script");
-      return s[s.length - 1];
-    })();
+    Array.from(document.getElementsByTagName("script")).at(-1);
 
-  var appUrl = (current && current.getAttribute("data-app-url")) || "https://zooka-ai.com";
-  if (appUrl.charAt(appUrl.length - 1) === "/") {
+  let appUrl = current?.getAttribute("data-app-url") || "https://zooka-ai.com";
+  if (appUrl.endsWith("/")) {
     appUrl = appUrl.slice(0, -1);
   }
-  var title = (current && current.getAttribute("data-title")) || "تحدث مع المساعد الذكي";
-  var color = (current && current.getAttribute("data-color")) || "#2563eb";
-  var side = (current && current.getAttribute("data-position")) === "left" ? "left" : "right";
+  const title = current?.getAttribute("data-title") || "تحدث مع المساعد الذكي";
+  const color = current?.getAttribute("data-color") || "#2563eb";
+  const side =
+    current?.getAttribute("data-position") === "left" ? "left" : "right";
 
-  var style = document.createElement("style");
+  const style = document.createElement("style");
   style.textContent = [
     ".zooka-bubble{position:fixed;bottom:20px;z-index:99999;display:flex;align-items:center;gap:8px;",
-    "padding:12px 18px;border:none;border-radius:999px;background:" + color + ";color:#fff;font:600 15px/1 system-ui,-apple-system,'Segoe UI',sans-serif;",
+    `padding:12px 18px;border:none;border-radius:999px;background:${color};color:#fff;font:600 15px/1 system-ui,-apple-system,'Segoe UI',sans-serif;`,
     "cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.25);transition:transform .15s ease,box-shadow .15s ease}",
     ".zooka-bubble:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,0,0,.3)}",
     ".zooka-bubble svg{width:20px;height:20px;flex:none}",
-    ".zooka-bubble.is-left{left:20px}.zooka-bubble.is-right{right:20px}"
+    ".zooka-bubble.is-left{left:20px}.zooka-bubble.is-right{right:20px}",
   ].join("");
   document.head.appendChild(style);
 
-  var button = document.createElement("button");
-  button.className = "zooka-bubble " + (side === "left" ? "is-left" : "is-right");
+  const button = document.createElement("button");
+  button.className = `zooka-bubble is-${side}`;
   button.type = "button";
   button.setAttribute("aria-label", title);
   button.innerHTML =
@@ -44,19 +43,19 @@
     "<span></span>";
   button.querySelector("span").textContent = title;
 
-  var popup = null;
-  button.addEventListener("click", function () {
+  let popup = null;
+  button.addEventListener("click", () => {
     if (popup && !popup.closed) {
       popup.focus();
       return;
     }
-    var width = 430;
-    var height = Math.min(780, window.screen.height * 0.85);
-    var left = side === "left" ? 24 : window.screen.width - width - 24;
+    const width = 430;
+    const height = Math.min(780, window.screen.height * 0.85);
+    const left = side === "left" ? 24 : window.screen.width - width - 24;
     popup = window.open(
-      appUrl + "/embed",
+      `${appUrl}/embed`,
       "zooka_chat",
-      "popup=yes,width=" + width + ",height=" + height + ",left=" + left + ",top=60"
+      `popup=yes,width=${width},height=${height},left=${left},top=60`
     );
   });
 

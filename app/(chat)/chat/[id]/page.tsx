@@ -1,5 +1,4 @@
 import { cookies } from "next/headers";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Chat } from "@/components/chat";
@@ -7,6 +6,7 @@ import { DataStreamHandler } from "@/components/data-stream-handler";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getChatById, getMessagesByChatId } from "@/lib/db/queries";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { convertToUIMessages } from "@/lib/utils";
 
 function PageImpl(props: { params: Promise<{ id: string }> }) {
@@ -14,7 +14,7 @@ function PageImpl(props: { params: Promise<{ id: string }> }) {
     <Suspense
       fallback={
         <div
-          className="flex h-dvh items-center justify-center text-muted-foreground"
+          className="text-muted-foreground flex h-dvh items-center justify-center"
           role="status"
         >
           <span dir="auto">جارٍ التحميل… / Loading…</span>

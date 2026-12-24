@@ -1,10 +1,12 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+
 const directory = "app/document-layout-check";
-if (existsSync(directory))
+if (existsSync(directory)) {
   throw new Error(
     "Inspect the existing local document fixture before running this check."
   );
+}
 mkdirSync(directory);
 try {
   writeFileSync(

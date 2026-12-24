@@ -1,6 +1,9 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import {
   getInstagramProfile,
   listInstagramMedia,
@@ -12,8 +15,13 @@ import {
  * single image. Publishing needs an explicit approval flag from the user, and it
  * never claims success unless Instagram returns a media id.
  */
-export function createInstagramTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createInstagramTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   return {
     readInstagramProfile: tool({
       description:
@@ -35,7 +43,11 @@ export function createInstagramTools(organizationId: string, userId?: string | n
         limit: z.number().int().min(1).max(25).optional(),
       }),
       execute: async ({ limit }) => {
-        const result = await listInstagramMedia(organizationId, limit ?? 10, runDb);
+        const result = await listInstagramMedia(
+          organizationId,
+          limit ?? 10,
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }
@@ -47,7 +59,7 @@ export function createInstagramTools(organizationId: string, userId?: string | n
       description:
         "Publish a reel (public videoUrl) or a single image (public imageUrl) with a caption to the connected Instagram account. Only call this after the user explicitly approved the exact caption and media, and pass approved: true.",
       inputSchema: z.object({
-        caption: z.string().min(1).max(2_200).describe("The post caption."),
+        caption: z.string().min(1).max(2200).describe("The post caption."),
         videoUrl: z
           .string()
           .url()
@@ -61,15 +73,21 @@ export function createInstagramTools(organizationId: string, userId?: string | n
         shareToFeed: z.boolean().optional(),
         approved: z
           .literal(true)
-          .describe("Set to true only after the user approved this exact post."),
+          .describe(
+            "Set to true only after the user approved this exact post."
+          ),
       }),
       execute: async ({ caption, videoUrl, imageUrl, shareToFeed }) => {
-        const result = await publishInstagramMedia(organizationId, {
-          caption,
-          videoUrl,
-          imageUrl,
-          shareToFeed,
-        }, runDb);
+        const result = await publishInstagramMedia(
+          organizationId,
+          {
+            caption,
+            videoUrl,
+            imageUrl,
+            shareToFeed,
+          },
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }

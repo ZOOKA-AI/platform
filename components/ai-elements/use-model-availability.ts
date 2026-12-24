@@ -1,40 +1,114 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-/**
- * Which model ids this deployment cannot call, from the same endpoint the picker uses.
- *
- * Shared so a second surface cannot drift from the picker: the home task templates hid a
- * dead model from the list but still tried to run it. One fetch, one answer, both places.
- */
+interface AvailabilityResponse {
+  unavailable?: unknown;
+  coolingDown?: unknown;
+  accessDenied?: unknown;
+  fallback?: unknown;
+  needsCredit?: unknown;
+  unitsByPlan?: unknown;
+}
+
+function ids(value: unknown): ReadonlySet<string> {
+  return new Set(
+    Array.isArray(value)
+      ? value.filter((id): id is string => typeof id === "string")
+      : []
+  );
+}
+
+function parseUnits(
+  value: unknown
+): Readonly<Record<string, Readonly<Record<string, number>>>> {
+  if (!value || typeof value !== "object") {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([plan, units]) => [
+      plan,
+      Object.fromEntries(
+        Object.entries(
+          units && typeof units === "object"
+            ? (units as Record<string, unknown>)
+            : {}
+        ).filter(
+          (entry): entry is [string, number] =>
+            Number.isSafeInteger(entry[1]) && (entry[1] as number) > 0
+        )
+      ),
+    ])
+  );
+}
+
+/** Share one availability snapshot between the picker and task templates. */
 export function useModelAvailability() {
-  const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(new Set());
-  const [ready, setReady] = useState(false);
-  const [fallbackId, setFallbackId] = useState<string | null>(null);
+  const [config, setConfig] = useState<AvailabilityResponse | null>(null);
+  const [health, setHealth] = useState<AvailabilityResponse | null>(null);
+  const [revision, setRevision] = useState({ healthOnly: false });
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/models/availability")
+    fetch(
+      revision.healthOnly
+        ? "/api/models/availability?health=1"
+        : "/api/models/availability"
+    )
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { unavailable?: unknown; fallback?: unknown } | null) => {
-        if (!cancelled && Array.isArray(body?.unavailable)) {
-          setReady(true);
-          setUnavailable(
-            new Set(
-              body.unavailable.filter((id): id is string => typeof id === "string")
-            )
-          );
+      .then((body: AvailabilityResponse | null) => {
+        if (cancelled) {
+          return;
         }
-        if (!cancelled && typeof body?.fallback === "string") {
-          setFallbackId(body.fallback);
+        if (!revision.healthOnly) {
+          if (!Array.isArray(body?.unavailable)) {
+            setFailed(true);
+            return;
+          }
+          setConfig(body);
+        }
+        if (
+          Array.isArray(body?.coolingDown) &&
+          Array.isArray(body.accessDenied)
+        ) {
+          setHealth(body);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled && !revision.healthOnly) {
+          setFailed(true);
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [revision]);
 
-  return { unavailable, fallbackId, ready };
+  return useMemo(() => {
+    const ready = config !== null;
+    function refreshHealth() {
+      if (ready || failed) {
+        setFailed(false);
+        setRevision({ healthOnly: ready });
+      }
+    }
+    const coolingDown = ids(health?.coolingDown);
+    const accessDenied = ids(health?.accessDenied);
+    return {
+      unavailable: new Set([
+        ...ids(config?.unavailable),
+        ...coolingDown,
+        ...accessDenied,
+      ]),
+      fallbackId: typeof config?.fallback === "string" ? config.fallback : null,
+      ready,
+      failed,
+      needsCredit: ids(config?.needsCredit),
+      unitsByPlan: parseUnits(config?.unitsByPlan),
+      coolingDown,
+      accessDenied,
+      refreshHealth,
+    };
+  }, [config, health, failed]);
 }

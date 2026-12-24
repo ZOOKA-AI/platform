@@ -1,12 +1,10 @@
-import { SiteShell } from "@/components/site-shell";
-import { jsonLd } from "@/lib/seo/json-ld";
 import type { Metadata, Viewport } from "next";
-import { Cairo, Geist, Geist_Mono } from "next/font/google";
+import { SiteShell } from "@/components/site-shell";
 import { ThemeProvider } from "@/components/theme-provider";
-
+import { dirOf, getLang } from "@/lib/i18n";
+import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { SITE_YEAR } from "@/lib/site-year";
-import { dirOf, getLang } from "@/lib/i18n";
 
 import "./globals.css";
 import "@/styles/zooka-tokens-v2.css";
@@ -23,7 +21,13 @@ export const metadata: Metadata = {
       "p:domain_verify": "f6cbf0cf80175d361a3df212368f409d",
     },
   },
-  icons: { icon: [{ url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" }, { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/brand/apple-touch-icon-180.png" },
+  icons: {
+    icon: [
+      { url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/brand/apple-touch-icon-180.png",
+  },
   openGraph: {
     type: "website",
     url: "./",
@@ -61,24 +65,6 @@ export const viewport: Viewport = {
   ],
 };
 
-const cairo = Cairo({
-  subsets: ["arabic", "latin"],
-  display: "swap",
-  variable: "--font-cairo",
-});
-
-const geist = Geist({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-geist",
-});
-
-const geistMono = Geist_Mono({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-geist-mono",
-});
-
 const LIGHT_THEME_COLOR = "hsl(0 0% 100%)";
 const DARK_THEME_COLOR = "hsl(240deg 10% 3.92%)";
 const THEME_COLOR_SCRIPT = `\
@@ -110,7 +96,6 @@ export default async function RootLayout({
 
   return (
     <html
-      className={`${geist.variable} ${geistMono.variable} ${cairo.variable}`}
       // `next-themes` injects an extra classname to the body element to avoid
       // visual flicker before hydration. Hence the `suppressHydrationWarning`
       // prop is necessary to avoid the React hydration mismatch warning.
@@ -120,31 +105,22 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: "Required"
-          dangerouslySetInnerHTML={{
-            __html: THEME_COLOR_SCRIPT,
-          }}
-        />
-        <script
-          // Sitewide entity so every page references one Organization node.
-          dangerouslySetInnerHTML={{
-            __html: jsonLd({
-              "@context": "https://schema.org",
-              "@type": "Organization",
-              "@id": `${SITE_URL}/#organization`,
-              name: SITE_NAME,
-              alternateName: ["Zooka AI", "ZOOKA AI"],
-              slogan: "تقنية بإيمان، تقدّم بأخلاق",
-              url: SITE_URL,
-              logo: `${SITE_URL}/brand/app-icon-512.png`,
-              description: SITE_DESCRIPTION,
-              // Every live official profile, from the same source as /social and the footer.
-              sameAs: OFFICIAL_SAME_AS,
-            }),
-          }}
-          type="application/ld+json"
-        />
+        <script>{THEME_COLOR_SCRIPT}</script>
+        <script type="application/ld+json">
+          {jsonLd({
+            "@context": "https://schema.org",
+            "@type": "Organization",
+            "@id": `${SITE_URL}/#organization`,
+            name: SITE_NAME,
+            alternateName: ["Zooka AI", "ZOOKA AI"],
+            slogan: "تقنية بإيمان، تقدّم بأخلاق",
+            url: SITE_URL,
+            logo: `${SITE_URL}/brand/app-icon-512.png`,
+            description: SITE_DESCRIPTION,
+            // Every live official profile, from the same source as /social and the footer.
+            sameAs: OFFICIAL_SAME_AS,
+          })}
+        </script>
       </head>
       <body className="zk-neural-shell antialiased">
         <ThemeProvider

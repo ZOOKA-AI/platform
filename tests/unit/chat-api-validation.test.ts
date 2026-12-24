@@ -43,19 +43,33 @@ vi.mock("@/lib/auth/workspace", () => ({
   requireWorkspaceRole: async () => ({ organizationId: "org-alpha" }),
 }));
 
-import { uuidSchema, limitSchema, queryParamIsValid, timestampSchema } from "@/lib/validation/chat";
 import { postRequestBodySchema } from "@/app/(chat)/api/chat/schema";
-import { CHAT_TEXT_TOO_LONG, MAX_CHAT_TEXT_LENGTH } from "@/lib/chat-input-limit";
+import {
+  CHAT_TEXT_TOO_LONG,
+  MAX_CHAT_TEXT_LENGTH,
+} from "@/lib/chat-input-limit";
+import {
+  limitSchema,
+  queryParamIsValid,
+  timestampSchema,
+  uuidSchema,
+} from "@/lib/validation/chat";
 
 const UUID = "3f6a1d2e-4b5c-4d7e-8f90-1a2b3c4d5e6f";
 
 const get = (url: string) => new Request(`https://zooka.test${url}`);
 
 beforeEach(() => {
-  for (const fn of Object.values(mocks)) fn.mockReset();
+  for (const fn of Object.values(mocks)) {
+    fn.mockReset();
+  }
   mocks.getDocumentsById.mockResolvedValue([{ id: UUID }]);
   mocks.getVotesByChatId.mockResolvedValue([]);
-  mocks.getChatById.mockResolvedValue({ id: UUID, organizationId: "org-alpha", userId: "user-1" });
+  mocks.getChatById.mockResolvedValue({
+    id: UUID,
+    organizationId: "org-alpha",
+    userId: "user-1",
+  });
   mocks.getSuggestionsByDocumentId.mockResolvedValue([{ id: "s1" }]);
   mocks.getChatsByOrganizationId.mockResolvedValue([]);
 });
@@ -67,10 +81,18 @@ describe("the query parameter guard preserves the absent case", () => {
   });
 
   test("a malformed value is refused, a good one passes", () => {
-    const bad = queryParamIsValid("not-a-uuid", uuidSchema, "id", "must be a valid id");
+    const bad = queryParamIsValid(
+      "not-a-uuid",
+      uuidSchema,
+      "id",
+      "must be a valid id"
+    );
     assert.equal(bad.ok, false);
     assert.ok(bad.ok === false && bad.response.status === 400);
-    assert.equal(queryParamIsValid(UUID, uuidSchema, "id", "must be a valid id").ok, true);
+    assert.equal(
+      queryParamIsValid(UUID, uuidSchema, "id", "must be a valid id").ok,
+      true
+    );
   });
 
   test("the limit rule rejects NaN, zero and absurd numbers", () => {
@@ -125,7 +147,10 @@ describe("vote endpoint", () => {
     const { GET } = await import("@/app/(chat)/api/vote/route");
     const response = await GET(get(`/api/vote?chatId=${UUID}`));
     assert.equal(response.status, 200);
-    assert.equal(mocks.getChatById.mock.calls[0][0].organizationId, "org-alpha");
+    assert.equal(
+      mocks.getChatById.mock.calls[0][0].organizationId,
+      "org-alpha"
+    );
   });
 });
 
@@ -152,7 +177,9 @@ describe("history endpoint", () => {
   test("a non-numeric or out-of-range limit is refused", async () => {
     const { GET } = await import("@/app/(chat)/api/history/route");
     for (const query of ["limit=abc", "limit=0", "limit=500", "limit=2.5"]) {
-      const response = await GET(new NextRequest(`https://zooka.test/api/history?${query}`));
+      const response = await GET(
+        new NextRequest(`https://zooka.test/api/history?${query}`)
+      );
       assert.equal(response.status, 400, query);
     }
     assert.equal(mocks.getChatsByOrganizationId.mock.calls.length, 0);
@@ -161,7 +188,9 @@ describe("history endpoint", () => {
   test("an oversized cursor is refused instead of reaching the query builder", async () => {
     const { GET } = await import("@/app/(chat)/api/history/route");
     const response = await GET(
-      new NextRequest(`https://zooka.test/api/history?starting_after=${"z".repeat(200)}`)
+      new NextRequest(
+        `https://zooka.test/api/history?starting_after=${"z".repeat(200)}`
+      )
     );
     assert.equal(response.status, 400);
     assert.equal(mocks.getChatsByOrganizationId.mock.calls.length, 0);
@@ -169,7 +198,9 @@ describe("history endpoint", () => {
 
   test("a valid request passes with a defaulted limit", async () => {
     const { GET } = await import("@/app/(chat)/api/history/route");
-    const response = await GET(new NextRequest("https://zooka.test/api/history"));
+    const response = await GET(
+      new NextRequest("https://zooka.test/api/history")
+    );
     assert.equal(response.status, 200);
     assert.equal(mocks.getChatsByOrganizationId.mock.calls.length, 1);
   });
@@ -199,7 +230,9 @@ describe("vote PATCH body", () => {
 
   test("a valid vote reaches the handler", async () => {
     const { PATCH } = await import("@/app/(chat)/api/vote/route");
-    const response = await PATCH(patch({ chatId: UUID, messageId: UUID, type: "down" }));
+    const response = await PATCH(
+      patch({ chatId: UUID, messageId: UUID, type: "down" })
+    );
     assert.notEqual(response.status, 400);
   });
 });
@@ -209,8 +242,14 @@ describe("chat POST body", () => {
     id: UUID,
     selectedChatModel: "chat-model",
     selectedVisibilityType: "private" as const,
+    message: {
+      id: UUID,
+      role: "user" as const,
+      parts: [{ type: "text" as const, text: "hello" }],
+    },
   };
-  const messageId = (index: number) => `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`;
+  const messageId = (index: number) =>
+    `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`;
 
   test("the message array is bounded", () => {
     const many = Array.from({ length: 201 }, (_, i) => ({
@@ -218,7 +257,10 @@ describe("chat POST body", () => {
       role: "user",
       parts: [{ type: "text", text: "hi" }],
     }));
-    assert.equal(postRequestBodySchema.safeParse({ ...base, messages: many }).success, false);
+    assert.equal(
+      postRequestBodySchema.safeParse({ ...base, messages: many }).success,
+      false
+    );
 
     const long = Array.from({ length: 60 }, (_, i) => ({
       id: messageId(i),
@@ -245,11 +287,17 @@ describe("chat POST body", () => {
 
     const tooLongText = {
       ...base,
-      message: { id: UUID, role: "user", parts: [{ type: "text", text: "x".repeat(MAX_CHAT_TEXT_LENGTH + 1) }] },
+      message: {
+        id: UUID,
+        role: "user",
+        parts: [{ type: "text", text: "x".repeat(MAX_CHAT_TEXT_LENGTH + 1) }],
+      },
     };
     const result = postRequestBodySchema.safeParse(tooLongText);
     assert.equal(result.success, false);
-    assert.ok(result.error.issues.some((issue) => issue.message === CHAT_TEXT_TOO_LONG));
+    assert.ok(
+      result.error.issues.some((issue) => issue.message === CHAT_TEXT_TOO_LONG)
+    );
   });
 
   test("an image-only message needs no empty text part", () => {
@@ -258,7 +306,14 @@ describe("chat POST body", () => {
       message: {
         id: UUID,
         role: "user",
-        parts: [{ type: "file", mediaType: "image/png", name: "photo.png", url: "/api/files/photo.png" }],
+        parts: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            name: "photo.png",
+            url: "/api/files/photo.png",
+          },
+        ],
       },
     });
     assert.equal(result.success, true);
@@ -278,7 +333,8 @@ describe("chat POST body", () => {
       "model name",
     ]) {
       assert.equal(
-        postRequestBodySchema.safeParse({ ...base, selectedChatModel: model }).success,
+        postRequestBodySchema.safeParse({ ...base, selectedChatModel: model })
+          .success,
         false,
         model
       );
@@ -291,7 +347,8 @@ describe("chat POST body", () => {
       "xai/grok-4-fast-reasoning",
     ]) {
       assert.equal(
-        postRequestBodySchema.safeParse({ ...base, selectedChatModel: model }).success,
+        postRequestBodySchema.safeParse({ ...base, selectedChatModel: model })
+          .success,
         true,
         model
       );
@@ -305,7 +362,10 @@ describe("chat POST body", () => {
       role: "user",
       parts: [{ type: "text", text: "x".repeat(1500) }],
     }));
-    const result = postRequestBodySchema.safeParse({ ...base, messages: heavy });
+    const result = postRequestBodySchema.safeParse({
+      ...base,
+      messages: heavy,
+    });
     assert.equal(result.success, false);
 
     // An ordinary long conversation stays well inside it.
@@ -314,13 +374,20 @@ describe("chat POST body", () => {
       role: "user",
       parts: [{ type: "text", text: "x".repeat(500) }],
     }));
-    assert.equal(postRequestBodySchema.safeParse({ ...base, messages: ordinary }).success, true);
+    assert.equal(
+      postRequestBodySchema.safeParse({ ...base, messages: ordinary }).success,
+      true
+    );
   });
 
   test("the budget counts message, messages and history together", () => {
     const nearMiss = {
       ...base,
-      message: { id: UUID, role: "user", parts: [{ type: "text", text: "x".repeat(2000) }] },
+      message: {
+        id: UUID,
+        role: "user",
+        parts: [{ type: "text", text: "x".repeat(2000) }],
+      },
       history: Array.from({ length: 20 }, (_, i) => ({
         id: messageId(i),
         role: "user",
@@ -350,16 +417,33 @@ describe("chat POST body", () => {
     assert.equal(postRequestBodySchema.safeParse(bad).success, false);
   });
 
-  test("decision requests accept only a bounded pointer and never carry another turn", () => {
-    const approvalDecision = { messageId: UUID, approvalId: "approval-1", toolCallId: "call-1", approved: false };
-    assert.equal(postRequestBodySchema.safeParse({ ...base, approvalDecision }).success, true);
-    for (const body of [
-      { approvalDecision: { ...approvalDecision, input: { approved: true } } },
-      { approvalDecision: { ...approvalDecision, toolCallId: "x".repeat(257) } },
-      { approvalDecision, message: { id: UUID, role: "user", parts: [{ type: "text", text: "hello" }] } },
-      { approvalDecision, messages: [] },
-    ]) {
-      assert.equal(postRequestBodySchema.safeParse({ ...base, ...body }).success, false);
-    }
+  test("decision-only requests are rejected; approvals use bounded history", () => {
+    const approvalDecision = {
+      messageId: UUID,
+      approvalId: "approval-1",
+      toolCallId: "call-1",
+      approved: false,
+    };
+    const emptyBody = {
+      id: UUID,
+      selectedChatModel: "chat-model",
+      selectedVisibilityType: "private" as const,
+    };
+    assert.equal(
+      postRequestBodySchema.safeParse({ ...emptyBody, approvalDecision })
+        .success,
+      false
+    );
+    assert.equal(
+      postRequestBodySchema.safeParse({ ...emptyBody, messages: [] }).success,
+      false
+    );
+    assert.equal(
+      postRequestBodySchema.safeParse({
+        ...emptyBody,
+        messages: [{ id: UUID, role: "assistant", parts: [] }],
+      }).success,
+      true
+    );
   });
 });

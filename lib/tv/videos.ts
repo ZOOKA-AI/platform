@@ -15,12 +15,7 @@
  */
 
 export type VideoPlatform =
-  | "site"
-  | "youtube"
-  | "tiktok"
-  | "instagram"
-  | "facebook"
-  | "x";
+  "site" | "youtube" | "tiktok" | "instagram" | "facebook" | "x";
 
 export type VideoCategory =
   | "featured"

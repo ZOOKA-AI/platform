@@ -2,17 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import { test } from "vitest";
-import { mediaJobUpdateQuery } from "@/lib/db/media-job-state";
 
 const folder = fileURLToPath(
   new URL("../../lib/db/migrations", import.meta.url)
 );
-const org = "11111111-1111-4111-8111-111111111111";
-const job = "22222222-2222-4222-8222-222222222222";
 
 const journalTags = (
   JSON.parse(readFileSync(`${folder}/meta/_journal.json`, "utf8")) as {
@@ -57,8 +51,14 @@ test("every migration in the journal applies on isolated PostgreSQL", async () =
 test("the media and webhook migrations are re-runnable", async () => {
   const client = new PGlite();
   try {
-    const rerunnable = ["0015_media_job", "0016_media_job_index", "0019_webhook_event"];
-    await client.exec('CREATE TABLE IF NOT EXISTS "Organization" ("id" uuid PRIMARY KEY);');
+    const rerunnable = [
+      "0015_media_job",
+      "0016_media_job_index",
+      "0019_webhook_event",
+    ];
+    await client.exec(
+      'CREATE TABLE IF NOT EXISTS "Organization" ("id" uuid PRIMARY KEY);'
+    );
     await applyChain(client, rerunnable);
     await applyChain(client, rerunnable);
     const indexes = await client.query<{ indexname: string }>(
@@ -82,7 +82,9 @@ test("the duplicate 0020 migration is gone and its objects still exist", async (
   assert.ok(!journalTags.includes("0020_media_job"));
   const client = new PGlite();
   try {
-    await client.exec('CREATE TABLE IF NOT EXISTS "Organization" ("id" uuid PRIMARY KEY);');
+    await client.exec(
+      'CREATE TABLE IF NOT EXISTS "Organization" ("id" uuid PRIMARY KEY);'
+    );
     await applyChain(client, ["0015_media_job", "0016_media_job_index"]);
     const tables = await client.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"

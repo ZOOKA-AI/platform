@@ -32,9 +32,9 @@ describe("absoluteFileUrl", () => {
   });
 
   test("never turns a non-file url into an absolute one", () => {
-    expect(absoluteFileUrl("https://example.com/x", "https://zooka-ai.com")).toBe(
-      "https://example.com/x"
-    );
+    expect(
+      absoluteFileUrl("https://example.com/x", "https://zooka-ai.com")
+    ).toBe("https://example.com/x");
   });
 });
 
@@ -60,13 +60,16 @@ describe("sameOriginFileLinks", () => {
   });
 
   test("leaves unrelated links and plain text untouched", () => {
-    const text = "زر zooka-ai.com/pricing ثم https://github.com/ZOOKA-AI/platform";
+    const text =
+      "زر zooka-ai.com/pricing ثم https://github.com/ZOOKA-AI/platform";
     expect(sameOriginFileLinks(text)).toBe(text);
   });
 
   test("sanitizeText applies the same rewrite", () => {
     expect(
-      sanitizeText("https://platform.zoka.ai/api/files/o/e/f.pdf <has_function_call>")
+      sanitizeText(
+        "https://platform.zoka.ai/api/files/o/e/f.pdf <has_function_call>"
+      )
     ).toBe("/api/files/o/e/f.pdf ");
   });
 });
@@ -75,7 +78,9 @@ describe("blobUrlToPath accepts the absolute links tools now return", () => {
   test("maps an absolute same-path link back to the stored path, and refuses query strings", async () => {
     const { blobPathToUrl, blobUrlToPath } = await import("@/lib/blob-path");
     const relative = blobPathToUrl("org-1/exports/file.pdf");
-    expect(blobUrlToPath(`https://zooka-ai.com${relative}`)).toBe(blobUrlToPath(relative));
+    expect(blobUrlToPath(`https://zooka-ai.com${relative}`)).toBe(
+      blobUrlToPath(relative)
+    );
     expect(blobUrlToPath(`https://zooka-ai.com${relative}?x=1`)).toBeNull();
     expect(blobUrlToPath("https://zooka-ai.com/not-files/x")).toBeNull();
   });

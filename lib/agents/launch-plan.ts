@@ -13,7 +13,7 @@ import "server-only";
  * `needs_customer`, not as something the agent will do on its own.
  */
 
-export type LaunchBrief = {
+export interface LaunchBrief {
   businessName: string;
   industry: string;
   city: string;
@@ -26,11 +26,11 @@ export type LaunchBrief = {
   email?: string;
   /** Platforms the customer says they already own. Planned as "connect", never "create". */
   existingAccounts?: string[];
-};
+}
 
 export type StepOwner = "agent" | "customer" | "approval";
 
-export type LaunchStep = {
+export interface LaunchStep {
   id: string;
   title: string;
   detail: string;
@@ -38,16 +38,16 @@ export type LaunchStep = {
   /** Why the customer or an approval is required, when they are. */
   gate?: string;
   dependsOn: string[];
-};
+}
 
-export type LaunchPlan = {
+export interface LaunchPlan {
   brief: LaunchBrief;
   steps: LaunchStep[];
   /** Steps that cannot start until a purchase or a connection exists. Never executed silently. */
   blockedOnApproval: string[];
   /** Steps the platform has no connected provider for, stated rather than promised. */
   needsCustomerAction: string[];
-};
+}
 
 const SLUG_STRIP = /[^a-z0-9-]/g;
 
@@ -62,14 +62,18 @@ export function domainCandidates(brief: LaunchBrief): string[] {
     .slice(0, 40)
     .replace(/^-|-$/g, "");
 
-  if (!base) return [];
+  if (!base) {
+    return [];
+  }
 
   const tlds = [".com", ".ae", ".com.ae", ".net"];
   const candidates = tlds.map((tld) => `${base}${tld}`);
   // The city is a real differentiator for a local service business, and a second option
   // that is usually still free beats a single taken name.
   const withCity = `${base}-${brief.city.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
-  if (withCity.length < 60) candidates.push(`${withCity}.com`);
+  if (withCity.length < 60) {
+    candidates.push(`${withCity}.com`);
+  }
   return [...new Set(candidates)];
 }
 
@@ -77,7 +81,10 @@ export function domainCandidates(brief: LaunchBrief): string[] {
  * The ordered plan. Steps are added by capability, not by wish: each one names what actually
  * performs it, and a provider that is not connected produces a customer step with the reason.
  */
-export function buildLaunchPlan(brief: LaunchBrief, options: { connectedProviders?: string[] } = {}): LaunchPlan {
+export function buildLaunchPlan(
+  brief: LaunchBrief,
+  options: { connectedProviders?: string[] } = {}
+): LaunchPlan {
   const connected = new Set(options.connectedProviders ?? []);
   const steps: LaunchStep[] = [];
   const blockedOnApproval: string[] = [];
@@ -85,8 +92,12 @@ export function buildLaunchPlan(brief: LaunchBrief, options: { connectedProvider
 
   const add = (step: LaunchStep) => {
     steps.push(step);
-    if (step.owner === "approval") blockedOnApproval.push(step.id);
-    if (step.owner === "customer") needsCustomerAction.push(step.id);
+    if (step.owner === "approval") {
+      blockedOnApproval.push(step.id);
+    }
+    if (step.owner === "customer") {
+      needsCustomerAction.push(step.id);
+    }
     return step.id;
   };
 
@@ -113,19 +124,23 @@ export function buildLaunchPlan(brief: LaunchBrief, options: { connectedProvider
     detail:
       "Purchases the domain the customer selected, using the customer's own payment method, after confirming registrant details and the exact total.",
     owner: "approval",
-    gate:
-      "A domain is a real charge on a real card. The agent shows the domain, the registrant details and the total, and stops until the customer approves. No purchase runs on approval given for anything else.",
+    gate: "A domain is a real charge on a real card. The agent shows the domain, the registrant details and the total, and stops until the customer approves. No purchase runs on approval given for anything else.",
     dependsOn: [domainSearch],
   });
 
   const dns = add({
     id: "dns",
     title: "Configure DNS",
-    detail: "Points the domain at the website, and adds the mail records the email plan produced.",
-    owner: connected.has("namecheap") || connected.has("cloudflare") ? "agent" : "customer",
-    gate: connected.has("namecheap") || connected.has("cloudflare")
-      ? undefined
-      : "No registrar API is connected in this workspace, so DNS changes need the customer to apply them at the registrar. The exact records are prepared for them.",
+    detail:
+      "Points the domain at the website, and adds the mail records the email plan produced.",
+    owner:
+      connected.has("namecheap") || connected.has("cloudflare")
+        ? "agent"
+        : "customer",
+    gate:
+      connected.has("namecheap") || connected.has("cloudflare")
+        ? undefined
+        : "No registrar API is connected in this workspace, so DNS changes need the customer to apply them at the registrar. The exact records are prepared for them.",
     dependsOn: [domainBuy],
   });
 
@@ -141,24 +156,24 @@ export function buildLaunchPlan(brief: LaunchBrief, options: { connectedProvider
   const publish = add({
     id: "publish",
     title: "Publish the website to the domain",
-    detail: "Deploys the approved preview to the customer's domain and verifies SSL and the live pages.",
+    detail:
+      "Deploys the approved preview to the customer's domain and verifies SSL and the live pages.",
     owner: "approval",
     gate: "Publishing makes the site publicly visible on the customer's domain, so the customer approves the preview first.",
     dependsOn: [site, dns],
   });
 
-  const email = add({
+  add({
     id: "email",
-    title: `Business email (info@, support@)`,
+    title: "Business email (info@, support@)",
     detail:
       "Mailbox plan with MX, SPF and DKIM values prepared for the chosen provider, plus a signature template. Mailbox creation itself is done in the provider's console.",
     owner: "customer",
-    gate:
-      "Mailbox creation requires the provider's own identity verification, so the customer completes it. The agent prepares every DNS record and verifies them afterwards.",
+    gate: "Mailbox creation requires the provider's own identity verification, so the customer completes it. The agent prepares every DNS record and verifies them afterwards.",
     dependsOn: [domainBuy],
   });
 
-  const socials = (brief.existingAccounts ?? []).length > 0
+  (brief.existingAccounts ?? []).length > 0
     ? add({
         id: "social-connect",
         title: "Connect existing social accounts",
@@ -197,10 +212,11 @@ export function buildLaunchPlan(brief: LaunchBrief, options: { connectedProvider
     dependsOn: [publish],
   });
 
-  const schedule = add({
+  add({
     id: "schedule",
     title: "Recurring publishing schedule",
-    detail: "A schedule on the existing scheduler, in the customer's timezone, that produces and queues content on the cadence they choose.",
+    detail:
+      "A schedule on the existing scheduler, in the customer's timezone, that produces and queues content on the cadence they choose.",
     owner: "agent",
     dependsOn: [content],
   });
@@ -208,7 +224,8 @@ export function buildLaunchPlan(brief: LaunchBrief, options: { connectedProvider
   add({
     id: "ads",
     title: "Advertising launch",
-    detail: "Campaign structure, audience and budget proposal, launched only after the customer sets a spend limit.",
+    detail:
+      "Campaign structure, audience and budget proposal, launched only after the customer sets a spend limit.",
     owner: "approval",
     gate: "Advertising spends the customer's money with a third party. Campaign creation is an approval step with an explicit budget.",
     dependsOn: [seo, content],
@@ -218,7 +235,7 @@ export function buildLaunchPlan(brief: LaunchBrief, options: { connectedProvider
     brief,
     steps,
     blockedOnApproval,
-    needsCustomerAction: needsCustomerAction,
+    needsCustomerAction,
   };
 }
 
@@ -246,8 +263,12 @@ export function startableOrder(plan: LaunchPlan): string[] {
   while (progressed) {
     progressed = false;
     for (const step of plan.steps) {
-      if (placed.has(step.id)) continue;
-      if (!step.dependsOn.every((dep) => placed.has(dep))) continue;
+      if (placed.has(step.id)) {
+        continue;
+      }
+      if (!step.dependsOn.every((dep) => placed.has(dep))) {
+        continue;
+      }
       placed.add(step.id);
       order.push(step.id);
       progressed = true;

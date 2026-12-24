@@ -29,8 +29,12 @@ import { agentTask } from "@/lib/db/schema";
  */
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
-  if (!canManage(caller)) return forbidden("owner_or_admin_required");
+  if (!caller) {
+    return unauthorized();
+  }
+  if (!canManage(caller)) {
+    return forbidden("owner_or_admin_required");
+  }
 
   let payload: { action?: unknown; reason?: unknown } = {};
   try {
@@ -40,8 +44,9 @@ async function POSTHandler(request: Request) {
   }
 
   const action = payload.action;
-  if (action !== "stop" && action !== "resume")
+  if (action !== "stop" && action !== "resume") {
     return badRequest("action_must_be_stop_or_resume");
+  }
 
   const reason =
     typeof payload.reason === "string" && payload.reason.trim()

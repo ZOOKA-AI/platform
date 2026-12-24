@@ -1,8 +1,17 @@
 import { z } from "zod";
 
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { applyInput, BrowserControlError, type Caller } from "@/lib/browser/sessions";
+import {
+  applyInput,
+  BrowserControlError,
+  type Caller,
+} from "@/lib/browser/sessions";
 
 /**
  * A person touching the live page.
@@ -14,21 +23,43 @@ import { applyInput, BrowserControlError, type Caller } from "@/lib/browser/sess
  */
 
 const InputSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("click"), x: z.number().min(0).max(4000), y: z.number().min(0).max(4000) }),
-  z.object({ kind: z.literal("type"), text: z.string().max(500), submit: z.boolean().optional() }),
-  z.object({ kind: z.literal("scroll"), deltaY: z.number().min(-4000).max(4000) }),
+  z.object({
+    kind: z.literal("click"),
+    x: z.number().min(0).max(4000),
+    y: z.number().min(0).max(4000),
+  }),
+  z.object({
+    kind: z.literal("type"),
+    text: z.string().max(500),
+    submit: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("scroll"),
+    deltaY: z.number().min(-4000).max(4000),
+  }),
   z.object({ kind: z.literal("navigate"), url: z.string().url().max(2048) }),
 ]);
 
-async function POSTHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+async function POSTHandler(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
 
   const parsed = InputSchema.safeParse(await request.json().catch(() => ({})));
-  if (!parsed.success) return json({ error: "invalid_command" }, 400);
+  if (!parsed.success) {
+    return json({ error: "invalid_command" }, 400);
+  }
 
   const { id } = await context.params;
-  const scoped: Caller = { userId: caller.userId, organizationId: callerOrganizationId(caller), role: caller.role };
+  const scoped: Caller = {
+    userId: caller.userId,
+    organizationId: callerOrganizationId(caller),
+    role: caller.role,
+  };
 
   try {
     const result = await applyInput({

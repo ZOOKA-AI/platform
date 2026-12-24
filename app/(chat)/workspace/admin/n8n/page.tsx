@@ -2,13 +2,17 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import type { N8nAdminOverview, N8nStage } from "@/lib/integrations/n8n/admin-overview";
-import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 import { getLang } from "@/lib/i18n";
+import type {
+  N8nAdminOverview,
+  N8nStage,
+} from "@/lib/integrations/n8n/admin-overview";
+import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 
 /**
  * Owner/admin view of the workspace's own n8n instance. Read-only by construction: the page renders a
- * snapshot and every control here is a link out to n8n's own UI, where the owner already has authority.
+ * snapshot. Workflow links open n8n, while ZOOKA schedules are managed on their own page.
  */
 
 const STAGE_COPY: Record<N8nStage, { en: string; ar: string; tone: string }> = {
@@ -72,38 +76,59 @@ function StageBadge({ stage, ar }: { stage: N8nStage; ar: boolean }) {
 }
 
 function formatWhen(value: string | null): string {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toISOString().replace("T", " ").slice(0, 16);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toISOString().replace("T", " ").slice(0, 16);
 }
 
 export default async function N8nAdminPage() {
   const context = await getWorkspaceContext();
-  if (!context) redirect("/login");
-  if (context.role !== "owner" && context.role !== "admin") redirect("/workspace");
+  if (!context) {
+    redirect("/login");
+  }
+  if (context.role !== "owner" && context.role !== "admin") {
+    redirect("/workspace");
+  }
 
   const lang = await getLang();
   const ar = lang === "ar";
-  const overview: N8nAdminOverview = await buildN8nAdminOverview(context.organizationId);
+  const overview: N8nAdminOverview = await buildN8nAdminOverview(
+    context.organizationId
+  );
   const reasons = overview.reasons.map(
     (reason) => REASON_COPY[reason] ?? { en: reason, ar: reason }
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6" dir={ar ? "rtl" : "ltr"}>
+    <div
+      className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6"
+      dir={ar ? "rtl" : "ltr"}
+    >
       <header className="flex flex-col gap-2">
         <h1 className="text-xl font-semibold">
-          {ar ? "أتمتة n8n — عرض إداري للقراءة فقط" : "n8n automation — admin read-only view"}
+          {ar
+            ? "أتمتة n8n — عرض إداري للقراءة فقط"
+            : "n8n automation — admin read-only view"}
         </h1>
         <p className="text-muted-foreground text-sm">
           {ar
-            ? "هذه الصفحة تعرض حالة خادم n8n الخاص بمساحتك وما جرى فيه. لا يمكن تشغيل أي سير عمل أو تعديله أو حذفه من هنا، وكل رابط يفتح n8n نفسه حيث تملك الصلاحية."
-            : "This page shows the state of your workspace's own n8n instance and what ran there. No workflow can be started, edited or deleted here; every link opens n8n itself, where you hold the authority."}
+            ? "هنا تظهر حالة خادم n8n وسجلات التشغيل. افتح سير العمل في n8n لتشغيله أو تعديله، واستخدم صفحة المهام المجدولة لإدارة مواعيد زوكا."
+            : "Review server health and recent runs here. Open workflows in n8n to run or edit them. Manage ZOOKA schedules on the Scheduled tasks page."}
         </p>
+        <Link
+          className="w-fit text-sm underline underline-offset-2"
+          href="/workspace/schedules"
+        >
+          {ar ? "إدارة المهام المجدولة" : "Manage scheduled tasks"}
+        </Link>
       </header>
 
       <section className="flex flex-wrap items-center gap-3 rounded-lg border p-4">
-        <StageBadge stage={overview.stage} ar={ar} />
+        <StageBadge ar={ar} stage={overview.stage} />
         <span className="text-muted-foreground text-xs">
           {ar ? "وقت الفحص" : "Probed"}: {formatWhen(overview.probedAt)}
         </span>
@@ -122,7 +147,10 @@ export default async function N8nAdminPage() {
             {ar ? "سبب فشل الفحص" : "Probe error"}: {overview.probeError}
           </span>
         ) : null}
-        <Link className="ms-auto text-xs underline underline-offset-2" href="/settings/integrations#n8n">
+        <Link
+          className="ms-auto text-xs underline underline-offset-2"
+          href={connectorSettingsHref("n8n")}
+        >
           {ar ? "إعداد بيانات الاعتماد" : "Manage credentials"}
         </Link>
       </section>
@@ -139,32 +167,56 @@ export default async function N8nAdminPage() {
         <>
           <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[
-              { label: ar ? "سير العمل" : "Workflows", value: overview.workflowCount },
-              { label: ar ? "النشط" : "Active", value: overview.activeWorkflowCount },
-              { label: ar ? "آخر تشغيل ناجح" : "Last success", value: formatWhen(overview.lastSuccessAt) },
-              { label: ar ? "أخطاء حديثة" : "Recent errors", value: overview.errors.length },
+              {
+                label: ar ? "سير العمل" : "Workflows",
+                value: overview.workflowCount,
+              },
+              {
+                label: ar ? "النشط" : "Active",
+                value: overview.activeWorkflowCount,
+              },
+              {
+                label: ar ? "آخر تشغيل ناجح" : "Last success",
+                value: formatWhen(overview.lastSuccessAt),
+              },
+              {
+                label: ar ? "أخطاء حديثة" : "Recent errors",
+                value: overview.errors.length,
+              },
             ].map((metric) => (
               <div className="rounded-lg border p-3" key={metric.label}>
-                <div className="text-muted-foreground text-xs">{metric.label}</div>
+                <div className="text-muted-foreground text-xs">
+                  {metric.label}
+                </div>
                 <div className="mt-1 text-lg font-medium">{metric.value}</div>
               </div>
             ))}
           </section>
 
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">{ar ? "سير العمل المتاح" : "Available workflows"}</h2>
+            <h2 className="text-sm font-medium">
+              {ar ? "سير العمل المتاح" : "Available workflows"}
+            </h2>
             {overview.workflows.length === 0 ? (
               <p className="text-muted-foreground text-sm">
-                {ar ? "لا توجد سير عمل ظاهرة لهذا المفتاح." : "No workflows are visible to this key."}
+                {ar
+                  ? "لا توجد سير عمل ظاهرة لهذا المفتاح."
+                  : "No workflows are visible to this key."}
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <thead className="text-muted-foreground text-xs">
                     <tr className="border-b">
-                      <th className="p-2 text-start">{ar ? "الاسم" : "Name"}</th>
-                      <th className="p-2 text-start">{ar ? "الحالة" : "Status"}</th>
-                      <th className="p-2 text-start">{ar ? "آخر تحديث" : "Updated"}</th>
+                      <th className="p-2 text-start">
+                        {ar ? "الاسم" : "Name"}
+                      </th>
+                      <th className="p-2 text-start">
+                        {ar ? "الحالة" : "Status"}
+                      </th>
+                      <th className="p-2 text-start">
+                        {ar ? "آخر تحديث" : "Updated"}
+                      </th>
                       <th className="p-2 text-start">{ar ? "فتح" : "Open"}</th>
                     </tr>
                   </thead>
@@ -173,9 +225,17 @@ export default async function N8nAdminPage() {
                       <tr className="border-b last:border-0" key={workflow.id}>
                         <td className="p-2">{workflow.name}</td>
                         <td className="p-2">
-                          {workflow.active ? (ar ? "نشط" : "Active") : ar ? "موقوف" : "Inactive"}
+                          {workflow.active
+                            ? ar
+                              ? "نشط"
+                              : "Active"
+                            : ar
+                              ? "موقوف"
+                              : "Inactive"}
                         </td>
-                        <td className="p-2">{formatWhen(workflow.updatedAt)}</td>
+                        <td className="p-2">
+                          {formatWhen(workflow.updatedAt)}
+                        </td>
                         <td className="p-2">
                           <a
                             className="underline underline-offset-2"
@@ -195,7 +255,9 @@ export default async function N8nAdminPage() {
           </section>
 
           <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">{ar ? "أحدث التنفيذات" : "Recent executions"}</h2>
+            <h2 className="text-sm font-medium">
+              {ar ? "أحدث التنفيذات" : "Recent executions"}
+            </h2>
             {overview.executions.length === 0 ? (
               <p className="text-muted-foreground text-sm">
                 {ar
@@ -208,26 +270,48 @@ export default async function N8nAdminPage() {
                   <thead className="text-muted-foreground text-xs">
                     <tr className="border-b">
                       <th className="p-2 text-start">#</th>
-                      <th className="p-2 text-start">{ar ? "سير العمل" : "Workflow"}</th>
-                      <th className="p-2 text-start">{ar ? "الحالة" : "Status"}</th>
-                      <th className="p-2 text-start">{ar ? "البداية" : "Started"}</th>
-                      <th className="p-2 text-start">{ar ? "النهاية" : "Stopped"}</th>
+                      <th className="p-2 text-start">
+                        {ar ? "سير العمل" : "Workflow"}
+                      </th>
+                      <th className="p-2 text-start">
+                        {ar ? "الحالة" : "Status"}
+                      </th>
+                      <th className="p-2 text-start">
+                        {ar ? "البداية" : "Started"}
+                      </th>
+                      <th className="p-2 text-start">
+                        {ar ? "النهاية" : "Stopped"}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {overview.executions.slice(0, 20).map((execution) => (
                       <tr className="border-b last:border-0" key={execution.id}>
-                        <td className="p-2 font-mono text-xs">{execution.id}</td>
-                        <td className="p-2">{execution.workflowName ?? execution.workflowId ?? "—"}</td>
+                        <td className="p-2 font-mono text-xs">
+                          {execution.id}
+                        </td>
                         <td className="p-2">
-                          {execution.status === "error" || execution.status === "crashed" || execution.status === "failed" ? (
-                            <span className="text-red-600 dark:text-red-400">{execution.status}</span>
+                          {execution.workflowName ??
+                            execution.workflowId ??
+                            "—"}
+                        </td>
+                        <td className="p-2">
+                          {execution.status === "error" ||
+                          execution.status === "crashed" ||
+                          execution.status === "failed" ? (
+                            <span className="text-red-600 dark:text-red-400">
+                              {execution.status}
+                            </span>
                           ) : (
                             execution.status
                           )}
                         </td>
-                        <td className="p-2">{formatWhen(execution.startedAt)}</td>
-                        <td className="p-2">{formatWhen(execution.stoppedAt)}</td>
+                        <td className="p-2">
+                          {formatWhen(execution.startedAt)}
+                        </td>
+                        <td className="p-2">
+                          {formatWhen(execution.stoppedAt)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

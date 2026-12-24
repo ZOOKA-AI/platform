@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SQL = readFileSync(
-  join(process.cwd(), "lib/db/migrations/pending/0062_policy_subject_membership.sql"),
+  join(
+    process.cwd(),
+    "lib/db/migrations/pending/0062_policy_subject_membership.sql"
+  ),
   "utf8"
 );
 const ROUTE = readFileSync(
@@ -35,15 +38,25 @@ describe("migration 0062", () => {
   it("keeps the legacy path alive when no subject is present", () => {
     // The guard must return true without a subject, or every service path that
     // never sets claims would read zero rows.
-    expect(normalise(SQL)).toContain("when public.app_tenant_subject() is null then true");
+    expect(normalise(SQL)).toContain(
+      "when public.app_tenant_subject() is null then true"
+    );
   });
 
   it("pins the definer search_path to stop the recursive policy lookup", () => {
-    expect(normalise(SQL)).toContain("security definer set search_path = public, pg_temp");
+    expect(normalise(SQL)).toContain(
+      "security definer set search_path = public, pg_temp"
+    );
   });
 
   it("rebuilds every policy with its original command", () => {
-    for (const cmd of ["for all", "for select", "for insert", "for update", "for delete"]) {
+    for (const cmd of [
+      "for all",
+      "for select",
+      "for insert",
+      "for update",
+      "for delete",
+    ]) {
       expect(normalise(SQL).toLowerCase()).toContain(cmd);
     }
   });

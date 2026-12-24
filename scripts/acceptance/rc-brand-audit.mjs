@@ -7,8 +7,9 @@
  * real data state or a failure state. Nothing here is a screenshot of a design mock:
  * these are the live routes on the preview build.
  */
-import { chromium } from "playwright";
+
 import { mkdirSync, writeFileSync } from "node:fs";
+import { chromium } from "@playwright/test";
 
 const BASE = process.env.ACCEPT_BASE || "https://localhost:3444";
 const OUT = process.env.ACCEPT_OUT || "acceptance-rc/brand";
@@ -63,105 +64,169 @@ const ctx = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   extraHTTPHeaders: BYPASS_HEADERS,
 });
-if (BYPASS) ctx.setExtraHTTPHeaders(BYPASS_HEADERS);
+if (BYPASS) {
+  ctx.setExtraHTTPHeaders(BYPASS_HEADERS);
+}
 console.log(`base=${BASE} bypass=${BYPASS ? "present" : "absent"}`);
-const csrf = (await (await ctx.request.get(`${BASE}/api/auth/csrf`)).json()).csrfToken;
+const csrf = (await (await ctx.request.get(`${BASE}/api/auth/csrf`)).json())
+  .csrfToken;
 await ctx.request.post(`${BASE}/api/auth/callback/credentials`, {
-  form: { csrfToken: csrf, email: EMAIL, password: PASS, callbackUrl: `${BASE}/` },
+  form: {
+    csrfToken: csrf,
+    email: EMAIL,
+    password: PASS,
+    callbackUrl: `${BASE}/`,
+  },
 });
-const session = await (await ctx.request.get(`${BASE}/api/auth/session`)).json();
+const session = await (
+  await ctx.request.get(`${BASE}/api/auth/session`)
+).json();
 
 const results = [];
-for (const [name, path, dir] of PAGES) {
- for (const lang of ["ar", "en"]) {
-  const expectedDir = lang === "ar" ? "rtl" : "ltr";
-  await ctx.addCookies([{ name: "zooka_lang", value: lang, url: BASE, httpOnly: false, secure: true, sameSite: "Lax" }]);
-  const page = await ctx.newPage();
-  const consoleErrors = [];
-  page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 160)); });
-  page.on("pageerror", (e) => consoleErrors.push(String(e.message).slice(0, 160)));
-
-  const row = { name, path, expectedDir };
-  for (const mode of ["desktop", "mobile"]) {
-    await page.setViewportSize(mode === "desktop" ? { width: 1440, height: 900 } : { width: 390, height: 844 });
-    const response = await page.goto(`${BASE}${path}`, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => null);
-    await page.waitForTimeout(700);
-    const probe = await page.evaluate(() => {
-      const html = document.documentElement;
-      const text = (document.body?.innerText || "").slice(0, 4000);
-      const clickable = [...document.querySelectorAll("a,button")].filter((el) => el.offsetParent !== null);
-      const unlabeled = clickable.filter((el) => {
-        const label = (el.getAttribute("aria-label") || el.textContent || el.getAttribute("title") || "").trim();
-        return label.length === 0;
-      }).length;
-      const inputs = [...document.querySelectorAll("input,select,textarea")].filter((el) => el.offsetParent !== null);
-      const unlabelledInputs = inputs.filter((el) => {
-        const id = el.getAttribute("id");
-        const labelled = el.getAttribute("aria-label") || el.getAttribute("placeholder") ||
-          (id && document.querySelector(`label[for="${id}"]`));
-        return !labelled;
-      }).length;
-      const images = [...document.querySelectorAll("img")];
-      return {
-        dir: html.getAttribute("dir") || "",
-        lang: html.getAttribute("lang") || "",
-        overflow: Math.max(0, html.scrollWidth - window.innerWidth),
-        landmarks: document.querySelectorAll("header,nav,main,footer").length,
-        h1: document.querySelectorAll("h1").length,
-        unlabeled,
-        unlabelledInputs,
-        imagesWithoutAlt: images.filter((img) => !img.getAttribute("alt")).length,
-        text,
-        title: document.title,
-      };
+for (const [name, path] of PAGES) {
+  for (const lang of ["ar", "en"]) {
+    const expectedDir = lang === "ar" ? "rtl" : "ltr";
+    await ctx.addCookies([
+      {
+        name: "zooka_lang",
+        value: lang,
+        url: BASE,
+        httpOnly: false,
+        secure: true,
+        sameSite: "Lax",
+      },
+    ]);
+    const page = await ctx.newPage();
+    const consoleErrors = [];
+    page.on("console", (m) => {
+      if (m.type() === "error") {
+        consoleErrors.push(m.text().slice(0, 160));
+      }
     });
-    row[mode] = {
-      status: response?.status() ?? 0,
-      ...probe,
-      text: undefined,
-      consoleErrors: [...new Set(consoleErrors)].slice(0, 3),
-      errorState: /something went wrong|application error|could not load|حدث خطأ/i.test(probe.text),
-      hasContent: probe.text.trim().length > 120,
-    };
-    // Screenshots: both viewports in Arabic, desktop in English, plus mobile on the
-    // pages where RTL/LTR mirrors an actual layout (landing, chat, commander, projects).
-    const wantsShot =
-      lang === "ar" ||
-      mode === "desktop" ||
-      ["landing", "workspace", "workspace-commander", "workspace-projects"].includes(name);
-    if (wantsShot) await page.screenshot({ path: `${OUT}/${name}-${lang}-${mode}.png`, fullPage: false });
-  }
+    page.on("pageerror", (e) =>
+      consoleErrors.push(String(e.message).slice(0, 160))
+    );
 
-  const d = row.desktop;
-  const m = row.mobile;
-  row.lang = lang;
-  row.pass =
-    d.status === 200 && m.status === 200 &&
-    d.dir === expectedDir &&
-    m.overflow <= 2 &&
-    d.landmarks >= 2 &&
-    d.unlabeled === 0 &&
-    d.unlabelledInputs === 0 &&
-    d.imagesWithoutAlt === 0 &&
-    !d.errorState && !m.errorState &&
-    d.hasContent &&
-    d.consoleErrors.length === 0;
-  row.notes = [
-    d.status !== 200 ? `desktop ${d.status}` : null,
-    m.status !== 200 ? `mobile ${m.status}` : null,
-    d.dir !== expectedDir ? `dir=${d.dir || "none"}` : null,
-    m.overflow > 2 ? `mobile overflow ${m.overflow}px` : null,
-    d.unlabeled ? `${d.unlabeled} unlabeled controls` : null,
-    d.unlabelledInputs ? `${d.unlabelledInputs} unlabeled inputs` : null,
-    d.imagesWithoutAlt ? `${d.imagesWithoutAlt} images without alt` : null,
-    d.errorState || m.errorState ? "error state rendered" : null,
-    !d.hasContent ? "empty page" : null,
-    d.consoleErrors.length ? `console: ${d.consoleErrors[0]}` : null,
-  ].filter(Boolean).join("; ");
-  results.push(row);
-  console.log(`${row.pass ? "PASS" : "FAIL"}  ${lang}  ${name.padEnd(20)} ${path.padEnd(24)} ${row.notes}`);
-  await page.close();
- }
+    const row = { name, path, expectedDir };
+    for (const mode of ["desktop", "mobile"]) {
+      await page.setViewportSize(
+        mode === "desktop"
+          ? { width: 1440, height: 900 }
+          : { width: 390, height: 844 }
+      );
+      const response = await page
+        .goto(`${BASE}${path}`, {
+          waitUntil: "domcontentloaded",
+          timeout: 45_000,
+        })
+        .catch(() => null);
+      await page.waitForTimeout(700);
+      const [bodyText = ""] = await page.locator("body").allInnerTexts();
+      const text = bodyText.slice(0, 4000);
+      const probe = await page.evaluate(() => {
+        const html = document.documentElement;
+        const clickable = [...document.querySelectorAll("a,button")].filter(
+          (el) => el.offsetParent !== null
+        );
+        const unlabeled = clickable.filter((el) => {
+          const label = (
+            el.getAttribute("aria-label") ||
+            el.textContent ||
+            el.getAttribute("title") ||
+            ""
+          ).trim();
+          return label.length === 0;
+        }).length;
+        const inputs = [
+          ...document.querySelectorAll("input,select,textarea"),
+        ].filter((el) => el.offsetParent !== null);
+        const unlabelledInputs = inputs.filter((el) => {
+          const id = el.getAttribute("id");
+          const labelled =
+            el.getAttribute("aria-label") ||
+            el.getAttribute("placeholder") ||
+            (id && document.querySelector(`label[for="${id}"]`));
+          return !labelled;
+        }).length;
+        const images = [...document.querySelectorAll("img")];
+        return {
+          dir: html.getAttribute("dir") || "",
+          lang: html.getAttribute("lang") || "",
+          overflow: Math.max(0, html.scrollWidth - window.innerWidth),
+          landmarks: document.querySelectorAll("header,nav,main,footer").length,
+          h1: document.querySelectorAll("h1").length,
+          unlabeled,
+          unlabelledInputs,
+          imagesWithoutAlt: images.filter((img) => !img.getAttribute("alt"))
+            .length,
+          title: document.title,
+        };
+      });
+      row[mode] = {
+        status: response?.status() ?? 0,
+        ...probe,
+        consoleErrors: [...new Set(consoleErrors)].slice(0, 3),
+        errorState:
+          /something went wrong|application error|could not load|حدث خطأ/i.test(
+            text
+          ),
+        hasContent: text.trim().length > 120,
+      };
+      // Screenshots: both viewports in Arabic, desktop in English, plus mobile on the
+      // pages where RTL/LTR mirrors an actual layout (landing, chat, commander, projects).
+      const wantsShot =
+        lang === "ar" ||
+        mode === "desktop" ||
+        [
+          "landing",
+          "workspace",
+          "workspace-commander",
+          "workspace-projects",
+        ].includes(name);
+      if (wantsShot) {
+        await page.screenshot({
+          path: `${OUT}/${name}-${lang}-${mode}.png`,
+          fullPage: false,
+        });
+      }
+    }
+
+    const d = row.desktop;
+    const m = row.mobile;
+    row.lang = lang;
+    row.pass =
+      d.status === 200 &&
+      m.status === 200 &&
+      d.dir === expectedDir &&
+      m.overflow <= 2 &&
+      d.landmarks >= 2 &&
+      d.unlabeled === 0 &&
+      d.unlabelledInputs === 0 &&
+      d.imagesWithoutAlt === 0 &&
+      !d.errorState &&
+      !m.errorState &&
+      d.hasContent &&
+      d.consoleErrors.length === 0;
+    row.notes = [
+      d.status === 200 ? null : `desktop ${d.status}`,
+      m.status === 200 ? null : `mobile ${m.status}`,
+      d.dir === expectedDir ? null : `dir=${d.dir || "none"}`,
+      m.overflow > 2 ? `mobile overflow ${m.overflow}px` : null,
+      d.unlabeled ? `${d.unlabeled} unlabeled controls` : null,
+      d.unlabelledInputs ? `${d.unlabelledInputs} unlabeled inputs` : null,
+      d.imagesWithoutAlt ? `${d.imagesWithoutAlt} images without alt` : null,
+      d.errorState || m.errorState ? "error state rendered" : null,
+      d.hasContent ? null : "empty page",
+      d.consoleErrors.length ? `console: ${d.consoleErrors[0]}` : null,
+    ]
+      .filter(Boolean)
+      .join("; ");
+    results.push(row);
+    console.log(
+      `${row.pass ? "PASS" : "FAIL"}  ${lang}  ${name.padEnd(20)} ${path.padEnd(24)} ${row.notes}`
+    );
+    await page.close();
+  }
 }
 
 const passed = results.filter((r) => r.pass).length;

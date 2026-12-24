@@ -10,17 +10,20 @@ import {
 
 describe("local playground", () => {
   it("finds either player's win on every winning line", () => {
-    for (const line of winLines)
+    for (const line of winLines) {
       for (const player of ["X", "O"] as const) {
-        const board: Mark[] = Array(9).fill(null);
-        for (const i of line) board[i] = player;
+        const board: Mark[] = new Array(9).fill(null);
+        for (const i of line) {
+          board[i] = player;
+        }
         expect(gameResult(board)).toBe(player);
       }
+    }
   });
   it("distinguishes ongoing from drawn games", () => {
-    expect(gameResult(Array(9).fill(null))).toBeNull();
+    expect(gameResult(new Array(9).fill(null))).toBeNull();
     expect(gameResult(["X", "O", "X", "X", "O", "O", "O", "X", "X"])).toBe(
-      "draw",
+      "draw"
     );
   });
   it("has valid answer indexes and explanations", () => {

@@ -12,12 +12,15 @@ export function recordingMime(supported: (mime: string) => boolean) {
 }
 export function mediaError(error: unknown) {
   const name = error instanceof Error ? error.name : "";
-  if (name === "NotAllowedError" || name === "SecurityError")
+  if (name === "NotAllowedError" || name === "SecurityError") {
     return "لم يُسمح بالمشاركة. اختر الشاشة وامنح الإذن بنفسك؛ لم يبدأ التسجيل.";
-  if (name === "NotFoundError")
+  }
+  if (name === "NotFoundError") {
     return "لم يعثر المتصفح على مصدر قابل للمشاركة.";
-  if (name === "NotReadableError")
+  }
+  if (name === "NotReadableError") {
     return "المصدر غير قابل للقراءة أو مستخدم من برنامج آخر.";
+  }
   return "تعذّر بدء التسجيل. تأكد من HTTPS ودعم المتصفح وأعد المحاولة.";
 }
 export const AGENT_DRAFT_KEY = "zooka-agent-draft-v1";
@@ -37,9 +40,11 @@ export function makeAgentBrief(goal: string, context: string, output: string) {
 }
 export function parseAgentDraft(
   raw: string | null,
-  now = Date.now(),
+  now = Date.now()
 ): string | null {
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   try {
     const p = JSON.parse(raw);
     return typeof p.text === "string" &&

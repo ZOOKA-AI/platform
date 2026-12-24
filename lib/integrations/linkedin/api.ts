@@ -1,24 +1,29 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import {
   getIntegrationTokens,
   markConnectionError,
 } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 
 const LINKEDIN_API = "https://api.linkedin.com";
 
 export const LINKEDIN_NOT_CONNECTED =
   "LinkedIn is not connected for this workspace. Connect it from Settings → Integrations (paste the member access token) first.";
 
-type Credentials = { token: string };
+interface Credentials {
+  token: string;
+}
 
 export async function getLinkedInCredentials(
   workspaceId: string
 ): Promise<Credentials | null> {
   const tokens = await getIntegrationTokens(workspaceId, "linkedin");
-  const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
+  const token =
+    typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   if (!token) {
     return null;
   }
@@ -74,14 +79,19 @@ async function linkedInRequest(
   }
 }
 
-export async function getLinkedInProfile(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+export async function getLinkedInProfile(
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
   const credentials = await runDb(() => getLinkedInCredentials(workspaceId));
   if (!credentials) {
     return { ok: false as const, error: LINKEDIN_NOT_CONNECTED };
   }
   const result = await linkedInRequest(credentials, "/v2/userinfo");
   if (!result.ok) {
-    await runDb(() => markConnectionError(workspaceId, "linkedin", result.error));
+    await runDb(() =>
+      markConnectionError(workspaceId, "linkedin", result.error)
+    );
     return { ok: false as const, error: result.error };
   }
   const { sub, name, given_name, family_name, email, email_verified, picture } =
@@ -116,7 +126,7 @@ export async function publishLinkedInPost(
   if (!text) {
     return { ok: false as const, error: "A post text is required." };
   }
-  if (text.length > 3_000) {
+  if (text.length > 3000) {
     return {
       ok: false as const,
       error: "LinkedIn posts are limited to 3000 characters.",
@@ -125,7 +135,9 @@ export async function publishLinkedInPost(
 
   const profile = await linkedInRequest(credentials, "/v2/userinfo");
   if (!profile.ok) {
-    await runDb(() => markConnectionError(workspaceId, "linkedin", profile.error));
+    await runDb(() =>
+      markConnectionError(workspaceId, "linkedin", profile.error)
+    );
     return { ok: false as const, error: profile.error };
   }
   const memberId =
@@ -153,7 +165,9 @@ export async function publishLinkedInPost(
     },
   });
   if (!created.ok) {
-    await runDb(() => markConnectionError(workspaceId, "linkedin", created.error));
+    await runDb(() =>
+      markConnectionError(workspaceId, "linkedin", created.error)
+    );
     return { ok: false as const, error: created.error };
   }
   const postId = created.headers.get("x-restli-id");

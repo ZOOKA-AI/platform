@@ -5,9 +5,13 @@ import { SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { test } from "vitest";
 import { webhookEvent } from "@/lib/db/schema";
+import { requireTestFixture } from "./require-test-fixture";
 
 const migration = readFileSync(
-  new URL("../../lib/db/migrations/0020_webhook_event_drift.sql", import.meta.url),
+  new URL(
+    "../../lib/db/migrations/0020_webhook_event_drift.sql",
+    import.meta.url
+  ),
   "utf8"
 );
 const productionTable = `
@@ -36,7 +40,7 @@ async function createFromSchema(client: PGlite) {
   });
   const constraints = config.uniqueConstraints.map(
     (constraint) =>
-      `CONSTRAINT ${quote(constraint.getName()!)} UNIQUE (${constraint.columns
+      `CONSTRAINT ${quote(requireTestFixture(constraint.getName()))} UNIQUE (${constraint.columns
         .map((column) => quote(column.name))
         .join(", ")})`
   );
@@ -45,11 +49,13 @@ async function createFromSchema(client: PGlite) {
   );
   for (const index of config.indexes) {
     const names = index.config.columns.map((column) => {
-      assert.ok("name" in column && column.name);
+      if (!("name" in column && column.name)) {
+        throw new Error("Schema index is missing a column name");
+      }
       return quote(column.name);
     });
     await client.exec(
-      `CREATE INDEX ${quote(index.config.name!)} ON ${quote(config.name)} (${names.join(", ")});`
+      `CREATE INDEX ${quote(requireTestFixture(index.config.name))} ON ${quote(config.name)} (${names.join(", ")});`
     );
   }
 }
@@ -71,7 +77,11 @@ async function shape(client: PGlite) {
     WHERE schemaname = 'public' AND tablename = 'WebhookEvent'
     ORDER BY indexname
   `);
-  return { columns: columns.rows, constraints: constraints.rows, indexes: indexes.rows };
+  return {
+    columns: columns.rows,
+    constraints: constraints.rows,
+    indexes: indexes.rows,
+  };
 }
 
 for (const populated of [false, true]) {
@@ -95,16 +105,20 @@ for (const populated of [false, true]) {
           SELECT "id", "provider", "externalId", "payload", "receivedAt"::text
           FROM "WebhookEvent"
         `);
-        assert.deepEqual(rows.rows, [{
-          id: "11111111-1111-4111-8111-111111111111",
-          provider: "stripe",
-          externalId: "event-1",
-          payload: null,
-          receivedAt: "2024-01-02 00:00:00",
-        }]);
-        await assert.rejects(production.exec(`
+        assert.deepEqual(rows.rows, [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            provider: "stripe",
+            externalId: "event-1",
+            payload: null,
+            receivedAt: "2024-01-02 00:00:00",
+          },
+        ]);
+        await assert.rejects(
+          production.exec(`
           INSERT INTO "WebhookEvent" ("provider", "externalId") VALUES ('stripe', 'event-1')
-        `));
+        `)
+        );
       }
       await expected.exec(migration);
       await expected.exec(migration);
@@ -126,7 +140,11 @@ test("repair adds a constraint if the legacy index is absent", async () => {
     const constraints = await client.query<{ conname: string }>(`
       SELECT conname FROM pg_constraint WHERE conrelid = '"WebhookEvent"'::regclass
     `);
-    assert.ok(constraints.rows.some((row) => row.conname === "WebhookEvent_provider_externalId_key"));
+    assert.ok(
+      constraints.rows.some(
+        (row) => row.conname === "WebhookEvent_provider_externalId_key"
+      )
+    );
   } finally {
     await client.close();
   }

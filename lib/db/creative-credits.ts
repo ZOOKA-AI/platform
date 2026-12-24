@@ -3,10 +3,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
 import { chargeAllowanceThenCredits } from "@/lib/db/wallet-charge";
-import {
-  priceForUnit,
-  type CreativeKind,
-} from "@/lib/saas/creative-pricing";
+import { type CreativeKind, priceForUnit } from "@/lib/saas/creative-pricing";
 
 /**
  * وحدات إبداعية مدفوعة مسبقاً. عند نفادها لا يتوقف المنتج: يُخصم سعر الوحدة
@@ -77,24 +74,33 @@ export async function consumeCreativeUnit({
       VALUES (${organizationId}, ${kind}, 'wallet', ${unit.weightedTokens})`);
     return {
       ok: true,
-      remainingTokens: charged.source === "allowance" ? charged.remaining : null,
+      remainingTokens:
+        charged.source === "allowance" ? charged.remaining : null,
       source: "wallet",
     };
   }
   return {
     ok: false,
-    reason: charged.remaining === null && charged.creditBalance === null ? "wallet_missing" : "insufficient",
+    reason:
+      charged.remaining === null && charged.creditBalance === null
+        ? "wallet_missing"
+        : "insufficient",
   };
 }
 
 export async function readCreativeBalance(
   organizationId: string
 ): Promise<{ images: number; videos: number }> {
-  const rows = await db.execute<{ image_units: number; video_units: number }>(sql`
+  const rows = await db.execute<{
+    image_units: number;
+    video_units: number;
+  }>(sql`
     SELECT image_units, video_units FROM creative_credits
     WHERE organization_id = ${organizationId} LIMIT 1
   `);
-  const row = (rows as unknown as { image_units: number; video_units: number }[])[0];
+  const row = (
+    rows as unknown as { image_units: number; video_units: number }[]
+  )[0];
   return {
     images: Number(row?.image_units ?? 0),
     videos: Number(row?.video_units ?? 0),

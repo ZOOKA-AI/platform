@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { test } from "vitest";
@@ -18,7 +18,10 @@ const SQL = readFileSync(
   join(process.cwd(), "lib/db/migrations/pending/0063_platform_roles.sql"),
   "utf8"
 );
-const ROUTE = readFileSync(join(process.cwd(), "app/api/admin/migrate/route.ts"), "utf8");
+const ROUTE = readFileSync(
+  join(process.cwd(), "app/api/admin/migrate/route.ts"),
+  "utf8"
+);
 
 const normalise = (value: string) =>
   value
@@ -41,8 +44,12 @@ test("the admin migrate route actually applies 0063", () => {
 
 test("0063 creates both tables, enables RLS and indexes the audit trail", async () => {
   const db = new PGlite();
-  await db.exec(`create table "User" ("id" uuid primary key default gen_random_uuid())`);
-  for (const statement of PLATFORM_ROLES_DDL) await db.exec(statement);
+  await db.exec(
+    `create table "User" ("id" uuid primary key default gen_random_uuid())`
+  );
+  for (const statement of PLATFORM_ROLES_DDL) {
+    await db.exec(statement);
+  }
 
   const tables = await db.query<{ table_name: string }>(
     `select table_name from information_schema.tables where table_schema = 'public' order by table_name`
@@ -54,19 +61,27 @@ test("0063 creates both tables, enables RLS and indexes the audit trail", async 
   const rls = await db.query<{ tablename: string; rowsecurity: boolean }>(
     `select tablename, rowsecurity from pg_tables where schemaname = 'public' and tablename like 'Platform%'`
   );
-  for (const row of rls.rows) assert.equal(row.rowsecurity, true, row.tablename);
+  for (const row of rls.rows) {
+    assert.equal(row.rowsecurity, true, row.tablename);
+  }
 
   const indexes = await db.query<{ indexname: string }>(
     `select indexname from pg_indexes where schemaname = 'public' and tablename = 'PlatformAuditLog'`
   );
-  assert.ok(indexes.rows.some((row) => row.indexname === "PlatformAuditLog_created_idx"));
+  assert.ok(
+    indexes.rows.some((row) => row.indexname === "PlatformAuditLog_created_idx")
+  );
   await db.close();
 });
 
 test("a role outside the allowed pair cannot be stored", async () => {
   const db = new PGlite();
-  await db.exec(`create table "User" ("id" uuid primary key default gen_random_uuid())`);
-  for (const statement of PLATFORM_ROLES_DDL) await db.exec(statement);
+  await db.exec(
+    `create table "User" ("id" uuid primary key default gen_random_uuid())`
+  );
+  for (const statement of PLATFORM_ROLES_DDL) {
+    await db.exec(statement);
+  }
   const user = await db.query<{ id: string }>(
     `insert into "User" default values returning id`
   );
@@ -87,9 +102,15 @@ test("a role outside the allowed pair cannot be stored", async () => {
 
 test("running it twice is a no-op, not an error", async () => {
   const db = new PGlite();
-  await db.exec(`create table "User" ("id" uuid primary key default gen_random_uuid())`);
-  for (const statement of PLATFORM_ROLES_DDL) await db.exec(statement);
-  for (const statement of PLATFORM_ROLES_DDL) await db.exec(statement);
+  await db.exec(
+    `create table "User" ("id" uuid primary key default gen_random_uuid())`
+  );
+  for (const statement of PLATFORM_ROLES_DDL) {
+    await db.exec(statement);
+  }
+  for (const statement of PLATFORM_ROLES_DDL) {
+    await db.exec(statement);
+  }
 
   const tables = await db.query<{ n: string }>(
     `select count(*)::text as n from information_schema.tables where table_schema='public' and table_name like 'Platform%'`
@@ -100,18 +121,26 @@ test("running it twice is a no-op, not an error", async () => {
 
 test("a half-migrated database finishes without losing the existing grant", async () => {
   const db = new PGlite();
-  await db.exec(`create table "User" ("id" uuid primary key default gen_random_uuid())`);
+  await db.exec(
+    `create table "User" ("id" uuid primary key default gen_random_uuid())`
+  );
   // Production shape after a batch that failed partway: the first table exists
   // and already carries a grant, the audit table does not.
   await db.exec(PLATFORM_ROLES_DDL[0]);
-  const user = await db.query<{ id: string }>(`insert into "User" default values returning id`);
+  const user = await db.query<{ id: string }>(
+    `insert into "User" default values returning id`
+  );
   await db.exec(
     `insert into "PlatformRole" ("userId","role","grantedBy","reason") values ('${user.rows[0].id}','super_admin','owner','pre-existing')`
   );
 
-  for (const statement of PLATFORM_ROLES_DDL) await db.exec(statement);
+  for (const statement of PLATFORM_ROLES_DDL) {
+    await db.exec(statement);
+  }
 
-  const kept = await db.query<{ role: string }>(`select role from "PlatformRole"`);
+  const kept = await db.query<{ role: string }>(
+    `select role from "PlatformRole"`
+  );
   assert.equal(kept.rows.length, 1);
   assert.equal(kept.rows[0].role, "super_admin");
   const audit = await db.query<{ n: string }>(
@@ -123,9 +152,15 @@ test("a half-migrated database finishes without losing the existing grant", asyn
 
 test("the lookup /admin performs resolves a real grant", async () => {
   const db = new PGlite();
-  await db.exec(`create table "User" ("id" uuid primary key default gen_random_uuid())`);
-  for (const statement of PLATFORM_ROLES_DDL) await db.exec(statement);
-  const user = await db.query<{ id: string }>(`insert into "User" default values returning id`);
+  await db.exec(
+    `create table "User" ("id" uuid primary key default gen_random_uuid())`
+  );
+  for (const statement of PLATFORM_ROLES_DDL) {
+    await db.exec(statement);
+  }
+  const user = await db.query<{ id: string }>(
+    `insert into "User" default values returning id`
+  );
   const userId = user.rows[0].id;
   await db.exec(
     `insert into "PlatformRole" ("userId","role","grantedBy","reason") values ('${userId}','admin','owner','access test')`
@@ -140,7 +175,11 @@ test("the lookup /admin performs resolves a real grant", async () => {
   const stranger = await db.query<{ role: string }>(
     `select "role" from "PlatformRole" where "userId" = gen_random_uuid() limit 1`
   );
-  assert.equal(stranger.rows.length, 0, "a user with no grant must resolve to no role");
+  assert.equal(
+    stranger.rows.length,
+    0,
+    "a user with no grant must resolve to no role"
+  );
   await db.close();
 });
 
@@ -154,15 +193,21 @@ test("nothing grants a platform role automatically", () => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name === "node_modules") continue;
+        if (entry.name === "node_modules") {
+          continue;
+        }
         walk(path);
       } else if (/\.(ts|tsx|mjs|js)$/.test(entry.name)) {
         const text = readFileSync(path, "utf8");
-        if (/insert\s+into\s+"?PlatformRole/i.test(text)) offenders.push(path);
+        if (/insert\s+into\s+"?PlatformRole/i.test(text)) {
+          offenders.push(path);
+        }
       }
     }
   };
-  for (const root of roots) walk(root);
+  for (const root of roots) {
+    walk(root);
+  }
 
   // Two sanctioned writers, and only these two.
   //
@@ -182,7 +227,9 @@ test("nothing grants a platform role automatically", () => {
     "lib/db/migrations/pending/0066_bootstrap_platform_owner.sql",
   ];
   assert.deepEqual(
-    offenders.filter((path) => !sanctioned.some((allowed) => path.endsWith(allowed))),
+    offenders.filter(
+      (path) => !sanctioned.some((allowed) => path.endsWith(allowed))
+    ),
     [],
     `a platform role is written outside a sanctioned path: ${offenders.join(", ")}`
   );

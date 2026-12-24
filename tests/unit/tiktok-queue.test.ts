@@ -4,13 +4,13 @@ import { checkMediaUrl } from "@/lib/integrations/tiktok/media";
 import {
   backoffMs,
   CLAIMABLE_STATUSES,
-  reconciliationDecision,
-  RECONCILE_STATUS,
   isClaimable,
-  leaseExpiry,
   LEASE_MS,
+  leaseExpiry,
   MAX_ATTEMPTS,
   nextAttemptFor,
+  RECONCILE_STATUS,
+  reconciliationDecision,
   retryDecision,
 } from "@/lib/integrations/tiktok/queue";
 
@@ -22,7 +22,7 @@ test("the media guard refuses everything that is not a public https URL", () => 
   ]) {
     assert.equal(checkMediaUrl(good).ok, true, good);
   }
-  const bad: Array<[string, string]> = [
+  const bad: [string, string][] = [
     ["http://cdn.example.com/v.mp4", "https_required"],
     ["file:///etc/passwd", "https_required"],
     ["https://user:pass@cdn.example.com/v.mp4", "credentials_in_url"],
@@ -49,7 +49,11 @@ test("the media guard refuses everything that is not a public https URL", () => 
 test("the lease expires and a job becomes claimable again", () => {
   const now = 1_700_000_000_000;
   assert.equal(leaseExpiry(now).getTime(), now - LEASE_MS);
-  const fresh = { status: "CLAIMED", attempts: 1, claimedAt: new Date(now - 1000) };
+  const fresh = {
+    status: "CLAIMED",
+    attempts: 1,
+    claimedAt: new Date(now - 1000),
+  };
   assert.equal(isClaimable(fresh, now), false);
   const stale = {
     status: "CLAIMED",
@@ -71,7 +75,11 @@ test("a job stops being claimable at the attempt cap or when already uploaded", 
   );
   assert.equal(
     isClaimable(
-      { status: "FAILED", attempts: MAX_ATTEMPTS, claimedAt: new Date(now - LEASE_MS * 2) },
+      {
+        status: "FAILED",
+        attempts: MAX_ATTEMPTS,
+        claimedAt: new Date(now - LEASE_MS * 2),
+      },
       now
     ),
     false,
@@ -79,7 +87,11 @@ test("a job stops being claimable at the attempt cap or when already uploaded", 
   );
   assert.equal(
     isClaimable(
-      { status: "FAILED", attempts: MAX_ATTEMPTS - 1, claimedAt: new Date(now - LEASE_MS * 2) },
+      {
+        status: "FAILED",
+        attempts: MAX_ATTEMPTS - 1,
+        claimedAt: new Date(now - LEASE_MS * 2),
+      },
       now
     ),
     true
@@ -107,7 +119,10 @@ test("a failure schedules a wait, and the last attempt dead-letters the job", ()
 
   const almost = retryDecision(MAX_ATTEMPTS - 1, now);
   assert.equal(almost.status, "FAILED", "the final attempt is still a retry");
-  assert.equal(almost.nextAttemptAt?.getTime(), nextAttemptFor(MAX_ATTEMPTS - 1, now).getTime());
+  assert.equal(
+    almost.nextAttemptAt?.getTime(),
+    nextAttemptFor(MAX_ATTEMPTS - 1, now).getTime()
+  );
 });
 
 test("a held job can never be claimed as fresh work", () => {
@@ -121,8 +136,15 @@ test("an unknown publish result holds the job instead of retrying it", () => {
   const now = 1_700_000_000_000;
   const held = reconciliationDecision("unknown", 2, now);
   assert.equal(held.status, RECONCILE_STATUS);
-  assert.equal(held.nextAttemptAt?.getTime(), now + 120_000, "recheck waits, it does not upload");
-  assert.equal(reconciliationDecision("unknown", MAX_ATTEMPTS, now).status, RECONCILE_STATUS);
+  assert.equal(
+    held.nextAttemptAt?.getTime(),
+    now + 120_000,
+    "recheck waits, it does not upload"
+  );
+  assert.equal(
+    reconciliationDecision("unknown", MAX_ATTEMPTS, now).status,
+    RECONCILE_STATUS
+  );
 });
 
 test("a settled publish closes the job with no second upload", () => {
@@ -135,7 +157,11 @@ test("a publish TikTok reports as failed may be uploaded again, until the cap", 
   const now = 1_700_000_000_000;
   const retry = reconciliationDecision("failed", 1, now);
   assert.equal(retry.status, "PENDING", "a failed publish id cannot duplicate");
-  assert.equal(retry.nextAttemptAt?.getTime(), now, "the fresh upload runs immediately");
+  assert.equal(
+    retry.nextAttemptAt?.getTime(),
+    now,
+    "the fresh upload runs immediately"
+  );
   assert.equal(
     reconciliationDecision("failed", MAX_ATTEMPTS, now).status,
     "DEAD",

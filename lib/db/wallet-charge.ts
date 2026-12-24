@@ -8,10 +8,10 @@ import { db } from "@/lib/db/queries";
  * وهذا هو حدّ الاستخدام الذي يحمي الهامش.
  */
 
-export type ChargeResult = {
+export interface ChargeResult {
   ok: boolean;
   remaining: number | null;
-};
+}
 
 export async function chargeWallet({
   organizationId,
@@ -20,7 +20,7 @@ export async function chargeWallet({
   organizationId: string;
   weighted: number;
 }): Promise<ChargeResult> {
-  if (!Number.isFinite(weighted) || weighted < 0) {
+  if (!Number.isSafeInteger(weighted) || weighted < 0) {
     return { ok: false, remaining: null };
   }
   const rows = (await db.execute<{ weighted_remaining: string }>(sql`
@@ -54,7 +54,9 @@ export async function chargeWallet({
  */
 export function creditsRate(): number | null {
   const raw = process.env.CREDITS_PER_MILLION_WEIGHTED;
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : null;
 }
@@ -85,6 +87,12 @@ export async function chargeAllowanceThenCredits({
   weighted: number;
   key?: string;
 }): Promise<SpendResult> {
+  if (!Number.isSafeInteger(weighted) || weighted < 0) {
+    return { ok: false, remaining: null, creditBalance: null };
+  }
+  if (weighted === 0) {
+    return { ok: true, source: "allowance", remaining: null };
+  }
   const allowance = await chargeWallet({ organizationId, weighted });
   if (allowance.ok) {
     return { ok: true, source: "allowance", remaining: allowance.remaining };
@@ -102,7 +110,16 @@ export async function chargeAllowanceThenCredits({
     reference: "allowance_exhausted",
   });
   if (spent.ok) {
-    return { ok: true, source: "credits", credits, creditBalance: spent.balance };
+    return {
+      ok: true,
+      source: "credits",
+      credits,
+      creditBalance: spent.balance,
+    };
   }
-  return { ok: false, remaining: allowance.remaining, creditBalance: spent.balance };
+  return {
+    ok: false,
+    remaining: allowance.remaining,
+    creditBalance: spent.balance,
+  };
 }

@@ -1,10 +1,9 @@
 import "server-only";
 
 import { and, count, desc, eq, ne, sql } from "drizzle-orm";
-
+import { probe, probeRows } from "@/lib/admin/probe";
+import type { AdminSection } from "@/lib/admin/types";
 import { adminDb, getAdminUsers, getWorkspaceBilling } from "@/lib/db/queries";
-import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
-import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 import {
   agentApproval,
   agentDecision,
@@ -15,36 +14,56 @@ import {
   mediaJob,
   organization,
 } from "@/lib/db/schema";
-import { probe, probeRows } from "@/lib/admin/probe";
-import type { AdminSection } from "@/lib/admin/types";
+import { getConnectorDetails } from "@/lib/integrations/connectors/detail";
+import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 
-export async function getDevelopment(organizationId: string): Promise<AdminSection> {
+export async function getDevelopment(
+  organizationId: string
+): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
-    probe("tasks_open", "مهام قيد التنفيذ", "Tasks in flight", "AgentTask.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentTask)
-        .where(
-          and(
-            eq(agentTask.organizationId, organizationId),
-            sql`${agentTask.status} in ('pending','claimed','running')`
-          )
-        );
-      return row?.value ?? 0;
-    }),
-    probe("approvals_waiting", "بانتظار موافقتك", "Awaiting your approval", "AgentApproval", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentApproval)
-        .where(eq(agentApproval.status, "pending"));
-      return row?.value ?? 0;
-    }),
-    probe("decisions", "قرارات مقترحة", "Proposed decisions", "AgentDecision", async () => {
-      const [row] = await db.select({ value: count() }).from(agentDecision);
-      return row?.value ?? 0;
-    }),
+    probe(
+      "tasks_open",
+      "مهام قيد التنفيذ",
+      "Tasks in flight",
+      "AgentTask.status",
+      async () => {
+        const [row] = await db
+          .select({ value: count() })
+          .from(agentTask)
+          .where(
+            and(
+              eq(agentTask.organizationId, organizationId),
+              sql`${agentTask.status} in ('pending','claimed','running')`
+            )
+          );
+        return row?.value ?? 0;
+      }
+    ),
+    probe(
+      "approvals_waiting",
+      "بانتظار موافقتك",
+      "Awaiting your approval",
+      "AgentApproval",
+      async () => {
+        const [row] = await db
+          .select({ value: count() })
+          .from(agentApproval)
+          .where(eq(agentApproval.status, "pending"));
+        return row?.value ?? 0;
+      }
+    ),
+    probe(
+      "decisions",
+      "قرارات مقترحة",
+      "Proposed decisions",
+      "AgentDecision",
+      async () => {
+        const [row] = await db.select({ value: count() }).from(agentDecision);
+        return row?.value ?? 0;
+      }
+    ),
   ]);
 
   const tables = await Promise.all([
@@ -76,7 +95,8 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
           title: row.title,
           status: row.status,
           environment: row.environment,
-          created: row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
+          created:
+            row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
         }));
       }
     ),
@@ -104,7 +124,8 @@ export async function getDevelopment(organizationId: string): Promise<AdminSecti
         return rows.map((row) => ({
           reason: row.reason.slice(0, 120),
           status: row.status,
-          created: row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
+          created:
+            row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
         }));
       }
     ),
@@ -117,22 +138,34 @@ export async function getAgents(organizationId: string): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
-    probe("agent_identities", "هويات الوكلاء", "Agent identities", "AgentIdentity", async () => {
-      const [row] = await db.select({ value: count() }).from(agentIdentity);
-      return row?.value ?? 0;
-    }),
-    probe("executions_running", "تنفيذات جارية", "Running executions", "AgentExecution.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(agentExecution)
-        .where(
-          and(
-            eq(agentExecution.organizationId, organizationId),
-            eq(agentExecution.status, "running")
-          )
-        );
-      return row?.value ?? 0;
-    }),
+    probe(
+      "agent_identities",
+      "هويات الوكلاء",
+      "Agent identities",
+      "AgentIdentity",
+      async () => {
+        const [row] = await db.select({ value: count() }).from(agentIdentity);
+        return row?.value ?? 0;
+      }
+    ),
+    probe(
+      "executions_running",
+      "تنفيذات جارية",
+      "Running executions",
+      "AgentExecution.status",
+      async () => {
+        const [row] = await db
+          .select({ value: count() })
+          .from(agentExecution)
+          .where(
+            and(
+              eq(agentExecution.organizationId, organizationId),
+              eq(agentExecution.status, "running")
+            )
+          );
+        return row?.value ?? 0;
+      }
+    ),
   ]);
 
   const tables = await Promise.all([
@@ -172,7 +205,11 @@ export async function getAgents(organizationId: string): Promise<AdminSection> {
 }
 
 export async function getUsers(organizationId: string): Promise<AdminSection> {
-  const { users } = await getAdminUsers({ organizationId, limit: 50, offset: 0 });
+  const { users } = await getAdminUsers({
+    organizationId,
+    limit: 50,
+    offset: 0,
+  });
 
   return {
     metrics: [
@@ -206,14 +243,22 @@ export async function getUsers(organizationId: string): Promise<AdminSection> {
   };
 }
 
-export async function getWorkspaces(organizationId: string): Promise<AdminSection> {
+export async function getWorkspaces(
+  organizationId: string
+): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
-    probe("workspaces", "مساحات عمل مرئية", "Visible workspaces", "Organization", async () => {
-      const [row] = await db.select({ value: count() }).from(organization);
-      return row?.value ?? 0;
-    }),
+    probe(
+      "workspaces",
+      "مساحات عمل مرئية",
+      "Visible workspaces",
+      "Organization",
+      async () => {
+        const [row] = await db.select({ value: count() }).from(organization);
+        return row?.value ?? 0;
+      }
+    ),
   ]);
 
   const tables = await Promise.all([
@@ -261,7 +306,9 @@ export async function getWorkspaces(organizationId: string): Promise<AdminSectio
   return { metrics, tables };
 }
 
-export async function getIntegrations(organizationId: string): Promise<AdminSection> {
+export async function getIntegrations(
+  organizationId: string
+): Promise<AdminSection> {
   let details: Awaited<ReturnType<typeof getConnectorDetails>>;
   try {
     details = await getConnectorDetails(organizationId);
@@ -326,26 +373,48 @@ export async function getIntegrations(organizationId: string): Promise<AdminSect
   };
 }
 
-export async function getStudios(organizationId: string): Promise<AdminSection> {
+export async function getStudios(
+  organizationId: string
+): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
-    probe("studio_succeeded", "مهام ناجحة", "Succeeded jobs", "MediaJob.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(mediaJob)
-        .where(
-          and(eq(mediaJob.organizationId, organizationId), eq(mediaJob.status, "succeeded"))
-        );
-      return row?.value ?? 0;
-    }),
-    probe("studio_running", "قيد التنفيذ", "Running jobs", "MediaJob.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(mediaJob)
-        .where(and(eq(mediaJob.organizationId, organizationId), eq(mediaJob.status, "running")));
-      return row?.value ?? 0;
-    }),
+    probe(
+      "studio_succeeded",
+      "مهام ناجحة",
+      "Succeeded jobs",
+      "MediaJob.status",
+      async () => {
+        const [row] = await db
+          .select({ value: count() })
+          .from(mediaJob)
+          .where(
+            and(
+              eq(mediaJob.organizationId, organizationId),
+              eq(mediaJob.status, "succeeded")
+            )
+          );
+        return row?.value ?? 0;
+      }
+    ),
+    probe(
+      "studio_running",
+      "قيد التنفيذ",
+      "Running jobs",
+      "MediaJob.status",
+      async () => {
+        const [row] = await db
+          .select({ value: count() })
+          .from(mediaJob)
+          .where(
+            and(
+              eq(mediaJob.organizationId, organizationId),
+              eq(mediaJob.status, "running")
+            )
+          );
+        return row?.value ?? 0;
+      }
+    ),
   ]);
 
   const tables = await Promise.all([
@@ -376,7 +445,8 @@ export async function getStudios(organizationId: string): Promise<AdminSection> 
         return rows.map((row) => ({
           type: row.actionType,
           status: row.status,
-          created: row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
+          created:
+            row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
           error: row.error ? row.error.slice(0, 80) : null,
         }));
       }
@@ -386,31 +456,48 @@ export async function getStudios(organizationId: string): Promise<AdminSection> 
   return { metrics, tables };
 }
 
-export async function getBrowserSessions(organizationId: string): Promise<AdminSection> {
+export async function getBrowserSessions(
+  organizationId: string
+): Promise<AdminSection> {
   const db = adminDb();
 
   const metrics = await Promise.all([
-    probe("browser_live", "جلسات حيّة", "Live sessions", "BrowserSession.status", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(browserSession)
-        .where(
-          and(eq(browserSession.organizationId, organizationId), eq(browserSession.status, "ready"))
-        );
-      return row?.value ?? 0;
-    }),
-    probe("browser_errors", "جلسات بأخطاء", "Sessions with errors", "BrowserSession.lastError", async () => {
-      const [row] = await db
-        .select({ value: count() })
-        .from(browserSession)
-        .where(
-          and(
-            eq(browserSession.organizationId, organizationId),
-            sql`${browserSession.lastError} is not null`
-          )
-        );
-      return row?.value ?? 0;
-    }),
+    probe(
+      "browser_live",
+      "جلسات حيّة",
+      "Live sessions",
+      "BrowserSession.status",
+      async () => {
+        const [row] = await db
+          .select({ value: count() })
+          .from(browserSession)
+          .where(
+            and(
+              eq(browserSession.organizationId, organizationId),
+              eq(browserSession.status, "ready")
+            )
+          );
+        return row?.value ?? 0;
+      }
+    ),
+    probe(
+      "browser_errors",
+      "جلسات بأخطاء",
+      "Sessions with errors",
+      "BrowserSession.lastError",
+      async () => {
+        const [row] = await db
+          .select({ value: count() })
+          .from(browserSession)
+          .where(
+            and(
+              eq(browserSession.organizationId, organizationId),
+              sql`${browserSession.lastError} is not null`
+            )
+          );
+        return row?.value ?? 0;
+      }
+    ),
   ]);
 
   const tables = await Promise.all([
@@ -441,7 +528,8 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
         return rows.map((row) => ({
           status: row.status,
           url: row.currentUrl ? row.currentUrl.slice(0, 60) : null,
-          created: row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
+          created:
+            row.createdAt?.toISOString().slice(0, 16).replace("T", " ") ?? null,
           error: row.lastError ? row.lastError.slice(0, 60) : null,
         }));
       }
@@ -451,16 +539,18 @@ export async function getBrowserSessions(organizationId: string): Promise<AdminS
   return { metrics, tables };
 }
 
-export type AutomationSnapshot = {
+export interface AutomationSnapshot {
   stage: string;
   workflowCount: number;
   activeWorkflowCount: number;
   reasons: string[];
   probeError: string | null;
   baseUrl: string | null;
-};
+}
 
-export async function getAutomation(organizationId: string): Promise<AutomationSnapshot> {
+export async function getAutomation(
+  organizationId: string
+): Promise<AutomationSnapshot> {
   try {
     const overview = await buildN8nAdminOverview(organizationId);
     return {
@@ -477,21 +567,24 @@ export async function getAutomation(organizationId: string): Promise<AutomationS
       workflowCount: 0,
       activeWorkflowCount: 0,
       reasons: [],
-      probeError: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+      probeError:
+        error instanceof Error ? error.message.slice(0, 120) : "unknown",
       baseUrl: null,
     };
   }
 }
 
-export type BillingSnapshot = {
+export interface BillingSnapshot {
   plan: string;
   status: string;
   periodEnd: string | null;
   messages: number;
   agentRuns: number;
-};
+}
 
-export async function getBilling(organizationId: string): Promise<BillingSnapshot> {
+export async function getBilling(
+  organizationId: string
+): Promise<BillingSnapshot> {
   const billing = await getWorkspaceBilling(organizationId);
   return {
     plan: billing.subscription?.plan ?? "free",

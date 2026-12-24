@@ -5,7 +5,6 @@ import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { listAgentChannels } from "@/lib/db/agent-channels";
 import { listWorkspaceSecrets } from "@/lib/db/workspace-secrets";
 
-
 export const metadata = { title: "القنوات — ZOOKA-AI" };
 
 export default async function ChannelsSettingsPage() {
@@ -22,9 +21,11 @@ export default async function ChannelsSettingsPage() {
   return (
     <main className="mx-auto w-full max-w-3xl space-y-6 p-6">
       <header className="space-y-1">
-        <h1 className="font-semibold text-2xl">القنوات</h1>
+        <h1 className="text-2xl font-semibold">القنوات</h1>
         <p className="text-muted-foreground text-sm">
-          اربط تلجرام أو واتساب أو سلاك بوكيل مساحة العمل. الرسائل الواردة من مرسل مرتبط تُوجَّه إلى الوكيل نفسه الذي يجيب في المحادثة، والرد يعود على نفس القناة.
+          اربط تلجرام أو واتساب أو سلاك بوكيل مساحة العمل. الرسائل الواردة من
+          مرسل مرتبط تُوجَّه إلى الوكيل نفسه الذي يجيب في المحادثة، والرد يعود على
+          نفس القناة.
         </p>
       </header>
       <ChannelsSettings
@@ -35,7 +36,9 @@ export default async function ChannelsSettingsPage() {
           displayName: channel.displayName,
           enabled: channel.enabled,
           messageCount: channel.messageCount,
-          lastSeenAt: channel.lastSeenAt ? channel.lastSeenAt.toISOString() : null,
+          lastSeenAt: channel.lastSeenAt
+            ? channel.lastSeenAt.toISOString()
+            : null,
           secretName: channel.secretName,
         }))}
         isArabic

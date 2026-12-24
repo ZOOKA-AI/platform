@@ -1,8 +1,8 @@
 import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
-import { BackgroundScene } from "@/components/brand/background-scene";
 import { BillingProvider } from "@/components/billing-provider";
+import { BackgroundScene } from "@/components/brand/background-scene";
 import { DataStreamProvider } from "@/components/data-stream-provider";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -13,27 +13,24 @@ import { getWorkspaceBilling } from "@/lib/db/queries";
 import { withTenantPage } from "@/lib/db/request-tenant";
 import { getLang } from "@/lib/i18n";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { workspacePlans } from "@/lib/saas/plans";
 import { displayWorkspaceName } from "@/lib/workspace-name";
 
 function LayoutImpl({ children }: { children: React.ReactNode }) {
   return (
-    <>
-      <DataStreamProvider>
-        <Suspense
-          fallback={
-            <div
-              className="flex h-dvh items-center justify-center text-muted-foreground"
-              role="status"
-            >
-              <span dir="auto">جارٍ التحميل… / Loading…</span>
-            </div>
-          }
-        >
-          <TenantSidebarWrapper>{children}</TenantSidebarWrapper>
-        </Suspense>
-      </DataStreamProvider>
-    </>
+    <DataStreamProvider>
+      <Suspense
+        fallback={
+          <div
+            className="text-muted-foreground flex h-dvh items-center justify-center"
+            role="status"
+          >
+            <span dir="auto">جارٍ التحميل… / Loading…</span>
+          </div>
+        }
+      >
+        <TenantSidebarWrapper>{children}</TenantSidebarWrapper>
+      </Suspense>
+    </DataStreamProvider>
   );
 }
 
@@ -95,7 +92,9 @@ async function SidebarWrapper({ children }: { children: React.ReactNode }) {
         lang,
         isGuest,
         organizationId: context?.organizationId ?? null,
+        workspaceRole: isGuest ? null : context.role,
         isSubscribed: hasPaidPlan,
+        plan: entitlements?.plan ?? "free",
         canUseAgentMode: entitlements?.canUseAgentMode ?? false,
         hasAgentPlan: isAgentPlan,
         agentRunsRemaining,

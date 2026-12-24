@@ -6,15 +6,20 @@ import { listWorkspaceSkills } from "@/lib/db/skills";
 import { validateJson } from "@/lib/validation/api";
 import { skillName } from "@/lib/workspace/skills/validation";
 
-const fusionBody = z.object({
-  skills: z.array(skillName).min(2).max(10),
-}).strict().refine(({ skills }) => new Set(skills).size === skills.length, {
-  message: "Skills must be unique.",
-});
+const fusionBody = z
+  .object({
+    skills: z.array(skillName).min(2).max(10),
+  })
+  .strict()
+  .refine(({ skills }) => new Set(skills).size === skills.length, {
+    message: "Skills must be unique.",
+  });
 
 async function POSTHandler(request: Request) {
   const workspace = await getWorkspaceContext();
-  if (!workspace) return unauthorized();
+  if (!workspace) {
+    return unauthorized();
+  }
 
   const parsed = await validateJson(request, fusionBody);
   if (!parsed.ok) {
@@ -22,7 +27,9 @@ async function POSTHandler(request: Request) {
   }
 
   const skills = await listWorkspaceSkills(workspace.organizationId);
-  const enabled = new Set(skills.filter((skill) => skill.enabled).map((skill) => skill.name));
+  const enabled = new Set(
+    skills.filter((skill) => skill.enabled).map((skill) => skill.name)
+  );
   const unavailable = parsed.data.skills.filter((name) => !enabled.has(name));
 
   // This validates selection only. No instructions are loaded into a model and

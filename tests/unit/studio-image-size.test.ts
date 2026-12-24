@@ -25,7 +25,12 @@ function jpegHeader(width: number, height: number): Buffer {
   sof0.writeUInt16BE(height, 5);
   sof0.writeUInt16BE(width, 7);
   sof0[9] = 3;
-  return Buffer.concat([Buffer.from("ffd8", "hex"), app0, sof0, Buffer.from("ffd9", "hex")]);
+  return Buffer.concat([
+    Buffer.from("ffd8", "hex"),
+    app0,
+    sof0,
+    Buffer.from("ffd9", "hex"),
+  ]);
 }
 
 function webpVp8x(width: number, height: number): Buffer {
@@ -49,21 +54,36 @@ const hasFfmpeg = (() => {
 
 describe("image size from the header", () => {
   test("PNG, JPEG and WebP (VP8X) report their declared size", () => {
-    assert.deepEqual(readImageSize(pngHeader(1024, 768), "image/png"), { width: 1024, height: 768 });
-    assert.deepEqual(readImageSize(jpegHeader(1024, 1024), "image/jpeg"), { width: 1024, height: 1024 });
-    assert.deepEqual(readImageSize(webpVp8x(800, 600), "image/webp"), { width: 800, height: 600 });
+    assert.deepEqual(readImageSize(pngHeader(1024, 768), "image/png"), {
+      width: 1024,
+      height: 768,
+    });
+    assert.deepEqual(readImageSize(jpegHeader(1024, 1024), "image/jpeg"), {
+      width: 1024,
+      height: 1024,
+    });
+    assert.deepEqual(readImageSize(webpVp8x(800, 600), "image/webp"), {
+      width: 800,
+      height: 600,
+    });
   });
 
   test("bytes that do not match the declared type are refused", () => {
     assert.equal(readImageSize(pngHeader(10, 10), "image/jpeg"), null);
     assert.equal(readImageSize(jpegHeader(10, 10), "image/png"), null);
-    assert.equal(readImageSize(Buffer.from("not an image at all, just text padding......"), "image/png"), null);
+    assert.equal(
+      readImageSize(
+        Buffer.from("not an image at all, just text padding......"),
+        "image/png"
+      ),
+      null
+    );
     assert.equal(readImageSize(Buffer.alloc(0), "image/webp"), null);
     assert.equal(readImageSize(pngHeader(0, 10), "image/png"), null);
     assert.equal(readImageSize(pngHeader(10, 10), "video/mp4"), null);
   });
 
-  test.skipIf(!hasFfmpeg)("matches real files encoded by ffmpeg", () => {
+  test("matches real files encoded by ffmpeg", { skip: !hasFfmpeg }, () => {
     for (const [codec, format, mime] of [
       ["png", "image2pipe", "image/png"],
       ["mjpeg", "image2pipe", "image/jpeg"],
@@ -73,14 +93,35 @@ describe("image size from the header", () => {
       let bytes: Buffer;
       try {
         bytes = execFileSync("ffmpeg", [
-          "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=321x123",
-          "-frames:v", "1", "-pix_fmt", codec === "mjpeg" ? "yuvj420p" : codec === "png" ? "rgb24" : "yuv420p",
-          "-c:v", codec, "-f", format, "-",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc=s=321x123",
+          "-frames:v",
+          "1",
+          "-pix_fmt",
+          codec === "mjpeg"
+            ? "yuvj420p"
+            : codec === "png"
+              ? "rgb24"
+              : "yuv420p",
+          "-c:v",
+          codec,
+          "-f",
+          format,
+          "-",
         ]);
       } catch {
         continue; // this ffmpeg build lacks the encoder
       }
-      assert.deepEqual(readImageSize(bytes, mime), { width: 321, height: 123 }, codec);
+      assert.deepEqual(
+        readImageSize(bytes, mime),
+        { width: 321, height: 123 },
+        codec
+      );
     }
   });
 });

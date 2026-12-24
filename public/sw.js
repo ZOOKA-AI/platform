@@ -1,187 +1,409 @@
-/* Only public files may be shared between signed-in accounts on this device.
- * Even "/" can contain a private chat. Never put a navigation or RSC response
- * in CacheStorage and never look up a requested document as an offline fallback.
+/*
+ * ZOOKA-AI service worker.
+ *
+ * Deliberately small and dependency-free (no Workbox, no build step):
+ *  - navigation requests: network only, with a generic /offline.html fallback
+ *  - static assets under /_next/static, /icons, /images and fonts: cache first
+ *  - API routes, other origins and non-GET requests are never touched
+ *
+ * The worker is registered only in production from components/pwa-register.tsx,
+ * so a stale cache can never shadow a development build.
  */
-const STATIC_CACHE = "zooka-v2-static";
-const LEGACY_CACHES = ["zooka-v1-pages", "zooka-v1-static"];
+
+const VERSION = "zooka-v3";
+const STATIC_CACHE = `${VERSION}-static`;
+// Refresh the installed shell when the public offline page changes.
+// Offline SHA-256 c846321b225e2ee7c595b02d8c6d021e5bbd46b86a6b5ece8e4f10ee71e2bfb2
 const OFFLINE_URL = "/offline.html";
-const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/icon-512.png"];
+const PUBLIC_FETCH_TIMEOUT_MS = 3000;
+const CACHE_TIMEOUT_MS = 500;
+const PRECACHE_TIMEOUT_MS = 4000;
 
-function publicRequest(url, integrity = "") {
-  return new Request(url, {
-    mode: "same-origin",
-    credentials: "omit",
-    redirect: "error",
-    cache: "no-store",
-    integrity,
-  });
-}
-
-function mayStore(response, url) {
-  if (
-    response.status !== 200 ||
-    response.type !== "basic" ||
-    response.redirected ||
-    response.url !== url.href
-  )
-    return false;
-
-  const control = response.headers.get("cache-control") || "";
-  if (
-    !/(?:^|,)\s*public\s*(?:,|$)/i.test(control) ||
-    /(?:^|,)\s*(?:no-store|no-cache|private)\b/i.test(control) ||
-    response.headers.has("set-cookie")
-  )
-    return false;
-
-  const vary = response.headers.get("vary");
-  if (
-    vary &&
-    vary
-      .split(",")
-      .some(
-        (field) =>
-          !["accept-encoding", "accept"].includes(field.trim().toLowerCase())
-      )
-  )
-    return false;
-
-  const mime = (response.headers.get("content-type") || "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase();
-  if (url.pathname === OFFLINE_URL) return mime === "text/html";
-  if (url.pathname.endsWith(".js"))
-    return ["application/javascript", "text/javascript"].includes(mime);
-  if (url.pathname.endsWith(".css")) return mime === "text/css";
-  if (/\.woff2?$/.test(url.pathname))
-    return mime.startsWith("font/") || mime === "application/font-woff";
-  return mime.startsWith("image/");
-}
-
-async function storePublicFile(cache, request) {
-  const url = new URL(request.url);
-  const response = await fetch(request);
-  if (mayStore(response, url)) {
-    // Storage pressure should never break a successful network response.
-    await cache.put(request, response.clone()).catch(() => {});
+// An optional public/cache operation must not hold the page or a worker update
+// open indefinitely. Abort our network attempt, never the caller's signal.
+// CacheStorage itself cannot be canceled: a public write already started may
+// finish later even though this deadline stops waiting for it.
+async function withDeadline(work, milliseconds, originalSignal) {
+  if (originalSignal?.aborted) {
+    throw originalSignal.reason;
   }
-  return response;
+  const controller = new AbortController();
+  let timer;
+  let cancel;
+  const aborted = new Promise((_, reject) => {
+    const stop = (reason) => {
+      controller.abort(reason);
+      reject(reason);
+    };
+    cancel = () => stop(originalSignal.reason);
+    originalSignal?.addEventListener("abort", cancel, { once: true });
+    timer = setTimeout(
+      () =>
+        stop(
+          new DOMException(
+            "Optional service worker work timed out",
+            "TimeoutError"
+          )
+        ),
+      milliseconds
+    );
+  });
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => {
+        controller.signal.throwIfAborted();
+        return work(controller.signal);
+      }),
+      aborted,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    originalSignal?.removeEventListener("abort", cancel);
+  }
 }
+
+function fetchPublic(request, offlineShell = false) {
+  return withDeadline(
+    async (signal) => {
+      const response = await fetch(request, { credentials: "omit", signal });
+      signal.throwIfAborted();
+      if (isPublicResponse(response, offlineShell)) {
+        // fetch() resolves at headers. Include the body so a stalled stream cannot
+        // hold Cache.put or a JavaScript resource open after that point.
+        // This buffers the public body (including the original tee); the budget
+        // bounds time, not bytes, and large assets temporarily use more memory.
+        await response.clone().arrayBuffer();
+        signal.throwIfAborted();
+      }
+      return response;
+    },
+    PUBLIC_FETCH_TIMEOUT_MS,
+    request.signal
+  );
+}
+
+function fetchOriginal(request) {
+  request.signal.throwIfAborted();
+  return fetch(request, { cache: "no-store" });
+}
+
+// Assets needed for an offline shell. Kept minimal on purpose.
+const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      // Activate the privacy fix even if the preview is protected or storage is full.
-      await Promise.allSettled(
-        PRECACHE.map(async (path) => {
+      // Public files must not inherit a signed-in session or a redirect to a
+      // personalized page. A missing shell must not leave the old worker active.
+      try {
+        await withDeadline(async (signal) => {
           const cache = await caches.open(STATIC_CACHE);
-          await storePublicFile(
-            cache,
-            publicRequest(new URL(path, self.location.origin))
+          signal.throwIfAborted();
+          await Promise.allSettled(
+            PRECACHE.map(async (url) => {
+              const response = await fetchPublic(
+                new Request(url, {
+                  cache: "no-store",
+                  credentials: "omit",
+                  signal,
+                }),
+                url === OFFLINE_URL
+              );
+              signal.throwIfAborted();
+              if (isPublicResponse(response, url === OFFLINE_URL)) {
+                await cache.put(url, response);
+              }
+            })
           );
-        })
-      );
+        }, PRECACHE_TIMEOUT_MS);
+      } catch {
+        // Offline navigation can still return an uncached generic 503.
+      }
       await self.skipWaiting();
     })()
   );
 });
 
+// Earlier workers kept page caches that could hold one person's pages. They are never read, and
+// they are deleted: within the activate deadline, when this worker starts, and at most every 30 s
+// while it serves requests, so a large one cannot stay on disk until the next version. Retries run
+// in the background, one at a time, and never delay a response or an activation.
+const LEGACY_RETRY_MS = 30_000;
+let legacyCleanup = null;
+let lastLegacyRetry = 0;
+
+async function deleteLegacyCaches(signal) {
+  const keys = await caches.keys();
+  signal?.throwIfAborted();
+  const stale = keys.filter(
+    (key) => /^zooka-v\d+-(?:pages|static)$/.test(key) && key !== STATIC_CACHE
+  );
+  await Promise.all(stale.map((key) => caches.delete(key)));
+}
+
+function retryLegacyCleanup() {
+  if (legacyCleanup) {
+    return;
+  }
+  legacyCleanup = deleteLegacyCaches()
+    .catch(() => undefined)
+    .finally(() => {
+      legacyCleanup = null;
+    });
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      await Promise.all(LEGACY_CACHES.map((name) => caches.delete(name)));
+      try {
+        await withDeadline(deleteLegacyCaches, CACHE_TIMEOUT_MS);
+      } catch {
+        // Take over with the safe handler even if cleanup cannot finish in time; the fetch
+        // handler keeps retrying it in the background. Old caches are never consulted.
+      }
       await self.clients.claim();
     })()
   );
 });
 
-function isPublicAsset(url) {
-  // Only accept the deployment cache-buster used by Next/Vercel. Other query
-  // values can carry personal identifiers or change what a handler returns.
-  if (url.search && !/^\?dpl=dpl_[A-Za-z0-9]+$/.test(url.search)) return false;
-  const path = url.pathname;
-  if (/%(?:2e|2f|5c|25)/i.test(path)) return false;
-  if (path === "/embed.js" || path === "/og-zooka.svg") return true;
-  return /^(?:\/_next\/static\/|\/(?:icons|images|brand|fonts)\/).+\.(?:js|css|woff2?|png|jpe?g|webp|avif|svg|ico)$/i.test(
-    path
-  );
-}
-
-function isApplicationData(request, url) {
+function isCacheableStatic(url) {
   return (
-    url.pathname === "/api" ||
-    url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/_next/data/") ||
-    url.searchParams.has("_rsc") ||
-    request.headers.has("rsc") ||
-    request.headers.has("next-url") ||
-    [...request.headers.keys()].some((name) =>
-      name.startsWith("next-router-")
-    ) ||
-    (request.headers.get("accept") || "")
-      .toLowerCase()
-      .includes("text/x-component")
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/images/") ||
+    url.pathname.startsWith("/fonts/")
   );
 }
 
-async function navigate(request) {
-  try {
-    // Keep the original account, locale and redirect semantics on the network.
-    return await fetch(request, { cache: "no-store" });
-  } catch {
-    const url = new URL(OFFLINE_URL, self.location.origin);
-    const cache = await caches.open(STATIC_CACHE).catch(() => null);
-    const shell = await cache?.match(publicRequest(url)).catch(() => null);
-    if (shell && mayStore(shell, url)) return shell;
-    return new Response("لا يوجد اتصال بالإنترنت / You are offline.", {
-      status: 503,
-      headers: {
-        "content-type": "text/plain; charset=utf-8",
-        "cache-control": "no-store",
-      },
-    });
-  }
+function needsOriginalCredentials(response) {
+  const type = (response.headers.get("content-type") || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return (
+    response.status === 401 ||
+    response.status === 403 ||
+    (response.status >= 300 && response.status < 400) ||
+    response.redirected ||
+    response.type === "opaque" ||
+    response.type === "opaqueredirect" ||
+    type === "text/html" ||
+    type === "application/xhtml+xml"
+  );
 }
 
-async function loadAsset(request) {
-  const url = new URL(request.url);
-  const anonymous = publicRequest(url, request.integrity);
-  const cache = await caches.open(STATIC_CACHE).catch(() => null);
-  if (!cache) return fetch(request);
-  const hit = await cache.match(anonymous).catch(() => null);
-  if (hit && mayStore(hit, url)) return hit;
-  // A protected preview may require its deployment cookie even for static files.
-  // Retry that original request without storing any of its bytes.
-  try {
-    const fresh = await storePublicFile(cache, anonymous);
-    if (mayStore(fresh, url) || request.credentials === "omit") return fresh;
-  } catch (error) {
-    if (request.credentials === "omit") throw error;
+function isPublicResponse(response, offlineShell = false) {
+  if (
+    !response ||
+    response.status !== 200 ||
+    response.redirected ||
+    response.type === "opaque" ||
+    response.type === "opaqueredirect"
+  ) {
+    return false;
   }
-  return fetch(request);
+  const cacheControl = response.headers.get("cache-control") || "";
+  const vary = response.headers.get("vary") || "";
+  if (
+    /\b(?:private|no-store|no-cache)\b/i.test(cacheControl) ||
+    /(?:^|,)\s*(?:cookie|authorization|\*)\s*(?:,|$)/i.test(vary)
+  ) {
+    return false;
+  }
+  const type = (response.headers.get("content-type") || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  // Only the fixed, unauthenticated offline file may be stored as HTML.
+  if (offlineShell) {
+    return type === "text/html";
+  }
+  return /^(?:image\/|font\/|text\/css$|(?:application|text)\/(?:java|ecma)script$|application\/(?:font-woff|vnd\.ms-fontobject)$)/.test(
+    type
+  );
+}
+
+function isBypassed(url) {
+  return (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/stripe") ||
+    url.pathname.startsWith("/webhooks/") ||
+    url.pathname.startsWith("/manifest.webmanifest")
+  );
 }
 
 self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  const url = new URL(request.url);
-  if (
-    request.method !== "GET" ||
-    url.origin !== self.location.origin ||
-    isApplicationData(request, url)
-  )
-    return;
-
-  if (request.mode === "navigate") {
-    event.respondWith(navigate(request));
-  } else if (
-    isPublicAsset(url) &&
-    !request.headers.has("authorization") &&
-    !request.headers.has("range") &&
-    !request.headers.has("x-api-key") &&
-    !request.headers.has("x-agent-key") &&
-    !["reload", "no-store"].includes(request.cache)
-  ) {
-    event.respondWith(loadAsset(request));
+  if (Date.now() - lastLegacyRetry >= LEGACY_RETRY_MS) {
+    lastLegacyRetry = Date.now();
+    retryLegacyCleanup();
   }
+  const request = event.request;
+  if (request.method !== "GET") {
+    return;
+  }
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+  if (isBypassed(url)) {
+    return;
+  }
+
+  // Any navigation can be personalized, including / and /login. Never retain
+  // it or consult cached pages, even during activation or an account switch.
+  if (request.mode === "navigate") {
+    event.respondWith(
+      (async () => {
+        try {
+          return await fetch(request, { cache: "no-store" });
+        } catch {
+          try {
+            const offline = await withDeadline(
+              async (signal) => {
+                const cache = await caches.open(STATIC_CACHE);
+                signal.throwIfAborted();
+                const cached = await cache.match(OFFLINE_URL);
+                signal.throwIfAborted();
+                return cached;
+              },
+              CACHE_TIMEOUT_MS,
+              request.signal
+            );
+            if (isPublicResponse(offline, true)) {
+              return offline;
+            }
+          } catch {
+            // Cache storage may be unavailable; never fall back to a user page.
+          }
+          return new Response("offline", {
+            status: 503,
+            statusText: "offline",
+            headers: {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
+          });
+        }
+      })()
+    );
+    return;
+  }
+
+  // Only known public assets are shared. Private paths with an asset extension,
+  // image optimization, and explicitly authenticated requests are not cached.
+  if (
+    isCacheableStatic(url) &&
+    request.cache !== "no-store" &&
+    request.cache !== "no-cache" &&
+    !request.headers.has("authorization")
+  ) {
+    event.respondWith(
+      (async () => {
+        let cache;
+        try {
+          const result = await withDeadline(
+            async (signal) => {
+              const opened = await caches.open(STATIC_CACHE);
+              signal.throwIfAborted();
+              const cached = await opened.match(request);
+              signal.throwIfAborted();
+              if (cached && !isPublicResponse(cached)) {
+                await opened.delete(request);
+                signal.throwIfAborted();
+              }
+              return { cache: opened, cached };
+            },
+            CACHE_TIMEOUT_MS,
+            request.signal
+          );
+          cache = result.cache;
+          const cached = result.cached;
+          if (isPublicResponse(cached)) {
+            return cached;
+          }
+        } catch {
+          // Disabled or failed CacheStorage must not block an online asset.
+          cache = null;
+        }
+        let fresh;
+        try {
+          fresh = await fetchPublic(request);
+        } catch {
+          // A protection redirect may fail CORS or exhaust the public budget.
+          // The original request is still uncached, and a real offline failure
+          // continues to reject if this second network attempt also fails.
+          return fetchOriginal(request);
+        }
+        if (needsOriginalCredentials(fresh)) {
+          // Deployment protection can require the browser's session even for
+          // scripts. Keep that response out of the shared cache, regardless of
+          // its MIME type or cache headers, and preserve the original request.
+          return fetchOriginal(request);
+        }
+        if (cache && isPublicResponse(fresh)) {
+          event.waitUntil(
+            withDeadline(
+              () => cache.put(request, fresh.clone()),
+              CACHE_TIMEOUT_MS
+            ).catch(() => {
+              // Storage is optional; a usable network response returns now.
+            })
+          );
+        }
+        return fresh;
+      })()
+    );
+  }
+});
+
+// A worker that the browser restarts retries the cleanup too.
+retryLegacyCleanup();
+
+// Web Push is user-visible only. Never parse or echo a payload on a lock screen.
+// Repeated deliveries replace the same alert without buzzing a second time.
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients
+        .matchAll({ type: "window", includeUncontrolled: true })
+        .catch(() => []);
+      const foreground = windows.some(
+        (client) => client.focused && client.visibilityState === "visible"
+      );
+      const ar = self.navigator?.language?.startsWith("ar");
+      await self.registration.showNotification("ZOOKA", {
+        body: ar
+          ? "اكتمل الرد. افتح زوكا للاطلاع عليه."
+          : "Your reply is ready. Open Zooka to view it.",
+        icon: "/icons/icon-192.png",
+        tag: "zooka-reply",
+        renotify: false,
+        silent: foreground,
+      });
+    })()
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  if (event.notification.tag !== "zooka-reply") {
+    return;
+  }
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const existing = windows.find(
+        (client) => new URL(client.url).origin === self.location.origin
+      );
+      if (existing) {
+        await existing.focus();
+      } else {
+        await self.clients.openWindow("/workspace/home");
+      }
+    })()
+  );
 });

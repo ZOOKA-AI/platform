@@ -12,11 +12,13 @@ const source = readFileSync("components/multimodal-input.tsx", "utf8");
 describe("model picker visibility", () => {
   test("every model is rendered, not only the servable ones", () => {
     expect(source).toContain("providerModels.map((model) =>");
-    expect(source).not.toContain("providerModels.filter((model) => !unavailable.has(model.id))");
+    expect(source).not.toContain(
+      "providerModels.filter((model) => !unavailable.has(model.id))"
+    );
   });
 
   test("a blocked model is shown disabled with a reason", () => {
-    expect(source).toContain("data-testid={`model-blocked-${model.id}`}");
+    expect(source).toMatch(/data-testid=\{`model-blocked-\$\{model\.id\}`\}/);
     expect(source).toContain("aria-disabled");
     expect(source).toContain("يحتاج خطة مدفوعة");
     expect(source).toContain("البوابة لا تسمح بهذا النموذج");

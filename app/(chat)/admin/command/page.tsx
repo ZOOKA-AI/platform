@@ -26,6 +26,7 @@ export default async function AdminCommandPage() {
         lang={admin.lang}
         organizationId={admin.organizationId}
         title={ar ? "الوكيل الأعلى" : "Super admin agent"}
+        userId={admin.userId}
       />
     </>
   );

@@ -8,13 +8,13 @@ import { cn } from "@/lib/utils";
 
 import "react-data-grid/lib/styles.css";
 
-type SheetEditorProps = {
+interface SheetEditorProps {
   content: string;
   saveContent: (content: string, isCurrentVersion: boolean) => void;
   currentVersionIndex: number;
   isCurrentVersion: boolean;
   status: string;
-};
+}
 
 const MIN_ROWS = 50;
 const MIN_COLS = 26;
