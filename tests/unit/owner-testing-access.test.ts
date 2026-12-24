@@ -61,6 +61,16 @@ describe("entitlements", () => {
     expect(result.plan).toBe("business");
   });
 
+  test("a malformed owner email fails closed instead of crashing entitlements", async () => {
+    vi.stubEnv("OWNER_TESTING_EMAILS", "owner@zooka-ai.com");
+    queries.getUserEmailById.mockResolvedValue({ email: "owner@zooka-ai.com" });
+    await expect(getWorkspaceEntitlements("org-1")).resolves.toMatchObject({
+      plan: "free",
+      grant: "none",
+      canUseAgentMode: false,
+    });
+  });
+
   test("an unlisted owner stays on the free plan", async () => {
     vi.stubEnv("OWNER_TESTING_EMAILS", "someone-else@zooka-ai.com");
     const result = await getWorkspaceEntitlements("org-1");

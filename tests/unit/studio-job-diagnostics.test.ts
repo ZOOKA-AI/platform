@@ -69,7 +69,7 @@ vi.mock("@/lib/studio/local-engines", () => ({
 
 import { StudioError } from "@/lib/studio/errors";
 import { jobDiagnostic, readJobDiagnostic } from "@/lib/studio/job-diagnostics";
-import { editImage, store } from "@/lib/studio/media";
+import { editImage, inspect, store } from "@/lib/studio/media";
 import { synthesizeArabic } from "@/lib/studio/tts";
 
 function stored() {
@@ -216,4 +216,66 @@ describe("studio job diagnostics", () => {
     ).not.toContain("token");
     expect(readJobDiagnostic('{"code":"other","detail":"secret"}')).toBeNull();
   });
+});
+
+it("bounds video inspection so an unreadable clip cannot hold the worker indefinitely", async () => {
+  mocks.run.mockResolvedValue({ stdout: '{"streams":[],"format":{}}' });
+  await inspect("/tmp/fixture.mp4");
+  expect(mocks.run).toHaveBeenCalledWith(
+    "ffprobe",
+    expect.any(Array),
+    expect.objectContaining({ timeout: 15_000 })
+  );
+});
+
+it.each(["NaN", "Infinity", "-2", "0", "N/A"])(
+  "does not accept invalid clip duration %s",
+  async (duration) => {
+    mocks.run.mockResolvedValue({
+      stdout: JSON.stringify({
+        streams: [{ codec_type: "video", width: 1920, height: 1080 }],
+        format: { duration },
+      }),
+    });
+    expect((await inspect("/tmp/fixture.mp4")).durationSeconds).toBeNull();
+  }
+);
+
+it("normalizes invalid dimensions without inventing media metadata", async () => {
+  mocks.run.mockResolvedValue({
+    stdout: JSON.stringify({
+      streams: [{ codec_type: "video", width: -1, height: 0 }],
+      format: { duration: "2.5" },
+    }),
+  });
+  expect(await inspect("/tmp/fixture.mp4")).toEqual({
+    width: null,
+    height: null,
+    durationSeconds: 2.5,
+  });
+});
+
+it("records a timed-out clip probe without command output or private paths", async () => {
+  mocks.run.mockRejectedValue(
+    Object.assign(new Error("/private/user/movie.mp4 provider-secret"), {
+      killed: true,
+    })
+  );
+  mocks.persistBytes.mockResolvedValue("blob:asset");
+  mocks.values
+    .mockReturnValueOnce({ returning: async () => [{ id: "job-timeout" }] })
+    .mockReturnValueOnce({
+      returning: async () => [{ id: "asset", status: "failed" }],
+    });
+  const asset = await store({
+    organizationId: "org-a",
+    projectId: null,
+    createdBy: null,
+    mimeType: "video/mp4",
+    bytes: Buffer.from("fixture"),
+  });
+  expect(asset).toMatchObject({ status: "failed", jobId: "job-timeout" });
+  const diagnostic = mocks.values.mock.calls[0][0].error;
+  expect(JSON.parse(diagnostic).code).toBe("timeout");
+  expect(diagnostic).not.toMatch(/private|provider-secret|movie/);
 });

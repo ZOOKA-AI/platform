@@ -142,6 +142,26 @@ describe("scheduler run log", () => {
       msg: "scheduler.run",
       outcome: "error",
       error: "scheduler_failed",
+      phase: "queue_pass",
     });
   });
 });
+
+for (const [phase, fail] of [
+  ["enqueue_evolution", enqueueDailyEvolution],
+  ["recover_evolution", findPreviousPendingEvolution],
+] as const) {
+  it(`identifies ${phase} failures without logging exception details`, async () => {
+    fail.mockRejectedValueOnce(new Error(ERROR_TEXT));
+    const response = await GET(cronRequest());
+    expect(response.status).toBe(500);
+    expect(runScheduler).not.toHaveBeenCalled();
+    expect(JSON.parse(logs[0])).toEqual({
+      msg: "scheduler.run",
+      outcome: "error",
+      error: "scheduler_failed",
+      phase,
+    });
+    expect(logs[0]).not.toContain(ERROR_TEXT);
+  });
+}

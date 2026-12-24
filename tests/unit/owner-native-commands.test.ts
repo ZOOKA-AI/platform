@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   project: vi.fn(),
   scope: vi.fn(),
   workspace: vi.fn(),
+  entitlements: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: m.scope }));
@@ -31,6 +32,9 @@ vi.mock("@/lib/integrations/google-drive/server", () => ({
 }));
 vi.mock("@/lib/integrations/live-status", () => ({
   getLiveIntegrationStatus: vi.fn(),
+}));
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: m.entitlements,
 }));
 vi.mock("@/lib/media/gateway-image", () => ({ generateStoredImage: vi.fn() }));
 vi.mock("@/lib/agents/command-center", () => ({
@@ -279,4 +283,42 @@ test("the emergency stop blocks the full audit", async () => {
   expect(result).toMatchObject({ ok: false, error: "emergency_stop" });
   expect(m.auditor).not.toHaveBeenCalled();
   expect(m.createTask).not.toHaveBeenCalled();
+});
+
+test("usage.status reports the entitlement plan, matching the header even with an owner testing grant", async () => {
+  m.entitlements.mockResolvedValue({
+    plan: "business",
+    grant: "owner_testing",
+    isPaid: true,
+    canConnectIntegrations: true,
+    canUseAgentMode: true,
+    agentRunsRemaining: 4727,
+    messagesLimit: 10000,
+  });
+  const { getWorkspaceBilling } = await import("@/lib/db/queries");
+  vi.mocked(getWorkspaceBilling).mockResolvedValue({
+    subscription: {
+      id: "sub-test",
+      organizationId: "ws-a",
+      plan: "free",
+      status: "active",
+      externalCustomerId: null,
+      externalSubscriptionId: null,
+      periodEnd: null,
+      createdAt: new Date("2026-12-24T00:00:00.000Z"),
+    },
+    usage: { messages: 12, agentRuns: 273, webSearches: 0 },
+  });
+  const result = await runCommand({ ...owner, text: "الاستخدام" });
+  expect(result).toMatchObject({
+    command: "usage.status",
+    ok: true,
+    message: "خطتك business. تشغيلات الوكيل: 273.",
+    data: {
+      plan: "business",
+      grant: "owner_testing",
+      agentRuns: 273,
+      agentRunsRemaining: 4727,
+    },
+  });
 });

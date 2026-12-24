@@ -40,6 +40,7 @@ import {
   PAID_IMAGE_DISABLED_MESSAGE,
 } from "@/lib/media/gateway-image";
 import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 /**
  * Command layer for the workspace agent.
@@ -672,15 +673,24 @@ async function execute(
   }
 
   if (spec.id === "usage.status") {
-    const { subscription, usage } = await getWorkspaceBilling(
-      input.organizationId
-    );
-    const plan = (subscription?.plan ?? "free").toLowerCase();
+    // The header and every quota check read entitlements (Stripe state plus
+    // owner testing / launch grants). Read the same source here so the command
+    // never contradicts the plan shown in the UI.
+    const [entitlements, billing] = await Promise.all([
+      getWorkspaceEntitlements(input.organizationId),
+      getWorkspaceBilling(input.organizationId),
+    ]);
+    const plan = entitlements.plan.toLowerCase();
     return {
       command: spec.id,
       ok: true,
-      message: `خطتك ${plan}. تشغيلات الوكيل: ${usage.agentRuns}.`,
-      data: { plan, agentRuns: usage.agentRuns },
+      message: `خطتك ${plan}. تشغيلات الوكيل: ${billing.usage.agentRuns}.`,
+      data: {
+        plan,
+        grant: entitlements.grant,
+        agentRuns: billing.usage.agentRuns,
+        agentRunsRemaining: entitlements.agentRunsRemaining,
+      },
     };
   }
 
