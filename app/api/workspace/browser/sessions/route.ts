@@ -1,8 +1,17 @@
 import { z } from "zod";
 
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { createSession, expireDueSessions, listSessions } from "@/lib/browser/sessions";
+import {
+  createSession,
+  expireDueSessions,
+  listSessions,
+} from "@/lib/browser/sessions";
 
 /**
  * Listing and creating browser sessions.
@@ -21,18 +30,30 @@ const CreateSchema = z.object({
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
-  await expireDueSessions(callerOrganizationId(caller), caller.userId);
-  const sessions = await listSessions(callerOrganizationId(caller), caller.userId, 20);
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
+  await expireDueSessions(callerOrganizationId(caller));
+  const sessions = await listSessions(callerOrganizationId(caller), 20);
   return json({ sessions });
 }
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
 
   const parsed = CreateSchema.safeParse(await request.json().catch(() => ({})));
-  if (!parsed.success) return json({ error: "invalid_request", issues: parsed.error.issues.map((i) => i.path.join(".")) }, 400);
+  if (!parsed.success) {
+    return json(
+      {
+        error: "invalid_request",
+        issues: parsed.error.issues.map((i) => i.path.join(".")),
+      },
+      400
+    );
+  }
 
   const session = await createSession({
     organizationId: callerOrganizationId(caller),

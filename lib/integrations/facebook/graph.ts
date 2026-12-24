@@ -1,27 +1,32 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import {
   getIntegrationTokenBundle,
   type PersonalCredentialVersion,
   markConnectionError,
 } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export const FACEBOOK_NOT_CONNECTED =
   "Facebook is not connected for this workspace. Connect it from Settings → Integrations (paste the page access token) first.";
 
-type Credentials = PersonalCredentialVersion & { token: string; pageId: string };
+interface Credentials {
+  token: string;
+  pageId: string;
+}
 
 export async function getFacebookCredentials(
   workspaceId: string,
   userId: string | null
 ): Promise<Credentials | null> {
-  const bundle = await getIntegrationTokenBundle(workspaceId, "meta", userId);
-  const tokens = bundle?.tokens;
-  const token = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
+  const tokens = await getIntegrationTokens(workspaceId, "meta");
+  const token =
+    typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
   const pageId =
     typeof tokens?.pageId === "string" && tokens.pageId !== ""
       ? tokens.pageId
@@ -33,8 +38,7 @@ export async function getFacebookCredentials(
 }
 
 type GraphResult =
-  | { ok: true; data: Record<string, unknown> }
-  | { ok: false; error: string };
+  { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
 
 async function graphRequest(
   credentials: Credentials,
@@ -86,14 +90,18 @@ async function graphRequest(
   }
 }
 
-export async function getFacebookPage(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
-  const credentials = await runDb(() => getFacebookCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
+export async function getFacebookPage(
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const credentials = await runDb(() => getFacebookCredentials(workspaceId));
   if (!credentials) {
     return { ok: false as const, error: FACEBOOK_NOT_CONNECTED };
   }
   const result = await graphRequest(credentials, `/${credentials.pageId}`, {
     body: {
-      fields: "id,name,about,link,fan_count,followers_count,verification_status",
+      fields:
+        "id,name,about,link,fan_count,followers_count,verification_status",
     },
   });
   if (!result.ok) {
@@ -103,8 +111,12 @@ export async function getFacebookPage(workspaceId: string, runDb: IntegrationDbP
   return { ok: true as const, data: result.data };
 }
 
-export async function listFacebookPosts(workspaceId: string, limit = 10, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
-  const credentials = await runDb(() => getFacebookCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
+export async function listFacebookPosts(
+  workspaceId: string,
+  limit = 10,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const credentials = await runDb(() => getFacebookCredentials(workspaceId));
   if (!credentials) {
     return { ok: false as const, error: FACEBOOK_NOT_CONNECTED };
   }

@@ -16,6 +16,8 @@
  *     so a mail cannot navigate the tab that renders it.
  */
 
+import { stripAsciiControls } from "../text/ascii-controls";
+
 const MAX_INPUT_CHARS = 500_000;
 const MAX_OUTPUT_CHARS = 200_000;
 
@@ -67,10 +69,32 @@ const VOID_TAGS = new Set(["br", "hr", "img"]);
  * tag filtering does not apply.
  */
 const DROP_WITH_CONTENT = new Set([
-  "script", "style", "iframe", "object", "embed", "noscript", "template",
-  "form", "input", "button", "select", "option", "textarea", "link", "meta",
-  "base", "svg", "math", "frame", "frameset", "applet", "audio", "video",
-  "source", "track", "canvas",
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "noscript",
+  "template",
+  "form",
+  "input",
+  "button",
+  "select",
+  "option",
+  "textarea",
+  "link",
+  "meta",
+  "base",
+  "svg",
+  "math",
+  "frame",
+  "frameset",
+  "applet",
+  "audio",
+  "video",
+  "source",
+  "track",
+  "canvas",
 ]);
 
 const SAFE_HREF_SCHEMES = ["https:", "http:", "mailto:", "tel:"];
@@ -84,13 +108,15 @@ function escapeText(value: string): string {
 }
 
 function escapeAttribute(value: string): string {
-  return value
-    // Entity-aware: "&amp;" in a URL must not become "&amp;amp;", which would
-    // change the link the sender wrote.
-    .replace(/&(?!#?\w+;)/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return (
+    value
+      // Entity-aware: "&amp;" in a URL must not become "&amp;amp;", which would
+      // change the link the sender wrote.
+      .replace(/&(?!#?\w+;)/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+  );
 }
 
 /**
@@ -99,30 +125,38 @@ function escapeAttribute(value: string): string {
  * is read, which is why the check is on the cleaned value and not the raw one.
  */
 function cleanUrl(value: string): string {
-  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return stripAsciiControls(value).trim();
 }
 
 function isSafeUrl(value: string, allowedSchemes: string[]): boolean {
   const cleaned = cleanUrl(value);
-  if (!cleaned) return false;
+  if (!cleaned) {
+    return false;
+  }
   const lower = cleaned.toLowerCase();
   // A relative URL inherits whatever origin renders it; refuse rather than guess.
-  if (!/^[a-z][a-z0-9+.-]*:/.test(lower)) return false;
+  if (!/^[a-z][a-z0-9+.-]*:/.test(lower)) {
+    return false;
+  }
   return allowedSchemes.some((scheme) => lower.startsWith(scheme));
 }
 
-type ParsedTag = {
+interface ParsedTag {
   name: string;
   closing: boolean;
   attributes: Array<{ name: string; value: string }>;
   selfClosing: boolean;
   end: number;
-};
+}
 
 /** Reads one tag starting at `start` (which points at "<"). Returns null if it is not a tag. */
 function readTag(input: string, start: number): ParsedTag | null {
-  const head = /^<\/?([a-zA-Z][a-zA-Z0-9:-]*)/.exec(input.slice(start, start + 64));
-  if (!head) return null;
+  const head = /^<\/?([a-zA-Z][a-zA-Z0-9:-]*)/.exec(
+    input.slice(start, start + 64)
+  );
+  if (!head) {
+    return null;
+  }
   const closing = input[start + 1] === "/";
   const name = head[1].toLowerCase();
 
@@ -145,20 +179,26 @@ function readTag(input: string, start: number): ParsedTag | null {
       i += 1;
       continue;
     }
-    const nameMatch = /^[a-zA-Z_:][-a-zA-Z0-9_:.]*/.exec(input.slice(i, i + 128));
+    const nameMatch = /^[a-zA-Z_:][-a-zA-Z0-9_:.]*/.exec(
+      input.slice(i, i + 128)
+    );
     if (!nameMatch) {
       i += 1;
       continue;
     }
     const attrName = nameMatch[0].toLowerCase();
     i += nameMatch[0].length;
-    while (i < input.length && /\s/.test(input[i])) i += 1;
+    while (i < input.length && /\s/.test(input[i])) {
+      i += 1;
+    }
     if (input[i] !== "=") {
       attributes.push({ name: attrName, value: "" });
       continue;
     }
     i += 1;
-    while (i < input.length && /\s/.test(input[i])) i += 1;
+    while (i < input.length && /\s/.test(input[i])) {
+      i += 1;
+    }
     const quote = input[i];
     if (quote === '"' || quote === "'") {
       const close = input.indexOf(quote, i + 1);
@@ -189,7 +229,9 @@ function renderAttributes(
   allowImages: boolean
 ): string {
   const allowed = ALLOWED_TAGS[tag];
-  if (!allowed) return "";
+  if (!allowed) {
+    return "";
+  }
   const rendered: string[] = [];
   const seen = new Set<string>();
 
@@ -197,22 +239,37 @@ function renderAttributes(
     const name = attribute.name;
     // Event handlers, style, and anything carrying its own URL policy are not
     // on the allowlist at all; this check is the second line.
-    if (!allowed.has(name) || seen.has(name)) continue;
-    if (name.startsWith("on")) continue;
+    if (!allowed.has(name) || seen.has(name)) {
+      continue;
+    }
+    if (name.startsWith("on")) {
+      continue;
+    }
 
     let value = attribute.value;
     if (name === "href") {
-      if (!isSafeUrl(value, SAFE_HREF_SCHEMES)) continue;
+      if (!isSafeUrl(value, SAFE_HREF_SCHEMES)) {
+        continue;
+      }
       value = cleanUrl(value);
     }
     if (name === "src") {
       // Remote images are the tracking-pixel path; when images are off the tag
       // is dropped entirely rather than rendered broken.
-      if (!allowImages || !isSafeUrl(value, SAFE_SRC_SCHEMES)) continue;
+      if (!allowImages || !isSafeUrl(value, SAFE_SRC_SCHEMES)) {
+        continue;
+      }
       value = cleanUrl(value);
     }
-    if (name === "colspan" || name === "rowspan" || name === "width" || name === "height") {
-      if (!/^\d{1,4}$/.test(value.trim())) continue;
+    if (
+      name === "colspan" ||
+      name === "rowspan" ||
+      name === "width" ||
+      name === "height"
+    ) {
+      if (!/^\d{1,4}$/.test(value.trim())) {
+        continue;
+      }
       value = value.trim();
     }
     if (name === "alt" || name === "title") {
@@ -230,16 +287,19 @@ function renderAttributes(
   return rendered.length ? ` ${rendered.join(" ")}` : "";
 }
 
-export type SanitizeOptions = {
+export interface SanitizeOptions {
   /** Off by default: a remote image is a read receipt. */
   allowImages?: boolean;
-};
+}
 
 /**
  * Returns HTML that is safe to inject into the inbox. Output length is capped
  * so a pathological message cannot be used to exhaust the renderer.
  */
-export function sanitizeHtml(input: string, options: SanitizeOptions = {}): string {
+export function sanitizeHtml(
+  input: string,
+  options: SanitizeOptions = {}
+): string {
   const allowImages = options.allowImages === true;
   const source = String(input ?? "").slice(0, MAX_INPUT_CHARS);
   const out: string[] = [];
@@ -252,12 +312,16 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): stri
   let textStart = 0;
 
   const flushText = (end: number) => {
-    if (end > textStart) out.push(escapeText(source.slice(textStart, end)));
+    if (end > textStart) {
+      out.push(escapeText(source.slice(textStart, end)));
+    }
   };
 
   while (i < source.length) {
     const lt = source.indexOf("<", i);
-    if (lt === -1) break;
+    if (lt === -1) {
+      break;
+    }
 
     // Comments and doctypes never reach the output.
     if (source.startsWith("<!--", lt)) {
@@ -298,7 +362,7 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): stri
       continue;
     }
 
-    if (!ALLOWED_TAGS[tag.name]) {
+    if (!Object.hasOwn(ALLOWED_TAGS, tag.name)) {
       // Unknown tag: drop the tag, keep whatever it contained.
       i = tag.end;
       textStart = i;
@@ -311,13 +375,21 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): stri
         for (let index = open.length - 1; index >= 0; index -= 1) {
           const name = open.pop() as string;
           out.push(`</${name}>`);
-          if (name === tag.name) break;
+          if (name === tag.name) {
+            break;
+          }
         }
       }
     } else {
-      const attributes = renderAttributes(tag.name, tag.attributes, allowImages);
+      const attributes = renderAttributes(
+        tag.name,
+        tag.attributes,
+        allowImages
+      );
       out.push(`<${tag.name}${attributes}>`);
-      if (!VOID_TAGS.has(tag.name) && !tag.selfClosing) open.push(tag.name);
+      if (!VOID_TAGS.has(tag.name) && !tag.selfClosing) {
+        open.push(tag.name);
+      }
     }
 
     i = tag.end;
@@ -325,7 +397,9 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): stri
   }
 
   flushText(source.length);
-  while (open.length > 0) out.push(`</${open.pop()}>`);
+  while (open.length > 0) {
+    out.push(`</${open.pop()}>`);
+  }
 
   return out.join("").slice(0, MAX_OUTPUT_CHARS);
 }
@@ -335,18 +409,20 @@ export function sanitizeHtml(input: string, options: SanitizeOptions = {}): stri
  * so a tag that survives here cannot become markup anywhere.
  */
 export function htmlToText(input: string): string {
-  return String(input ?? "")
-    .replace(/<(script|style)[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    // &amp; is decoded last so "&amp;lt;" stays the literal text "&lt;".
-    .replace(/&amp;/gi, "&")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    String(input ?? "")
+      .replace(/<(script|style)[\s\S]*?<\/\1\s*>/gi, " ")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+      // &amp; is decoded last so "&amp;lt;" stays the literal text "&lt;".
+      .replace(/&amp;/gi, "&")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 /**
@@ -356,4 +432,14 @@ export function htmlToText(input: string): string {
 export function displayName(from: string): string | null {
   const name = from.split("<")[0].replace(/["<>]/g, "").trim();
   return name || null;
+}
+
+/** The inbox never opts into remote images, including when rebuilding a parsed tree. */
+export function isInboxTag(name: string): boolean {
+  return name !== "img" && Object.hasOwn(ALLOWED_TAGS, name);
+}
+
+/** Validate again after HTML character references have been decoded. */
+export function inboxLink(href: string): string | undefined {
+  return isSafeUrl(href, SAFE_HREF_SCHEMES) ? cleanUrl(href) : undefined;
 }

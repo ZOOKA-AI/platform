@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 export function UseAgentTemplateButton({ token }: { token: string }) {
   const router = useRouter();
@@ -12,10 +12,17 @@ export function UseAgentTemplateButton({ token }: { token: string }) {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/api/templates/${encodeURIComponent(token)}`, { method: "POST" });
-      const body = await response.json().catch(() => ({}));
+      const response = await fetch(
+        `/api/templates/${encodeURIComponent(token)}`,
+        { method: "POST" }
+      );
+      await response.json().catch(() => ({}));
       if (!response.ok) {
-        setError(response.status === 404 ? "This template is no longer available." : "Could not copy this template.");
+        setError(
+          response.status === 404
+            ? "This template is no longer available."
+            : "Could not copy this template."
+        );
         return;
       }
       router.push("/workspace/agents");
@@ -36,7 +43,11 @@ export function UseAgentTemplateButton({ token }: { token: string }) {
       >
         {busy ? "Copying…" : "Use this template"}
       </button>
-      {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
+      {error ? (
+        <p className="text-sm text-red-600" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -2,16 +2,26 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { listActions } from "@/lib/actions/catalog";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
-import { bindIntegrationActor } from "@/lib/integrations/db-phase";
-import { listAgents, listApprovals } from "@/lib/agents/command-center";
-import { listSchedules } from "@/lib/agents/schedule";
 import { CONNECTOR_STATE_LABELS } from "@/lib/agent/connector-status";
 import { type AgentPrincipal, decide } from "@/lib/agent/permissions";
-import { PLATFORM_SECTIONS, sectionsVisibleTo } from "@/lib/agent/platform-sections";
-import { isFounderAgentPrincipal, platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
+import {
+  PLATFORM_SECTIONS,
+  sectionsVisibleTo,
+} from "@/lib/agent/platform-sections";
+import {
+  AGENT_TEMPLATE_IDS,
+  AGENT_TEMPLATES,
+} from "@/lib/agents/agent-templates";
+import { listAgents, listApprovals } from "@/lib/agents/command-center";
+import { createAgentFromTemplate } from "@/lib/agents/create-from-template";
+import { listSchedules } from "@/lib/agents/schedule";
+import {
+  isFounderAgentPrincipal,
+  platformRoleSatisfies,
+} from "@/lib/auth/platform-role-policy";
 import { getAdminOverview, getWorkspaceBilling } from "@/lib/db/queries";
 import { listWorkspaceSkills } from "@/lib/db/skills";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import { createProject, listProjects } from "@/lib/projects/store";
@@ -37,7 +47,9 @@ function pick<T extends Record<string, unknown>>(row: T, keys: string[]) {
   const out: Record<string, unknown> = {};
   for (const key of keys) {
     const value = row[key];
-    if (value === null || value === undefined) continue;
+    if (value === null || value === undefined) {
+      continue;
+    }
     out[key] = value instanceof Date ? value.toISOString() : value;
   }
   return out;
@@ -47,15 +59,21 @@ function failure(error: unknown) {
   return {
     ok: false as const,
     code: "read_failed",
-    error: error instanceof Error ? error.message.slice(0, 200) : "The read failed.",
+    error:
+      error instanceof Error ? error.message.slice(0, 200) : "The read failed.",
   };
 }
 
-export function createPlatformTools(principal: AgentPrincipal & { organizationId: string }) {
+export function createPlatformTools(
+  principal: AgentPrincipal & { organizationId: string }
+) {
   const { organizationId, userId } = principal;
-  const isPlatformAdmin = platformRoleSatisfies(principal.platformRole, "admin");
-  const scoped = bindIntegrationActor({ organizationId, userId },
-    <T,>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, work));
+  const isPlatformAdmin = platformRoleSatisfies(
+    principal.platformRole,
+    "admin"
+  );
+  const scoped = <T>(work: () => Promise<T>) =>
+    runInTenantPhase({ organizationId, userId }, work);
 
   const tools = {
     readPlatformSections: tool({
@@ -63,10 +81,16 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
         "List the ZOOKA-AI platform sections this user can open: Arabic and English name, the real page path, which agent tools read or act on it, which actions (READ, CREATE, UPDATE, DELETE, EXECUTE) the agent can perform there, and what must be done on the page itself. Use it before claiming you can control a section.",
       inputSchema: z.object({}),
       execute: async () => {
-        const visible = sectionsVisibleTo({ workspaceRole: principal.workspaceRole, isPlatformAdmin });
+        const visible = sectionsVisibleTo({
+          workspaceRole: principal.workspaceRole,
+          isPlatformAdmin,
+        });
         return {
           ok: true,
-          role: { workspace: principal.workspaceRole, platform: principal.platformRole ?? "none" },
+          role: {
+            workspace: principal.workspaceRole,
+            platform: principal.platformRole ?? "none",
+          },
           agentEntitled: principal.agentEntitled,
           hiddenSections: PLATFORM_SECTIONS.length - visible.length,
           sections: visible.map((section) => ({
@@ -88,11 +112,14 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const entitlements = await getWorkspaceEntitlements(organizationId, scoped);
+          const entitlements = await getWorkspaceEntitlements(
+            organizationId,
+            scoped
+          );
           const founderVerified = isFounderAgentPrincipal(
             principal,
             process.env.ZOOKA_FOUNDER_USER_ID,
-            process.env.ZOOKA_FOUNDER_WORKSPACE_ID,
+            process.env.ZOOKA_FOUNDER_WORKSPACE_ID
           );
           return {
             ok: true,
@@ -100,7 +127,12 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
             platformRole: principal.platformRole ?? "none",
             plan: entitlements.plan,
             ...(founderVerified
-              ? { ownerAgent: { mode: "OWNER_AUTONOMOUS_AGENT", agentAccessAuthorized: principal.agentEntitled } }
+              ? {
+                  ownerAgent: {
+                    mode: "OWNER_AUTONOMOUS_AGENT",
+                    agentAccessAuthorized: principal.agentEntitled,
+                  },
+                }
               : {}),
             canUseAgentMode: entitlements.canUseAgentMode,
             canConnectIntegrations: entitlements.canConnectIntegrations,
@@ -126,12 +158,18 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
             ok: true,
             plan: entitlements.plan,
             subscriptionStatus: billing.subscription?.status ?? "none",
-            messages: { used: billing.usage.messages, limit: plan.monthlyMessages },
+            messages: {
+              used: billing.usage.messages,
+              limit: plan.monthlyMessages,
+            },
             agentRuns: {
               used: billing.usage.agentRuns,
               limit: entitlements.canUseAgentMode ? plan.monthlyAgentRuns : 0,
             },
-            webSearches: { used: billing.usage.webSearches, limit: plan.monthlyWebSearches },
+            webSearches: {
+              used: billing.usage.webSearches,
+              limit: plan.monthlyWebSearches,
+            },
           };
         } catch (error) {
           return failure(error);
@@ -149,19 +187,21 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
           return {
             ok: true,
             count: rows.length,
-            agents: rows.slice(0, LIST_LIMIT).map((row) =>
-              pick(row as Record<string, unknown>, [
-                "id",
-                "slug",
-                "displayName",
-                "role",
-                "status",
-                "environment",
-                "modelProvider",
-                "modelId",
-                "lastSeenAt",
-              ]),
-            ),
+            agents: rows
+              .slice(0, LIST_LIMIT)
+              .map((row) =>
+                pick(row as Record<string, unknown>, [
+                  "id",
+                  "slug",
+                  "displayName",
+                  "role",
+                  "status",
+                  "environment",
+                  "modelProvider",
+                  "modelId",
+                  "lastSeenAt",
+                ])
+              ),
           };
         } catch (error) {
           return failure(error);
@@ -170,17 +210,28 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
     }),
 
     listWorkspaceSkills: tool({
-      description: "List this workspace's enabled skills with names and descriptions.",
+      description:
+        "List this workspace's enabled skills with names and descriptions.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const rows = (await scoped(() => listWorkspaceSkills(organizationId))).filter((skill) => skill.enabled);
+          const rows = (
+            await scoped(() => listWorkspaceSkills(organizationId))
+          ).filter((skill) => skill.enabled);
           return {
             ok: true,
             count: rows.length,
             skills: rows
               .slice(0, LIST_LIMIT)
-              .map((row) => pick(row as Record<string, unknown>, ["id", "name", "description", "enabled", "updatedAt"])),
+              .map((row) =>
+                pick(row as Record<string, unknown>, [
+                  "id",
+                  "name",
+                  "description",
+                  "enabled",
+                  "updatedAt",
+                ])
+              ),
           };
         } catch (error) {
           return failure(error);
@@ -194,7 +245,9 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const rows = await scoped(() => listSchedules(organizationId, LIST_LIMIT, userId));
+          const rows = await scoped(() =>
+            listSchedules(organizationId, LIST_LIMIT)
+          );
           return {
             ok: true,
             count: rows.length,
@@ -208,7 +261,7 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
                 "enabled",
                 "nextRunAt",
                 "lastRunAt",
-              ]),
+              ])
             ),
           };
         } catch (error) {
@@ -218,16 +271,26 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
     }),
 
     listWorkspaceProjects: tool({
-      description: "List this workspace's projects with name, status and dates.",
+      description:
+        "List this workspace's projects with name, status and dates.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const rows = await scoped(() => listProjects(organizationId, LIST_LIMIT));
+          const rows = await scoped(() =>
+            listProjects(organizationId, LIST_LIMIT)
+          );
           return {
             ok: true,
             count: rows.length,
             projects: rows.map((row) =>
-              pick(row as Record<string, unknown>, ["id", "name", "status", "summary", "createdAt", "updatedAt"]),
+              pick(row as Record<string, unknown>, [
+                "id",
+                "name",
+                "status",
+                "summary",
+                "createdAt",
+                "updatedAt",
+              ])
             ),
           };
         } catch (error) {
@@ -251,7 +314,11 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       execute: async ({ name, summary }) => {
         // Same gate as POST /api/workspace/projects: owner or admin on any plan. Agent mode is a
         // paid allowance for connectors and long runs; it never gated creating a project.
-        const decision = decide(principal, { action: "CREATE", minimumRole: "admin", requiresAgentEntitlement: false });
+        const decision = decide(principal, {
+          action: "CREATE",
+          minimumRole: "admin",
+          requiresAgentEntitlement: false,
+        });
         if (!decision.allowed) {
           return {
             ok: false as const,
@@ -265,18 +332,29 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
         }
         try {
           const created = await scoped(() =>
-            createProject({ organizationId, name, summary: summary ?? null, createdBy: userId.slice(0, 64) }),
+            createProject({
+              organizationId,
+              name,
+              summary: summary ?? null,
+              createdBy: userId.slice(0, 64),
+            })
           );
           if (!created.ok) {
             return {
               ok: false as const,
               code: created.error,
-              error: created.error === "name_taken" ? "يوجد مشروع بنفس الاسم في مساحة العمل." : "اسم المشروع غير صالح.",
+              error:
+                created.error === "name_taken"
+                  ? "يوجد مشروع بنفس الاسم في مساحة العمل."
+                  : "اسم المشروع غير صالح.",
             };
           }
           return {
             ok: true as const,
-            project: pick(created.project as unknown as Record<string, unknown>, ["id", "name", "status", "createdAt"]),
+            project: pick(
+              created.project as unknown as Record<string, unknown>,
+              ["id", "name", "status", "createdAt"]
+            ),
             openAt: "/workspace/projects",
           };
         } catch (error) {
@@ -285,8 +363,63 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
       },
     }),
 
+    // "Make me an agent that does X": the model picks the closest ready-made agent, which comes
+    // with the right tools and instructions. Owner or admin only, checked when it runs. Adding an
+    // agent changes nothing outside ZOOKA and can be disabled on the Agents page; the agent's own
+    // deletes, messages in the user's name and spending still wait for approval.
+    createWorkspaceAgent: tool({
+      description: `Add a ready-made agent to this workspace when the user asks for an agent that does something. Pick the template that fits best: ${AGENT_TEMPLATES.map(
+        (template) => `${template.id} (${template.description.en})`
+      ).join(
+        "; "
+      )}. If none fits, say which of these is closest and what it cannot do, instead of creating one. Returns the agent's id and the Agents page, where the user presses Run; never claim it ran anything.`,
+      inputSchema: z.object({
+        templateId: z.enum(AGENT_TEMPLATE_IDS),
+        displayName: z.string().trim().min(2).max(120).optional(),
+      }),
+      // Like creating a project, adding an agent changes the workspace, so the user approves the
+      // exact call first (one tap in chat).
+      needsApproval: true,
+      execute: async ({ templateId, displayName }) => {
+        const decision = decide(principal, {
+          action: "CREATE",
+          minimumRole: "admin",
+          requiresAgentEntitlement: false,
+        });
+        if (!decision.allowed) {
+          return {
+            ok: false as const,
+            code: "permission_denied",
+            state: "PERMISSION_DENIED",
+            error: "إضافة الوكلاء متاحة لمالك مساحة العمل أو مديرها فقط.",
+          };
+        }
+        try {
+          const created = await scoped(() =>
+            createAgentFromTemplate({ organizationId, templateId, displayName })
+          );
+          if (!created.ok) {
+            return {
+              ok: false as const,
+              code: created.error,
+              error: "لم يتم إنشاء الوكيل.",
+            };
+          }
+          return {
+            ok: true as const,
+            agent: created.agent,
+            runTool: created.runTool,
+            openAt: "/workspace/agents",
+          };
+        } catch (error) {
+          return { ...failure(error), code: "create_failed" };
+        }
+      },
+    }),
+
     listActionCatalog: tool({
-      description: "List the ready-made action templates (id, category, title) this platform publishes.",
+      description:
+        "List the ready-made action templates (id, category, title) this platform publishes.",
       inputSchema: z.object({}),
       execute: async () => {
         const actions = listActions();
@@ -295,22 +428,44 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
           count: actions.length,
           actions: actions
             .slice(0, 40)
-            .map((action) => pick(action as unknown as Record<string, unknown>, ["id", "category", "title", "titleAr", "executable"])),
+            .map((action) =>
+              pick(action as unknown as Record<string, unknown>, [
+                "id",
+                "category",
+                "title",
+                "titleAr",
+                "executable",
+              ])
+            ),
         };
       },
     }),
 
     listPendingApprovals: tool({
-      description: "List approvals waiting for a human decision in this workspace's command center (id, action, created).",
+      description:
+        "List approvals waiting for a human decision in this workspace's command center (id, action, created).",
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const rows = await scoped(() => listApprovals(organizationId, { status: "pending", limit: LIST_LIMIT, viewerUserId: userId }));
+          const rows = await scoped(() =>
+            listApprovals(organizationId, {
+              status: "pending",
+              limit: LIST_LIMIT,
+            })
+          );
           return {
             ok: true,
             count: rows.length,
             approvals: rows.map((row) =>
-              pick(row as Record<string, unknown>, ["id", "taskId", "action", "status", "riskLevel", "createdAt", "expiresAt"]),
+              pick(row as Record<string, unknown>, [
+                "id",
+                "taskId",
+                "action",
+                "status",
+                "riskLevel",
+                "createdAt",
+                "expiresAt",
+              ])
             ),
           };
         } catch (error) {
@@ -356,7 +511,12 @@ export function createPlatformTools(principal: AgentPrincipal & { organizationId
         // Re-checked per call: registration alone is not the authorization.
         const decision = decide(principal, { action: "READ", scope: "admin" });
         if (!decision.allowed) {
-          return { ok: false, code: "permission_denied", state: "PERMISSION_DENIED", error: decision.reason };
+          return {
+            ok: false,
+            code: "permission_denied",
+            state: "PERMISSION_DENIED",
+            error: decision.reason,
+          };
         }
         try {
           const overview = await scoped(() => getAdminOverview(organizationId));

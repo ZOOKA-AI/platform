@@ -50,7 +50,8 @@ const SCOPE_MARKERS = [
 const EXEMPT: Record<string, string> = {
   "app/(auth)/actions.ts":
     "registration and sign-in run before any session or organisation exists",
-  "app/(auth)/auth.ts": "Auth.js configuration; reads users by email pre-session",
+  "app/(auth)/auth.ts":
+    "Auth.js configuration; reads users by email pre-session",
   "app/(chat)/workspace/admin/growth/page.tsx":
     "owner-only growth console; reads the rewards ledger across tenants and never writes",
   "app/(chat)/workspace/admin/growth/actions.ts":
@@ -59,21 +60,34 @@ const EXEMPT: Record<string, string> = {
     "platform-admin administration (requirePlatformRole), intentionally cross-tenant",
   "app/admin/referrals/actions.ts":
     "super-admin partner writes (requirePlatformRole super_admin), audited, not tenant data",
-  "app/api/admin/migrate/route.ts": "token-gated schema migration, no tenant scope",
-  "app/api/admin/overview/route.ts": "platform-admin gated (requirePlatformRole) overview of the admin's workspace",
-  "app/api/admin/users/route.ts": "platform-admin gated (requirePlatformRole) user list of the admin's workspace",
-  "app/api/leads/ingest/route.ts": "authenticated by x-leads-key header, no user session",
-  "app/api/media-engine/callback/route.ts": "authenticated by HMAC signature, worker callback",
-  "app/api/stripe/webhook/route.ts": "authenticated by stripe-signature, must not need a session",
-  "app/api/mcp/route.ts": "authenticated by bearer MCP token, tenant comes from the key",
-  "app/api/publish/route.ts": "authenticated by bearer publish token, tenant comes from the token",
+  "app/api/admin/migrate/route.ts":
+    "token-gated schema migration, no tenant scope",
+  "app/api/admin/control/route.ts":
+    "platform-admin gated (requirePlatformRole), audited platform switches and approvals, intentionally cross-tenant",
+  "app/api/admin/overview/route.ts":
+    "platform-admin gated (requirePlatformRole) overview of the admin's workspace",
+  "app/api/admin/users/route.ts":
+    "platform-admin gated (requirePlatformRole) user list of the admin's workspace",
+  "app/api/leads/ingest/route.ts":
+    "authenticated by x-leads-key header, no user session",
+  "app/api/media-engine/callback/route.ts":
+    "authenticated by HMAC signature, worker callback",
+  "app/api/stripe/webhook/route.ts":
+    "authenticated by stripe-signature, must not need a session",
+  "app/api/mcp/route.ts":
+    "authenticated by bearer MCP token, tenant comes from the key",
+  "app/api/publish/route.ts":
+    "authenticated by bearer publish token, tenant comes from the token",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
-    else if (/\.tsx?$/.test(entry.name)) out.push(full);
+    if (entry.isDirectory()) {
+      walk(full, out);
+    } else if (/\.tsx?$/.test(entry.name)) {
+      out.push(full);
+    }
   }
   return out;
 }
@@ -95,10 +109,14 @@ describe("tenant context coverage", () => {
     for (const file of touching) {
       const source = readFileSync(file, "utf8");
       const scoped = SCOPE_MARKERS.some((marker) => source.includes(marker));
-      if (scoped) continue;
+      if (scoped) {
+        continue;
+      }
 
       const exempt = EXEMPT[file];
-      if (exempt && exempt.length > 20) continue;
+      if (exempt && exempt.length > 20) {
+        continue;
+      }
       offenders.push(file);
     }
 
@@ -107,14 +125,18 @@ describe("tenant context coverage", () => {
 
   it("keeps a floor on how much is actually scoped", () => {
     const scoped = touching.filter((file) =>
-      SCOPE_MARKERS.some((marker) => readFileSync(file, "utf8").includes(marker))
+      SCOPE_MARKERS.some((marker) =>
+        readFileSync(file, "utf8").includes(marker)
+      )
     );
     // Raised deliberately, never lowered to make a build pass.
     expect(scoped.length).toBeGreaterThanOrEqual(30);
   });
 
   it("does not leave stale exemptions behind", () => {
-    const stale = Object.keys(EXEMPT).filter((path) => !touching.includes(path));
+    const stale = Object.keys(EXEMPT).filter(
+      (path) => !touching.includes(path)
+    );
     expect(stale).toEqual([]);
   });
 });

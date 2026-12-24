@@ -55,7 +55,10 @@ function expired(tokens: IntegrationTokens) {
   return notionExpiryRequiresRefresh(tokens.expiresAt);
 }
 
-type NotionConnectionContext = { workspaceId: string; userId?: string | null };
+interface NotionConnectionContext {
+  workspaceId: string;
+  userId?: string | null;
+}
 
 export function withNotionConnectionTransaction<T>(
   context: NotionConnectionContext,
@@ -84,7 +87,9 @@ async function rotate(
 ): Promise<Rotation> {
   const clientId = process.env.NOTION_CLIENT_ID;
   const clientSecret = process.env.NOTION_CLIENT_SECRET;
-  if (!clientId || !clientSecret) return { kind: "unavailable" };
+  if (!clientId || !clientSecret) {
+    return { kind: "unavailable" };
+  }
 
   try {
     return await withNotionConnectionTransaction(
@@ -103,12 +108,17 @@ async function rotate(
           and revoked_at is null and status <> 'revoked'
         for update
       `);
-        if (!row) return { kind: "reconnect" };
-        const current = decryptTokens(row.encrypted_tokens);
-        if (current.notionRefreshRejected === true)
+        if (!row) {
           return { kind: "reconnect" };
+        }
+        const current = decryptTokens(row.encrypted_tokens);
+        if (current.notionRefreshRejected === true) {
+          return { kind: "reconnect" };
+        }
         const currentAccess = tokenText(current.accessToken);
-        if (!currentAccess) return { kind: "reconnect" };
+        if (!currentAccess) {
+          return { kind: "reconnect" };
+        }
         if (
           !expired(current) &&
           (currentAccess !== previous.accessToken ||
@@ -116,7 +126,9 @@ async function rotate(
         ) {
           return { kind: "rotated", accessToken: currentAccess };
         }
-        if (!eligible(current)) return { kind: "reconnect" };
+        if (!eligible(current)) {
+          return { kind: "reconnect" };
+        }
 
         const response = await guardedFetch(
           NOTION_TOKEN_ENDPOINT,
@@ -131,7 +143,7 @@ async function rotate(
               grant_type: "refresh_token",
               refresh_token: current.refreshToken,
             }),
-            signal: AbortSignal.timeout(8_000),
+            signal: AbortSignal.timeout(8000),
             cache: "no-store",
           },
           { maxHops: 0 }
@@ -169,7 +181,9 @@ async function rotate(
           and encrypted_tokens = ${row.encrypted_tokens}
         returning provider_id
       `);
-        if (!result[0]) return { kind: "unavailable" };
+        if (!result[0]) {
+          return { kind: "unavailable" };
+        }
         return accessToken && !rejected
           ? { kind: "rotated", accessToken }
           : { kind: "reconnect" };
@@ -182,9 +196,11 @@ async function rotate(
 }
 
 export class NotionRefreshError extends Error {
+  readonly kind: "reconnect" | "unavailable" | "actor_required";
+  readonly attemptedRead: boolean;
   constructor(
-    readonly kind: "reconnect" | "unavailable" | "actor_required",
-    readonly attemptedRead = false
+    kind: "reconnect" | "unavailable" | "actor_required",
+    attemptedRead = false
   ) {
     super(
       kind === "reconnect"
@@ -193,6 +209,8 @@ export class NotionRefreshError extends Error {
           ? "A signed-in workspace member must refresh this Notion connection"
           : "Notion token refresh is temporarily unavailable"
     );
+    this.kind = kind;
+    this.attemptedRead = attemptedRead;
   }
 }
 
@@ -201,14 +219,16 @@ async function usableAccess(
   previous: IntegrationTokens,
   attemptedRead = false
 ) {
-  if (!isUuid(context.userId))
+  if (!isUuid(context.userId)) {
     throw new NotionRefreshError("actor_required", attemptedRead);
+  }
   const result = await runExclusive(
     `notion:${context.workspaceId}:${context.userId ?? "legacy"}`,
     () => rotate(context, previous)
   );
-  if (result.kind !== "rotated")
+  if (result.kind !== "rotated") {
     throw new NotionRefreshError(result.kind, attemptedRead);
+  }
   return result.accessToken;
 }
 
@@ -217,19 +237,27 @@ export async function readWithNotionRefresh<T extends { status: number }>(
   tokens: IntegrationTokens,
   send: (accessToken?: string) => Promise<T>
 ): Promise<T> {
-  if (tokens.connectedVia !== "oauth") return send();
+  if (tokens.connectedVia !== "oauth") {
+    return send();
+  }
   if (
     tokens.notionRefreshRejected === true ||
     (expired(tokens) && !eligible(tokens))
   ) {
     throw new NotionRefreshError("reconnect");
   }
-  if (!eligible(tokens) || !tokens.accessToken) return send();
+  if (!eligible(tokens) || !tokens.accessToken) {
+    return send();
+  }
 
-  if (expired(tokens)) return send(await usableAccess(context, tokens));
+  if (expired(tokens)) {
+    return send(await usableAccess(context, tokens));
+  }
 
   const result = await send();
   // A 403 can mean a page is not shared. Only a 401 tests the refresh grant.
-  if (result.status !== 401) return result;
+  if (result.status !== 401) {
+    return result;
+  }
   return send(await usableAccess(context, tokens, true));
 }

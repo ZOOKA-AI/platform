@@ -19,11 +19,11 @@ describe.skipIf(!URL_)("Computer test budget under concurrency", () => {
   const user = randomUUID();
 
   beforeAll(async () => {
-    root = postgres(URL_ as string, { max: 1, onnotice: () => {} });
+    root = postgres(URL_ as string, { max: 1, onnotice: () => undefined });
     await root.unsafe(`CREATE DATABASE ${dbName}`);
     const url = new URL(URL_ as string);
     url.pathname = `/${dbName}`;
-    admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    admin = postgres(url.toString(), { max: 1, onnotice: () => undefined });
     await admin.unsafe(`
       CREATE TABLE "Organization" (id uuid PRIMARY KEY, name text NOT NULL DEFAULT 'x', "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "User" (id uuid PRIMARY KEY, email varchar(64) NOT NULL, password varchar(64));
@@ -44,19 +44,32 @@ describe.skipIf(!URL_)("Computer test budget under concurrency", () => {
 
   afterAll(async () => {
     await admin?.end();
-    const queries = q as unknown as { db?: { $client?: { end?: () => Promise<void> } } };
+    const queries = q as unknown as {
+      db?: { $client?: { end?: () => Promise<void> } };
+    };
     await queries?.db?.$client?.end?.().catch(() => undefined);
-    await root?.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`).catch(() => undefined);
+    await root
+      ?.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`)
+      .catch(() => undefined);
     await root?.end();
   });
 
   const total = async (o: string) =>
-    Number((await admin`SELECT coalesce(sum(quantity),0)::bigint AS s FROM "UsageEvent" WHERE "organizationId" = ${o} AND event = 'computer_budget_microusd'`)[0].s);
+    Number(
+      (
+        await admin`SELECT coalesce(sum(quantity),0)::bigint AS s FROM "UsageEvent" WHERE "organizationId" = ${o} AND event = 'computer_budget_microusd'`
+      )[0].s
+    );
 
   it("12 simultaneous runs against a budget that covers 3 worst cases: exactly 3 reserve, the cap holds", async () => {
     const results = await Promise.all(
       Array.from({ length: 12 }, () =>
-        store.reserveComputerBudget({ organizationId: org, userId: user, microUsd: 10_000, budgetMicroUsd: 30_000 })
+        store.reserveComputerBudget({
+          organizationId: org,
+          userId: user,
+          microUsd: 10_000,
+          budgetMicroUsd: 30_000,
+        })
       )
     );
     expect(results.filter((r) => r.ok)).toHaveLength(3);
@@ -64,16 +77,41 @@ describe.skipIf(!URL_)("Computer test budget under concurrency", () => {
   });
 
   it("an unsettled reservation counts; settling frees the unused part and never grows it", async () => {
-    const first = await store.reserveComputerBudget({ organizationId: other, userId: user, microUsd: 20_000, budgetMicroUsd: 30_000 });
+    const first = await store.reserveComputerBudget({
+      organizationId: other,
+      userId: user,
+      microUsd: 20_000,
+      budgetMicroUsd: 30_000,
+    });
     expect(first.ok).toBe(true);
-    const blocked = await store.reserveComputerBudget({ organizationId: other, userId: user, microUsd: 20_000, budgetMicroUsd: 30_000 });
+    const blocked = await store.reserveComputerBudget({
+      organizationId: other,
+      userId: user,
+      microUsd: 20_000,
+      budgetMicroUsd: 30_000,
+    });
     expect(blocked.ok).toBe(false);
-    if (!first.ok) throw new Error("unreachable");
-    await store.closeComputerBudget({ organizationId: other, reservationId: first.reservationId, microUsd: 4_000 });
-    expect(await total(other)).toBe(4_000);
-    await store.closeComputerBudget({ organizationId: other, reservationId: first.reservationId, microUsd: 99_000 });
-    expect(await total(other)).toBe(4_000);
-    const after = await store.reserveComputerBudget({ organizationId: other, userId: user, microUsd: 20_000, budgetMicroUsd: 30_000 });
+    if (!first.ok) {
+      throw new Error("unreachable");
+    }
+    await store.closeComputerBudget({
+      organizationId: other,
+      reservationId: first.reservationId,
+      microUsd: 4000,
+    });
+    expect(await total(other)).toBe(4000);
+    await store.closeComputerBudget({
+      organizationId: other,
+      reservationId: first.reservationId,
+      microUsd: 99_000,
+    });
+    expect(await total(other)).toBe(4000);
+    const after = await store.reserveComputerBudget({
+      organizationId: other,
+      userId: user,
+      microUsd: 20_000,
+      budgetMicroUsd: 30_000,
+    });
     expect(after.ok).toBe(true);
   });
 });

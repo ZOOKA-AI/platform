@@ -1,3 +1,4 @@
+import type { ExpectStatic } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -47,46 +48,51 @@ const routes = [
   },
 ];
 
-function expectNoReads() {
+function expectNoReads(expect: ExpectStatic) {
   expect(mocks.overview).not.toHaveBeenCalled();
   expect(mocks.activity).not.toHaveBeenCalled();
   expect(mocks.users).not.toHaveBeenCalled();
 }
 
 describe.each(routes)("$name: admin API authorization status", ({ run }) => {
-  it.each([null, { user: {} }])("returns 401 without an authenticated identity", async (session) => {
-    mocks.auth.mockResolvedValue(session);
-    const response = await run();
-    expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: "unauthenticated" });
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(mocks.platform).not.toHaveBeenCalled();
-    expect(mocks.workspace).not.toHaveBeenCalled();
-    expectNoReads();
-  });
+  it.each([null, { user: {} }])(
+    "returns 401 without an authenticated identity",
+    async (session) => {
+      mocks.auth.mockResolvedValue(session);
+      const response = await run();
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "unauthenticated" });
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(mocks.platform).not.toHaveBeenCalled();
+      expect(mocks.workspace).not.toHaveBeenCalled();
+      expectNoReads(expect);
+    }
+  );
 
   it("returns 403 to a workspace owner without a platform grant", async () => {
-    mocks.auth.mockResolvedValue({ user: { ...user, organizationRole: "owner" } });
+    mocks.auth.mockResolvedValue({
+      user: { ...user, organizationRole: "owner" },
+    });
     mocks.platform.mockResolvedValue(null);
     const response = await run();
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "forbidden" });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(mocks.workspace).not.toHaveBeenCalled();
-    expectNoReads();
+    expectNoReads(expect);
   });
 
   it("rejects a different platform identity", async () => {
     mocks.platform.mockResolvedValue({ ...admin, userId: "user-b" });
     expect((await run()).status).toBe(403);
     expect(mocks.workspace).not.toHaveBeenCalled();
-    expectNoReads();
+    expectNoReads(expect);
   });
 
   it("rejects missing workspace membership", async () => {
     mocks.workspace.mockResolvedValue(null);
     expect((await run()).status).toBe(403);
-    expectNoReads();
+    expectNoReads(expect);
   });
 
   it("rejects a different workspace identity", async () => {
@@ -95,20 +101,23 @@ describe.each(routes)("$name: admin API authorization status", ({ run }) => {
       organizationId: "workspace-b",
     });
     expect((await run()).status).toBe(403);
-    expectNoReads();
+    expectNoReads(expect);
   });
 
-  it.each(["admin", "super_admin"])("allows an authorized %s in its workspace", async (role) => {
-    mocks.platform.mockResolvedValue({ ...admin, role });
-    expect((await run()).status).toBe(200);
-    expect(mocks.platform).toHaveBeenCalledWith("admin", expect.any(String));
-    expect(mocks.workspace).toHaveBeenCalledWith("member");
-    const reads = [
-      ...mocks.overview.mock.calls.map(([id]) => id),
-      ...mocks.activity.mock.calls.map(([input]) => input.organizationId),
-      ...mocks.users.mock.calls.map(([input]) => input.organizationId),
-    ];
-    expect(reads.length).toBeGreaterThan(0);
-    expect(reads.every((id) => id === context.organizationId)).toBe(true);
-  });
+  it.each(["admin", "super_admin"])(
+    "allows an authorized %s in its workspace",
+    async (role) => {
+      mocks.platform.mockResolvedValue({ ...admin, role });
+      expect((await run()).status).toBe(200);
+      expect(mocks.platform).toHaveBeenCalledWith("admin", expect.any(String));
+      expect(mocks.workspace).toHaveBeenCalledWith("member");
+      const reads = [
+        ...mocks.overview.mock.calls.map(([id]) => id),
+        ...mocks.activity.mock.calls.map(([input]) => input.organizationId),
+        ...mocks.users.mock.calls.map(([input]) => input.organizationId),
+      ];
+      expect(reads.length).toBeGreaterThan(0);
+      expect(reads.every((id) => id === context.organizationId)).toBe(true);
+    }
+  );
 });

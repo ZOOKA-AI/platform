@@ -1,1 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 132" width="128" height="140" role="img" aria-label="ZOOKA AI"><path d="M60 14 L106 40 L106 92 L60 118 L14 92 L14 40 Z" fill="none" stroke="#eaf2fb" stroke-width="6" stroke-linejoin="round"/><path d="M42 46 H78 L44 84 H80" fill="none" stroke="#eaf2fb" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="60" cy="40" r="4" fill="#eaf2fb"/><circle cx="44" cy="96" r="3" fill="#eaf2fb"/><circle cx="80" cy="62" r="3" fill="#eaf2fb"/></svg>
+<svg
+  aria-label="ZOOKA AI"
+  height="140"
+  role="img"
+  viewBox="0 0 120 132"
+  width="128"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <path
+    d="M60 14 L106 40 L106 92 L60 118 L14 92 L14 40 Z"
+    fill="none"
+    stroke="#eaf2fb"
+    stroke-linejoin="round"
+    stroke-width="6"
+  />
+  <path
+    d="M42 46 H78 L44 84 H80"
+    fill="none"
+    stroke="#eaf2fb"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="7"
+  />
+  <circle cx="60" cy="40" fill="#eaf2fb" r="4" />
+  <circle cx="44" cy="96" fill="#eaf2fb" r="3" />
+  <circle cx="80" cy="62" fill="#eaf2fb" r="3" />
+</svg>

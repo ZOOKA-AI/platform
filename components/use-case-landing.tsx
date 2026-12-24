@@ -95,10 +95,7 @@ export function UseCaseLanding({
             {content.description}
           </p>
           <div className="flex flex-wrap gap-3">
-            <Link
-              className="zk-btn-primary px-6"
-              href="/register"
-            >
+            <Link className="zk-btn-primary px-6" href="/register">
               ابدأ بإنشاء حساب
             </Link>
             <Link className="rounded-xl border px-6 py-3" href="/studio">

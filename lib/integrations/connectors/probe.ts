@@ -1,35 +1,39 @@
 import "server-only";
 
-import { guardedFetch } from "@/lib/studio/outbound-guard";
-
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
-import { getIntegrationTokens, getIntegrationTokenBundle, listWorkspaceIntegrations, updateIntegrationTokensIfUnchanged } from "@/lib/integrations/catalog";
-import { renewProviderToken } from "@/lib/integrations/connectors/token-refresh";
-import { getTiktokAccess, getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
-import { fetchAccount as fetchTiktokAccount } from "@/lib/integrations/tiktok/api";
-import { verifyConnectorConnection } from "@/lib/integrations/connectors/execute";
-import { isProbeable } from "@/lib/integrations/connectors/probeable";
-import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
-import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
-import {
-  GOOGLE_CALENDAR_SCOPE,
-  GOOGLE_DRIVE_SCOPE,
-  GOOGLE_GMAIL_SCOPE,
-} from "@/lib/integrations/google-drive/token-response";
-import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
-import { getN8nCredentials } from "@/lib/integrations/n8n/store";
-import { OAUTH_PROVIDERS, isOAuthProviderId } from "@/lib/integrations/oauth/config";
-import { getFreshGitHubOAuthToken } from "@/lib/integrations/github/token-refresh";
-import { getOAuthAccessToken } from "@/lib/integrations/oauth/store";
-import { TOKEN_PROVIDERS, isTokenProviderId } from "@/lib/integrations/token-providers";
-import { listGoogleAdsCustomers } from "@/lib/integrations/ryze/api";
 import {
   type ConnectorState,
   connectorStateFrom,
   httpStatusFromText,
   resolveProviderId,
 } from "@/lib/agent/connector-status";
+import {
+  getIntegrationTokens,
+  listWorkspaceIntegrations,
+  saveIntegrationConnection,
+} from "@/lib/integrations/catalog";
+import { verifyConnectorConnection } from "@/lib/integrations/connectors/execute";
+import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
+import { renewProviderToken } from "@/lib/integrations/connectors/token-refresh";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
+import { getFreshGitHubOAuthToken } from "@/lib/integrations/github/token-refresh";
+import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import { validateN8nCredentials } from "@/lib/integrations/n8n/server";
+import { getN8nCredentials } from "@/lib/integrations/n8n/store";
+import {
+  isOAuthProviderConfigured,
+  isOAuthProviderId,
+  OAUTH_PROVIDERS,
+} from "@/lib/integrations/oauth/config";
+import { getOAuthAccessToken } from "@/lib/integrations/oauth/store";
+import { listGoogleAdsCustomers } from "@/lib/integrations/ryze/api";
+import {
+  isTokenProviderId,
+  TOKEN_PROVIDERS,
+} from "@/lib/integrations/token-providers";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
  * One real call per integration, and the honest answer that comes back.
@@ -55,7 +59,7 @@ export type ProbeCode =
   | "timeout"
   | "no_probe";
 
-export type ProbeResult = {
+export interface ProbeResult {
   providerId: string;
   code: ProbeCode;
   ok: boolean;
@@ -70,9 +74,9 @@ export type ProbeResult = {
   httpStatus: number | null;
   /** The one connector state every surface shows for this result. */
   state: ConnectorState;
-};
+}
 
-const PROBE_TIMEOUT_MS = 8_000;
+const PROBE_TIMEOUT_MS = 8000;
 
 function nowIso() {
   return new Date().toISOString();
@@ -82,7 +86,9 @@ type Timed<T> =
   | { value: T; latencyMs: number; timedOut: false }
   | { error: string; latencyMs: number; timedOut: boolean };
 
-async function timed<T>(work: (signal: AbortSignal) => Promise<T>): Promise<Timed<T>> {
+async function timed<T>(
+  work: (signal: AbortSignal) => Promise<T>
+): Promise<Timed<T>> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
@@ -129,7 +135,9 @@ function failure(
 }
 
 /** Success results: the state is VERIFIED only here, after a live call answered. */
-function verified(result: Omit<ProbeResult, "state" | "ok" | "code" | "error">): ProbeResult {
+function verified(
+  result: Omit<ProbeResult, "state" | "ok" | "code" | "error">
+): ProbeResult {
   return { ...result, ok: true, code: "ok", error: null, state: "VERIFIED" };
 }
 
@@ -161,7 +169,10 @@ function dig(payload: Record<string, unknown>, path: string): unknown {
   }, payload);
 }
 
-function pick(payload: Record<string, unknown>, paths: string[]): string | null {
+function pick(
+  payload: Record<string, unknown>,
+  paths: string[]
+): string | null {
   for (const path of paths) {
     const value = dig(payload, path);
     if (typeof value === "string" && value.trim()) {
@@ -175,11 +186,15 @@ function pick(payload: Record<string, unknown>, paths: string[]): string | null 
 }
 
 /** One least-privilege read per Google product: proves the token works for that product now. */
-const GOOGLE_LIVE_READ: Record<string, { scope: string; url: string; account: (body: Record<string, unknown>) => string | null }> = {
+const GOOGLE_LIVE_READ: Record<
+  string,
+  { url: string; account: (body: Record<string, unknown>) => string | null }
+> = {
   gmail: {
     scope: GOOGLE_GMAIL_SCOPE,
     url: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
-    account: (body) => (typeof body.emailAddress === "string" ? body.emailAddress : null),
+    account: (body) =>
+      typeof body.emailAddress === "string" ? body.emailAddress : null,
   },
   google_drive: {
     scope: GOOGLE_DRIVE_SCOPE,
@@ -194,7 +209,10 @@ const GOOGLE_LIVE_READ: Record<string, { scope: string; url: string; account: (b
     // The app is granted calendar.events only, which does not cover calendarList (that answered 403
     // "scope not granted" even with the scope granted). Read what the calendar tool itself reads.
     url: "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=1&fields=summary",
-    account: (body) => (typeof body.summary === "string" && body.summary.includes("@") ? body.summary : null),
+    account: (body) =>
+      typeof body.summary === "string" && body.summary.includes("@")
+        ? body.summary
+        : null,
   },
 };
 
@@ -204,9 +222,21 @@ const GOOGLE_LIVE_READ: Record<string, { scope: string; url: string; account: (b
  * Only Google's reason code is kept: no tokens or request data are echoed.
  */
 export function googleDenialReason(body: unknown): string | null {
-  const error = (body as { error?: { errors?: { reason?: unknown }[]; details?: { reason?: unknown }[]; status?: unknown } })?.error;
-  const fromDetails = error?.details?.find((d) => typeof d?.reason === "string")?.reason;
-  const fromErrors = error?.errors?.find((e) => typeof e?.reason === "string")?.reason;
+  const error = (
+    body as {
+      error?: {
+        errors?: { reason?: unknown }[];
+        details?: { reason?: unknown }[];
+        status?: unknown;
+      };
+    }
+  )?.error;
+  const fromDetails = error?.details?.find(
+    (d) => typeof d?.reason === "string"
+  )?.reason;
+  const fromErrors = error?.errors?.find(
+    (e) => typeof e?.reason === "string"
+  )?.reason;
   const reason = fromDetails ?? fromErrors ?? error?.status;
   return typeof reason === "string" ? reason.slice(0, 60) : null;
 }
@@ -216,7 +246,10 @@ function googleDenialText(body: unknown): string {
   if (reason === "SERVICE_DISABLED" || reason === "accessNotConfigured") {
     return `${reason}: this Google API is disabled in the app's Google Cloud project; enable it in Google Cloud Console (no reconnect needed)`;
   }
-  if (reason === "ACCESS_TOKEN_SCOPE_INSUFFICIENT" || reason === "insufficientPermissions") {
+  if (
+    reason === "ACCESS_TOKEN_SCOPE_INSUFFICIENT" ||
+    reason === "insufficientPermissions"
+  ) {
     return `${reason}: scope not granted; reconnect Google and allow this permission`;
   }
   return reason ? `${reason}` : "access denied (no reason given by Google)";
@@ -228,11 +261,17 @@ function googleDenialText(body: unknown): string {
  * not seen at all (production 2026-11-29: card "connected", tools "not connected").
  * getGoogleDriveAccessToken prefers the OAuth connection and falls back to that saved credential.
  */
-async function probeGoogle(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
+async function probeGoogle(
+  providerId: string,
+  workspaceId: string,
+  runDb: IntegrationDbPhase
+): Promise<ProbeResult> {
   const live = GOOGLE_LIVE_READ[providerId];
   const outcome = await timed(async (signal) => {
-    const token = await getGoogleDriveAccessToken(workspaceId, runDb, live.scope);
-    if (!token) return null;
+    const token = await getGoogleDriveAccessToken(workspaceId, runDb);
+    if (!token) {
+      return null;
+    }
     const response = await fetch(live.url, {
       redirect: "error",
       headers: { authorization: `Bearer ${token}` },
@@ -242,20 +281,49 @@ async function probeGoogle(providerId: string, workspaceId: string, runDb: Integ
     return { status: response.status, body: await readJson(response) };
   });
   if ("error" in outcome) {
-    return failure(providerId, outcome.timedOut ? "timeout" : "network_error", outcome.error, outcome.latencyMs);
+    return failure(
+      providerId,
+      outcome.timedOut ? "timeout" : "network_error",
+      outcome.error,
+      outcome.latencyMs
+    );
   }
   if (!outcome.value) {
-    return failure(providerId, "not_connected", "no usable Google read authorization for this product", outcome.latencyMs, null);
+    return failure(
+      providerId,
+      "not_connected",
+      "no google credential for this workspace",
+      outcome.latencyMs,
+      null
+    );
   }
   const { status, body } = outcome.value;
   if (status === 401) {
-    return failure(providerId, "unauthorized", "google refused the stored token (401)", outcome.latencyMs, 401);
+    return failure(
+      providerId,
+      "unauthorized",
+      "google refused the stored token (401)",
+      outcome.latencyMs,
+      401
+    );
   }
   if (status === 403) {
-    return failure(providerId, "unauthorized", `google denied ${providerId} (403): ${googleDenialText(body)}`, outcome.latencyMs, 403);
+    return failure(
+      providerId,
+      "unauthorized",
+      `google denied ${providerId} (403): ${googleDenialText(body)}`,
+      outcome.latencyMs,
+      403
+    );
   }
   if (status < 200 || status >= 300) {
-    return failure(providerId, "provider_error", `google answered ${status}`, outcome.latencyMs, status);
+    return failure(
+      providerId,
+      "provider_error",
+      `google answered ${status}`,
+      outcome.latencyMs,
+      status
+    );
   }
   let account = live.account(body);
   if (!account) {
@@ -278,8 +346,14 @@ async function probeGoogle(providerId: string, workspaceId: string, runDb: Integ
 }
 
 /** OAuth providers (GitHub, Vercel): call the provider's own identity endpoint. */
-async function probeOAuth(providerId: string, workspaceId: string, runDb: IntegrationDbPhase, oauthToken?: string): Promise<ProbeResult> {
-  const definition = OAUTH_PROVIDERS[providerId as keyof typeof OAUTH_PROVIDERS];
+async function probeOAuth(
+  providerId: string,
+  workspaceId: string,
+  runDb: IntegrationDbPhase,
+  oauthToken?: string
+): Promise<ProbeResult> {
+  const definition =
+    OAUTH_PROVIDERS[providerId as keyof typeof OAUTH_PROVIDERS];
   // The credential tested here is the one the card displays. The card reads the
   // workspace connection store; this check read only the OAuth store, so a provider
   // holding a pasted token was "connected" on the page and "not connected" here
@@ -287,16 +361,21 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
   // store wins when it has a row, otherwise the workspace token is tested, and the
   // answer records which store answered.
   // GitHub's OAuth token expires every 8 hours: test the refreshed token, as the tools use it.
-  let token = oauthToken ?? (
-    definition.id === "github"
-      ? ((await getFreshGitHubOAuthToken(workspaceId, runDb).catch(() => null)) ??
-        (await runDb(() => getOAuthAccessToken(workspaceId, definition.id, integrationActor(runDb, workspaceId)?.userId ?? null))))
-      : await runDb(() => getOAuthAccessToken(workspaceId, definition.id, integrationActor(runDb, workspaceId)?.userId ?? null))
-  );
+  let token =
+    oauthToken ??
+    (definition.id === "github"
+      ? ((await getFreshGitHubOAuthToken(workspaceId, runDb).catch(
+          () => null
+        )) ??
+        (await runDb(() => getOAuthAccessToken(workspaceId, definition.id))))
+      : await runDb(() => getOAuthAccessToken(workspaceId, definition.id)));
   let credentialSource: "oauth" | "workspace" = "oauth";
   if (!token) {
-    const stored = await runDb(() => getIntegrationTokens(workspaceId, providerId, integrationActor(runDb, workspaceId)?.userId ?? null)).catch(() => null);
-    const raw = typeof stored?.accessToken === "string" ? stored.accessToken : "";
+    const stored = await runDb(() =>
+      getIntegrationTokens(workspaceId, providerId)
+    ).catch(() => null);
+    const raw =
+      typeof stored?.accessToken === "string" ? stored.accessToken : "";
     if (raw) {
       token = raw;
       credentialSource = "workspace";
@@ -312,8 +391,11 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
   }
   const outcome = await timed(async (signal) => {
     const response = await fetch(definition.userUrl, {
-      redirect: "error",
-      headers: { accept: "application/json", authorization: `Bearer ${token}`, "user-agent": "zooka-ai" },
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${token}`,
+        "user-agent": "zooka-ai",
+      },
       cache: "no-store",
       signal,
     });
@@ -334,7 +416,12 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
     );
   }
   const { status, payload, scopes } = outcome.value;
-  const grantKind = providerId === "github" ? (credentialSource === "oauth" ? "github_oauth_app" : "github_pasted_token") : credentialSource;
+  const grantKind =
+    providerId === "github"
+      ? credentialSource === "oauth"
+        ? "github_oauth_app"
+        : "github_pasted_token"
+      : credentialSource;
   if (status === 401 || status === 403) {
     return failure(
       providerId,
@@ -345,8 +432,16 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
       { credentialSource, grantKind }
     );
   }
-  if (providerId === "github" && status >= 200 && status < 300 && typeof scopes === "string") {
-    const granted = scopes.split(",").map((scope) => scope.trim()).filter(Boolean);
+  if (
+    providerId === "github" &&
+    status >= 200 &&
+    status < 300 &&
+    typeof scopes === "string"
+  ) {
+    const granted = scopes
+      .split(",")
+      .map((scope) => scope.trim())
+      .filter(Boolean);
     // A fine-grained or GitHub App token answers with no x-oauth-scopes at all; only an
     // OAuth token that lists scopes without `repo` is a proven missing permission.
     if (credentialSource === "oauth" && !granted.includes("repo")) {
@@ -361,12 +456,20 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
     }
   }
   if (status < 200 || status >= 300) {
-    return failure(providerId, "provider_error", `provider returned ${status}`, outcome.latencyMs);
+    return failure(
+      providerId,
+      "provider_error",
+      `provider returned ${status}`,
+      outcome.latencyMs
+    );
   }
   // The account label comes from the provider's own definition, the same one the connect
   // flow uses. Reading GitHub and Vercel shapes here labelled a LinkedIn or Meta account
   // as nothing at all, so a healthy connection reported success with no account.
-  let described: { accountId: string | null; accountName: string | null } | null = null;
+  let described: {
+    accountId: string | null;
+    accountName: string | null;
+  } | null = null;
   try {
     described = definition.describeAccount(payload);
   } catch {
@@ -380,6 +483,9 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
       accountId: described?.accountId ?? pick(payload, ["id", "user.id"]),
       credentialSource,
       grantKind,
+      ...(providerId === "vercel"
+        ? { oneClickAvailable: isOAuthProviderConfigured(providerId) }
+        : {}),
       ...(typeof scopes === "string" ? { scopes } : {}),
     },
     latencyMs: outcome.latencyMs,
@@ -389,54 +495,88 @@ async function probeOAuth(providerId: string, workspaceId: string, runDb: Integr
 }
 
 /** Pasted-token providers: the same validate URL and auth shape the connect card uses. */
-async function probeToken(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
-  const definition = TOKEN_PROVIDERS[providerId as keyof typeof TOKEN_PROVIDERS];
-  const actor = integrationActor(runDb, workspaceId);
-  if (!actor) return failure(providerId, "not_connected", "No personal connection for the authenticated user.", 0);
-  const bundle = await runDb(() => getIntegrationTokenBundle(workspaceId, providerId, actor.userId));
-  const tokens = bundle?.tokens;
+async function probeToken(
+  providerId: string,
+  workspaceId: string,
+  runDb: IntegrationDbPhase
+): Promise<ProbeResult> {
+  const definition =
+    TOKEN_PROVIDERS[providerId as keyof typeof TOKEN_PROVIDERS];
+  const tokens = await runDb(() =>
+    getIntegrationTokens(workspaceId, providerId)
+  );
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
-  if (!raw || !bundle) {
-    return failure(providerId, "not_connected", "no personal token for this user", 0);
+  if (!raw) {
+    return failure(
+      providerId,
+      "not_connected",
+      "no stored token for this workspace",
+      0
+    );
   }
   let url: string;
   try {
-    url = typeof definition.validateUrl === "function" ? definition.validateUrl(raw) : definition.validateUrl;
+    url =
+      typeof definition.validateUrl === "function"
+        ? definition.validateUrl(raw)
+        : definition.validateUrl;
   } catch {
-    return failure(providerId, "invalid_credentials", "Stored connection details have an invalid format. Reconnect this provider.", 0);
+    return failure(
+      providerId,
+      "invalid_credentials",
+      "Stored connection details have an invalid format. Reconnect this provider.",
+      0
+    );
   }
 
   const call = (token: string) =>
     timed(async (signal) => {
-      const response = await guardedFetch(url, {
-        method: definition.validateMethod ?? "GET",
-        headers: {
-          accept: "application/json",
-          "user-agent": "zooka-ai",
-          ...definition.auth(token),
-          ...(definition.validateMethod === "POST"
-            ? { "content-type": "application/x-www-form-urlencoded" }
+      const response = await guardedFetch(
+        url,
+        {
+          method: definition.validateMethod ?? "GET",
+          headers: {
+            accept: "application/json",
+            "user-agent": "zooka-ai",
+            ...definition.auth(token),
+            ...(definition.validateMethod === "POST"
+              ? { "content-type": "application/x-www-form-urlencoded" }
+              : {}),
+          },
+          ...(definition.validateMethod === "POST" && definition.validateBody
+            ? { body: definition.validateBody(token) }
             : {}),
+          cache: "no-store",
+          signal,
         },
-        ...(definition.validateMethod === "POST" && definition.validateBody
-          ? { body: definition.validateBody(token) }
-          : {}),
-        cache: "no-store",
-        signal,
-      }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
-      return { status: response.status, payload: await readJson(response) };
+        { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } }
+      );
+      return {
+        status: response.status,
+        payload:
+          response.ok && definition.decode
+            ? definition.decode(await response.text())
+            : await readJson(response),
+      };
     });
 
   let outcome = await call(raw);
   let validatedToken = raw;
   let renewed = false;
-  if (!("error" in outcome) && (outcome.value.status === 401 || outcome.value.status === 403)) {
+  if (
+    !("error" in outcome) &&
+    (outcome.value.status === 401 || outcome.value.status === 403)
+  ) {
     // A credential pasted as `access|refresh` outlives its short access half, so
     // an expired token is a renewal, not a broken connection.
     const fresh = await renewProviderToken(providerId, workspaceId, runDb);
     if (fresh) {
       const retry = await call(fresh);
-      if (!("error" in retry) && retry.value.status >= 200 && retry.value.status < 300) {
+      if (
+        !("error" in retry) &&
+        retry.value.status >= 200 &&
+        retry.value.status < 300
+      ) {
         outcome = retry;
         validatedToken = fresh;
         renewed = true;
@@ -448,30 +588,57 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
       providerId,
       outcome.timedOut ? "timeout" : "network_error",
       providerId === "ryze"
-        ? (outcome.timedOut ? "Ryze connection check timed out" : "Ryze token request failed")
+        ? outcome.timedOut
+          ? "Ryze connection check timed out"
+          : "Ryze token request failed"
         : outcome.error,
       outcome.latencyMs
     );
   }
   const { status, payload } = outcome.value;
   if (status === 401 || status === 403) {
-    return failure(providerId, "unauthorized", `provider returned ${status}`, outcome.latencyMs);
+    return failure(
+      providerId,
+      "unauthorized",
+      `provider returned ${status}`,
+      outcome.latencyMs
+    );
   }
-  if (providerId === "ryze" && status === 400
-      && (payload.error === "invalid_grant" || payload.error === "invalid_token")) {
+  if (
+    providerId === "ryze" &&
+    status === 400 &&
+    (payload.error === "invalid_grant" || payload.error === "invalid_token")
+  ) {
     // A generic 400 can be a malformed request or client configuration. Only an
     // explicit OAuth grant rejection supports asking the user to reconnect.
-    return failure(providerId, "unauthorized", "provider rejected the refresh grant", outcome.latencyMs, status);
+    return failure(
+      providerId,
+      "unauthorized",
+      "provider rejected the refresh grant",
+      outcome.latencyMs,
+      status
+    );
   }
   if (status < 200 || status >= 300) {
-    return failure(providerId, "provider_error", `provider returned ${status}`, outcome.latencyMs);
+    return failure(
+      providerId,
+      "provider_error",
+      `provider returned ${status}`,
+      outcome.latencyMs
+    );
   }
   let account: string | null = null;
   try {
     account = definition.describe(payload).accountName;
   } catch {
     if (providerId === "ryze") {
-      return failure(providerId, "provider_error", "provider returned an invalid token response", outcome.latencyMs, status);
+      return failure(
+        providerId,
+        "provider_error",
+        "provider returned an invalid token response",
+        outcome.latencyMs,
+        status
+      );
     }
     account = null;
   }
@@ -481,16 +648,26 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
       if (token !== validatedToken) {
         // This helper encrypts before storage and scopes the write to the
         // workspace whose credential was checked. No token enters the result.
-        const saved = await runDb(() => updateIntegrationTokensIfUnchanged({
-          workspaceId, userId: actor.userId, providerId,
-          connectionId: bundle.connectionId, previousEncryptedTokens: bundle.encryptedTokens,
-          tokens: { ...tokens, accessToken: token, tokenType: "bearer" },
-          scopes: definition.scopes, expiresAt: null,
-        }));
-        if (!saved) return failure(providerId, "not_connected", "Your connection changed during the check. Retry with the current connection.", outcome.latencyMs);
+        await runDb(() =>
+          saveIntegrationConnection({
+            workspaceId,
+            providerId,
+            tokens: { accessToken: token, tokenType: "bearer" },
+            scopes: definition.scopes,
+            displayName: account,
+            connectedBy: null,
+            expiresAt: null,
+          })
+        );
       }
     } catch {
-      return failure(providerId, "provider_error", "could not retain the refreshed credential", outcome.latencyMs, status);
+      return failure(
+        providerId,
+        "provider_error",
+        "could not retain the refreshed credential",
+        outcome.latencyMs,
+        status
+      );
     }
   }
   return verified({
@@ -503,10 +680,19 @@ async function probeToken(providerId: string, workspaceId: string, runDb: Integr
   });
 }
 
-async function probeN8n(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
-  const credentials = await runDb(() => getN8nCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
+async function probeN8n(
+  providerId: string,
+  workspaceId: string,
+  runDb: IntegrationDbPhase
+): Promise<ProbeResult> {
+  const credentials = await runDb(() => getN8nCredentials(workspaceId));
   if (!credentials) {
-    return failure(providerId, "not_connected", "no n8n credentials for this workspace", 0);
+    return failure(
+      providerId,
+      "not_connected",
+      "no n8n credentials for this workspace",
+      0
+    );
   }
   const outcome = await timed(async () =>
     validateN8nCredentials(credentials.baseUrl, credentials.apiKey)
@@ -543,8 +729,14 @@ async function probeN8n(providerId: string, workspaceId: string, runDb: Integrat
  * token). The probe is the same read the agent tool makes - list accessible customers - and it
  * returns only the count, never account names.
  */
-async function probeGoogleAds(providerId: string, workspaceId: string, runDb: IntegrationDbPhase): Promise<ProbeResult> {
-  const outcome = await timed(async () => listGoogleAdsCustomers(workspaceId, runDb));
+async function probeGoogleAds(
+  providerId: string,
+  workspaceId: string,
+  runDb: IntegrationDbPhase
+): Promise<ProbeResult> {
+  const outcome = await timed(async () =>
+    listGoogleAdsCustomers(workspaceId, runDb)
+  );
   if ("error" in outcome) {
     return failure(
       providerId,
@@ -555,11 +747,17 @@ async function probeGoogleAds(providerId: string, workspaceId: string, runDb: In
   }
   const result = outcome.value;
   if (!result.ok) {
-    const notConnected = /not connected|connect ryze|ryze is not/i.test(result.error);
+    const notConnected = /not connected|connect ryze|ryze is not/i.test(
+      result.error
+    );
     const notConfigured = /not configured/i.test(result.error);
     return failure(
       providerId,
-      notConnected ? "not_connected" : notConfigured ? "no_probe" : "provider_error",
+      notConnected
+        ? "not_connected"
+        : notConfigured
+          ? "no_probe"
+          : "provider_error",
       result.error,
       outcome.latencyMs
     );
@@ -667,13 +865,23 @@ export async function probeIntegration(input: {
   // X has both an OAuth grant and a metered connector for pasted keys. Test
   // the OAuth grant when present, as its account is the one the card shows.
   if (providerId === "x") {
-    const token = await runDb(() => getOAuthAccessToken(workspaceId, providerId, integrationActor(runDb, workspaceId)?.userId ?? null));
-    if (token) return probeOAuth(providerId, workspaceId, runDb, token);
+    const token = await runDb(() =>
+      getOAuthAccessToken(workspaceId, providerId)
+    );
+    if (token) {
+      return probeOAuth(providerId, workspaceId, runDb, token);
+    }
   }
 
   if (getConnectorSpec(providerId)) {
     const outcome = await timed(async (signal) =>
-      verifyConnectorConnection({ workspaceId, providerId, userId: input.userId ?? null, signal, runDb })
+      verifyConnectorConnection({
+        workspaceId,
+        providerId,
+        userId: input.userId ?? null,
+        signal,
+        runDb,
+      })
     );
     if ("error" in outcome) {
       return failure(
@@ -690,11 +898,12 @@ export async function probeIntegration(input: {
           ? "not_connected"
           : result.code === "invalid_credentials"
             ? "invalid_credentials"
-          : result.code === "network_error"
-            ? "network_error"
-            : "provider_error";
+            : result.code === "network_error"
+              ? "network_error"
+              : "provider_error";
       const status =
-        "status" in result && typeof (result as { status?: unknown }).status === "number"
+        "status" in result &&
+        typeof (result as { status?: unknown }).status === "number"
           ? (result as { status: number }).status
           : undefined;
       return failure(providerId, code, result.error, outcome.latencyMs, status);
@@ -702,7 +911,8 @@ export async function probeIntegration(input: {
     const summary = (result.summary ?? {}) as Record<string, unknown>;
     return verified({
       providerId,
-      account: typeof summary.accountName === "string" ? summary.accountName : null,
+      account:
+        typeof summary.accountName === "string" ? summary.accountName : null,
       detail: { status: result.status },
       latencyMs: outcome.latencyMs,
       checkedAt: nowIso(),
@@ -719,13 +929,23 @@ export async function probeIntegration(input: {
   if (providerId === "stripe") {
     // A workspace is measured only with its own Stripe key. Without one it is NOT_CONNECTED:
     // the platform account is probed only for an operator who asks for it explicitly.
-    const own = await runDb(() => getIntegrationTokens(workspaceId, "stripe", integrationActor(runDb, workspaceId)?.userId ?? null)).catch(() => null);
-    const ownToken = typeof own?.accessToken === "string" ? own.accessToken : "";
+    const own = await runDb(() =>
+      getIntegrationTokens(workspaceId, "stripe")
+    ).catch(() => null);
+    const ownToken =
+      typeof own?.accessToken === "string" ? own.accessToken : "";
     if (ownToken) {
       return probeToken(providerId, workspaceId, runDb);
     }
-    if (input.allowPlatform) return probeStripePlatform(providerId);
-    return failure(providerId, "not_connected", "no Stripe key stored for this workspace", 0);
+    if (input.allowPlatform) {
+      return probeStripePlatform(providerId);
+    }
+    return failure(
+      providerId,
+      "not_connected",
+      "no Stripe key stored for this workspace",
+      0
+    );
   }
   if (isTokenProviderId(providerId)) {
     return probeToken(providerId, workspaceId, runDb);
@@ -736,5 +956,10 @@ export async function probeIntegration(input: {
   if (providerId === "google_ads") {
     return probeGoogleAds(providerId, workspaceId, runDb);
   }
-  return failure(providerId, "no_probe", "no read path is implemented for this provider yet", 0);
+  return failure(
+    providerId,
+    "no_probe",
+    "no read path is implemented for this provider yet",
+    0
+  );
 }

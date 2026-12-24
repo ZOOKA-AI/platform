@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
-import * as schema from "@/lib/db/schema";
+import { schema } from "./drizzle-fixture";
 
 /**
  * Account enumeration, verification tokens and reset concurrency.
@@ -25,8 +25,8 @@ import * as schema from "@/lib/db/schema";
 vi.mock("server-only", () => ({}));
 
 import {
-  NEUTRAL_SIGNUP_STATUS,
   isTokenShape,
+  NEUTRAL_SIGNUP_STATUS,
   newToken,
   normalizeEmail,
   planRegistration,
@@ -42,18 +42,23 @@ import {
 let pg: PGlite;
 let db: ReturnType<typeof drizzle>;
 
-const ORG = "org-alpha";
-
 async function apply(sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await pg.exec(statement);
+    if (statement) {
+      await pg.exec(statement);
+    }
   }
 }
 
 beforeAll(async () => {
   pg = new PGlite();
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/0027_agent_command_center.sql"), "utf8"));
+  await apply(
+    readFileSync(
+      join(process.cwd(), "lib/db/migrations/0027_agent_command_center.sql"),
+      "utf8"
+    )
+  );
   // Minimal User + PasswordResetToken shapes the migration chain expects.
   await pg.exec(`create table if not exists "User" (
     id uuid primary key default gen_random_uuid(),
@@ -67,7 +72,15 @@ beforeAll(async () => {
     "usedAt" timestamp,
     "createdAt" timestamp default now() not null
   )`);
-  await apply(readFileSync(join(process.cwd(), "lib/db/migrations/pending/0029_auth_email_verification.sql"), "utf8"));
+  await apply(
+    readFileSync(
+      join(
+        process.cwd(),
+        "lib/db/migrations/pending/0029_auth_email_verification.sql"
+      ),
+      "utf8"
+    )
+  );
   db = drizzle(pg, { schema });
 });
 
@@ -93,11 +106,18 @@ describe("registration is neutral", () => {
   test("both branches answer with the same status", () => {
     const fresh = planRegistration({ existing: false });
     const taken = planRegistration({ existing: true });
-    const raced = planRegistration({ existing: false, createFailedOnConflict: true });
+    const raced = planRegistration({
+      existing: false,
+      createFailedOnConflict: true,
+    });
 
     assert.equal(fresh.status, NEUTRAL_SIGNUP_STATUS);
     assert.equal(taken.status, NEUTRAL_SIGNUP_STATUS);
-    assert.equal(raced.status, NEUTRAL_SIGNUP_STATUS, "a lost race looks like any other submission");
+    assert.equal(
+      raced.status,
+      NEUTRAL_SIGNUP_STATUS,
+      "a lost race looks like any other submission"
+    );
     assert.equal(fresh.status, taken.status);
   });
 
@@ -108,7 +128,11 @@ describe("registration is neutral", () => {
     assert.equal(fresh.createAccount, true);
     assert.equal(taken.createAccount, false);
     assert.equal(fresh.sendVerification, true);
-    assert.equal(taken.equalizeWork, true, "the taken branch must still spend hash time");
+    assert.equal(
+      taken.equalizeWork,
+      true,
+      "the taken branch must still spend hash time"
+    );
     assert.equal(fresh.equalizeWork, false);
   });
 
@@ -136,7 +160,11 @@ describe("tokens are single use and expire", () => {
     const issued = await issueVerificationToken(userId, { db });
 
     assert.match(issued.token, /^[a-f0-9]{64}$/);
-    assert.notEqual(issued.token, issued.hash, "the raw token is never the stored value");
+    assert.notEqual(
+      issued.token,
+      issued.hash,
+      "the raw token is never the stored value"
+    );
 
     const { rows } = await pg.query<{ tokenHash: string }>(
       `select "tokenHash" from "EmailVerificationToken"`
@@ -167,12 +195,19 @@ describe("tokens are single use and expire", () => {
       consumeVerificationToken(token, { db }),
       consumeVerificationToken(token, { db }),
     ]);
-    assert.equal(results.filter((r) => r.ok).length, 1, "single use must survive a race");
+    assert.equal(
+      results.filter((r) => r.ok).length,
+      1,
+      "single use must survive a race"
+    );
   });
 
   test("an expired token is refused, and a malformed one is refused before any query", async () => {
     const userId = await makeUser();
-    const { token } = await issueVerificationToken(userId, { db, now: Date.now() - 25 * 60 * 60 * 1000 });
+    const { token } = await issueVerificationToken(userId, {
+      db,
+      now: Date.now() - 25 * 60 * 60 * 1000,
+    });
 
     const expired = await consumeVerificationToken(token, { db });
     assert.equal(expired.ok, false);
@@ -194,14 +229,21 @@ describe("tokens are single use and expire", () => {
     const future = new Date(Date.now() + 1000);
     const past = new Date(Date.now() - 1000);
     assert.equal(tokenIsUsable({ usedAt: null, expiresAt: future }), true);
-    assert.equal(tokenIsUsable({ usedAt: new Date(), expiresAt: future }), false);
+    assert.equal(
+      tokenIsUsable({ usedAt: new Date(), expiresAt: future }),
+      false
+    );
     assert.equal(tokenIsUsable({ usedAt: null, expiresAt: past }), false);
     assert.equal(tokenIsUsable(null), false);
   });
 
   test("isTokenShape accepts only the issued format", () => {
     assert.equal(isTokenShape(newToken().token), true);
-    assert.equal(isTokenShape("A".repeat(64)), false, "uppercase hex is not our format");
+    assert.equal(
+      isTokenShape("A".repeat(64)),
+      false,
+      "uppercase hex is not our format"
+    );
     assert.equal(isTokenShape("a".repeat(63)), false);
     assert.equal(isTokenShape("a".repeat(65)), false);
     assert.equal(isTokenShape(null), false);
@@ -245,7 +287,9 @@ describe("duplicate registration race", () => {
   test("the unique index makes a second account impossible for one address", async () => {
     await makeUser("dup@example.com");
     await assert.rejects(
-      pg.query(`insert into "User" (email, password) values ($1,'y')`, ["dup@example.com"]),
+      pg.query(`insert into "User" (email, password) values ($1,'y')`, [
+        "dup@example.com",
+      ]),
       /duplicate key/
     );
   });
@@ -253,23 +297,34 @@ describe("duplicate registration race", () => {
   test("case variations cannot create a second account", async () => {
     await makeUser("case@example.com");
     await assert.rejects(
-      pg.query(`insert into "User" (email, password) values ($1,'y')`, ["CASE@example.com"]),
+      pg.query(`insert into "User" (email, password) values ($1,'y')`, [
+        "CASE@example.com",
+      ]),
       /duplicate key/
     );
   });
 
   test("the migration refuses to run while duplicates exist", async () => {
     const solo = new PGlite();
-    await solo.exec(`create table "User" (id uuid primary key, email varchar(64) not null, password varchar(64))`);
-    await solo.exec(`insert into "User" (id, email) values (gen_random_uuid(),'a@b.co'),(gen_random_uuid(),'A@b.co')`);
+    await solo.exec(
+      `create table "User" (id uuid primary key, email varchar(64) not null, password varchar(64))`
+    );
+    await solo.exec(
+      `insert into "User" (id, email) values (gen_random_uuid(),'a@b.co'),(gen_random_uuid(),'A@b.co')`
+    );
 
     await assert.rejects(
       (async () => {
         for (const part of readFileSync(
-          join(process.cwd(), "lib/db/migrations/pending/0029_auth_email_verification.sql"),
+          join(
+            process.cwd(),
+            "lib/db/migrations/pending/0029_auth_email_verification.sql"
+          ),
           "utf8"
         ).split("--> statement-breakpoint")) {
-          if (part.trim()) await solo.exec(part.trim());
+          if (part.trim()) {
+            await solo.exec(part.trim());
+          }
         }
       })(),
       /duplicated/,
@@ -282,7 +337,11 @@ describe("duplicate registration race", () => {
 describe("abuse protection", () => {
   test("the window slides, refills, and is per key", () => {
     let now = 1_000_000;
-    const throttle = createThrottle({ limit: 3, windowMs: 1000, now: () => now });
+    const throttle = createThrottle({
+      limit: 3,
+      windowMs: 1000,
+      now: () => now,
+    });
 
     assert.equal(throttle.check("a").allowed, true);
     assert.equal(throttle.check("a").allowed, true);
@@ -292,7 +351,11 @@ describe("abuse protection", () => {
     assert.equal(blocked.allowed, false);
     assert.ok(blocked.allowed === false && blocked.retryAfterMs > 0);
 
-    assert.equal(throttle.check("b").allowed, true, "another address is unaffected");
+    assert.equal(
+      throttle.check("b").allowed,
+      true,
+      "another address is unaffected"
+    );
 
     now += 1001;
     assert.equal(throttle.check("a").allowed, true, "the window refilled");
@@ -308,7 +371,9 @@ describe("abuse protection", () => {
 
   test("the key table stays bounded", () => {
     const throttle = createThrottle({ limit: 1, windowMs: 60_000, maxKeys: 5 });
-    for (let i = 0; i < 200; i += 1) throttle.check(`k${i}`);
+    for (let i = 0; i < 200; i += 1) {
+      throttle.check(`k${i}`);
+    }
     assert.ok(throttle.size() <= 5, `size was ${throttle.size()}`);
   });
 });

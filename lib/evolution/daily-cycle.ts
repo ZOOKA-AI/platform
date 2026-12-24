@@ -29,21 +29,21 @@ export function evolutionTitle(date: string): string {
 }
 
 /** One failure cluster observed in this workspace's own executions. */
-export type FailureSignal = {
+export interface FailureSignal {
   tool: string;
   error: string;
   occurrences: number;
   lastSeen: Date;
   sampleTaskIds: string[];
-};
+}
 
 /** A registered skill the platform cannot yet prove (readiness is computed, never declared). */
-export type ReadinessSignal = {
+export interface ReadinessSignal {
   skill: string;
   reason: string;
-};
+}
 
-export type Candidate = {
+export interface Candidate {
   kind: "repair" | "readiness";
   key: string;
   title: string;
@@ -53,7 +53,7 @@ export type Candidate = {
   cost: number;
   risk: number;
   evidence: string[];
-};
+}
 
 const RISKY =
   /secret|token|credential|payment|billing|stripe|delete|drop|auth/i;

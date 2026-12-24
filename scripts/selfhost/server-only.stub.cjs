@@ -1,3 +1,4 @@
+"use strict";
 // Stands in for the `server-only` package outside a Next.js bundle.
 //
 // In a Next build that package is an empty module plus a build-time guard: importing it

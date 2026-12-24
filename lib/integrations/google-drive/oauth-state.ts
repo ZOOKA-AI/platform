@@ -19,7 +19,8 @@ const stateNonce = /^[A-Za-z0-9_-]{43}$/;
 // Auth.js provides an authenticated encrypted envelope, using a distinct
 // derived key for each salt. Neither Google flow accepts a session JWT or the
 // other flow's state, even when their organization, user and scopes match.
-const purpose = (flow: GoogleOAuthFlow) => `zooka:google-oauth:${flow}:state:v2`;
+const purpose = (flow: GoogleOAuthFlow) =>
+  `zooka:google-oauth:${flow}:state:v2`;
 
 export async function createGoogleOAuthState(
   flow: GoogleOAuthFlow,
@@ -91,7 +92,13 @@ export function createGoogleDriveOAuthState(
   secret: string,
   profile: GoogleConsentProfile = "workspace"
 ) {
-  return createGoogleOAuthState("workspace", organizationId, userId, secret, profile);
+  return createGoogleOAuthState(
+    "workspace",
+    organizationId,
+    userId,
+    secret,
+    profile
+  );
 }
 
 export function verifyGoogleDriveOAuthState(

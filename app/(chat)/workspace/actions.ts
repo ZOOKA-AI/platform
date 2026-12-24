@@ -1,6 +1,5 @@
 "use server";
 
-import { withRequestTenantAction } from "@/lib/db/request-tenant";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -14,6 +13,7 @@ import {
   updateWorkspaceMemberRole,
   updateWorkspaceName,
 } from "@/lib/db/queries";
+import { withRequestTenantAction } from "@/lib/db/request-tenant";
 import { WORKSPACE_NAME_MAX, WORKSPACE_NAME_MIN } from "@/lib/workspace-name";
 
 const workspaceNameSchema = z
@@ -116,6 +116,10 @@ async function changeWorkspaceMemberRoleImpl(formData: FormData) {
 
 // Tenant-scoped actions: each mutation runs inside the caller's tenant transaction.
 export const renameWorkspace = withRequestTenantAction(renameWorkspaceImpl);
-export const inviteWorkspaceMember = withRequestTenantAction(inviteWorkspaceMemberImpl);
+export const inviteWorkspaceMember = withRequestTenantAction(
+  inviteWorkspaceMemberImpl
+);
 export const switchWorkspace = withRequestTenantAction(switchWorkspaceImpl);
-export const changeWorkspaceMemberRole = withRequestTenantAction(changeWorkspaceMemberRoleImpl);
+export const changeWorkspaceMemberRole = withRequestTenantAction(
+  changeWorkspaceMemberRoleImpl
+);

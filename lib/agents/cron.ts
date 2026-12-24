@@ -17,7 +17,7 @@
  * local time that happens twice (fall back) resolves to the first occurrence.
  */
 
-export type CronFields = {
+export interface CronFields {
   minutes: number[];
   hours: number[];
   daysOfMonth: number[];
@@ -25,9 +25,22 @@ export type CronFields = {
   daysOfWeek: number[];
   domRestricted: boolean;
   dowRestricted: boolean;
-};
+}
 
-const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH_NAMES = [
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "may",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "oct",
+  "nov",
+  "dec",
+];
 const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 function expand(
@@ -41,7 +54,9 @@ function expand(
   for (const part of field.split(",")) {
     const [rangePart, stepPart] = part.split("/");
     const step = stepPart === undefined ? 1 : Number(stepPart);
-    if (!Number.isInteger(step) || step < 1) return null;
+    if (!Number.isInteger(step) || step < 1) {
+      return null;
+    }
 
     let start: number;
     let end: number;
@@ -53,27 +68,43 @@ function expand(
       const [rawStart, rawEnd] = rangePart.split("-");
       const s = resolve(rawStart, names, nameOffset);
       const e = resolve(rawEnd, names, nameOffset);
-      if (s === null || e === null) return null;
+      if (s === null || e === null) {
+        return null;
+      }
       start = s;
       end = e;
     } else {
       const single = resolve(rangePart, names, nameOffset);
-      if (single === null) return null;
+      if (single === null) {
+        return null;
+      }
       start = single;
       // "5/15" means from 5 to the field maximum in steps, as vixie-cron reads it.
       end = stepPart === undefined ? single : max;
     }
 
-    if (start < min || end > max || start > end) return null;
-    for (let value = start; value <= end; value += step) values.add(value);
+    if (start < min || end > max || start > end) {
+      return null;
+    }
+    for (let value = start; value <= end; value += step) {
+      values.add(value);
+    }
   }
   return values.size > 0 ? [...values].sort((a, b) => a - b) : null;
 }
 
-function resolve(token: string, names?: string[], nameOffset = 0): number | null {
+function resolve(
+  token: string,
+  names?: string[],
+  nameOffset = 0
+): number | null {
   const trimmed = token.trim().toLowerCase();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed);
-  if (!names) return null;
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed);
+  }
+  if (!names) {
+    return null;
+  }
   const index = names.indexOf(trimmed);
   // A name is a label for a value, and the two field families do not agree on where
   // counting starts: months are 1-12, weekdays are 0-6. `jan` is 1, not 0.
@@ -82,7 +113,9 @@ function resolve(token: string, names?: string[], nameOffset = 0): number | null
 
 export function parseCron(expression: string): CronFields | null {
   const fields = expression.trim().split(/\s+/);
-  if (fields.length !== 5) return null;
+  if (fields.length !== 5) {
+    return null;
+  }
 
   const minutes = expand(fields[0], 0, 59);
   const hours = expand(fields[1], 0, 23);
@@ -90,9 +123,13 @@ export function parseCron(expression: string): CronFields | null {
   const months = expand(fields[3], 1, 12, MONTH_NAMES, 1);
   // Cron day-of-week is 0-7 with both 0 and 7 meaning Sunday.
   const rawDays = expand(fields[4], 0, 7, DAY_NAMES);
-  if (!minutes || !hours || !daysOfMonth || !months || !rawDays) return null;
+  if (!minutes || !hours || !daysOfMonth || !months || !rawDays) {
+    return null;
+  }
 
-  const daysOfWeek = [...new Set(rawDays.map((day) => (day === 7 ? 0 : day)))].sort((a, b) => a - b);
+  const daysOfWeek = [
+    ...new Set(rawDays.map((day) => (day === 7 ? 0 : day))),
+  ].sort((a, b) => a - b);
 
   return {
     minutes,
@@ -118,13 +155,21 @@ export function isValidTimezone(timezone: string): boolean {
   }
 }
 
-type WallClock = { year: number; month: number; day: number; hour: number; minute: number };
+interface WallClock {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function formatterFor(timezone: string): Intl.DateTimeFormat {
   const existing = formatters.get(timezone);
-  if (existing) return existing;
+  if (existing) {
+    return existing;
+  }
   const created = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     hour12: false,
@@ -140,9 +185,13 @@ function formatterFor(timezone: string): Intl.DateTimeFormat {
 }
 
 /** The local wall-clock reading of an instant, in `timezone`. */
-export function wallClock(epochMs: number, timezone: string): WallClock & { second: number } {
+export function wallClock(
+  epochMs: number,
+  timezone: string
+): WallClock & { second: number } {
   const parts = formatterFor(timezone).formatToParts(new Date(epochMs));
-  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
+  const get = (type: string) =>
+    Number(parts.find((part) => part.type === type)?.value ?? "0");
   // Intl renders midnight as 24 in some locales/engines; normalise it to 0.
   const hour = get("hour") % 24;
   return {
@@ -157,7 +206,14 @@ export function wallClock(epochMs: number, timezone: string): WallClock & { seco
 
 function offsetMs(timezone: string, epochMs: number): number {
   const wall = wallClock(epochMs, timezone);
-  const asUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second);
+  const asUtc = Date.UTC(
+    wall.year,
+    wall.month - 1,
+    wall.day,
+    wall.hour,
+    wall.minute,
+    wall.second
+  );
   // Second-precision on both sides keeps the subtraction free of sub-second drift.
   return asUtc - (epochMs - (epochMs % 1000));
 }
@@ -170,10 +226,23 @@ function offsetMs(timezone: string, epochMs: number): number {
  * null and the caller advances instead of inventing a time that did not exist.
  */
 function instantForWall(
-  wall: { year: number; month: number; day: number; hour: number; minute: number },
+  wall: {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+  },
   timezone: string
 ): number | null {
-  const naive = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, 0);
+  const naive = Date.UTC(
+    wall.year,
+    wall.month - 1,
+    wall.day,
+    wall.hour,
+    wall.minute,
+    0
+  );
 
   // Around a fall-back an offset can be one of two values, and the naive guess alone picks
   // whichever the offset happens to be at that instant - which is how a first pass landed
@@ -200,20 +269,32 @@ function instantForWall(
     }
   }
 
-  if (candidates.length === 0) return null; // the local time does not exist (spring gap)
+  if (candidates.length === 0) {
+    return null; // the local time does not exist (spring gap)
+  }
   return Math.min(...candidates);
 }
 
 function matchesDay(fields: CronFields, wall: WallClock): boolean {
-  if (!fields.months.includes(wall.month)) return false;
+  if (!fields.months.includes(wall.month)) {
+    return false;
+  }
   const dom = fields.daysOfMonth.includes(wall.day);
   // Cron's own weekday numbering: 0 = Sunday. `getUTCDay` on the wall date gives that.
-  const dow = new Date(Date.UTC(wall.year, wall.month - 1, wall.day)).getUTCDay();
+  const dow = new Date(
+    Date.UTC(wall.year, wall.month - 1, wall.day)
+  ).getUTCDay();
   const dowMatch = fields.daysOfWeek.includes(dow);
 
-  if (fields.domRestricted && fields.dowRestricted) return dom || dowMatch;
-  if (fields.domRestricted) return dom;
-  if (fields.dowRestricted) return dowMatch;
+  if (fields.domRestricted && fields.dowRestricted) {
+    return dom || dowMatch;
+  }
+  if (fields.domRestricted) {
+    return dom;
+  }
+  if (fields.dowRestricted) {
+    return dowMatch;
+  }
   return true;
 }
 
@@ -225,10 +306,18 @@ function matchesDay(fields: CronFields, wall: WallClock): boolean {
  * Returns null when nothing matches within five years, which for a valid five-field
  * expression means it cannot match at all (for example 30 February).
  */
-export function nextRunAfter(expression: string, from: Date | number, timezone: string): Date | null {
+export function nextRunAfter(
+  expression: string,
+  from: Date | number,
+  timezone: string
+): Date | null {
   const fields = parseCron(expression);
-  if (!fields) return null;
-  if (!isValidTimezone(timezone)) return null;
+  if (!fields) {
+    return null;
+  }
+  if (!isValidTimezone(timezone)) {
+    return null;
+  }
 
   const fromMs = typeof from === "number" ? from : from.getTime();
   const start = wallClock(fromMs, timezone);
@@ -243,13 +332,19 @@ export function nextRunAfter(expression: string, from: Date | number, timezone: 
       hour: 0,
       minute: 0,
     };
-    if (!matchesDay(fields, wall)) continue;
+    if (!matchesDay(fields, wall)) {
+      continue;
+    }
 
     for (const hour of fields.hours) {
       for (const minute of fields.minutes) {
         const instant = instantForWall({ ...wall, hour, minute }, timezone);
-        if (instant === null) continue; // local time skipped by a DST gap
-        if (instant > fromMs) return new Date(instant);
+        if (instant === null) {
+          continue; // local time skipped by a DST gap
+        }
+        if (instant > fromMs) {
+          return new Date(instant);
+        }
       }
     }
   }
@@ -259,8 +354,12 @@ export function nextRunAfter(expression: string, from: Date | number, timezone: 
 /** A cron expression rendered the way the schedule list shows it, or null if invalid. */
 export function describeCron(expression: string): string | null {
   const fields = parseCron(expression);
-  if (!fields) return null;
+  if (!fields) {
+    return null;
+  }
   const pad = (value: number) => String(value).padStart(2, "0");
-  const times = fields.hours.slice(0, 3).map((hour) => `${pad(hour)}:${pad(fields.minutes[0])}`);
+  const times = fields.hours
+    .slice(0, 3)
+    .map((hour) => `${pad(hour)}:${pad(fields.minutes[0])}`);
   return times.join(", ") + (fields.hours.length > 3 ? ", …" : "");
 }

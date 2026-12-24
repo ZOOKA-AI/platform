@@ -13,19 +13,23 @@ import { loadIntegrationStatus } from "@/lib/integrations/status-fetch";
 
 describe("integration status fetch", () => {
   test("a real answer is returned with its body", async () => {
-    const outcome = await loadIntegrationStatus<{ connected: boolean }>("github", {
-      fetchImpl: (async () =>
-        new Response(JSON.stringify({ connected: true }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        })) as unknown as typeof fetch,
-    });
+    const outcome = await loadIntegrationStatus<{ connected: boolean }>(
+      "github",
+      {
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({ connected: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })) as unknown as typeof fetch,
+      }
+    );
     expect(outcome).toEqual({ ok: true, status: { connected: true } });
   });
 
   test("an HTTP error is reported as such, not as a stuck loading state", async () => {
     const outcome = await loadIntegrationStatus("vercel", {
-      fetchImpl: (async () => new Response("nope", { status: 503 })) as unknown as typeof fetch,
+      fetchImpl: (async () =>
+        new Response("nope", { status: 503 })) as unknown as typeof fetch,
     });
     expect(outcome).toEqual({ ok: false, reason: "http" });
   });
@@ -42,9 +46,12 @@ describe("integration status fetch", () => {
       })) as unknown as typeof fetch;
 
     const started = Date.now();
-    const outcome = await loadIntegrationStatus("x", { fetchImpl: hanging, timeoutMs: 40 });
+    const outcome = await loadIntegrationStatus("x", {
+      fetchImpl: hanging,
+      timeoutMs: 40,
+    });
     expect(outcome).toEqual({ ok: false, reason: "timeout" });
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   test("a network failure and a non-object body are not confused with a timeout", async () => {
@@ -56,7 +63,8 @@ describe("integration status fetch", () => {
     expect(network).toEqual({ ok: false, reason: "network" });
 
     const shape = await loadIntegrationStatus("github", {
-      fetchImpl: (async () => new Response("null", { status: 200 })) as unknown as typeof fetch,
+      fetchImpl: (async () =>
+        new Response("null", { status: 200 })) as unknown as typeof fetch,
     });
     expect(shape).toEqual({ ok: false, reason: "shape" });
   });

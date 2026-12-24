@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
-import { isTiktokConfigured, tiktokRedirectUri } from "@/lib/integrations/tiktok/config";
+import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import {
+  isTiktokConfigured,
+  tiktokRedirectUri,
+} from "@/lib/integrations/tiktok/config";
 import {
   getTiktokConnectionView,
   isTiktokStorageKeyPresent,
@@ -17,11 +20,15 @@ export async function GET() {
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const [view, uploads] = await runDb(() => Promise.all([
-    getTiktokConnectionView(context.organizationId, context.user.id),
-    listUploads(context.organizationId, context.user.id, 10),
-  ]));
+  const view = await getTiktokConnectionView(
+    context.organizationId,
+    context.user.id
+  );
+  const uploads = await listUploads(
+    context.organizationId,
+    context.user.id,
+    10
+  );
   return NextResponse.json({
     configured: isTiktokConfigured() && isTiktokStorageKeyPresent(),
     redirectUri: tiktokRedirectUri(),

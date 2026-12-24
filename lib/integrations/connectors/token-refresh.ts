@@ -1,7 +1,12 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 
+import { renewLovableAccessToken } from "@/lib/integrations/lovable/token-refresh";
+import { appConnectRenewer } from "@/lib/integrations/oauth/app-connect-refresh";
 import { renewSnapchatAccessToken } from "@/lib/integrations/snapchat/api";
 
 /**
@@ -12,10 +17,16 @@ import { renewSnapchatAccessToken } from "@/lib/integrations/snapchat/api";
  * half, otherwise a connection the owner made correctly is reported as broken an
  * hour later and the only cure looks like pasting a token again.
  */
-export type TokenRenewer = (workspaceId: string, runDb?: IntegrationDbPhase) => Promise<string | null>;
+export type TokenRenewer = (
+  workspaceId: string,
+  runDb?: IntegrationDbPhase
+) => Promise<string | null>;
 
 const RENEWERS: Record<string, TokenRenewer> = {
   snapchat: renewSnapchatAccessToken,
+  lovable: renewLovableAccessToken,
+  hubspot: appConnectRenewer("hubspot"),
+  airtable: appConnectRenewer("airtable"),
 };
 
 export function getTokenRenewer(providerId: string): TokenRenewer | undefined {

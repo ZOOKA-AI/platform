@@ -1,13 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import {
   createOAuthState,
   oauthStateCookieName,
 } from "@/lib/integrations/oauth/state";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
-import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 
 const CALLBACK_URI = "https://zooka-ai.com/api/integrations/x/callback";
 const SCOPES = ["tweet.read", "tweet.write", "users.read", "offline.access"];

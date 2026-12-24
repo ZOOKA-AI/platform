@@ -36,23 +36,31 @@ CREATE POLICY personal_integration_connection_owner
   USING (
     organization_id::text = current_setting('app.organization_id', true)
     AND user_id::text = current_setting('app.user_id', true)
+    AND user_id::text = public.app_tenant_subject()
     AND public.app_is_org_member(current_setting('app.organization_id', true))
   )
   WITH CHECK (
     organization_id::text = current_setting('app.organization_id', true)
     AND user_id::text = current_setting('app.user_id', true)
+    AND user_id::text = public.app_tenant_subject()
     AND public.app_is_org_member(current_setting('app.organization_id', true))
   );
 
 REVOKE ALL ON public.personal_integration_connection FROM PUBLIC;
--- Supabase may apply direct default grants to browser roles when a table is
--- created. Revoke them explicitly, including on an idempotent re-application.
+-- Supabase and diagnostic roles may receive default grants. Remove them
+-- explicitly both on creation and when replaying this migration.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     REVOKE ALL ON public.personal_integration_connection FROM anon;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
     REVOKE ALL ON public.personal_integration_connection FROM authenticated;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'engineer_ro') THEN
+    REVOKE ALL ON public.personal_integration_connection FROM engineer_ro;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    REVOKE ALL ON public.personal_integration_connection FROM service_role;
   END IF;
 END $$;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.personal_integration_connection TO zooka_app, zooka_runtime;

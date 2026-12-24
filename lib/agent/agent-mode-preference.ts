@@ -11,7 +11,10 @@
 const PREFIX = "zooka:agent-mode:";
 
 export function agentModeKeys(userId: string, chatId: string) {
-  return { chat: `${PREFIX}${userId}:${chatId}`, last: `${PREFIX}${userId}:last` };
+  return {
+    chat: `${PREFIX}${userId}:${chatId}`,
+    last: `${PREFIX}${userId}:last`,
+  };
 }
 
 function storage(): Storage | null {
@@ -22,9 +25,14 @@ function storage(): Storage | null {
   }
 }
 
-export function readAgentModePreference(userId: string | null | undefined, chatId: string): boolean | null {
+export function readAgentModePreference(
+  userId: string | null | undefined,
+  chatId: string
+): boolean | null {
   const store = storage();
-  if (!store || !userId) return null;
+  if (!store || !userId) {
+    return null;
+  }
   try {
     const keys = agentModeKeys(userId, chatId);
     const value = store.getItem(keys.chat) ?? store.getItem(keys.last);
@@ -34,9 +42,15 @@ export function readAgentModePreference(userId: string | null | undefined, chatI
   }
 }
 
-export function writeAgentModePreference(userId: string | null | undefined, chatId: string, on: boolean): void {
+export function writeAgentModePreference(
+  userId: string | null | undefined,
+  chatId: string,
+  on: boolean
+): void {
   const store = storage();
-  if (!store || !userId) return;
+  if (!store || !userId) {
+    return;
+  }
   try {
     const keys = agentModeKeys(userId, chatId);
     store.setItem(keys.chat, on ? "on" : "off");

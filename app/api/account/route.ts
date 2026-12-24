@@ -1,10 +1,10 @@
 import { captureException } from "@sentry/nextjs";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ipAddress } from "@vercel/functions";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { deleteAccountData } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
 import { getLang } from "@/lib/i18n";
 import { checkIpRateLimit } from "@/lib/ratelimit";

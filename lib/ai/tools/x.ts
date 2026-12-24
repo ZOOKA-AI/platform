@@ -1,6 +1,10 @@
-import { inCurrentIntegrationScope, integrationActor, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import {
   getStoredOAuthTokenBundle,
   updateOAuthTokensIfUnchanged,
@@ -11,12 +15,15 @@ const API = "https://api.x.com/2";
 const NOT_CONNECTED =
   "X is not connected for this workspace. Connect it from Settings → Integrations first.";
 
-async function getXAccessToken(organizationId: string, runDb: IntegrationDbPhase) {
-  const actor = integrationActor(runDb, organizationId);
-  if (!actor) return null;
+async function getXAccessToken(
+  organizationId: string,
+  runDb: IntegrationDbPhase
+) {
   const clientId = process.env.X_CLIENT_ID;
   const clientSecret = process.env.X_CLIENT_SECRET;
-  const stored = await runDb(() => getStoredOAuthTokenBundle(organizationId, "x", integrationActor(runDb, organizationId)?.userId ?? null));
+  const stored = await runDb(() =>
+    getStoredOAuthTokenBundle(organizationId, "x")
+  );
   if (!stored) {
     return null;
   }
@@ -36,19 +43,21 @@ async function getXAccessToken(organizationId: string, runDb: IntegrationDbPhase
   if (!refreshed) {
     return null;
   }
-  const saved = await runDb(() => updateOAuthTokensIfUnchanged({
-    organizationId,
-    userId: actor.userId,
-    connectionId: stored.connectionId,
-    provider: "x",
-    previousEncryptedTokens: stored.encryptedTokens,
-    tokens: refreshed.tokens,
-    tokenExpiresAt: refreshed.expiresAt,
-  }));
+  const saved = await runDb(() =>
+    updateOAuthTokensIfUnchanged({
+      organizationId,
+      provider: "x",
+      previousEncryptedTokens: stored.encryptedTokens,
+      tokens: refreshed.tokens,
+      tokenExpiresAt: refreshed.expiresAt,
+    })
+  );
   if (saved) {
     return refreshed.tokens.accessToken;
   }
-  const current = await runDb(() => getStoredOAuthTokenBundle(organizationId, "x", integrationActor(runDb, organizationId)?.userId ?? null));
+  const current = await runDb(() =>
+    getStoredOAuthTokenBundle(organizationId, "x")
+  );
   return current &&
     current.tokenExpiresAt &&
     current.tokenExpiresAt.getTime() > Date.now() + 60_000
@@ -112,9 +121,14 @@ function str(value: unknown) {
 }
 
 export function createXTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
-  const xRequest = (org: string, path: string, init?: { method: string; body?: unknown }) =>
-    fetchX(org, path, init, runDb);
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
+  const xRequest = (
+    org: string,
+    path: string,
+    init?: { method: string; body?: unknown }
+  ) => fetchX(org, path, init, runDb);
   return {
     readXProfile: tool({
       description: "Read the profile for the connected X account.",

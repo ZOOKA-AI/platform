@@ -22,13 +22,14 @@ vi.mock("@/lib/auth/workspace", () => ({
 vi.mock("@/lib/db/queries", () => ({
   saveDocument: mocks.saveDocument,
   getDocumentsById: mocks.getDocumentsById,
+  getDocumentById: async () => mocks.versions.at(-1),
   deleteDocumentsByIdAfterTimestamp: vi.fn(),
 }));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
 }));
 
-import { GET, POST } from "@/app/(chat)/api/document/route";
+import { DELETE, GET, POST } from "@/app/(chat)/api/document/route";
 
 const ORIGIN = "https://synthetic-document-preview.example";
 const ID = "33333333-3333-4333-8333-333333333333";
@@ -63,10 +64,14 @@ beforeEach(() => {
       return [row];
     }
   );
-  mocks.getDocumentsById.mockImplementation(async ({ id, organizationId }) =>
-    mocks.versions.filter(
-      (row) => row.id === id && row.organizationId === organizationId
-    )
+  mocks.getDocumentsById.mockImplementation(
+    async ({ id, organizationId, userId }) =>
+      mocks.versions.filter(
+        (row) =>
+          row.id === id &&
+          row.organizationId === organizationId &&
+          row.userId === userId
+      )
   );
 });
 
@@ -130,4 +135,43 @@ describe("manual document metadata through the existing API", () => {
     expect(await download.blob.text()).toBe(BODY);
     expect(mocks.saveDocument).toHaveBeenCalledTimes(1);
   });
+});
+
+it("rejects reading, downloading, appending or deleting a teammate's private chat document", async () => {
+  mocks.versions[0].userId = "another-author";
+  const url = `${ORIGIN}/api/document?id=${ID}`;
+  for (const response of [
+    await GET(new Request(url)),
+    await GET(new Request(`${url}&download=1`)),
+    await POST(
+      new Request(url, {
+        method: "POST",
+        body: JSON.stringify({ content: "new", title: "title", kind: "text" }),
+      })
+    ),
+    await DELETE(new Request(`${url}&timestamp=0`, { method: "DELETE" })),
+  ]) {
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain(BODY);
+  }
+  expect(mocks.saveDocument).not.toHaveBeenCalled();
+});
+
+it("downloads only the newest authenticated chat revision as plain text", async () => {
+  const url = `${ORIGIN}/api/document?id=${ID}`;
+  const result = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({
+        content: "محتوى جديد",
+        title: "نسخة",
+        kind: "text",
+      }),
+    })
+  );
+  expect(result.ok).toBe(true);
+  const download = await GET(new Request(`${url}&download=1`));
+  expect(download.headers.get("cache-control")).toBe("private, no-store");
+  expect(download.headers.get("content-disposition")).toContain("attachment");
+  expect(await download.text()).toBe("محتوى جديد");
 });

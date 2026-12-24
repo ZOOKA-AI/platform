@@ -6,13 +6,17 @@ import {
   type UIMessage,
   wrapLanguageModel,
 } from "ai";
-import { demoBusyMessage, demoRetryMiddleware, rateLimitRetrySeconds } from "@/lib/ai/demo-rate-limit";
+import {
+  demoBusyMessage,
+  demoRetryMiddleware,
+  rateLimitRetrySeconds,
+} from "@/lib/ai/demo-rate-limit";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { getLanguageModel } from "@/lib/ai/providers";
 import { ChatbotError } from "@/lib/errors";
 import {
-  commitGuestMessage,
   checkDemoMinuteLimit,
+  commitGuestMessage,
   releaseGuestHold,
   reserveGuestMessage,
 } from "@/lib/guest-quota";
@@ -28,12 +32,12 @@ import { generateUUID } from "@/lib/utils";
  */
 export const maxDuration = 30;
 
-type DemoBody = {
+interface DemoBody {
   id?: string;
   message?: UIMessage;
   history?: UIMessage[];
   agentMode?: boolean;
-};
+}
 
 const DEMO_SYSTEM = `You are ZOOKA-AI's public preview inside the marketing site.
 Answer in the user's language (Arabic or English).
@@ -44,7 +48,9 @@ Keep replies short and immediately useful.`;
 
 function textOf(message: UIMessage | undefined) {
   return (message?.parts ?? [])
-    .filter((part): part is { type: "text"; text: string } => part.type === "text")
+    .filter(
+      (part): part is { type: "text"; text: string } => part.type === "text"
+    )
     .map((part) => part.text)
     .join("")
     .trim();
@@ -82,7 +88,7 @@ export async function POST(request: Request) {
       return;
     }
     committed = true;
-    void releaseGuestHold(hold.id);
+    releaseGuestHold(hold.id);
   };
 
   // A visitor who drops the connection before the first token keeps their allowance.
@@ -182,7 +188,11 @@ export async function POST(request: Request) {
     const retrySeconds = rateLimitRetrySeconds(error);
     if (retrySeconds !== null) {
       return Response.json(
-        { code: "demo_busy", message: demoBusyMessage(retrySeconds, lang), retryAfter: retrySeconds },
+        {
+          code: "demo_busy",
+          message: demoBusyMessage(retrySeconds, lang),
+          retryAfter: retrySeconds,
+        },
         { status: 429, headers: { "Retry-After": String(retrySeconds) } }
       );
     }

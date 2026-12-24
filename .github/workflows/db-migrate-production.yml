@@ -12,6 +12,8 @@ name: db-migrate-production
 #   table (row count + checksum). Prints names and numbers only; nothing is uploaded and
 #   the dump is deleted. Never writes to production.
 # The connection string lives only in the repository secret PRODUCTION_DATABASE_URL.
+# The repository is public: in GitHub every script prints success or failure and counts only,
+# never table, file, index or role names, row counts or data (scripts/release/public-output.mjs).
 
 on:
   workflow_dispatch:
@@ -53,9 +55,9 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
@@ -89,9 +91,9 @@ jobs:
           echo "::error::mode=apply needs files=... and confirm=APPLY."
           exit 1
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
@@ -134,9 +136,9 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
@@ -154,4 +156,4 @@ jobs:
         run: |
           set -o pipefail
           pg_dump --version
-          node scripts/release/restore-drill.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          node scripts/release/restore-drill.mjs | grep -E "^(summary|restore|dump):" | tee -a "$GITHUB_STEP_SUMMARY"

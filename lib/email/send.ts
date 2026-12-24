@@ -2,8 +2,7 @@ import "server-only";
 
 import { resolveEmailBase } from "./base";
 
-const RELAY_URL =
-  "https://solas-89d18e3d.base44.app/functions/zookaMail";
+const RELAY_URL = "https://solas-89d18e3d.base44.app/functions/zookaMail";
 // No fallback on purpose: a default baked into the source is a published secret
 // and makes every deployment able to relay mail even with the variable unset.
 // The value lives only in the environment now; without it the sender refuses
@@ -43,7 +42,9 @@ function button(href: string, label: string) {
 
 function relayKeys(): string[] {
   // De-duplicated and empty-free, so an unset secondary never costs a request.
-  return [...new Set([RELAY_KEY, RELAY_KEY_NEXT].filter((key) => key.length > 0))];
+  return [
+    ...new Set([RELAY_KEY, RELAY_KEY_NEXT].filter((key) => key.length > 0)),
+  ];
 }
 
 export async function sendMail(to: string, subject: string, html: string) {
@@ -65,10 +66,14 @@ export async function sendMail(to: string, subject: string, html: string) {
         cache: "no-store",
         signal: AbortSignal.timeout(15_000),
       });
-      if (response.ok) return true;
+      if (response.ok) {
+        return true;
+      }
       // 401/403 means the relay does not hold this key right now, not that the
       // mail is undeliverable: the other candidate may still be the live one.
-      if (response.status !== 401 && response.status !== 403) return false;
+      if (response.status !== 401 && response.status !== 403) {
+        return false;
+      }
       if (keys.length > 1) {
         console.warn(
           "email relay rejected a candidate key, trying the next one",
@@ -130,9 +135,14 @@ export function sendVerificationEmail(
  * This is the only place the two registration branches differ, and the difference
  * is inside the mailbox, not in the response.
  */
-export function sendExistingAccountNotice(to: string, lang: "ar" | "en" = "ar") {
+export function sendExistingAccountNotice(
+  to: string,
+  lang: "ar" | "en" = "ar"
+) {
   const ar = lang === "ar";
-  const title = ar ? "محاولة إنشاء حساب ببريدك" : "A sign-up attempt used your email";
+  const title = ar
+    ? "محاولة إنشاء حساب ببريدك"
+    : "A sign-up attempt used your email";
   const body = ar
     ? `<p>حاول أحدهم إنشاء حساب جديد بهذا البريد، وهو مسجّل عندنا بالفعل، فلم يُنشأ حساب جديد ولم يتغيّر حسابك.</p>${button(`${BASE}/login`, "تسجيل الدخول")}${button(
         `${BASE}/forgot-password`,

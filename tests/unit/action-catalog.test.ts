@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 // The catalog is server code by design; the marker module is stubbed so the contract can be
 // tested directly rather than through a request.
@@ -8,11 +9,11 @@ vi.mock("server-only", () => ({}));
 import {
   ACTION_CATALOG_VERSION,
   ACTION_TEMPLATES,
+  type ActionTemplate,
   actionPayload,
   actionsExecutableBy,
   findAction,
   parseActionInputs,
-  type ActionTemplate,
 } from "@/lib/actions/catalog";
 import { planActionExecution } from "@/lib/actions/run";
 import { isKnownTool, toolCatalog } from "@/lib/agents/agent-tools";
@@ -23,7 +24,7 @@ import { isKnownTool, toolCatalog } from "@/lib/agents/agent-tools";
  * every tool it needs is really implemented.
  */
 
-const githubAction = findAction("repo_health_report")!;
+const githubAction = requireTestFixture(findAction("repo_health_report"));
 
 function templateLike(patch: Partial<ActionTemplate>): ActionTemplate {
   return { ...githubAction, ...patch };
@@ -44,15 +45,25 @@ describe("every published template is internally consistent", () => {
 
   test("every template is described in both languages", () => {
     for (const template of ACTION_TEMPLATES) {
-      assert.ok(template.title.ar.length > 1 && template.title.en.length > 1, template.id);
-      assert.ok(template.description.ar.length > 10 && template.description.en.length > 10, template.id);
+      assert.ok(
+        template.title.ar.length > 1 && template.title.en.length > 1,
+        template.id
+      );
+      assert.ok(
+        template.description.ar.length > 10 &&
+          template.description.en.length > 10,
+        template.id
+      );
     }
   });
 
   test("no template names a tool the worker does not implement", () => {
     for (const template of ACTION_TEMPLATES) {
       for (const tool of template.requiredTools) {
-        assert.ok(isKnownTool(tool), `${template.id} names unknown tool ${tool}`);
+        assert.ok(
+          isKnownTool(tool),
+          `${template.id} names unknown tool ${tool}`
+        );
         assert.ok(toolCatalog().some((entry) => entry.id === tool));
       }
     }
@@ -60,9 +71,15 @@ describe("every published template is internally consistent", () => {
 
   test("executable is derived, never asserted", () => {
     for (const template of ACTION_TEMPLATES) {
-      assert.equal(template.executable, template.requiredTools.every((tool) => isKnownTool(tool)));
+      assert.equal(
+        template.executable,
+        template.requiredTools.every((tool) => isKnownTool(tool))
+      );
     }
-    assert.equal(ACTION_TEMPLATES.filter((template) => template.executable).length, ACTION_TEMPLATES.length);
+    assert.equal(
+      ACTION_TEMPLATES.filter((template) => template.executable).length,
+      ACTION_TEMPLATES.length
+    );
   });
 });
 
@@ -74,35 +91,53 @@ describe("input validation refuses what it cannot honour", () => {
   });
 
   test("an undeclared input is refused rather than dropped", () => {
-    const result = parseActionInputs(githubAction, { repo: "a/b", secret: "x" });
+    const result = parseActionInputs(githubAction, {
+      repo: "a/b",
+      secret: "x",
+    });
     assert.equal(result.ok, false);
     assert.equal(result.ok === false && result.reason, "unknown_inputs");
   });
 
   test("the declared pattern is enforced", () => {
-    assert.equal(parseActionInputs(githubAction, { repo: "not a repo" }).ok, false);
-    assert.equal(parseActionInputs(githubAction, { repo: "<script>" }).ok, false);
+    assert.equal(
+      parseActionInputs(githubAction, { repo: "not a repo" }).ok,
+      false
+    );
+    assert.equal(
+      parseActionInputs(githubAction, { repo: "<script>" }).ok,
+      false
+    );
     const good = parseActionInputs(githubAction, { repo: "ZOOKA-AI/chatbot" });
     assert.equal(good.ok, true);
-    assert.deepEqual(good.ok === true && good.inputs, { repo: "ZOOKA-AI/chatbot" });
+    assert.deepEqual(good.ok === true && good.inputs, {
+      repo: "ZOOKA-AI/chatbot",
+    });
   });
 
   test("whitespace is trimmed, and a blank required value counts as missing", () => {
     assert.equal(parseActionInputs(githubAction, { repo: "   " }).ok, false);
-    const trimmed = parseActionInputs(githubAction, { repo: "  ZOOKA-AI/chatbot  " });
-    assert.equal(trimmed.ok === true && trimmed.inputs.repo, "ZOOKA-AI/chatbot");
+    const trimmed = parseActionInputs(githubAction, {
+      repo: "  ZOOKA-AI/chatbot  ",
+    });
+    assert.equal(
+      trimmed.ok === true && trimmed.inputs.repo,
+      "ZOOKA-AI/chatbot"
+    );
   });
 });
 
 describe("the payload handed to the worker is exactly what the tool reads", () => {
   test("a github action sends only the repo key", () => {
-    const { tool, payload } = actionPayload(githubAction, { repo: "ZOOKA-AI/chatbot" });
+    const { tool, payload } = actionPayload(githubAction, {
+      repo: "ZOOKA-AI/chatbot",
+    });
     assert.equal(tool, "github_repo_inspect");
     assert.deepEqual(payload, { repo: "ZOOKA-AI/chatbot" });
   });
 
   test("a vercel action sends only the project key", () => {
-    const vercel = findAction("deployment_status_report")!;
+    const vercel = requireTestFixture(findAction("deployment_status_report"));
     const { tool, payload } = actionPayload(vercel, { project: "chatbot" });
     assert.equal(tool, "vercel_deployment_inspect");
     assert.deepEqual(payload, { project: "chatbot" });
@@ -154,7 +189,10 @@ describe("assignment decides what can run", () => {
       plan: "pro",
       agentRunsUsed: 0,
     });
-    assert.equal(result.ok === false && result.error, "assigned_agent_inactive");
+    assert.equal(
+      result.ok === false && result.error,
+      "assigned_agent_inactive"
+    );
   });
 });
 
@@ -167,7 +205,10 @@ describe("spend is bounded by the plan rather than assumed", () => {
       plan: "free",
       agentRunsUsed: 0,
     });
-    assert.equal(result.ok === false && result.error, "plan_does_not_include_agent_runs");
+    assert.equal(
+      result.ok === false && result.error,
+      "plan_does_not_include_agent_runs"
+    );
   });
 
   test("an exhausted allowance refuses before a task exists", () => {
@@ -178,7 +219,10 @@ describe("spend is bounded by the plan rather than assumed", () => {
       plan: "pro",
       agentRunsUsed: 99_999,
     });
-    assert.equal(result.ok === false && result.error, "run_allowance_exhausted");
+    assert.equal(
+      result.ok === false && result.error,
+      "run_allowance_exhausted"
+    );
   });
 });
 

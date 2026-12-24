@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import type { ExpectStatic } from "vitest";
 import { afterEach, test, vi } from "vitest";
 
 const { afterCallback, claim, generate, model, capture } = vi.hoisted(() => ({
@@ -17,16 +18,18 @@ vi.mock("@/lib/webhooks/events", () => ({ claimWebhookEvent: claim }));
 vi.mock("@sentry/nextjs", () => ({ captureException: capture }));
 vi.mock("ai", () => ({ generateText: generate }));
 vi.mock("@/lib/ai/providers", () => ({
-  GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini", getLanguageModel: model }));
+  GATEWAY_FALLBACK_MODEL: "openai/gpt-4.1-mini",
+  getLanguageModel: model,
+}));
 
-import {
-  handleWhatsAppWebhook,
-  verifyWhatsAppChallenge,
-} from "@/lib/webhooks/whatsapp";
 import {
   getIntegrationProviders,
   isWhatsAppConfigured,
 } from "@/lib/integrations/providers";
+import {
+  handleWhatsAppWebhook,
+  verifyWhatsAppChallenge,
+} from "@/lib/webhooks/whatsapp";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -98,7 +101,13 @@ function signedRequest(payload: unknown) {
 
 function delivery(messages: unknown[], phoneNumberId = "123") {
   return {
-    entry: [{ changes: [{ value: { metadata: { phone_number_id: phoneNumberId }, messages } }] }],
+    entry: [
+      {
+        changes: [
+          { value: { metadata: { phone_number_id: phoneNumberId }, messages } },
+        ],
+      },
+    ],
   };
 }
 
@@ -115,19 +124,23 @@ function setupReplies() {
   return send;
 }
 
-async function runBackground(payload: unknown) {
+async function runBackground(expect: ExpectStatic, payload: unknown) {
   const response = await handleWhatsAppWebhook(signedRequest(payload));
-  assert.equal(response.status, 200);
+  expect(response.status).toBe(200);
   const callback = afterCallback.mock.calls.at(-1)?.[0];
-  assert.ok(callback);
+  expect(callback).toBeTypeOf("function");
   await callback();
 }
 
-test("replies asynchronously to each verified text and ignores duplicates", async () => {
+test("replies asynchronously to each verified text and ignores duplicates", async ({
+  expect,
+}) => {
   const send = setupReplies();
   const seen = new Set<string>();
   claim.mockImplementation(async ({ externalId }) => {
-    if (seen.has(externalId)) return false;
+    if (seen.has(externalId)) {
+      return false;
+    }
     seen.add(externalId);
     return true;
   });
@@ -140,7 +153,7 @@ test("replies asynchronously to each verified text and ignores duplicates", asyn
   assert.equal(generate.mock.calls.length, 0);
   assert.equal(send.mock.calls.length, 0);
   await afterCallback.mock.calls[0][0]();
-  await runBackground(payload);
+  await runBackground(expect, payload);
   assert.equal(claim.mock.calls.length, 4);
   assert.equal(generate.mock.calls.length, 2);
   assert.equal(send.mock.calls.length, 2);
@@ -151,10 +164,13 @@ test("replies asynchronously to each verified text and ignores duplicates", asyn
     failClosed: true,
   });
   assert.equal(generate.mock.calls[0][0].prompt, "Hi");
-  assert.equal(send.mock.calls[0][0], "https://graph.facebook.com/v21.0/123/messages");
+  assert.equal(
+    send.mock.calls[0][0],
+    "https://graph.facebook.com/v21.0/123/messages"
+  );
   const options = send.mock.calls[0][1];
   assert.equal(options.method, "POST");
-  assert.equal(options.headers.authorization, "Bearer " + "test-access-token");
+  assert.equal(options.headers.authorization, "Bearer test-access-token");
   assert.deepEqual(JSON.parse(options.body), {
     messaging_product: "whatsapp",
     recipient_type: "individual",
@@ -164,15 +180,19 @@ test("replies asynchronously to each verified text and ignores duplicates", asyn
   });
 });
 
-test("missing credentials log once and never claim or reply", async () => {
+test("missing credentials log once and never claim or reply", async ({
+  expect,
+}) => {
   const send = setupReplies();
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const payload = delivery([{ id: "m1", from: "15550001", type: "text", text: { body: "Hi" } }]);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const payload = delivery([
+    { id: "m1", from: "15550001", type: "text", text: { body: "Hi" } },
+  ]);
   vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "");
-  await runBackground(payload);
+  await runBackground(expect, payload);
   vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "test-access-token");
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "");
-  await runBackground(payload);
+  await runBackground(expect, payload);
   assert.equal(warn.mock.calls.length, 1);
   assert.equal(claim.mock.calls.length, 0);
   assert.equal(generate.mock.calls.length, 0);
@@ -180,51 +200,78 @@ test("missing credentials log once and never claim or reply", async () => {
   warn.mockRestore();
 });
 
-test("ignores status updates, non-text, incomplete, and other phone deliveries", async () => {
+test("ignores status updates, non-text, incomplete, and other phone deliveries", async ({
+  expect,
+}) => {
   const send = setupReplies();
-  await runBackground(delivery([
-    { id: "m1", from: "15550001", type: "image", text: { body: "caption" } },
-    { id: "m2", type: "text", text: { body: "Hi" } },
-    { id: "m3", from: "15550001", type: "text", text: { body: " " } },
-  ]));
-  await runBackground(delivery([{ id: "m4", from: "15550001", type: "text", text: { body: "Hi" } }], "different"));
-  await runBackground({ entry: [{ changes: [{ value: { statuses: [{ id: "m1" }] } }] }] });
+  await runBackground(
+    expect,
+    delivery([
+      { id: "m1", from: "15550001", type: "image", text: { body: "caption" } },
+      { id: "m2", type: "text", text: { body: "Hi" } },
+      { id: "m3", from: "15550001", type: "text", text: { body: " " } },
+    ])
+  );
+  await runBackground(
+    expect,
+    delivery(
+      [{ id: "m4", from: "15550001", type: "text", text: { body: "Hi" } }],
+      "different"
+    )
+  );
+  await runBackground(expect, {
+    entry: [{ changes: [{ value: { statuses: [{ id: "m1" }] } }] }],
+  });
   assert.equal(claim.mock.calls.length, 0);
   assert.equal(send.mock.calls.length, 0);
 });
 
-test("claim failures and provider errors never send a duplicate or break acknowledgement", async () => {
+test("claim failures and provider errors never send a duplicate or break acknowledgement", async ({
+  expect,
+}) => {
   const send = setupReplies();
-  const payload = delivery([{ id: "m1", from: "15550001", type: "text", text: { body: "Hi" } }]);
+  const payload = delivery([
+    { id: "m1", from: "15550001", type: "text", text: { body: "Hi" } },
+  ]);
   claim.mockResolvedValueOnce(false);
-  await runBackground(payload);
+  await runBackground(expect, payload);
   assert.equal(generate.mock.calls.length, 0);
   send.mockResolvedValueOnce(new Response(null, { status: 500 }));
-  await runBackground(payload);
+  await runBackground(expect, payload);
   assert.equal(send.mock.calls.length, 1);
   assert.equal(capture.mock.calls.length, 1);
 });
 
-test("n8n forwarding retains its existing claim namespace", async () => {
+test("n8n forwarding retains its existing claim namespace", async ({
+  expect,
+}) => {
   const send = setupReplies();
   vi.stubEnv("N8N_WHATSAPP_FORWARD_URL", "https://n8n.example.test/webhook");
   vi.stubEnv("N8N_WEBHOOK_SECRET", "test-n8n-secret");
-  const payload = delivery([{ id: "m1", from: "15550001", type: "text", text: { body: "Hi" } }]);
-  await runBackground(payload);
+  const payload = delivery([
+    { id: "m1", from: "15550001", type: "text", text: { body: "Hi" } },
+  ]);
+  await runBackground(expect, payload);
   assert.equal(claim.mock.calls[0][0].provider, "whatsapp");
   assert.equal(claim.mock.calls[0][0].externalId, "m1");
   assert.equal(claim.mock.calls[1][0].provider, "whatsapp-reply");
   assert.equal(send.mock.calls[0][0], "https://n8n.example.test/webhook");
-  assert.equal(send.mock.calls[0][1].headers["x-n8n-secret"], "test-n8n-secret");
+  assert.equal(
+    send.mock.calls[0][1].headers["x-n8n-secret"],
+    "test-n8n-secret"
+  );
   assert.equal(send.mock.calls.length, 2);
 });
 
 test("multiple replies start without waiting for earlier generation", async () => {
   setupReplies();
-  let finishFirst: (value: { text: string }) => void = () => {};
-  generate.mockImplementationOnce(() => new Promise((resolve) => {
-    finishFirst = resolve;
-  }));
+  let finishFirst: (value: { text: string }) => void = () => undefined;
+  generate.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishFirst = resolve;
+      })
+  );
   const payload = delivery([
     { id: "m1", from: "15550001", type: "text", text: { body: "Hi" } },
     { id: "m2", from: "15550002", type: "text", text: { body: "Hello" } },
@@ -245,7 +292,16 @@ test("WhatsApp is available only when outbound configuration is present", () => 
   };
   for (const key of Object.keys(env) as (keyof typeof env)[]) {
     const configured = isWhatsAppConfigured({ ...env, [key]: "" });
-    assert.equal(getIntegrationProviders(configured).find((p) => p.id === "whatsapp")?.status, "coming_soon");
+    assert.equal(
+      getIntegrationProviders(configured).find((p) => p.id === "whatsapp")
+        ?.status,
+      "coming_soon"
+    );
   }
-  assert.equal(getIntegrationProviders(isWhatsAppConfigured(env)).find((p) => p.id === "whatsapp")?.status, "available");
+  assert.equal(
+    getIntegrationProviders(isWhatsAppConfigured(env)).find(
+      (p) => p.id === "whatsapp"
+    )?.status,
+    "available"
+  );
 });

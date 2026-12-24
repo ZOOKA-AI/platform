@@ -42,10 +42,10 @@ function Toast(props: ToastProps) {
   }, []);
 
   return (
-    <div className="flex toast-mobile:w-[356px] w-full justify-center">
+    <div className="toast-mobile:w-[356px] flex w-full justify-center">
       <div
         className={cn(
-          "flex toast-mobile:w-fit w-full flex-row gap-3 rounded-lg bg-zinc-100 p-3",
+          "toast-mobile:w-fit flex w-full flex-row gap-3 rounded-lg bg-zinc-100 p-3",
           multiLine ? "items-start" : "items-center"
         )}
         data-testid="toast"
@@ -68,8 +68,8 @@ function Toast(props: ToastProps) {
   );
 }
 
-type ToastProps = {
+interface ToastProps {
   id: string | number;
   type: "success" | "error";
   description: string;
-};
+}

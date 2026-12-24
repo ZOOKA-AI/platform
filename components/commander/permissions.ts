@@ -20,7 +20,9 @@ export function canOffer(
   input: { canManage: boolean; status?: string | null }
 ): boolean {
   // Every state change here is a management action; a member reads only.
-  if (!input.canManage) return false;
+  if (!input.canManage) {
+    return false;
+  }
   const status = input.status ?? "";
 
   switch (action) {
@@ -46,6 +48,8 @@ export function retryBlockedReason(
   task: { status: string; approvalRequired: boolean },
   approvalStatus: string | null
 ): "approval_rejected" | null {
-  if (task.approvalRequired && approvalStatus === "rejected") return "approval_rejected";
+  if (task.approvalRequired && approvalStatus === "rejected") {
+    return "approval_rejected";
+  }
   return null;
 }

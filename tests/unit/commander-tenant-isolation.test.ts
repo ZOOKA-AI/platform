@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, test, vi } from "vitest";
-import * as schema from "@/lib/db/schema";
-import { applyTaskActorFixture } from "../helpers/task-actor-schema";
+import { schema } from "./drizzle-fixture";
+import { requireTestFixture } from "./require-test-fixture";
 
 /**
  * Cross-tenant isolation for the agent command center, on a real PostgreSQL
@@ -47,7 +47,9 @@ function sqlFile(name: string) {
 async function apply(sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await pg.exec(statement);
+    if (statement) {
+      await pg.exec(statement);
+    }
   }
 }
 
@@ -63,7 +65,9 @@ beforeAll(async () => {
   await apply(sqlFile("pending/0070_agent_permissions.sql"));
   await applyTaskActorFixture(pg);
   holder.db = drizzle(pg, { schema });
-  center = (await import(CENTER)) as typeof import("@/lib/agents/command-center");
+  center = (await import(
+    CENTER
+  )) as typeof import("@/lib/agents/command-center");
   ({ runTask } = await import("@/lib/agents/worker"));
 });
 
@@ -116,7 +120,11 @@ test("a valid agent key is pinned to its own organisation", async () => {
   const a = await register(ORG_A, "alpha-worker");
   const resolved = await center.authenticateAgent(bearer(a.key));
   assert.ok(resolved);
-  assert.equal(resolved.organizationId, ORG_A, "the key carries the organisation, nothing else");
+  assert.equal(
+    resolved.organizationId,
+    ORG_A,
+    "the key carries the organisation, nothing else"
+  );
 
   const stranger = await center.authenticateAgent(bearer("zk_not_a_real_key"));
   assert.equal(stranger, null);
@@ -138,12 +146,21 @@ test("B cannot list A's tasks, and A still sees its own", async () => {
 
   const forA = await center.listTasks({ organizationId: ORG_A });
   const forB = await center.listTasks({ organizationId: ORG_B });
-  assert.deepEqual(forA.map((t) => t.title), ["deploy the alpha service"]);
-  assert.deepEqual(forB.map((t) => t.title), ["beta housekeeping"]);
+  assert.deepEqual(
+    forA.map((t) => t.title),
+    ["deploy the alpha service"]
+  );
+  assert.deepEqual(
+    forB.map((t) => t.title),
+    ["beta housekeeping"]
+  );
 
   // available=true is the cross-workspace hole in its worst form: it returns
   // every unowned pending task.
-  const availableToB = await center.listTasks({ organizationId: ORG_B, available: true });
+  const availableToB = await center.listTasks({
+    organizationId: ORG_B,
+    available: true,
+  });
   assert.equal(availableToB.length, 1);
   assert.equal(availableToB[0].organizationId, ORG_B);
 
@@ -159,7 +176,9 @@ test("B cannot claim A's task, even though it is pending and unowned", async () 
     instruction: "alpha only",
   });
 
-  const bIdentity = (await center.authenticateAgent(bearer(b.key)))!;
+  const bIdentity = requireTestFixture(
+    await center.authenticateAgent(bearer(b.key))
+  );
   const attempt = await center.claimTask(bIdentity, task.id);
   assert.equal(attempt.ok, false);
   assert.equal(
@@ -172,7 +191,9 @@ test("B cannot claim A's task, even though it is pending and unowned", async () 
   assert.equal(stillPending.status, "pending", "the claim changed nothing");
 
   const a = await register(ORG_A, "alpha-worker-2");
-  const aIdentity = (await center.authenticateAgent(bearer(a.key)))!;
+  const aIdentity = requireTestFixture(
+    await center.authenticateAgent(bearer(a.key))
+  );
   const own = await center.claimTask(aIdentity, task.id);
   assert.equal(own.ok, true, "the owning workspace can still claim it");
 });
@@ -185,10 +206,14 @@ test("B cannot report on A's task, and cannot see it through the list", async ()
     title: "scoped task",
     instruction: "alpha only",
   });
-  const aIdentity = (await center.authenticateAgent(bearer(a.key)))!;
+  const aIdentity = requireTestFixture(
+    await center.authenticateAgent(bearer(a.key))
+  );
   await center.claimTask(aIdentity, task.id);
 
-  const bIdentity = (await center.authenticateAgent(bearer(b.key)))!;
+  const bIdentity = requireTestFixture(
+    await center.authenticateAgent(bearer(b.key))
+  );
   const crossed = await center.reportTask(bIdentity, {
     taskId: task.id,
     status: "completed",
@@ -208,8 +233,12 @@ test("B cannot report on A's task, and cannot see it through the list", async ()
 test("decisions, deployments, approvals and the status board are per organisation", async () => {
   const a = await register(ORG_A, "alpha-worker");
   const b = await register(ORG_B, "beta-worker");
-  const aIdentity = (await center.authenticateAgent(bearer(a.key)))!;
-  const bIdentity = (await center.authenticateAgent(bearer(b.key)))!;
+  const aIdentity = requireTestFixture(
+    await center.authenticateAgent(bearer(a.key))
+  );
+  const bIdentity = requireTestFixture(
+    await center.authenticateAgent(bearer(b.key))
+  );
 
   await center.recordDecision(aIdentity, {
     organizationId: ORG_A,
@@ -237,8 +266,14 @@ test("decisions, deployments, approvals and the status board are per organisatio
     reason: "alpha wants permission",
   });
 
-  assert.deepEqual((await center.listDecisions(ORG_A)).map((d) => d.title), ["alpha decision"]);
-  assert.deepEqual((await center.listDecisions(ORG_B)).map((d) => d.title), ["beta decision"]);
+  assert.deepEqual(
+    (await center.listDecisions(ORG_A)).map((d) => d.title),
+    ["alpha decision"]
+  );
+  assert.deepEqual(
+    (await center.listDecisions(ORG_B)).map((d) => d.title),
+    ["beta decision"]
+  );
   assert.equal((await center.listDeployments(ORG_A)).length, 1);
   assert.equal((await center.listDeployments(ORG_B)).length, 0);
   assert.equal((await center.listAgents(ORG_A)).length, 1);
@@ -248,7 +283,11 @@ test("decisions, deployments, approvals and the status board are per organisatio
   const statusB = await center.commandCenterStatus(ORG_B);
   assert.equal(statusA.agents.total, 1);
   assert.equal(statusA.pendingApprovals, 1);
-  assert.equal(statusB.pendingApprovals, 0, "beta does not see alpha's approval request");
+  assert.equal(
+    statusB.pendingApprovals,
+    0,
+    "beta does not see alpha's approval request"
+  );
   assert.equal(statusB.tasks.pending ?? 0, 0);
 
   assert.equal(bIdentity.organizationId, ORG_B);
@@ -334,13 +373,20 @@ test("a disallowed worker action creates a task approval before any tool runs", 
     `select status, "approvalRequired" from "AgentTask" where id = $1`,
     [task.id]
   );
-  assert.deepEqual(taskResult.rows[0], { status: "pending", approvalRequired: true });
+  assert.deepEqual(taskResult.rows[0], {
+    status: "pending",
+    approvalRequired: true,
+  });
 
   const approvals = await pg.query(
     `select "organizationId", "taskId", reason from "AgentApproval" where "taskId" = $1`,
     [task.id]
   );
-  const approvalRows = approvals.rows as Array<{ organizationId: string; taskId: string; reason: string }>;
+  const approvalRows = approvals.rows as Array<{
+    organizationId: string;
+    taskId: string;
+    reason: string;
+  }>;
   assert.equal(approvalRows.length, 1);
   assert.equal(approvalRows[0].organizationId, ORG_A);
   assert.equal(approvalRows[0].taskId, task.id);
@@ -356,8 +402,10 @@ test("approval is not reusable after the worker payload changes", async () => {
     organizationId: ORG_A,
     title: "Use a browser",
     instruction: "Open the requested page.",
-    actorUserId: USER_A,
-    payload: { tool: "browser_task_run", startUrl: "https://example.com", steps: [{ action: "click", selector: "#first" }] },
+    payload: {
+      startUrl: "https://example.com",
+      steps: [{ action: "click", selector: "#first" }],
+    },
   });
   const agent = {
     ...registered.agent,
@@ -380,7 +428,10 @@ test("approval is not reusable after the worker payload changes", async () => {
   const changed = await runTask(agent, {
     taskId: task.id,
     tool: "browser_task_run",
-    payload: { startUrl: "https://example.com", steps: [{ action: "click", selector: "#second" }] },
+    payload: {
+      startUrl: "https://example.com",
+      steps: [{ action: "click", selector: "#second" }],
+    },
   });
 
   assert.equal(first.status, "awaiting_approval");
@@ -408,9 +459,17 @@ test("a row left at the migration default is visible to nobody", async () => {
     `insert into "AgentTask" ("id","title","instruction") values (gen_random_uuid(),'legacy row','from before the scope')`
   );
   const tasks = await center.listTasks({ organizationId: ORG_A });
-  assert.deepEqual(tasks.map((t) => t.title), [], "unclaimed rows are not served to any workspace");
+  assert.deepEqual(
+    tasks.map((t) => t.title),
+    [],
+    "unclaimed rows are not served to any workspace"
+  );
   const status = await center.commandCenterStatus(ORG_A);
-  assert.equal(status.tasks.pending, undefined, "and they are not counted either");
+  assert.equal(
+    status.tasks.pending,
+    undefined,
+    "and they are not counted either"
+  );
   assert.ok(a.key.startsWith("zk_"));
 });
 
@@ -435,7 +494,11 @@ test("a gated task cannot be claimed until its own organisation approved it", as
 
   const stillBlocked = await center.claimTask(a.agent, task.id);
   assert.equal(stillBlocked.ok, false);
-  assert.equal(stillBlocked.error, "approval_required", "pending is not approved");
+  assert.equal(
+    stillBlocked.error,
+    "approval_required",
+    "pending is not approved"
+  );
 
   const decided = await center.decideApproval({
     organizationId: ORG_A,
@@ -465,7 +528,9 @@ test("a rejected approval can never be claimed or completed", async () => {
   await center.decideApproval({
     organizationId: ORG_A,
     approvalId: approval.id,
-    decision: "rejected", reason: "not safe", decidedBy: "owner:11111111",
+    decision: "rejected",
+    reason: "not safe",
+    decidedBy: "owner:11111111",
   });
 
   const refused = await center.claimTask(a.agent, task.id);
@@ -477,7 +542,11 @@ test("a rejected approval can never be claimed or completed", async () => {
     status: "completed",
     evidence: "pretended to finish",
   });
-  assert.equal(reported, null, "a forced report cannot complete a rejected action");
+  assert.equal(
+    reported,
+    null,
+    "a forced report cannot complete a rejected action"
+  );
 
   const [row] = await center.listTasks({ organizationId: ORG_A });
   assert.equal(row.status, "pending");
@@ -517,7 +586,9 @@ test("another tenant cannot decide an approval, and a second decision changes no
   const again = await center.decideApproval({
     organizationId: ORG_A,
     approvalId: approval.id,
-    decision: "rejected", reason: "not safe", decidedBy: "owner:22222222",
+    decision: "rejected",
+    reason: "not safe",
+    decidedBy: "owner:22222222",
   });
   assert.equal(again, null, "a decided approval cannot be flipped");
 
@@ -557,8 +628,16 @@ test("cancelling a task is scoped, and a cancelled task cannot be claimed", asyn
 test("the recent-activity audit trail is per organisation", async () => {
   await register(ORG_A, "alpha-audit");
   await register(ORG_B, "beta-audit");
-  await center.createTask({ organizationId: ORG_A, title: "A only", instruction: "x" });
-  await center.createTask({ organizationId: ORG_B, title: "B only", instruction: "y" });
+  await center.createTask({
+    organizationId: ORG_A,
+    title: "A only",
+    instruction: "x",
+  });
+  await center.createTask({
+    organizationId: ORG_B,
+    title: "B only",
+    instruction: "y",
+  });
 
   const activityA = JSON.stringify(await center.recentAgentActivity(ORG_A));
   const activityB = JSON.stringify(await center.recentAgentActivity(ORG_B));
@@ -581,7 +660,9 @@ test("permission reads use defaults before the additive migration is applied", a
     assert.equal(agents[0]?.deleteWithoutApproval, false);
     assert.equal(agents[0]?.sendMessagesWithoutApproval, false);
 
-    const authenticated = await center.authenticateAgent(bearer(registered.key));
+    const authenticated = await center.authenticateAgent(
+      bearer(registered.key)
+    );
     assert.equal(authenticated?.updateWithoutApproval, true);
     assert.equal(authenticated?.deleteWithoutApproval, false);
     assert.equal(authenticated?.sendMessagesWithoutApproval, false);

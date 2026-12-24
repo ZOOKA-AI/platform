@@ -9,7 +9,13 @@ import { rtlLineRuns } from "@/lib/export/arabic";
 describe("rtlLineRuns", () => {
   test("keeps the reading order and marks each word", () => {
     const runs = rtlLineRuns("نمو الطلبات 15% في دبي");
-    expect(runs.map((r) => r.text)).toEqual(["نمو", "الطلبات", "15%", "في", "دبي"]);
+    expect(runs.map((r) => r.text)).toEqual([
+      "نمو",
+      "الطلبات",
+      "15%",
+      "في",
+      "دبي",
+    ]);
     expect(runs.map((r) => r.rtl)).toEqual([true, true, false, true, true]);
   });
 

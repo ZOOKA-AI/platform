@@ -1,22 +1,18 @@
 import { captureException } from "@sentry/nextjs";
 import { after, NextResponse } from "next/server";
 
-import {
-  claimWebhookEvent,
-  markWebhookEventProcessed,
-  releaseWebhookEvent,
-} from "@/lib/webhooks/events";
+import { claimWebhookEvent, releaseWebhookEvent } from "@/lib/webhooks/events";
 import {
   createMemoryLimiter,
   createSharedRateLimiter,
   postgresRateLimitStore,
 } from "@/lib/webhooks/rate-limit";
-import { processInbound } from "@/lib/webhooks/whatsapp-inbound";
 import { verifyWhatsAppChallenge } from "@/lib/webhooks/whatsapp";
 import {
   type GatewayOutcome,
   processDelivery,
 } from "@/lib/webhooks/whatsapp-gateway";
+import { processInbound } from "@/lib/webhooks/whatsapp-inbound";
 
 /**
  * Meta webhook ingress (secure gateway).

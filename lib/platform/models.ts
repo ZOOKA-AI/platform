@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { PlatformConfig, ModelProviderName } from "./config";
+import type { ModelProviderName, PlatformConfig } from "./config";
 
 /**
  * Model providers, kept as a resolution step rather than a set of imports.
@@ -15,7 +15,7 @@ import type { PlatformConfig, ModelProviderName } from "./config";
  * pointed at a local stub in tests and at a real endpoint in production.
  */
 
-export type ResolvedModel = {
+export interface ResolvedModel {
   provider: ModelProviderName;
   modelId: string;
   /** Absolute URL of the chat-completions endpoint, or null for providers with no URL. */
@@ -23,7 +23,7 @@ export type ResolvedModel = {
   headers: Record<string, string>;
   wireFormat: "openai-compatible" | "native";
   timeoutMs: number;
-};
+}
 
 const OPENAI_PATHS: Record<string, string> = {
   "openai-compatible": "/chat/completions",
@@ -31,7 +31,9 @@ const OPENAI_PATHS: Record<string, string> = {
   gateway: "/v1/chat/completions",
 };
 
-export function resolveModel(config: Pick<PlatformConfig, "models">): ResolvedModel {
+export function resolveModel(
+  config: Pick<PlatformConfig, "models">
+): ResolvedModel {
   const { provider, modelId, apiKey, baseUrl, timeoutMs } = config.models;
 
   if (provider === "gateway") {
@@ -60,7 +62,9 @@ export function resolveModel(config: Pick<PlatformConfig, "models">): ResolvedMo
     };
   }
 
-  const base = (baseUrl ?? (provider === "ollama" ? "http://127.0.0.1:11434/v1" : "")).replace(/\/$/, "");
+  const base = (
+    baseUrl ?? (provider === "ollama" ? "http://127.0.0.1:11434/v1" : "")
+  ).replace(/\/$/, "");
   if (!base) {
     throw new Error(`MODEL_BASE_URL is required for provider "${provider}"`);
   }
@@ -78,9 +82,16 @@ export function resolveModel(config: Pick<PlatformConfig, "models">): ResolvedMo
   };
 }
 
-export type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string };
+export interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+}
 
-export type ChatResult = { text: string; model: string; raw: unknown };
+export interface ChatResult {
+  text: string;
+  model: string;
+  raw: unknown;
+}
 
 /**
  * One OpenAI-compatible call. Deliberately plain: `fetch`, an abort timer, and a refusal
@@ -117,10 +128,15 @@ export async function chatCompletion(
 
     const body = await response.text();
     if (!response.ok) {
-      throw new Error(`model returned ${response.status}: ${body.slice(0, 300)}`);
+      throw new Error(
+        `model returned ${response.status}: ${body.slice(0, 300)}`
+      );
     }
 
-    const parsed = JSON.parse(body) as { choices?: { message?: { content?: string } }[]; model?: string };
+    const parsed = JSON.parse(body) as {
+      choices?: { message?: { content?: string } }[];
+      model?: string;
+    };
     const text = parsed.choices?.[0]?.message?.content;
     if (typeof text !== "string") {
       throw new Error("model response had no choices[0].message.content");

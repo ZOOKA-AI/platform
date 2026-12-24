@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { publishPost } from "@/lib/blog/store";
 
-
 /**
  * Publishing endpoint used by the daily writing workflow.
  *
@@ -11,8 +10,12 @@ import { publishPost } from "@/lib/blog/store";
  */
 function expectedKey(): string | null {
   const secret = process.env.AUTH_SECRET;
-  if (!secret) return null;
-  return createHmac("sha256", secret).update("zooka-blog-publish").digest("hex");
+  if (!secret) {
+    return null;
+  }
+  return createHmac("sha256", secret)
+    .update("zooka-blog-publish")
+    .digest("hex");
 }
 
 /**
@@ -27,7 +30,9 @@ function explicitKey(): string | null {
 }
 
 function matches(provided: string, expected: string | null): boolean {
-  if (!expected || provided.length !== expected.length) return false;
+  if (!expected || provided.length !== expected.length) {
+    return false;
+  }
   try {
     return timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
   } catch {
@@ -37,7 +42,9 @@ function matches(provided: string, expected: string | null): boolean {
 
 function authorised(request: Request): boolean {
   const provided = request.headers.get("x-blog-key") ?? "";
-  if (!provided) return false;
+  if (!provided) {
+    return false;
+  }
   return matches(provided, explicitKey()) || matches(provided, expectedKey());
 }
 
@@ -56,11 +63,17 @@ export async function POST(request: Request) {
   const title = typeof payload.title === "string" ? payload.title.trim() : "";
   const body = typeof payload.body === "string" ? payload.body.trim() : "";
   const slugInput =
-    typeof payload.slug === "string" && payload.slug.trim() ? payload.slug : title;
+    typeof payload.slug === "string" && payload.slug.trim()
+      ? payload.slug
+      : title;
 
   if (!title || body.length < 200) {
     return Response.json(
-      { ok: false, error: "title_and_body_required", hint: "body must be at least 200 characters" },
+      {
+        ok: false,
+        error: "title_and_body_required",
+        hint: "body must be at least 200 characters",
+      },
       { status: 400 }
     );
   }
@@ -75,18 +88,26 @@ export async function POST(request: Request) {
       keyword: typeof payload.keyword === "string" ? payload.keyword : null,
       author: typeof payload.author === "string" ? payload.author : "ZOOKA-AI",
       status: payload.status === "published" ? "published" : "draft",
-      publishedAt: typeof payload.publishedAt === "string" ? payload.publishedAt : null,
+      publishedAt:
+        typeof payload.publishedAt === "string" ? payload.publishedAt : null,
     });
 
     return Response.json({
       ok: true,
       slug: result.slug,
       status: result.status,
-      url: result.status === "published" ? `https://zooka-ai.com/blog/${result.slug}` : null,
+      url:
+        result.status === "published"
+          ? `https://zooka-ai.com/blog/${result.slug}`
+          : null,
     });
   } catch (error) {
     return Response.json(
-      { ok: false, error: "publish_failed", detail: String((error as Error)?.message ?? error) },
+      {
+        ok: false,
+        error: "publish_failed",
+        detail: String((error as Error)?.message ?? error),
+      },
       { status: 500 }
     );
   }

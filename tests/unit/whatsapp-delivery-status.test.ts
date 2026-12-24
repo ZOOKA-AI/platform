@@ -19,7 +19,9 @@ import {
 function payload(value: Record<string, unknown>) {
   return JSON.stringify({
     object: "whatsapp_business_account",
-    entry: [{ id: "2947118629014155", changes: [{ field: "messages", value }] }],
+    entry: [
+      { id: "2947118629014155", changes: [{ field: "messages", value }] },
+    ],
   });
 }
 
@@ -63,22 +65,19 @@ describe("readDeliveryStatuses", () => {
         {
           id: "wamid.D",
           status: "failed",
-          errors: [{ code: 131026, title: "Message undeliverable" }],
+          errors: [{ code: 131_026, title: "Message undeliverable" }],
         },
       ],
     });
     const [event] = readDeliveryStatuses(body);
     expect(event.status).toBe("failed");
-    expect(event.errorCode).toBe(131026);
+    expect(event.errorCode).toBe(131_026);
     expect(event.errorTitle).toBe("Message undeliverable");
   });
 
   it("skips unknown statuses and malformed bodies instead of guessing", () => {
     const body = payload({
-      statuses: [
-        { id: "wamid.E", status: "deleted" },
-        { status: "delivered" },
-      ],
+      statuses: [{ id: "wamid.E", status: "deleted" }, { status: "delivered" }],
     });
     expect(readDeliveryStatuses(body)).toEqual([]);
     expect(readDeliveryStatuses("not json")).toEqual([]);

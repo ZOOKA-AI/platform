@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
-import * as schema from "@/lib/db/schema";
+import { schema } from "./drizzle-fixture";
 
 /**
  * The studio as the agent reaches it.
@@ -16,7 +16,9 @@ import * as schema from "@/lib/db/schema";
  * test rather than a happy path.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof drizzle>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
@@ -24,12 +26,22 @@ vi.mock("@/lib/db/queries", () => ({
     return holder.db;
   },
 }));
-vi.mock("@/lib/db/tenant-context", () => ({ commanderActiveDb: () => null, commanderContextEnded: () => false }));
+vi.mock("@/lib/db/tenant-context", () => ({
+  commanderActiveDb: () => null,
+  commanderContextEnded: () => false,
+}));
 
-import { matchActionsForRequest, findAction, listActions } from "@/lib/actions/catalog";
+import {
+  findAction,
+  listActions,
+  matchActionsForRequest,
+} from "@/lib/actions/catalog";
+import {
+  readImageInstruction,
+  resolveAssetRef,
+} from "@/lib/agents/worker-tools/studio-media";
 import { resolveModel, SEGMENTATION_MODELS } from "@/lib/studio/background";
 import { normaliseScript } from "@/lib/studio/tts";
-import { readImageInstruction, resolveAssetRef } from "@/lib/agents/worker-tools/studio-media";
 
 const ORG_A = "org-alpha";
 const ORG_B = "org-beta";
@@ -49,8 +61,13 @@ beforeEach(async () => {
     "pending/0043_browser_sessions.sql",
     "pending/0044_studio_media.sql",
   ]) {
-    for (const part of readFileSync(join(process.cwd(), "lib/db/migrations", file), "utf8").split("--> statement-breakpoint")) {
-      if (part.trim()) await pg.exec(part);
+    for (const part of readFileSync(
+      join(process.cwd(), "lib/db/migrations", file),
+      "utf8"
+    ).split("--> statement-breakpoint")) {
+      if (part.trim()) {
+        await pg.exec(part);
+      }
     }
   }
   holder.db = drizzle(pg, { schema });
@@ -69,18 +86,35 @@ const seed = (organizationId: string, label: string, kind = "image") =>
 
 describe("an Arabic request maps to a real action", () => {
   test("the studio actions exist and are executable", () => {
-    for (const id of ["studio_image_edit", "studio_background_remove", "studio_video_render", "studio_narration"]) {
+    for (const id of [
+      "studio_image_edit",
+      "studio_background_remove",
+      "studio_video_render",
+      "studio_narration",
+    ]) {
       const action = findAction(id);
       assert.ok(action, `${id} is in the catalog`);
-      assert.equal(action?.executable, true, `${id} is backed by a registered tool`);
+      assert.equal(
+        action?.executable,
+        true,
+        `${id} is backed by a registered tool`
+      );
     }
   });
 
   test("plain Arabic picks the specific action, not every action that mentions the word", () => {
-    assert.deepEqual(matchActionsForRequest("أزل خلفية هذه الصورة"), ["studio_background_remove"]);
-    assert.deepEqual(matchActionsForRequest("اعمل لي فيديو ريلز من الصور"), ["studio_video_render"]);
-    assert.deepEqual(matchActionsForRequest("اكتب تعليق صوتي لهذا الإعلان"), ["studio_narration"]);
-    assert.deepEqual(matchActionsForRequest("كبّر الصورة إلى 1080×1920"), ["studio_image_edit"]);
+    assert.deepEqual(matchActionsForRequest("أزل خلفية هذه الصورة"), [
+      "studio_background_remove",
+    ]);
+    assert.deepEqual(matchActionsForRequest("اعمل لي فيديو ريلز من الصور"), [
+      "studio_video_render",
+    ]);
+    assert.deepEqual(matchActionsForRequest("اكتب تعليق صوتي لهذا الإعلان"), [
+      "studio_narration",
+    ]);
+    assert.deepEqual(matchActionsForRequest("كبّر الصورة إلى 1080×1920"), [
+      "studio_image_edit",
+    ]);
   });
 
   test("a request that names nothing the studio does returns nothing, not a guess", () => {
@@ -89,7 +123,9 @@ describe("an Arabic request maps to a real action", () => {
   });
 
   test("every catalog action that claims creative work is backed by a studio tool", () => {
-    const creative = listActions().filter((action) => action.category === "creative");
+    const creative = listActions().filter(
+      (action) => action.category === "creative"
+    );
     // Pinned by id rather than by count: a count catches an addition but not a silent swap, and this
     // list is the promise that every creative action has a real tool behind it.
     assert.deepEqual(creative.map((action) => action.id).sort(), [
@@ -102,18 +138,32 @@ describe("an Arabic request maps to a real action", () => {
     ]);
     for (const action of creative) {
       assert.equal(action.executable, true);
-      assert.ok(action.requiredTools.every((tool) => tool.startsWith("studio_")));
+      assert.ok(
+        action.requiredTools.every((tool) => tool.startsWith("studio_"))
+      );
     }
   });
 });
 
 describe("an Arabic edit instruction becomes a deterministic operation", () => {
   test("resize, crop and text are read from the words and the numbers", () => {
-    assert.deepEqual(readImageInstruction("كبّرها إلى 1080x1920"), { op: "resize", width: 1080, height: 1920 });
-    assert.deepEqual(readImageInstruction("قص 600x600"), { op: "crop", width: 600, height: 600, x: 0, y: 0 });
+    assert.deepEqual(readImageInstruction("كبّرها إلى 1080x1920"), {
+      op: "resize",
+      width: 1080,
+      height: 1920,
+    });
+    assert.deepEqual(readImageInstruction("قص 600x600"), {
+      op: "crop",
+      width: 600,
+      height: 600,
+      x: 0,
+      y: 0,
+    });
     const text = readImageInstruction('اكتب نص: "عرض خاص"');
     assert.equal(text?.op, "text");
-    if (text?.op === "text") assert.equal(text.text, "عرض خاص");
+    if (text?.op === "text") {
+      assert.equal(text.text, "عرض خاص");
+    }
   });
 
   test("resize without a size falls back to a stated default rather than failing silently", () => {
@@ -126,7 +176,11 @@ describe("an Arabic edit instruction becomes a deterministic operation", () => {
   });
 
   test("a background request is never silently turned into another edit", () => {
-    assert.equal(readImageInstruction("أزل الخلفية"), null, "the background tool owns that word");
+    assert.equal(
+      readImageInstruction("أزل الخلفية"),
+      null,
+      "the background tool owns that word"
+    );
   });
 
   test("an instruction naming no supported edit returns null", () => {
@@ -140,17 +194,27 @@ describe("an asset reference resolves only inside its own workspace", () => {
     const latest = await seed(ORG_A, "صورة-المتجر-2");
     const byLabel = await resolveAssetRef(ORG_A, "صورة-المتجر");
     assert.ok(byLabel, "a label resolves");
-    const byId = await resolveAssetRef(ORG_A, (latest.rows[0] as { id: string }).id);
+    const byId = await resolveAssetRef(
+      ORG_A,
+      (latest.rows[0] as { id: string }).id
+    );
     assert.equal(byId?.id, (latest.rows[0] as { id: string }).id);
   });
 
   test("another workspace's label and id both resolve to nothing", async () => {
     await seed(ORG_A, "logo-teal");
     const other = await seed(ORG_B, "logo-teal");
-    assert.equal(await resolveAssetRef(ORG_B, "logo-teal") !== null, true, "its own asset is visible");
+    assert.equal(
+      (await resolveAssetRef(ORG_B, "logo-teal")) !== null,
+      true,
+      "its own asset is visible"
+    );
     const foreignId = (other.rows[0] as { id: string }).id;
     const asA = await resolveAssetRef(ORG_A, foreignId);
-    assert.ok(asA === null || asA.organizationId === ORG_A, "an id from B never resolves for A");
+    assert.ok(
+      asA === null || asA.organizationId === ORG_A,
+      "an id from B never resolves for A"
+    );
   });
 
   test("a kind filter keeps a narration from being used as a picture", async () => {
@@ -186,11 +250,17 @@ describe("licences gate the segmentation model", () => {
   test("the non-commercial model is refused unless an operator opts in", () => {
     const previous = process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL;
     delete process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL;
-    assert.throws(() => resolveModel("bria-rmbg"), /license_not_commercial|CC-BY-NC/);
+    assert.throws(
+      () => resolveModel("bria-rmbg"),
+      /license_not_commercial|CC-BY-NC/
+    );
     process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL = "1";
     assert.equal(resolveModel("bria-rmbg"), "bria-rmbg");
-    if (previous === undefined) delete process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL;
-    else process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL = previous;
+    if (previous === undefined) {
+      delete process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL;
+    } else {
+      process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL = previous;
+    }
   });
 
   test("an unknown model name is refused rather than passed to the engine", () => {

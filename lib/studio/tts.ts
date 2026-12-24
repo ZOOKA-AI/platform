@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { db } from "@/lib/db/queries";
-import * as schema from "@/lib/db/schema";
-import { inspect, StudioError } from "@/lib/studio/media";
+import { studioAsset as schemaStudioAsset } from "@/lib/db/schema";
 import { processFailure, withStudioJob } from "@/lib/studio/job-diagnostics";
 import { localMediaReadiness } from "@/lib/studio/local-engines";
+import { inspect, StudioError } from "@/lib/studio/media";
 import {
   assertDurableStorageConfigured,
   assertDurableStoragePath,
@@ -34,7 +34,13 @@ const run = promisify(execFile);
  */
 
 export type TtsStatus =
-  | { ready: true; engine: "piper"; voice: string; license: string; detail: string }
+  | {
+      ready: true;
+      engine: "piper";
+      voice: string;
+      license: string;
+      detail: string;
+    }
   | { ready: false; engine: "piper"; blocked: string; detail: string };
 
 export function voicePath(): string | null {
@@ -45,21 +51,37 @@ export function voicePath(): string | null {
 async function piperInstalled(): Promise<{ ok: boolean; detail: string }> {
   const python = process.env.STUDIO_PYTHON ?? "python3";
   try {
-    await run(python, ["-m", "piper", "--help"], { timeout: 5_000, maxBuffer: 1024 * 1024 });
+    await run(python, ["-m", "piper", "--help"], {
+      timeout: 5000,
+      maxBuffer: 1024 * 1024,
+    });
     return { ok: true, detail: "piper (MIT)" };
   } catch {
-    return { ok: false, detail: "the Piper runtime probe failed; check the Python installation" };
+    return {
+      ok: false,
+      detail: "the Piper runtime probe failed; check the Python installation",
+    };
   }
 }
 
 export async function ttsStatus(): Promise<TtsStatus> {
   const media = await localMediaReadiness();
   if (!media.ready) {
-    return { ready: false, engine: "piper", blocked: "engine_missing", detail: media.detail ?? "media engine probe failed" };
+    return {
+      ready: false,
+      engine: "piper",
+      blocked: "engine_missing",
+      detail: media.detail ?? "media engine probe failed",
+    };
   }
   const engine = await piperInstalled();
   if (!engine.ok) {
-    return { ready: false, engine: "piper", blocked: "engine_missing", detail: engine.detail };
+    return {
+      ready: false,
+      engine: "piper",
+      blocked: "engine_missing",
+      detail: engine.detail,
+    };
   }
   const path = voicePath();
   if (!path) {
@@ -85,7 +107,8 @@ export async function ttsStatus(): Promise<TtsStatus> {
     ready: true,
     engine: "piper",
     voice: path.split("/").pop() ?? path,
-    license: "engine MIT; voice licence is on the model card (verify before commercial use)",
+    license:
+      "engine MIT; voice licence is on the model card (verify before commercial use)",
     detail: "offline neural TTS, CPU only",
   };
 }
@@ -94,7 +117,7 @@ export async function ttsStatus(): Promise<TtsStatus> {
 export function normaliseScript(text: string): string {
   return text
     .replace(/[\u064B-\u0652\u0670\u0640]/g, "") // diacritics and the tatweel
-    .replace(/[*_#`>\[\]{}<>|\\]/g, " ")
+    .replace(/[*_#`>[\]{}<>|\\]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 1200);
@@ -115,12 +138,18 @@ async function synthesizeArabicImpl(input: {
   label?: string | null;
 }) {
   const status = await ttsStatus();
-  if (!status.ready) throw new StudioError(status.blocked, status.detail);
+  if (!status.ready) {
+    throw new StudioError(status.blocked, status.detail);
+  }
 
   const script = normaliseScript(input.text);
-  if (script.length < 2) throw new StudioError("empty_script");
+  if (script.length < 2) {
+    throw new StudioError("empty_script");
+  }
   // Arabic must actually be present: synthesising Latin text with an Arabic voice produces nonsense.
-  if (!/[\u0621-\u064A]/.test(script)) throw new StudioError("not_arabic");
+  if (!/[\u0621-\u064A]/.test(script)) {
+    throw new StudioError("not_arabic");
+  }
 
   assertDurableStorageConfigured();
 
@@ -134,8 +163,18 @@ async function synthesizeArabicImpl(input: {
       // Piper reads the script from stdin so a long sentence never lands in a shell argument.
       const child = run(
         python,
-        ["-m", "piper", "--model", status.voice === voicePath() ? status.voice : String(voicePath()), "--output_file", wavPath],
-        { timeout: Number(process.env.STUDIO_TTS_TIMEOUT_MS ?? 180_000), maxBuffer: 8 * 1024 * 1024 }
+        [
+          "-m",
+          "piper",
+          "--model",
+          status.voice === voicePath() ? status.voice : String(voicePath()),
+          "--output_file",
+          wavPath,
+        ],
+        {
+          timeout: Number(process.env.STUDIO_TTS_TIMEOUT_MS ?? 180_000),
+          maxBuffer: 8 * 1024 * 1024,
+        }
       );
       child.child.stdin?.end(script);
       await child;
@@ -144,7 +183,21 @@ async function synthesizeArabicImpl(input: {
     }
 
     try {
-      await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", wavPath, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "128k", m4aPath]);
+      await run("ffmpeg", [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        wavPath,
+        "-af",
+        "loudnorm=I=-16:TP=-1.5:LRA=11",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        m4aPath,
+      ]);
     } catch (error) {
       throw new StudioError(processFailure(error, "encode_failed"));
     } finally {
@@ -163,7 +216,7 @@ async function synthesizeArabicImpl(input: {
   });
   const { details, bytes } = produced;
   const [row] = await db
-    .insert(schema.studioAsset)
+    .insert(schemaStudioAsset)
     .values({
       id,
       organizationId: input.organizationId,
@@ -173,7 +226,10 @@ async function synthesizeArabicImpl(input: {
       storagePath: assertDurableStoragePath(produced.storagePath),
       mimeType: "audio/mp4",
       bytes,
-      durationSeconds: details.durationSeconds === null ? null : String(details.durationSeconds.toFixed(3)),
+      durationSeconds:
+        details.durationSeconds === null
+          ? null
+          : String(details.durationSeconds.toFixed(3)),
       status: "ready",
       operation: {
         op: "tts_arabic",
@@ -189,8 +245,12 @@ async function synthesizeArabicImpl(input: {
   return row;
 }
 
-export const synthesizeArabic = (input: Parameters<typeof synthesizeArabicImpl>[0]) =>
-  withStudioJob(input.organizationId, "studio_tts", () => synthesizeArabicImpl(input));
+export const synthesizeArabic = (
+  input: Parameters<typeof synthesizeArabicImpl>[0]
+) =>
+  withStudioJob(input.organizationId, "studio_tts", () =>
+    synthesizeArabicImpl(input)
+  );
 
 /** Reads back the stored audio, used by the acceptance run to prove the bytes are speech. */
 export async function readAudio(storagePath: string): Promise<Buffer> {

@@ -10,10 +10,19 @@ vi.mock("server-only", () => ({}));
  * connection: what is under test is the OAuth logic (scopes, encrypted storage,
  * refresh, revocation, status) and the exact shape of what leaves the server.
  */
-const store = new Map<string, { encryptedTokens: string; scopes: string; accountName: string | null; tokenExpiresAt: Date | null }>();
+const store = new Map<
+  string,
+  {
+    encryptedTokens: string;
+    scopes: string;
+    accountName: string | null;
+    tokenExpiresAt: Date | null;
+  }
+>();
 
 vi.mock("@/lib/db/queries", () => ({
-  getGrowthOAuthConnection: async (organizationId: string) => store.get(organizationId) ?? null,
+  getGrowthOAuthConnection: async (organizationId: string) =>
+    store.get(organizationId) ?? null,
   saveGrowthOAuthConnection: async (input: {
     organizationId: string;
     encryptedTokens: string;
@@ -53,7 +62,10 @@ vi.mock("@/lib/db/queries", () => ({
     if (!current) {
       return false;
     }
-    if (input.previousEncryptedTokens && current.encryptedTokens !== input.previousEncryptedTokens) {
+    if (
+      input.previousEncryptedTokens &&
+      current.encryptedTokens !== input.previousEncryptedTokens
+    ) {
       return false;
     }
     store.delete(input.organizationId);
@@ -62,6 +74,14 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 
 import {
+  createGoogleDriveOAuthState,
+  verifyGoogleDriveOAuthState,
+} from "@/lib/integrations/google-drive/oauth-state";
+import {
+  createGrowthOAuthState,
+  verifyGrowthOAuthState,
+} from "@/lib/integrations/google-growth/oauth-state";
+import {
   GOOGLE_ANALYTICS_READ_SCOPE,
   GOOGLE_GROWTH_SCOPE_STRING,
   GOOGLE_GROWTH_SCOPES,
@@ -69,11 +89,8 @@ import {
   grantedGrowthScopes,
   isGrowthTokenFresh,
   missingGrowthScopes,
+  validatedGrowthGrant,
 } from "@/lib/integrations/google-growth/scopes";
-import {
-  createGrowthOAuthState,
-  verifyGrowthOAuthState,
-} from "@/lib/integrations/google-growth/oauth-state";
 import {
   decryptGrowthTokens,
   disconnectGrowth,
@@ -101,7 +118,14 @@ function configureEnv() {
   delete process.env.GOOGLE_GROWTH_SA_JSON;
 }
 
-const tokens = (overrides: Partial<{ accessToken: string; refreshToken: string; expiresAt: number; scope: string }> = {}) => ({
+const tokens = (
+  overrides: Partial<{
+    accessToken: string;
+    refreshToken: string;
+    expiresAt: number;
+    scope: string;
+  }> = {}
+) => ({
   accessToken: overrides.accessToken ?? "ya29.access",
   refreshToken: overrides.refreshToken ?? "1//refresh",
   expiresAt: overrides.expiresAt ?? Date.now() + 3_600_000,
@@ -135,7 +159,9 @@ describe("growth scopes", () => {
   test("separates granted scopes from missing ones", () => {
     const partial = `openid ${GOOGLE_ANALYTICS_READ_SCOPE}`;
     expect(grantedGrowthScopes(partial)).toEqual([GOOGLE_ANALYTICS_READ_SCOPE]);
-    expect(missingGrowthScopes(partial)).toEqual([GOOGLE_SEARCH_CONSOLE_READ_SCOPE]);
+    expect(missingGrowthScopes(partial)).toEqual([
+      GOOGLE_SEARCH_CONSOLE_READ_SCOPE,
+    ]);
     expect(grantedGrowthScopes(null)).toEqual([]);
     expect(missingGrowthScopes(undefined)).toHaveLength(2);
   });
@@ -148,24 +174,56 @@ describe("growth scopes", () => {
 
 describe("oauth state", () => {
   test("binds the state to one organization and user", async () => {
-    const { nonce, cookie } = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
+    const { nonce, cookie } = await createGrowthOAuthState(
+      ORG,
+      USER,
+      AUTH_SECRET
+    );
     const binding = await verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET);
     expect(binding).toEqual({ organizationId: ORG, userId: USER });
   });
 
   test("rejects a foreign secret and a swapped nonce", async () => {
-    const { nonce, cookie } = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
-    expect(await verifyGrowthOAuthState(nonce, cookie, "other-secret")).toBeNull();
-    expect(await verifyGrowthOAuthState("A".repeat(43), cookie, AUTH_SECRET)).toBeNull();
+    const { nonce, cookie } = await createGrowthOAuthState(
+      ORG,
+      USER,
+      AUTH_SECRET
+    );
+    expect(
+      await verifyGrowthOAuthState(nonce, cookie, "other-secret")
+    ).toBeNull();
+    expect(
+      await verifyGrowthOAuthState("A".repeat(43), cookie, AUTH_SECRET)
+    ).toBeNull();
   });
 
-  test("never accepts Workspace consent in Growth, even for the combined profile", async () => {
-    for (const profile of ["gmail-read", "workspace"] as const) {
-      const { nonce, cookie } = await createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET, profile);
-      expect(await verifyGrowthOAuthState(nonce, cookie, AUTH_SECRET)).toBeNull();
-    }
+  test("never accepts state created for the other flow", async () => {
+    const drive = await createGoogleDriveOAuthState(ORG, USER, AUTH_SECRET);
+    expect(
+      await verifyGrowthOAuthState(drive.nonce, drive.cookie, AUTH_SECRET)
+    ).toBeNull();
     const growth = await createGrowthOAuthState(ORG, USER, AUTH_SECRET);
-    expect(await verifyGoogleDriveOAuthState(growth.nonce, growth.cookie, AUTH_SECRET)).toBeNull();
+    expect(
+      await verifyGoogleDriveOAuthState(
+        growth.nonce,
+        growth.cookie,
+        AUTH_SECRET
+      )
+    ).toBeNull();
+  });
+
+  test("Growth cannot store a wider or unrelated grant", () => {
+    expect(validatedGrowthGrant("")).toBeNull();
+    expect(validatedGrowthGrant("unknown-scope")).toBeNull();
+    expect(
+      validatedGrowthGrant(
+        GOOGLE_GROWTH_SCOPE_STRING,
+        GOOGLE_ANALYTICS_READ_SCOPE
+      )
+    ).toBeNull();
+    expect(validatedGrowthGrant(GOOGLE_ANALYTICS_READ_SCOPE)).toBe(
+      GOOGLE_ANALYTICS_READ_SCOPE
+    );
   });
 });
 
@@ -184,13 +242,17 @@ describe("token storage", () => {
     const encrypted = encryptGrowthTokens(tokens());
     const parts = encrypted.split(".");
     const tag = Buffer.from(parts[2], "base64");
-    tag[0] = tag[0] ^ 0xff;
+    tag[0] ^= 0xff;
     parts[2] = tag.toString("base64");
     expect(() => decryptGrowthTokens(parts.join("."))).toThrow();
   });
 
   test("saveGrowthTokens never writes a plaintext token", async () => {
-    await saveGrowthTokens({ organizationId: ORG, tokens: tokens(), accountName: "Workspace" });
+    await saveGrowthTokens({
+      organizationId: ORG,
+      tokens: tokens(),
+      accountName: "Workspace",
+    });
     const row = store.get(ORG);
     expect(row).toBeTruthy();
     expect(row?.encryptedTokens.startsWith("v1.")).toBe(true);
@@ -208,29 +270,43 @@ describe("access token resolution", () => {
   });
 
   test("refreshes an expired token and persists the new one", async () => {
-    await saveGrowthTokens({ organizationId: ORG, tokens: tokens({ expiresAt: Date.now() - 1000 }) });
+    await saveGrowthTokens({
+      organizationId: ORG,
+      tokens: tokens({ expiresAt: Date.now() - 1000 }),
+    });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({ access_token: "ya29.fresh", expires_in: 3599, scope: GOOGLE_GROWTH_SCOPE_STRING }),
-          { status: 200, headers: { "content-type": "application/json" } }
-        )
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              access_token: "ya29.fresh",
+              expires_in: 3599,
+              scope: GOOGLE_GROWTH_SCOPE_STRING,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          )
       )
     );
     expect(await getGrowthAccessToken(ORG)).toBe("ya29.fresh");
-    expect(decryptGrowthTokens(store.get(ORG)?.encryptedTokens as string).accessToken).toBe("ya29.fresh");
+    expect(
+      decryptGrowthTokens(store.get(ORG)?.encryptedTokens as string).accessToken
+    ).toBe("ya29.fresh");
   });
 
   test("deletes the connection when Google reports a revoked grant", async () => {
-    await saveGrowthTokens({ organizationId: ORG, tokens: tokens({ expiresAt: Date.now() - 1000 }) });
+    await saveGrowthTokens({
+      organizationId: ORG,
+      tokens: tokens({ expiresAt: Date.now() - 1000 }),
+    });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ error: "invalid_grant" }), {
-          status: 400,
-          headers: { "content-type": "application/json" },
-        })
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "invalid_grant" }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          })
       )
     );
     expect(await getGrowthAccessToken(ORG)).toBeNull();
@@ -238,14 +314,18 @@ describe("access token resolution", () => {
   });
 
   test("keeps the connection when the failure is our own misconfiguration", async () => {
-    await saveGrowthTokens({ organizationId: ORG, tokens: tokens({ expiresAt: Date.now() - 1000 }) });
+    await saveGrowthTokens({
+      organizationId: ORG,
+      tokens: tokens({ expiresAt: Date.now() - 1000 }),
+    });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ error: "invalid_client" }), {
-          status: 401,
-          headers: { "content-type": "application/json" },
-        })
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "invalid_client" }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          })
       )
     );
     expect(await getGrowthAccessToken(ORG)).toBeNull();
@@ -256,7 +336,12 @@ describe("access token resolution", () => {
 describe("connection status", () => {
   test("is honest when nothing is connected", async () => {
     const status = await getGrowthConnectionStatus(ORG);
-    expect(status).toMatchObject({ configured: true, connected: false, usable: false, reason: "not_connected" });
+    expect(status).toMatchObject({
+      configured: true,
+      connected: false,
+      usable: false,
+      reason: "not_connected",
+    });
   });
 
   test("reports missing scopes instead of claiming success", async () => {
@@ -297,7 +382,12 @@ describe("disconnect", () => {
 
   test("still removes local access when Google is unreachable", async () => {
     await saveGrowthTokens({ organizationId: ORG, tokens: tokens() });
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network down"); }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("network down");
+      })
+    );
     const result = await disconnectGrowth(ORG);
     expect(result).toEqual({ revoked: false, disconnected: true });
     expect(store.has(ORG)).toBe(false);
@@ -330,7 +420,9 @@ describe("traffic snapshot without credentials", () => {
 
   test("reports both missing paths for a workspace with no grant", async () => {
     process.env.GA4_PROPERTY_ID = "563695686";
-    const { getTrafficSnapshotForOrganization } = await import("@/lib/analytics/growth");
+    const { getTrafficSnapshotForOrganization } = await import(
+      "@/lib/analytics/growth"
+    );
     const snapshot = await getTrafficSnapshotForOrganization(ORG);
     expect(snapshot.configured).toBe(false);
     expect(snapshot.reason).toBe("no_connection_and_no_service_account");

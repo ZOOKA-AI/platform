@@ -23,12 +23,24 @@ export function createGrowthOAuthState(
   userId: string,
   secret: string
 ) {
-  return createGoogleOAuthState("growth", organizationId, userId, secret, "workspace");
+  return createGoogleOAuthState(
+    "growth",
+    organizationId,
+    userId,
+    secret,
+    "workspace"
+  );
 }
 
-export async function verifyGrowthOAuthState(nonce: string, cookie: string, secret: string) {
+export async function verifyGrowthOAuthState(
+  nonce: string,
+  cookie: string,
+  secret: string
+) {
   const binding = await verifyGoogleOAuthState("growth", nonce, cookie, secret);
-  if (binding?.profile !== "workspace") return null;
+  if (binding?.profile !== "workspace") {
+    return null;
+  }
   return { organizationId: binding.organizationId, userId: binding.userId };
 }
 

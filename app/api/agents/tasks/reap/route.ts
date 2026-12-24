@@ -31,8 +31,12 @@ const DEFAULT_STALE_MINUTES = 45;
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
-  if (!canManage(caller)) return forbidden("owner_or_admin_required");
+  if (!caller) {
+    return unauthorized();
+  }
+  if (!canManage(caller)) {
+    return forbidden("owner_or_admin_required");
+  }
 
   let payload: { staleMinutes?: unknown; apply?: unknown } = {};
   try {
@@ -111,7 +115,9 @@ async function POSTHandler(request: Request) {
         )
       )
       .returning({ id: agentTask.id });
-    if (updated.length > 0) released.push(task.id);
+    if (updated.length > 0) {
+      released.push(task.id);
+    }
   }
 
   return json({

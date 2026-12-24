@@ -8,7 +8,7 @@
  */
 export type MetricState = "ok" | "empty" | "not_configured" | "error";
 
-export type Metric = {
+export interface Metric {
   key: string;
   labelAr: string;
   labelEn: string;
@@ -17,13 +17,17 @@ export type Metric = {
   /** Where the number came from, in words a human can check. */
   source: string;
   detail?: string | null;
-};
+}
 
 export type AdminRow = Record<string, string | number | null>;
 
-export type AdminColumn = { key: string; labelAr: string; labelEn: string };
+export interface AdminColumn {
+  key: string;
+  labelAr: string;
+  labelEn: string;
+}
 
-export type AdminTable = {
+export interface AdminTable {
   key: string;
   titleAr: string;
   titleEn: string;
@@ -31,9 +35,9 @@ export type AdminTable = {
   rows: AdminRow[];
   state: MetricState;
   detail?: string | null;
-};
+}
 
-export type AdminSection = {
+export interface AdminSection {
   metrics: Metric[];
   tables: AdminTable[];
-};
+}

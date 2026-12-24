@@ -1,7 +1,10 @@
 import "server-only";
 
+import {
+  type AgentIdentity,
+  authenticateAgent,
+} from "@/lib/agents/command-center";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { type AgentIdentity, authenticateAgent } from "@/lib/agents/command-center";
 
 /**
  * A caller is either an agent (bearer key) or a signed-in workspace owner.
@@ -37,7 +40,9 @@ export async function resolveCaller(request: Request): Promise<Caller | null> {
  * filtered by this value, so a valid key can only ever reach its own workspace.
  */
 export function callerOrganizationId(caller: Caller): string {
-  return caller.kind === "agent" ? caller.agent.organizationId : caller.organizationId;
+  return caller.kind === "agent"
+    ? caller.agent.organizationId
+    : caller.organizationId;
 }
 
 /**
@@ -51,7 +56,10 @@ export function callerUserId(caller: Caller): string {
 export function canManage(
   caller: Caller
 ): caller is Extract<Caller, { kind: "owner" }> {
-  return caller.kind === "owner" && (caller.role === "owner" || caller.role === "admin");
+  return (
+    caller.kind === "owner" &&
+    (caller.role === "owner" || caller.role === "admin")
+  );
 }
 
 export function json(data: unknown, status = 200) {

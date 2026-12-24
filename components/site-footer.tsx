@@ -31,7 +31,11 @@ const COLUMNS: { id: string; ar: string; en: string; links: FooterLink[] }[] = [
     links: [
       { href: "/", ar: "المحادثة الذكية", en: "AI Chat" },
       { href: "/workspace/agents", ar: "الوكلاء", en: "Agents" },
-      { href: "/workspace/automations", ar: "الأتمتة", en: "Automation" },
+      {
+        href: "/workspace/schedules",
+        ar: "المهام المجدولة",
+        en: "Scheduled tasks",
+      },
       { href: "/settings/integrations", ar: "التكاملات", en: "Integrations" },
       { href: "/studio", ar: "الاستوديو", en: "Studio" },
       { href: "/tv", ar: "ZOOKA-AI TV", en: "ZOOKA-AI TV" },

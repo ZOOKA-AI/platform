@@ -138,9 +138,17 @@ async function asRuntime(fn, { org, user, jwt } = {}) {
   await db.exec("BEGIN");
   try {
     await db.exec("SET LOCAL ROLE zooka_runtime");
-    if (org) await db.query("select set_config('app.organization_id',$1,true)", [org]);
-    if (user) await db.query("select set_config('app.user_id',$1,true)", [user]);
-    if (jwt) await db.query("select set_config('request.jwt.claim.sub',$1,true)", [jwt]);
+    if (org) {
+      await db.query("select set_config('app.organization_id',$1,true)", [org]);
+    }
+    if (user) {
+      await db.query("select set_config('app.user_id',$1,true)", [user]);
+    }
+    if (jwt) {
+      await db.query("select set_config('request.jwt.claim.sub',$1,true)", [
+        jwt,
+      ]);
+    }
     const out = await fn();
     await db.exec("ROLLBACK");
     return out;
@@ -165,18 +173,33 @@ record("org B sees only its 1 chat", bChats === 1, `rows=${bChats}`);
 
 // 3. cross-tenant read by id returns nothing
 const foreign = await asRuntime(
-  () => db.query(`select id from "Chat" where id = 'cccccccc-0000-4000-8000-000000000003'`).then((r) => r.rows.length),
+  () =>
+    db
+      .query(
+        `select id from "Chat" where id = 'cccccccc-0000-4000-8000-000000000003'`
+      )
+      .then((r) => r.rows.length),
   { org: ORG_A }
 );
 record("org A cannot read org B chat by id", foreign === 0, `rows=${foreign}`);
 
 // 4. cross-tenant update and delete touch zero rows
 const upd = await asRuntime(
-  () => db.query(`update "Chat" set title = 'hijack' where id = 'cccccccc-0000-4000-8000-000000000003' returning id`).then((r) => r.rows.length),
+  () =>
+    db
+      .query(
+        `update "Chat" set title = 'hijack' where id = 'cccccccc-0000-4000-8000-000000000003' returning id`
+      )
+      .then((r) => r.rows.length),
   { org: ORG_A }
 );
 const del = await asRuntime(
-  () => db.query(`delete from "Chat" where id = 'cccccccc-0000-4000-8000-000000000003' returning id`).then((r) => r.rows.length),
+  () =>
+    db
+      .query(
+        `delete from "Chat" where id = 'cccccccc-0000-4000-8000-000000000003' returning id`
+      )
+      .then((r) => r.rows.length),
   { org: ORG_A }
 );
 record("org A cannot update org B chat", upd === 0, `rows=${upd}`);
@@ -187,7 +210,11 @@ let insertRefused = false;
 let insertCode = "";
 try {
   await asRuntime(
-    () => db.query(`insert into token_wallets (organization_id,plan,weighted_remaining) values ($1,'pro',1)`, [ORG_B]),
+    () =>
+      db.query(
+        `insert into token_wallets (organization_id,plan,weighted_remaining) values ($1,'pro',1)`,
+        [ORG_B]
+      ),
     { org: ORG_A }
   );
 } catch (error) {
@@ -202,28 +229,52 @@ record("messages follow the chat's tenant", msgs === 2, `rows=${msgs}`);
 
 // 7. wallets and keys are separated per organization
 const wallets = await asRuntime(
-  () => db.query(`select weighted_remaining w from token_wallets`).then((r) => r.rows.map((x) => x.w)),
+  () =>
+    db
+      .query("select weighted_remaining w from token_wallets")
+      .then((r) => r.rows.map((x) => x.w)),
   { org: ORG_A }
 );
-record("org A reads its own wallet only", wallets.length === 1 && Number(wallets[0]) === 500, JSON.stringify(wallets));
+record(
+  "org A reads its own wallet only",
+  wallets.length === 1 && Number(wallets[0]) === 500,
+  JSON.stringify(wallets)
+);
 
 const secrets = await asRuntime(
-  () => db.query(`select encrypted_tokens t from integration_connection`).then((r) => r.rows.map((x) => x.t)),
+  () =>
+    db
+      .query("select encrypted_tokens t from integration_connection")
+      .then((r) => r.rows.map((x) => x.t)),
   { org: ORG_A }
 );
-record("org A cannot see org B integration tokens", secrets.length === 1 && secrets[0] === "A secret", JSON.stringify(secrets));
+record(
+  "org A cannot see org B integration tokens",
+  secrets.length === 1 && secrets[0] === "A secret",
+  JSON.stringify(secrets)
+);
 
 // 8. app_is_member() depends on the JWT claim, not on app.user_id
 const memberWithoutJwt = await asRuntime(
-  () => db.query(`select app_is_member($1) m`, [ORG_A]).then((r) => r.rows[0].m),
+  () =>
+    db.query("select app_is_member($1) m", [ORG_A]).then((r) => r.rows[0].m),
   { org: ORG_A, user: USER_A }
 );
 const memberWithJwt = await asRuntime(
-  () => db.query(`select app_is_member($1) m`, [ORG_A]).then((r) => r.rows[0].m),
+  () =>
+    db.query("select app_is_member($1) m", [ORG_A]).then((r) => r.rows[0].m),
   { org: ORG_A, user: USER_A, jwt: USER_A }
 );
-record("app_is_member is false with app.user_id alone", memberWithoutJwt === false, String(memberWithoutJwt));
-record("app_is_member is true once the JWT claim is set", memberWithJwt === true, String(memberWithJwt));
+record(
+  "app_is_member is false with app.user_id alone",
+  memberWithoutJwt === false,
+  String(memberWithoutJwt)
+);
+record(
+  "app_is_member is true once the JWT claim is set",
+  memberWithJwt === true,
+  String(memberWithJwt)
+);
 
 // 9. the runtime role cannot escalate
 let ddlRefused = false;
@@ -234,7 +285,9 @@ try {
   ddlRefused = true;
 }
 try {
-  await asRuntime(() => db.exec('alter table "Chat" disable row level security'));
+  await asRuntime(() =>
+    db.exec('alter table "Chat" disable row level security')
+  );
 } catch {
   disableRefused = true;
 }
@@ -243,8 +296,12 @@ record("runtime cannot disable RLS", disableRefused);
 
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
-  console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail ? `  (${r.detail})` : ""}`);
+  console.log(
+    `${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail ? `  (${r.detail})` : ""}`
+  );
 }
-console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+console.log(
+  `\n${results.length - failed.length}/${results.length} checks passed`
+);
 await db.close();
 process.exit(failed.length === 0 ? 0 : 1);

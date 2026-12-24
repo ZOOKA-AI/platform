@@ -120,6 +120,77 @@ export function GoogleDriveConnectionControl({
     );
   }
 
+  if (connected) {
+    return (
+      <div className="flex shrink-0 flex-col items-end gap-2">
+        <span
+          className="rounded-full border px-3 py-1 text-xs"
+          data-testid="google-drive-status"
+        >
+          {isArabic ? "متصل بمساحة العمل" : "Connected to workspace"}
+        </span>
+        {canManage && (
+          <ConfirmDestructiveAction
+            confirmLabel={isArabic ? "فصل" : "Disconnect"}
+            description={
+              isArabic
+                ? "سيُزال اتصال Google Drive من مساحة العمل."
+                : "The Google Drive connection will be removed from this workspace."
+            }
+            disabled={isDisconnecting}
+            lang={lang}
+            onConfirm={() => {
+              disconnect();
+            }}
+            title={isArabic ? "فصل Google Drive؟" : "Disconnect Google Drive?"}
+          >
+            <Button
+              disabled={isDisconnecting}
+              size="sm"
+              type="button"
+              variant="destructive"
+            >
+              {isDisconnecting
+                ? isArabic
+                  ? "جارٍ الفصل…"
+                  : "Disconnecting…"
+                : isArabic
+                  ? "فصل"
+                  : "Disconnect"}
+            </Button>
+          </ConfirmDestructiveAction>
+        )}
+        {canManage && (
+          <>
+            <GoogleWorkspaceConsentNotice access="choice" ar={isArabic} />
+            <a
+              className="text-xs underline"
+              href="/api/integrations/google-drive/connect?access=read"
+            >
+              {isArabic
+                ? "تحديث الربط للقراءة فقط"
+                : "Reconnect with read-only access"}
+            </a>
+            <a
+              className="text-xs underline"
+              href="/api/integrations/google-drive/connect"
+            >
+              {isArabic
+                ? "تحديث صلاحيات الربط الكامل"
+                : "Reconnect with full access"}
+            </a>
+          </>
+        )}
+        <span className="text-muted-foreground max-w-64 text-end text-xs">
+          {isArabic
+            ? "الاتصال المحفوظ لا يؤكد نجاح العمليات؛ اختبر كل خدمة بعد الموافقة."
+            : "Stored authorization is not a live health check; test each service after consent."}
+        </span>
+        {error && <span className="text-destructive text-xs">{error}</span>}
+      </div>
+    );
+  }
+
   if (!canManage) {
     return (
       <span className="text-muted-foreground max-w-56 text-end text-xs">
@@ -131,36 +202,24 @@ export function GoogleDriveConnectionControl({
   }
 
   return (
-    <div className="flex w-full min-w-0 flex-col items-end gap-2 sm:max-w-sm">
-      {connected && (
-        <span data-testid="google-drive-status">
-          {isArabic ? "حسابك متصل" : "Your account is connected"}
-        </span>
-      )}
-      <GoogleWorkspaceConsentNotice
-        ar={isArabic}
-        provider={requestedProvider}
-        access={isCalendar ? "full" : isGmail ? "choice" : "read"}
-      />
-      <Button
-        asChild
-        size="sm"
-        className="h-auto min-h-11 max-w-full whitespace-normal text-center"
+    <div className="flex shrink-0 flex-col items-end gap-2">
+      <GoogleWorkspaceConsentNotice access="choice" ar={isArabic} />
+      <a
+        className="text-sm underline"
+        href="/api/integrations/google-drive/connect?access=read"
       >
-        <GoogleConnectionLink
+        {isArabic ? "ربط للقراءة فقط" : "Connect with read-only access"}
+      </a>
+      <Button asChild size="sm" variant="outline">
+        <Link
           data-testid="google-drive-connect"
-          returnTo={returnTo}
-          providerId={requestedProvider}
-          access={isCalendar ? "full" : "read"}
+          href="/api/integrations/google-drive/connect"
+          prefetch={false}
         >
-          {isCalendar
-            ? isArabic
-              ? "ربط أحداث التقويم"
-              : "Connect calendar events"
-            : isArabic
-              ? "ربط للقراءة فقط"
-              : "Connect with read-only access"}
-        </GoogleConnectionLink>
+          {isArabic
+            ? "ربط بالصلاحيات الكاملة الموضّحة"
+            : "Connect with the full permissions shown"}
+        </Link>
       </Button>
       {isGmail && (
         <GoogleConnectionLink

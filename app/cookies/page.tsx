@@ -1,5 +1,5 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { LegalPage } from "@/components/legal-page";
 
 export const metadata: Metadata = { title: "Cookies" };

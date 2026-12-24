@@ -1,8 +1,4 @@
 import { z } from "zod";
-
-import { createTask, listTaskPage, listTasks } from "@/lib/agents/command-center";
-import { decodeCursor } from "@/lib/agents/pagination";
-import { fields, validateJson, validateQuery } from "@/lib/validation/api";
 import {
   badRequest,
   callerOrganizationId,
@@ -12,13 +8,25 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
+import {
+  createTask,
+  listTaskPage,
+  listTasks,
+} from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
+import { decodeCursor } from "@/lib/agents/pagination";
 import { parseSkillSnapshot } from "@/lib/agents/skill-snapshot";
 import { declaredTaskPayload } from "@/lib/agents/tool-payload";
+import { fields, validateJson, validateQuery } from "@/lib/validation/api";
 
-function visibleTasks<T extends { evidence: string | null }>(tasks: T[], isAgent: boolean): T[] {
-  if (!isAgent) return tasks;
+function visibleTasks<T extends { evidence: string | null }>(
+  tasks: T[],
+  isAgent: boolean
+): T[] {
+  if (!isAgent) {
+    return tasks;
+  }
   return tasks.map((task) =>
     parseSkillSnapshot(task.evidence) ? { ...task, evidence: null } : task
   );
@@ -55,7 +63,8 @@ async function GETHandler(request: Request) {
   // Opt-in: a client that asks for paging gets `nextCursor`; one that does not
   // keeps the exact response it has always received.
   if (query.data.paginate === "1" || query.data.cursor !== undefined) {
-    const cursor = query.data.cursor === undefined ? null : decodeCursor(query.data.cursor);
+    const cursor =
+      query.data.cursor === undefined ? null : decodeCursor(query.data.cursor);
     if (query.data.cursor !== undefined && !cursor) {
       return badRequest("invalid_cursor");
     }
@@ -66,18 +75,23 @@ async function GETHandler(request: Request) {
       limit: query.data.limit ?? 25,
       cursor,
     });
-    return json({ ...page, tasks: visibleTasks(page.tasks, caller.kind === "agent") });
+    return json({
+      ...page,
+      tasks: visibleTasks(page.tasks, caller.kind === "agent"),
+    });
   }
 
   return json({
-    tasks: visibleTasks(await listTasks({
-      organizationId: callerOrganizationId(caller),
-      viewerUserId: caller.kind === "owner" ? caller.userId : null,
-      status: query.data.status,
-      ownerAgentId: query.data.ownerAgentId,
-      available: query.data.available === "true",
-      limit: query.data.limit ?? 50,
-    }), caller.kind === "agent"),
+    tasks: visibleTasks(
+      await listTasks({
+        organizationId: callerOrganizationId(caller),
+        status: query.data.status,
+        ownerAgentId: query.data.ownerAgentId,
+        available: query.data.available === "true",
+        limit: query.data.limit ?? 50,
+      }),
+      caller.kind === "agent"
+    ),
   });
 }
 

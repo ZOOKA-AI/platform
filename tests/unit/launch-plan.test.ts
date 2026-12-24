@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 
 import {
   buildLaunchPlan,
   domainCandidates,
+  type LaunchBrief,
   startableOrder,
   stepNeedsOwner,
-  type LaunchBrief,
 } from "@/lib/agents/launch-plan";
 
 /**
@@ -28,12 +29,17 @@ const brief: LaunchBrief = {
 
 describe("domain candidates are usable", () => {
   test("business name becomes a slug, not a sentence", () => {
-    const candidates = domainCandidates({ ...brief, businessName: "Royal  Cleaning & Co.!!" });
+    const candidates = domainCandidates({
+      ...brief,
+      businessName: "Royal  Cleaning & Co.!!",
+    });
     assert.equal(candidates[0], "royal-cleaning-co.com");
   });
 
   test("a city variant is offered because the plain name is usually taken", () => {
-    assert.ok(domainCandidates(brief).some((domain) => domain.includes("dubai")));
+    assert.ok(
+      domainCandidates(brief).some((domain) => domain.includes("dubai"))
+    );
   });
 
   test("an unusable name yields no candidates instead of a broken domain", () => {
@@ -51,29 +57,43 @@ describe("the plan never promises what the platform cannot do", () => {
     const plan = buildLaunchPlan(brief);
     const purchase = plan.steps.find((step) => step.id === "domain-purchase");
     assert.ok(purchase);
-    assert.equal(purchase!.owner, "approval");
+    assert.equal(requireTestFixture(purchase).owner, "approval");
     assert.ok(plan.blockedOnApproval.includes("domain-purchase"));
-    assert.match(purchase!.gate ?? "", /total|approve/i);
+    assert.match(requireTestFixture(purchase).gate ?? "", /total|approve/i);
   });
 
   test("publishing is gated separately from building", () => {
     const plan = buildLaunchPlan(brief);
-    assert.equal(plan.steps.find((s) => s.id === "website")!.owner, "agent");
-    assert.equal(plan.steps.find((s) => s.id === "publish")!.owner, "approval");
+    assert.equal(
+      requireTestFixture(plan.steps.find((s) => s.id === "website")).owner,
+      "agent"
+    );
+    assert.equal(
+      requireTestFixture(plan.steps.find((s) => s.id === "publish")).owner,
+      "approval"
+    );
   });
 
   test("email is a customer step because the provider verifies identity", () => {
     const plan = buildLaunchPlan(brief);
     const email = plan.steps.find((step) => step.id === "email");
-    assert.equal(email!.owner, "customer");
+    assert.equal(requireTestFixture(email).owner, "customer");
   });
 
   test("DNS is a customer step only when no registrar is connected", () => {
     const without = buildLaunchPlan(brief);
-    assert.equal(without.steps.find((s) => s.id === "dns")!.owner, "customer");
+    assert.equal(
+      requireTestFixture(without.steps.find((s) => s.id === "dns")).owner,
+      "customer"
+    );
 
-    const withRegistrar = buildLaunchPlan(brief, { connectedProviders: ["namecheap"] });
-    assert.equal(withRegistrar.steps.find((s) => s.id === "dns")!.owner, "agent");
+    const withRegistrar = buildLaunchPlan(brief, {
+      connectedProviders: ["namecheap"],
+    });
+    assert.equal(
+      requireTestFixture(withRegistrar.steps.find((s) => s.id === "dns")).owner,
+      "agent"
+    );
   });
 
   test("existing accounts are connected, not created", () => {
@@ -84,7 +104,7 @@ describe("the plan never promises what the platform cannot do", () => {
 
   test("search setup does not promise a ranking", () => {
     const plan = buildLaunchPlan(brief);
-    const seo = plan.steps.find((s) => s.id === "seo")!;
+    const seo = requireTestFixture(plan.steps.find((s) => s.id === "seo"));
     assert.match(seo.detail, /no ranking is promised/i);
   });
 
@@ -103,7 +123,8 @@ describe("ordering respects dependencies", () => {
     for (const step of plan.steps) {
       for (const dependency of step.dependsOn) {
         assert.ok(
-          position.get(dependency)! < position.get(step.id)!,
+          requireTestFixture(position.get(dependency)) <
+            requireTestFixture(position.get(step.id)),
           `${step.id} was placed before its dependency ${dependency}`
         );
       }
@@ -112,7 +133,9 @@ describe("ordering respects dependencies", () => {
 
   test("the domain cannot be bought before it is searched", () => {
     const order = startableOrder(buildLaunchPlan(brief));
-    assert.ok(order.indexOf("domain-search") < order.indexOf("domain-purchase"));
+    assert.ok(
+      order.indexOf("domain-search") < order.indexOf("domain-purchase")
+    );
   });
 
   test("nothing is published before the site exists", () => {

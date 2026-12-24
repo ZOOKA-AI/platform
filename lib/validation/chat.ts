@@ -12,11 +12,18 @@ import { ChatbotError } from "@/lib/errors";
 
 export const uuidSchema = z.string().uuid();
 export const limitSchema = z.coerce.number().int().min(1).max(50);
-export const timestampSchema = z.coerce.number().int().min(0).max(8_640_000_000_000_000);
+export const timestampSchema = z.coerce
+  .number()
+  .int()
+  .min(0)
+  .max(8_640_000_000_000_000);
 export const cursorSchema = z.string().min(1).max(64);
 
 export function badRequestParam(name: string, rule: string) {
-  return new ChatbotError("bad_request:api", `Parameter ${name} ${rule}`).toResponse();
+  return new ChatbotError(
+    "bad_request:api",
+    `Parameter ${name} ${rule}`
+  ).toResponse();
 }
 
 /**
@@ -45,5 +52,10 @@ export function optionalIntIsValid(
   raw: string | null,
   name: string
 ): { ok: true } | { ok: false; response: Response } {
-  return queryParamIsValid(raw, timestampSchema, name, "must be a whole number");
+  return queryParamIsValid(
+    raw,
+    timestampSchema,
+    name,
+    "must be a whole number"
+  );
 }

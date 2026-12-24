@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import {
   boolean,
   foreignKey,
@@ -98,8 +98,12 @@ export const organizationMember = pgTable(
 export const personalIntegrationConnection = pgTable(
   "personal_integration_connection",
   {
-    organizationId: uuid("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
-    userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
     providerId: varchar("provider_id", { length: 64 }).notNull(),
     connectionId: uuid("connection_id").notNull().defaultRandom(),
     source: varchar("source", { length: 16 }).notNull(),
@@ -118,12 +122,20 @@ export const personalIntegrationConnection = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => ({
-    pk: primaryKey({ columns: [table.organizationId, table.userId, table.providerId] }),
-    actorIndex: index("personal_integration_connection_actor_idx").on(table.organizationId, table.userId),
+    pk: primaryKey({
+      columns: [table.organizationId, table.userId, table.providerId],
+    }),
+    actorIndex: index("personal_integration_connection_actor_idx").on(
+      table.organizationId,
+      table.userId
+    ),
     membership: foreignKey({
       name: "personal_integration_connection_member_fk",
       columns: [table.organizationId, table.userId],
-      foreignColumns: [organizationMember.organizationId, organizationMember.userId],
+      foreignColumns: [
+        organizationMember.organizationId,
+        organizationMember.userId,
+      ],
     }).onDelete("cascade"),
   })
 );
@@ -479,7 +491,9 @@ export const studioProject = pgTable(
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => ({
-    orgIndex: index("StudioProject_organizationId_idx").on(table.organizationId),
+    orgIndex: index("StudioProject_organizationId_idx").on(
+      table.organizationId
+    ),
   })
 );
 
@@ -523,13 +537,11 @@ export const mediaJob = pgTable(
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => ({
-    organizationCreatedAtIndex: index("MediaJob_organizationId_createdAt_idx").on(
-      table.organizationId,
-      table.createdAt
-    ),
+    organizationCreatedAtIndex: index(
+      "MediaJob_organizationId_createdAt_idx"
+    ).on(table.organizationId, table.createdAt),
   })
 );
-
 
 /**
  * A customer's media: what they uploaded and what the studio derived from it.
@@ -561,7 +573,10 @@ export const studioSpendApproval = pgTable(
     /** The ceiling this approval permits, in USD. A cost above it is a refusal, never a rounding. */
     maxCostUsd: numeric("maxCostUsd", { precision: 10, scale: 4 }).notNull(),
     /** What it was quoted at, kept so a later price change is visible rather than silent. */
-    quotedCostUsd: numeric("quotedCostUsd", { precision: 10, scale: 4 }).notNull(),
+    quotedCostUsd: numeric("quotedCostUsd", {
+      precision: 10,
+      scale: 4,
+    }).notNull(),
     /** pending | approved | consumed | revoked | uncertain */
     status: varchar("status", { length: 16 }).notNull().default("pending"),
     /** A caller's own key for this request, unique per workspace, so a retried request cannot double-book. */
@@ -581,10 +596,9 @@ export const studioSpendApproval = pgTable(
       table.status,
       table.createdAt
     ),
-    idempotencyUnique: uniqueIndex("StudioSpendApproval_org_idempotency_key").on(
-      table.organizationId,
-      table.idempotencyKey
-    ),
+    idempotencyUnique: uniqueIndex(
+      "StudioSpendApproval_org_idempotency_key"
+    ).on(table.organizationId, table.idempotencyKey),
   })
 );
 
@@ -611,7 +625,10 @@ export const studioAsset = pgTable(
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => ({
-    orgCreated: index("StudioAsset_org_created_idx").on(table.organizationId, table.createdAt),
+    orgCreated: index("StudioAsset_org_created_idx").on(
+      table.organizationId,
+      table.createdAt
+    ),
     project: index("StudioAsset_project_idx").on(table.projectId),
   })
 );
@@ -633,7 +650,9 @@ export const project = pgTable(
   },
   (table) => ({
     subdomainUnique: unique("Project_subdomain_unique").on(table.subdomain),
-    organizationIdx: index("Project_organizationId_idx").on(table.organizationId),
+    organizationIdx: index("Project_organizationId_idx").on(
+      table.organizationId
+    ),
   })
 );
 
@@ -659,14 +678,19 @@ export const agentProject = pgTable(
     // The brief the customer gave, kept exactly as entered so the project can be re-read later.
     brief: json("brief").$type<Record<string, unknown>>(),
     // The hosted site this project produced, when it produced one.
-    siteProjectId: uuid("siteProjectId").references(() => project.id, { onDelete: "set null" }),
+    siteProjectId: uuid("siteProjectId").references(() => project.id, {
+      onDelete: "set null",
+    }),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => ({
     orgIdx: index("AgentProject_organizationId_idx").on(table.organizationId),
-    nameUnique: unique("AgentProject_organizationId_name_key").on(table.organizationId, table.name),
+    nameUnique: unique("AgentProject_organizationId_name_key").on(
+      table.organizationId,
+      table.name
+    ),
     siteIdx: index("AgentProject_siteProjectId_idx").on(table.siteProjectId),
   })
 );
@@ -677,17 +701,28 @@ export const workspaceSkill = pgTable(
   "WorkspaceSkill",
   {
     id: uuid("id").primaryKey().notNull().defaultRandom(),
-    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 64 }).notNull(),
     description: text("description").notNull(),
     instructions: text("instructions").notNull(),
     enabled: boolean("enabled").notNull().default(true),
-    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid("createdBy").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => ({
-    nameUnique: unique("WorkspaceSkill_organizationId_name_key").on(table.organizationId, table.name),
+    nameUnique: unique("WorkspaceSkill_organizationId_name_key").on(
+      table.organizationId,
+      table.name
+    ),
   })
 );
 
@@ -697,23 +732,34 @@ export const workspaceSecret = pgTable(
   "WorkspaceSecret",
   {
     id: uuid("id").primaryKey().notNull().defaultRandom(),
-    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 64 }).notNull(),
     encryptedValue: text("encryptedValue").notNull(),
-    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
-    /** Trusted writer of the current value; legacy rows require an explicit re-save. */
-    lastModifiedBy: uuid("lastModifiedBy"),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid("createdBy").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     lastUsedAt: timestamp("lastUsedAt", { withTimezone: true }),
   },
   (table) => ({
-    nameUnique: unique("WorkspaceSecret_organizationId_name_key").on(table.organizationId, table.name),
+    nameUnique: unique("WorkspaceSecret_organizationId_name_key").on(
+      table.organizationId,
+      table.name
+    ),
   })
 );
 
 export const workspaceSecretSettings = pgTable("WorkspaceSecretSettings", {
-  organizationId: uuid("organizationId").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  organizationId: uuid("organizationId")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
   detectionEnabled: boolean("detectionEnabled").notNull().default(true),
 });
 
@@ -734,25 +780,39 @@ export const browserSession = pgTable(
   {
     id: uuid("id").primaryKey().notNull().defaultRandom(),
     organizationId: varchar("organizationId", { length: 64 }).notNull(),
-    projectId: uuid("projectId").references(() => agentProject.id, { onDelete: "cascade" }),
-    taskId: uuid("taskId").references(() => agentTask.id, { onDelete: "set null" }),
+    projectId: uuid("projectId").references(() => agentProject.id, {
+      onDelete: "cascade",
+    }),
+    taskId: uuid("taskId").references(() => agentTask.id, {
+      onDelete: "set null",
+    }),
     ownerId: varchar("ownerId", { length: 64 }).notNull(),
     status: varchar("status", { length: 24 }).notNull().default("created"),
     startUrl: text("startUrl"),
     currentUrl: text("currentUrl"),
     currentTitle: text("currentTitle"),
-    controlHolder: varchar("controlHolder", { length: 16 }).notNull().default("agent"),
+    controlHolder: varchar("controlHolder", { length: 16 })
+      .notNull()
+      .default("agent"),
     pendingApprovalId: uuid("pendingApprovalId"),
     lastError: text("lastError"),
     stepCount: integer("stepCount").notNull().default(0),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     startedAt: timestamp("startedAt", { withTimezone: true }),
     lastSeenAt: timestamp("lastSeenAt", { withTimezone: true }),
-    expiresAt: timestamp("expiresAt", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expiresAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     endedAt: timestamp("endedAt", { withTimezone: true }),
   },
   (table) => ({
-    orgStatusIdx: index("BrowserSession_org_status_idx").on(table.organizationId, table.status, table.createdAt),
+    orgStatusIdx: index("BrowserSession_org_status_idx").on(
+      table.organizationId,
+      table.status,
+      table.createdAt
+    ),
   })
 );
 
@@ -768,11 +828,19 @@ export const browserEvent = pgTable(
     kind: varchar("kind", { length: 32 }).notNull(),
     actor: varchar("actor", { length: 16 }).notNull().default("agent"),
     detail: jsonb("detail").notNull().default({}),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => ({
-    sessionSeqKey: uniqueIndex("BrowserEvent_session_seq_key").on(table.sessionId, table.seq),
-    orgCreatedIdx: index("BrowserEvent_org_created_idx").on(table.organizationId, table.createdAt),
+    sessionSeqKey: uniqueIndex("BrowserEvent_session_seq_key").on(
+      table.sessionId,
+      table.seq
+    ),
+    orgCreatedIdx: index("BrowserEvent_org_created_idx").on(
+      table.organizationId,
+      table.createdAt
+    ),
   })
 );
 
@@ -789,10 +857,15 @@ export const browserEvidence = pgTable(
     title: text("title"),
     path: text("path").notNull(),
     bytes: integer("bytes").notNull().default(0),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => ({
-    sessionCreatedIdx: index("BrowserEvidence_session_created_idx").on(table.sessionId, table.createdAt),
+    sessionCreatedIdx: index("BrowserEvidence_session_created_idx").on(
+      table.sessionId,
+      table.createdAt
+    ),
   })
 );
 
@@ -804,13 +877,17 @@ export const projectDocument = pgTable(
     projectId: uuid("projectId")
       .notNull()
       .references(() => agentProject.id, { onDelete: "cascade" }),
-    taskId: uuid("taskId").references(() => agentTask.id, { onDelete: "set null" }),
+    taskId: uuid("taskId").references(() => agentTask.id, {
+      onDelete: "set null",
+    }),
     title: varchar("title", { length: 200 }).notNull(),
     format: varchar("format", { length: 16 }).notNull().default("markdown"),
     body: text("body").notNull(),
     bytes: integer("bytes").notNull().default(0),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => ({
     orgProjectIdx: index("ProjectDocument_org_project_created_idx").on(
@@ -868,10 +945,18 @@ export const agentIdentity = pgTable(
       .notNull()
       .default("unclaimed"),
     scopes: json("scopes").$type<string[]>().notNull().default([]),
-    updateWithoutApproval: boolean("updateWithoutApproval").notNull().default(true),
-    deleteWithoutApproval: boolean("deleteWithoutApproval").notNull().default(false),
-    sendMessagesWithoutApproval: boolean("sendMessagesWithoutApproval").notNull().default(false),
-    environment: varchar("environment", { length: 24 }).notNull().default("production"),
+    updateWithoutApproval: boolean("updateWithoutApproval")
+      .notNull()
+      .default(true),
+    deleteWithoutApproval: boolean("deleteWithoutApproval")
+      .notNull()
+      .default(false),
+    sendMessagesWithoutApproval: boolean("sendMessagesWithoutApproval")
+      .notNull()
+      .default(false),
+    environment: varchar("environment", { length: 24 })
+      .notNull()
+      .default("production"),
     status: varchar("status", { length: 24 }).notNull().default("active"),
     // Nullable on purpose: null means "use the deployment default", which is what every
     // agent did before this column existed.
@@ -882,7 +967,9 @@ export const agentIdentity = pgTable(
     allowedTools: json("allowedTools").$type<string[]>(),
     instructions: text("instructions"),
     // Which project this agent works on. Null means it is not attached to one yet.
-    projectId: uuid("projectId").references(() => agentProject.id, { onDelete: "set null" }),
+    projectId: uuid("projectId").references(() => agentProject.id, {
+      onDelete: "set null",
+    }),
     lastSeenAt: timestamp("lastSeenAt"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
@@ -903,11 +990,15 @@ export const agentTemplateLink = pgTable(
     organizationId: varchar("organizationId", { length: 64 }).notNull(),
     tokenHash: varchar("tokenHash", { length: 64 }).notNull().unique(),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     revokedAt: timestamp("revokedAt", { withTimezone: true }),
   },
   (table) => ({
-    organizationIdx: index("AgentTemplateLink_organizationId_idx").on(table.organizationId),
+    organizationIdx: index("AgentTemplateLink_organizationId_idx").on(
+      table.organizationId
+    ),
   })
 );
 
@@ -919,22 +1010,35 @@ export const agentSchedule = pgTable(
     agentId: uuid("agentId"),
     title: varchar("title", { length: 200 }).notNull(),
     instruction: text("instruction").notNull(),
-    tool: varchar("tool", { length: 64 }).notNull().default("github_repo_inspect"),
+    tool: varchar("tool", { length: 64 })
+      .notNull()
+      .default("github_repo_inspect"),
     cronExpression: varchar("cronExpression", { length: 64 }).notNull(),
-    timezone: varchar("timezone", { length: 64 }).notNull().default("Asia/Dubai"),
+    timezone: varchar("timezone", { length: 64 })
+      .notNull()
+      .default("Asia/Dubai"),
     enabled: boolean("enabled").notNull().default(true),
-    missedRunPolicy: varchar("missedRunPolicy", { length: 16 }).notNull().default("skip"),
-    projectId: uuid("projectId").references(() => agentProject.id, { onDelete: "set null" }),
+    missedRunPolicy: varchar("missedRunPolicy", { length: 16 })
+      .notNull()
+      .default("skip"),
+    projectId: uuid("projectId").references(() => agentProject.id, {
+      onDelete: "set null",
+    }),
     nextRunAt: timestamp("nextRunAt", { withTimezone: true }),
     lastRunAt: timestamp("lastRunAt", { withTimezone: true }),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
-    // Full authenticated creator; legacy schedules remain null and cannot use personal accounts.
-    actorUserId: uuid("actorUserId"),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => ({
-    orgNextIdx: index("AgentSchedule_org_next_idx").on(table.organizationId, table.nextRunAt),
+    orgNextIdx: index("AgentSchedule_org_next_idx").on(
+      table.organizationId,
+      table.nextRunAt
+    ),
   })
 );
 
@@ -952,11 +1056,18 @@ export const agentLaunchPlan = pgTable(
     // from them, never stored, so the two cannot disagree.
     steps: json("steps").notNull().default({}),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => ({
-    orgCreatedIdx: index("AgentLaunchPlan_org_created_idx").on(table.organizationId, table.createdAt),
+    orgCreatedIdx: index("AgentLaunchPlan_org_created_idx").on(
+      table.organizationId,
+      table.createdAt
+    ),
   })
 );
 
@@ -974,7 +1085,9 @@ export const agentTask = pgTable(
     }),
     priority: varchar("priority", { length: 16 }).notNull().default("normal"),
     dependencies: json("dependencies").$type<string[]>().notNull().default([]),
-    environment: varchar("environment", { length: 24 }).notNull().default("production"),
+    environment: varchar("environment", { length: 24 })
+      .notNull()
+      .default("production"),
     status: varchar("status", { length: 24 }).notNull().default("pending"),
     evidence: text("evidence"),
     // Which recurring schedule produced this row, and for which slot. The pair is unique
@@ -984,7 +1097,9 @@ export const agentTask = pgTable(
     payload: json("payload").$type<Record<string, unknown>>(),
     approvalRequired: boolean("approvalRequired").notNull().default(false),
     // Which project this work belongs to. Evidence is read back through the task's executions.
-    projectId: uuid("projectId").references(() => agentProject.id, { onDelete: "set null" }),
+    projectId: uuid("projectId").references(() => agentProject.id, {
+      onDelete: "set null",
+    }),
     rollbackPlan: text("rollbackPlan"),
     claimedAt: timestamp("claimedAt"),
     reportedAt: timestamp("reportedAt"),
@@ -1006,14 +1121,18 @@ export const agentDecision = pgTable(
   "AgentDecision",
   {
     id: uuid("id").primaryKey().notNull().defaultRandom(),
-    agentId: uuid("agentId").references(() => agentIdentity.id, { onDelete: "set null" }),
+    agentId: uuid("agentId").references(() => agentIdentity.id, {
+      onDelete: "set null",
+    }),
     title: varchar("title", { length: 200 }).notNull(),
     body: text("body").notNull(),
     organizationId: varchar("organizationId", { length: 64 })
       .notNull()
       .default("unclaimed"),
     state: varchar("state", { length: 24 }).notNull().default("PROPOSED"),
-    taskId: uuid("taskId").references(() => agentTask.id, { onDelete: "set null" }),
+    taskId: uuid("taskId").references(() => agentTask.id, {
+      onDelete: "set null",
+    }),
     approvalId: uuid("approvalId"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
@@ -1022,7 +1141,9 @@ export const agentDecision = pgTable(
     stateIdx: index("AgentDecision_state_idx").on(table.state),
     // One decision record per approval, enforced by the database rather than by
     // the code path that happens to write it.
-    approvalIdx: uniqueIndex("AgentDecision_approvalId_key").on(table.approvalId),
+    approvalIdx: uniqueIndex("AgentDecision_approvalId_key").on(
+      table.approvalId
+    ),
   })
 );
 
@@ -1033,8 +1154,12 @@ export const agentExecution = pgTable(
     taskId: uuid("taskId")
       .notNull()
       .references(() => agentTask.id, { onDelete: "cascade" }),
-    organizationId: varchar("organizationId", { length: 64 }).notNull().default("unclaimed"),
-    agentId: uuid("agentId").references(() => agentIdentity.id, { onDelete: "set null" }),
+    organizationId: varchar("organizationId", { length: 64 })
+      .notNull()
+      .default("unclaimed"),
+    agentId: uuid("agentId").references(() => agentIdentity.id, {
+      onDelete: "set null",
+    }),
     tool: varchar("tool", { length: 64 }).notNull(),
     attempt: integer("attempt").notNull().default(1),
     status: varchar("status", { length: 24 }).notNull().default("running"),
@@ -1060,7 +1185,10 @@ export const agentExecution = pgTable(
     idempotency: uniqueIndex("AgentExecution_idempotencyKey_key")
       .on(table.idempotencyKey)
       .where(sql`"idempotencyKey" IS NOT NULL`),
-    orgStatus: index("AgentExecution_org_status_idx").on(table.organizationId, table.status),
+    orgStatus: index("AgentExecution_org_status_idx").on(
+      table.organizationId,
+      table.status
+    ),
   })
 );
 
@@ -1088,7 +1216,9 @@ export const agentApproval = pgTable(
   "AgentApproval",
   {
     id: uuid("id").primaryKey().notNull().defaultRandom(),
-    taskId: uuid("taskId").references(() => agentTask.id, { onDelete: "cascade" }),
+    taskId: uuid("taskId").references(() => agentTask.id, {
+      onDelete: "cascade",
+    }),
     requestedBy: uuid("requestedBy").references(() => agentIdentity.id, {
       onDelete: "set null",
     }),
@@ -1111,7 +1241,9 @@ export const agentDeployment = pgTable(
   "AgentDeployment",
   {
     id: uuid("id").primaryKey().notNull().defaultRandom(),
-    environment: varchar("environment", { length: 24 }).notNull().default("production"),
+    environment: varchar("environment", { length: 24 })
+      .notNull()
+      .default("production"),
     organizationId: varchar("organizationId", { length: 64 })
       .notNull()
       .default("unclaimed"),
@@ -1119,12 +1251,16 @@ export const agentDeployment = pgTable(
     deploymentId: varchar("deploymentId", { length: 120 }),
     status: varchar("status", { length: 24 }).notNull().default("pending"),
     notes: text("notes"),
-    agentId: uuid("agentId").references(() => agentIdentity.id, { onDelete: "set null" }),
+    agentId: uuid("agentId").references(() => agentIdentity.id, {
+      onDelete: "set null",
+    }),
     rollbackOf: uuid("rollbackOf"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => ({
-    orgIdx: index("AgentDeployment_organizationId_idx").on(table.organizationId),
+    orgIdx: index("AgentDeployment_organizationId_idx").on(
+      table.organizationId
+    ),
     envIdx: index("AgentDeployment_environment_idx").on(table.environment),
   })
 );
@@ -1158,7 +1294,9 @@ export const mailAddress = pgTable(
   (table) => ({
     localPartKey: unique("MailAddress_localPart_key").on(table.localPart),
     addressKey: unique("MailAddress_address_key").on(table.address),
-    organizationIndex: index("MailAddress_organizationId_idx").on(table.organizationId),
+    organizationIndex: index("MailAddress_organizationId_idx").on(
+      table.organizationId
+    ),
     userIndex: index("MailAddress_userId_idx").on(table.userId),
   })
 );
@@ -1225,7 +1363,11 @@ export const mailDraft = pgTable(
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => ({
-    ownerIndex: index("MailDraft_owner_idx").on(table.organizationId, table.userId, table.status),
+    ownerIndex: index("MailDraft_owner_idx").on(
+      table.organizationId,
+      table.userId,
+      table.status
+    ),
   })
 );
 
@@ -1399,7 +1541,10 @@ export const tiktokPublishEvent = pgTable(
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => ({
-    jobIndex: index("TikTokPublishEvent_job_idx").on(table.jobId, table.createdAt),
+    jobIndex: index("TikTokPublishEvent_job_idx").on(
+      table.jobId,
+      table.createdAt
+    ),
   })
 );
 
@@ -1449,7 +1594,9 @@ export const platformFlag = pgTable(
     key: varchar("key", { length: 64 }).primaryKey().notNull(),
     value: jsonb("value").notNull().default({}),
     note: text("note"),
-    updatedBy: uuid("updatedBy").references(() => user.id, { onDelete: "set null" }),
+    updatedBy: uuid("updatedBy").references(() => user.id, {
+      onDelete: "set null",
+    }),
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => ({
@@ -1468,7 +1615,9 @@ export const agentChannel = pgTable(
   "AgentChannel",
   {
     id: uuid("id").primaryKey().notNull().defaultRandom(),
-    organizationId: uuid("organizationId").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: uuid("organizationId")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     provider: varchar("provider", { length: 16 }).notNull(),
     externalId: varchar("externalId", { length: 64 }).notNull(),
     displayName: varchar("displayName", { length: 120 }),
@@ -1476,17 +1625,24 @@ export const agentChannel = pgTable(
     enabled: boolean("enabled").notNull().default(true),
     messageCount: integer("messageCount").notNull().default(0),
     lastSeenAt: timestamp("lastSeenAt", { withTimezone: true }),
-    createdBy: uuid("createdBy").references(() => user.id, { onDelete: "set null" }),
-    createdAt: timestamp("createdAt", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updatedAt", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid("createdBy").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("createdAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updatedAt", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
   (table) => ({
-    senderUnique: unique("AgentChannel_organizationId_provider_externalId_key").on(
-      table.organizationId,
+    senderUnique: unique(
+      "AgentChannel_organizationId_provider_externalId_key"
+    ).on(table.organizationId, table.provider, table.externalId),
+    senderLookup: index("AgentChannel_provider_externalId_idx").on(
       table.provider,
       table.externalId
     ),
-    senderLookup: index("AgentChannel_provider_externalId_idx").on(table.provider, table.externalId),
   })
 );
 

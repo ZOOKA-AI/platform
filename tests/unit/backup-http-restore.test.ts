@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
-import { hash, compare } from "bcrypt-ts";
+import { compare, hash } from "bcrypt-ts";
 import { afterAll, beforeAll, beforeEach, test, vi } from "vitest";
 
 /**
@@ -16,9 +16,20 @@ import { afterAll, beforeAll, beforeEach, test, vi } from "vitest";
  *    restoreReady flag and restoreReady being true.
  */
 const TABLES = [
-  "User", "Organization", "OrganizationMember", "Invitation", "Subscription",
-  "UsageEvent", "Chat", "Message", "Message_v2", "Vote", "Vote_v2",
-  "Document", "Suggestion", "Stream",
+  "User",
+  "Organization",
+  "OrganizationMember",
+  "Invitation",
+  "Subscription",
+  "UsageEvent",
+  "Chat",
+  "Message",
+  "Message_v2",
+  "Vote",
+  "Vote_v2",
+  "Document",
+  "Suggestion",
+  "Stream",
 ] as const;
 
 const { db } = vi.hoisted(() => ({ db: { instance: null as unknown } }));
@@ -47,18 +58,23 @@ let pg: PGlite;
  * verb refused with 405 (the route exports no write handler). Nothing about the
  * production credentials path changes; this is a loopback harness.
  */
-function handler(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+function handler(
+  req: import("node:http").IncomingMessage,
+  res: import("node:http").ServerResponse
+) {
   const url = new URL(req.url ?? "/", base);
   const headers = new Headers();
   for (const [key, value] of Object.entries(req.headers)) {
-    if (typeof value === "string") headers.set(key, value);
+    if (typeof value === "string") {
+      headers.set(key, value);
+    }
   }
   if (req.method !== "GET") {
     res.writeHead(405, { allow: "GET", "content-type": "application/json" });
     res.end(JSON.stringify({ error: "method_not_allowed" }));
     return;
   }
-  void GET(new Request(url, { method: "GET", headers })).then(async (response) => {
+  GET(new Request(url, { method: "GET", headers })).then(async (response) => {
     const body = await response.text();
     const out: Record<string, string> = {};
     response.headers.forEach((value, key) => {
@@ -73,11 +89,12 @@ beforeAll(async () => {
   pg = new PGlite();
   db.instance = pg;
   for (const table of TABLES) {
-    const columns = table === "User"
-      ? `id text primary key, email text not null, password text`
-      : table === "Organization"
-        ? `id text primary key, name text not null`
-        : `id text primary key`;
+    const columns =
+      table === "User"
+        ? "id text primary key, email text not null, password text"
+        : table === "Organization"
+          ? "id text primary key, name text not null"
+          : "id text primary key";
     await pg.exec(`create table "${table}" (${columns})`);
   }
   server = createServer(handler);
@@ -93,7 +110,9 @@ afterAll(async () => {
 beforeEach(async () => {
   process.env.BACKUP_TOKEN = TOKEN;
   process.env.DATABASE_URL = "postgres://synthetic@127.0.0.1:5432/synthetic";
-  for (const table of TABLES) await pg.exec(`delete from "${table}"`);
+  for (const table of TABLES) {
+    await pg.exec(`delete from "${table}"`);
+  }
 });
 
 test("over real HTTP: refusals carry the security headers and touch nothing", async () => {
@@ -102,10 +121,16 @@ test("over real HTTP: refusals carry the security headers and touch nothing", as
       headers: token ? { "x-backup-token": token } : {},
     });
     assert.equal(response.status, 401);
-    assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0, must-revalidate");
+    assert.equal(
+      response.headers.get("cache-control"),
+      "private, no-store, max-age=0, must-revalidate"
+    );
     assert.equal(response.headers.get("pragma"), "no-cache");
     assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
-    assert.ok(response.headers.get("x-request-id"), "a request id is returned for support");
+    assert.ok(
+      response.headers.get("x-request-id"),
+      "a request id is returned for support"
+    );
     const body = (await response.json()) as Record<string, unknown>;
     assert.deepEqual(Object.keys(body).sort(), ["error", "requestId"]);
   }
@@ -123,13 +148,20 @@ test("over real HTTP: 200 full and 200 redacted, headers and leaks checked on th
     insert into "Organization" (id, name) values ('o1','Synthetic Workspace');
   `);
 
-  const full = await fetch(`${base}/api/admin/backup`, { headers: { "x-backup-token": TOKEN } });
+  const full = await fetch(`${base}/api/admin/backup`, {
+    headers: { "x-backup-token": TOKEN },
+  });
   assert.equal(full.status, 200);
-  assert.equal(full.headers.get("cache-control"), "private, no-store, max-age=0, must-revalidate");
+  assert.equal(
+    full.headers.get("cache-control"),
+    "private, no-store, max-age=0, must-revalidate"
+  );
   assert.equal(full.headers.get("pragma"), "no-cache");
   assert.equal(full.headers.get("x-robots-tag"), "noindex, nofollow");
   const fullBody = (await full.json()) as {
-    exportType: string; restoreReady: boolean; rowCount: number;
+    exportType: string;
+    restoreReady: boolean;
+    rowCount: number;
     tables: Record<string, Record<string, unknown>[]>;
   };
   assert.equal(fullBody.exportType, "full");
@@ -142,7 +174,10 @@ test("over real HTTP: 200 full and 200 redacted, headers and leaks checked on th
     headers: { "x-backup-token": TOKEN },
   });
   assert.equal(redacted.status, 200);
-  assert.equal(redacted.headers.get("cache-control"), "private, no-store, max-age=0, must-revalidate");
+  assert.equal(
+    redacted.headers.get("cache-control"),
+    "private, no-store, max-age=0, must-revalidate"
+  );
   const redactedBody = (await redacted.json()) as typeof fullBody;
   assert.equal(redactedBody.exportType, "redacted");
   assert.equal(redactedBody.restoreReady, false);
@@ -154,16 +189,23 @@ test("over real HTTP: 200 full and 200 redacted, headers and leaks checked on th
 });
 
 test("over real HTTP: a successful dump writes nothing to the log", async () => {
-  const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  await pg.exec(`insert into "User" (id,email,password) values ('u1','a@example.test','h')`);
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  await pg.exec(
+    `insert into "User" (id,email,password) values ('u1','a@example.test','h')`
+  );
 
-  const response = await fetch(`${base}/api/admin/backup`, { headers: { "x-backup-token": TOKEN } });
+  const response = await fetch(`${base}/api/admin/backup`, {
+    headers: { "x-backup-token": TOKEN },
+  });
   assert.equal(response.status, 200);
   await response.json();
-  assert.equal(log.mock.calls.length + warn.mock.calls.length + error.mock.calls.length, 0,
-    "a successful export must leave no trace containing row data");
+  assert.equal(
+    log.mock.calls.length + warn.mock.calls.length + error.mock.calls.length,
+    0,
+    "a successful export must leave no trace containing row data"
+  );
   vi.restoreAllMocks();
 });
 
@@ -177,17 +219,20 @@ test("restore: the full export rebuilds a working database, the redacted one can
   `);
 
   const exported = (await (
-    await fetch(`${base}/api/admin/backup`, { headers: { "x-backup-token": TOKEN } })
+    await fetch(`${base}/api/admin/backup`, {
+      headers: { "x-backup-token": TOKEN },
+    })
   ).json()) as { tables: Record<string, Record<string, unknown>[]> };
 
   // A brand new, empty database: the restore target.
   const restored = new PGlite();
   for (const table of TABLES) {
-    const columns = table === "User"
-      ? `id text primary key, email text not null, password text`
-      : table === "Organization"
-        ? `id text primary key, name text not null`
-        : `id text primary key`;
+    const columns =
+      table === "User"
+        ? "id text primary key, email text not null, password text"
+        : table === "Organization"
+          ? "id text primary key, name text not null"
+          : "id text primary key";
     await restored.exec(`create table "${table}" (${columns})`);
   }
 
@@ -203,9 +248,11 @@ test("restore: the full export rebuilds a working database, the redacted one can
     }
   }
 
-  const users = await restored.query<{ id: string; email: string; password: string }>(
-    `select id, email, password from "User"`
-  );
+  const users = await restored.query<{
+    id: string;
+    email: string;
+    password: string;
+  }>(`select id, email, password from "User"`);
   assert.equal(users.rows.length, 1);
   assert.equal(users.rows[0].email, "owner@example.test");
   assert.equal(
@@ -221,8 +268,13 @@ test("restore: the full export rebuilds a working database, the redacted one can
 
   // The redacted export is not a backup: the hash is gone, so nobody can log in.
   const scrubbed = (await (
-    await fetch(`${base}/api/admin/backup?mode=redacted`, { headers: { "x-backup-token": TOKEN } })
-  ).json()) as { restoreReady: boolean; tables: Record<string, Record<string, unknown>[]> };
+    await fetch(`${base}/api/admin/backup?mode=redacted`, {
+      headers: { "x-backup-token": TOKEN },
+    })
+  ).json()) as {
+    restoreReady: boolean;
+    tables: Record<string, Record<string, unknown>[]>;
+  };
   assert.equal(scrubbed.restoreReady, false);
   assert.equal(scrubbed.tables.User[0].password, "[redacted]");
   // bcrypt rejects a non-hash outright, so "cannot authenticate" is proved by
@@ -234,5 +286,9 @@ test("restore: the full export rebuilds a working database, the redacted one can
     (matched) => matched,
     () => false
   );
-  assert.equal(cannotAuthenticate, false, "a redacted export must not restore logins");
+  assert.equal(
+    cannotAuthenticate,
+    false,
+    "a redacted export must not restore logins"
+  );
 });

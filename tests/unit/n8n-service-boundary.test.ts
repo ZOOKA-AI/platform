@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { afterEach, beforeEach, test, vi } from "vitest";
 
 const { getToken } = vi.hoisted(() => ({ getToken: vi.fn() }));
 vi.mock("next-auth/jwt", () => ({ getToken }));
@@ -17,9 +17,14 @@ import { proxy } from "@/proxy";
 
 const ORIGIN = "https://zooka-ai.com";
 const TARGET = "/api/integrations/n8n/tiktok/run";
-const passes = (response: Response) => response.headers.get("x-middleware-next") === "1";
+const passes = (response: Response) =>
+  response.headers.get("x-middleware-next") === "1";
 
-function call(path: string, method = "POST", headers: Record<string, string> = {}) {
+function call(
+  path: string,
+  method = "POST",
+  headers: Record<string, string> = {}
+) {
   return proxy(new NextRequest(`${ORIGIN}${path}`, { method, headers }));
 }
 
@@ -33,7 +38,11 @@ afterEach(() => {
 
 test("the scheduler's own call reaches the handler without a session", async () => {
   const response = await call(TARGET, "POST", { "x-n8n-secret": "whatever" });
-  assert.equal(passes(response), true, "the request must reach the route, which checks the secret");
+  assert.equal(
+    passes(response),
+    true,
+    "the request must reach the route, which checks the secret"
+  );
 });
 
 test("the same path refuses every other method", async () => {
@@ -60,7 +69,11 @@ test("neighbouring n8n routes keep the session gate", async () => {
   ];
   for (const path of guarded) {
     const response = await call(path, "POST");
-    assert.equal(response.status, 401, `${path} must stay behind the session gate`);
+    assert.equal(
+      response.status,
+      401,
+      `${path} must stay behind the session gate`
+    );
   }
 });
 
@@ -77,7 +90,11 @@ test("nothing else in the API opened up with this change", async () => {
   ];
   for (const path of guarded) {
     const response = await call(path, "POST");
-    assert.notEqual(passes(response), true, `${path} must not be passed through`);
+    assert.notEqual(
+      passes(response),
+      true,
+      `${path} must not be passed through`
+    );
   }
 });
 
@@ -98,7 +115,11 @@ test("the machine exemptions that already existed are unchanged", async () => {
   ];
   for (const path of exempt) {
     const response = await call(path, "POST");
-    assert.equal(passes(response), true, `${path} is a documented machine exemption`);
+    assert.equal(
+      passes(response),
+      true,
+      `${path} is a documented machine exemption`
+    );
   }
 });
 
@@ -107,7 +128,10 @@ test("only an authenticated growth machine POST reaches the report handler", asy
   vi.stubEnv("N8N_GROWTH_REPORT_SECRET", "growth-secret");
   vi.stubEnv("N8N_WEBHOOK_SECRET", "publishing-secret");
   for (const candidate of ["wrong", "publishing-secret", "growth"]) {
-    assert.equal((await call(REPORT, "POST", { "x-n8n-secret": candidate })).status, 401);
+    assert.equal(
+      (await call(REPORT, "POST", { "x-n8n-secret": candidate })).status,
+      401
+    );
   }
   assert.equal((await call(REPORT, "POST")).status, 401);
   const headers = { "x-n8n-secret": "growth-secret" };

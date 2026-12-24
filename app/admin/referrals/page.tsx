@@ -1,19 +1,20 @@
-import { Suspense } from "react";
 import { sql } from "drizzle-orm";
-import { requirePlatformRole } from "@/lib/auth/platform-role";
-import { addAffiliateAction } from "./actions";
-import { db } from "@/lib/db/queries";
-import { affiliate } from "@/lib/db/schema";
+import { Suspense } from "react";
 import { getReferralReport } from "@/lib/affiliate";
-import { referralEvent } from "@/lib/db/schema";
+import { requirePlatformRole } from "@/lib/auth/platform-role";
+import { db } from "@/lib/db/queries";
+import { affiliate, referralEvent } from "@/lib/db/schema";
+import { addAffiliateAction } from "./actions";
 
-type PageProps = {
+interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-};
+}
 
 export default function AdminReferralsPage({ searchParams }: PageProps) {
   return (
-    <Suspense fallback={<main className="p-8 text-sm">Loading referral report…</main>}>
+    <Suspense
+      fallback={<main className="p-8 text-sm">Loading referral report…</main>}
+    >
       <AdminReferralsContent searchParams={searchParams} />
     </Suspense>
   );
@@ -28,8 +29,8 @@ async function AdminReferralsContent({ searchParams }: PageProps) {
   if (!admin) {
     return (
       <main className="mx-auto max-w-xl p-8">
-        <h1 className="font-semibold text-xl">Not authorized</h1>
-        <p className="mt-2 text-muted-foreground text-sm">
+        <h1 className="text-xl font-semibold">Not authorized</h1>
+        <p className="text-muted-foreground mt-2 text-sm">
           Referral analytics are for platform administrators only.
         </p>
       </main>
@@ -57,16 +58,20 @@ async function AdminReferralsContent({ searchParams }: PageProps) {
   const subs = Number(summary?.subscriptions ?? 0);
   const totalMrrCents = rows.reduce((sum, r) => sum + r.mrrCents, 0);
   const totalCommissionCents = rows.reduce(
-    (sum, r) => sum + Math.round((r.mrrCents * (pctByCode.get(r.code) ?? 20)) / 100),
+    (sum, r) =>
+      sum + Math.round((r.mrrCents * (pctByCode.get(r.code) ?? 20)) / 100),
     0
   );
 
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-6 p-6 py-10">
       <header className="flex flex-col gap-1">
-        <h1 className="font-semibold text-2xl">Zooka referral &amp; affiliate report</h1>
+        <h1 className="text-2xl font-semibold">
+          Zooka referral &amp; affiliate report
+        </h1>
         <p className="text-muted-foreground text-sm">
-          Funnel: visitors, signups, paying subscribers, and commission per partner code.
+          Funnel: visitors, signups, paying subscribers, and commission per
+          partner code.
         </p>
       </header>
 
@@ -96,7 +101,7 @@ async function AdminReferralsContent({ searchParams }: PageProps) {
       </section>
 
       <section className="flex flex-col gap-2">
-        <h2 className="font-semibold text-lg">Per partner code</h2>
+        <h2 className="text-lg font-semibold">Per partner code</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-muted-foreground">
@@ -113,9 +118,9 @@ async function AdminReferralsContent({ searchParams }: PageProps) {
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td className="p-2 text-muted-foreground" colSpan={7}>
-                    No referral activity yet. Share a link like
-                    /r/CODE to start tracking.
+                  <td className="text-muted-foreground p-2" colSpan={7}>
+                    No referral activity yet. Share a link like /r/CODE to start
+                    tracking.
                   </td>
                 </tr>
               )}
@@ -145,24 +150,47 @@ async function AdminReferralsContent({ searchParams }: PageProps) {
       </section>
 
       {admin.role === "super_admin" ? (
-        <form action={addAffiliateAction} className="flex flex-wrap items-end gap-2 rounded-lg border p-3 text-sm">
+        <form
+          action={addAffiliateAction}
+          className="flex flex-wrap items-end gap-2 rounded-lg border p-3 text-sm"
+        >
           <label className="flex flex-col gap-1">
             Code
-            <input className="rounded border bg-transparent px-2 py-1" name="code" required />
+            <input
+              className="rounded border bg-transparent px-2 py-1"
+              name="code"
+              required
+            />
           </label>
           <label className="flex flex-col gap-1">
             Name
-            <input className="rounded border bg-transparent px-2 py-1" name="name" />
+            <input
+              className="rounded border bg-transparent px-2 py-1"
+              name="name"
+            />
           </label>
           <label className="flex flex-col gap-1">
             Platform
-            <input className="rounded border bg-transparent px-2 py-1" name="platform" />
+            <input
+              className="rounded border bg-transparent px-2 py-1"
+              name="platform"
+            />
           </label>
           <label className="flex flex-col gap-1">
             Commission %
-            <input className="w-20 rounded border bg-transparent px-2 py-1" defaultValue="20" name="pct" type="number" min="0" max="100" />
+            <input
+              className="w-20 rounded border bg-transparent px-2 py-1"
+              defaultValue="20"
+              max="100"
+              min="0"
+              name="pct"
+              type="number"
+            />
           </label>
-          <button className="rounded bg-primary px-3 py-1.5 text-primary-foreground" type="submit">
+          <button
+            className="bg-primary text-primary-foreground rounded px-3 py-1.5"
+            type="submit"
+          >
             Create or update partner
           </button>
         </form>
@@ -181,7 +209,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border p-4">
       <p className="text-muted-foreground text-xs">{label}</p>
-      <p className="font-semibold text-xl">{value}</p>
+      <p className="text-xl font-semibold">{value}</p>
     </div>
   );
 }

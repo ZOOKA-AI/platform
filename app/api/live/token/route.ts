@@ -5,7 +5,11 @@ import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getChatById } from "@/lib/db/queries";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { createAccessToken, readLiveConfig, roomNameFor } from "@/lib/live/token";
+import {
+  createAccessToken,
+  readLiveConfig,
+  roomNameFor,
+} from "@/lib/live/token";
 
 /**
  * Mint a room token for the signed-in member of this workspace.
@@ -51,7 +55,7 @@ async function POSTHandler(request: Request) {
   if (!config.configured) {
     return Response.json(
       { configured: false, reason: config.reason },
-      { status: 503, headers: { "cache-control": "no-store" } },
+      { status: 503, headers: { "cache-control": "no-store" } }
     );
   }
 
@@ -95,7 +99,7 @@ async function POSTHandler(request: Request) {
       token,
       expiresAt,
     },
-    { headers: { "cache-control": "no-store" } },
+    { headers: { "cache-control": "no-store" } }
   );
 }
 

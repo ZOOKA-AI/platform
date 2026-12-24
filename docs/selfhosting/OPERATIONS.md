@@ -30,6 +30,7 @@ ALERT_WEBHOOK_URL=https://helmyharoon817979.n8n-wsk.com/webhook/zooka-alerts
 ## Backup
 
 ```bash
+BACKUP_ENCRYPTION_KEY="$(openssl rand -base64 32)"   # store outside the backup directory
 DATABASE_URL=postgres://zooka:...@localhost:5432/zooka \
 STORAGE_LOCAL_DIR=/var/lib/docker/volumes/zooka_storage/_data \
 BACKUP_DIR=/srv/backups \
@@ -37,8 +38,10 @@ deploy/scripts/backup.sh
 ```
 
 The script takes a `pg_dump -Fc` and a tar of the storage volume with the **same timestamp**,
-then verifies the dump by listing its table of contents, and refuses to finish quietly if
-there is no table data. Retention defaults to 14 days.
+encrypts both with AES-256-CBC (PBKDF2-SHA256, 200k iterations) using `BACKUP_ENCRYPTION_KEY`,
+then verifies them by decrypting and listing the dump's table of contents, and refuses to
+finish quietly if there is no table data. A missing key fails closed — no plaintext is
+written. Retention defaults to 14 days.
 
 Run it nightly from the host's cron, not from a container: a backup that only exists inside
 the thing it backs up is not a backup.
@@ -46,12 +49,16 @@ the thing it backs up is not a backup.
 ## Restore
 
 ```bash
-FORCE=0 deploy/scripts/restore.sh /srv/backups/20261116T010000Z postgres://zooka:...@scratch:5432/zooka_check
+BACKUP_ENCRYPTION_KEY=... FORCE=0 \
+  deploy/scripts/restore.sh /srv/backups/20261116T010000Z postgres://zooka:...@scratch:5432/zooka_check
 ```
 
-It refuses a non-empty target unless `FORCE=1`, restores with `--exit-on-error`, unpacks the
-files, and prints table and user counts. Practise this on a scratch database: the first time
-you run a restore should not be during an incident.
+It refuses a non-empty target unless `FORCE=1`, decrypts the artifacts, restores with
+`--exit-on-error`, unpacks the files, and prints table and user counts. Set
+`RESTORE_PRESERVE_OWNERSHIP=1` (as a superuser) to keep ownership and ACLs instead of
+`--no-owner --no-privileges`. Legacy plaintext backups require `ALLOW_UNENCRYPTED_RESTORE=1`.
+Practise this on a scratch database: the first time you run a restore should not be during
+an incident.
 
 ## Recovery scenarios
 

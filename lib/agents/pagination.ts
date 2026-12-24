@@ -16,13 +16,13 @@
  * then bound as a parameter, never concatenated into SQL.
  */
 
-export type Cursor = {
+export interface Cursor {
   /** Exact timestamp text, microseconds included. */
   stamp: string;
   /** Parsed form, for callers that want a date. Never used as the boundary. */
   createdAt: Date;
   id: string;
-};
+}
 
 const MAX_CURSOR_LENGTH = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,7 +43,9 @@ export function encodeCursor(createdAt: Date | string, id: string): string {
 
 /** Returns null for anything that is not a cursor this application issued. */
 export function decodeCursor(raw: string | null | undefined): Cursor | null {
-  if (!raw || raw.length > MAX_CURSOR_LENGTH) return null;
+  if (!raw || raw.length > MAX_CURSOR_LENGTH) {
+    return null;
+  }
 
   let decoded: string;
   try {
@@ -53,13 +55,19 @@ export function decodeCursor(raw: string | null | undefined): Cursor | null {
   }
 
   const split = decoded.lastIndexOf("|");
-  if (split <= 0) return null;
+  if (split <= 0) {
+    return null;
+  }
 
   const stamp = decoded.slice(0, split);
   const id = decoded.slice(split + 1);
   const parsed = new Date(stamp);
-  if (Number.isNaN(parsed.getTime())) return null;
-  if (!UUID.test(id)) return null;
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  if (!UUID.test(id)) {
+    return null;
+  }
 
   return { stamp, createdAt: parsed, id };
 }

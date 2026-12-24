@@ -67,12 +67,14 @@ export default defineConfig({
      * security suites are request-level and run once on Chrome. */
     {
       name: "firefox",
-      testMatch: /e2e\/(session-lifecycle|i18n-layout|error-handling)\.test\.ts/,
+      testMatch:
+        /e2e\/(session-lifecycle|i18n-layout|error-handling)\.test\.ts/,
       use: { ...devices["Desktop Firefox"] },
     },
     {
       name: "webkit",
-      testMatch: /e2e\/(session-lifecycle|i18n-layout|error-handling)\.test\.ts/,
+      testMatch:
+        /e2e\/(session-lifecycle|i18n-layout|error-handling)\.test\.ts/,
       use: { ...devices["Desktop Safari"] },
     },
 

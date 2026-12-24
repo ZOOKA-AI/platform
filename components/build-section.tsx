@@ -5,13 +5,13 @@ import { useState } from "react";
 
 type Lang = "ar" | "en";
 
-type BuildKind = {
+interface BuildKind {
   id: string;
   icon: string;
   title: Record<Lang, string>;
   hint: Record<Lang, string>;
   prompt: Record<Lang, string>;
-};
+}
 
 const KINDS: BuildKind[] = [
   {
@@ -28,7 +28,10 @@ const KINDS: BuildKind[] = [
     id: "app",
     icon: "📱",
     title: { ar: "تطبيق", en: "App" },
-    hint: { ar: "أداة داخلية لمهمة متكررة", en: "Internal tool for a repeated task" },
+    hint: {
+      ar: "أداة داخلية لمهمة متكررة",
+      en: "Internal tool for a repeated task",
+    },
     prompt: {
       ar: "أنشئ تطبيقًا داخليًا صغيرًا لهذه العملية: [وصف العملية]. حدّد الحقول المطلوبة والشاشات والخطوات، واذكر الافتراضات التي بنيت عليها.",
       en: "Build a small internal app for this process: [describe it]. Define the fields, screens and actions, and list your assumptions.",
@@ -38,7 +41,10 @@ const KINDS: BuildKind[] = [
     id: "store",
     icon: "🛒",
     title: { ar: "متجر", en: "Store" },
-    hint: { ar: "منتجات وطلبات عبر واتساب", en: "Products and WhatsApp orders" },
+    hint: {
+      ar: "منتجات وطلبات عبر واتساب",
+      en: "Products and WhatsApp orders",
+    },
     prompt: {
       ar: "أنشئ متجرًا صغيرًا حتى ١٢ منتجًا بأسعار بالدرهم، ونموذج طلب يرسل الطلب إلى واتساب.",
       en: "Build a small store with up to 12 products priced in AED and an order form that sends the order to WhatsApp.",
@@ -56,7 +62,11 @@ const KINDS: BuildKind[] = [
   },
 ];
 
-const TEMPLATES: { id: string; title: Record<Lang, string>; prompt: Record<Lang, string> }[] = [
+const TEMPLATES: {
+  id: string;
+  title: Record<Lang, string>;
+  prompt: Record<Lang, string>;
+}[] = [
   {
     id: "service-landing",
     title: { ar: "صفحة هبوط خدمة", en: "Service landing page" },
@@ -131,7 +141,7 @@ export function BuildSection({
         {KINDS.map((kind) => (
           <motion.button
             aria-label={kind.title[lang]}
-            className={`zk-neon-hover flex items-center gap-1.5 rounded-full border bg-background/70 px-3 py-1.5 font-medium text-sm backdrop-blur transition-colors hover:bg-muted/60 ${
+            className={`zk-neon-hover bg-background/70 hover:bg-muted/60 flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium backdrop-blur transition-colors ${
               active === kind.id ? "border-primary text-primary" : ""
             }`}
             data-testid={`build-kind-${kind.id}`}
@@ -152,7 +162,7 @@ export function BuildSection({
         <button
           aria-controls="build-templates"
           aria-expanded={open}
-          className="flex size-8 items-center justify-center rounded-full border bg-background/70 text-muted-foreground backdrop-blur transition-colors hover:text-foreground"
+          className="bg-background/70 text-muted-foreground hover:text-foreground flex size-8 items-center justify-center rounded-full border backdrop-blur transition-colors"
           data-testid="build-section-toggle"
           onClick={() => setOpen((value) => !value)}
           title={isArabic ? "قوالب جاهزة" : "Ready templates"}
@@ -182,7 +192,7 @@ export function BuildSection({
           <div className="mt-3 flex flex-wrap justify-center gap-2 pb-1">
             {TEMPLATES.map((template) => (
               <button
-                className="rounded-full border bg-background/70 px-3 py-1.5 text-xs backdrop-blur transition-colors hover:bg-muted/60"
+                className="bg-background/70 hover:bg-muted/60 rounded-full border px-3 py-1.5 text-xs backdrop-blur transition-colors"
                 data-testid={`build-template-${template.id}`}
                 key={template.id}
                 onClick={() => onSelectPrompt(template.prompt[lang])}

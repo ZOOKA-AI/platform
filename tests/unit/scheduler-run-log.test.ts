@@ -11,12 +11,14 @@ const RECOVERY_ID = "00000000-0000-4000-8000-000000000003";
 const CRON_TEST_TOKEN = "test-only-cron-secret-value";
 
 const {
+  checkStuckTasks,
   enqueueDailyEvolution,
   evolutionWorkspaces,
   findPreviousPendingEvolution,
   runOwnedTask,
   runScheduler,
 } = vi.hoisted(() => ({
+  checkStuckTasks: vi.fn(),
   enqueueDailyEvolution: vi.fn(),
   evolutionWorkspaces: vi.fn(),
   findPreviousPendingEvolution: vi.fn(),
@@ -30,6 +32,8 @@ vi.mock("@/lib/evolution/daily-trigger", () => ({
   evolutionWorkspaces,
   findPreviousPendingEvolution,
 }));
+// The stuck-task owner alert has its own tests; here it must not add log lines.
+vi.mock("@/lib/ops/owner-alerts", () => ({ checkStuckTasks }));
 vi.mock("@/lib/agents/scheduler", () => ({
   runScheduler,
   schedulerConfig: () => ({ batchSize: 5 }),
@@ -53,6 +57,7 @@ beforeEach(() => {
   evolutionWorkspaces.mockReturnValue([ORGANIZATION_ID]);
   enqueueDailyEvolution.mockResolvedValue([]);
   findPreviousPendingEvolution.mockResolvedValue([]);
+  checkStuckTasks.mockResolvedValue(0);
   runScheduler.mockResolvedValue({ ran: true });
 });
 
@@ -140,6 +145,42 @@ describe("scheduler run log", () => {
       msg: "scheduler.run",
       outcome: "error",
       error: "scheduler_failed",
+      phase: "queue_pass",
+    });
+  });
+
+  it("reports a stuck-task alert failure without failing the scheduler pass", async () => {
+    checkStuckTasks.mockRejectedValue(new Error(ERROR_TEXT));
+
+    const response = await GET(cronRequest());
+
+    expect(response.status).toBe(200);
+    expect(runScheduler).toHaveBeenCalledOnce();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).not.toContain(ERROR_TEXT);
+    expect(JSON.parse(logs[0])).toMatchObject({
+      msg: "scheduler.run",
+      outcome: "ok",
+      stuckCheck: "failed",
     });
   });
 });
+
+for (const [phase, fail] of [
+  ["enqueue_evolution", enqueueDailyEvolution],
+  ["recover_evolution", findPreviousPendingEvolution],
+] as const) {
+  it(`identifies ${phase} failures without logging exception details`, async () => {
+    fail.mockRejectedValueOnce(new Error(ERROR_TEXT));
+    const response = await GET(cronRequest());
+    expect(response.status).toBe(500);
+    expect(runScheduler).not.toHaveBeenCalled();
+    expect(JSON.parse(logs[0])).toEqual({
+      msg: "scheduler.run",
+      outcome: "error",
+      error: "scheduler_failed",
+      phase,
+    });
+    expect(logs[0]).not.toContain(ERROR_TEXT);
+  });
+}

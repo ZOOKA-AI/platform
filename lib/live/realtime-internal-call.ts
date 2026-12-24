@@ -5,29 +5,35 @@ import {
   claimInternalExecutionDispatch,
   reserveInternalExecution,
 } from "@/lib/saas/internal-execution-budget";
-import { closeCapturedRealtimeCall, realtimeDeadlineSupervisor } from "./realtime-deadline-worker";
+import {
+  closeCapturedRealtimeCall,
+  realtimeDeadlineSupervisor,
+} from "./realtime-deadline-worker";
 import { createRealtimeCall } from "./realtime-provider";
-import { openRealtimeSideband, type RealtimeSideband } from "./realtime-sideband";
+import {
+  openRealtimeSideband,
+  type RealtimeSideband,
+} from "./realtime-sideband";
 
-type BudgetInput = {
+interface BudgetInput {
   operationId: string;
   reservedMicros: number;
   maxDurationMs: number;
-};
+}
 
-type CallSupervisor = {
+interface CallSupervisor {
   /** Persist an obligation to reconcile provider creation, even if no call ID arrives. */
   register: (operationId: string, deadlineMs: number) => Promise<void>;
   /** Store the provider ID for the durable worker to hang up by the deadline. */
   attach: (operationId: string, callId: string) => Promise<void>;
-};
+}
 
-type Dependencies = {
+interface Dependencies {
   connect?: typeof internalBudgetConnection;
   fetcher?: typeof fetch;
   now?: () => number;
   openSideband?: typeof openRealtimeSideband;
-};
+}
 
 export async function openInternalRealtimeCall(
   input: BudgetInput & { offer: string; apiKey: string },
@@ -44,45 +50,79 @@ export async function openInternalRealtimeCall(
   const tracking: { callId?: string; sideband?: RealtimeSideband } = {};
 
   try {
-    const answer = await createRealtimeCall(input.offer, input.apiKey, {
-      async admit() {
-        const sql = await connect();
-        if (await reserveInternalExecution(sql, { ...input, service: "live" }) !== "reserved") {
-          return false;
+    const answer = await createRealtimeCall(
+      input.offer,
+      input.apiKey,
+      {
+        async admit() {
+          const sql = await connect();
+          if (
+            (await reserveInternalExecution(sql, {
+              ...input,
+              service: "live",
+            })) !== "reserved"
+          ) {
+            return false;
+          }
+          const claim = await claimInternalExecutionDispatch(sql, {
+            operationId: input.operationId,
+            service: "live",
+          });
+          if (!claim) {
+            return false;
+          }
+          deadlineMs = claim.deadlineMs;
+          activeSupervisor = supervisor ?? realtimeDeadlineSupervisor(sql);
+          await activeSupervisor.register(input.operationId, deadlineMs);
+          return now() < deadlineMs;
+        },
+        async recordCall(callId) {
+          await activeSupervisor.attach(input.operationId, callId);
+          const remainingMs = deadlineMs - now();
+          if (remainingMs <= 0) {
+            throw new Error("Realtime call deadline passed.");
+          }
+          tracking.sideband = await openSideband(
+            callId,
+            input.apiKey,
+            remainingMs
+          );
+          tracking.callId = callId;
+          if (!tracking.sideband.isOpen() || now() >= deadlineMs) {
+            throw new Error("Realtime sideband unavailable before signaling.");
+          }
+        },
+      },
+      (url, options) => {
+        // Cleanup hangup needs its own request window, even after the admission deadline.
+        const isHangup = String(url).endsWith("/hangup");
+        const timeoutMs = isHangup
+          ? 5000
+          : Math.min(10_000, deadlineMs - now());
+        if (timeoutMs <= 0) {
+          throw new Error("Realtime call deadline passed.");
         }
-        const claim = await claimInternalExecutionDispatch(sql, {
-          operationId: input.operationId,
-          service: "live",
+        return fetcher(url, {
+          ...options,
+          signal: AbortSignal.timeout(timeoutMs),
         });
-        if (!claim) return false;
-        deadlineMs = claim.deadlineMs;
-        activeSupervisor = supervisor ?? realtimeDeadlineSupervisor(sql);
-        await activeSupervisor.register(input.operationId, deadlineMs);
-        return now() < deadlineMs;
-      },
-      async recordCall(callId) {
-        await activeSupervisor.attach(input.operationId, callId);
-        const remainingMs = deadlineMs - now();
-        if (remainingMs <= 0) throw new Error("Realtime call deadline passed.");
-        tracking.sideband = await openSideband(callId, input.apiKey, remainingMs);
-        tracking.callId = callId;
-        if (!tracking.sideband.isOpen() || now() >= deadlineMs) {
-          throw new Error("Realtime sideband unavailable before signaling.");
-        }
-      },
-    }, (url, options) => {
-      // Cleanup hangup needs its own request window, even after the admission deadline.
-      const isHangup = String(url).endsWith("/hangup");
-      const timeoutMs = isHangup ? 5_000 : Math.min(10_000, deadlineMs - now());
-      if (timeoutMs <= 0) throw new Error("Realtime call deadline passed.");
-      return fetcher(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
-    });
-    if (!tracking.callId || !tracking.sideband?.isOpen() || now() >= deadlineMs) {
+      }
+    );
+    if (
+      !tracking.callId ||
+      !tracking.sideband?.isOpen() ||
+      now() >= deadlineMs
+    ) {
       // The durable deadline remains responsible for closure if signaling is interrupted.
       throw new Error("Realtime sideband unavailable before signaling.");
     }
-    const call = { callId: tracking.callId, operationId: input.operationId, sideband: tracking.sideband };
-    const close = async () => closeCapturedRealtimeCall(await connect(), call, input.apiKey, fetcher);
+    const call = {
+      callId: tracking.callId,
+      operationId: input.operationId,
+      sideband: tracking.sideband,
+    };
+    const close = async () =>
+      closeCapturedRealtimeCall(await connect(), call, input.apiKey, fetcher);
     let ending: ReturnType<typeof close> | undefined;
     const handle = {
       answer,
@@ -97,11 +137,15 @@ export async function openInternalRealtimeCall(
     };
     // A call cannot continue unmetered after its provider connection is lost.
     // The durable deadline worker remains the fallback if the hangup fails.
-    void call.sideband.result.then(() => {
-      if (!ending) return handle.close();
-    }).catch(() => {
-      console.error("Realtime hangup after metering disconnect failed.");
-    });
+    call.sideband.result
+      .then(() => {
+        if (!ending) {
+          return handle.close();
+        }
+      })
+      .catch(() => {
+        console.error("Realtime hangup after metering disconnect failed.");
+      });
     return handle;
   } catch (error) {
     tracking.sideband?.close();

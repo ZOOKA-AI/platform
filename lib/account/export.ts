@@ -16,15 +16,16 @@ export const ACCOUNT_EXPORT_LIMITS = {
 
 type Row = Record<string, unknown>;
 
-export type AccountExportInput = {
+export interface AccountExportInput {
   user: Row;
+  profile?: { name: string; photo: string } | null;
   memberships: Row[];
   chats: Row[];
   messages: Row[];
   documents: Row[];
   usageEvents: Row[];
   memories: Row[];
-};
+}
 
 const USER_FIELDS = [
   "id",
@@ -51,6 +52,11 @@ export function buildAccountExport(
   input: AccountExportInput,
   now: Date = new Date()
 ) {
+  const account = pick(input.user, USER_FIELDS);
+  if (input.profile?.name || input.profile?.photo) {
+    account.displayName = input.profile.name;
+    account.photo = input.profile.photo;
+  }
   const chats = input.chats.slice(0, ACCOUNT_EXPORT_LIMITS.chats);
   const chatIds = new Set(chats.map((row) => String(row.id)));
   const ownMessages = input.messages.filter((row) =>
@@ -67,7 +73,7 @@ export function buildAccountExport(
   return {
     format: ACCOUNT_EXPORT_FORMAT,
     generatedAt: now.toISOString(),
-    account: pick(input.user, USER_FIELDS),
+    account,
     memberships: input.memberships.map((row) =>
       pick(row, ["organizationId", "organizationName", "role", "createdAt"])
     ),
@@ -78,7 +84,14 @@ export function buildAccountExport(
       pick(row, ["id", "chatId", "role", "parts", "attachments", "createdAt"])
     ),
     documents: documents.map((row) =>
-      pick(row, ["id", "title", "kind", "content", "organizationId", "createdAt"])
+      pick(row, [
+        "id",
+        "title",
+        "kind",
+        "content",
+        "organizationId",
+        "createdAt",
+      ])
     ),
     usageEvents: usageEvents.map((row) =>
       pick(row, ["event", "quantity", "organizationId", "createdAt"])

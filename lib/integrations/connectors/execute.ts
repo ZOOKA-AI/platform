@@ -1,17 +1,6 @@
 import "server-only";
 
 import { isUuid } from "@/lib/db/tenant";
-import { guardedFetch } from "@/lib/studio/outbound-guard";
-
-import {
-  inCurrentIntegrationScope,
-  integrationActor,
-  type IntegrationDbPhase,
-} from "@/lib/integrations/db-phase";
-
-import { buildHeaders } from "@/lib/integrations/connectors/auth";
-import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
-import type { ConnectorOperation } from "@/lib/integrations/connectors/types";
 import {
   appendAudit,
   getIntegrationTokenBundle,
@@ -20,8 +9,23 @@ import {
   markConnectionError,
   recordIntegrationUsage,
 } from "@/lib/integrations/catalog";
-import type { PersonalCredentialVersion } from "@/lib/integrations/personal-store";
-import { NotionRefreshError, readWithNotionRefresh, withNotionConnectionTransaction } from "@/lib/integrations/notion/token-refresh";
+import { buildHeaders } from "@/lib/integrations/connectors/auth";
+import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
+import {
+  getTokenRenewer,
+  renewProviderToken,
+} from "@/lib/integrations/connectors/token-refresh";
+import type { ConnectorOperation } from "@/lib/integrations/connectors/types";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
+import {
+  NotionRefreshError,
+  readWithNotionRefresh,
+  withNotionConnectionTransaction,
+} from "@/lib/integrations/notion/token-refresh";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
  * The only place connectors touch the network.
@@ -117,7 +121,10 @@ function summarize(
   if (operation.collectionPath) {
     const value = payload[operation.collectionPath];
     if (Array.isArray(value)) {
-      return { items: compactRows(value), count: value.length };
+      return {
+        items: compactRows(value, operation.id === "list_domains" ? 100 : 5),
+        count: value.length,
+      };
     }
     if (value && typeof value === "object") {
       const nested = Object.values(value as Record<string, unknown>).find(
@@ -139,13 +146,17 @@ async function fetchOperation(
   url: string,
   init: RequestInit
 ): Promise<{ status: number; ok: boolean; body: string; contentType: string }> {
-  const response = await guardedFetch(url, {
-    ...init,
-    cache: "no-store",
-    signal: init.signal
-      ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
-      : AbortSignal.timeout(20_000),
-  }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
+  const response = await guardedFetch(
+    url,
+    {
+      ...init,
+      cache: "no-store",
+      signal: init.signal
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)])
+        : AbortSignal.timeout(20_000),
+    },
+    { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } }
+  );
   const contentType = response.headers.get("content-type") ?? "";
   return {
     status: response.status,
@@ -155,7 +166,12 @@ async function fetchOperation(
   };
 }
 
-/** The authenticated person's own grant (#539), loaded the way #504 needs for Notion. */
+interface ConnectorScope {
+  workspaceId: string;
+  userId?: string | null;
+  runDb?: IntegrationDbPhase;
+}
+
 async function loadConnectorTokens(
   scope: { workspaceId: string; userId: string },
   providerId: string,
@@ -163,16 +179,21 @@ async function loadConnectorTokens(
 ) {
   const read = () => getIntegrationTokenBundle(scope.workspaceId, providerId, scope.userId);
   // Other providers keep main's contract: a DB phase that fails to commit propagates.
-  if (providerId !== "notion") return { bundle: await runDb(read) };
+  if (providerId !== "notion") {
+    return { tokens: await runDb(read) };
+  }
   try {
-    // Notion rotates its refresh token: read in Notion's own independent, committed
-    // transaction so a later failure in this request cannot roll back a rotation.
-    // As on main: without a UUID person there is no independent tenant transaction to open.
-    return {
-      bundle: isUuid(scope.userId)
-        ? await withNotionConnectionTransaction(scope, read)
-        : await runDb(read),
-    };
+    // Scheduled tasks have no authenticated user. Keep their existing tenant-
+    // scoped reads without holding a write lock on the credential row. An
+    // authenticated read uses Notion's own independent, committed transaction.
+    const tokens = isUuid(input.userId)
+      ? await withNotionConnectionTransaction(input, read)
+      : await runDb(() =>
+          getIntegrationTokens(input.workspaceId, providerId, {
+            recordUse: false,
+          })
+        );
+    return { tokens };
   } catch {
     return { error: "Could not load the connection" };
   }
@@ -186,21 +207,55 @@ async function recordConnectorError(
   runDb: IntegrationDbPhase
 ) {
   const write = () =>
-    markConnectionError(scope.workspaceId, providerId, message, scope.userId, version);
-  if (providerId !== "notion") await runDb(write);
-  else if (isUuid(scope.userId)) await withNotionConnectionTransaction(scope, write);
+    markConnectionError(input.workspaceId, providerId, message);
+  if (providerId !== "notion") {
+    await runDb(write);
+  } else if (isUuid(input.userId)) {
+    await withNotionConnectionTransaction(input, write);
+  }
 }
 
-function fetchConnectorRead(
-  scope: { workspaceId: string; userId: string },
+async function fetchConnectorRead(
+  input: ConnectorScope,
   providerId: string,
   tokens: IntegrationTokens,
   url: string,
   init: RequestInit,
+  /** Rebuilds the auth headers from a renewed credential, for one retry after a 401. */
+  authFor?: (credential: string) => Record<string, string>
 ) {
-  if (providerId !== "notion") return fetchOperation(url, init);
-  return readWithNotionRefresh(scope, tokens, (accessToken) => {
-    if (!accessToken) return fetchOperation(url, init);
+  if (providerId !== "notion") {
+    const first = await fetchOperation(providerId, url, init);
+    // A one-click connection's access token is short-lived (HubSpot 30 min, Airtable and
+    // Lovable 60): an expired one is renewed with the stored refresh token and retried once,
+    // instead of telling the user to reconnect an hour after they connected.
+    if (first.status !== 401 || !authFor || !getTokenRenewer(providerId)) {
+      return first;
+    }
+    const fresh = await renewProviderToken(
+      providerId,
+      input.workspaceId,
+      input.runDb ?? inCurrentIntegrationScope
+    );
+    if (!fresh) {
+      return first;
+    }
+    let auth: Record<string, string>;
+    try {
+      auth = authFor(fresh);
+    } catch {
+      return first;
+    }
+    const headers = new Headers(init.headers);
+    for (const [key, value] of Object.entries(auth)) {
+      headers.set(key, value);
+    }
+    return fetchOperation(providerId, url, { ...init, headers });
+  }
+  return readWithNotionRefresh(input, tokens, (accessToken) => {
+    if (!accessToken) {
+      return fetchOperation(providerId, url, init);
+    }
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${accessToken}`);
     return fetchOperation(url, { ...init, headers });
@@ -256,7 +311,13 @@ export async function runConnectorOperation(input: {
   const scope = { workspaceId: input.workspaceId, userId: actor.userId };
   const connection = await loadConnectorTokens(scope, spec.providerId, runDb);
   if (connection.error) {
-    return { ok: false, providerId: spec.providerId, operationId: operation.id, error: connection.error, code: "network_error" };
+    return {
+      ok: false,
+      providerId: spec.providerId,
+      operationId: operation.id,
+      error: connection.error,
+      code: "network_error",
+    };
   }
   const bundle = connection.bundle;
   const tokens = bundle?.tokens;
@@ -321,15 +382,23 @@ export async function runConnectorOperation(input: {
   }
 
   try {
-    const result = await fetchConnectorRead(scope, spec.providerId, tokens, url, {
-      method: operation.method,
-      signal: input.signal,
-      headers,
-      body,
-    });
+    const result = await fetchConnectorRead(
+      input,
+      spec.providerId,
+      tokens,
+      url,
+      { method: operation.method, headers, body },
+      (fresh) => buildHeaders(spec, credentialFields(fresh, spec.parse, stored))
+    );
     let payload: Record<string, unknown> | undefined;
     let failure = result.ok ? null : `provider returned ${result.status}`;
-    if (!failure && operation.mapResponse) {
+    if (!failure && operation.decode) {
+      try {
+        payload = operation.decode(result.body);
+      } catch {
+        failure = "Invalid provider response";
+      }
+    } else if (!failure && operation.mapResponse) {
       try {
         payload = operation.mapResponse(safeJson(result.body));
       } catch (error) {
@@ -354,8 +423,11 @@ export async function runConnectorOperation(input: {
     if (failure !== null) {
       const reason = failure;
       // A Notion 403 is a page-sharing answer, not a broken credential (#504).
-      if (result.status === 401 || (result.status === 403 && spec.providerId !== "notion")) {
-        await recordConnectorError(scope, spec.providerId, reason, bundle, runDb);
+      if (
+        result.status === 401 ||
+        (result.status === 403 && spec.providerId !== "notion")
+      ) {
+        await recordConnectorError(input, spec.providerId, reason, runDb);
       }
       return {
         ok: false,
@@ -402,7 +474,10 @@ export async function runConnectorOperation(input: {
       providerId: spec.providerId,
       operationId: operation.id,
       error: message,
-      code: error instanceof NotionRefreshError && error.kind === "reconnect" ? "not_connected" : "network_error",
+      code:
+        error instanceof NotionRefreshError && error.kind === "reconnect"
+          ? "not_connected"
+          : "network_error",
     };
   }
 }
@@ -434,7 +509,13 @@ export async function verifyConnectorConnection(input: {
   const scope = { workspaceId: input.workspaceId, userId: actor.userId };
   const connection = await loadConnectorTokens(scope, spec.providerId, runDb);
   if (connection.error) {
-    return { ok: false, providerId: spec.providerId, operationId: null, error: connection.error, code: "network_error" };
+    return {
+      ok: false,
+      providerId: spec.providerId,
+      operationId: null,
+      error: connection.error,
+      code: "network_error",
+    };
   }
   const bundle = connection.bundle;
   const tokens = bundle?.tokens;
@@ -458,19 +539,26 @@ export async function verifyConnectorConnection(input: {
     return invalidCredentialResult(spec, null);
   }
   try {
-    const result = await fetchConnectorRead(scope, spec.providerId, tokens, url, {
-      method: spec.verify.method,
-      signal: input.signal,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "zooka-ai",
-        ...buildHeaders(spec, fields),
-        ...(spec.verify.contentType
-          ? { "Content-Type": spec.verify.contentType }
-          : {}),
+    const result = await fetchConnectorRead(
+      input,
+      spec.providerId,
+      tokens,
+      url,
+      {
+        method: spec.verify.method,
+        signal: input.signal,
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "zooka-ai",
+          ...buildHeaders(spec, fields),
+          ...(spec.verify.contentType
+            ? { "Content-Type": spec.verify.contentType }
+            : {}),
+        },
+        body: spec.verify.body?.(fields),
       },
-      body: spec.verify.body?.(fields),
-    });
+      (fresh) => buildHeaders(spec, credentialFields(fresh, spec.parse, stored))
+    );
     if (!result.ok) {
       if (spec.providerId !== "notion" || result.status === 401) {
         await recordConnectorError(
@@ -489,7 +577,11 @@ export async function verifyConnectorConnection(input: {
         code: "provider_error",
       };
     }
-    const described = spec.describe(safeJson(result.body));
+    const described = spec.describe(
+      spec.verify.decode
+        ? spec.verify.decode(result.body)
+        : safeJson(result.body)
+    );
     await runDb(() =>
       appendAudit({
         workspaceId: input.workspaceId,
@@ -517,7 +609,10 @@ export async function verifyConnectorConnection(input: {
       providerId: spec.providerId,
       operationId: null,
       error: error instanceof Error ? error.message : "network error",
-      code: error instanceof NotionRefreshError && error.kind === "reconnect" ? "not_connected" : "network_error",
+      code:
+        error instanceof NotionRefreshError && error.kind === "reconnect"
+          ? "not_connected"
+          : "network_error",
     };
   }
 }

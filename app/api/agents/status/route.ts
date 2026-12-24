@@ -1,10 +1,13 @@
-import { commandCenterStatus, recentAgentActivity } from "@/lib/agents/command-center";
 import {
   callerOrganizationId,
   json,
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
+import {
+  commandCenterStatus,
+  recentAgentActivity,
+} from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
 
 async function GETHandler(request: Request) {

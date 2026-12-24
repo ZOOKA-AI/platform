@@ -23,12 +23,24 @@ function isPrivateIpv4(host: string): boolean {
     return true;
   }
   const [a, b] = parts;
-  if (a === 10 || a === 127 || a === 0) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
+  if (a === 10 || a === 127 || a === 0) {
+    return true;
+  }
+  if (a === 169 && b === 254) {
+    return true;
+  }
+  if (a === 172 && b >= 16 && b <= 31) {
+    return true;
+  }
+  if (a === 192 && b === 168) {
+    return true;
+  }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return true;
+  }
+  if (a >= 224) {
+    return true;
+  }
   return false;
 }
 
@@ -63,7 +75,11 @@ export function checkMediaUrl(raw: string): MediaUrlCheck {
   if (!host.includes(".")) {
     return { ok: false, problem: "internal_hostname" };
   }
-  if (host.endsWith(".local") || host.endsWith(".internal") || host === "localhost") {
+  if (
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "localhost"
+  ) {
     return { ok: false, problem: "internal_hostname" };
   }
   if (isPrivateIpv4(host)) {
@@ -78,8 +94,7 @@ export interface MediaPayload {
 }
 
 export type MediaFetchResult =
-  | { ok: true; value: MediaPayload }
-  | { ok: false; error: string };
+  { ok: true; value: MediaPayload } | { ok: false; error: string };
 
 export async function fetchMedia(
   raw: string,
@@ -111,7 +126,9 @@ export async function fetchMedia(
   if (declared > maxBytes) {
     return { ok: false, error: "media_too_large" };
   }
-  const mime = (response.headers.get("content-type") ?? "").split(";")[0].trim();
+  const mime = (response.headers.get("content-type") ?? "")
+    .split(";")[0]
+    .trim();
   let bytes: Buffer;
   try {
     const buffer = Buffer.from(await response.arrayBuffer());

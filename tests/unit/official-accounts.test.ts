@@ -2,7 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { SocialHub } from "@/components/social-hub";
-import { FOOTER_ACCOUNTS, OFFICIAL_SAME_AS, SOCIAL_ACCOUNTS } from "@/lib/social-accounts";
+import {
+  FOOTER_ACCOUNTS,
+  OFFICIAL_SAME_AS,
+  SOCIAL_ACCOUNTS,
+} from "@/lib/social-accounts";
 
 const live = SOCIAL_ACCOUNTS.filter((a) => a.status === "live" && a.href);
 const pending = SOCIAL_ACCOUNTS.filter((a) => a.status !== "live");
@@ -11,7 +15,9 @@ describe("official accounts: one linked source", () => {
   test("sameAs lists exactly the live accounts, all https, no duplicates", () => {
     expect(OFFICIAL_SAME_AS).toEqual(live.map((a) => a.href));
     expect(new Set(OFFICIAL_SAME_AS).size).toBe(OFFICIAL_SAME_AS.length);
-    for (const url of OFFICIAL_SAME_AS) expect(url.startsWith("https://")).toBe(true);
+    for (const url of OFFICIAL_SAME_AS) {
+      expect(url.startsWith("https://")).toBe(true);
+    }
   });
 
   test("a pending account is never claimed or linked", () => {
@@ -23,7 +29,9 @@ describe("official accounts: one linked source", () => {
   });
 
   test("every footer account is a live account from the same list", () => {
-    for (const account of FOOTER_ACCOUNTS) expect(live).toContain(account);
+    for (const account of FOOTER_ACCOUNTS) {
+      expect(live).toContain(account);
+    }
   });
 });
 
@@ -34,7 +42,9 @@ describe("official accounts page rendering", () => {
   test("external profile links open safely in a new tab", () => {
     const anchors = ar.match(/<a [^>]*target="_blank"[^>]*>/g) ?? [];
     expect(anchors.length).toBe(live.length);
-    for (const a of anchors) expect(a).toContain('rel="me noopener noreferrer"');
+    for (const a of anchors) {
+      expect(a).toContain('rel="me noopener noreferrer"');
+    }
   });
 
   test("each copy button copies that account's own link (one per live account)", () => {

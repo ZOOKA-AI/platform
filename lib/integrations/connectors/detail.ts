@@ -1,11 +1,14 @@
 import "server-only";
 
 import { listWorkspaceIntegrations } from "@/lib/integrations/catalog";
-import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import { isProbeable } from "@/lib/integrations/connectors/probeable";
-import { TOKEN_PROVIDERS, isTokenProviderId } from "@/lib/integrations/token-providers";
-import { normalizeScopes } from "@/lib/integrations/scopes";
+import { getConnectorSpec } from "@/lib/integrations/connectors/registry";
 import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
+import { normalizeScopes } from "@/lib/integrations/scopes";
+import {
+  isTokenProviderId,
+  TOKEN_PROVIDERS,
+} from "@/lib/integrations/token-providers";
 
 /**
  * What the settings page may honestly say about one integration.
@@ -15,7 +18,7 @@ import { INTEGRATION_PROVIDERS } from "@/lib/integrations/providers";
  * the first two (a read-only database row plus the connector's declared
  * operations and scopes) and leaves the third to probe.ts, which makes the call.
  */
-export type ConnectorDetail = {
+export interface ConnectorDetail {
   providerId: string;
   /** Label the provider gave this account, or null when nothing is stored. */
   account: string | null;
@@ -31,7 +34,7 @@ export type ConnectorDetail = {
   blockers: string[];
   /** Why writes are absent, in the connector's own words. */
   writeStatus: string | null;
-};
+}
 
 function toIso(value: Date | null | undefined) {
   return value instanceof Date ? value.toISOString() : null;
@@ -62,7 +65,9 @@ export async function getConnectorDetails(
       account: row.displayName ?? null,
       accountEmail: row.accountEmail ?? null,
       status: row.status,
-      scopes: normalizeScopes(spec?.scopes ?? tokenDefinition?.scopes ?? row.scopes),
+      scopes: normalizeScopes(
+        spec?.scopes ?? tokenDefinition?.scopes ?? row.scopes
+      ),
       expiresAt: toIso(row.expiresAt),
       lastUsedAt: toIso(row.lastUsedAt),
       lastError: row.lastError ?? null,

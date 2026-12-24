@@ -47,11 +47,13 @@ const KEY_LEGACY = "zk_test_legacy_policy";
 const KEY_EMPTY = "zk_test_empty_policy";
 const KEY_OTHER = "zk_test_other_org";
 
-const sha = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
-const bearer = (key: string) => new Request("http://localhost/api/agents/worker", {
-  method: "POST",
-  headers: { authorization: `Bearer ${key}` },
-});
+const sha = (value: string) =>
+  createHash("sha256").update(value, "utf8").digest("hex");
+const bearer = (key: string) =>
+  new Request("http://localhost/api/agents/worker", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}` },
+  });
 
 let admin: ReturnType<typeof postgres>;
 
@@ -61,17 +63,54 @@ describe.skipIf(!ready)("agent authorization", () => {
     process.env.DATABASE_URL = ADMIN as string;
     // The execution path runs inside a tenant transaction; without a runtime connection it refuses to start,
     // which is itself the isolation guarantee rather than a test convenience.
-    process.env.DATABASE_URL_TENANT = process.env.ZOOKA_TEST_PG_RUNTIME ?? process.env.DATABASE_URL_TENANT;
+    process.env.DATABASE_URL_TENANT =
+      process.env.ZOOKA_TEST_PG_RUNTIME ?? process.env.DATABASE_URL_TENANT;
     process.env.WORKER_GITHUB_ALLOWED_REPOS = "zooka-ai/chatbot";
     process.env.TOKEN_ENCRYPTION_KEY =
-      process.env.TOKEN_ENCRYPTION_KEY ?? Buffer.alloc(32, 7).toString("base64");
+      process.env.TOKEN_ENCRYPTION_KEY ??
+      Buffer.alloc(32, 7).toString("base64");
 
     admin = postgres(ADMIN as string, { max: 1 });
     process.env.DATABASE_URL_SERVICE = ADMIN as string;
     await admin.unsafe("select pg_advisory_lock(737373)");
 
-
-    await assertNativeFixtureIntegrity(admin);
+    const files = [
+      "0027_agent_command_center.sql",
+      "pending/0028_agent_tenant_scope.sql",
+      "pending/0030_agent_rls_policies.sql",
+      "pending/0031_tenant_runtime_role.sql",
+      "pending/0033_decision_audit_uniqueness.sql",
+      "pending/0038_schedule_and_agent_model.sql",
+      "pending/0039_launch_plan.sql",
+      "pending/0040_agent_tools_and_instructions.sql",
+      "pending/0041_workspace_projects.sql",
+      "pending/0070_agent_permissions.sql",
+      "pending/0034_agent_execution.sql",
+      "pending/0035_worker_lease_and_scheduler.sql",
+    ];
+    for (const name of files) {
+      const body = readFileSync(
+        join(process.cwd(), "lib/db/migrations", name),
+        "utf8"
+      );
+      for (const part of body.split("--> statement-breakpoint")) {
+        const statement = part.trim();
+        if (!statement) {
+          continue;
+        }
+        try {
+          await admin.unsafe(statement);
+        } catch (error) {
+          if (
+            !/already exists|does not exist|skipping/i.test(
+              (error as Error).message
+            )
+          ) {
+            throw error;
+          }
+        }
+      }
+    }
 
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentDecision"`;
@@ -79,9 +118,13 @@ describe.skipIf(!ready)("agent authorization", () => {
     await admin`delete from "AgentTask"`;
     await admin`delete from "AgentIdentity" where slug like 'authz-%'`;
 
-    ({ authenticateAgent, createTask } = await import("@/lib/agents/command-center"));
+    ({ authenticateAgent, createTask } = await import(
+      "@/lib/agents/command-center"
+    ));
     ({ withCommanderScope } = await import("@/lib/agents/commander-scope"));
-    ({ agentAllowsTool, describeToolAssignment } = await import("@/lib/agents/agent-tools"));
+    ({ agentAllowsTool, describeToolAssignment } = await import(
+      "@/lib/agents/agent-tools"
+    ));
     ({ runTask } = await import("@/lib/agents/worker"));
 
     await admin`insert into "AgentIdentity"
@@ -97,7 +140,9 @@ describe.skipIf(!ready)("agent authorization", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await admin.unsafe("select pg_advisory_unlock(737373)").catch(() => {});
+    await admin
+      .unsafe("select pg_advisory_unlock(737373)")
+      .catch(() => undefined);
     await admin?.end({ timeout: 5 });
   }, 30_000);
 
@@ -108,7 +153,11 @@ describe.skipIf(!ready)("agent authorization", () => {
 
     const legacy = await authenticateAgent(bearer(KEY_LEGACY));
     assert.ok(legacy);
-    assert.equal(legacy.allowedTools, null, "a stored NULL survives the load as NULL, not as undefined");
+    assert.equal(
+      legacy.allowedTools,
+      null,
+      "a stored NULL survives the load as NULL, not as undefined"
+    );
   });
 
   test("an explicit allowlist is not read as unrestricted", async () => {
@@ -131,7 +180,12 @@ describe.skipIf(!ready)("agent authorization", () => {
 
   test("an invalid key is refused outright", async () => {
     assert.equal(await authenticateAgent(bearer("zk_not_a_real_key")), null);
-    assert.equal(await authenticateAgent(new Request("http://localhost/api/agents/worker")), null);
+    assert.equal(
+      await authenticateAgent(
+        new Request("http://localhost/api/agents/worker")
+      ),
+      null
+    );
   });
 
   test("the worker refuses a disallowed tool even when the queue already holds the task", async () => {
@@ -151,13 +205,18 @@ describe.skipIf(!ready)("agent authorization", () => {
     assert.ok(agent);
 
     const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agent as never, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" } })
+      runTask(agent as never, {
+        taskId: task.id,
+        tool: "github_repo_inspect",
+        payload: { repo: "zooka-ai/chatbot" },
+      })
     );
 
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "tool_not_assigned");
 
-    const [row] = await admin`select status from "AgentTask" where id = ${task.id}`;
+    const [row] =
+      await admin`select status from "AgentTask" where id = ${task.id}`;
     assert.equal(row.status, "pending", "the refused task was never claimed");
   });
 
@@ -166,10 +225,17 @@ describe.skipIf(!ready)("agent authorization", () => {
     const agent = await authenticateAgent(bearer(KEY_RESTRICTED));
     assert.ok(agent);
     const outcome = await withCommanderScope(ORG_A, () =>
-      runTask(agent as never, { taskId: "99999999-9999-4999-8999-999999999999", tool: "project_document_create" })
+      runTask(agent as never, {
+        taskId: "99999999-9999-4999-8999-999999999999",
+        tool: "project_document_create",
+      })
     );
     assert.equal(outcome.ok, false);
-    assert.equal(outcome.error, "task_not_found", "the policy allowed it; the missing task is the only refusal");
+    assert.equal(
+      outcome.error,
+      "task_not_found",
+      "the policy allowed it; the missing task is the only refusal"
+    );
   });
 
   test("another tenant's agent cannot run this workspace's task", async () => {
@@ -187,12 +253,17 @@ describe.skipIf(!ready)("agent authorization", () => {
     assert.equal(other.organizationId, ORG_B);
 
     const outcome = await withCommanderScope(ORG_B, () =>
-      runTask(other as never, { taskId: task.id, tool: "github_repo_inspect", payload: { repo: "zooka-ai/chatbot" } })
+      runTask(other as never, {
+        taskId: task.id,
+        tool: "github_repo_inspect",
+        payload: { repo: "zooka-ai/chatbot" },
+      })
     );
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "task_not_found");
 
-    const [row] = await admin`select status from "AgentTask" where id = ${task.id}`;
+    const [row] =
+      await admin`select status from "AgentTask" where id = ${task.id}`;
     assert.equal(row.status, "pending");
   });
 });

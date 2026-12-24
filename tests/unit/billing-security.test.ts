@@ -242,34 +242,42 @@ test("locally signed Stripe payload is acknowledged only after a successful gran
   expect(await response.json()).toEqual({ received: true });
 });
 
-
 test.each([
   ["production", "sk_live_fixture", false],
   ["preview", "sk_test_fixture", true],
-] as const)("signed event from the wrong mode cannot grant credits in %s", async (environment, key, livemode) => {
-  const { invoice } = fixture();
-  const secret = randomBytes(32).toString("hex");
-  vi.stubEnv("VERCEL_ENV", environment);
-  vi.stubEnv("STRIPE_SECRET_KEY", key);
-  vi.stubEnv("STRIPE_WEBHOOK_SECRET", secret);
-  const payload = JSON.stringify({
-    id: "evt_wrong_mode",
-    object: "event",
-    type: "invoice.paid",
-    livemode,
-    data: { object: invoice },
-  });
-  const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret });
-  mocks.constructEvent.mockImplementation(
-    (body: string, header: string, key: string) => Stripe.webhooks.constructEvent(body, header, key)
-  );
-  const response = await webhook(new Request("https://example.test/api/stripe/webhook", {
-    method: "POST",
-    headers: { "stripe-signature": signature },
-    body: payload,
-  }));
-  expect(response.status).toBe(400);
-  expect(mocks.retrieve).not.toHaveBeenCalled();
-  expect(mocks.sync).not.toHaveBeenCalled();
-  expect(mocks.grant).not.toHaveBeenCalled();
-});
+] as const)(
+  "signed event from the wrong mode cannot grant credits in %s",
+  async (environment, key, livemode) => {
+    const { invoice } = fixture();
+    const secret = randomBytes(32).toString("hex");
+    vi.stubEnv("VERCEL_ENV", environment);
+    vi.stubEnv("STRIPE_SECRET_KEY", key);
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", secret);
+    const payload = JSON.stringify({
+      id: "evt_wrong_mode",
+      object: "event",
+      type: "invoice.paid",
+      livemode,
+      data: { object: invoice },
+    });
+    const signature = Stripe.webhooks.generateTestHeaderString({
+      payload,
+      secret,
+    });
+    mocks.constructEvent.mockImplementation(
+      (body: string, header: string, key: string) =>
+        Stripe.webhooks.constructEvent(body, header, key)
+    );
+    const response = await webhook(
+      new Request("https://example.test/api/stripe/webhook", {
+        method: "POST",
+        headers: { "stripe-signature": signature },
+        body: payload,
+      })
+    );
+    expect(response.status).toBe(400);
+    expect(mocks.retrieve).not.toHaveBeenCalled();
+    expect(mocks.sync).not.toHaveBeenCalled();
+    expect(mocks.grant).not.toHaveBeenCalled();
+  }
+);

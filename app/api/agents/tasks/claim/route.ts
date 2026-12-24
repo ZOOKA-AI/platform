@@ -1,10 +1,15 @@
-import { claimTask, hasScope } from "@/lib/agents/command-center";
-import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { z } from "zod";
-
-import { badRequest, forbidden, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
-import { fields, validateJson } from "@/lib/validation/api";
+import {
+  badRequest,
+  forbidden,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
+import { claimTask, hasScope } from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { isEmergencyStopped } from "@/lib/agents/emergency";
+import { fields, validateJson } from "@/lib/validation/api";
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
@@ -21,7 +26,10 @@ async function POSTHandler(request: Request) {
     return forbidden("emergency_stop_active");
   }
 
-  const parsed = await validateJson(request, z.object({ taskId: fields.uuid }).strict());
+  const parsed = await validateJson(
+    request,
+    z.object({ taskId: fields.uuid }).strict()
+  );
   if (!parsed.ok) {
     return badRequest(parsed.reason);
   }

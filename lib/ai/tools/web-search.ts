@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { checkQuota, recordUsage } from "@/lib/saas/quota";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { checkQuota, recordUsage } from "@/lib/saas/quota";
 import { webQuotaRefusal } from "@/lib/saas/quota-messages";
 
 const searchInputSchema = z.object({
@@ -33,25 +33,42 @@ function isSafeResultUrl(value: string) {
  * (432/429) and a timeout all looked the same and nobody could tell which to fix.
  */
 export class WebSearchError extends Error {
+  readonly code: "tavily_http" | "timeout" | "network" | "bad_response";
+  readonly httpStatus: number | null;
   constructor(
     message: string,
-    readonly code: "tavily_http" | "timeout" | "network" | "bad_response",
-    readonly httpStatus: number | null,
+    code: "tavily_http" | "timeout" | "network" | "bad_response",
+    httpStatus: number | null
   ) {
     super(message);
+    this.code = code;
+    this.httpStatus = httpStatus;
     this.name = "WebSearchError";
   }
 }
 
 function toSearchError(error: unknown): WebSearchError {
-  if (error instanceof WebSearchError) return error;
-  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-    return new WebSearchError("Tavily did not answer within 45 seconds.", "timeout", null);
+  if (error instanceof WebSearchError) {
+    return error;
+  }
+  if (
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError")
+  ) {
+    return new WebSearchError(
+      "Tavily did not answer within 45 seconds.",
+      "timeout",
+      null
+    );
   }
   if (error instanceof TypeError) {
     return new WebSearchError("Tavily could not be reached.", "network", null);
   }
-  return new WebSearchError("Tavily returned a response that could not be read.", "bad_response", null);
+  return new WebSearchError(
+    "Tavily returned a response that could not be read.",
+    "bad_response",
+    null
+  );
 }
 
 export async function searchTavily(query: string) {
@@ -73,7 +90,11 @@ export async function searchTavily(query: string) {
 
       if (!response.ok) {
         if (response.status < 500 || attempt === 2) {
-          throw new WebSearchError(`Tavily returned ${response.status}`, "tavily_http", response.status);
+          throw new WebSearchError(
+            `Tavily returned ${response.status}`,
+            "tavily_http",
+            response.status
+          );
         }
         await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
         continue;
@@ -105,7 +126,7 @@ export async function searchTavily(query: string) {
       code: failure.code,
       httpStatus: failure.httpStatus,
       message: failure.message,
-    }),
+    })
   );
   throw failure;
 }
@@ -124,14 +145,20 @@ export function createWebSearch({
     execute: async ({ query }) => {
       if (!process.env.TAVILY_API_KEY) {
         return {
-          error: "البحث في الويب غير مُعدّ حالياً (TAVILY_API_KEY غير مضبوط على الخادم).",
+          error:
+            "البحث في الويب غير مُعدّ حالياً (TAVILY_API_KEY غير مضبوط على الخادم).",
           code: "not_configured",
           state: "PROVIDER_UNAVAILABLE",
           httpStatus: null,
         };
       }
 
-      const quota = await checkQuota(userId, "web_search", organizationId, (work) => runInTenantPhase({ organizationId, userId }, work));
+      const quota = await checkQuota(
+        userId,
+        "web_search",
+        organizationId,
+        (work) => runInTenantPhase({ organizationId, userId }, work)
+      );
       if (!quota.allowed) {
         return {
           ...webQuotaRefusal(quota, "search"),
@@ -143,7 +170,9 @@ export function createWebSearch({
 
       try {
         const results = await searchTavily(query);
-        await runInTenantPhase({ organizationId, userId }, () => recordUsage(userId, "web_search", organizationId));
+        await runInTenantPhase({ organizationId, userId }, () =>
+          recordUsage(userId, "web_search", organizationId)
+        );
         return {
           results,
           warning:
@@ -167,7 +196,10 @@ export function createWebSearch({
           state:
             status === 401 || status === 403
               ? "AUTH_EXPIRED"
-              : status !== null && status < 500 && status !== 429 && status !== 432
+              : status !== null &&
+                  status < 500 &&
+                  status !== 429 &&
+                  status !== 432
                 ? "TOOL_EXECUTION_FAILED"
                 : "PROVIDER_UNAVAILABLE",
         };

@@ -1,22 +1,22 @@
 import "server-only";
 
-import { PLANS, type PlanKey } from "@/lib/billing/entitlements";
-import { agentAllowsTool } from "@/lib/agents/agent-tools";
-import { createTask } from "@/lib/agents/command-center";
-import { getWorkspaceBilling } from "@/lib/db/queries";
 import {
   ACTION_CATALOG_VERSION,
+  type ActionTemplate,
   actionPayload,
   findAction,
   parseActionInputs,
-  type ActionTemplate,
 } from "@/lib/actions/catalog";
+import { agentAllowsTool } from "@/lib/agents/agent-tools";
+import { createTask } from "@/lib/agents/command-center";
+import { PLANS, type PlanKey } from "@/lib/billing/entitlements";
+import { getWorkspaceBilling } from "@/lib/db/queries";
 import {
   getProject,
   getProjectByName,
   listProjectTasks,
-  resolveProjectAgentForTool,
   type ProjectAgentSummary,
+  resolveProjectAgentForTool,
 } from "@/lib/projects/store";
 
 /**
@@ -41,17 +41,22 @@ import {
  */
 export const DUPLICATE_WINDOW_MS = 5 * 60 * 1000;
 
-export type ActionPlanInput = {
+export interface ActionPlanInput {
   template: ActionTemplate;
   /** The tools the project's agent was explicitly assigned. Null means the legacy unrestricted case. */
   assignedTools: string[] | null;
   agentStatus: string;
   plan: PlanKey;
   agentRunsUsed: number;
-};
+}
 
 export type ActionPlan =
-  | { ok: true; approvalRequired: boolean; tool: string; legacyUnrestrictedAgent: boolean }
+  | {
+      ok: true;
+      approvalRequired: boolean;
+      tool: string;
+      legacyUnrestrictedAgent: boolean;
+    }
   | { ok: false; error: string; detail?: string };
 
 /**
@@ -68,7 +73,9 @@ export function planActionExecution(input: ActionPlanInput): ActionPlan {
     return { ok: false, error: "action_not_executable" };
   }
   const tool = template.requiredTools[0];
-  if (!tool) return { ok: false, error: "action_has_no_tool" };
+  if (!tool) {
+    return { ok: false, error: "action_has_no_tool" };
+  }
 
   if (input.agentStatus !== "active") {
     return { ok: false, error: "assigned_agent_inactive" };
@@ -78,13 +85,15 @@ export function planActionExecution(input: ActionPlanInput): ActionPlan {
     return {
       ok: false,
       error: "tool_not_assigned",
-      detail: "The agent assigned to this project does not include this action's tool. An owner can assign it on the agents page.",
+      detail:
+        "The agent assigned to this project does not include this action's tool. An owner can assign it on the agents page.",
     };
   }
 
   // A plan value the entitlement table does not know must refuse, not crash: the
   // old direct index threw a TypeError and surfaced as a 500 to the customer.
-  const allowance = (PLANS[input.plan] as { agentRuns?: number } | undefined)?.agentRuns;
+  const allowance = (PLANS[input.plan] as { agentRuns?: number } | undefined)
+    ?.agentRuns;
   if (allowance === undefined) {
     return {
       ok: false,
@@ -108,16 +117,14 @@ export function planActionExecution(input: ActionPlanInput): ActionPlan {
   };
 }
 
-export type RunActionInput = {
+export interface RunActionInput {
   organizationId: string;
   actionId: string;
   inputs?: unknown;
   projectId?: string;
   projectName?: string;
   createdBy?: string;
-  /** Authenticated route identity, never action inputs. */
-  actorUserId?: string | null;
-};
+}
 
 export type RunActionResult =
   | {
@@ -134,20 +141,41 @@ export type RunActionResult =
     }
   | { ok: false; error: string; detail?: unknown; status: number };
 
-export async function runAction(input: RunActionInput): Promise<RunActionResult> {
+export async function runAction(
+  input: RunActionInput
+): Promise<RunActionResult> {
   const template = findAction(input.actionId);
-  if (!template) return { ok: false, error: "unknown_action", status: 404 };
+  if (!template) {
+    return { ok: false, error: "unknown_action", status: 404 };
+  }
 
   const parsed = parseActionInputs(template, input.inputs);
-  if (!parsed.ok) return { ok: false, error: parsed.reason, detail: parsed.detail, status: 400 };
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      error: parsed.reason,
+      detail: parsed.detail,
+      status: 400,
+    };
+  }
 
   const project = input.projectId
-    ? await getProject({ organizationId: input.organizationId, projectId: input.projectId })
+    ? await getProject({
+        organizationId: input.organizationId,
+        projectId: input.projectId,
+      })
     : input.projectName
-      ? await getProjectByName({ organizationId: input.organizationId, name: input.projectName })
+      ? await getProjectByName({
+          organizationId: input.organizationId,
+          name: input.projectName,
+        })
       : null;
-  if (!project) return { ok: false, error: "project_required", status: 400 };
-  if (project.status === "archived") return { ok: false, error: "project_archived", status: 409 };
+  if (!project) {
+    return { ok: false, error: "project_required", status: 400 };
+  }
+  if (project.status === "archived") {
+    return { ok: false, error: "project_archived", status: 409 };
+  }
 
   const tool = template.requiredTools[0];
   const agent: ProjectAgentSummary | null = await resolveProjectAgentForTool({
@@ -165,7 +193,8 @@ export async function runAction(input: RunActionInput): Promise<RunActionResult>
     return {
       ok: false,
       error: "no_assigned_agent",
-      detail: "Assign an agent with this action's tool to the project before running it.",
+      detail:
+        "Assign an agent with this action's tool to the project before running it.",
       status: 409,
     };
   }
@@ -177,19 +206,33 @@ export async function runAction(input: RunActionInput): Promise<RunActionResult>
     plan,
     agentRunsUsed: billing.usage.agentRuns,
   });
-  if (!plan_.ok) return { ok: false, error: plan_.error, detail: plan_.detail, status: 409 };
+  if (!plan_.ok) {
+    return { ok: false, error: plan_.error, detail: plan_.detail, status: 409 };
+  }
 
   const { payload } = actionPayload(template, parsed.inputs);
 
   // The same request, submitted twice, is one task. The comparison is on the stored payload, so
   // it covers the action and its exact inputs without trusting a client-supplied key.
-  const recent = await listProjectTasks({ organizationId: input.organizationId, projectId: project.id, limit: 20, viewerUserId: input.actorUserId ?? null });
+  const recent = await listProjectTasks({
+    organizationId: input.organizationId,
+    projectId: project.id,
+    limit: 20,
+  });
   const duplicate = recent.find((row) => {
-    const stored = row.payload as { actionId?: string; inputs?: unknown } | null;
-    if (!stored || stored.actionId !== template.id) return false;
-    if (!input.actorUserId || row.actorUserId !== input.actorUserId) return false;
-    if (JSON.stringify(stored.inputs ?? {}) !== JSON.stringify(parsed.inputs)) return false;
-    if (!["pending", "claimed", "executing", "running"].includes(row.status)) return false;
+    const stored = row.payload as {
+      actionId?: string;
+      inputs?: unknown;
+    } | null;
+    if (!stored || stored.actionId !== template.id) {
+      return false;
+    }
+    if (JSON.stringify(stored.inputs ?? {}) !== JSON.stringify(parsed.inputs)) {
+      return false;
+    }
+    if (!["pending", "claimed", "executing", "running"].includes(row.status)) {
+      return false;
+    }
     const age = Date.now() - new Date(row.createdAt).getTime();
     return age >= 0 && age < DUPLICATE_WINDOW_MS;
   });
@@ -201,7 +244,11 @@ export async function runAction(input: RunActionInput): Promise<RunActionResult>
       approvalRequired: duplicate.approvalRequired,
       project: { id: project.id, name: project.name },
       agent: { id: agent.id, displayName: agent.displayName, slug: agent.slug },
-      action: { id: template.id, version: template.version, catalogVersion: ACTION_CATALOG_VERSION },
+      action: {
+        id: template.id,
+        version: template.version,
+        catalogVersion: ACTION_CATALOG_VERSION,
+      },
       tool: plan_.tool,
       deduplicated: true,
     };
@@ -239,7 +286,11 @@ export async function runAction(input: RunActionInput): Promise<RunActionResult>
     approvalRequired: plan_.approvalRequired,
     project: { id: project.id, name: project.name },
     agent: { id: agent.id, displayName: agent.displayName, slug: agent.slug },
-    action: { id: template.id, version: template.version, catalogVersion: ACTION_CATALOG_VERSION },
+    action: {
+      id: template.id,
+      version: template.version,
+      catalogVersion: ACTION_CATALOG_VERSION,
+    },
     tool: plan_.tool,
     deduplicated: false,
   };

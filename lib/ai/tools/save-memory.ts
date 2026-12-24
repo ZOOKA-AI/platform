@@ -38,19 +38,20 @@ export function createSaveMemory({
     }),
     execute: async ({ key, value, importance }) => {
       try {
-        const saved = await runInTenantPhase({ organizationId, userId }, () => saveAgentMemory({
-          importance,
-          key,
-          organizationId,
-          userId,
-          value,
-        }));
+        const saved = await runInTenantPhase({ organizationId, userId }, () =>
+          saveAgentMemory({
+            importance,
+            key,
+            organizationId,
+            userId,
+            value,
+          })
+        );
         return { saved: true, key: saved.key };
       } catch (error) {
         return {
           saved: false,
-          error:
-            error instanceof Error ? error.message : "تعذّر حفظ المعلومة",
+          error: error instanceof Error ? error.message : "تعذّر حفظ المعلومة",
         };
       }
     },

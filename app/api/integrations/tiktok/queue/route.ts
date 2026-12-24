@@ -23,17 +23,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const runDb = <T,>(work: () => Promise<T>) => runInTenantPhase(
-    { organizationId: context.organizationId, userId: context.user.id }, work,
-  );
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
-  if (!entitlements.isPaid) {
-    return NextResponse.json({ error: "paid_plan_required" }, { status: 402 });
-  }
-
-  const body = (await request.json().catch(() => null)) as
-    | { mediaUrl?: unknown; caption?: unknown; jobKey?: unknown }
-    | null;
+  const body = (await request.json().catch(() => null)) as {
+    mediaUrl?: unknown;
+    caption?: unknown;
+    jobKey?: unknown;
+  } | null;
   if (!body || typeof body.mediaUrl !== "string") {
     return NextResponse.json({ error: "mediaUrl_required" }, { status: 400 });
   }

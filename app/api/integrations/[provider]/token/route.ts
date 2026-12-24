@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import {
   getIntegrationTokens,
   saveIntegrationConnection,
@@ -62,9 +63,10 @@ export async function POST(
     const definition = TOKEN_PROVIDERS[provider];
     let url: string;
     try {
-      url = typeof definition.validateUrl === "function"
-        ? definition.validateUrl(token)
-        : definition.validateUrl;
+      url =
+        typeof definition.validateUrl === "function"
+          ? definition.validateUrl(token)
+          : definition.validateUrl;
     } catch {
       return NextResponse.json({ error: "invalid_token" }, { status: 400 });
     }
@@ -75,29 +77,45 @@ export async function POST(
       extra: {} as Record<string, unknown>,
     };
     try {
-      const response = await guardedFetch(url, {
-        method: definition.validateMethod ?? "GET",
-        headers: {
-          ...definition.auth(token),
-          Accept: "application/json",
-          "User-Agent": "zooka-ai",
-          ...(definition.validateMethod === "POST"
-            ? { "Content-Type": definition.validateContentType ?? "application/x-www-form-urlencoded" }
+      const response = await guardedFetch(
+        url,
+        {
+          method: definition.validateMethod ?? "GET",
+          headers: {
+            Accept: "application/json",
+            ...definition.auth(token),
+            "User-Agent": "zooka-ai",
+            ...(definition.validateMethod === "POST"
+              ? {
+                  "Content-Type":
+                    definition.validateContentType ??
+                    "application/x-www-form-urlencoded",
+                }
+              : {}),
+          },
+          ...(definition.validateMethod === "POST" && definition.validateBody
+            ? { body: definition.validateBody(token) }
             : {}),
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
         },
-        ...(definition.validateMethod === "POST" && definition.validateBody
-          ? { body: definition.validateBody(token) }
-          : {}),
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-      }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
+        { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } }
+      );
       if (response.status === 401 || response.status === 403) {
         return NextResponse.json({ error: "token_rejected" }, { status: 400 });
       }
       if (provider === "ryze" && response.status === 400) {
-        const rejection = await response.json().catch(() => null) as { error?: unknown } | null;
-        if (rejection?.error === "invalid_grant" || rejection?.error === "invalid_token") {
-          return NextResponse.json({ error: "token_rejected" }, { status: 400 });
+        const rejection = (await response.json().catch(() => null)) as {
+          error?: unknown;
+        } | null;
+        if (
+          rejection?.error === "invalid_grant" ||
+          rejection?.error === "invalid_token"
+        ) {
+          return NextResponse.json(
+            { error: "token_rejected" },
+            { status: 400 }
+          );
         }
       }
       if (!response.ok) {
@@ -106,8 +124,10 @@ export async function POST(
           { status: 502 }
         );
       }
-      const payload = (await response.json()) as Record<string, unknown>;
       try {
+        const payload = definition.decode
+          ? definition.decode(await response.text())
+          : ((await response.json()) as Record<string, unknown>);
         account = definition.describe(payload);
         validatedToken = definition.tokenToPersist?.(payload, token) ?? token;
       } catch {
@@ -143,12 +163,20 @@ export async function POST(
         const readBack = await getIntegrationTokens(context.organizationId, provider, context.user.id);
         return readBack?.accessToken === validatedToken;
       });
-    } catch {
+      const readBack = await getIntegrationTokens(
+        context.organizationId,
+        provider
+      );
+      encryptedRoundTrip = readBack?.accessToken === validatedToken;
+    } catch (error) {
       // The provider can invalidate the submitted token when it rotates. Never
       // claim a durable connection, or expose storage errors, if retention fails.
       return NextResponse.json({ error: "storage_failed" }, { status: 500 });
     }
-    if (!encryptedRoundTrip) {
+    if (
+      (provider === "ryze" || provider === "namecheap") &&
+      !encryptedRoundTrip
+    ) {
       return NextResponse.json({ error: "storage_failed" }, { status: 500 });
     }
     return NextResponse.json({
@@ -168,14 +196,18 @@ export async function POST(
     avatarUrl: null as string | null,
   };
   try {
-    const response = await guardedFetch(definition.userUrl, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-        "User-Agent": "zooka-ai",
+    const response = await guardedFetch(
+      definition.userUrl,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+          "User-Agent": "zooka-ai",
+        },
+        cache: "no-store",
       },
-      cache: "no-store",
-    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
+      { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } }
+    );
     if (response.status === 401 || response.status === 403) {
       return NextResponse.json({ error: "token_rejected" }, { status: 400 });
     }

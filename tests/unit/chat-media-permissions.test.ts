@@ -9,7 +9,11 @@ describe("live chat media permissions", () => {
         .filter(({ key }) => key === "Permissions-Policy")
         .map(({ value }) => ({ source, value }))
     );
-    expect(rules.map(({ source }) => source)).toEqual(["/:path*", "/", "/chat/:id"]);
+    expect(rules.map(({ source }) => source)).toEqual([
+      "/:path*",
+      "/",
+      "/chat/:id",
+    ]);
     expect(rules[0].value).toContain("camera=()");
     for (const rule of rules.slice(1)) {
       expect(rule.value).toBe(

@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
-import { consumeVerificationToken, issueVerificationToken } from "@/lib/auth/verification";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  consumeVerificationToken,
+  issueVerificationToken,
+} from "@/lib/auth/verification";
 import { createPasswordResetToken } from "@/lib/db/queries";
+import { requireTestFixture } from "./require-test-fixture";
 
 /**
  * Live gate for 0052: exercises the application's own token functions against a
@@ -19,15 +22,12 @@ const enabled =
   Boolean(serviceUrl && runtimeUrl) &&
   !/krzfrsaquvmwctsajhlm|bylfizytgayoefuyliix/.test(serviceUrl ?? "");
 
-const svc = enabled ? postgres(serviceUrl!, { max: 1, prepare: false }) : null;
-const rt = enabled ? postgres(runtimeUrl!, { max: 1, prepare: false }) : null;
-const fixtureUserId = randomUUID();
-
-beforeAll(async () => {
-  if (!svc) return;
-  await svc`insert into "User" (id, email)
-    values (${fixtureUserId}, ${`preauth-${fixtureUserId}@example.invalid`})`;
-});
+const svc = enabled
+  ? postgres(requireTestFixture(serviceUrl), { max: 1, prepare: false })
+  : null;
+const rt = enabled
+  ? postgres(requireTestFixture(runtimeUrl), { max: 1, prepare: false })
+  : null;
 
 afterAll(async () => {
   try {
@@ -44,26 +44,41 @@ afterAll(async () => {
 
 describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {
   it("issues, consumes and refuses to replay an email verification token", async () => {
-    const user = { id: fixtureUserId };
+    const [user] = await requireTestFixture(svc)`select id from "User" limit 1`;
     const issued = await issueVerificationToken(user.id);
     expect(issued.token).toBeTruthy();
 
-    const stored = await svc!`select count(*)::int n from "EmailVerificationToken" where "userId" = ${user.id}`;
+    const stored = await requireTestFixture(
+      svc
+    )`select count(*)::int n from "EmailVerificationToken" where "userId" = ${user.id}`;
     expect(stored[0].n).toBeGreaterThan(0);
 
-    expect(await consumeVerificationToken(issued.token)).toMatchObject({ ok: true, userId: user.id });
-    expect(await consumeVerificationToken(issued.token)).toMatchObject({ ok: false });
+    expect(await consumeVerificationToken(issued.token)).toMatchObject({
+      ok: true,
+      userId: user.id,
+    });
+    expect(await consumeVerificationToken(issued.token)).toMatchObject({
+      ok: false,
+    });
 
-    await svc!`delete from "EmailVerificationToken" where "userId" = ${user.id}`;
+    await requireTestFixture(
+      svc
+    )`delete from "EmailVerificationToken" where "userId" = ${user.id}`;
   });
 
   it("issues a password reset token through the app helper", async () => {
-    const user = { id: fixtureUserId };
+    const [user] = await requireTestFixture(svc)`select id from "User" limit 1`;
     await createPasswordResetToken(user.id, `acceptance-${Date.now()}`);
-    const stored = await svc!`select count(*)::int n from "PasswordResetToken" where "userId" = ${user.id}`;
+    const stored = await requireTestFixture(
+      svc
+    )`select count(*)::int n from "PasswordResetToken" where "userId" = ${user.id}`;
     expect(stored[0].n).toBeGreaterThan(0);
-    await svc!`delete from "PasswordResetToken" where "userId" = ${user.id}`;
-    const left = await svc!`select count(*)::int n from "PasswordResetToken" where "userId" = ${user.id}`;
+    await requireTestFixture(
+      svc
+    )`delete from "PasswordResetToken" where "userId" = ${user.id}`;
+    const left = await requireTestFixture(
+      svc
+    )`select count(*)::int n from "PasswordResetToken" where "userId" = ${user.id}`;
     expect(left[0].n).toBe(0);
   });
 
@@ -75,11 +90,15 @@ describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {
     "WebhookEvent",
     "_selfhost_migrations",
   ])("denies the tenant runtime role on %s", async (table) => {
-    await expect(rt!.unsafe(`select count(*) from "${table}"`)).rejects.toThrow();
+    await expect(
+      requireTestFixture(rt).unsafe(`select count(*) from "${table}"`)
+    ).rejects.toThrow();
   });
 
   it("keeps Affiliate readable for the runtime role", async () => {
-    const rows = await rt!`select count(*)::int n from "Affiliate"`;
+    const rows = await requireTestFixture(
+      rt
+    )`select count(*)::int n from "Affiliate"`;
     expect(rows[0].n).toBeGreaterThanOrEqual(0);
   });
 });

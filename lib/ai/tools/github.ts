@@ -1,10 +1,20 @@
-import { inCurrentIntegrationScope, integrationActor, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  type ConnectorState,
+  reauthorizationUrl,
+} from "@/lib/agent/connector-status";
 import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import { getFreshGitHubOAuthToken } from "@/lib/integrations/github/token-refresh";
-import { getOAuthAccessToken, getStoredOAuthTokenBundle } from "@/lib/integrations/oauth/store";
-import { type ConnectorState, reauthorizationUrl } from "@/lib/agent/connector-status";
+import {
+  getOAuthAccessToken,
+  getStoredOAuthTokenBundle,
+} from "@/lib/integrations/oauth/store";
 
 /**
  * GitHub tools for the workspace agent. They reuse the workspace's stored
@@ -27,16 +37,30 @@ const MAX_TEXT = 8000;
 // constructing the request, rather than relying on GitHub to reject them.
 function isSafeBranch(branch: string): boolean {
   return (
-    BRANCH.test(branch) && !branch.startsWith("refs/") &&
-    branch.split("/").every((part) => Boolean(part) && part !== "." && part !== "..")
+    BRANCH.test(branch) &&
+    !branch.startsWith("refs/") &&
+    branch
+      .split("/")
+      .every((part) => Boolean(part) && part !== "." && part !== "..")
   );
 }
 const branchSchema = z.string().regex(BRANCH).refine(isSafeBranch);
 
 function isSafeFilePath(path: string): boolean {
-  return !path.startsWith("/") && !path.includes("\\") &&
+  return (
+    !path.startsWith("/") &&
+    !path.includes("\\") &&
     !Array.from(path).some((character) => character.charCodeAt(0) < 32) &&
-    path.split("/").every((part) => Boolean(part) && part !== "." && part !== ".." && part.toLowerCase() !== ".git");
+    path
+      .split("/")
+      .every(
+        (part) =>
+          Boolean(part) &&
+          part !== "." &&
+          part !== ".." &&
+          part.toLowerCase() !== ".git"
+      )
+  );
 }
 
 const repoSchema = {
@@ -51,18 +75,25 @@ const NOT_CONNECTED =
  * Every failure carries the real HTTP status (null when no request was sent), a stable code and
  * the connector state, so "GitHub failed" is never reported without the reason GitHub gave.
  */
-type GhFailure = {
+interface GhFailure {
   ok: false;
   error: string;
   status: number | null;
-  code: "not_connected" | "auth_expired" | "permission_denied" | "not_found" | "network_error" | "provider_error";
+  code:
+    | "not_connected"
+    | "auth_expired"
+    | "permission_denied"
+    | "not_found"
+    | "network_error"
+    | "provider_error";
   state: ConnectorState;
   /** Scopes GitHub says the token has, and the scopes the endpoint wanted (headers, not secrets). */
   scopes?: string;
   acceptedScopes?: string;
-};
+}
 
-type GhResult = { ok: true; data: unknown; status: number; hasNextPage: boolean } | GhFailure;
+type GhResult =
+  { ok: true; data: unknown; status: number; hasNextPage: boolean } | GhFailure;
 
 /**
  * The credential the GitHub card shows: the OAuth App connection first, then a token pasted on
@@ -74,13 +105,26 @@ async function githubToken(organizationId: string, runDb: IntegrationDbPhase) {
   // expired on 2026-11-19 and every GitHub read answered "GitHub rejected the stored token" while
   // a valid token sat in integration_connection. The OAuth token is used only while it is current.
   // The OAuth token expires every 8 hours; it is refreshed with its stored refresh token first.
-  const fresh = await getFreshGitHubOAuthToken(organizationId, runDb).catch(() => null);
-  if (fresh) return fresh;
-  const bundle = await runDb(() => getStoredOAuthTokenBundle(organizationId, "github", integrationActor(runDb, organizationId)?.userId ?? null)).catch(() => null);
-  const stored = await runDb(() => getIntegrationTokens(organizationId, "github", integrationActor(runDb, organizationId)?.userId ?? null)).catch(() => null);
-  if (typeof stored?.accessToken === "string" && stored.accessToken) return stored.accessToken;
+  const fresh = await getFreshGitHubOAuthToken(organizationId, runDb).catch(
+    () => null
+  );
+  if (fresh) {
+    return fresh;
+  }
+  const bundle = await runDb(() =>
+    getStoredOAuthTokenBundle(organizationId, "github")
+  ).catch(() => null);
+  const stored = await runDb(() =>
+    getIntegrationTokens(organizationId, "github")
+  ).catch(() => null);
+  if (typeof stored?.accessToken === "string" && stored.accessToken) {
+    return stored.accessToken;
+  }
   // Nothing else stored: the expired token still yields an honest AUTH_EXPIRED from GitHub.
-  return (bundle?.tokens.accessToken as string | undefined) ?? (await runDb(() => getOAuthAccessToken(organizationId, "github", integrationActor(runDb, organizationId)?.userId ?? null)));
+  return (
+    (bundle?.tokens.accessToken as string | undefined) ??
+    (await runDb(() => getOAuthAccessToken(organizationId, "github")))
+  );
 }
 
 async function githubRequest(
@@ -91,7 +135,13 @@ async function githubRequest(
 ): Promise<GhResult> {
   const token = await githubToken(organizationId, runDb);
   if (!token) {
-    return { ok: false, error: NOT_CONNECTED, status: null, code: "not_connected", state: "NOT_CONNECTED" };
+    return {
+      ok: false,
+      error: NOT_CONNECTED,
+      status: null,
+      code: "not_connected",
+      state: "NOT_CONNECTED",
+    };
   }
   let response: Response;
   try {
@@ -108,21 +158,27 @@ async function githubRequest(
       signal: AbortSignal.timeout(15_000),
     });
   } catch (error) {
-    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    const timedOut =
+      error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
     return {
       ok: false,
-      error: timedOut ? "GitHub did not answer within 15 seconds." : "GitHub could not be reached.",
+      error: timedOut
+        ? "GitHub did not answer within 15 seconds."
+        : "GitHub could not be reached.",
       status: null,
       code: "network_error",
       state: "PROVIDER_UNAVAILABLE",
     };
   }
   const scopes = response.headers.get("x-oauth-scopes") ?? undefined;
-  const acceptedScopes = response.headers.get("x-accepted-oauth-scopes") ?? undefined;
+  const acceptedScopes =
+    response.headers.get("x-accepted-oauth-scopes") ?? undefined;
   if (response.status === 401) {
     return {
       ok: false,
-      error: "GitHub returned 401: the stored token was rejected (expired or revoked). Reauthorize GitHub.",
+      error:
+        "GitHub returned 401: the stored token was rejected (expired or revoked). Reauthorize GitHub.",
       status: 401,
       code: "auth_expired",
       state: "AUTH_EXPIRED",
@@ -149,7 +205,8 @@ async function githubRequest(
     return {
       ok: false,
       // GitHub answers 404, not 403, for a private repository the token cannot see.
-      error: "GitHub returned 404: not found, or a private repository this token cannot access.",
+      error:
+        "GitHub returned 404: not found, or a private repository this token cannot access.",
       status: 404,
       code: "not_found",
       state: "TOOL_EXECUTION_FAILED",
@@ -162,7 +219,10 @@ async function githubRequest(
       error: `GitHub returned ${response.status}.`,
       status: response.status,
       code: "provider_error",
-      state: response.status >= 500 ? "PROVIDER_UNAVAILABLE" : "TOOL_EXECUTION_FAILED",
+      state:
+        response.status >= 500
+          ? "PROVIDER_UNAVAILABLE"
+          : "TOOL_EXECUTION_FAILED",
     };
   }
   if (response.status === 204) {
@@ -170,14 +230,20 @@ async function githubRequest(
   }
   try {
     const data = await response.json();
-    return { ok: true, data, status: response.status, hasNextPage: /rel="next"/.test(response.headers.get("link") ?? "") };
+    return {
+      ok: true,
+      data,
+      status: response.status,
+      hasNextPage: /rel="next"/.test(response.headers.get("link") ?? ""),
+    };
   } catch {
     return {
       ok: false,
       status: response.status,
       code: "network_error",
       state: "PROVIDER_UNAVAILABLE",
-      error: "GitHub returned unreadable response data. The operation could not be confirmed.",
+      error:
+        "GitHub returned unreadable response data. The operation could not be confirmed.",
     };
   }
 }
@@ -185,16 +251,22 @@ async function githubRequest(
 /** The shape every GitHub tool returns on failure: status, code, state and a reconnect link. */
 function failed(result: GhFailure, returnTo: string | null) {
   const reconnect =
-    result.state === "NOT_CONNECTED" || result.state === "AUTH_EXPIRED" || result.state === "PERMISSION_DENIED";
+    result.state === "NOT_CONNECTED" ||
+    result.state === "AUTH_EXPIRED" ||
+    result.state === "PERMISSION_DENIED";
   return {
     ok: false as const,
     error: result.error,
     status: result.status,
     code: result.code,
     state: result.state,
-    ...(result.scopes !== undefined ? { scopes: result.scopes } : {}),
-    ...(result.acceptedScopes !== undefined ? { acceptedScopes: result.acceptedScopes } : {}),
-    ...(reconnect ? { reauthorizeUrl: reauthorizationUrl("github", returnTo) } : {}),
+    ...(result.scopes === undefined ? {} : { scopes: result.scopes }),
+    ...(result.acceptedScopes === undefined
+      ? {}
+      : { acceptedScopes: result.acceptedScopes }),
+    ...(reconnect
+      ? { reauthorizeUrl: reauthorizationUrl("github", returnTo) }
+      : {}),
   };
 }
 
@@ -209,7 +281,9 @@ function str(value: unknown): string {
 }
 
 function clip(text: string) {
-  return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n…[truncated]` : text;
+  return text.length > MAX_TEXT
+    ? `${text.slice(0, MAX_TEXT)}\n…[truncated]`
+    : text;
 }
 
 function encodePath(path: string) {
@@ -222,7 +296,12 @@ async function defaultBranch(
   repo: string,
   runDb: IntegrationDbPhase
 ): Promise<{ ok: true; name: string } | GhFailure> {
-  const result = await githubRequest(organizationId, `/repos/${owner}/${repo}`, undefined, runDb);
+  const result = await githubRequest(
+    organizationId,
+    `/repos/${owner}/${repo}`,
+    undefined,
+    runDb
+  );
   if (!result.ok) {
     return result;
   }
@@ -249,21 +328,38 @@ export async function githubCommitExists(
   sha: string,
   userId?: string | null
 ): Promise<{ exists: true; date?: string } | { exists: false } | null> {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
-  const result = await githubRequest(organizationId, `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`, undefined, runDb);
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
+  const result = await githubRequest(
+    organizationId,
+    `/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`,
+    undefined,
+    runDb
+  );
   if (result.ok) {
-    const date = str(asRecord(asRecord(asRecord(result.data).commit).committer).date);
+    const date = str(
+      asRecord(asRecord(asRecord(result.data).commit).committer).date
+    );
     return { exists: true, ...(date ? { date } : {}) };
   }
-  return result.status === 404 || result.status === 422 ? { exists: false } : null;
+  return result.status === 404 || result.status === 422
+    ? { exists: false }
+    : null;
 }
 
-export function createGitHubTools(organizationId: string, options: { chatId?: string; userId?: string | null } = {}) {
+export function createGitHubTools(
+  organizationId: string,
+  options: { chatId?: string; userId?: string | null } = {}
+) {
   const runDb = options.userId
     ? integrationDbPhases({ organizationId, userId: options.userId })
     : inCurrentIntegrationScope;
-  const gh = (org: string, path: string, init?: { method: string; body?: unknown }) =>
-    githubRequest(org, path, init, runDb);
+  const gh = (
+    org: string,
+    path: string,
+    init?: { method: string; body?: unknown }
+  ) => githubRequest(org, path, init, runDb);
   const returnTo = options.chatId ? `/chat/${options.chatId}` : null;
   return {
     listGitHubRepos: tool({
@@ -300,7 +396,10 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
         "Read a text file, or list a directory, from a GitHub repository. Optionally pass a branch, tag or commit in `ref`.",
       inputSchema: z.object({
         ...repoSchema,
-        path: z.string().max(500).describe("File or directory path; empty for the repo root."),
+        path: z
+          .string()
+          .max(500)
+          .describe("File or directory path; empty for the repo root."),
         ref: z.string().regex(BRANCH).optional(),
       }),
       execute: async ({ owner, repo, path, ref }) => {
@@ -326,7 +425,12 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
           return { error: "This path is not a readable text file." };
         }
         const text = Buffer.from(str(file.content), "base64").toString("utf8");
-        return { type: "file", path: str(file.path), sha: str(file.sha), content: clip(text) };
+        return {
+          type: "file",
+          path: str(file.path),
+          sha: str(file.sha),
+          content: clip(text),
+        };
       },
     }),
 
@@ -347,23 +451,33 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
           organizationId,
           `/repos/${owner}/${repo}/issues?state=${state ?? "open"}&per_page=${pageSize}&page=${currentPage}`
         );
-        if (!result.ok) return failed(result, returnTo);
-        if (!Array.isArray(result.data)) return { error: "github_invalid_page", state: "NOT_VERIFIED", items: [] };
-        const fetched = result.data;
-        const rows = fetched.map((item) => {
-          const r = asRecord(item);
-          const isPullRequest = r.pull_request !== undefined;
+        if (!result.ok) {
+          return failed(result, returnTo);
+        }
+        if (!Array.isArray(result.data)) {
           return {
-            number: r.number,
-            title: str(r.title).slice(0, 200),
-            state: str(r.state),
-            kind: isPullRequest ? "pull_request" : "issue",
-            isPullRequest,
-            url: str(r.html_url),
-            author: str(asRecord(r.user).login),
-            updatedAt: str(r.updated_at),
+            error: "github_invalid_page",
+            state: "NOT_VERIFIED",
+            items: [],
           };
-        }).filter((item) => !kind || kind === "all" || item.kind === kind);
+        }
+        const fetched = result.data;
+        const rows = fetched
+          .map((item) => {
+            const r = asRecord(item);
+            const isPullRequest = r.pull_request !== undefined;
+            return {
+              number: r.number,
+              title: str(r.title).slice(0, 200),
+              state: str(r.state),
+              kind: isPullRequest ? "pull_request" : "issue",
+              isPullRequest,
+              url: str(r.html_url),
+              author: str(asRecord(r.user).login),
+              updatedAt: str(r.updated_at),
+            };
+          })
+          .filter((item) => !kind || kind === "all" || item.kind === kind);
         return {
           items: rows,
           page: currentPage,
@@ -629,10 +743,14 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
       }),
       needsApproval: true,
       execute: async ({ owner, repo, title, body }) => {
-        const result = await gh(organizationId, `/repos/${owner}/${repo}/issues`, {
-          method: "POST",
-          body: { title, body },
-        });
+        const result = await gh(
+          organizationId,
+          `/repos/${owner}/${repo}/issues`,
+          {
+            method: "POST",
+            body: { title, body },
+          }
+        );
         if (!result.ok) {
           return failed(result, returnTo);
         }
@@ -703,10 +821,14 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
             return failed(baseRef, returnTo);
           }
           const sha = str(asRecord(asRecord(baseRef.data).object).sha);
-          const created = await gh(organizationId, `/repos/${owner}/${repo}/git/refs`, {
-            method: "POST",
-            body: { ref: `refs/heads/${branch}`, sha },
-          });
+          const created = await gh(
+            organizationId,
+            `/repos/${owner}/${repo}/git/refs`,
+            {
+              method: "POST",
+              body: { ref: `refs/heads/${branch}`, sha },
+            }
+          );
           if (!created.ok) {
             return failed(created, returnTo);
           }
@@ -923,12 +1045,18 @@ export function createGitHubTools(organizationId: string, options: { chatId?: st
           return failed(base, returnTo);
         }
         if (head === base.name) {
-          return { error: "The head branch must differ from the default branch." };
+          return {
+            error: "The head branch must differ from the default branch.",
+          };
         }
-        const result = await gh(organizationId, `/repos/${owner}/${repo}/pulls`, {
-          method: "POST",
-          body: { title, body, head, base: base.name },
-        });
+        const result = await gh(
+          organizationId,
+          `/repos/${owner}/${repo}/pulls`,
+          {
+            method: "POST",
+            body: { title, body, head, base: base.name },
+          }
+        );
         if (!result.ok) {
           return failed(result, returnTo);
         }

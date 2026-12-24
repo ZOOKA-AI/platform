@@ -57,5 +57,5 @@ with check (((("organizationId")::text = current_setting('app.organization_id'::
 using (((("organizationId")::text = current_setting('app.organization_id'::text, true)) and public.app_is_org_member(current_setting('app.organization_id'::text, true))))
 with check (((("organizationId")::text = current_setting('app.organization_id'::text, true)) and public.app_is_org_member(current_setting('app.organization_id'::text, true))))`,
   `grant select, insert, update, delete on table "TikTokConnection" to zooka_runtime`,
-  `grant select, insert, update, delete on table "TikTokUpload" to zooka_runtime`
+  `grant select, insert, update, delete on table "TikTokUpload" to zooka_runtime`,
 ];

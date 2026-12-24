@@ -10,9 +10,10 @@ import {
   GOOGLE_GROWTH_STATE_COOKIE,
   GOOGLE_OAUTH_STATE_TTL_SECONDS,
   GOOGLE_GROWTH_VERIFIER_COOKIE,
+  GOOGLE_OAUTH_STATE_TTL_SECONDS,
 } from "@/lib/integrations/google-growth/oauth-state";
-import { getGrowthOAuthConfig } from "@/lib/integrations/google-growth/server";
 import { GOOGLE_GROWTH_SCOPE_STRING } from "@/lib/integrations/google-growth/scopes";
+import { getGrowthOAuthConfig } from "@/lib/integrations/google-growth/server";
 
 /**
  * Starts the read-only growth consent flow.
@@ -21,7 +22,7 @@ import { GOOGLE_GROWTH_SCOPE_STRING } from "@/lib/integrations/google-growth/sco
  * which is business-sensitive, so it is not offered to members. The scopes are
  * the two read-only ones in scopes.ts and nothing else.
  */
-async function GETImpl(request: Request) {
+async function GETImpl(_request: Request) {
   const context = await requireWorkspaceRole("owner");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json(
@@ -45,7 +46,9 @@ async function GETImpl(request: Request) {
   );
   const verifier = createGrowthCodeVerifier();
 
-  const authorizationUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  const authorizationUrl = new URL(
+    "https://accounts.google.com/o/oauth2/v2/auth"
+  );
   authorizationUrl.search = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,

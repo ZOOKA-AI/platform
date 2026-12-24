@@ -10,9 +10,11 @@ import {
 } from "@/lib/studio-play";
 import styles from "./studio.module.css";
 
+const cells = ["a1", "a2", "a3", "b1", "b2", "b3", "c1", "c2", "c3"];
+
 export function Playground() {
   const [channel, setChannel] = useState<"quiz" | "game" | "ideas">("quiz");
-  const [board, setBoard] = useState<Mark[]>(Array(9).fill(null));
+  const [board, setBoard] = useState<Mark[]>(cells.map(() => null));
   const [turn, setTurn] = useState<"X" | "O">("X");
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [question, setQuestion] = useState(0);
@@ -145,9 +147,11 @@ export function Playground() {
               <button
                 aria-label={`الخانة ${i + 1}${mark ? `: ${mark}` : ": فارغة"}`}
                 disabled={mark !== null || result !== null}
-                key={`cell-${i + 1}`}
+                key={cells[i]}
                 onClick={() => {
-                  if (board[i] || result) return;
+                  if (board[i] || result) {
+                    return;
+                  }
                   const next = [...board];
                   next[i] = turn;
                   setBoard(next);
@@ -162,7 +166,7 @@ export function Playground() {
           <button
             className={styles.secondary}
             onClick={() => {
-              setBoard(Array(9).fill(null));
+              setBoard(cells.map(() => null));
               setTurn("X");
             }}
             type="button"

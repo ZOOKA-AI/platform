@@ -5,11 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SiteFooter } from "@/components/site-footer";
 import { CapabilityGrid } from "@/components/workspace-capabilities";
+import { sectionsVisibleTo } from "@/lib/agent/platform-sections";
 import {
   isStudioProviderNotReady,
   isWorkspaceNavigationPath,
-  normalizeWorkspaceNavigationIds,
-  normalizeWorkspaceNavigationPath,
+  normalizeWorkspacePins,
   primaryNavigationCenters,
   workspaceCapabilities,
   workspaceNavigation,
@@ -50,26 +50,74 @@ describe("unified workspace navigation", () => {
     ]);
   });
 
-  it.each(["owner", "admin", "member", undefined] as const)("keeps one canonical integration center in navigation for %s", (role) => {
-    const items = workspaceNavigationFor(false, role).filter((item) =>
-      item.href === "/workspace/integrations" || item.href === "/settings/integrations"
-    );
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ id: "integrations", href: "/settings/integrations", capability: true, section: "integrations" });
-    expect(primaryNavigationCenters(false, role).find((item) => item.id === "integrations")?.href).toBe("/settings/integrations");
-  });
-
-  it("normalizes old pins without losing ordering or unrelated shortcuts", () => {
-    expect(normalizeWorkspaceNavigationIds(["projects", "integrations-hub", "skills", "integrations", "projects"])).toEqual(["projects", "integrations", "skills"]);
-  });
-
-  it("keeps legacy integration pages in the same navigation center without swallowing similar paths", () => {
-    expect(normalizeWorkspaceNavigationPath("/workspace/integrations")).toBe("/settings/integrations");
-    expect(normalizeWorkspaceNavigationPath("/workspace/integrations/tiktok")).toBe("/settings/integrations/tiktok");
-    for (const path of ["/settings/integrations", "/workspace/integrations-other", "/admin/integrations", "/studio/integrations"]) {
-      expect(normalizeWorkspaceNavigationPath(path)).toBe(path);
+  it("keeps bookmarks and pinned tools without duplicating their destinations", () => {
+    expect(
+      normalizeWorkspacePins([
+        "integrations-hub",
+        "projects",
+        "integrations",
+        "automations",
+        "n8n-admin",
+        null,
+      ])
+    ).toEqual(["integrations", "projects", "n8n-admin"]);
+    expect(
+      workspaceNavigation
+        .filter((item) => item.legacy)
+        .map((item) => [item.legacy?.href, item.href])
+    ).toEqual([
+      ["/workspace/integrations", "/settings/integrations"],
+      ["/workspace/automations", "/workspace/admin/n8n"],
+    ]);
+    for (const role of ["member", "admin", "owner"] as const) {
+      const paths = workspaceNavigationFor(false, role).map(
+        (item) => item.href
+      );
+      expect(
+        paths.filter((path) => path === "/settings/integrations")
+      ).toHaveLength(1);
+      expect(paths).not.toContain("/workspace/integrations");
+      expect(paths).not.toContain("/workspace/automations");
+      expect(paths).toContain("/workspace/schedules");
+      const n8n = workspaceNavigationFor(false, role).find(
+        (item) => item.id === "n8n-admin"
+      );
+      const agentSection = sectionsVisibleTo({
+        workspaceRole: role,
+        isPlatformAdmin: false,
+      }).find((item) => item.id === "n8n");
+      expect(agentSection?.path).toBe(n8n?.href);
+      expect(agentSection?.ar).toBe(n8n?.labelAr);
+      expect(agentSection?.en).toBe(n8n?.labelEn);
+      expect(
+        paths.filter((path) => path === "/workspace/admin/n8n")
+      ).toHaveLength(role === "member" ? 0 : 1);
     }
   });
+
+  it.each(["ar", "en"] as const)(
+    "distinguishes the read-only n8n admin view from scheduled tasks (%s)",
+    (lang) => {
+      for (const role of ["member", "admin", "owner"] as const) {
+        const html = renderToStaticMarkup(
+          createElement(CapabilityGrid, { lang, role, studioNotReady: false })
+        );
+        expect(html).toContain('href="/workspace/schedules"');
+        expect(html).toContain(
+          lang === "ar" ? "المهام المجدولة" : "Scheduled tasks"
+        );
+        expect(html).not.toContain('href="/workspace/automations"');
+        if (role === "member") {
+          expect(html).not.toContain('href="/workspace/admin/n8n"');
+        } else {
+          expect(html).toContain('href="/workspace/admin/n8n"');
+          expect(html).toContain(
+            lang === "ar" ? "إدارة n8n · للقراءة فقط" : "n8n admin · read-only"
+          );
+        }
+      }
+    }
+  );
 
   it("links capability cards only to existing routes and provides Arabic and English labels", () => {
     expect(workspaceCapabilities.map((item) => item.id)).toEqual([
@@ -78,7 +126,6 @@ describe("unified workspace navigation", () => {
       "integrations",
       "projects",
       "documents",
-      "automations",
       "schedules",
       "browser",
       "usage",
@@ -115,7 +162,9 @@ describe("unified workspace navigation", () => {
       isStudioProviderNotReady([{ provider: "local-ffmpeg", ready: true }])
     ).toBe(false);
     expect(isStudioProviderNotReady(undefined)).toBe(false);
-    expect(isStudioProviderNotReady([{ provider: "another-provider", ready: false }])).toBe(false);
+    expect(
+      isStudioProviderNotReady([{ provider: "another-provider", ready: false }])
+    ).toBe(false);
 
     const english = renderToStaticMarkup(
       createElement(CapabilityGrid, { lang: "en", studioNotReady: true })
@@ -132,18 +181,24 @@ describe("unified workspace navigation", () => {
     );
 
     expect(english).toContain("Video processing unavailable");
-    expect(english.match(/data-testid="capability-studio-not-ready"/g)).toHaveLength(1);
+    expect(
+      english.match(/data-testid="capability-studio-not-ready"/g)
+    ).toHaveLength(1);
     expect(english).toContain('href="/studio"');
     expect(english).toContain(">Agents</h2>");
     expect(english).toContain(">Studio</h2>");
     expect(english).toContain(">Settings</h2>");
     expect(arabic).toContain("معالجة الفيديو غير متاحة");
-    expect(arabic.match(/data-testid="capability-studio-not-ready"/g)).toHaveLength(1);
+    expect(
+      arabic.match(/data-testid="capability-studio-not-ready"/g)
+    ).toHaveLength(1);
     expect(arabic).toContain('dir="rtl"');
     expect(ready).not.toContain("Video processing unavailable");
     expect(readyArabic).not.toContain("معالجة الفيديو غير متاحة");
     expect(ready).not.toContain('data-testid="capability-studio-not-ready"');
-    expect(readyArabic).not.toContain('data-testid="capability-studio-not-ready"');
+    expect(readyArabic).not.toContain(
+      'data-testid="capability-studio-not-ready"'
+    );
   });
 
   it("keeps app navigation off marketing routes", () => {
@@ -193,7 +248,7 @@ describe("unified workspace navigation", () => {
       (item) => item.id === "notifications"
     );
     expect(notifications?.href).toBe("/settings#notifications");
-    expect(notifications?.labelEn).toContain("Not ready");
+    expect(notifications?.labelEn).toContain("Chat tab");
   });
 });
 
@@ -248,9 +303,11 @@ describe("no orphaned app pages", () => {
             (prefix) => route === prefix || route.startsWith(`${prefix}/`)
           )
       );
-    const hrefs = workspaceNavigation.map(
-      (item) => item.href.split(/[?#]/, 1)[0]
-    );
+    // The two legacy redirects are exercised by workspace-route-redirects.test.ts.
+    const hrefs = workspaceNavigation.flatMap((item) => [
+      item.href.split(/[?#]/, 1)[0],
+      ...(item.legacy ? [item.legacy.href] : []),
+    ]);
     const missing = routes
       .filter(
         ({ route }) =>
@@ -273,18 +330,39 @@ describe("no orphaned app pages", () => {
 
 describe("ten centers", () => {
   it("navigation is grouped into exactly the ten approved centers, each with an icon", async () => {
-    const { navigationSections, workspaceNavigation } = await import("@/lib/navigation");
+    const { navigationSections, workspaceNavigation } = await import(
+      "@/lib/navigation"
+    );
     expect(navigationSections.map((s) => s.id)).toEqual([
-      "chat", "skills", "agents", "integrations", "studio", "projects", "automation", "usage", "settings", "admin",
+      "chat",
+      "skills",
+      "agents",
+      "integrations",
+      "studio",
+      "projects",
+      "automation",
+      "usage",
+      "settings",
+      "admin",
     ]);
-    for (const s of navigationSections) expect(s.icon).toBeTruthy();
+    for (const s of navigationSections) {
+      expect(s.icon).toBeTruthy();
+    }
     const centers = new Set(navigationSections.map((s) => s.id));
-    for (const item of workspaceNavigation) expect(centers.has(item.section)).toBe(true);
+    for (const item of workspaceNavigation) {
+      expect(centers.has(item.section)).toBe(true);
+    }
     // Both studios stay separate destinations inside the Studio center.
-    const studio = workspaceNavigation.filter((i) => i.section === "studio").map((i) => i.href);
-    expect(studio).toEqual(expect.arrayContaining(["/studio", "/workspace/studio"]));
+    const studio = workspaceNavigation
+      .filter((i) => i.section === "studio")
+      .map((i) => i.href);
+    expect(studio).toEqual(
+      expect.arrayContaining(["/studio", "/workspace/studio"])
+    );
     // Admin entries live only in the admin center and are platform-admin gated.
-    for (const i of workspaceNavigation.filter((x) => x.href === "/admin" || x.href.startsWith("/workspace/admin/growth"))) {
+    for (const i of workspaceNavigation.filter(
+      (x) => x.href === "/admin" || x.href.startsWith("/workspace/admin/growth")
+    )) {
       expect(i.section).toBe("admin");
     }
   });

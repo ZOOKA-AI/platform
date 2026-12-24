@@ -4,9 +4,9 @@
  * request-wide MAX_CONTENT_CHARS budget in the chat schema (60k) still bounds what one request
  * can send to the model, so a longer message cannot multiply spend.
  */
-export const MAX_CHAT_TEXT_LENGTH = 8_000;
+export const MAX_CHAT_TEXT_LENGTH = 8000;
 /** The counter turns amber from here, before the limit is reached. */
-export const CHAT_TEXT_WARNING_LENGTH = 6_500;
+export const CHAT_TEXT_WARNING_LENGTH = 6500;
 export const CHAT_TEXT_TOO_LONG = "chat_text_too_long";
 
 export function chatTextLimitMessage(lang: "ar" | "en") {
@@ -16,9 +16,17 @@ export function chatTextLimitMessage(lang: "ar" | "en") {
 }
 
 /** Counter state for the input: hidden while short, then a warning, then over the limit. */
-export function chatTextCounterState(length: number): "hidden" | "normal" | "warning" | "over" {
-  if (length > MAX_CHAT_TEXT_LENGTH) return "over";
-  if (length >= CHAT_TEXT_WARNING_LENGTH) return "warning";
-  if (length >= 1_000) return "normal";
+export function chatTextCounterState(
+  length: number
+): "hidden" | "normal" | "warning" | "over" {
+  if (length > MAX_CHAT_TEXT_LENGTH) {
+    return "over";
+  }
+  if (length >= CHAT_TEXT_WARNING_LENGTH) {
+    return "warning";
+  }
+  if (length >= 1000) {
+    return "normal";
+  }
   return "hidden";
 }

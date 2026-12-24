@@ -15,9 +15,17 @@ import { isTokenProviderId } from "@/lib/integrations/token-providers";
 const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"] as const;
 
 export function isProbeable(providerId: string): boolean {
-  if (getConnectorSpec(providerId)) return true;
-  if ((GOOGLE_PROVIDERS as readonly string[]).includes(providerId)) return true;
-  if (isOAuthProviderId(providerId)) return true;
-  if (isTokenProviderId(providerId)) return true;
+  if (getConnectorSpec(providerId)) {
+    return true;
+  }
+  if ((GOOGLE_PROVIDERS as readonly string[]).includes(providerId)) {
+    return true;
+  }
+  if (isOAuthProviderId(providerId)) {
+    return true;
+  }
+  if (isTokenProviderId(providerId)) {
+    return true;
+  }
   return providerId === "n8n" || providerId === "google_ads";
 }

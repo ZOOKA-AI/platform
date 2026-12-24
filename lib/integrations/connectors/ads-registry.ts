@@ -136,7 +136,9 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     verifyUrl: () =>
       "https://graph.facebook.com/v21.0/me/adaccounts?fields=id,name,account_status,currency,timezone_name",
     describe: (payload) => {
-      const first = rows(payload, "data")[0] as Record<string, unknown> | undefined;
+      const first = rows(payload, "data")[0] as
+        | Record<string, unknown>
+        | undefined;
       if (!first || !text(first, "id")) {
         throw new Error("meta returned no ad account for this token");
       }
@@ -160,7 +162,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         url: () =>
           "https://graph.facebook.com/v21.0/me/adaccounts?fields=id,name,account_status,currency&limit=25",
         collectionPath: "data",
-        docsUrl: "https://developers.facebook.com/docs/marketing-api/reference/ad-account",
+        docsUrl:
+          "https://developers.facebook.com/docs/marketing-api/reference/ad-account",
       },
       {
         id: "list_campaigns",
@@ -171,7 +174,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         url: (f) =>
           `https://graph.facebook.com/v21.0/${connectorPathSegment(f.accountId)}/campaigns?fields=id,name,status,objective,daily_budget&limit=25`,
         collectionPath: "data",
-        docsUrl: "https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group",
+        docsUrl:
+          "https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group",
       },
       {
         id: "last_7d_insights",
@@ -195,7 +199,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     providerId: "tiktok_ads",
     label: "TikTok Ads",
     labelAr: "إعلانات تيك توك",
-    hintEn: "Business API access token and advertiser id, pasted as TOKEN|advertiser_id",
+    hintEn:
+      "Business API access token and advertiser id, pasted as TOKEN|advertiser_id",
     hintAr: "توكن Business API ومعرّف المعلن بصيغة TOKEN|advertiser_id",
     accountField: "advertiserId",
     auth: { kind: "headers", headers: { "Access-Token": "{token}" } },
@@ -205,9 +210,13 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
       )}`,
     describe: (payload) => {
       const data = nested(payload, "data");
-      const first = rows(data, "list")[0] as Record<string, unknown> | undefined;
+      const first = rows(data, "list")[0] as
+        | Record<string, unknown>
+        | undefined;
       if (!first || !text(first, "advertiser_id")) {
-        throw new Error(String(payload.message ?? "tiktok returned no advertiser"));
+        throw new Error(
+          String(payload.message ?? "tiktok returned no advertiser")
+        );
       }
       return {
         accountId: text(first, "advertiser_id"),
@@ -231,7 +240,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
             JSON.stringify([f.advertiserId])
           )}`,
         collectionPath: "data.list",
-        docsUrl: "https://business-api.tiktok.com/portal/docs?id=1739593083610113",
+        docsUrl:
+          "https://business-api.tiktok.com/portal/docs?id=1739593083610113",
       },
       {
         id: "list_campaigns",
@@ -242,7 +252,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         url: (f) =>
           `https://business-api.tiktok.com/open_api/v1.3/campaign/get/?advertiser_id=${encodeURIComponent(f.advertiserId)}&page_size=20`,
         collectionPath: "data.list",
-        docsUrl: "https://business-api.tiktok.com/portal/docs?id=1739314558648322",
+        docsUrl:
+          "https://business-api.tiktok.com/portal/docs?id=1739314558648322",
       },
     ],
     blockers: [
@@ -313,7 +324,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     labelAr: "إعلانات لينكدإن",
     hintEn:
       "Access token and sponsored account id, pasted as TOKEN|sponsored_account_id",
-    hintAr: "توكن الوصول ومعرّف الحساب الإعلاني بصيغة TOKEN|sponsored_account_id",
+    hintAr:
+      "توكن الوصول ومعرّف الحساب الإعلاني بصيغة TOKEN|sponsored_account_id",
     accountField: "accountId",
     auth: {
       kind: "headers",
@@ -348,7 +360,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         method: "GET",
         url: () => "https://api.linkedin.com/rest/adAccounts?q=search",
         collectionPath: "elements",
-        docsUrl: "https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-accounts",
+        docsUrl:
+          "https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-accounts",
       },
       {
         id: "list_campaigns",
@@ -359,7 +372,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         url: (f) =>
           `https://api.linkedin.com/rest/adCampaigns?q=search&search.account.values[0]=urn%3Ali%3AsponsoredAccount%3A${connectorPathSegment(f.accountId)}`,
         collectionPath: "elements",
-        docsUrl: "https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns",
+        docsUrl:
+          "https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns",
       },
     ],
     blockers: [
@@ -400,7 +414,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         method: "GET",
         url: () => "https://api.pinterest.com/v5/ad_accounts",
         collectionPath: "items",
-        docsUrl: "https://developers.pinterest.com/docs/api/v5/#operation/ad_accounts/list",
+        docsUrl:
+          "https://developers.pinterest.com/docs/api/v5/#operation/ad_accounts/list",
       },
       {
         id: "list_campaigns",
@@ -411,7 +426,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         url: (f) =>
           `https://api.pinterest.com/v5/ad_accounts/${connectorPathSegment(f.accountId)}/campaigns`,
         collectionPath: "items",
-        docsUrl: "https://developers.pinterest.com/docs/api/v5/#operation/campaigns/list",
+        docsUrl:
+          "https://developers.pinterest.com/docs/api/v5/#operation/campaigns/list",
       },
     ],
     blockers: ["The token needs the ads:read scope on the tenant's own app."],
@@ -485,7 +501,11 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     parse: (raw) => {
       const [token, clientId, profileId] = splitCredential(raw);
       return requireFields(
-        { token: token ?? "", clientId: clientId ?? "", profileId: profileId ?? "" },
+        {
+          token: token ?? "",
+          clientId: clientId ?? "",
+          profileId: profileId ?? "",
+        },
         ["token", "clientId", "profileId"]
       );
     },
@@ -502,10 +522,14 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
       url: () => "https://advertising-api.amazon.com/v2/profiles",
     },
     describe: (payload) => {
-      const profiles = Array.isArray(payload) ? payload : rows(payload, "profiles");
+      const profiles = Array.isArray(payload)
+        ? payload
+        : rows(payload, "profiles");
       const first = profiles[0] as Record<string, unknown> | undefined;
       if (!first || !first.profileId) {
-        throw new Error("amazon returned no advertising profile for this credential");
+        throw new Error(
+          "amazon returned no advertising profile for this credential"
+        );
       }
       return {
         accountId: String(first.profileId),
@@ -524,7 +548,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: () => "https://advertising-api.amazon.com/v2/profiles",
-        docsUrl: "https://advertising.amazon.com/API/docs/en-us/reference/2/profiles",
+        docsUrl:
+          "https://advertising.amazon.com/API/docs/en-us/reference/2/profiles",
       },
       {
         id: "list_campaigns",
@@ -533,7 +558,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         kind: "read",
         method: "GET",
         url: () => "https://advertising-api.amazon.com/v2/sp/campaigns",
-        docsUrl: "https://advertising.amazon.com/API/docs/en-us/sponsored-products",
+        docsUrl:
+          "https://advertising.amazon.com/API/docs/en-us/sponsored-products",
       },
     ],
     blockers: [
@@ -547,12 +573,15 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     providerId: "x_ads",
     label: "X Ads",
     labelAr: "إعلانات إكس",
-    hintEn: "OAuth2 access token and ads account id, pasted as TOKEN|account_id",
+    hintEn:
+      "OAuth2 access token and ads account id, pasted as TOKEN|account_id",
     hintAr: "توكن OAuth2 ومعرّف الحساب الإعلاني بصيغة TOKEN|account_id",
     accountField: "accountId",
     verifyUrl: () => "https://ads-api.x.com/12/accounts",
     describe: (payload) => {
-      const first = rows(payload, "data")[0] as Record<string, unknown> | undefined;
+      const first = rows(payload, "data")[0] as
+        | Record<string, unknown>
+        | undefined;
       if (!first || !text(first, "id")) {
         throw new Error("x returned no ads account for this token");
       }
@@ -582,7 +611,8 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         url: (f) =>
           `https://ads-api.x.com/12/accounts/${connectorPathSegment(f.accountId)}/campaigns?count=20`,
         collectionPath: "data",
-        docsUrl: "https://developer.x.com/en/docs/x-ads-api/campaign-management",
+        docsUrl:
+          "https://developer.x.com/en/docs/x-ads-api/campaign-management",
       },
     ],
     blockers: [
@@ -595,12 +625,14 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     providerId: "hubspot",
     label: "HubSpot",
     labelAr: "هبسبوت",
-    hintEn: "Private app access token (pat-…)",
-    hintAr: "توكن تطبيق خاص (pat-…)",
+    hintEn: "Connect with HubSpot, or paste a private app access token (pat-…)",
+    hintAr: "اربط عبر HubSpot، أو الصق توكن تطبيق خاص (pat-…)",
     verifyUrl: () => "https://api.hubapi.com/crm/v3/objects/contacts?limit=1",
     describe: (payload) => {
       if (!Array.isArray(payload.results)) {
-        throw new Error(String(payload.message ?? "hubspot rejected the token"));
+        throw new Error(
+          String(payload.message ?? "hubspot rejected the token")
+        );
       }
       return {
         accountId: "hubspot_crm",
@@ -631,7 +663,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
       },
     ],
     blockers: [
-      "A private app must be created in the tenant's portal and given the crm.objects scopes.",
+      "Without ZOOKA's HubSpot app, a private app must be created in the tenant's portal and given the crm.objects scopes.",
     ],
     scopes: ["crm.objects.contacts.read", "crm.objects.deals.read"],
     docsUrl: "https://developers.hubspot.com/docs/api/overview",
@@ -641,10 +673,16 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
     label: "Airtable",
     labelAr: "إيرتيبل",
     credentialType: "token",
-    credentialHintEn: "Personal access token, base id and table id, pasted as TOKEN|app…|tbl…",
-    credentialHintAr: "توكن شخصي ومعرّف القاعدة والجدول بصيغة TOKEN|app…|tbl…",
+    credentialHintEn:
+      "Connect with Airtable, or paste a personal access token (optionally TOKEN|app…|tbl… to name one table)",
+    credentialHintAr:
+      "اربط عبر Airtable، أو الصق توكن شخصي (واختياريًا TOKEN|app…|tbl… لتحديد جدول)",
+    // A one-click connection stores the token alone; a base and table are only needed to list records.
     parse: (raw) => {
       const [token, baseId, tableId] = splitCredential(raw);
+      if (!baseId && !tableId) {
+        return requireFields({ token: token ?? "" }, ["token"]);
+      }
       return requireFields(
         { token: token ?? "", baseId: baseId ?? "", tableId: tableId ?? "" },
         ["token", "baseId", "tableId"]
@@ -684,6 +722,7 @@ export const AD_CONNECTOR_SPECS: ConnectorSpec[] = [
         titleAr: "سرد السجلات",
         kind: "read",
         method: "GET",
+        requiredCredentialField: "tableId",
         url: (f) =>
           `https://api.airtable.com/v0/${connectorPathSegment(f.baseId)}/${connectorPathSegment(f.tableId)}?maxRecords=10`,
         collectionPath: "records",

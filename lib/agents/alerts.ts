@@ -26,24 +26,24 @@ export type AlertCode =
   | "failure_burst"
   | "approvals_waiting";
 
-export type Alert = {
+export interface Alert {
   code: AlertCode;
   severity: AlertSeverity;
   title: string;
   detail: string;
-};
+}
 
-export type AlertRecord = {
+export interface AlertRecord {
   code: AlertCode;
   severity: AlertSeverity;
   notifiedAt: string;
-};
+}
 
-export type NotificationPlan = {
+export interface NotificationPlan {
   notify: Alert[];
   resolved: AlertCode[];
   suppressed: Alert[];
-};
+}
 
 /** A warning waits this long before repeating; a critical one is louder but still bounded. */
 export const COOLDOWN_MS: Record<AlertSeverity, number> = {
@@ -51,9 +51,15 @@ export const COOLDOWN_MS: Record<AlertSeverity, number> = {
   critical: 60 * 60 * 1000,
 };
 
-const SEVERITY_RANK: Record<AlertSeverity, number> = { warning: 1, critical: 2 };
+const SEVERITY_RANK: Record<AlertSeverity, number> = {
+  warning: 1,
+  critical: 2,
+};
 
-function byName(health: ExecutionHealth, name: string): HealthSignal | undefined {
+function byName(
+  health: ExecutionHealth,
+  name: string
+): HealthSignal | undefined {
   return health.signals.find((signal) => signal.name === name);
 }
 
@@ -72,14 +78,17 @@ export function deriveAlerts(health: ExecutionHealth): Alert[] {
         code: "scheduler_never_ran",
         severity: "critical",
         title: "Scheduler has never run",
-        detail: "No pass is recorded, so queued work cannot be dispatched at all.",
+        detail:
+          "No pass is recorded, so queued work cannot be dispatched at all.",
       });
     } else if (scheduler.status === "critical") {
       const failed = /last pass failed/.test(scheduler.detail);
       alerts.push({
         code: failed ? "scheduler_failed" : "scheduler_stalled",
         severity: "critical",
-        title: failed ? "Scheduler's last pass failed" : "Scheduler has stopped running",
+        title: failed
+          ? "Scheduler's last pass failed"
+          : "Scheduler has stopped running",
         detail: scheduler.detail,
       });
     }
@@ -146,7 +155,10 @@ export function planNotifications(
   const lastByCode = new Map<AlertCode, AlertRecord>();
   for (const record of previous) {
     const existing = lastByCode.get(record.code);
-    if (!existing || new Date(record.notifiedAt) > new Date(existing.notifiedAt)) {
+    if (
+      !existing ||
+      new Date(record.notifiedAt) > new Date(existing.notifiedAt)
+    ) {
       lastByCode.set(record.code, record);
     }
   }
@@ -160,7 +172,8 @@ export function planNotifications(
       notify.push(alert);
       continue;
     }
-    const escalated = SEVERITY_RANK[alert.severity] > SEVERITY_RANK[last.severity];
+    const escalated =
+      SEVERITY_RANK[alert.severity] > SEVERITY_RANK[last.severity];
     const elapsed = now.getTime() - new Date(last.notifiedAt).getTime();
     if (escalated || elapsed >= COOLDOWN_MS[alert.severity]) {
       notify.push(alert);
@@ -170,16 +183,31 @@ export function planNotifications(
   }
 
   const currentCodes = new Set(current.map((alert) => alert.code));
-  const resolved = [...lastByCode.keys()].filter((code) => !currentCodes.has(code));
+  const resolved = [...lastByCode.keys()].filter(
+    (code) => !currentCodes.has(code)
+  );
 
   return { notify, resolved, suppressed };
 }
 
 /** The history after a send, so the next call can deduplicate against it. */
-export function recordNotifications(previous: AlertRecord[], sent: Alert[], now: Date = new Date()): AlertRecord[] {
+export function recordNotifications(
+  previous: AlertRecord[],
+  sent: Alert[],
+  now: Date = new Date()
+): AlertRecord[] {
   const stamp = now.toISOString();
-  const next = previous.filter((record) => !sent.some((alert) => alert.code === record.code));
-  return [...next, ...sent.map((alert) => ({ code: alert.code, severity: alert.severity, notifiedAt: stamp }))];
+  const next = previous.filter(
+    (record) => !sent.some((alert) => alert.code === record.code)
+  );
+  return [
+    ...next,
+    ...sent.map((alert) => ({
+      code: alert.code,
+      severity: alert.severity,
+      notifiedAt: stamp,
+    })),
+  ];
 }
 
 /** Severity used by a caller that only has room for one line. */

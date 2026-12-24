@@ -7,12 +7,21 @@ Schema changes are released separately from code. A Vercel deploy never runs DDL
 1. **PR** adds `lib/db/migrations/pending/NNNN_name.sql` (and, if the admin route needs it, the
    same statements as a named step in `app/api/admin/migrate/route.ts`; a unit test keeps them equal).
 2. **Merge to main.** `migration-release-stage.yml` runs a read-only plan against production. If any
-   file is pending it opens (or comments on) one issue labelled `migration-approval`. Nothing is applied.
-3. **Approval.** The owner approves in writing, naming the files.
-4. **Apply.** Run `db-migrate-production` with `mode=apply`, `files=<named files in order>`,
+   file is pending it opens (or comments on) one issue labelled `migration-approval` that says **how
+   many** files are pending, never which. The repository is public (owner decision 2026-12-12): no
+   GitHub log, summary or issue carries table, file, index or role names, row counts or data.
+   A plan that fails to run fails the job; it is never read as "nothing pending".
+3. **Names.** A platform admin runs `node scripts/release/migration-plan.mjs` locally with production
+   access to see which files and tables are pending (outside GitHub Actions the script prints full
+   detail).
+4. **Approval.** The owner approves in writing, naming the files.
+5. **Apply.** Run `db-migrate-production` with `mode=apply`, `files=<named files in order>`,
    `confirm=APPLY`. The job runs in the `production-migrations` environment; configure required
-   reviewers there (Settings > Environments) so it also waits for a GitHub approval.
-5. **Verify.** The workflow re-plans after applying; the issue is closed by hand with the run link.
+   reviewers there (Settings > Environments) so it also waits for a GitHub approval. The log shows
+   `file k/N` and, on failure, the SQLSTATE only. The `files` input itself is visible in the run
+   (the files are public in the repository; residual, accepted).
+6. **Verify.** The workflow re-plans after applying (count only); confirm the names locally, then
+   close the issue by hand with the run link.
 
 ### Audited foreign-key indexes (#365)
 

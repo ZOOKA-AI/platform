@@ -30,18 +30,18 @@ import { fetcher } from "@/lib/utils";
 import { LoaderIcon } from "./icons";
 import { ChatItem } from "./sidebar-history-item";
 
-type GroupedChats = {
+interface GroupedChats {
   today: Chat[];
   yesterday: Chat[];
   lastWeek: Chat[];
   lastMonth: Chat[];
   older: Chat[];
-};
+}
 
-export type ChatHistory = {
+export interface ChatHistory {
   chats: Chat[];
   hasMore: boolean;
-};
+}
 
 const groupChatsByDate = (chats: Chat[]): GroupedChats => {
   const now = new Date();
@@ -189,7 +189,7 @@ export function SidebarHistory({
   if (isLoading) {
     return (
       <SidebarGroup>
-        <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
+        <div className="text-sidebar-foreground/50 px-2 py-1 text-xs">
           {isArabic ? "اليوم" : "Today"}
         </div>
         <SidebarGroupContent>
@@ -200,7 +200,7 @@ export function SidebarHistory({
                 key={item}
               >
                 <div
-                  className="h-4 max-w-(--skeleton-width) flex-1 rounded-md bg-sidebar-accent-foreground/10"
+                  className="bg-sidebar-accent-foreground/10 h-4 max-w-(--skeleton-width) flex-1 rounded-md"
                   style={
                     {
                       "--skeleton-width": `${item}%`,
@@ -234,7 +234,7 @@ export function SidebarHistory({
       <SidebarGroup>
         <SidebarGroupLabel className="justify-between">
           <span>{isArabic ? "المحادثات الأخيرة" : "Recent conversations"}</span>
-          <span className="font-normal text-sidebar-foreground/50">
+          <span className="text-sidebar-foreground/50 font-normal">
             {displayedChatCount.toLocaleString(isArabic ? "ar" : "en")}
           </span>
         </SidebarGroupLabel>
@@ -252,7 +252,7 @@ export function SidebarHistory({
                   <div className="flex flex-col gap-6">
                     {groupedChats.today.length > 0 && (
                       <div>
-                        <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
+                        <div className="text-sidebar-foreground/50 px-2 py-1 text-xs">
                           {isArabic ? "اليوم" : "Today"}
                         </div>
                         {groupedChats.today.map((chat) => (
@@ -273,7 +273,7 @@ export function SidebarHistory({
 
                     {groupedChats.yesterday.length > 0 && (
                       <div>
-                        <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
+                        <div className="text-sidebar-foreground/50 px-2 py-1 text-xs">
                           {isArabic ? "أمس" : "Yesterday"}
                         </div>
                         {groupedChats.yesterday.map((chat) => (
@@ -294,7 +294,7 @@ export function SidebarHistory({
 
                     {groupedChats.lastWeek.length > 0 && (
                       <div>
-                        <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
+                        <div className="text-sidebar-foreground/50 px-2 py-1 text-xs">
                           {isArabic ? "آخر ٧ أيام" : "Last 7 days"}
                         </div>
                         {groupedChats.lastWeek.map((chat) => (
@@ -315,7 +315,7 @@ export function SidebarHistory({
 
                     {groupedChats.lastMonth.length > 0 && (
                       <div>
-                        <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
+                        <div className="text-sidebar-foreground/50 px-2 py-1 text-xs">
                           {isArabic ? "آخر ٣٠ يومًا" : "Last 30 days"}
                         </div>
                         {groupedChats.lastMonth.map((chat) => (
@@ -336,8 +336,10 @@ export function SidebarHistory({
 
                     {groupedChats.older.length > 0 && (
                       <div>
-                        <div className="px-2 py-1 text-sidebar-foreground/50 text-xs">
-                          {isArabic ? "أقدم من الشهر الماضي" : "Older than last month"}
+                        <div className="text-sidebar-foreground/50 px-2 py-1 text-xs">
+                          {isArabic
+                            ? "أقدم من الشهر الماضي"
+                            : "Older than last month"}
                         </div>
                         {groupedChats.older.map((chat) => (
                           <ChatItem
@@ -370,7 +372,7 @@ export function SidebarHistory({
               className="mt-3 w-full"
               disabled={isValidating}
               onClick={() => {
-                void setSize((size) => size + 1);
+                setSize((size) => size + 1);
               }}
               size="sm"
               variant="ghost"

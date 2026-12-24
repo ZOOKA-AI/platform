@@ -22,7 +22,10 @@ export function buildHeaders(
   if (auth.kind === "headers") {
     const out: Record<string, string> = {};
     for (const [name, template] of Object.entries(auth.headers)) {
-      out[name] = template.replace(/\{(\w+)\}/g, (_match, key: string) => fields[key] ?? "");
+      out[name] = template.replace(
+        /\{(\w+)\}/g,
+        (_match, key: string) => fields[key] ?? ""
+      );
     }
     return out;
   }

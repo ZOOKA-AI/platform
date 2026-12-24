@@ -17,13 +17,20 @@ const userId = process.env.BROWSER_TEST_USER ?? "";
 const enabled = Boolean(endpoint && hasDb && organizationId && userId);
 
 const call = (tools: Record<string, unknown>, name: string, input: unknown) =>
-  (tools[name] as { execute: (i: never) => Promise<unknown> }).execute(input as never);
+  (tools[name] as { execute: (i: never) => Promise<unknown> }).execute(
+    input as never
+  );
 
 describe.skipIf(!enabled)("agent browser tools against real Chromium", () => {
   it("navigates, reads, screenshots and scrolls in one adopted session", async () => {
-    const tools = createBrowserTools({ organizationId, userId }) as unknown as Record<string, unknown>;
+    const tools = createBrowserTools({
+      organizationId,
+      userId,
+    }) as unknown as Record<string, unknown>;
 
-    const navigated = (await call(tools, "browserNavigate", { url: "https://example.com" })) as {
+    const navigated = (await call(tools, "browserNavigate", {
+      url: "https://example.com",
+    })) as {
       url?: string;
       sessionId?: string;
     };
@@ -41,7 +48,9 @@ describe.skipIf(!enabled)("agent browser tools against real Chromium", () => {
     expect(String(read.url ?? "")).toContain("example.com");
     expect(read.sessionId).toBe(navigated.sessionId);
 
-    const shot = (await call(tools, "browserScreenshot", { label: "agent-evidence" })) as {
+    const shot = (await call(tools, "browserScreenshot", {
+      label: "agent-evidence",
+    })) as {
       bytes?: number;
       evidenceUrl?: string;
     };
@@ -49,10 +58,16 @@ describe.skipIf(!enabled)("agent browser tools against real Chromium", () => {
     const evidenceId = String(shot.evidenceUrl).split("/").pop() ?? "";
     expect(evidenceId.length).toBeGreaterThan(10);
 
-    const scrolled = (await call(tools, "browserScroll", { deltaY: 300 })) as { ok?: boolean };
+    const scrolled = (await call(tools, "browserScroll", { deltaY: 300 })) as {
+      ok?: boolean;
+    };
     expect(scrolled.ok ?? true).toBe(true);
 
-    const evidence = await listEvidence(organizationId, String(navigated.sessionId), userId, 10);
+    const evidence = await listEvidence(
+      organizationId,
+      String(navigated.sessionId),
+      10
+    );
     const captured = evidence.find((row) => row.id === evidenceId);
     expect(captured).toBeTruthy();
     expect(Number(captured?.bytes ?? 0)).toBeGreaterThan(1000);

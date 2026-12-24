@@ -24,27 +24,21 @@ vi.mock("server-only", () => ({}));
 // route-level caller resolution is covered by the wrapper's own type and the
 // authorization tests.
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
-vi.mock("@/lib/db/queries", async (original) => {
-  const actual = await original<typeof import("@/lib/db/queries")>();
-  const { commanderActiveDb } = await import("@/lib/db/tenant-context");
-  const scoped = () => {
-    const active = commanderActiveDb();
-    if (!active) throw new Error("shared connection used: the request escaped its tenant scope");
-    return active;
-  };
-  return {
-    get db() { return scoped(); },
-    reserveWorkspaceUsage: (...args: Parameters<typeof actual.reserveWorkspaceUsage>) => {
-      scoped(); return actual.reserveWorkspaceUsage(...args);
-    },
-    settleWorkspaceUsageReservation: (...args: Parameters<typeof actual.settleWorkspaceUsageReservation>) => {
-      scoped(); return actual.settleWorkspaceUsageReservation(...args);
-    },
-  };
-});
+vi.mock("@/lib/db/queries", () => ({
+  get db() {
+    throw new Error(
+      "shared connection used: the request escaped its tenant scope"
+    );
+  },
+}));
 
+import {
+  claimTask,
+  createTask,
+  listTasks,
+  reportTask,
+} from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
-import { claimTask, createTask, listTasks, reportTask } from "@/lib/agents/command-center";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -63,6 +57,58 @@ const agent = (organizationId: string) =>
     displayName: "A",
     role: "worker",
   }) as never;
+
+async function applyMigrations() {
+  const files = [
+    "0027_agent_command_center.sql",
+    "pending/0028_agent_tenant_scope.sql",
+    "pending/0030_agent_rls_policies.sql",
+    "pending/0031_tenant_runtime_role.sql",
+    "pending/0033_decision_audit_uniqueness.sql",
+    "pending/0038_schedule_and_agent_model.sql",
+    "pending/0039_launch_plan.sql",
+    "pending/0040_agent_tools_and_instructions.sql",
+    "pending/0041_workspace_projects.sql",
+    "pending/0034_agent_execution.sql",
+    // Ends with the catalogue assertions that the runtime role holds exactly the grants the
+    // deployment expects, so a suite that touches 0031 leaves the shared database in the state
+    // every other suite reads from, and says so out loud if it cannot.
+    "pending/0058_runtime_grants_repair.sql",
+  ];
+  for (const name of files) {
+    const body = readFileSync(
+      join(process.cwd(), "lib/db/migrations", name),
+      "utf8"
+    );
+    for (const part of body.split("--> statement-breakpoint")) {
+      const statement = part.trim();
+      if (!statement) {
+        continue;
+      }
+      // 0031 opens with `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM zooka_runtime`,
+      // a blanket statement written for a database that has never been repaired. Re-applying
+      // it here strips every runtime grant that 0051 and 0058 put back, and with four workers
+      // the strip is visible to any suite reading through the runtime role at that moment:
+      // that is the "permission denied for table AgentExecution" seen in CI while the same
+      // suite passes on a quiet database. The role and its policies already exist; skip the
+      // blanket revoke and let the repair below restore the intended grant state.
+      if (
+        /REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public/i.test(
+          statement
+        )
+      ) {
+        continue;
+      }
+      try {
+        await admin.unsafe(statement);
+      } catch (error) {
+        if (!/already exists|does not exist/i.test((error as Error).message)) {
+          throw error;
+        }
+      }
+    }
+  }
+}
 
 describe.skipIf(!ready)("Commander runs on the tenant connection", () => {
   beforeAll(async () => {
@@ -85,67 +131,110 @@ describe.skipIf(!ready)("Commander runs on the tenant connection", () => {
   }, 60_000);
 
   afterAll(async () => {
-    await admin.unsafe("select pg_advisory_unlock(727272)").catch(() => {});
+    await admin
+      .unsafe("select pg_advisory_unlock(727272)")
+      .catch(() => undefined);
     await admin?.end();
   });
 
   test("a task created in tenant A is visible to A and invisible to B", async () => {
     const task = await withCommanderScope(ORG_A, () =>
-      createTask({ organizationId: ORG_A, title: "scoped task", instruction: "x", createdBy: "owner-a", payload: { tool: "workspace_readiness_inspect" } })
+      createTask({
+        organizationId: ORG_A,
+        title: "scoped task",
+        instruction: "x",
+        createdBy: "owner-a",
+      })
     );
     assert.ok(task.id);
 
-    const seenByA = await withCommanderScope(ORG_A, () => listTasks({ organizationId: ORG_A }));
-    const seenByB = await withCommanderScope(ORG_B, () => listTasks({ organizationId: ORG_B }));
+    const seenByA = await withCommanderScope(ORG_A, () =>
+      listTasks({ organizationId: ORG_A })
+    );
+    const seenByB = await withCommanderScope(ORG_B, () =>
+      listTasks({ organizationId: ORG_B })
+    );
 
-    assert.deepEqual(seenByA.map((t) => t.title), ["scoped task"]);
-    assert.deepEqual(seenByB.map((t) => t.title), [], "tenant B cannot see tenant A's task");
+    assert.deepEqual(
+      seenByA.map((t) => t.title),
+      ["scoped task"]
+    );
+    assert.deepEqual(
+      seenByB.map((t) => t.title),
+      [],
+      "tenant B cannot see tenant A's task"
+    );
   });
 
   test("tenant B cannot claim tenant A's task, even holding its id", async () => {
     const task = await withCommanderScope(ORG_A, () =>
-      createTask({ organizationId: ORG_A, title: "a only", instruction: "x", createdBy: "owner-a", payload: { tool: "workspace_readiness_inspect" } })
+      createTask({
+        organizationId: ORG_A,
+        title: "a only",
+        instruction: "x",
+        createdBy: "owner-a",
+      })
     );
 
-    const attempt = await withCommanderScope(ORG_B, () => claimTask(agent(ORG_B), task.id));
+    const attempt = await withCommanderScope(ORG_B, () =>
+      claimTask(agent(ORG_B), task.id)
+    );
     assert.equal(attempt.ok, false);
-    assert.equal(attempt.ok === false && attempt.error, "task_not_found", "not even existence leaks");
+    assert.equal(
+      attempt.ok === false && attempt.error,
+      "task_not_found",
+      "not even existence leaks"
+    );
   });
 
   test("a Commander query cannot reach the shared connection", async () => {
     // The stub throws. Calling outside a scope must therefore fail loudly rather
     // than succeed on a connection that bypasses policy.
-    await expect(
-      listTasks({ organizationId: ORG_A })
-    ).rejects.toThrow(/shared connection used/);
+    await expect(listTasks({ organizationId: ORG_A })).rejects.toThrow(
+      /shared connection used/
+    );
   });
 
   test("the whole write path stays inside one transaction", async () => {
     const task = await withCommanderScope(ORG_A, () =>
-      createTask({ organizationId: ORG_A, title: "claimable", instruction: "x", createdBy: "owner-a", payload: { tool: "workspace_readiness_inspect" } })
+      createTask({
+        organizationId: ORG_A,
+        title: "claimable",
+        instruction: "x",
+        createdBy: "owner-a",
+      })
     );
 
-    const claimed = await withCommanderScope(ORG_A, () => claimTask(agent(ORG_A), task.id));
+    const claimed = await withCommanderScope(ORG_A, () =>
+      claimTask(agent(ORG_A), task.id)
+    );
     assert.equal(claimed.ok, true);
 
     const reported = await withCommanderScope(ORG_A, () =>
-      reportTask(agent(ORG_A), { taskId: task.id, status: "completed", evidence: "done" })
+      reportTask(agent(ORG_A), {
+        taskId: task.id,
+        status: "completed",
+        evidence: "done",
+      })
     );
     assert.ok(reported);
 
     // And the row is what the database holds, read outside the tenant transaction
     // with the owner connection.
-    const [row] = await admin`select status, evidence from "AgentTask" where id = ${task.id}`;
+    const [row] =
+      await admin`select status, evidence from "AgentTask" where id = ${task.id}`;
     assert.equal(row.status, "completed");
     assert.equal(row.evidence, "done");
   });
 
   test("a refused organisation never opens a transaction", async () => {
-    await expect(withCommanderScope(null, () => listTasks({ organizationId: ORG_A }))).rejects.toThrow(
-      /no authenticated organisation/
-    );
     await expect(
-      withCommanderScope("not-a-uuid", () => listTasks({ organizationId: ORG_A }))
+      withCommanderScope(null, () => listTasks({ organizationId: ORG_A }))
+    ).rejects.toThrow(/no authenticated organisation/);
+    await expect(
+      withCommanderScope("not-a-uuid", () =>
+        listTasks({ organizationId: ORG_A })
+      )
     ).rejects.toThrow(/not a valid identifier/);
   });
 });

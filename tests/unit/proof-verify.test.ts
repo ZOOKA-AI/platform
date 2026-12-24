@@ -10,7 +10,7 @@ const store: Record<
   { size: number; contentType: string; etag: string; uploadedAt: Date }
 > = {
   [`${ORG}/generated-media/a.png`]: {
-    size: 48213,
+    size: 48_213,
     contentType: "image/png",
     etag: '"abc123"',
     uploadedAt: new Date("2026-12-03T04:59:00Z"),
@@ -24,11 +24,12 @@ const store: Record<
 };
 const head: BlobHead = async (pathname) => {
   const meta = store[pathname];
-  if (!meta)
+  if (!meta) {
     throw Object.assign(
       new Error("BlobNotFoundError: The requested blob does not exist"),
       { name: "BlobNotFoundError" }
     );
+  }
   return meta;
 };
 const file = (ref: string) => ({
@@ -45,7 +46,7 @@ describe("ZOOKA Proof step 2: evidence is checked, not trusted", () => {
     );
     expect(proof.verification).toBe("VERIFIED");
     expect(proof.facts).toEqual({
-      size: 48213,
+      size: 48_213,
       contentType: "image/png",
       etag: '"abc123"',
       storedAt: "2026-12-03T04:59:00.000Z",
@@ -107,7 +108,7 @@ describe("ZOOKA Proof step 2: evidence is checked, not trusted", () => {
       file(`/api/files/${ORG}/generated-media/a.png`),
       {
         organizationId: ORG,
-        head: () => new Promise(() => {}),
+        head: () => new Promise(() => undefined),
         timeoutMs: 20,
         now,
       }
@@ -151,7 +152,7 @@ describe("ZOOKA Proof step 2: evidence is checked, not trusted", () => {
 describe("the ledger records the checked result", () => {
   it("a tool that reports a file that is not there ends REJECTED in the run report", async () => {
     const ledger = createExecutionLedger({
-      log: () => {},
+      log: () => undefined,
       verifyProof: (proof) =>
         verifyProof(proof, { organizationId: ORG, head, now }),
     });
@@ -182,8 +183,12 @@ describe("ZOOKA Proof step 3: commits are checked on GitHub", () => {
   const lookups: string[] = [];
   const github = async (owner: string, repo: string, sha: string) => {
     lookups.push(`${owner}/${repo}:${sha}`);
-    if (sha.startsWith("dead")) return { exists: false as const };
-    if (sha.startsWith("0000")) return null;
+    if (sha.startsWith("dead")) {
+      return { exists: false as const };
+    }
+    if (sha.startsWith("0000")) {
+      return null;
+    }
     return { exists: true as const, date: "2026-12-03T05:00:00Z" };
   };
 

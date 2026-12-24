@@ -1,9 +1,9 @@
-import { publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { PricingCheckoutButton } from "@/components/pricing-checkout-button";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { publicCheckoutEnabled } from "@/lib/saas/commercial-launch";
 import { getStripePriceId, workspacePlans } from "@/lib/saas/plans";
 
 export const metadata: Metadata = {
@@ -129,111 +129,114 @@ export default async function PricingPage({
     <>
       <SiteHeader lang={lang} />
       <main
-      className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 p-4 py-8 sm:p-6 md:gap-8 md:py-12"
-      dir={dirOf(lang)}
-      lang={lang}
-      style={{ fontFamily: fontOf(lang) }}
-    >
-      <div className="absolute top-4 end-4 z-10">
-      </div>
-      <header className="mx-auto flex max-w-2xl flex-col items-center gap-4 text-center">
-        <p className="text-muted-foreground text-sm">{t.eyebrow}</p>
-        <h1 className="font-semibold text-4xl">{t.title}</h1>
-        <p className="text-muted-foreground">{t.subtitle}</p>
-        <Link
-          className="rounded-full border px-4 py-1.5 text-sm hover:bg-muted"
-          href={t.b2bNoteHref}
-        >
-          {t.b2bNote}
-        </Link>
-      </header>
+        className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 p-4 py-8 sm:p-6 md:gap-8 md:py-12"
+        dir={dirOf(lang)}
+        lang={lang}
+        style={{ fontFamily: fontOf(lang) }}
+      >
+        <div className="absolute end-4 top-4 z-10" />
+        <header className="mx-auto flex max-w-2xl flex-col items-center gap-4 text-center">
+          <p className="text-muted-foreground text-sm">{t.eyebrow}</p>
+          <h1 className="text-4xl font-semibold">{t.title}</h1>
+          <p className="text-muted-foreground">{t.subtitle}</p>
+          <Link
+            className="hover:bg-muted rounded-full border px-4 py-1.5 text-sm"
+            href={t.b2bNoteHref}
+          >
+            {t.b2bNote}
+          </Link>
+        </header>
 
-      {canceled && (
-        <p className="text-center text-sm text-muted-foreground">
-          {t.canceled}
-        </p>
-      )}
+        {canceled && (
+          <p className="text-muted-foreground text-center text-sm">
+            {t.canceled}
+          </p>
+        )}
 
-      <section className="grid gap-5 md:grid-cols-3">
-        {pricingPlanKeys.map((planKey) => {
-          const plan = workspacePlans[planKey];
-          const isPaid = planKey !== "free";
-          const setupMessage =
-            planKey === "free"
-              ? undefined
-              : process.env.STRIPE_SECRET_KEY
-                ? getStripePriceId(planKey)
-                  ? undefined
-                  : t.billingSetup
-                : t.billingSetup;
-          return (
-            <article
-              className="flex flex-col gap-6 rounded-2xl border p-6"
-              key={planKey}
-            >
-              <div className="flex flex-col gap-2">
-                <h2 className="font-semibold text-xl">
-                  {t.plans[planKey].name}
-                </h2>
-                <p className="text-3xl font-semibold">
-                  ${plan.price}
-                  <span className="font-normal text-base text-muted-foreground">
-                    {plan.price ? t.perMonth : ""}
-                  </span>
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {plan.monthlyMessages.toLocaleString()} {t.messagesPerMonth}
-                </p>
-              </div>
-              <ul className="flex flex-1 flex-col gap-3 text-sm">
-                {t.plans[planKey].features.map((feature) => (
-                  <li key={feature}>✓ {feature}</li>
-                ))}
-              </ul>
-              {isPaid && !publicCheckoutEnabled() ? (
-                <p>{lang === "ar" ? "الاشتراكات المدفوعة غير متاحة حاليًا" : "Paid subscriptions are not open yet"}</p>
-              ) : isPaid ? (
-                <PricingCheckoutButton
-                  label={`${t.upgradeTo} ${t.plans[planKey].name}`}
-                  plan={planKey}
-                  setupMessage={setupMessage}
-                />
-              ) : (
-                <Link
-                  className="w-full rounded-md border px-4 py-2 text-center font-medium"
-                  href="/register"
-                >
-                  {t.startFree}
-                </Link>
-              )}
-            </article>
-          );
-        })}
-      </section>
+        <section className="grid gap-5 md:grid-cols-3">
+          {pricingPlanKeys.map((planKey) => {
+            const plan = workspacePlans[planKey];
+            const isPaid = planKey !== "free";
+            const setupMessage =
+              planKey === "free"
+                ? undefined
+                : process.env.STRIPE_SECRET_KEY
+                  ? getStripePriceId(planKey)
+                    ? undefined
+                    : t.billingSetup
+                  : t.billingSetup;
+            return (
+              <article
+                className="flex flex-col gap-6 rounded-2xl border p-6"
+                key={planKey}
+              >
+                <div className="flex flex-col gap-2">
+                  <h2 className="text-xl font-semibold">
+                    {t.plans[planKey].name}
+                  </h2>
+                  <p className="text-3xl font-semibold">
+                    ${plan.price}
+                    <span className="text-muted-foreground text-base font-normal">
+                      {plan.price ? t.perMonth : ""}
+                    </span>
+                  </p>
+                  <p className="text-muted-foreground text-sm">
+                    {plan.monthlyMessages.toLocaleString()} {t.messagesPerMonth}
+                  </p>
+                </div>
+                <ul className="flex flex-1 flex-col gap-3 text-sm">
+                  {t.plans[planKey].features.map((feature) => (
+                    <li key={feature}>✓ {feature}</li>
+                  ))}
+                </ul>
+                {isPaid && !publicCheckoutEnabled() ? (
+                  <p>
+                    {lang === "ar"
+                      ? "الاشتراكات المدفوعة غير متاحة حاليًا"
+                      : "Paid subscriptions are not open yet"}
+                  </p>
+                ) : isPaid ? (
+                  <PricingCheckoutButton
+                    label={`${t.upgradeTo} ${t.plans[planKey].name}`}
+                    plan={planKey}
+                    setupMessage={setupMessage}
+                  />
+                ) : (
+                  <Link
+                    className="w-full rounded-md border px-4 py-2 text-center font-medium"
+                    href="/register"
+                  >
+                    {t.startFree}
+                  </Link>
+                )}
+              </article>
+            );
+          })}
+        </section>
 
-      <footer className="text-muted-foreground mx-auto flex gap-4 text-sm">
-        <Link className="hover:underline" href="/blog">
-          {lang === "ar" ? "المدونة" : "Blog"}
-        </Link>
-        <Link className="hover:underline" href="/contact">
-          {lang === "ar" ? "تواصل معنا (واتساب)" : "Contact (WhatsApp)"}
-        </Link>
-        <Link className="hover:underline" href="/privacy">
-          {t.privacy}
-        </Link>
-        <Link className="hover:underline" href="/terms">
-          {t.terms}
-        </Link>
-        <a
-          className="hover:underline"
-          href="https://github.com/sponsors/ZOOKA-AI"
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          {t.support}
-        </a>
-      </footer>
-    </main>
+        <footer className="text-muted-foreground mx-auto flex gap-4 text-sm">
+          <Link className="hover:underline" href="/blog">
+            {lang === "ar" ? "المدونة" : "Blog"}
+          </Link>
+          <Link className="hover:underline" href="/contact">
+            {lang === "ar" ? "تواصل معنا (واتساب)" : "Contact (WhatsApp)"}
+          </Link>
+          <Link className="hover:underline" href="/privacy">
+            {t.privacy}
+          </Link>
+          <Link className="hover:underline" href="/terms">
+            {t.terms}
+          </Link>
+          <a
+            className="hover:underline"
+            href="https://github.com/sponsors/ZOOKA-AI"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {t.support}
+          </a>
+        </footer>
+      </main>
     </>
   );
 }

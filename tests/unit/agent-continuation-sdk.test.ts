@@ -2,8 +2,8 @@ import { simulateReadableStream, stepCountIs, streamText, tool } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createExecutionLedger } from "@/lib/ai/execution-ledger";
 import { progressGuard } from "@/lib/ai/agent/progress-guard";
+import { createExecutionLedger } from "@/lib/ai/execution-ledger";
 
 it.each([
   { failed: false, offList: false },
@@ -231,8 +231,9 @@ it("requests approval only for a tool eligible on the step", async () => {
     }),
   }).fixture;
   const request = { toolCallId: "local", messages: [] };
-  if (typeof guarded.needsApproval !== "function")
+  if (typeof guarded.needsApproval !== "function") {
     throw new Error("Expected a scoped approval predicate");
+  }
   expect(
     await guarded.needsApproval(
       {},

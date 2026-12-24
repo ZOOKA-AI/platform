@@ -15,22 +15,23 @@ type Authorize = (
   credentials: Record<string, unknown>,
   request?: Request
 ) => Promise<Record<string, unknown> | null>;
-type Provider = {
+interface Provider {
   id: string;
   authorize?: Authorize;
   options?: { id?: string; authorize?: Authorize };
-};
+}
 type JwtCallback = (params: {
   token: Record<string, unknown>;
   user?: { id: string; email: string; type: "regular" | "guest" };
   account?: { provider: string };
 }) => Promise<Record<string, unknown> | null>;
-type AuthConfiguration = {
+interface AuthConfiguration {
   providers: Provider[];
   callbacks: { jwt: JwtCallback };
-};
+}
 
 const mocks = vi.hoisted(() => ({
+  execute: vi.fn(),
   config: null as AuthConfiguration | null,
   getUser: vi.fn(),
   createGuestUser: vi.fn(),
@@ -60,6 +61,11 @@ vi.mock("@/lib/auth/dummy-password", () => ({
   DUMMY_PASSWORD: hashSync("synthetic-dummy-password", 4),
 }));
 vi.mock("@/lib/db/queries", () => ({
+  adminDb: () => ({
+    execute: mocks.execute,
+    transaction: (work: (tx: { execute: typeof mocks.execute }) => unknown) =>
+      work({ execute: mocks.execute }),
+  }),
   getUser: mocks.getUser,
   createGuestUser: mocks.createGuestUser,
   createUser: mocks.createUser,
@@ -86,7 +92,9 @@ function authorizer(id = "credentials") {
     (entry) => (entry.options?.id ?? entry.id) === id
   );
   const authorize = provider?.options?.authorize ?? provider?.authorize;
-  if (!authorize) throw new Error(`Missing provider: ${id}`);
+  if (!authorize) {
+    throw new Error(`Missing provider: ${id}`);
+  }
   return authorize;
 }
 
@@ -104,7 +112,9 @@ function attempt(email: string, password = PASSWORD) {
 }
 
 function jwtCallback() {
-  if (!mocks.config) throw new Error("Auth configuration was not captured");
+  if (!mocks.config) {
+    throw new Error("Auth configuration was not captured");
+  }
   return mocks.config.callbacks.jwt;
 }
 
@@ -120,6 +130,7 @@ afterAll(() => vi.unstubAllEnvs());
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.execute.mockReset().mockResolvedValue([{ installed: false }]);
   for (const email of [EMAIL, UNKNOWN_EMAIL]) {
     loginThrottle.reset(`login:${email}`);
   }
@@ -141,6 +152,23 @@ beforeEach(() => {
 });
 
 describe("credentials email normalization", () => {
+  it("requires a second factor after a normalized password login when enrolled", async () => {
+    mocks.execute
+      .mockResolvedValueOnce([{ installed: true }])
+      .mockResolvedValueOnce([]) // lock the factor table
+      .mockResolvedValueOnce([{ allowed: true, actor: user.id }])
+      .mockResolvedValueOnce([{ user_id: user.id }]);
+    expect(await attempt(EMAIL)).toBeNull();
+    expect(mocks.execute).toHaveBeenCalledTimes(4);
+  });
+  it("refuses a mismatched transaction identity before any factor lookup", async () => {
+    mocks.execute
+      .mockResolvedValueOnce([{ installed: true }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ allowed: true, actor: "different-user" }]);
+    await expect(attempt(EMAIL)).rejects.toThrow("factor_store_unavailable");
+    expect(mocks.execute).toHaveBeenCalledTimes(3);
+  });
   it.each([
     "Qa-Credentials@Example.Invalid",
     `  ${EMAIL}  `,

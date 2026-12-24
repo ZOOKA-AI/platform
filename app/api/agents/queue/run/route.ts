@@ -9,10 +9,13 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { runScheduler } from "@/lib/agents/scheduler";
+import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { runScheduler, schedulerConfig } from "@/lib/agents/scheduler";
 import { validateJson } from "@/lib/validation/api";
 
 export const maxDuration = 60;
+// Allow time for authentication, queue reads, settlement and releasing the lock.
+const dispatchBudgetMs = maxDuration * 1000 - 10_000;
 
 /**
  * Run this workspace's queued work, now, on the owner's request.
@@ -35,24 +38,47 @@ const bodySchema = z
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
-  if (!canManage(caller)) return forbidden("owner_or_admin_required");
+  if (!caller) {
+    return unauthorized();
+  }
+  if (!canManage(caller)) {
+    return forbidden("owner_or_admin_required");
+  }
 
   const parsed = await validateJson(request, bodySchema);
-  if (!parsed.ok) return badRequest(parsed.reason);
+  if (!parsed.ok) {
+    return badRequest(parsed.reason);
+  }
 
-  const limit = parsed.data.limit ?? 1;
   const organizationId = callerOrganizationId(caller);
+  if (!organizationId?.trim()) {
+    return forbidden("workspace_required");
+  }
 
-  const result = await runScheduler({
-    organizationId,
-    viewerUserId: caller.userId,
-    batchSize: limit,
-    perOrganizationLimit: limit,
-    // Headroom for work already running elsewhere: this call is bounded by `limit` tasks in
-    // one workspace, not by whatever the platform-wide cap happens to be at this second.
-    globalLimit: limit + 2,
-  });
+  // A manual request may shrink one batch. Admission still uses the server's
+  // concurrency limits and accounts for other work already in progress.
+  const config = schedulerConfig();
+  const limit = Math.min(
+    parsed.data.limit ?? 1,
+    config.batchSize,
+    config.perOrganizationLimit,
+    config.globalLimit
+  );
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    return json({ error: "scheduler_unavailable" }, 503);
+  }
+
+  const result = await runScheduler(
+    {
+      organizationId,
+      batchSize: limit,
+      dispatchTimeoutMs:
+        config.dispatchTimeoutMs > 0
+          ? Math.min(config.dispatchTimeoutMs, dispatchBudgetMs)
+          : dispatchBudgetMs,
+    },
+    caller.userId
+  );
 
   return json({ ok: true, organizationId, limit, result });
 }

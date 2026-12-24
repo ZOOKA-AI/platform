@@ -7,10 +7,7 @@ import { normalizeScopes } from "@/lib/integrations/scopes";
 
 export type PersonalConnectionSource = "token" | "oauth" | "n8n";
 export type PersonalConnectionStatus =
-  | "connected"
-  | "expired"
-  | "error"
-  | "revoked";
+  "connected" | "expired" | "error" | "revoked";
 
 export interface PersonalConnectionMetadata {
   providerId: string;
@@ -75,7 +72,7 @@ function metadata(row: Record<string, unknown>): PersonalConnectionMetadata {
     expiresAt: date(row.expires_at),
     status: row.status as PersonalConnectionStatus,
     lastUsedAt: date(row.last_used_at),
-    lastError: typeof row.last_error === "string" ? row.last_error : null,
+    lastError: row.last_error ? "provider_error" : null,
     createdAt: date(row.created_at) ?? new Date(0),
   };
 }
@@ -107,7 +104,7 @@ export async function getPersonalIntegrationConnection(
   return { ...metadata(row), encryptedTokens: row.encrypted_tokens };
 }
 
-/** Lists only metadata for this person; never decrypts or lists another member's account. */
+/** List account metadata for the signed-in member. */
 export async function listPersonalIntegrationConnections(
   actor: ConnectorActor | null | undefined
 ): Promise<PersonalConnectionMetadata[]> {
@@ -141,6 +138,9 @@ export async function savePersonalIntegrationConnection(input: {
   if (!validActor(input.actor)) {
     throw new Error("connector_actor_required");
   }
+  if (!input.encryptedTokens?.trim()) {
+    throw new Error("connector_ciphertext_required");
+  }
   await db.execute(sql`
     insert into personal_integration_connection
       (organization_id, user_id, provider_id, connection_id, source, encrypted_tokens,
@@ -161,11 +161,12 @@ export async function savePersonalIntegrationConnection(input: {
       avatar_url = excluded.avatar_url,
       scopes = excluded.scopes,
       expires_at = excluded.expires_at,
-      status = 'connected', revoked_at = null, last_error = null, updated_at = now()
+      status = 'connected', revoked_at = null, last_error = null,
+      last_used_at = null, created_at = now(), updated_at = now()
   `);
 }
 
-/** A refresh cannot overwrite a reconnect, another actor, or resurrect a revoked grant. */
+/** Compare the active grant before replacing a member’s encrypted tokens. */
 export async function replacePersonalIntegrationTokens(input: {
   actor: ConnectorActor;
   providerId: string;
@@ -178,6 +179,13 @@ export async function replacePersonalIntegrationTokens(input: {
   if (!validActor(input.actor)) {
     throw new Error("connector_actor_required");
   }
+  if (
+    !input.connectionId ||
+    !input.previousEncryptedTokens?.trim() ||
+    !input.encryptedTokens?.trim()
+  ) {
+    return false;
+  }
   const rows = (await db.execute(sql`
     update personal_integration_connection
     set encrypted_tokens = ${input.encryptedTokens}, expires_at = ${input.expiresAt},
@@ -186,7 +194,7 @@ export async function replacePersonalIntegrationTokens(input: {
     where organization_id = ${input.actor.organizationId} and user_id = ${input.actor.userId}
       and provider_id = ${input.providerId}
       and encrypted_tokens = ${input.previousEncryptedTokens}
-      and (${input.connectionId ?? null}::uuid is null or connection_id = ${input.connectionId ?? null}::uuid)
+      and connection_id = ${input.connectionId}::uuid
       and revoked_at is null and status <> 'revoked'
     returning connection_id
   `)) as unknown as Record<string, unknown>[];
@@ -212,15 +220,16 @@ export async function touchPersonalIntegrationConnection(
 export async function markPersonalIntegrationError(
   actor: ConnectorActor,
   providerId: string,
-  message: string,
+  _message: string,
   version: PersonalCredentialVersion
 ) {
   if (!validActor(actor)) {
     throw new Error("connector_actor_required");
   }
+  // Provider responses can contain confidential account or credential data.
   await db.execute(sql`
     update personal_integration_connection
-    set status = 'error', last_error = ${message.slice(0, 500)}, updated_at = now()
+    set status = 'error', last_error = 'provider_error', updated_at = now()
     where organization_id = ${actor.organizationId} and user_id = ${actor.userId}
       and provider_id = ${providerId} and revoked_at is null and status <> 'revoked'
       and connection_id = ${version.connectionId}::uuid and encrypted_tokens = ${version.encryptedTokens}
@@ -237,13 +246,22 @@ export async function revokePersonalIntegrationConnection(
   if (!validActor(actor)) {
     throw new Error("connector_actor_required");
   }
-  await db.execute(sql`
+  if (previousEncryptedTokens !== undefined && !connectionId) {
+    return false;
+  }
+  // A filtered row and an absent row both disappear from a follow-up read.
+  // Only the update itself can prove that this actor actually revoked a grant.
+  const rows = (await db.execute(sql`
     update personal_integration_connection
-    set encrypted_tokens = '', status = 'revoked', revoked_at = now(), updated_at = now()
+    set encrypted_tokens = '', status = 'revoked', revoked_at = now(), updated_at = now(),
+      last_error = null, last_used_at = null, expires_at = null, scopes = '[]',
+      account_email = null, account_id = null, display_name = null, avatar_url = null
     where organization_id = ${actor.organizationId} and user_id = ${actor.userId}
       and provider_id = ${providerId}
+      and revoked_at is null and status <> 'revoked'
       and (${connectionId ?? null}::uuid is null or connection_id = ${connectionId ?? null}::uuid)
       and (${previousEncryptedTokens ?? null}::text is null or encrypted_tokens = ${previousEncryptedTokens ?? null})
-  `);
-  return (await getPersonalIntegrationConnection(actor, providerId)) === null;
+    returning connection_id
+  `)) as unknown as Record<string, unknown>[];
+  return rows.length === 1;
 }

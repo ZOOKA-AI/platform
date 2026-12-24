@@ -21,7 +21,7 @@ const AUDIT_TOOLS = [
   "connector_status",
 ];
 
-type CommandResult = {
+interface CommandResult {
   ok: boolean;
   command?: string;
   data?: {
@@ -33,7 +33,7 @@ type CommandResult = {
       summary?: string;
     };
   };
-};
+}
 
 async function runCommand(
   page: import("@playwright/test").Page,
@@ -59,7 +59,10 @@ test("«افحص المنصة بالكامل» runs the audit agent and reports 
   baseURL,
 }) => {
   // biome-ignore lint/suspicious/noSkippedTests: runs only where the gate created a sign-in on its own database.
-  test.skip(!(required && email && password), "needs the gate's acceptance user");
+  test.skip(
+    !(required && email && password),
+    "needs the gate's acceptance user"
+  );
   expect(loopback.has(new URL(baseURL ?? "").hostname)).toBe(true);
   expect(email).toMatch(/@zooka\.test$/);
 
@@ -88,7 +91,9 @@ test("«افحص المنصة بالكامل» runs the audit agent and reports 
   expect(ran?.tool, `run outcome: ${JSON.stringify(ran)}`).toBe("skill_run");
   const summary = ran?.summary ?? "";
   // One line per run, from the skill itself: "[platform-audit] Platform Audit: n/4 steps passed."
-  expect(summary, `run outcome: ${JSON.stringify(ran)}`).toMatch(/^\[platform-audit\] Platform Audit: [0-4]\/4 steps passed\./);
+  expect(summary, `run outcome: ${JSON.stringify(ran)}`).toMatch(
+    /^\[platform-audit\] Platform Audit: [0-4]\/4 steps passed\./
+  );
   const passed = Number(summary.match(/: ([0-4])\/4 steps passed/)?.[1]);
   if (ran?.ok) {
     expect(passed).toBe(4);

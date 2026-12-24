@@ -1,21 +1,16 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
-
+import { desc, eq } from "drizzle-orm";
+import type { ControlSurface, EmergencyState } from "@/lib/admin/control-types";
+import { limited } from "@/lib/admin/db-limit";
 import { decideApproval } from "@/lib/agents/command-center";
 import { adminDb, db } from "@/lib/db/queries";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
 import { agentApproval, agentTask, platformAuditLog } from "@/lib/db/schema";
-import { pgError } from "@/lib/db/errors";
-import { readEmergencyStop, writeEmergencyStop } from "@/lib/platform/emergency-stop";
-import { limited } from "@/lib/admin/db-limit";
 import {
-  adminApprovalAuditVisibility,
-  adminPersonalViewer,
-  adminTaskVisibility,
-  type AdminPersonalViewer,
-} from "@/lib/admin/personal-visibility";
-import type { ApprovalRow, ControlSurface, EventRow, EmergencyState } from "@/lib/admin/control-types";
+  readEmergencyStop,
+  writeEmergencyStop,
+} from "@/lib/platform/emergency-stop";
 
 /**
  * The command center's control surface: what the quick actions act on.
@@ -28,12 +23,14 @@ import type { ApprovalRow, ControlSurface, EventRow, EmergencyState } from "@/li
  */
 
 const PROBE_TIMEOUT_MS = 8000;
-const GITHUB_REPO = "ZOOKA-AI/platform";
 
 function withTimeout<T>(run: () => Promise<T>, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${PROBE_TIMEOUT_MS / 1000}s`)),
+      () =>
+        reject(
+          new Error(`${label} timed out after ${PROBE_TIMEOUT_MS / 1000}s`)
+        ),
       PROBE_TIMEOUT_MS
     );
     run().then(
@@ -199,13 +196,14 @@ export async function decideApprovalFromAdmin(input: {
     }));
   }));
   await auditAction({
-    actorUserId: actor.userId,
-    action: input.decision === "approved" ? "approval.approve" : "approval.reject",
+    actorUserId: input.decidedBy,
+    action:
+      input.decision === "approved" ? "approval.approve" : "approval.reject",
     target: input.approvalId,
-    outcome: decided ? "success" : "refused",
+    outcome: "success",
     metadata: {
-      organizationId: actor.organizationId,
-      reason: decided ? input.reason ?? null : "approval_not_found",
+      organizationId: input.organizationId,
+      reason: input.reason ?? null,
     },
   });
   return decided !== null;

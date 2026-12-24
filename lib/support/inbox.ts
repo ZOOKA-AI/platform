@@ -1,7 +1,7 @@
 import "server-only";
+import { captureException } from "@sentry/nextjs";
 import { generateText } from "ai";
 import { sql } from "drizzle-orm";
-import { captureException } from "@sentry/nextjs";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { getLanguageModel } from "@/lib/ai/providers";
 import { adminDb } from "@/lib/db/queries";
@@ -20,7 +20,7 @@ import { claimWebhookEvent } from "@/lib/webhooks/events";
 /** First 1,000 service messages per month are free on the WhatsApp Business Platform. */
 const DEFAULT_FREE_MONTHLY_CAP = 1000;
 
-export type SupportDecision = {
+export interface SupportDecision {
   send: boolean;
   reply: string;
   needsHuman: boolean;
@@ -30,7 +30,7 @@ export type SupportDecision = {
   duplicate?: boolean;
   /** Row id of the outbound message, so its delivery status can be tracked. */
   outboundId: string | null;
-};
+}
 
 const HOLDING_AR = "وصلتنا رسالتك، وسيتواصل معك أحد أفراد فريق ZOOKA-AI قريبًا.";
 const HOLDING_EN =
@@ -46,16 +46,29 @@ const SUPPORT_SYSTEM = `أنت موظف دعم عملاء في ZOOKA-AI (zooka-a
 - لا تذكر أنك نموذج لغوي، وكن مهنيًا ومختصرًا.`;
 
 const ESCALATION_PATTERNS: { intent: string; pattern: RegExp }[] = [
-  { intent: "billing", pattern: /refund|استرجاع|استرداد|chargeback|invoice|فاتورة|فواتير|billing|اشتراك مدفوع/i },
+  {
+    intent: "billing",
+    pattern:
+      /refund|استرجاع|استرداد|chargeback|invoice|فاتورة|فواتير|billing|اشتراك مدفوع/i,
+  },
   { intent: "complaint", pattern: /complain|شكوى|أشتكي|اشتكي|سيء|زعلان/i },
-  { intent: "account_access", pattern: /password|كلمة السر|كلمة المرور|كلمه السر|otp|رمز التحقق|لا أستطيع الدخول|ما اقدر ادخل|مسروق|اختراق/i },
-  { intent: "cancellation", pattern: /cancel|إلغاء|الغاء الاشتراك|حذف الحساب|delete my account/i },
+  {
+    intent: "account_access",
+    pattern:
+      /password|كلمة السر|كلمة المرور|كلمه السر|otp|رمز التحقق|لا أستطيع الدخول|ما اقدر ادخل|مسروق|اختراق/i,
+  },
+  {
+    intent: "cancellation",
+    pattern: /cancel|إلغاء|الغاء الاشتراك|حذف الحساب|delete my account/i,
+  },
   { intent: "outage", pattern: /bug|عطل|لا يعمل|خطأ في|error 500|توقف/i },
 ];
 
 function freeMonthlyCap(): number {
   const raw = Number(process.env.SUPPORT_FREE_MONTHLY_CAP ?? "");
-  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_FREE_MONTHLY_CAP;
+  return Number.isFinite(raw) && raw > 0
+    ? Math.floor(raw)
+    : DEFAULT_FREE_MONTHLY_CAP;
 }
 
 function isArabic(text: string): boolean {
@@ -77,14 +90,17 @@ function ticketRef(): string {
   return `ZK-${stamp}${salt}`;
 }
 
-type ConversationRow = {
+interface ConversationRow {
   id: string;
   ticketRef: string;
   needsHuman: boolean;
   language: string | null;
-};
+}
 
-type HistoryRow = { direction: string; body: string | null };
+interface HistoryRow {
+  direction: string;
+  body: string | null;
+}
 
 /**
  * Decides the reply for one inbound WhatsApp text. Never sends anything: the
@@ -185,7 +201,10 @@ export async function handleSupportMessage(input: {
 
   const transcript = history
     .reverse()
-    .map((row) => `${row.direction === "inbound" ? "العميل" : "ZOOKA-AI"}: ${row.body ?? ""}`)
+    .map(
+      (row) =>
+        `${row.direction === "inbound" ? "العميل" : "ZOOKA-AI"}: ${row.body ?? ""}`
+    )
     .join("\n");
 
   let reply = "";
@@ -218,7 +237,11 @@ export async function handleSupportMessage(input: {
   }
 
   const send = !capReached && reason === "ok";
-  const sendStatus = send ? "queued" : capReached ? "blocked_free_cap" : "held_for_human";
+  const sendStatus = send
+    ? "queued"
+    : capReached
+      ? "blocked_free_cap"
+      : "held_for_human";
 
   const inserted = (await q.execute(sql`
     INSERT INTO "SupportMessage"
@@ -248,7 +271,7 @@ export async function handleSupportMessage(input: {
   };
 }
 
-export type SupportSummary = {
+export interface SupportSummary {
   conversations: number;
   needsHuman: number;
   newToday: number;
@@ -263,7 +286,7 @@ export type SupportSummary = {
     lastInboundAt: string | null;
     lastMessage: string | null;
   }[];
-};
+}
 
 /** Read-only view for the admin report and for the support screen. */
 export async function getSupportSummary(): Promise<SupportSummary> {
@@ -350,7 +373,9 @@ export async function recordSupportDelivery(input: {
   outboundMessageId?: string | null;
 }): Promise<void> {
   const id = (input.outboundId ?? "").trim();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  ) {
     return;
   }
   const status: DeliveryStatusValue = input.ok ? "sent" : "failed";

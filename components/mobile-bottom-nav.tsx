@@ -36,7 +36,8 @@ export function MobileBottomNav({
     !isWorkspaceNavigationPath(pathname) ||
     pathname === "/" ||
     pathname.startsWith("/chat/") ||
-    (isPlatformAdmin && (pathname === "/admin" || pathname.startsWith("/admin/")))
+    (isPlatformAdmin &&
+      (pathname === "/admin" || pathname.startsWith("/admin/")))
   ) {
     return null;
   }
@@ -63,7 +64,7 @@ export function MobileBottomNav({
               className={cn(
                 "flex min-h-14 flex-col items-center justify-center gap-1 text-[11px]",
                 toolsActive
-                  ? "font-semibold text-primary"
+                  ? "text-primary font-semibold"
                   : "text-muted-foreground"
               )}
               data-testid="mobile-tools-link"

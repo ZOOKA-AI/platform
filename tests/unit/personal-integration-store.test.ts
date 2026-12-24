@@ -31,6 +31,10 @@ import {
   touchPersonalIntegrationConnection,
 } from "@/lib/integrations/personal-store";
 
+const membership = readFileSync(
+  "lib/db/migrations/pending/0062_policy_subject_membership.sql",
+  "utf8"
+);
 const migration = readFileSync(
   "lib/db/migrations/pending/0082_personal_integration_connections.sql",
   "utf8"
@@ -53,7 +57,7 @@ const elsewhere = { ...alice, organizationId: orgB };
 const providerId = "synthetic-provider";
 const nativeUrl = process.env.ZOOKA_TEST_PERSONAL_PG_URL;
 let embedded: PGlite | undefined;
-let initialBrowserGrants: Record<string, unknown>[] = [];
+let initialRestrictedGrants: Record<string, unknown>[] = [];
 let native: ReturnType<typeof postgres> | undefined;
 let run: (
   statement: string,
@@ -91,8 +95,10 @@ beforeAll(async () => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='zooka_runtime') THEN CREATE ROLE zooka_runtime NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='engineer_ro') THEN CREATE ROLE engineer_ro NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
     END $$;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated, engineer_ro, service_role;
     CREATE TABLE "Organization" (id uuid PRIMARY KEY);
     CREATE TABLE "User" (id uuid PRIMARY KEY);
     CREATE TABLE "OrganizationMember" ("organizationId" uuid, "userId" uuid,
@@ -100,15 +106,13 @@ beforeAll(async () => {
     INSERT INTO "Organization" VALUES ('${orgA}'), ('${orgB}');
     INSERT INTO "User" VALUES ('${alice.userId}'), ('${bob.userId}');
     INSERT INTO "OrganizationMember" VALUES ('${orgA}','${alice.userId}'), ('${orgA}','${bob.userId}'), ('${orgB}','${alice.userId}');
-    CREATE FUNCTION public.app_is_org_member(org text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
-      SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM "OrganizationMember"
-        WHERE "organizationId"::text=org AND "userId"::text=current_setting('app.user_id',true)) $$;
     CREATE TABLE integration_connection (workspace_id uuid, provider text, encrypted_tokens text, connected_by text);
     INSERT INTO integration_connection VALUES ('${orgA}', '${providerId}', 'legacy-synthetic-ciphertext', '${alice.userId}');
   `);
+  await exec(membership);
   await exec(migration);
-  initialBrowserGrants = await run(
-    "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated') ORDER BY rolname"
+  initialRestrictedGrants = await run(
+    "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated','engineer_ro','service_role') ORDER BY rolname"
   );
   await exec(migration);
   const dialect = new PgDialect();
@@ -126,6 +130,22 @@ afterAll(async () => {
   await embedded?.close();
   await native?.end({ timeout: 5 });
 });
+
+async function asRuntime(userId: string, subject: string | null) {
+  await exec("SET ROLE zooka_runtime");
+  await run(
+    `SELECT set_config('app.organization_id',$1,false),
+            set_config('app.user_id',$2,false),
+            set_config('request.jwt.claims',$3,false),
+            set_config('request.jwt.claim.sub',$4,false)`,
+    [
+      orgA,
+      userId,
+      subject ? JSON.stringify({ sub: subject, role: "authenticated" }) : "",
+      subject ?? "",
+    ]
+  );
+}
 
 const save = (actor = alice, encryptedTokens = "synthetic-ciphertext-a") =>
   savePersonalIntegrationConnection({
@@ -154,19 +174,21 @@ describe("personal connector ownership in actual PostgreSQL", () => {
     ]);
   });
 
-  it("removes inherited browser-role defaults and direct grants on reapplication", async () => {
+  it("removes browser, service and engineer grants at creation and on replay", async () => {
     const denied = [
       { rolname: "anon", allowed: false },
       { rolname: "authenticated", allowed: false },
+      { rolname: "engineer_ro", allowed: false },
+      { rolname: "service_role", allowed: false },
     ];
-    expect(initialBrowserGrants).toEqual(denied);
+    expect(initialRestrictedGrants).toEqual(denied);
     await exec(
-      "GRANT ALL ON personal_integration_connection TO anon, authenticated"
+      "GRANT ALL ON personal_integration_connection TO anon, authenticated, engineer_ro, service_role"
     );
     await exec(migration);
     expect(
       await run(
-        "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated') ORDER BY rolname"
+        "SELECT rolname, has_table_privilege(rolname, 'personal_integration_connection', 'SELECT,INSERT,UPDATE,DELETE') AS allowed FROM pg_roles WHERE rolname IN ('anon','authenticated','engineer_ro','service_role') ORDER BY rolname"
       )
     ).toEqual(denied);
   });
@@ -232,11 +254,20 @@ describe("personal connector ownership in actual PostgreSQL", () => {
       await getPersonalIntegrationConnection(bob, providerId)
     ).toMatchObject({
       status: "error",
-      lastError: "synthetic provider refusal",
+      lastError: "provider_error",
       lastUsedAt: expect.any(Date),
     });
+    expect(
+      await run(
+        "SELECT last_error FROM personal_integration_connection WHERE user_id=$1",
+        [bob.userId]
+      )
+    ).toEqual([{ last_error: "provider_error" }]);
     expect(await revokePersonalIntegrationConnection(bob, providerId)).toBe(
       true
+    );
+    expect(await revokePersonalIntegrationConnection(bob, providerId)).toBe(
+      false
     );
     expect(await getPersonalIntegrationConnection(bob, providerId)).toBeNull();
     expect(
@@ -268,6 +299,43 @@ describe("personal connector ownership in actual PostgreSQL", () => {
     });
   });
 
+  it("clears stale usage and errors on a fresh consent", async () => {
+    await save();
+    const original = await getPersonalIntegrationConnection(alice, providerId);
+    if (!original) {
+      throw new Error("Missing synthetic credential snapshot");
+    }
+    await touchPersonalIntegrationConnection(alice, providerId, original);
+    await markPersonalIntegrationError(alice, providerId, "expired", original);
+    await save(alice, "synthetic-new-consent");
+    const renewed = await getPersonalIntegrationConnection(alice, providerId);
+    expect(renewed).toMatchObject({
+      status: "connected",
+      lastError: null,
+      lastUsedAt: null,
+    });
+    expect(renewed?.connectionId).not.toBe(original.connectionId);
+  });
+
+  it("drops only the departing member's grants in that workspace", async () => {
+    await save();
+    await save(elsewhere, "synthetic-other-workspace");
+    await save(bob, "synthetic-other-member");
+    await exec("BEGIN");
+    try {
+      await run(
+        'DELETE FROM "OrganizationMember" WHERE "organizationId"=$1 AND "userId"=$2',
+        [orgA, alice.userId]
+      );
+      expect(await listPersonalIntegrationConnections(alice)).toEqual([]);
+      const otherOrg = await listPersonalIntegrationConnections(elsewhere);
+      expect(otherOrg).toHaveLength(1);
+      expect(await listPersonalIntegrationConnections(bob)).toHaveLength(1);
+    } finally {
+      await exec("ROLLBACK");
+    }
+  });
+
   it("binds refresh to actor, original ciphertext and connection identity", async () => {
     await save();
     const current = await getPersonalIntegrationConnection(alice, providerId);
@@ -291,6 +359,15 @@ describe("personal connector ownership in actual PostgreSQL", () => {
         ...update,
         previousEncryptedTokens: "wrong-version",
       })
+    ).toBe(false);
+    expect(
+      await replacePersonalIntegrationTokens({
+        ...update,
+        connectionId: undefined,
+      })
+    ).toBe(false);
+    expect(
+      await replacePersonalIntegrationTokens({ ...update, encryptedTokens: "" })
     ).toBe(false);
     expect(await replacePersonalIntegrationTokens(update)).toBe(true);
     await save(alice, "synthetic-reconnected-ciphertext");
@@ -332,18 +409,63 @@ describe("personal connector ownership in actual PostgreSQL", () => {
     ).toEqual({ total: 1 });
   });
 
+  it("refuses rollback if another member's records are hidden", async () => {
+    await save(bob);
+    await asRuntime(alice.userId, alice.userId);
+    try {
+      const rows = await run("SELECT 1 FROM personal_integration_connection");
+      expect(rows).toEqual([]);
+      await expect(exec(rollback)).rejects.toThrow("full row visibility");
+    } finally {
+      await exec("RESET ROLE");
+    }
+    expect(
+      await getPersonalIntegrationConnection(bob, providerId)
+    ).not.toBeNull();
+  });
+
+  it("rejects mismatched or missing subjects in a shared workspace", async () => {
+    await save(bob);
+    for (const subject of [alice.userId, null]) {
+      await asRuntime(bob.userId, subject);
+      try {
+        expect(await listPersonalIntegrationConnections(bob)).toEqual([]);
+        await expect(save(bob, "synthetic-wrong-subject")).rejects.toThrow();
+      } finally {
+        await exec("RESET ROLE");
+      }
+    }
+    const kept = await getPersonalIntegrationConnection(bob, providerId);
+    expect(kept?.encryptedTokens).toBe("synthetic-ciphertext-a");
+  });
+
+  it("restores an empty store after a guarded rollback", async () => {
+    await exec("BEGIN");
+    try {
+      await exec(rollback);
+      await exec(rollback);
+      await exec(migration);
+      await exec(migration);
+      await save(alice);
+      expect(await listPersonalIntegrationConnections(alice)).toHaveLength(1);
+    } finally {
+      await exec("ROLLBACK");
+    }
+  });
+
   it("enforces the same actor under the unprivileged RLS role", async () => {
     await save(alice);
     await save(bob, "synthetic-ciphertext-b");
-    await exec(
-      `SET ROLE zooka_runtime; SELECT set_config('app.organization_id','${orgA}',false); SELECT set_config('app.user_id','${alice.userId}',false);`
-    );
+    await asRuntime(alice.userId, alice.userId);
     expect(
       (await run("SELECT user_id FROM personal_integration_connection")).map(
         (row) => row.user_id
       )
     ).toEqual([alice.userId]);
     expect(await getPersonalIntegrationConnection(bob, providerId)).toBeNull();
+    expect(await revokePersonalIntegrationConnection(bob, providerId)).toBe(
+      false
+    );
     await expect(
       savePersonalIntegrationConnection({
         actor: bob,
@@ -353,6 +475,9 @@ describe("personal connector ownership in actual PostgreSQL", () => {
       })
     ).rejects.toThrow();
     await exec("RESET ROLE");
+    expect(
+      await getPersonalIntegrationConnection(bob, providerId)
+    ).toMatchObject({ status: "connected" });
   });
 
   it("binds an immutable actor to phases and refuses a workspace mismatch", async () => {

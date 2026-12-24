@@ -40,18 +40,18 @@ export default async function CommanderPage() {
 
   return (
     <main
-      dir={dir}
       className="mx-auto flex min-h-[calc(100vh-64px)] w-full max-w-5xl flex-col gap-4 p-4"
+      dir={dir}
     >
       <CommanderConsole
-        lang={lang}
+        agents={agents}
         canManage={canManage}
         currentUserId={context.user.id}
-        initialTasks={historyPage.tasks}
-        initialNextCursor={historyPage.nextCursor}
         initialApprovals={approvals}
         initialDecisions={decisions}
-        agents={agents}
+        initialNextCursor={historyPage.nextCursor}
+        initialTasks={historyPage.tasks}
+        lang={lang}
       />
     </main>
   );

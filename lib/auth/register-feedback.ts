@@ -18,10 +18,7 @@ export type RegisterStatus =
   | "failed";
 
 export type RegisterToastText =
-  | "checkEmail"
-  | "unavailable"
-  | "invalid"
-  | "failed";
+  "checkEmail" | "unavailable" | "invalid" | "failed";
 
 export type RegisterFeedback =
   /** Nothing to announce: the form is still idle or in flight. */
@@ -82,11 +79,13 @@ export function registerFeedback(status: RegisterStatus): RegisterFeedback {
     },
   };
 
-  return decided[status] ?? {
-    // An unknown status is a defect, never a success.
-    kind: "toast",
-    tone: "error",
-    text: "failed",
-    lockSubmit: false,
-  };
+  return (
+    decided[status] ?? {
+      // An unknown status is a defect, never a success.
+      kind: "toast",
+      tone: "error",
+      text: "failed",
+      lockSubmit: false,
+    }
+  );
 }

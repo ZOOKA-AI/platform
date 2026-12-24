@@ -15,7 +15,7 @@ const pages = [
 export function LegalFooter({ lang }: { lang: Lang }) {
   return (
     <footer
-      className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t px-4 py-5 text-sm text-muted-foreground"
+      className="text-muted-foreground flex flex-wrap justify-center gap-x-5 gap-y-2 border-t px-4 py-5 text-sm"
       dir={lang === "ar" ? "rtl" : "ltr"}
       lang={lang}
     >

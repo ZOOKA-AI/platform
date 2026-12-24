@@ -11,12 +11,12 @@ export type WebQuotaKind = "search" | "read_url";
 
 export const UPGRADE_PATH = "/pricing";
 
-export type WebQuotaRefusal = {
+export interface WebQuotaRefusal {
   error: string;
   reason: "not_in_plan" | "exhausted";
   upgradeUrl: string;
   modelNote: string;
-};
+}
 
 export function webQuotaRefusal(
   quota: { limit: number },

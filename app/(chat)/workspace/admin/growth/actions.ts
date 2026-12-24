@@ -13,29 +13,38 @@ import { adminDb } from "@/lib/db/queries";
  */
 export async function updateGrowthSettings(formData: FormData) {
   const context = await requireWorkspaceRole("owner");
-  if (!context) return { ok: false as const, reason: "forbidden" as const };
+  if (!context) {
+    return { ok: false as const, reason: "forbidden" as const };
+  }
   // GrowthSettings is one row for the whole platform. Any sign-up owns a
   // workspace, so the owner role alone let every user rewrite the referral
   // economy; the write needs the platform admin grant.
-  const platformAdmin = await requirePlatformRole("admin", "action.admin.growth.update");
-  if (!platformAdmin) return { ok: false as const, reason: "forbidden" as const };
+  const platformAdmin = await requirePlatformRole(
+    "admin",
+    "action.admin.growth.update"
+  );
+  if (!platformAdmin) {
+    return { ok: false as const, reason: "forbidden" as const };
+  }
 
   const readInt = (key: string, min: number, max: number) => {
     const raw = Number(formData.get(key));
-    if (!Number.isFinite(raw)) return null;
+    if (!Number.isFinite(raw)) {
+      return null;
+    }
     const value = Math.trunc(raw);
     return value >= min && value <= max ? value : null;
   };
 
   const values = {
     programEnabled: formData.get("programEnabled") === "on",
-    pointsWelcome: readInt("pointsWelcome", 0, 100000),
-    pointsReferrerVerified: readInt("pointsReferrerVerified", 0, 100000),
-    pointsReferrerFirstTask: readInt("pointsReferrerFirstTask", 0, 100000),
-    pointsFirstTask: readInt("pointsFirstTask", 0, 100000),
+    pointsWelcome: readInt("pointsWelcome", 0, 100_000),
+    pointsReferrerVerified: readInt("pointsReferrerVerified", 0, 100_000),
+    pointsReferrerFirstTask: readInt("pointsReferrerFirstTask", 0, 100_000),
+    pointsFirstTask: readInt("pointsFirstTask", 0, 100_000),
     ambassadorThreshold: readInt("ambassadorThreshold", 1, 1000),
-    bonusAtTenReferrals: readInt("bonusAtTenReferrals", 0, 1000000),
-    monthlyBudgetPoints: readInt("monthlyBudgetPoints", 0, 100000000),
+    bonusAtTenReferrals: readInt("bonusAtTenReferrals", 0, 1_000_000),
+    monthlyBudgetPoints: readInt("monthlyBudgetPoints", 0, 100_000_000),
   };
   if (Object.values(values).some((v) => v === null && typeof v !== "boolean")) {
     return { ok: false as const, reason: "invalid" as const };
@@ -68,13 +77,22 @@ export async function updateGrowthSettings(formData: FormData) {
 /** Fraud control: a revoked reward stays in the ledger, marked, never deleted. */
 export async function revokeReward(formData: FormData) {
   const context = await requireWorkspaceRole("owner");
-  if (!context) return { ok: false as const, reason: "forbidden" as const };
+  if (!context) {
+    return { ok: false as const, reason: "forbidden" as const };
+  }
   // RewardLedger spans every workspace, so revocation needs the same platform grant as settings.
-  const platformAdmin = await requirePlatformRole("admin", "action.admin.growth.revoke");
-  if (!platformAdmin) return { ok: false as const, reason: "forbidden" as const };
+  const platformAdmin = await requirePlatformRole(
+    "admin",
+    "action.admin.growth.revoke"
+  );
+  if (!platformAdmin) {
+    return { ok: false as const, reason: "forbidden" as const };
+  }
 
   const id = String(formData.get("rewardId") ?? "");
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false as const, reason: "invalid" as const };
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return { ok: false as const, reason: "invalid" as const };
+  }
 
   try {
     await adminDb().execute(sql`

@@ -4,8 +4,8 @@ import {
   AFTER_REGISTER_PATH,
   type RegisterFeedback,
   type RegisterStatus,
-  SUBMIT_LOCK_MS,
   registerFeedback,
+  SUBMIT_LOCK_MS,
 } from "@/lib/auth/register-feedback";
 
 /**
@@ -23,8 +23,12 @@ const STATUSES: RegisterStatus[] = [
 ];
 
 function toastsOf(feedback: RegisterFeedback) {
-  if (feedback.kind === "none") return [];
-  if (feedback.kind === "navigate") return [feedback.toast];
+  if (feedback.kind === "none") {
+    return [];
+  }
+  if (feedback.kind === "navigate") {
+    return [feedback.toast];
+  }
   return [{ tone: feedback.tone, text: feedback.text }];
 }
 
@@ -44,7 +48,9 @@ describe("registerFeedback", () => {
   it("moves a completed submission to the sign-in form", () => {
     const feedback = registerFeedback("check_email");
     expect(feedback.kind).toBe("navigate");
-    if (feedback.kind !== "navigate") throw new Error("unreachable");
+    if (feedback.kind !== "navigate") {
+      throw new Error("unreachable");
+    }
     expect(feedback.to).toBe(AFTER_REGISTER_PATH);
     expect(feedback.to).toBe("/login?registered=1");
   });
@@ -60,7 +66,9 @@ describe("registerFeedback", () => {
       }
     }
     const completed = registerFeedback("check_email");
-    if (completed.kind !== "navigate") throw new Error("unreachable");
+    if (completed.kind !== "navigate") {
+      throw new Error("unreachable");
+    }
     expect(completed.toast.text).toBe("checkEmail");
   });
 
@@ -68,7 +76,9 @@ describe("registerFeedback", () => {
     for (const status of ["unavailable", "invalid_data", "failed"] as const) {
       const feedback = registerFeedback(status);
       expect(feedback.kind).toBe("toast");
-      if (feedback.kind !== "toast") throw new Error("unreachable");
+      if (feedback.kind !== "toast") {
+        throw new Error("unreachable");
+      }
       expect(feedback.tone).toBe("error");
       expect(feedback.lockSubmit).toBe(false);
     }
@@ -89,7 +99,9 @@ describe("registerFeedback", () => {
   it("treats an unknown status as a failure, not a success", () => {
     const feedback = registerFeedback("something_new" as RegisterStatus);
     expect(feedback.kind).toBe("toast");
-    if (feedback.kind !== "toast") throw new Error("unreachable");
+    if (feedback.kind !== "toast") {
+      throw new Error("unreachable");
+    }
     expect(feedback.tone).toBe("error");
     expect(feedback.text).toBe("failed");
   });

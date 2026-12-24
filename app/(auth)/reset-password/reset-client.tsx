@@ -1,8 +1,8 @@
 "use client";
 
-import { AuthBrandShell } from "@/components/auth-brand-shell";
 import Link from "next/link";
 import { useActionState } from "react";
+import { AuthBrandShell } from "@/components/auth-brand-shell";
 import { LoaderIcon } from "@/components/icons";
 import { type ResetPasswordState, resetPassword } from "../actions";
 
@@ -48,17 +48,26 @@ export function ResetPasswordClient({
               className="rounded-lg border border-green-600/30 bg-green-600/10 p-4 text-base sm:text-sm"
               role="status"
             >
-              {ar ? "تم تغيير كلمة المرور بنجاح." : "Your password has been updated."}
+              {ar
+                ? "تم تغيير كلمة المرور بنجاح."
+                : "Your password has been updated."}
             </p>
             <Link className={primaryButton} href="/login">
               {ar ? "تسجيل الدخول" : "Sign in"}
             </Link>
           </div>
         ) : token ? (
-          <form action={action} aria-busy={pending} className="flex flex-col gap-4">
+          <form
+            action={action}
+            aria-busy={pending}
+            className="flex flex-col gap-4"
+          >
             <input name="token" type="hidden" value={token} />
             <div className="flex flex-col gap-2">
-              <label className="text-muted-foreground text-sm" htmlFor="new-password">
+              <label
+                className="text-muted-foreground text-sm"
+                htmlFor="new-password"
+              >
                 {ar ? "كلمة المرور الجديدة" : "New password"}
               </label>
               <input
@@ -78,20 +87,27 @@ export function ResetPasswordClient({
               </p>
             </div>
             {error ? (
-              <p className="text-destructive text-sm" id="reset-error" role="alert">
+              <p
+                className="text-destructive text-sm"
+                id="reset-error"
+                role="alert"
+              >
                 {error}
               </p>
             ) : null}
             <button className={primaryButton} disabled={pending} type="submit">
               {ar ? "حفظ كلمة المرور" : "Save password"}
               {pending ? (
-                <span aria-hidden="true" className="absolute end-4 animate-spin">
+                <span
+                  aria-hidden="true"
+                  className="absolute end-4 animate-spin"
+                >
                   <LoaderIcon />
                 </span>
               ) : null}
             </button>
             <Link
-              className="inline-flex min-h-11 items-center justify-center self-center px-2 text-muted-foreground text-sm underline underline-offset-4"
+              className="text-muted-foreground inline-flex min-h-11 items-center justify-center self-center px-2 text-sm underline underline-offset-4"
               href="/forgot-password"
             >
               {ar ? "طلب رابط جديد" : "Request a new link"}
@@ -99,7 +115,7 @@ export function ResetPasswordClient({
           </form>
         ) : (
           <div className="flex flex-col gap-4">
-            <p className="text-base text-destructive sm:text-sm" role="alert">
+            <p className="text-destructive text-base sm:text-sm" role="alert">
               {ar ? "الرابط غير صالح." : "This link is not valid."}
             </p>
             <Link className={primaryButton} href="/forgot-password">

@@ -3,6 +3,7 @@ import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   disconnectIntegration,
+  hasIntegrationAccessToken,
   listWorkspaceIntegrations,
 } from "@/lib/integrations/catalog";
 import {
@@ -47,20 +48,29 @@ export async function GET(
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   // Match the connection used by the provider probe when both stores have a grant.
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const { connection, tokenState } = await runDb(async () => {
-    const connection = isOAuth
-      ? await getOAuthConnection(context.organizationId, provider, context.user.id)
+  const connection = isOAuth
+    ? await getOAuthConnection(context.organizationId, provider)
+    : null;
+  // Vercel can have a workspace key predating its OAuth integration. The
+  // provider probe and the directory use that key only without an OAuth grant.
+  const vercelKey = provider === "vercel" && !connection;
+  const tokenState =
+    (isToken || vercelKey) && !connection
+      ? await tokenProviderState(context.organizationId, provider)
       : null;
-    const tokenState = isToken && !connection
-      ? await tokenProviderState(context.organizationId, provider, context.user.id)
-      : null;
-    return { connection, tokenState };
-  });
+  const workspaceConnected =
+    tokenState?.connected === true &&
+    (!vercelKey ||
+      (await hasIntegrationAccessToken(context.organizationId, provider).catch(
+        () => false
+      )));
   return NextResponse.json({
     provider,
     configured: !isOAuth || isOAuthProviderConfigured(provider),
-    connected: connection !== null || tokenState?.connected === true,
+    connected: connection !== null || workspaceConnected,
+    ...(vercelKey && workspaceConnected
+      ? { credentialSource: "workspace" }
+      : {}),
     accountName: connection?.accountName ?? tokenState?.accountName ?? null,
     avatarUrl: connection?.avatarUrl ?? null,
     connectedAt: connection?.connectedAt ?? tokenState?.connectedAt ?? null,
@@ -76,8 +86,8 @@ export async function GET(
   }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function DELETE(
-  _request: Request,
+async function DELETEImpl(
+  request: Request,
   { params }: { params: Promise<{ provider: string }> }
 ) {
   const { provider } = await params;
@@ -90,20 +100,74 @@ export async function DELETE(
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  try {
-    await runDb(async () => {
-      // Both connection methods revoke the caller's own row. Each store verifies
-      // removal; failed storage must never be presented as a successful disconnect.
-      if (isOAuth && !(await deleteOAuthConnection(context.organizationId, provider, context.user.id))) {
-        throw new Error("integration_connection_remains");
-      }
-      if (isToken && !(await disconnectIntegration(context.organizationId, provider, context.user.id))) {
-        throw new Error("integration_connection_remains");
-      }
-    });
-  } catch {
-    return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
+  if (!["owner", "admin"].includes(context.role)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+  // An explicit disconnect of the displayed workspace key must never delete
+  // an OAuth grant that was saved in another tab in the meantime.
+  if (
+    provider === "vercel" &&
+    new URL(request.url).searchParams.get("credential") === "workspace"
+  ) {
+    const key = await tokenProviderState(context.organizationId, provider);
+    if (
+      !key.connected ||
+      (await getOAuthConnection(context.organizationId, provider))
+    ) {
+      return NextResponse.json(
+        { error: "connection_changed" },
+        { status: 409 }
+      );
+    }
+    await disconnectIntegration(
+      context.organizationId,
+      provider,
+      context.user.id
+    );
+  } else if (isOAuth && isToken) {
+    try {
+      await db.transaction((transaction) =>
+        runWithCommanderDb(transaction, async () => {
+          await deleteOAuthConnection(context.organizationId, provider);
+          await disconnectIntegration(
+            context.organizationId,
+            provider,
+            context.user.id
+          );
+          // The legacy delete helper tolerates missing storage. Require a strict
+          // tenant-scoped read before reporting a disconnected dual-mode provider.
+          const remaining = await transaction
+            .select({ provider: oauthConnection.provider })
+            .from(oauthConnection)
+            .where(
+              and(
+                eq(oauthConnection.organizationId, context.organizationId),
+                eq(oauthConnection.provider, provider)
+              )
+            )
+            .limit(1);
+          const current = await listWorkspaceIntegrations(
+            context.organizationId
+          );
+          if (
+            remaining.length > 0 ||
+            current.some((item) => item.providerId === provider)
+          ) {
+            throw new Error("integration_connection_remains");
+          }
+        })
+      );
+    } catch {
+      return NextResponse.json({ error: "disconnect_failed" }, { status: 503 });
+    }
+  } else if (isToken) {
+    await disconnectIntegration(
+      context.organizationId,
+      provider,
+      context.user.id
+    );
+  } else if (isOAuth) {
+    await deleteOAuthConnection(context.organizationId, provider);
   }
   return NextResponse.json({ provider, connected: false });
 }

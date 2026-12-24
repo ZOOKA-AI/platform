@@ -36,7 +36,10 @@ describe("referral links", () => {
 });
 
 describe("rewards cannot become money", () => {
-  const src = readFileSync(join(process.cwd(), "lib/growth/referrals.ts"), "utf8");
+  const src = readFileSync(
+    join(process.cwd(), "lib/growth/referrals.ts"),
+    "utf8"
+  );
 
   it("never writes to subscription or billing rows", () => {
     expect(src).not.toMatch(/INSERT\s+INTO\s+"Subscription"/i);

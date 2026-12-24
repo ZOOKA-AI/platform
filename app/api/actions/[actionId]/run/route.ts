@@ -1,8 +1,13 @@
 import { z } from "zod";
-
-import { canManage, callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
-import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { runAction } from "@/lib/actions/run";
+import {
+  callerOrganizationId,
+  canManage,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
+import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import { validateJson } from "@/lib/validation/api";
 
 /**
@@ -13,7 +18,9 @@ import { validateJson } from "@/lib/validation/api";
  * has not executed yet says "pending", never "done".
  */
 
-type Params = { params: Promise<{ actionId: string }> };
+interface Params {
+  params: Promise<{ actionId: string }>;
+}
 
 const body = z
   .object({
@@ -25,14 +32,26 @@ const body = z
 
 async function POSTHandler(request: Request, context: Params) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
-  if (!canManage(caller)) return json({ error: "forbidden", reason: "owner_or_admin_required" }, 403);
+  if (!caller) {
+    return unauthorized();
+  }
+  if (!canManage(caller)) {
+    return json({ error: "forbidden", reason: "owner_or_admin_required" }, 403);
+  }
 
   const { actionId } = await context.params;
   const parsed = await validateJson(request, body);
-  if (!parsed.ok) return json({ error: "invalid_body", reason: parsed.reason }, 400);
+  if (!parsed.ok) {
+    return json({ error: "invalid_body", reason: parsed.reason }, 400);
+  }
   if (!parsed.data.projectId && !parsed.data.projectName) {
-    return json({ error: "project_required", detail: "A project is required so the work has an owner." }, 400);
+    return json(
+      {
+        error: "project_required",
+        detail: "A project is required so the work has an owner.",
+      },
+      400
+    );
   }
 
   const result = await runAction({
@@ -45,7 +64,9 @@ async function POSTHandler(request: Request, context: Params) {
     createdBy: caller.userId.slice(0, 64),
   });
 
-  if (!result.ok) return json({ error: result.error, detail: result.detail }, result.status);
+  if (!result.ok) {
+    return json({ error: result.error, detail: result.detail }, result.status);
+  }
   return json(result, 201);
 }
 

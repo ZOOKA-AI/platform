@@ -1,6 +1,6 @@
+import { gateway } from "@ai-sdk/gateway";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
-import { gateway } from "@ai-sdk/gateway";
 import type { LanguageModelV3 } from "@ai-sdk/provider";
 import {
   customProvider,
@@ -10,8 +10,16 @@ import {
   wrapLanguageModel,
 } from "ai";
 import { isTestEnvironment } from "../constants";
-import { dropAllReasoning, dropPriorTurnReasoning, openAIToolHistory } from "./openai-tool-history";
-import { CREDIT_PROBE_MODEL, type GatewayCreditProbe } from "./routing/gateway-credit";
+import {
+  dropAllReasoning,
+  dropPriorTurnReasoning,
+  openAIToolHistory,
+  toolFreeGptOssHistory,
+} from "./openai-tool-history";
+import {
+  CREDIT_PROBE_MODEL,
+  type GatewayCreditProbe,
+} from "./routing/gateway-credit";
 
 const THINKING_SUFFIX_REGEX = /-thinking$/;
 
@@ -27,7 +35,9 @@ const USE_DIRECT_GOOGLE =
 // providers untouched and reachable.
 const GROQ_API_KEY = process.env.GROQ_API_KEY?.trim();
 export const USE_GROQ =
-  !process.env.AI_GATEWAY_API_KEY && !process.env.GEMINI_API_KEY?.trim() && !!GROQ_API_KEY;
+  !process.env.AI_GATEWAY_API_KEY &&
+  !process.env.GEMINI_API_KEY?.trim() &&
+  !!GROQ_API_KEY;
 
 export const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
 
@@ -40,7 +50,39 @@ export const GROQ_MODELS: Record<string, string> = {
   "groq/qwen3-27b": "qwen/qwen3.6-27b",
 };
 
-const groqWithKey = GROQ_API_KEY ? createGroq({ apiKey: GROQ_API_KEY }) : null;
+// The direct Groq SDK sends a list for multipart user content. GPT-OSS
+// expects a string for text. Keep files, tool exchanges and saved turns intact.
+const groqTextHistory: LanguageModelMiddleware = {
+  specificationVersion: "v3",
+  transformParams: async ({ params }) => ({
+    ...params,
+    prompt: params.prompt.map((message) => {
+      if (message.role !== "user" || message.content.length === 1) {
+        return message;
+      }
+      const parts = message.content;
+      if (!parts.every((part) => part.type === "text")) {
+        return message;
+      }
+      return {
+        ...message,
+        content: [
+          { type: "text", text: parts.map((part) => part.text).join("") },
+        ],
+      };
+    }),
+  }),
+};
+
+const directGroq = GROQ_API_KEY ? createGroq({ apiKey: GROQ_API_KEY }) : null;
+const groqWithKey = directGroq
+  ? (id: string) => {
+      const model = directGroq(id);
+      return id === GROQ_DEFAULT_MODEL || id === "openai/gpt-oss-20b"
+        ? wrapLanguageModel({ model, middleware: groqTextHistory })
+        : model;
+    }
+  : null;
 
 export function isGroqConfigured() {
   return !!GROQ_API_KEY;
@@ -59,14 +101,16 @@ const GATEWAY_SERVES = !USE_DIRECT_GOOGLE && !USE_GROQ;
  * deployment does not use the gateway, or in tests, so nothing is ever called there.
  */
 export function gatewayCreditProbe(): GatewayCreditProbe | null {
-  if (isTestEnvironment || !GATEWAY_SERVES) return null;
+  if (isTestEnvironment || !GATEWAY_SERVES) {
+    return null;
+  }
   return async () => {
     await generateText({
       model: gateway.languageModel(CREDIT_PROBE_MODEL),
       prompt: "ok",
       maxOutputTokens: 1,
       maxRetries: 0,
-      abortSignal: AbortSignal.timeout(8_000),
+      abortSignal: AbortSignal.timeout(8000),
     });
   };
 }
@@ -132,7 +176,8 @@ export function isRateLimitedModelError(error: unknown): boolean {
   while (current && typeof current === "object" && !seen.has(current)) {
     seen.add(current);
     const record = current as Record<string, unknown>;
-    const text = `${String(record.message ?? "")} ${String(record.responseBody ?? "")}`.toLowerCase();
+    const text =
+      `${String(record.message ?? "")} ${String(record.responseBody ?? "")}`.toLowerCase();
     if (
       record.name === "GatewayRateLimitError" ||
       record.type === "rate_limit_exceeded" ||
@@ -148,18 +193,28 @@ export function isRateLimitedModelError(error: unknown): boolean {
 }
 
 /** Reported once per request when the requested model could not serve it. */
-export type ModelFallbackEvent = { from: string; to: string; reason: string };
+export interface ModelFallbackEvent {
+  from: string;
+  to: string;
+  reason: string;
+}
 
-export type LanguageModelHooks = {
+export interface LanguageModelHooks {
   onFallback?: (event: ModelFallbackEvent) => void;
   /** Present for automatic routing only. Fallbacks must satisfy the same admission check. */
   admittedModels?: readonly string[];
-};
+}
 
 export function canServeExactModel(modelId: string) {
-  if (isTestEnvironment) return true;
-  if (modelId.startsWith("groq/")) return Boolean(GROQ_MODELS[modelId] && (groqWithKey || GATEWAY_SERVES));
-  if (USE_GROQ) return false;
+  if (isTestEnvironment) {
+    return true;
+  }
+  if (modelId.startsWith("groq/")) {
+    return Boolean(GROQ_MODELS[modelId] && (groqWithKey || GATEWAY_SERVES));
+  }
+  if (USE_GROQ) {
+    return false;
+  }
   return !USE_DIRECT_GOOGLE || modelId.startsWith("google/");
 }
 
@@ -175,80 +230,281 @@ export function modelIdentityLine(modelId: string) {
   return `${MODEL_IDENTITY_PREFIX} you are Zooka, and this reply is generated by the model \`${modelId}\`. If the user asks which model you are, answer with exactly that id. Never claim to be GPT-4, ChatGPT, Claude, Gemini or any other model unless that is this id; do not guess.`;
 }
 
-type PromptMessage = { role: string; content: unknown };
+interface PromptMessage {
+  role: string;
+  content: unknown;
+}
 
 /** Rewrites the identity line inside a provider-level prompt. Other content is untouched. */
-export function rewriteModelIdentity<T extends PromptMessage[]>(prompt: T, modelId: string): T {
+export function rewriteModelIdentity<T extends PromptMessage[]>(
+  prompt: T,
+  modelId: string
+): T {
   const line = new RegExp(`${MODEL_IDENTITY_PREFIX}[^\\n]*`);
   return prompt.map((message) =>
-    message.role === "system" && typeof message.content === "string" && line.test(message.content)
-      ? { ...message, content: message.content.replace(line, modelIdentityLine(modelId)) }
+    message.role === "system" &&
+    typeof message.content === "string" &&
+    line.test(message.content)
+      ? {
+          ...message,
+          content: message.content.replace(line, modelIdentityLine(modelId)),
+        }
       : message
   ) as T;
 }
 
 function fallbackReason(error: unknown): string {
-  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const text =
+    error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   return text.slice(0, 200);
+}
+
+/**
+ * A provider-side failure worth one try on another provider: a 5xx, an overloaded or unavailable
+ * upstream, or a connection that broke before the reply started. A cancelled request is not one.
+ */
+export function isTransientProviderError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    if (record.name === "AbortError" || record.name === "TimeoutError") {
+      return false;
+    }
+    const status = Number(record.statusCode ?? record.status);
+    if (Number.isFinite(status) && status >= 500 && status <= 599) {
+      return true;
+    }
+    const text =
+      `${String(record.message ?? "")} ${String(record.responseBody ?? "")}`.toLowerCase();
+    if (
+      text.includes("overloaded") ||
+      text.includes("service unavailable") ||
+      text.includes("bad gateway") ||
+      text.includes("upstream connect error") ||
+      text.includes("econnreset") ||
+      text.includes("socket hang up")
+    ) {
+      return true;
+    }
+    current = record.cause;
+  }
+  return false;
+}
+
+/**
+ * A 400 caused by the stored conversation rather than by the new message: a tool call whose name
+ * the provider rejects (input[N].name), or reasoning items one provider encrypted for itself that
+ * another refuses after a model switch. Production 2026-12-12 06:18Z had both. The same model is
+ * asked once more with the history cleaned; nothing the user wrote is dropped.
+ */
+export function isHistoryShapeError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    const status = Number(record.statusCode ?? record.status);
+    const text =
+      `${String(record.message ?? "")} ${String(record.responseBody ?? "")}`.toLowerCase();
+    if (
+      (!Number.isFinite(status) || status === 400) &&
+      (/input\[\d+\]\.name/.test(text) ||
+        text.includes("encrypted_content") ||
+        text.includes("encrypted content") ||
+        text.includes("could not be verified") ||
+        (text.includes("reasoning") && text.includes("item")) ||
+        text.includes("invalid 'input"))
+    ) {
+      return true;
+    }
+    current = record.cause;
+  }
+  return false;
+}
+
+/** True for an abort or timeout anywhere in the error's cause chain. */
+export function isAbortError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const name = String((current as { name?: unknown }).name ?? "");
+    if (name === "AbortError" || name === "TimeoutError") {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** A model to try after the gateway fallback, on another provider. */
+export interface SecondaryModel {
+  id: string;
+  model: () => LanguageModelV3;
+}
+
+function configuredSecondaryModels(): SecondaryModel[] {
+  const out: SecondaryModel[] = [];
+  if (groqWithKey) {
+    out.push({
+      id: "groq/gpt-oss-120b",
+      model: () => groqWithKey(GROQ_DEFAULT_MODEL),
+    });
+  }
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    out.push({
+      id: `google/${DIRECT_MODEL}`,
+      model: () => googleWithKey(DIRECT_MODEL),
+    });
+  }
+  return out;
 }
 
 export function restrictedModelFallbackMiddleware(
   modelId: string,
   hooks: LanguageModelHooks = {},
-  fallbackModel: () => LanguageModelV3 = () => gateway.languageModel(GATEWAY_FALLBACK_MODEL)
+  fallbackModel: () => LanguageModelV3 = () =>
+    gateway.languageModel(GATEWAY_FALLBACK_MODEL),
+  secondaryModels: () => SecondaryModel[] = configuredSecondaryModels
 ): LanguageModelMiddleware {
-  const canFallBack = modelId !== GATEWAY_FALLBACK_MODEL &&
-    (!hooks.admittedModels || hooks.admittedModels.includes(GATEWAY_FALLBACK_MODEL));
-  const switchTo = (mode: string, error: unknown) => {
+  const admits = (id: string) =>
+    !hooks.admittedModels || hooks.admittedModels.includes(id);
+  const canFallBack =
+    modelId !== GATEWAY_FALLBACK_MODEL && admits(GATEWAY_FALLBACK_MODEL);
+  const report = (to: string, mode: string, error: unknown) => {
     const reason = fallbackReason(error);
     // Not silent any more: the swap is logged and reported to the request, which shows the
     // user the model that really answered.
     console.warn("AI Gateway model unavailable, falling back", {
       requested: modelId,
-      fallback: GATEWAY_FALLBACK_MODEL,
+      fallback: to,
       mode,
     });
-    hooks.onFallback?.({ from: modelId, to: GATEWAY_FALLBACK_MODEL, reason });
+    hooks.onFallback?.({ from: modelId, to, reason });
   };
+  const switchable = (error: unknown) =>
+    isUnavailableModelError(error) ||
+    isRateLimitedModelError(error) ||
+    isTransientProviderError(error);
+
+  async function run<R>(
+    mode: "stream" | "generate",
+    first: () => PromiseLike<R>,
+    sameModel: (params: never) => PromiseLike<R>,
+    call: (model: LanguageModelV3, params: never) => PromiseLike<R>,
+    params: Record<string, unknown>
+  ): Promise<R> {
+    const signal = params.abortSignal as AbortSignal | undefined;
+    // A cancelled or timed-out request never starts another model: the deadline and the cost
+    // limit both depend on the chain stopping the moment the caller gave up.
+    const stopped = (error: unknown) =>
+      Boolean(signal?.aborted) || isAbortError(error);
+    let error: unknown;
+    try {
+      return await first();
+    } catch (caught) {
+      error = caught;
+    }
+    if (stopped(error)) {
+      throw error;
+    }
+    const prompt = params.prompt as Parameters<typeof dropAllReasoning>[0];
+    if (isHistoryShapeError(error) && Array.isArray(prompt)) {
+      // One retry on the same model with a history every provider accepts.
+      console.warn(
+        "Model rejected the conversation history, retrying once cleaned",
+        { model: modelId, mode }
+      );
+      try {
+        return await sameModel({
+          ...params,
+          prompt: dropAllReasoning(openAIToolHistory(prompt, modelId)),
+        } as never);
+      } catch (caught) {
+        error = caught;
+      }
+      if (stopped(error)) {
+        throw error;
+      }
+    }
+    if (!switchable(error)) {
+      throw error;
+    }
+    let last = error;
+    const chain: { id: string; model: () => LanguageModelV3 }[] = [];
+    if (canFallBack) {
+      chain.push({ id: GATEWAY_FALLBACK_MODEL, model: fallbackModel });
+    }
+    for (const secondary of secondaryModels()) {
+      if (secondary.id !== modelId && admits(secondary.id)) {
+        chain.push(secondary);
+      }
+    }
+    for (const next of chain) {
+      if (signal?.aborted) {
+        throw last;
+      }
+      report(next.id, mode, error);
+      try {
+        return await call(next.model(), {
+          ...params,
+          // The fallback is a different model: none of the requested model's reasoning applies.
+          prompt: dropAllReasoning(
+            openAIToolHistory(
+              rewriteModelIdentity(prompt ?? [], next.id),
+              next.id
+            )
+          ),
+        } as never);
+      } catch (caught) {
+        // Keep going down the chain; a provider that is not configured here fails on its own.
+        console.warn("Fallback model also failed", {
+          model: next.id,
+          mode,
+          reason: fallbackReason(caught),
+        });
+        last = caught;
+        // A cancellation stops the chain. Any other failure moves on: a rejected request
+        // costs nothing, and the next provider may accept what this one refused.
+        if (stopped(caught)) {
+          throw caught;
+        }
+      }
+    }
+    throw last;
+  }
+
   return {
     specificationVersion: "v3",
     transformParams: async ({ params }) => {
-      if (!modelId.startsWith("openai/")) {
+      if (!modelId.startsWith("openai/") && !modelId.startsWith("groq/")) {
         return params;
       }
-      const prompt = dropPriorTurnReasoning(openAIToolHistory(params.prompt));
+      const prompt = toolFreeGptOssHistory(
+        dropPriorTurnReasoning(openAIToolHistory(params.prompt, modelId)),
+        modelId,
+        Boolean(params.tools?.length)
+      );
       return prompt === params.prompt ? params : { ...params, prompt };
     },
-    wrapStream: async ({ doStream, params }) => {
-      try {
-        return await doStream();
-      } catch (error) {
-        if (!canFallBack || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
-          throw error;
-        }
-        switchTo("stream", error);
-        return await fallbackModel().doStream({
-          ...params,
-          // The fallback is a different model: none of the requested model's reasoning applies.
-          prompt: dropAllReasoning(openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL))),
-        });
-      }
-    },
-    wrapGenerate: async ({ doGenerate, params }) => {
-      try {
-        return await doGenerate();
-      } catch (error) {
-        if (!canFallBack || !(isUnavailableModelError(error) || isRateLimitedModelError(error))) {
-          throw error;
-        }
-        switchTo("generate", error);
-        return await fallbackModel().doGenerate({
-          ...params,
-          // The fallback is a different model: none of the requested model's reasoning applies.
-          prompt: dropAllReasoning(openAIToolHistory(rewriteModelIdentity(params.prompt, GATEWAY_FALLBACK_MODEL))),
-        });
-      }
-    },
+    wrapStream: async ({ doStream, params, model }) =>
+      run(
+        "stream",
+        doStream,
+        (p) => model.doStream(p),
+        (next, p) => next.doStream(p),
+        params as never
+      ),
+    wrapGenerate: async ({ doGenerate, params, model }) =>
+      run(
+        "generate",
+        doGenerate,
+        (p) => model.doGenerate(p),
+        (next, p) => next.doGenerate(p),
+        params as never
+      ),
   };
 }
 
@@ -264,7 +520,10 @@ function gatewayModel(modelId: string, hooks: LanguageModelHooks = {}) {
  * `expected` is the model that will answer unless the gateway falls back at request time; the
  * request reports the fallback separately when it happens.
  */
-export function describeModelRoute(modelId: string, admittedModels?: readonly string[]): {
+export function describeModelRoute(
+  modelId: string,
+  admittedModels?: readonly string[]
+): {
   provider: "gateway" | "groq" | "google-direct" | "test";
   expected: string;
 } {
@@ -273,7 +532,10 @@ export function describeModelRoute(modelId: string, admittedModels?: readonly st
   }
   const groqModelId = GROQ_MODELS[modelId];
   if (groqModelId) {
-    return { provider: groqWithKey ? "groq" : "gateway", expected: groqModelId };
+    return {
+      provider: groqWithKey ? "groq" : "gateway",
+      expected: groqModelId,
+    };
   }
   if (USE_GROQ && groqWithKey) {
     return { provider: "groq", expected: GROQ_DEFAULT_MODEL };
@@ -284,12 +546,16 @@ export function describeModelRoute(modelId: string, admittedModels?: readonly st
   if (USE_DIRECT_GOOGLE) {
     return {
       provider: "google-direct",
-      expected: admittedModels ? modelId : `google/${isReasoningModel ? DIRECT_MODEL_REASONING : DIRECT_MODEL}`,
+      expected: admittedModels
+        ? modelId
+        : `google/${isReasoningModel ? DIRECT_MODEL_REASONING : DIRECT_MODEL}`,
     };
   }
   return {
     provider: "gateway",
-    expected: isReasoningModel ? modelId.replace(THINKING_SUFFIX_REGEX, "") : modelId,
+    expected: isReasoningModel
+      ? modelId.replace(THINKING_SUFFIX_REGEX, "")
+      : modelId,
   };
 }
 
@@ -325,8 +591,14 @@ const googleWithKey = createGoogleGenerativeAI({
   },
 });
 
-export function getLanguageModel(modelId: string, hooks: LanguageModelHooks = {}) {
-  if (hooks.admittedModels && !(hooks.admittedModels.includes(modelId) && canServeExactModel(modelId))) {
+export function getLanguageModel(
+  modelId: string,
+  hooks: LanguageModelHooks = {}
+) {
+  if (
+    hooks.admittedModels &&
+    !(hooks.admittedModels.includes(modelId) && canServeExactModel(modelId))
+  ) {
     throw new Error("Model is not admitted for this request");
   }
   if (isTestEnvironment && myProvider) {
@@ -345,9 +617,17 @@ export function getLanguageModel(modelId: string, hooks: LanguageModelHooks = {}
 
   const groqModelId = GROQ_MODELS[modelId];
   if (groqModelId) {
-    if (groqWithKey) return groqWithKey(groqModelId);
+    if (groqWithKey) {
+      // Direct Groq gets the same history cleaning and the same fallback chain as the gateway.
+      return wrapLanguageModel({
+        model: groqWithKey(groqModelId),
+        middleware: restrictedModelFallbackMiddleware(modelId, hooks),
+      });
+    }
     // The same open model on the gateway; the route reports it under its gateway id.
-    if (GATEWAY_SERVES) return gatewayModel(groqModelId, hooks);
+    if (GATEWAY_SERVES) {
+      return gatewayModel(groqModelId, hooks);
+    }
     throw new Error(
       `Model ${modelId} needs GROQ_API_KEY or the AI Gateway, and neither is configured`
     );
@@ -370,7 +650,9 @@ export function getLanguageModel(modelId: string, hooks: LanguageModelHooks = {}
     (modelId.includes("reasoning") && !modelId.includes("non-reasoning"));
 
   if (USE_DIRECT_GOOGLE) {
-    if (hooks.admittedModels) return googleWithKey(modelId.slice("google/".length));
+    if (hooks.admittedModels) {
+      return googleWithKey(modelId.slice("google/".length));
+    }
     const direct = isReasoningModel
       ? googleWithKey(DIRECT_MODEL_REASONING)
       : googleWithKey(DIRECT_MODEL);

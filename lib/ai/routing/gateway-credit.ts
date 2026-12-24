@@ -47,11 +47,17 @@ export function markGatewayCreditRefused(now = Date.now()) {
  */
 export async function refreshGatewayCredit(
   probe: GatewayCreditProbe | null,
-  now = Date.now(),
+  now = Date.now()
 ): Promise<GatewayCreditState> {
-  if (state && state.until > now) return state.value;
-  if (!probe) return "unknown";
-  if (inFlight) return inFlight;
+  if (state && state.until > now) {
+    return state.value;
+  }
+  if (!probe) {
+    return "unknown";
+  }
+  if (inFlight) {
+    return inFlight;
+  }
   inFlight = (async () => {
     const startedAt = Date.now();
     let value: GatewayCreditState;
@@ -59,13 +65,22 @@ export async function refreshGatewayCredit(
       await probe();
       value = "active";
     } catch (error) {
-      value = isAccessDeniedError(error instanceof Error ? error.message : String(error))
+      value = isAccessDeniedError(
+        error instanceof Error ? error.message : String(error)
+      )
         ? "free_tier"
         : "unknown";
     }
     // A refusal seen while this probe was running is newer evidence than the probe's answer.
-    if (value === "active" && refusedAt >= startedAt) value = "free_tier";
-    const ttl = value === "active" ? ACTIVE_TTL_MS : value === "free_tier" ? REFUSED_TTL_MS : UNKNOWN_TTL_MS;
+    if (value === "active" && refusedAt >= startedAt) {
+      value = "free_tier";
+    }
+    const ttl =
+      value === "active"
+        ? ACTIVE_TTL_MS
+        : value === "free_tier"
+          ? REFUSED_TTL_MS
+          : UNKNOWN_TTL_MS;
     state = { value, until: Date.now() + ttl };
     return value;
   })();
@@ -82,7 +97,7 @@ export async function refreshGatewayCredit(
  */
 export async function refreshGatewayCreditWithin(
   probe: GatewayCreditProbe | null,
-  waitMs = 1_500,
+  waitMs = 1500
 ): Promise<GatewayCreditState> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<GatewayCreditState>((resolve) => {

@@ -10,7 +10,7 @@
 
 export type Platform = "android" | "ios" | "desktop";
 
-export type MediaSupport = {
+export interface MediaSupport {
   platform: Platform;
   secureContext: boolean;
   /** An in-app browser (Instagram, Facebook, TikTok, Snapchat, LINE, generic WebView). */
@@ -18,7 +18,7 @@ export type MediaSupport = {
   microphone: boolean;
   camera: boolean;
   screen: boolean;
-};
+}
 
 type LegacyGetUserMedia = (
   constraints: MediaStreamConstraints,
@@ -26,41 +26,63 @@ type LegacyGetUserMedia = (
   onError: (error: unknown) => void
 ) => void;
 
-type NavigatorLike = {
+interface NavigatorLike {
   userAgent?: string;
   platform?: string;
   maxTouchPoints?: number;
   mediaDevices?: {
-    getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
-    getDisplayMedia?: (options?: DisplayMediaStreamOptions) => Promise<MediaStream>;
+    getUserMedia?: (
+      constraints: MediaStreamConstraints
+    ) => Promise<MediaStream>;
+    getDisplayMedia?: (
+      options?: DisplayMediaStreamOptions
+    ) => Promise<MediaStream>;
   };
-  getDisplayMedia?: (options?: DisplayMediaStreamOptions) => Promise<MediaStream>;
+  getDisplayMedia?: (
+    options?: DisplayMediaStreamOptions
+  ) => Promise<MediaStream>;
   getUserMedia?: LegacyGetUserMedia;
   webkitGetUserMedia?: LegacyGetUserMedia;
   mozGetUserMedia?: LegacyGetUserMedia;
-};
+}
 
 export function detectPlatform(nav: NavigatorLike): Platform {
   const ua = nav.userAgent ?? "";
-  if (/Android/i.test(ua)) return "android";
-  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  if (/Android/i.test(ua)) {
+    return "android";
+  }
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    return "ios";
+  }
   // iPadOS reports itself as a Mac; touch points give it away.
-  if (/Macintosh/i.test(ua) && (nav.maxTouchPoints ?? 0) > 1) return "ios";
+  if (/Macintosh/i.test(ua) && (nav.maxTouchPoints ?? 0) > 1) {
+    return "ios";
+  }
   return "desktop";
 }
 
 export function isInAppBrowser(nav: NavigatorLike): boolean {
   const ua = nav.userAgent ?? "";
-  return /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|Bytedance|Snapchat|Line\/|; wv\)|GSA\//i.test(ua);
+  return /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|Bytedance|Snapchat|Line\/|; wv\)|GSA\//i.test(
+    ua
+  );
 }
 
 function legacyGetUserMedia(nav: NavigatorLike): LegacyGetUserMedia | null {
-  return nav.getUserMedia ?? nav.webkitGetUserMedia ?? nav.mozGetUserMedia ?? null;
+  return (
+    nav.getUserMedia ?? nav.webkitGetUserMedia ?? nav.mozGetUserMedia ?? null
+  );
 }
 
-export function detectMediaSupport(nav: NavigatorLike, secureContext: boolean): MediaSupport {
-  const userMedia = Boolean(nav.mediaDevices?.getUserMedia) || legacyGetUserMedia(nav) !== null;
-  const screen = Boolean(nav.mediaDevices?.getDisplayMedia) || typeof nav.getDisplayMedia === "function";
+export function detectMediaSupport(
+  nav: NavigatorLike,
+  secureContext: boolean
+): MediaSupport {
+  const userMedia =
+    Boolean(nav.mediaDevices?.getUserMedia) || legacyGetUserMedia(nav) !== null;
+  const screen =
+    Boolean(nav.mediaDevices?.getDisplayMedia) ||
+    typeof nav.getDisplayMedia === "function";
   return {
     platform: detectPlatform(nav),
     secureContext,
@@ -73,8 +95,16 @@ export function detectMediaSupport(nav: NavigatorLike, secureContext: boolean): 
 }
 
 function isConstraintError(error: unknown): boolean {
-  const name = error instanceof Error || (error && typeof error === "object") ? (error as { name?: string }).name : "";
-  return name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError" || name === "NotReadableError" || name === "TypeError";
+  const name =
+    error instanceof Error || (error && typeof error === "object")
+      ? (error as { name?: string }).name
+      : "";
+  return (
+    name === "OverconstrainedError" ||
+    name === "ConstraintNotSatisfiedError" ||
+    name === "NotReadableError" ||
+    name === "TypeError"
+  );
 }
 
 /**
@@ -82,17 +112,34 @@ function isConstraintError(error: unknown): boolean {
  * If the device rejects the preferred video constraints, it retries once with plain `video: true`,
  * which is what older Android cameras and some Safari builds need.
  */
-export async function getUserMediaCompat(nav: NavigatorLike, constraints: MediaStreamConstraints): Promise<MediaStream> {
+export async function getUserMediaCompat(
+  nav: NavigatorLike,
+  constraints: MediaStreamConstraints
+): Promise<MediaStream> {
   const request = (value: MediaStreamConstraints): Promise<MediaStream> => {
-    if (nav.mediaDevices?.getUserMedia) return nav.mediaDevices.getUserMedia(value);
+    if (nav.mediaDevices?.getUserMedia) {
+      return nav.mediaDevices.getUserMedia(value);
+    }
     const legacy = legacyGetUserMedia(nav);
-    if (!legacy) return Promise.reject(Object.assign(new Error("getUserMedia is not available"), { name: "NotSupportedError" }));
-    return new Promise((resolve, reject) => legacy.call(nav, value, resolve, reject));
+    if (!legacy) {
+      return Promise.reject(
+        Object.assign(new Error("getUserMedia is not available"), {
+          name: "NotSupportedError",
+        })
+      );
+    }
+    return new Promise((resolve, reject) =>
+      legacy.call(nav, value, resolve, reject)
+    );
   };
   try {
     return await request(constraints);
   } catch (error) {
-    if (constraints.video && typeof constraints.video === "object" && isConstraintError(error)) {
+    if (
+      constraints.video &&
+      typeof constraints.video === "object" &&
+      isConstraintError(error)
+    ) {
       return request({ ...constraints, video: true });
     }
     throw error;
@@ -100,20 +147,31 @@ export async function getUserMediaCompat(nav: NavigatorLike, constraints: MediaS
 }
 
 /** getDisplayMedia, including the pre-standard `navigator.getDisplayMedia` of Edge 17–18. */
-export async function getDisplayMediaCompat(nav: NavigatorLike, options: DisplayMediaStreamOptions): Promise<MediaStream> {
+export async function getDisplayMediaCompat(
+  nav: NavigatorLike,
+  options: DisplayMediaStreamOptions
+): Promise<MediaStream> {
   if (nav.mediaDevices?.getDisplayMedia) {
     try {
       return await nav.mediaDevices.getDisplayMedia(options);
     } catch (error) {
       // Safari rejects frame-rate and size hints it does not understand; retry without them.
-      if (options.video && typeof options.video === "object" && isConstraintError(error)) {
+      if (
+        options.video &&
+        typeof options.video === "object" &&
+        isConstraintError(error)
+      ) {
         return nav.mediaDevices.getDisplayMedia({ ...options, video: true });
       }
       throw error;
     }
   }
-  if (typeof nav.getDisplayMedia === "function") return nav.getDisplayMedia.call(nav, options);
-  throw Object.assign(new Error("getDisplayMedia is not available"), { name: "NotSupportedError" });
+  if (typeof nav.getDisplayMedia === "function") {
+    return nav.getDisplayMedia.call(nav, options);
+  }
+  throw Object.assign(new Error("getDisplayMedia is not available"), {
+    name: "NotSupportedError",
+  });
 }
 
 /** The sentence shown under the controls when something cannot work here, or null when all can. */
@@ -124,7 +182,9 @@ export function supportNotice(
 ): string | null {
   const ar = lang === "ar";
   // Inside the ZOOKA-AI Android app the screen is captured natively, so the browser's gap is closed.
-  const support = options.nativeScreen ? { ...detected, screen: true } : detected;
+  const support = options.nativeScreen
+    ? { ...detected, screen: true }
+    : detected;
   if (!support.secureContext) {
     return ar
       ? "الصوت والكاميرا والشاشة تحتاج اتصالًا آمنًا (https). افتح الجلسة من zooka-ai.com."

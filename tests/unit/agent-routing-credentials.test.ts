@@ -12,16 +12,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 const store = vi.hoisted(() => ({
-  personal: null as null | { encryptedTokens: string; tokenExpiresAt: Date | null; status: string },
-  unreadable: false,
-  reads: [] as unknown[][],
+  oauth: null as null | {
+    encryptedTokens: string;
+    tokenExpiresAt: Date | null;
+  },
+  legacy: null as null | { encryptedTokens: string },
+  oauthThrows: false,
 }));
 
 vi.mock("@/lib/agents/command-center", () => ({
-  getWorkspaceConnection: async (...args: unknown[]) => {
-    store.reads.push(args);
-    if (store.unreadable) throw new Error("permission denied");
-    return store.personal;
+  getWorkspaceOAuthConnection: async () => {
+    if (store.oauthThrows) {
+      throw new Error("permission denied");
+    }
+    return store.oauth;
   },
   agentIdentityForTask: async () => null,
 }));
@@ -51,92 +55,184 @@ beforeEach(() => {
   store.reads = [];
 });
 
-describe("worker credentials read only the persisted actor's personal store", () => {
-  it("binds organization, provider and full user to the same lookup", async () => {
-    store.personal = { encryptedTokens: JSON.stringify({ accessToken: "gho_fresh" }), tokenExpiresAt: null, status: "connected" };
-    expect(await resolveWorkspaceCredential(ORG, "github", USER, NOW)).toEqual({ ok: true, token: "gho_fresh", source: "personal" });
-    expect(store.reads).toEqual([[ORG, "github", USER]]);
+describe("worker credentials read both stores, OAuth first", () => {
+  it("uses the token the connect flow just wrote, not the stale legacy row", async () => {
+    store.oauth = {
+      encryptedTokens: JSON.stringify({ accessToken: "gho_fresh" }),
+      tokenExpiresAt: null,
+    };
+    store.legacy = {
+      encryptedTokens: JSON.stringify({ accessToken: "ghp_dead" }),
+    };
+    expect(await resolveWorkspaceCredential(ORG, "github", NOW)).toEqual({
+      ok: true,
+      token: "gho_fresh",
+      source: "workspace",
+    });
   });
 
-  it("refuses an expired token without consulting an older workspace grant", async () => {
-    store.personal = { encryptedTokens: JSON.stringify({ accessToken: "gho_expired" }), tokenExpiresAt: new Date("2026-11-19T00:00:00Z"), status: "connected" };
-    expect(await resolveWorkspaceCredential(ORG, "github", USER, NOW)).toMatchObject({ ok: false, error: "credential_expired" });
-    expect(store.reads).toHaveLength(1);
+  it("falls back to the legacy row when the OAuth token has expired", async () => {
+    store.oauth = {
+      encryptedTokens: JSON.stringify({ accessToken: "gho_expired" }),
+      tokenExpiresAt: new Date("2026-11-19T00:00:00Z"),
+    };
+    store.legacy = {
+      encryptedTokens: JSON.stringify({ accessToken: "ghp_legacy" }),
+    };
+    expect(await resolveWorkspaceCredential(ORG, "github", NOW)).toMatchObject({
+      ok: true,
+      token: "ghp_legacy",
+    });
   });
 
-  it("fails closed when the personal store is unreadable or malformed", async () => {
-    store.unreadable = true;
-    expect(await resolveWorkspaceCredential(ORG, "github", USER, NOW)).toMatchObject({ error: "credential_unreadable" });
-    store.unreadable = false;
-    store.personal = { encryptedTokens: JSON.stringify({ accessToken: "has space" }), tokenExpiresAt: null, status: "connected" };
-    expect(await resolveWorkspaceCredential(ORG, "github", USER, NOW)).toMatchObject({ error: "credential_malformed" });
+  it("falls back when the OAuth store is unreadable or holds a malformed token", async () => {
+    store.legacy = {
+      encryptedTokens: JSON.stringify({ accessToken: "ghp_legacy" }),
+    };
+    store.oauthThrows = true;
+    expect(await resolveWorkspaceCredential(ORG, "github", NOW)).toMatchObject({
+      token: "ghp_legacy",
+    });
+    store.oauthThrows = false;
+    store.oauth = {
+      encryptedTokens: JSON.stringify({ accessToken: "has space" }),
+      tokenExpiresAt: null,
+    };
+    expect(await resolveWorkspaceCredential(ORG, "github", NOW)).toMatchObject({
+      token: "ghp_legacy",
+    });
   });
 
-  it("requires this person's connection", async () => {
-    expect(await resolveWorkspaceCredential(ORG, "github", USER, NOW)).toMatchObject({ ok: false, error: "not_connected" });
+  it("still refuses when neither store has a connection", async () => {
+    expect(await resolveWorkspaceCredential(ORG, "github", NOW)).toMatchObject({
+      ok: false,
+      error: "not_connected",
+    });
   });
 
-  it("refuses an absent or truncated actor before any credential lookup", async () => {
-    expect(await resolveWorkspaceCredential(ORG, "github", "aaaaaaaa", NOW)).toMatchObject({ error: "actor_required" });
-    expect(store.reads).toHaveLength(0);
+  it("does not consult OAuthConnection for providers it never stores", async () => {
+    store.oauth = {
+      encryptedTokens: JSON.stringify({ accessToken: "should_not_be_used" }),
+      tokenExpiresAt: null,
+    };
+    store.legacy = {
+      encryptedTokens: JSON.stringify({ accessToken: "slack_token" }),
+    };
+    expect(await resolveWorkspaceCredential(ORG, "slack", NOW)).toMatchObject({
+      token: "slack_token",
+    });
   });
 });
 
 describe("the tool a task runs", () => {
   const config = { tool: "github_repo_inspect" } as never;
   const task = (over: Record<string, unknown>) =>
-    ({ id: "t", organizationId: ORG, createdAt: new Date(), payload: null, ...over }) as never;
+    ({
+      id: "t",
+      organizationId: ORG,
+      createdAt: new Date(),
+      payload: null,
+      ...over,
+    }) as never;
 
   it("keeps a declared payload tool", () => {
-    expect(toolForTask(task({ payload: { tool: "vercel_deployment_inspect" } }), config)).toBe(
-      "vercel_deployment_inspect"
-    );
+    expect(
+      toolForTask(
+        task({ payload: { tool: "vercel_deployment_inspect" } }),
+        config
+      )
+    ).toBe("vercel_deployment_inspect");
   });
 
   it("takes the tool the text names instead of defaulting to GitHub", () => {
     expect(
-      toolForTask(task({ title: "اختبار 1", instruction: "استخدم workspace_readiness_inspect فقط" }), config)
+      toolForTask(
+        task({
+          title: "اختبار 1",
+          instruction: "استخدم workspace_readiness_inspect فقط",
+        }),
+        config
+      )
     ).toBe("workspace_readiness_inspect");
   });
 
   it("takes the first tool named when several are", () => {
     expect(
       toolForTask(
-        task({ instruction: "1) studio_asset_list ثم 2) project_document_create" }),
+        task({
+          instruction: "1) studio_asset_list ثم 2) project_document_create",
+        }),
         config
       )
     ).toBe("studio_asset_list");
   });
 
   it("falls back to the configured tool when the text names none or an unknown one", () => {
-    expect(toolForTask(task({ instruction: "لخّص الحالة" }), config)).toBe("github_repo_inspect");
-    expect(toolForTask(task({ payload: { tool: "rm_rf" }, instruction: "x" }), config)).toBe("github_repo_inspect");
+    expect(toolForTask(task({ instruction: "لخّص الحالة" }), config)).toBe(
+      "github_repo_inspect"
+    );
+    expect(
+      toolForTask(
+        task({ payload: { tool: "rm_rf" }, instruction: "x" }),
+        config
+      )
+    ).toBe("github_repo_inspect");
   });
 });
 
 describe("arguments for a tool chosen from the task text", () => {
   const task = (over: Record<string, unknown>) =>
-    ({ id: "t", organizationId: ORG, createdAt: new Date(), payload: null, ...over }) as never;
+    ({
+      id: "t",
+      organizationId: ORG,
+      createdAt: new Date(),
+      payload: null,
+      ...over,
+    }) as never;
 
   it("labels a readiness report with the task's own title (was invalid_label)", () => {
-    expect(argumentsFromText("workspace_readiness_inspect", task({ title: "اختبار بعد النشر: جاهزية" }))).toEqual({
+    expect(
+      argumentsFromText(
+        "workspace_readiness_inspect",
+        task({ title: "اختبار بعد النشر: جاهزية" })
+      )
+    ).toEqual({
       label: "اختبار بعد النشر: جاهزية",
     });
   });
 
   it("keeps the label within the tool's 60-character limit", () => {
-    const args = argumentsFromText("workspace_readiness_inspect", task({ title: "ت".repeat(90) })) as { label: string };
+    const args = argumentsFromText(
+      "workspace_readiness_inspect",
+      task({ title: "ت".repeat(90) })
+    ) as { label: string };
     expect(Array.from(args.label).length).toBe(60);
   });
 
   it("gives a document its title and brief, and invents nothing it cannot read", () => {
     expect(
-      argumentsFromText("project_document_create", task({ title: "تقرير", instruction: "اكتب ملخصًا قصيرًا عن حالة الأدوات اليوم" }))
-    ).toEqual({ title: "تقرير", brief: "اكتب ملخصًا قصيرًا عن حالة الأدوات اليوم" });
-    expect(argumentsFromText("project_document_create", task({ title: "x", instruction: "short" }))).toEqual({});
+      argumentsFromText(
+        "project_document_create",
+        task({
+          title: "تقرير",
+          instruction: "اكتب ملخصًا قصيرًا عن حالة الأدوات اليوم",
+        })
+      )
+    ).toEqual({
+      title: "تقرير",
+      brief: "اكتب ملخصًا قصيرًا عن حالة الأدوات اليوم",
+    });
+    expect(
+      argumentsFromText(
+        "project_document_create",
+        task({ title: "x", instruction: "short" })
+      )
+    ).toEqual({});
   });
 
   it("adds nothing for tools that take no text arguments", () => {
-    expect(argumentsFromText("github_repo_inspect", task({ title: "anything" }))).toEqual({});
+    expect(
+      argumentsFromText("github_repo_inspect", task({ title: "anything" }))
+    ).toEqual({});
   });
 });

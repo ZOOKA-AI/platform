@@ -12,6 +12,8 @@
 
 const VERSION = "zooka-v3";
 const STATIC_CACHE = `${VERSION}-static`;
+// Refresh the installed shell when the public offline page changes.
+// Offline SHA-256 c846321b225e2ee7c595b02d8c6d021e5bbd46b86a6b5ece8e4f10ee71e2bfb2
 const OFFLINE_URL = "/offline.html";
 const PUBLIC_FETCH_TIMEOUT_MS = 3000;
 const CACHE_TIMEOUT_MS = 500;
@@ -126,7 +128,7 @@ self.addEventListener("install", (event) => {
 // they are deleted: within the activate deadline, when this worker starts, and at most every 30 s
 // while it serves requests, so a large one cannot stay on disk until the next version. Retries run
 // in the background, one at a time, and never delay a response or an activation.
-const LEGACY_RETRY_MS = 30000;
+const LEGACY_RETRY_MS = 30_000;
 let legacyCleanup = null;
 let lastLegacyRetry = 0;
 
@@ -357,3 +359,51 @@ self.addEventListener("fetch", (event) => {
 
 // A worker that the browser restarts retries the cleanup too.
 retryLegacyCleanup();
+
+// Web Push is user-visible only. Never parse or echo a payload on a lock screen.
+// Repeated deliveries replace the same alert without buzzing a second time.
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients
+        .matchAll({ type: "window", includeUncontrolled: true })
+        .catch(() => []);
+      const foreground = windows.some(
+        (client) => client.focused && client.visibilityState === "visible"
+      );
+      const ar = self.navigator?.language?.startsWith("ar");
+      await self.registration.showNotification("ZOOKA", {
+        body: ar
+          ? "اكتمل الرد. افتح زوكا للاطلاع عليه."
+          : "Your reply is ready. Open Zooka to view it.",
+        icon: "/icons/icon-192.png",
+        tag: "zooka-reply",
+        renotify: false,
+        silent: foreground,
+      });
+    })()
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  if (event.notification.tag !== "zooka-reply") {
+    return;
+  }
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const existing = windows.find(
+        (client) => new URL(client.url).origin === self.location.origin
+      );
+      if (existing) {
+        await existing.focus();
+      } else {
+        await self.clients.openWindow("/workspace/home");
+      }
+    })()
+  );
+});

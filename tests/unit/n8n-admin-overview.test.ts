@@ -93,10 +93,12 @@ function stubHappyPath() {
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     calls.push(String(url));
-    if (String(url).includes("/api/v1/workflows"))
+    if (String(url).includes("/api/v1/workflows")) {
       return jsonResponse(workflowsPayload);
-    if (String(url).includes("/api/v1/executions"))
+    }
+    if (String(url).includes("/api/v1/executions")) {
       return jsonResponse(executionsPayload);
+    }
     return jsonResponse({}, 404);
   });
   return calls;
@@ -233,8 +235,9 @@ describe("n8n admin overview", () => {
     vi.stubGlobal("fetch", async (url: string, init: { method?: string }) => {
       urls.push(String(url));
       methods.push(String(init?.method ?? "GET"));
-      if (String(url).includes("/api/v1/workflows"))
+      if (String(url).includes("/api/v1/workflows")) {
         return jsonResponse(workflowsPayload);
+      }
       return jsonResponse(executionsPayload);
     });
 

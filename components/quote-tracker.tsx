@@ -48,14 +48,18 @@ export function QuoteTracker({ storageKey }: { storageKey: string }) {
 
   function addQuote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!quotes || quotes.length >= 100) return;
+    if (!quotes || quotes.length >= 100) {
+      return;
+    }
     const form = event.currentTarget;
     const result = quoteSchema.safeParse({
       id: crypto.randomUUID(),
       title: new FormData(form).get("title"),
       status: "draft",
     });
-    if (result.success && save([result.data, ...quotes])) form.reset();
+    if (result.success && save([result.data, ...quotes])) {
+      form.reset();
+    }
   }
 
   return (

@@ -59,9 +59,7 @@
     {
       "id": "capmas",
       "authority": "الجهاز المركزي للتعبئة العامة والإحصاء",
-      "areas": [
-        "statistics"
-      ],
+      "areas": ["statistics"],
       "access": "public-information",
       "url": "https://www.capmas.gov.eg/",
       "evidence": [
@@ -74,10 +72,7 @@
     {
       "id": "public-local-services",
       "authority": "دليل الخدمات العامة والمحليات",
-      "areas": [
-        "local-government",
-        "industry-trade"
-      ],
+      "areas": ["local-government", "industry-trade"],
       "access": "official-referral",
       "url": "https://psm.gov.eg/services/search",
       "evidence": [
@@ -91,15 +86,10 @@
     {
       "id": "new-cities-services",
       "authority": "هيئة المجتمعات العمرانية الجديدة",
-      "areas": [
-        "housing",
-        "local-government"
-      ],
+      "areas": ["housing", "local-government"],
       "access": "official-referral",
       "url": "https://www.nuca-services.gov.eg/",
-      "evidence": [
-        "https://www.nuca-services.gov.eg/"
-      ],
+      "evidence": ["https://www.nuca-services.gov.eg/"],
       "publicCheck": "accessible-http",
       "observedHttpStatus": 200,
       "acceptanceLimit": "نطاقها المدن الجديدة. تسجيل الحساب والملكية والمكتب الهندسي لدى جهة الخدمة."
@@ -107,14 +97,10 @@
     {
       "id": "government-complaints",
       "authority": "منظومة الشكاوى الحكومية الموحدة ورئاسة مجلس الوزراء",
-      "areas": [
-        "complaints-initiatives"
-      ],
+      "areas": ["complaints-initiatives"],
       "access": "official-referral",
       "url": "https://www.shakwa.eg/",
-      "evidence": [
-        "https://cabinet.gov.eg/News/Details/86621"
-      ],
+      "evidence": ["https://cabinet.gov.eg/News/Details/86621"],
       "publicCheck": "official-reference-confirmed",
       "observedHttpStatus": 503,
       "helpPhone": "16528",
@@ -123,9 +109,7 @@
     {
       "id": "labour-jobs",
       "authority": "وزارة العمل المصرية",
-      "areas": [
-        "jobs-training"
-      ],
+      "areas": ["jobs-training"],
       "access": "official-referral",
       "url": "https://www.labour.gov.eg/ar/%D9%81%D8%B1%D8%B5-%D8%A7%D9%84%D8%B9%D9%85%D9%84/",
       "evidence": [
@@ -137,11 +121,7 @@
     {
       "id": "creativa-innovation",
       "authority": "وزارة الاتصالات وتكنولوجيا المعلومات",
-      "areas": [
-        "education",
-        "jobs-training",
-        "innovation-support"
-      ],
+      "areas": ["education", "jobs-training", "innovation-support"],
       "access": "public-information",
       "url": "https://mcit.gov.eg/ar/Digital_Egypt",
       "evidence": [
@@ -154,10 +134,7 @@
     {
       "id": "itida-support",
       "authority": "هيئة تنمية صناعة تكنولوجيا المعلومات",
-      "areas": [
-        "innovation-support",
-        "industry-trade"
-      ],
+      "areas": ["innovation-support", "industry-trade"],
       "access": "public-information",
       "url": "https://itida.gov.eg/arabic/Programs/ITAC-CFP/Pages/default.aspx",
       "evidence": [

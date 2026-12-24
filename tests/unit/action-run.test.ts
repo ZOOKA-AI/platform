@@ -13,9 +13,12 @@ import { beforeEach, describe, test, vi } from "vitest";
 const holder = vi.hoisted(() => ({
   project: null as null | Record<string, unknown>,
   agent: null as null | Record<string, unknown>,
-  tasks: [] as Array<Record<string, unknown>>,
-  billing: { subscription: { plan: "pro" }, usage: { agentRuns: 0 } } as Record<string, unknown>,
-  created: [] as Array<Record<string, unknown>>,
+  tasks: [] as Record<string, unknown>[],
+  billing: { subscription: { plan: "pro" }, usage: { agentRuns: 0 } } as Record<
+    string,
+    unknown
+  >,
+  created: [] as Record<string, unknown>[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -38,7 +41,11 @@ vi.mock("@/lib/agents/command-center", () => ({
 
 const { runAction } = await import("@/lib/actions/run");
 
-const project = { id: "11111111-1111-4111-8111-111111111111", name: "Alpha", status: "active" };
+const project = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Alpha",
+  status: "active",
+};
 const agent = {
   id: "22222222-2222-4222-8222-222222222222",
   displayName: "Vera",
@@ -98,7 +105,10 @@ describe("refusals come before any task exists", () => {
     holder.agent = null;
     const result = await run();
     assert.equal(result.ok === false && result.error, "no_assigned_agent");
-    assert.match(String((result as { detail?: string }).detail), /Assign an agent/);
+    assert.match(
+      String((result as { detail?: string }).detail),
+      /Assign an agent/
+    );
     assert.equal(holder.created.length, 0);
   });
 
@@ -110,16 +120,28 @@ describe("refusals come before any task exists", () => {
   });
 
   test("a plan without agent runs cannot spend them", async () => {
-    holder.billing = { subscription: { plan: "free" }, usage: { agentRuns: 0 } };
+    holder.billing = {
+      subscription: { plan: "free" },
+      usage: { agentRuns: 0 },
+    };
     const result = await run();
-    assert.equal(result.ok === false && result.error, "plan_does_not_include_agent_runs");
+    assert.equal(
+      result.ok === false && result.error,
+      "plan_does_not_include_agent_runs"
+    );
     assert.equal(holder.created.length, 0);
   });
 
   test("an exhausted allowance refuses before a task is written", async () => {
-    holder.billing = { subscription: { plan: "pro" }, usage: { agentRuns: 1_000_000 } };
+    holder.billing = {
+      subscription: { plan: "pro" },
+      usage: { agentRuns: 1_000_000 },
+    };
     const result = await run();
-    assert.equal(result.ok === false && result.error, "run_allowance_exhausted");
+    assert.equal(
+      result.ok === false && result.error,
+      "run_allowance_exhausted"
+    );
     assert.equal(holder.created.length, 0);
   });
 });
@@ -161,7 +183,10 @@ describe("a duplicate submission is the same task", () => {
         status: "pending",
         approvalRequired: false,
         createdAt: new Date().toISOString(),
-        payload: { actionId: "repo_health_report", inputs: { repo: "ZOOKA-AI/chatbot" } },
+        payload: {
+          actionId: "repo_health_report",
+          inputs: { repo: "ZOOKA-AI/chatbot" },
+        },
       },
     ];
     const result = await run();
@@ -179,7 +204,10 @@ describe("a duplicate submission is the same task", () => {
         status: "pending",
         approvalRequired: false,
         createdAt: new Date().toISOString(),
-        payload: { actionId: "repo_health_report", inputs: { repo: "ZOOKA-AI/other" } },
+        payload: {
+          actionId: "repo_health_report",
+          inputs: { repo: "ZOOKA-AI/other" },
+        },
       },
     ];
     const result = await run();
@@ -195,7 +223,10 @@ describe("a duplicate submission is the same task", () => {
         status: "pending",
         approvalRequired: false,
         createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-        payload: { actionId: "repo_health_report", inputs: { repo: "ZOOKA-AI/chatbot" } },
+        payload: {
+          actionId: "repo_health_report",
+          inputs: { repo: "ZOOKA-AI/chatbot" },
+        },
       },
     ];
     const result = await run();
@@ -211,7 +242,10 @@ describe("a duplicate submission is the same task", () => {
         status: "completed",
         approvalRequired: false,
         createdAt: new Date().toISOString(),
-        payload: { actionId: "repo_health_report", inputs: { repo: "ZOOKA-AI/chatbot" } },
+        payload: {
+          actionId: "repo_health_report",
+          inputs: { repo: "ZOOKA-AI/chatbot" },
+        },
       },
     ];
     const result = await run();

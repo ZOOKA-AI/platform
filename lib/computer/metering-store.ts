@@ -1,10 +1,10 @@
 import "server-only";
 
 import { and, eq, gte, sql, sum } from "drizzle-orm";
+import type { BudgetReservation, MeteringDeps } from "@/lib/computer/metering";
 import { db } from "@/lib/db/queries";
 import { usageEvent } from "@/lib/db/schema";
 import { holdCredits, settleHold } from "@/lib/saas/credits";
-import type { BudgetReservation, MeteringDeps } from "@/lib/computer/metering";
 
 /** Owner test budget draws, in micro-dollars (internal workspaces only). */
 export const COMPUTER_BUDGET_EVENT = "computer_budget_microusd";
@@ -26,7 +26,9 @@ export async function reserveComputerBudget(input: {
   budgetMicroUsd: number;
 }): Promise<BudgetReservation> {
   return await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('computer-budget:internal'))`);
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext('computer-budget:internal'))`
+    );
     const [row] = await tx
       .select({ used: sum(usageEvent.quantity) })
       .from(usageEvent)
@@ -50,8 +52,14 @@ export async function reserveComputerBudget(input: {
         quantity: input.microUsd,
       })
       .returning({ id: usageEvent.id });
-    if (!inserted?.id) throw new Error("computer budget reservation returned no id");
-    return { ok: true as const, reservationId: inserted.id, usedMicroUsd: used };
+    if (!inserted?.id) {
+      throw new Error("computer budget reservation returned no id");
+    }
+    return {
+      ok: true as const,
+      reservationId: inserted.id,
+      usedMicroUsd: used,
+    };
   });
 }
 
@@ -63,7 +71,9 @@ export async function closeComputerBudget(input: {
 }): Promise<void> {
   await db
     .update(usageEvent)
-    .set({ quantity: sql`least(${usageEvent.quantity}, ${Math.max(0, Math.ceil(input.microUsd))})` })
+    .set({
+      quantity: sql`least(${usageEvent.quantity}, ${Math.max(0, Math.ceil(input.microUsd))})`,
+    })
     .where(
       and(
         eq(usageEvent.id, input.reservationId),

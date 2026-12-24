@@ -1,10 +1,16 @@
 import {
+  hasLaunchSlot,
+  isLaunchProgramOpen,
+} from "@/lib/billing/launch-program";
+import {
+  isOwnerTestingEmail,
+  ownerTestingEmails,
+} from "@/lib/billing/owner-testing";
+import {
   getUserEmailById,
   getWorkspaceBilling,
   getWorkspaceOwnerId,
 } from "@/lib/db/queries";
-import { isOwnerTestingEmail, ownerTestingEmails } from "@/lib/billing/owner-testing";
-import { hasLaunchSlot, isLaunchProgramOpen } from "@/lib/billing/launch-program";
 import { type WorkspacePlan, workspacePlans } from "@/lib/saas/plans";
 import {
   decideSubscriptionEntitlement,
@@ -12,12 +18,9 @@ import {
 } from "@/lib/saas/subscription-state";
 
 export type EntitlementGrant =
-  | "subscription"
-  | "owner_testing"
-  | "launch_program"
-  | "none";
+  "subscription" | "owner_testing" | "launch_program" | "none";
 
-export type WorkspaceEntitlements = {
+export interface WorkspaceEntitlements {
   plan: WorkspacePlan;
   /** Why the workspace has this plan. Screens show it so the plan name never contradicts billing. */
   grant: EntitlementGrant;
@@ -27,7 +30,7 @@ export type WorkspaceEntitlements = {
   canUseAgentMode: boolean;
   agentRunsRemaining: number;
   messagesLimit: number;
-};
+}
 
 /** Internal DB-only boundary for callers that also perform external work. */
 export type EntitlementDbPhase = <T>(work: () => Promise<T>) => Promise<T>;
@@ -49,7 +52,7 @@ const freeEntitlements: WorkspaceEntitlements = {
  */
 export async function getWorkspaceEntitlements(
   organizationId: string | null | undefined,
-  runDb: EntitlementDbPhase = (work) => work(),
+  runDb: EntitlementDbPhase = (work) => work()
 ): Promise<WorkspaceEntitlements> {
   if (!organizationId) {
     // A plan capability is not authentication. Missing workspaces cannot connect;
@@ -69,7 +72,9 @@ export async function getWorkspaceEntitlements(
     const billingRead = getWorkspaceBilling(organizationId);
     billingRead.catch(() => undefined);
     if (launchOpen || ownerTestingOn) {
-      const ownerId = await getWorkspaceOwnerId(organizationId).catch(() => null);
+      const ownerId = await getWorkspaceOwnerId(organizationId).catch(
+        () => null
+      );
       const [ownerEmail, launchSlot] = await Promise.all([
         ownerTestingOn && ownerId
           ? getUserEmailById(ownerId).catch(() => null)
@@ -81,7 +86,12 @@ export async function getWorkspaceEntitlements(
         const used = await billingRead
           .then((b) => b?.usage.agentRuns ?? 0)
           .catch(() => 0);
-        return { grant: ownerTesting ? "owner_testing" as const : "launch_program" as const, used };
+        return {
+          grant: ownerTesting
+            ? ("owner_testing" as const)
+            : ("launch_program" as const),
+          used,
+        };
       }
     }
     return { grant: null, billing: await billingRead };
@@ -122,14 +132,18 @@ export async function getWorkspaceEntitlements(
       subscription.externalSubscriptionId
     );
     if (stripeState) {
-      decision = decideSubscriptionEntitlement({ subscription: snapshot, stripeState });
+      decision = decideSubscriptionEntitlement({
+        subscription: snapshot,
+        stripeState,
+      });
     }
   }
   if (!decision.entitled) {
     return freeEntitlements;
   }
 
-  const plan = workspacePlans[subscription.plan as WorkspacePlan] ?? workspacePlans.free;
+  const plan =
+    workspacePlans[subscription.plan as WorkspacePlan] ?? workspacePlans.free;
   const agentRunsRemaining = Math.max(
     0,
     plan.monthlyAgentRuns - (billing?.usage.agentRuns ?? 0)

@@ -62,17 +62,29 @@ const ACCEPTED: Record<string, string[]> = {
 };
 
 export function acceptedPayloadKeys(tool: string): string[] {
-  return [...new Set([...Object.keys(DEFAULTS[tool] ?? {}), ...(ACCEPTED[tool] ?? [])])];
+  return [
+    ...new Set([
+      ...Object.keys(DEFAULTS[tool] ?? {}),
+      ...(ACCEPTED[tool] ?? []),
+    ]),
+  ];
 }
 
 /** An explicit payload wins, but only for keys the tool is known to accept. */
-export function toolPayloadFor(tool: string, override?: ToolPayload | null): ToolPayload {
+export function toolPayloadFor(
+  tool: string,
+  override?: ToolPayload | null
+): ToolPayload {
   const base = defaultToolPayload(tool);
-  if (!override) return base;
+  if (!override) {
+    return base;
+  }
   const allowed = new Set(acceptedPayloadKeys(tool));
   const merged: ToolPayload = { ...base };
   for (const [key, value] of Object.entries(override)) {
-    if (allowed.has(key)) merged[key] = value;
+    if (allowed.has(key)) {
+      merged[key] = value;
+    }
   }
   return merged;
 }

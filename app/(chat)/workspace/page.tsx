@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import { redirect } from "next/navigation";
 import {
   changeWorkspaceMemberRole,
@@ -8,13 +7,14 @@ import {
   switchWorkspace,
 } from "@/app/(chat)/workspace/actions";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { dirOf, fontOf, getLang } from "@/lib/i18n";
-import { displayWorkspaceName } from "@/lib/workspace-name";
 import {
   getWorkspaceInvitations,
   getWorkspaceMembers,
   getWorkspacesForUser,
 } from "@/lib/db/queries";
+import { withTenantPage } from "@/lib/db/request-tenant";
+import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { displayWorkspaceName } from "@/lib/workspace-name";
 
 async function WorkspacePageImpl() {
   const context = await getWorkspaceContext();
@@ -52,15 +52,15 @@ async function WorkspacePageImpl() {
           <p className="text-muted-foreground text-sm">
             {t("مساحة العمل الحالية", "Current workspace")}
           </p>
-          <h1 className="font-semibold text-2xl">{workspaceName}</h1>
+          <h1 className="text-2xl font-semibold">{workspaceName}</h1>
         </div>
         <nav className="flex flex-wrap gap-3">
-        <Link className="text-sm underline" href="/workspace/billing">
-          {t("الباقة والاستخدام", "Plan and usage")}
-        </Link>
-        <Link className="text-sm underline" href="/workspace/billing/credits">
-          {t("شحن الرصيد", "Credit top-up")}
-        </Link>
+          <Link className="text-sm underline" href="/workspace/billing">
+            {t("الباقة والاستخدام", "Plan and usage")}
+          </Link>
+          <Link className="text-sm underline" href="/workspace/billing/credits">
+            {t("شحن الرصيد", "Credit top-up")}
+          </Link>
         </nav>
       </header>
 
@@ -70,7 +70,7 @@ async function WorkspacePageImpl() {
             {t("تبديل مساحة العمل", "Switch workspace")}
           </label>
           <select
-            className="rounded-md border bg-background px-3 py-2 text-sm"
+            className="bg-background rounded-md border px-3 py-2 text-sm"
             defaultValue={context.organizationId}
             id="organizationId"
             name="organizationId"
@@ -88,7 +88,7 @@ async function WorkspacePageImpl() {
       )}
 
       <section className="flex flex-col gap-4 rounded-lg border p-5">
-        <h2 className="font-semibold text-lg">
+        <h2 className="text-lg font-semibold">
           {t("إعدادات مساحة العمل", "Workspace settings")}
         </h2>
         {canManage ? (
@@ -96,7 +96,7 @@ async function WorkspacePageImpl() {
             <label className="flex flex-col gap-1 text-sm" htmlFor="name">
               {t("اسم مساحة العمل", "Workspace name")}
               <input
-                className="rounded-md border bg-background px-3 py-2"
+                className="bg-background rounded-md border px-3 py-2"
                 defaultValue={workspaceName}
                 id="name"
                 maxLength={80}
@@ -115,7 +115,7 @@ async function WorkspacePageImpl() {
       </section>
 
       <section className="flex flex-col gap-4 rounded-lg border p-5">
-        <h2 className="font-semibold text-lg">
+        <h2 className="text-lg font-semibold">
           {t("الأعضاء", "Members")} ({members.length})
         </h2>
         <ul className="flex flex-col divide-y">
@@ -130,7 +130,7 @@ async function WorkspacePageImpl() {
                   <input name="userId" type="hidden" value={member.userId} />
                   <select
                     aria-label={`${t("دور", "Role for")} ${member.email}`}
-                    className="rounded-md border bg-background px-2 py-1"
+                    className="bg-background rounded-md border px-2 py-1"
                     defaultValue={member.role}
                     name="role"
                   >
@@ -156,12 +156,12 @@ async function WorkspacePageImpl() {
 
       {canManage && (
         <section className="flex flex-col gap-4 rounded-lg border p-5">
-          <h2 className="font-semibold text-lg">
+          <h2 className="text-lg font-semibold">
             {t("دعوة عضو", "Invite a member")}
           </h2>
           <form action={inviteWorkspaceMember} className="flex flex-wrap gap-3">
             <input
-              className="min-w-52 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+              className="bg-background min-w-52 flex-1 rounded-md border px-3 py-2 text-sm"
               name="email"
               placeholder="name@example.com"
               required
@@ -169,7 +169,7 @@ async function WorkspacePageImpl() {
             />
             <select
               aria-label={t("دور المدعو", "Invitation role")}
-              className="rounded-md border bg-background px-3 py-2 text-sm"
+              className="bg-background rounded-md border px-3 py-2 text-sm"
               defaultValue="member"
               name="role"
             >

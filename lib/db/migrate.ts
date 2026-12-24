@@ -16,10 +16,11 @@ const runMigrate = async () => {
     process.exit(0);
   }
 
-  const connection = postgres(
-    url,
-    { max: 1, prepare: false, ...postgresTlsOptions(url) },
-  );
+  const connection = postgres(url, {
+    max: 1,
+    prepare: false,
+    ...postgresTlsOptions(url),
+  });
   const db = drizzle(connection);
 
   console.log("⏳ Running migrations...");

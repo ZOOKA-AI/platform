@@ -1,12 +1,14 @@
 import "server-only";
-import { attachPostgresPool, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
 
 import type { drizzle } from "drizzle-orm/postgres-js";
-import { drizzleDateSafe } from "@/lib/db/date-params";
 import postgres from "postgres";
-
-import { tenantScopeEnabled } from "./tenant";
+import { drizzleDateSafe } from "@/lib/db/date-params";
+import {
+  attachPostgresPool,
+  poolLifecycleOptions,
+} from "@/lib/db/pool-lifecycle";
 import { assertDatabaseBinding } from "./connection-policy";
+import { tenantScopeEnabled } from "./tenant";
 import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
@@ -16,9 +18,9 @@ import { postgresTlsOptions } from "./tls-options.mjs";
  * only write rows for a tenant the caller already belongs to. Some operations
  * genuinely happen before that is true:
  *
- *   * onboarding: the first organisation and its first membership
- *   * membership changes performed by an administrator of that organisation
- *   * subscription lifecycle driven by a signature-verified Stripe webhook
+ * onboarding: the first organisation and its first membership
+ * membership changes performed by an administrator of that organisation
+ * subscription lifecycle driven by a signature-verified Stripe webhook
  *
  * Those cannot be expressed as a tenant policy without letting any user add
  * themselves to any organisation, which is the escalation the WITH CHECK clause
@@ -49,14 +51,14 @@ export function serviceDb(): ReturnType<typeof drizzle> {
   if (!cached) {
     cached = attachPostgresPool(
       () =>
-    postgres(url, {
-        prepare: false,
-        max: 2,
-        connect_timeout: 10,
-        ...poolLifecycleOptions(),
-        ...postgresTlsOptions(url),
-      }),
-    "service"
+        postgres(url, {
+          prepare: false,
+          max: 2,
+          connect_timeout: 10,
+          ...poolLifecycleOptions(),
+          ...postgresTlsOptions(url),
+        }),
+      "service"
     );
   }
   if (!cachedDb) {

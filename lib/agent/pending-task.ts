@@ -8,7 +8,7 @@ const PENDING = "zooka:pending-task:";
 export const PENDING_TASK_MAX_AGE_MS = 30 * 60 * 1000;
 const MAX_TEXT = 4000;
 
-export type PendingTask = {
+export interface PendingTask {
   chatId: string;
   /** The shared OAuth callback ID. */
   provider: string;
@@ -18,7 +18,7 @@ export type PendingTask = {
   messageRevision: string;
   text: string;
   at: number;
-};
+}
 
 type LastUserMessage = {
   version: 1;
@@ -46,7 +46,9 @@ function lastUserMessage(raw: string | null): LastUserMessage | null {
  * connection, which older callbacks identify as google_drive.
  */
 export function connectFlowProvider(provider: string): string {
-  return provider === "gmail" || provider === "google_calendar" ? "google_drive" : provider;
+  return provider === "gmail" || provider === "google_calendar"
+    ? "google_drive"
+    : provider;
 }
 
 function store(): Storage | null {
@@ -57,10 +59,23 @@ function store(): Storage | null {
   }
 }
 
-/** A stable message id makes repeated saves idempotent; callers without one represent a new send. */
-export function rememberLastUserMessage(chatId: string, text: string, messageId?: string): void {
+/** Imported source is never a resumable connector instruction. */
+export function clearConnectorDraft(chatId: string) {
+  try {
+    const storage = store();
+    storage?.removeItem(LAST + chatId);
+    storage?.removeItem(PENDING + chatId);
+  } catch {
+    // The current message must stay out of storage even if it is unavailable.
+  }
+}
+
+/** Called on ordinary user sends: the latest request in this chat. */
+export function rememberLastUserMessage(chatId: string, text: string): void {
   const s = store();
-  if (!s) return;
+  if (!s || !text.trim()) {
+    return;
+  }
   try {
     // A file-only request replaces the previous request without creating text to replay.
     if (!text.trim()) {
@@ -102,15 +117,26 @@ export function supersedePendingTask(chatId: string): void {
 }
 
 /** Called just before leaving for a provider's consent screen. */
-export function savePendingTask(chatId: string, provider: string, now = Date.now()): PendingTask | null {
+export function savePendingTask(
+  chatId: string,
+  provider: string,
+  now = Date.now()
+): PendingTask | null {
   const s = store();
-  if (!s) return null;
+  if (!s) {
+    return null;
+  }
   try {
-    const message = lastUserMessage(s.getItem(LAST + chatId));
-    if (!message) return null;
+    const text = s.getItem(LAST + chatId);
+    if (!text) {
+      return null;
+    }
     const task: PendingTask = {
-      chatId, provider: connectFlowProvider(provider), requestedProvider: provider,
-      messageRevision: message.revision, text: message.text, at: now,
+      chatId,
+      provider: connectFlowProvider(provider),
+      requestedProvider: provider,
+      text,
+      at: now,
     };
     s.setItem(PENDING + chatId, JSON.stringify(task));
     return task;
@@ -121,21 +147,34 @@ export function savePendingTask(chatId: string, provider: string, now = Date.now
 
 /** On return: the task for this chat and provider, once, and only while it is recent. */
 export function takePendingTask(
-  chatId: string, provider: string, now = Date.now(), grantedGoogleProducts: string[] | null = null,
+  chatId: string,
+  provider: string,
+  now = Date.now()
 ): PendingTask | null {
   const s = store();
-  if (!s) return null;
+  if (!s) {
+    return null;
+  }
   try {
     const raw = s.getItem(PENDING + chatId);
-    if (!raw) return null;
+    if (!raw) {
+      return null;
+    }
     const task = JSON.parse(raw) as Partial<PendingTask> | null;
-    if (!task || typeof task !== "object" || task.chatId !== chatId ||
-        task.provider !== connectFlowProvider(provider)) return null;
-    if (typeof task.at !== "number" || !Number.isFinite(task.at) ||
-        typeof task.text !== "string" || !task.text.trim()) return null;
-    // Existing pending records have no send identity. Verify the connection, but never replay them.
-    if (typeof task.messageRevision !== "string" || !task.messageRevision) {
-      s.removeItem(PENDING + chatId);
+    if (
+      !task ||
+      typeof task !== "object" ||
+      task.chatId !== chatId ||
+      task.provider !== connectFlowProvider(provider)
+    ) {
+      return null;
+    }
+    if (
+      typeof task.at !== "number" ||
+      !Number.isFinite(task.at) ||
+      typeof task.text !== "string" ||
+      !task.text.trim()
+    ) {
       return null;
     }
     const age = now - task.at;
@@ -144,15 +183,22 @@ export function takePendingTask(
       return null;
     }
     // Older Google tasks kept only the shared callback ID, so their product cannot be verified.
-    const requestedProvider = task.requestedProvider ?? (task.provider === "google_drive" ? null : task.provider);
-    if (typeof requestedProvider !== "string" || connectFlowProvider(requestedProvider) !== task.provider) return null;
-    if (grantedGoogleProducts !== null && task.provider === "google_drive") {
-      if (!grantedGoogleProducts.includes(requestedProvider)) return null;
-    } else if (provider !== "google_drive" && requestedProvider !== provider) return null;
+    const requestedProvider =
+      task.requestedProvider ??
+      (task.provider === "google_drive" ? null : task.provider);
+    if (
+      typeof requestedProvider !== "string" ||
+      connectFlowProvider(requestedProvider) !== task.provider
+    ) {
+      return null;
+    }
     s.removeItem(PENDING + chatId);
     return {
-      chatId, provider: task.provider, requestedProvider,
-      messageRevision: task.messageRevision, text: task.text, at: task.at,
+      chatId,
+      provider: task.provider,
+      requestedProvider,
+      text: task.text,
+      at: task.at,
     };
   } catch {
     return null;
@@ -162,7 +208,9 @@ export function takePendingTask(
 /** Put a task back when the connection did not verify, so a repair can still resume it. */
 export function restorePendingTask(task: PendingTask): void {
   const s = store();
-  if (!s) return;
+  if (!s) {
+    return;
+  }
   try {
     // A newer flow may already have consumed its pending record for another probe.
     // Check the message identity as well as the empty slot before restoring this task.
@@ -194,22 +242,27 @@ function canResumeTask(task: PendingTask): boolean {
 }
 
 /** Verify the actual requested product before the chat resends a task after OAuth. */
-export async function checkReturningConnection(chatId: string, callbackProvider: string, googleProducts?: string | null) {
-  // Callback parameters identify candidate products. Only the matching live
-  // product read below can authorize resuming a still-current request.
-  const granted = googleProducts == null ? null : googleProducts.split(",").filter(
-    (id) => ["google_drive", "gmail", "google_calendar"].includes(id)
-  );
-  const task = takePendingTask(chatId, callbackProvider, Date.now(), granted);
+export async function checkReturningConnection(
+  chatId: string,
+  callbackProvider: string
+) {
+  const task = takePendingTask(chatId, callbackProvider);
   const provider = task?.requestedProvider ?? callbackProvider;
   let state: string | null = null;
   let httpStatus: number | null = null;
   try {
-    const response = await fetch(`/api/integrations/${encodeURIComponent(provider)}/probe`, {
-      method: "POST", cache: "no-store",
-    });
-    const result = await response.json() as {
-      providerId?: string; state?: string; ok?: boolean; httpStatus?: number | null;
+    const response = await fetch(
+      `/api/integrations/${encodeURIComponent(provider)}/probe`,
+      {
+        method: "POST",
+        cache: "no-store",
+      }
+    );
+    const result = (await response.json()) as {
+      providerId?: string;
+      state?: string;
+      ok?: boolean;
+      httpStatus?: number | null;
     } | null;
     if (result?.providerId === provider) {
       state = result.state ?? null;
@@ -224,6 +277,8 @@ export async function checkReturningConnection(chatId: string, callbackProvider:
   } catch {
     // A failed or unreadable probe keeps the task available for a later repair.
   }
-  if (task) restorePendingTask(task);
+  if (task) {
+    restorePendingTask(task);
+  }
   return { verified: false, provider, task: null, state, httpStatus };
 }

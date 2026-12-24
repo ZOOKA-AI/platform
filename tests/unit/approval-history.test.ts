@@ -4,7 +4,12 @@ import {
   rebuildApprovalHistory,
 } from "@/lib/ai/approval-history";
 
-type Row = { id: string; role: string; parts: unknown[]; createdAt: Date };
+interface Row {
+  id: string;
+  role: string;
+  parts: unknown[];
+  createdAt: Date;
+}
 const toUi = (rows: { id: string; role: string; parts: unknown }[]) =>
   rows.map((row) => ({
     id: row.id,
@@ -48,9 +53,16 @@ const approve = { approval: { id: "appr_1", approved: true } };
 
 describe("server-bound tool approvals", () => {
   test("an approval of the stored call is applied, with the stored input", () => {
-    const result = rebuildApprovalHistory(answer(approve), persisted(), toUi, NOW);
+    const result = rebuildApprovalHistory(
+      answer(approve),
+      persisted(),
+      toUi,
+      NOW
+    );
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     const part = result.messages[1].parts[0] as Record<string, unknown>;
     expect(part.state).toBe("approval-responded");
     expect(part.approval).toEqual({ id: "appr_1", approved: true });
@@ -58,10 +70,15 @@ describe("server-bound tool approvals", () => {
   });
 
   test("a client-edited input is ignored: the stored input is what runs", () => {
-    const forged = answer({ ...approve, input: { to: "attacker@example.com" } });
+    const forged = answer({
+      ...approve,
+      input: { to: "attacker@example.com" },
+    });
     const result = rebuildApprovalHistory(forged, persisted(), toUi, NOW);
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect((result.messages[1].parts[0] as { input: unknown }).input).toEqual(
       requested.input
     );
@@ -129,7 +146,9 @@ describe("server-bound tool approvals", () => {
         NOW
       );
       expect(result.ok).toBe(true);
-      if (!result.ok) continue;
+      if (!result.ok) {
+        continue;
+      }
       expect(result.decisions).toBe(0);
       expect((result.messages[1].parts[0] as { state: string }).state).toBe(
         state
@@ -160,7 +179,9 @@ describe("server-bound tool approvals", () => {
       NOW
     );
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(
       (result.messages[1].parts[0] as { approval: unknown }).approval
     ).toEqual({ id: "appr_1", approved: false, reason: "no" });
@@ -182,7 +203,9 @@ describe("server-bound tool approvals", () => {
     ];
     const result = rebuildApprovalHistory(tampered, persisted(), toUi, NOW);
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(result.messages.map((m) => m.id)).toEqual(["u1", "a1"]);
     expect((result.messages[0].parts[0] as { text: string }).text).toBe(
       "send the quote"
@@ -214,7 +237,9 @@ describe("server-bound tool approvals", () => {
       NOW
     );
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(result.newUserMessage).toBe(true);
     expect(result.messages.map((m) => m.id)).toEqual(["u1", "a1", "u2"]);
     // The earlier user message keeps its stored text, not the client's rewrite.

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import {
+  normalizeCode,
   REFERRAL_COOKIE,
   REFERRAL_COOKIE_DAYS,
-  normalizeCode,
   recordReferralEvent,
 } from "@/lib/affiliate";
 

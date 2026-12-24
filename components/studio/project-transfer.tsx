@@ -12,6 +12,7 @@ import {
   validateHtmlImport,
 } from "@/lib/studio-tools";
 import styles from "./studio.module.css";
+import { useStudioConfirmation } from "./use-studio-confirmation";
 
 export function ProjectTransfer({
   projects,
@@ -27,6 +28,7 @@ export function ProjectTransfer({
   onNotice: (message: string) => void;
 }) {
   const t = (ar: string, en: string) => (lang === "en" ? en : ar);
+  const { confirmation, requestConfirmation } = useStudioConfirmation(lang);
   const htmlInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -34,7 +36,9 @@ export function ProjectTransfer({
     file: File | undefined,
     kind: "html" | "backup"
   ) => {
-    if (!file || busy) return;
+    if (!file || busy) {
+      return;
+    }
     setBusy(true);
     try {
       if (file.size > (kind === "html" ? MAX_HTML_BYTES : MAX_BACKUP_BYTES)) {
@@ -83,14 +87,6 @@ export function ProjectTransfer({
           );
           return;
         }
-        if (
-          !window.confirm(
-            lang === "en"
-              ? `Restore ${incoming.length} project(s) as new copies? Your current projects will not be replaced.`
-              : `استعادة ${incoming.length} مشروع كنسخ جديدة؟ لن تُستبدل مشاريعك الحالية.`
-          )
-        )
-          return;
       }
       if (projects.length + incoming.length > MAX_PROJECTS) {
         onNotice(
@@ -101,12 +97,27 @@ export function ProjectTransfer({
         );
         return;
       }
-      if (onSave([...incoming, ...projects]))
-        onNotice(
-          lang === "en"
-            ? `Added ${incoming.length} project(s) locally. Imported code never runs on a Zooka server, and the preview stays isolated.`
-            : `أُضيف ${incoming.length} مشروع محلياً. الكود المستورد لا يُنفّذ على خادم Zooka، وتبقى المعاينة معزولة.`
-        );
+      const addProjects = () => {
+        if (onSave([...incoming, ...projects])) {
+          onNotice(
+            lang === "en"
+              ? `Added ${incoming.length} project(s) locally. Imported code never runs on a Zooka server, and the preview stays isolated.`
+              : `أُضيف ${incoming.length} مشروع محلياً. الكود المستورد لا يُنفّذ على خادم Zooka، وتبقى المعاينة معزولة.`
+          );
+        }
+      };
+      if (kind === "backup") {
+        requestConfirmation({
+          message:
+            lang === "en"
+              ? `Restore ${incoming.length} project(s) as new copies? Your current projects will not be replaced.`
+              : `استعادة ${incoming.length} مشروع كنسخ جديدة؟ لن تُستبدل مشاريعك الحالية.`,
+          label: t("استعادة", "Restore"),
+          accept: addProjects,
+        });
+      } else {
+        addProjects();
+      }
     } catch (error) {
       onNotice(
         error instanceof Error
@@ -115,8 +126,12 @@ export function ProjectTransfer({
       );
     } finally {
       setBusy(false);
-      if (htmlInput.current) htmlInput.current.value = "";
-      if (backupInput.current) backupInput.current.value = "";
+      if (htmlInput.current) {
+        htmlInput.current.value = "";
+      }
+      if (backupInput.current) {
+        backupInput.current.value = "";
+      }
     }
   };
   const exportBackup = () => {
@@ -150,6 +165,7 @@ export function ProjectTransfer({
       aria-label={t("استيراد ونسخ المشاريع", "Import and back up projects")}
       className={styles.transferPanel}
     >
+      {confirmation}
       <div>
         <strong>
           {t("عملك معك، أينما ذهبت.", "Your work goes where you go.")}
@@ -191,7 +207,9 @@ export function ProjectTransfer({
         accept=".html,.htm,text/html"
         aria-label={t("ملف HTML للاستيراد", "HTML file to import")}
         hidden
-        onChange={(e) => void importFile(e.target.files?.[0], "html")}
+        onChange={(e) => {
+          importFile(e.target.files?.[0], "html");
+        }}
         ref={htmlInput}
         type="file"
       />
@@ -199,7 +217,9 @@ export function ProjectTransfer({
         accept=".json,application/json"
         aria-label={t("ملف النسخة الاحتياطية", "Backup file")}
         hidden
-        onChange={(e) => void importFile(e.target.files?.[0], "backup")}
+        onChange={(e) => {
+          importFile(e.target.files?.[0], "backup");
+        }}
         ref={backupInput}
         type="file"
       />

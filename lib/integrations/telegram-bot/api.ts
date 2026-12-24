@@ -1,14 +1,15 @@
 import "server-only";
 
-import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
-import { guardedFetch } from "@/lib/studio/outbound-guard";
-
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import {
   getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
+import { parseTelegramBotToken } from "@/lib/integrations/telegram-bot/token";
+import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 const BASE = "https://api.telegram.org";
 
@@ -22,7 +23,9 @@ async function botToken(workspaceId: string, userId: string | null) {
   const tokens = bundle?.tokens;
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!bundle || !token) return null;
+  if (!token) {
+    return null;
+  }
   try {
     return { token: parseTelegramBotToken(token), connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens };
   } catch {
@@ -48,24 +51,31 @@ async function call<T>(
         url.searchParams.set(key, value);
       }
     }
-    const response = await guardedFetch(url.toString(), {
-      method: body ? "POST" : "GET",
-      headers: body
-        ? { "Content-Type": "application/json", Accept: "application/json" }
-        : { Accept: "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-      cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
-    }, { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } });
+    const response = await guardedFetch(
+      url.toString(),
+      {
+        method: body ? "POST" : "GET",
+        headers: body
+          ? { "Content-Type": "application/json", Accept: "application/json" }
+          : { Accept: "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      },
+      { env: { ...process.env, COMFYUI_ALLOW_PRIVATE_NETWORK: "0" } }
+    );
     const payload = (await response.json().catch(() => ({}))) as {
       ok?: boolean;
       result?: unknown;
       description?: string;
     };
     if (!response.ok || payload.ok === false) {
-      const message = payload.description ?? `Telegram returned ${response.status}`;
+      const message =
+        payload.description ?? `Telegram returned ${response.status}`;
       if (response.status === 401 || response.status === 403) {
-        await runDb(() => markConnectionError(workspaceId, "telegram_bot", message, integrationActor(runDb, workspaceId)?.userId ?? null, credential));
+        await runDb(() =>
+          markConnectionError(workspaceId, "telegram_bot", message)
+        );
       }
       return { ok: false, error: message };
     }
@@ -78,8 +88,17 @@ async function call<T>(
   }
 }
 
-export async function getTelegramBot(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
-  const bot = await call<Record<string, unknown>>(workspaceId, "getMe", {}, undefined, runDb);
+export async function getTelegramBot(
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const bot = await call<Record<string, unknown>>(
+    workspaceId,
+    "getMe",
+    {},
+    undefined,
+    runDb
+  );
   if (!bot.ok) {
     return bot;
   }
@@ -109,10 +128,20 @@ export async function getTelegramBot(workspaceId: string, runDb: IntegrationDbPh
   };
 }
 
-export async function getTelegramChat(workspaceId: string, chatId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
-  const chat = await call<Record<string, unknown>>(workspaceId, "getChat", {
-    chat_id: chatId,
-  }, undefined, runDb);
+export async function getTelegramChat(
+  workspaceId: string,
+  chatId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const chat = await call<Record<string, unknown>>(
+    workspaceId,
+    "getChat",
+    {
+      chat_id: chatId,
+    },
+    undefined,
+    runDb
+  );
   if (!chat.ok) {
     return chat;
   }

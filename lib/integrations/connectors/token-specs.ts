@@ -8,8 +8,7 @@ import type { TokenProviderDefinition } from "@/lib/integrations/token-providers
  * Bridges the declarative connector specs into the existing secure connect
  * card. Each provider here is validated against the real account before the
  * encrypted credential is stored, so a pasted string is never trusted on faith.
- * Providers with no token route (Namecheap, blocked by its IP allowlist) are
- * intentionally absent: a card that cannot succeed would be a lie.
+ * Namecheap additionally requires an allowlisted public egress address.
  */
 const TOKEN_CAPABLE = [
   "slack",
@@ -20,6 +19,7 @@ const TOKEN_CAPABLE = [
   "whatsapp",
   "x",
   "cloudflare",
+  "namecheap",
   "meta_ads",
   "tiktok_ads",
   "snapchat_ads",
@@ -30,6 +30,7 @@ const TOKEN_CAPABLE = [
   "x_ads",
   "hubspot",
   "airtable",
+  "lovable",
 ] as const;
 
 export type ConnectorTokenProviderId = (typeof TOKEN_CAPABLE)[number];
@@ -50,6 +51,7 @@ export const CONNECTOR_TOKEN_PROVIDERS = Object.fromEntries(
       validateBody: body ? (token) => body(spec.parse(token)) : undefined,
       validateContentType: spec.verify.contentType,
       auth: (token) => buildHeaders(spec, spec.parse(token)),
+      decode: spec.verify.decode,
       describe: spec.describe,
       scopes: spec.scopes,
       docsUrl: spec.docsUrl,

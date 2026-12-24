@@ -1,11 +1,7 @@
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
-import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
-import {
-  initInboxUpload,
-  putChunk,
-} from "@/lib/integrations/tiktok/api";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { initInboxUpload, putChunk } from "@/lib/integrations/tiktok/api";
 import {
   getTiktokAccess,
   recordUpload,

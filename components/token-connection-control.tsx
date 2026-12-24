@@ -51,9 +51,13 @@ export function TokenConnectionControl({
   const [shop, setShop] = useState("");
 
   const oneClickUrl = (() => {
-    if (!status?.oneClick) return null;
+    if (!status?.oneClick) {
+      return null;
+    }
     const base = `/api/integrations/${provider}/connect`;
-    if (!status.oneClick.needsShop) return base;
+    if (!status.oneClick.needsShop) {
+      return base;
+    }
     const value = shop.trim();
     return value ? `${base}?shop=${encodeURIComponent(value)}` : null;
   })();
@@ -88,7 +92,11 @@ export function TokenConnectionControl({
         string,
         unknown
       >;
-      if (!response.ok || payload.connected !== true || payload.encryptedRoundTrip === false) {
+      if (
+        !response.ok ||
+        payload.connected !== true ||
+        payload.encryptedRoundTrip === false
+      ) {
         const code = typeof payload.error === "string" ? payload.error : "";
         const map: Record<string, string> = {
           invalid_token: isArabic
@@ -104,7 +112,12 @@ export function TokenConnectionControl({
             ? "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل."
             : "Could not start the connection. Refresh the page and check your workspace permissions.",
         };
-        setError(map[code] ?? (isArabic ? "تعذّر تأكيد حفظ المفتاح." : "Could not confirm the key was saved."));
+        setError(
+          map[code] ??
+            (isArabic
+              ? "تعذّر تأكيد حفظ المفتاح."
+              : "Could not confirm the key was saved.")
+        );
         return;
       }
       setToken("");
@@ -117,7 +130,11 @@ export function TokenConnectionControl({
       onConnectionChange?.(true);
       await load();
     } catch {
-      setError(isArabic ? "تعذّر الوصول إلى زوكا للتحقق من المفتاح." : "Could not reach ZOOKA to verify the key.");
+      setError(
+        isArabic
+          ? "تعذّر الوصول إلى زوكا للتحقق من المفتاح."
+          : "Could not reach ZOOKA to verify the key."
+      );
     } finally {
       setBusy(false);
     }
@@ -143,7 +160,9 @@ export function TokenConnectionControl({
       onConnectionChange?.(false);
       await load();
     } catch {
-      setError(isArabic ? "تعذّر فصل الحساب." : "Could not disconnect the account.");
+      setError(
+        isArabic ? "تعذّر فصل الحساب." : "Could not disconnect the account."
+      );
     } finally {
       setBusy(false);
     }
@@ -167,7 +186,13 @@ export function TokenConnectionControl({
             ? "تعذّر قراءة حالة هذا التكامل من الخادم."
             : "Could not read this integration's status."}
         </p>
-        <Button onClick={() => void load()} size="sm" variant="outline">
+        <Button
+          onClick={() => {
+            load();
+          }}
+          size="sm"
+          variant="outline"
+        >
           {isArabic ? "إعادة المحاولة" : "Retry"}
         </Button>
       </div>
@@ -192,103 +217,132 @@ export function TokenConnectionControl({
               }
               disabled={busy}
               lang={lang}
-              onConfirm={() => void disconnect()}
+              onConfirm={() => {
+                disconnect();
+              }}
               title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
             >
-              <Button disabled={busy} size="sm" type="button" variant="destructive">
+              <Button
+                disabled={busy}
+                size="sm"
+                type="button"
+                variant="destructive"
+              >
                 {isArabic ? "فصل" : "Disconnect"}
               </Button>
             </ConfirmDestructiveAction>
           )}
         </div>
       )}
-      {!canConnect ? (
-        <p className="text-xs text-muted-foreground">
-          {isArabic ? "الربط غير متاح لهذه المساحة الآن. حدّث الصفحة أو راجع مسؤول المساحة." : "Connections are unavailable for this workspace right now. Refresh the page or contact a workspace admin."}
-        </p>
-      ) : showForm ? (
-        <div className="flex w-full flex-col gap-2">
-          <input
-            aria-label={isArabic ? `مفتاح الوصول لخدمة ${label}` : `${label} access key`}
-            autoComplete="off"
-            className="min-h-11 w-full rounded-md border bg-background px-3 text-base"
-            dir="ltr"
-            onChange={(event) => setToken(event.target.value)}
-            placeholder={tokenHint}
-            type="password"
-            value={token}
-          />
-          <div className="flex gap-2">
-            <Button
-              className="min-h-11"
-              disabled={busy || token.trim().length < 20}
-              onClick={saveToken}
-              size="sm"
-            >
-              {busy
-                ? isArabic
-                  ? "جارٍ التحقّق…"
-                  : "Verifying…"
-                : isArabic
-                  ? "تحقّق واربط"
-                  : "Verify and connect"}
-            </Button>
-            <Button
-              className="min-h-11"
-              onClick={() => {
-                setShowForm(false);
-                setToken("");
-                setError("");
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              {isArabic ? "إلغاء" : "Cancel"}
-            </Button>
+      {canConnect ? (
+        showForm ? (
+          <div className="flex w-full flex-col gap-2">
+            <input
+              aria-label={
+                isArabic ? `مفتاح الوصول لخدمة ${label}` : `${label} access key`
+              }
+              autoComplete="off"
+              className="bg-background min-h-11 w-full rounded-md border px-3 text-base"
+              dir="ltr"
+              onChange={(event) => setToken(event.target.value)}
+              placeholder={tokenHint}
+              type="password"
+              value={token}
+            />
+            <div className="flex gap-2">
+              <Button
+                className="min-h-11"
+                disabled={busy || token.trim().length < 20}
+                onClick={saveToken}
+                size="sm"
+              >
+                {busy
+                  ? isArabic
+                    ? "جارٍ التحقّق…"
+                    : "Verifying…"
+                  : isArabic
+                    ? "تحقّق واربط"
+                    : "Verify and connect"}
+              </Button>
+              <Button
+                className="min-h-11"
+                onClick={() => {
+                  setShowForm(false);
+                  setToken("");
+                  setError("");
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                {isArabic ? "إلغاء" : "Cancel"}
+              </Button>
+            </div>
           </div>
-        </div>
-      ) : status?.connected ? (
-        allowTokenReplacement && (
-          <Button className="min-h-11" onClick={() => setShowForm(true)} size="sm" variant="outline">
-            {isArabic ? "تحديث مفتاح الوصول" : "Replace access key"}
+        ) : status?.connected ? (
+          allowTokenReplacement && (
+            <Button
+              className="min-h-11"
+              onClick={() => setShowForm(true)}
+              size="sm"
+              variant="outline"
+            >
+              {isArabic ? "تحديث مفتاح الوصول" : "Replace access key"}
+            </Button>
+          )
+        ) : status?.oneClick ? (
+          <div className="flex w-full flex-col gap-2">
+            {status.oneClick.needsShop ? (
+              <input
+                aria-label={isArabic ? "اسم المتجر" : "Store name"}
+                className="bg-background w-full rounded-md border px-2 py-1.5 text-xs"
+                dir="ltr"
+                onChange={(event) => setShop(event.target.value)}
+                placeholder="mystore.myshopify.com"
+                value={shop}
+              />
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                disabled={!oneClickUrl}
+                onClick={() => {
+                  if (oneClickUrl) {
+                    window.location.assign(oneClickUrl);
+                  }
+                }}
+                size="sm"
+              >
+                {isArabic ? `ربط ${label} بضغطة واحدة` : `Connect ${label}`}
+              </Button>
+              <Button
+                onClick={() => setShowForm(true)}
+                size="sm"
+                variant="ghost"
+              >
+                {isArabic ? "متقدم: ربط بتوكن" : "Advanced: use a token"}
+              </Button>
+            </div>
+            <p className="text-muted-foreground text-xs">
+              {isArabic
+                ? `ستُفتح صفحة ${label} الرسمية؛ وافق وستعود متصلاً دون نسخ أي مفتاح.`
+                : `${label}'s own approval page opens; approve and you come back connected. No key to copy.`}
+            </p>
+          </div>
+        ) : (
+          <Button
+            className="min-h-11"
+            onClick={() => setShowForm(true)}
+            size="sm"
+            variant="outline"
+          >
+            {isArabic ? "ربط بمفتاح وصول" : "Connect with an access key"}
           </Button>
         )
-      ) : status?.oneClick ? (
-        <div className="flex w-full flex-col gap-2">
-          {status.oneClick.needsShop ? (
-            <input
-              aria-label={isArabic ? "اسم المتجر" : "Store name"}
-              className="bg-background w-full rounded-md border px-2 py-1.5 text-xs"
-              dir="ltr"
-              onChange={(event) => setShop(event.target.value)}
-              placeholder="mystore.myshopify.com"
-              value={shop}
-            />
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              disabled={!oneClickUrl}
-              onClick={() => {
-                if (oneClickUrl) window.location.assign(oneClickUrl);
-              }}
-              size="sm"
-            >
-              {isArabic ? `ربط ${label} بضغطة واحدة` : `Connect ${label}`}
-            </Button>
-            <Button onClick={() => setShowForm(true)} size="sm" variant="ghost">
-              {isArabic ? "متقدم: ربط بتوكن" : "Advanced: use a token"}
-            </Button>
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {isArabic
-              ? `ستُفتح صفحة ${label} الرسمية؛ وافق وستعود متصلاً دون نسخ أي مفتاح.`
-              : `${label}'s own approval page opens; approve and you come back connected. No key to copy.`}
-          </p>
-        </div>
       ) : (
-        <Button className="min-h-11" onClick={() => setShowForm(true)} size="sm" variant="outline">
-          {isArabic ? "ربط بمفتاح وصول" : "Connect with an access key"}
-        </Button>
+        <p className="text-muted-foreground text-xs">
+          {isArabic
+            ? "الباقة الحالية لا تشمل ربط الخدمات."
+            : "The current plan does not include service connections."}
+        </p>
       )}
       {error ? <p className="text-destructive text-xs">{error}</p> : null}
       {message ? (

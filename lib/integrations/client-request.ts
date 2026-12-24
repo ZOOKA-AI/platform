@@ -9,14 +9,21 @@ export async function requestConnectorJson<T>(
 ): Promise<{ ok: boolean; status: number; body: T | null }> {
   const controller = new AbortController();
   const cancel = () => controller.abort(parentSignal.reason);
-  let rejectAbort: (reason?: unknown) => void = () => {};
-  const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject; });
+  let rejectAbort: (reason?: unknown) => void = () => undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    rejectAbort = reject;
+  });
   const onAbort = () => rejectAbort(controller.signal.reason);
   controller.signal.addEventListener("abort", onAbort, { once: true });
   parentSignal.addEventListener("abort", cancel, { once: true });
-  if (parentSignal.aborted) cancel();
+  if (parentSignal.aborted) {
+    cancel();
+  }
   const timer = setTimeout(
-    () => controller.abort(new DOMException("Connection check timed out", "TimeoutError")),
+    () =>
+      controller.abort(
+        new DOMException("Connection check timed out", "TimeoutError")
+      ),
     timeoutMs
   );
 
@@ -48,5 +55,7 @@ export async function runConnectionChecks(
       await check(providers[index++], signal);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(3, providers.length) }, worker));
+  await Promise.all(
+    Array.from({ length: Math.min(3, providers.length) }, worker)
+  );
 }

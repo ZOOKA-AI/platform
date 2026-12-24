@@ -3,11 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 
 import { platformConfig } from "@/lib/platform/config";
-import { assertSafeKey, contentTypeForKey, localDriver, s3Driver, signS3Request, storageDriver } from "@/lib/platform/storage";
+import {
+  assertSafeKey,
+  contentTypeForKey,
+  localDriver,
+  s3Driver,
+  signS3Request,
+  storageDriver,
+} from "@/lib/platform/storage";
 
 /**
  * Storage is the last place to hold a vendor lock, and the first place where an untrusted
@@ -16,13 +24,18 @@ import { assertSafeKey, contentTypeForKey, localDriver, s3Driver, signS3Request,
 
 let dir: string | undefined;
 afterEach(async () => {
-  if (dir) await rm(dir, { recursive: true, force: true });
+  if (dir) {
+    await rm(dir, { recursive: true, force: true });
+  }
   dir = undefined;
 });
 
 async function config(overrides: Record<string, string> = {}) {
   const saved = process.env;
-  process.env = { DATABASE_URL: "postgres://u:p@db:5432/x", ...overrides } as unknown as NodeJS.ProcessEnv;
+  process.env = {
+    DATABASE_URL: "postgres://u:p@db:5432/x",
+    ...overrides,
+  } as unknown as NodeJS.ProcessEnv;
   try {
     return platformConfig();
   } finally {
@@ -56,8 +69,14 @@ describe("the local driver round-trips bytes", () => {
     assert.equal(stored.size, 12);
 
     const read = await driver.get("org/1/hello.txt");
-    assert.equal(new TextDecoder().decode(read!.body), "hello tenant");
-    assert.match(driver.url("org/1/hello.txt"), /\/api\/files\/org\/1\/hello\.txt$/);
+    assert.equal(
+      new TextDecoder().decode(requireTestFixture(read).body),
+      "hello tenant"
+    );
+    assert.match(
+      driver.url("org/1/hello.txt"),
+      /\/api\/files\/org\/1\/hello\.txt$/
+    );
 
     await driver.delete("org/1/hello.txt");
     assert.equal(await driver.get("org/1/hello.txt"), null);
@@ -66,7 +85,10 @@ describe("the local driver round-trips bytes", () => {
   test("a traversal key never reaches the filesystem", async () => {
     dir = await mkdtemp(join(tmpdir(), "zooka-storage-"));
     const driver = localDriver(await config({ STORAGE_LOCAL_DIR: dir }));
-    await assert.rejects(() => driver.put("../outside.txt", new Uint8Array([1]), "text/plain"), /escapes/);
+    await assert.rejects(
+      () => driver.put("../outside.txt", new Uint8Array([1]), "text/plain"),
+      /escapes/
+    );
   });
 });
 
@@ -78,16 +100,26 @@ describe("SigV4 signing is deterministic and matches the documented form", () =>
       region: "us-east-1",
       accessKeyId: "AKIAEXAMPLE",
       secretAccessKey: "secret",
-      payloadHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      payloadHash:
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       contentType: "text/plain",
       now: new Date("2026-11-16T00:00:00Z"),
     };
     const a = signS3Request(input);
     const b = signS3Request(input);
     assert.equal(a.signature, b.signature);
-    assert.match(a.headers.authorization, /^AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE\/20261116\/us-east-1\/s3\/aws4_request/);
-    assert.match(a.headers.authorization, /SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date/);
-    assert.match(a.canonicalRequest, /^PUT\n\/zooka\/org\/1\/a\.txt\n\ncontent-type:text\/plain/);
+    assert.match(
+      a.headers.authorization,
+      /^AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE\/20261116\/us-east-1\/s3\/aws4_request/
+    );
+    assert.match(
+      a.headers.authorization,
+      /SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date/
+    );
+    assert.match(
+      a.canonicalRequest,
+      /^PUT\n\/zooka\/org\/1\/a\.txt\n\ncontent-type:text\/plain/
+    );
   });
 
   test("the signature changes when the payload changes", () => {
@@ -110,9 +142,18 @@ describe("the s3 driver speaks to an endpoint", () => {
   test("put sends a signed request and get returns the bytes", async () => {
     const calls: { method: string; url: string; authorization?: string }[] = [];
     const fakeFetch = (async (url: string, init: RequestInit) => {
-      calls.push({ method: init.method!, url, authorization: (init.headers as Record<string, string>).authorization });
-      if (init.method === "PUT") return new Response("", { status: 200 });
-      return new Response("payload", { status: 200, headers: { "content-type": "text/plain" } });
+      calls.push({
+        method: requireTestFixture(init.method),
+        url,
+        authorization: (init.headers as Record<string, string>).authorization,
+      });
+      if (init.method === "PUT") {
+        return new Response("", { status: 200 });
+      }
+      return new Response("payload", {
+        status: 200,
+        headers: { "content-type": "text/plain" },
+      });
     }) as unknown as typeof fetch;
 
     const cfg = await config({
@@ -124,18 +165,31 @@ describe("the s3 driver speaks to an endpoint", () => {
     });
     const driver = s3Driver(cfg, fakeFetch);
 
-    const stored = await driver.put("org/1/a.txt", new TextEncoder().encode("x"), "text/plain");
-    assert.match(stored.url, /^http:\/\/127\.0\.0\.1:9000\/zooka\/org\/1\/a\.txt$/);
+    const stored = await driver.put(
+      "org/1/a.txt",
+      new TextEncoder().encode("x"),
+      "text/plain"
+    );
+    assert.match(
+      stored.url,
+      /^http:\/\/127\.0\.0\.1:9000\/zooka\/org\/1\/a\.txt$/
+    );
 
     const read = await driver.get("org/1/a.txt");
-    assert.equal(new TextDecoder().decode(read!.body), "payload");
+    assert.equal(
+      new TextDecoder().decode(requireTestFixture(read).body),
+      "payload"
+    );
     assert.equal(calls.length, 2);
-    assert.ok(calls.every((c) => c.authorization?.startsWith("AWS4-HMAC-SHA256")));
+    assert.ok(
+      calls.every((c) => c.authorization?.startsWith("AWS4-HMAC-SHA256"))
+    );
     assert.equal(calls[0].method, "PUT");
   });
 
   test("a 404 reads as absent, not as an error", async () => {
-    const fakeFetch = (async () => new Response("", { status: 404 })) as unknown as typeof fetch;
+    const fakeFetch = (async () =>
+      new Response("", { status: 404 })) as unknown as typeof fetch;
     const cfg = await config({
       STORAGE_DRIVER: "s3",
       S3_BUCKET: "zooka",
@@ -149,7 +203,12 @@ describe("the s3 driver speaks to an endpoint", () => {
 
 describe("driver selection", () => {
   test("the configured driver is the one built", async () => {
-    assert.equal(storageDriver(await config({ STORAGE_DRIVER: "local", STORAGE_LOCAL_DIR: "/tmp/z" })).name, "local");
+    assert.equal(
+      storageDriver(
+        await config({ STORAGE_DRIVER: "local", STORAGE_LOCAL_DIR: "/tmp/z" })
+      ).name,
+      "local"
+    );
     assert.equal(
       storageDriver(
         await config({

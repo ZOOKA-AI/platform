@@ -45,14 +45,21 @@ jobs:
       ADMIN_URL: postgresql://ci:ci@127.0.0.1:5432/ci
       ZOOKA_BUDGET_DB: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+
+      # The licensed identity is sealed in the repository (lib/brand-sealed.json). Typecheck,
+      # tests and the build all need the unsealed module; a missing key fails here, loudly.
+      - name: Unseal licensed identity
+        env:
+          BRAND_SEAL_KEY: ${{ secrets.BRAND_SEAL_KEY }}
+        run: node scripts/unseal-identity.mjs
 
       - name: Install Chromium for browser security tests
         timeout-minutes: 15
@@ -147,8 +154,16 @@ jobs:
             # The PR's own changed files; a diff against a stale base.sha also counts main's changes.
             POLICY_CHANGED_FILES="$(gh api --paginate "repos/${{ github.repository }}/pulls/$POLICY_PR_NUMBER/files" --jq '.[].filename')"
             export POLICY_CHANGED_FILES
+            if grep -Eq '^(lib/db/(settings-scope[.]mjs|migrations/pending/009[12]_[a-z_]+[.]sql)|scripts/(ci/settings-pg17-recovery|release/settings-migration)[.]mjs)$' <<< "$POLICY_CHANGED_FILES"; then
+              echo 'RUN_SETTINGS_RECOVERY=1' >> "$GITHUB_ENV"
+            fi
           fi
           pnpm exec tsx scripts/policy/check-owner-policy.ts
+
+      - name: Rehearse encrypted settings recovery on isolated PostgreSQL 17
+        if: env.RUN_SETTINGS_RECOVERY == '1'
+        timeout-minutes: 6
+        run: node scripts/ci/settings-pg17-recovery.mjs
 
       - name: TypeScript
         run: pnpm exec tsc --noEmit
@@ -160,6 +175,8 @@ jobs:
 
       - name: Build
         timeout-minutes: 12
+        env:
+          BRAND_SEAL_KEY: ${{ secrets.BRAND_SEAL_KEY }}
         run: pnpm build
 
       - name: Apply migrations
@@ -258,7 +275,7 @@ jobs:
         # instead of guessed. The account in them exists only in this job's database
         # with a per-run random password.
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-acceptance-evidence
           path: test-results/

@@ -30,19 +30,27 @@ export function N8nConnectionControl({
     let active = true;
     fetch("/api/integrations/n8n")
       .then((response) => {
-        if (!response.ok) throw new Error("n8n_status_unavailable");
+        if (!response.ok) {
+          throw new Error("n8n_status_unavailable");
+        }
         return response.json();
       })
       .then((data) => {
-        if (!active || !data) return;
+        if (!active || !data) {
+          return;
+        }
         setConnected(Boolean(data.connected));
         setSavedUrl(data.baseUrl ?? null);
       })
       .catch(() => {
-        if (active) setLoadError(true);
+        if (active) {
+          setLoadError(true);
+        }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -50,7 +58,9 @@ export function N8nConnectionControl({
   }, []);
 
   const save = async () => {
-    if (busy || !baseUrl.trim() || apiKey.trim().length < 20) return;
+    if (busy || !baseUrl.trim() || apiKey.trim().length < 20) {
+      return;
+    }
     setBusy(true);
     setError("");
     setMessage("");
@@ -92,8 +102,8 @@ export function N8nConnectionControl({
       setReplacing(false);
       setMessage(
         isArabic
-          ? "تم الربط بنجاح. المحادثة تقرأ سير العمل؛ وتشغيله يتطلب وضع الوكيل بخطة مدفوعة."
-          : "Connected. Chat can read workflows; running them requires Agent mode on a paid plan."
+          ? "تم الربط بنجاح. الوكيل يقدر يشغّل الـworkflows على سيرفرك."
+          : "Connected. The agent can now trigger workflows on your server."
       );
     } catch {
       setError(isArabic ? "خطأ في الشبكة." : "Network error.");
@@ -146,7 +156,7 @@ export function N8nConnectionControl({
             <span className="font-medium">
               {isArabic ? "متصل:" : "Connected:"}
             </span>{" "}
-            <span className="break-all font-mono text-xs">{savedUrl}</span>
+            <span className="font-mono text-xs break-all">{savedUrl}</span>
           </p>
           {canManage && (
             <div className="flex flex-wrap gap-2">
@@ -175,7 +185,9 @@ export function N8nConnectionControl({
                 }
                 disabled={busy}
                 lang={lang}
-                onConfirm={() => void disconnect()}
+                onConfirm={() => {
+                  disconnect();
+                }}
                 title={isArabic ? "فصل سيرفر n8n؟" : "Disconnect n8n server?"}
               >
                 <Button
@@ -194,11 +206,11 @@ export function N8nConnectionControl({
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            void save();
+            save();
           }}
         >
           <div className="grid gap-1.5">
-            <label className="font-medium text-sm" htmlFor={`${formId}-url`}>
+            <label className="text-sm font-medium" htmlFor={`${formId}-url`}>
               {isArabic ? "رابط سيرفر n8n" : "n8n server URL"}
             </label>
             <input
@@ -213,7 +225,7 @@ export function N8nConnectionControl({
             />
           </div>
           <div className="grid gap-1.5">
-            <label className="font-medium text-sm" htmlFor={`${formId}-key`}>
+            <label className="text-sm font-medium" htmlFor={`${formId}-key`}>
               {isArabic ? "مفتاح API" : "API key"}
             </label>
             <p className="text-muted-foreground text-xs" id={`${formId}-hint`}>
@@ -286,7 +298,7 @@ export function N8nConnectionControl({
         </p>
       )}
       {message ? (
-        <p className="text-green-600 text-xs" role="status">
+        <p className="text-xs text-green-600" role="status">
           {message}
         </p>
       ) : null}

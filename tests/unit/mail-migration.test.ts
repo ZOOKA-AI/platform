@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -24,7 +24,13 @@ const normalise = (value: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const TABLES = ["MailAddress", "MailMessage", "MailDraft", "MailAttachment", "MailAudit"];
+const TABLES = [
+  "MailAddress",
+  "MailMessage",
+  "MailDraft",
+  "MailAttachment",
+  "MailAudit",
+];
 
 describe("migration 0060", () => {
   it("keeps the code copy and the reviewable SQL identical", () => {
@@ -42,15 +48,21 @@ describe("migration 0060", () => {
 
   it("enables row level security on every table it creates", () => {
     for (const table of TABLES) {
-      expect(normalise(SQL)).toContain(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`);
+      expect(normalise(SQL)).toContain(
+        `ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`
+      );
     }
     // No policies on purpose: the runtime role is meant to be refused, not scoped.
     expect(normalise(SQL)).not.toContain("CREATE POLICY");
   });
 
   it("makes the address unique and lower case in the database itself", () => {
-    expect(normalise(SQL)).toContain('CONSTRAINT "MailAddress_localPart_key" UNIQUE ("localPart")');
-    expect(normalise(SQL)).toContain('CONSTRAINT "MailAddress_localPart_lower_check" CHECK ("localPart" = lower("localPart"))');
+    expect(normalise(SQL)).toContain(
+      'CONSTRAINT "MailAddress_localPart_key" UNIQUE ("localPart")'
+    );
+    expect(normalise(SQL)).toContain(
+      'CONSTRAINT "MailAddress_localPart_lower_check" CHECK ("localPart" = lower("localPart"))'
+    );
   });
 
   it("drops everything in the down migration", () => {
@@ -69,15 +81,21 @@ describe("migration 0060", () => {
     const seen = new Map<string, number>();
     for (const stem of stems) {
       const number = stem.match(/^(\d{4})_/)?.[1];
-      if (number) seen.set(number, (seen.get(number) ?? 0) + 1);
+      if (number) {
+        seen.set(number, (seen.get(number) ?? 0) + 1);
+      }
     }
-    const duplicates = [...seen.entries()].filter(([, count]) => count > 1).map(([number]) => number);
+    const duplicates = [...seen.entries()]
+      .filter(([, count]) => count > 1)
+      .map(([number]) => number);
     expect(duplicates).toEqual([]);
   });
 
   it("never touches an existing table", () => {
     const flat = normalise(SQL);
-    expect(flat).not.toMatch(/ALTER TABLE "(User|Organization|Chat|Message|WebhookEvent)"/);
+    expect(flat).not.toMatch(
+      /ALTER TABLE "(User|Organization|Chat|Message|WebhookEvent)"/
+    );
     expect(flat).not.toContain("DROP TABLE");
   });
 });

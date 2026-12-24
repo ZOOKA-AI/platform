@@ -68,5 +68,5 @@ export const browserKeywords: string[] = [
  * Deduplicated so the metadata tag stays clean.
  */
 export const explorePageKeywords: string[] = Array.from(
-  new Set([...exploreKeywords, ...briefKeywords, ...browserKeywords]),
+  new Set([...exploreKeywords, ...briefKeywords, ...browserKeywords])
 );

@@ -1,6 +1,4 @@
-import { ApprovalDecisionError, decideApproval } from "@/lib/agents/command-center";
 import { z } from "zod";
-
 import {
   badRequest,
   callerOrganizationId,
@@ -10,8 +8,12 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { fields, validateJson } from "@/lib/validation/api";
+import {
+  ApprovalDecisionError,
+  decideApproval,
+} from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { fields, validateJson } from "@/lib/validation/api";
 
 /**
  * Deciding an approval is a human action.
@@ -77,7 +79,7 @@ async function POSTHandler(
     return badRequest("reason_too_long");
   }
 
-  let approval;
+  let approval: Awaited<ReturnType<typeof decideApproval>>;
   try {
     approval = await decideApproval({
       viewerUserId: caller.userId,

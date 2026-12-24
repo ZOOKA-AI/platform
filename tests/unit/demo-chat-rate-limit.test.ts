@@ -27,13 +27,20 @@ vi.mock("@/lib/ai/providers", () => ({
 }));
 
 import { POST } from "@/app/api/demo-chat/route";
-import { demoRetryMiddleware, rateLimitRetrySeconds } from "@/lib/ai/demo-rate-limit";
+import {
+  demoRetryMiddleware,
+  rateLimitRetrySeconds,
+} from "@/lib/ai/demo-rate-limit";
 
 function request() {
   return new Request("http://localhost/api/demo-chat", {
     method: "POST",
     body: JSON.stringify({
-      message: { id: "1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+      message: {
+        id: "1",
+        role: "user",
+        parts: [{ type: "text", text: "Hello" }],
+      },
     }),
   });
 }
@@ -59,14 +66,21 @@ function successfulStream() {
       },
     },
   ];
-  return new Response(parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join(""), {
-    headers: { "content-type": "text/event-stream" },
-  });
+  return new Response(
+    parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join(""),
+    {
+      headers: { "content-type": "text/event-stream" },
+    }
+  );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.reserve.mockResolvedValue({ ok: true, id: "guest:test:today", day: "today" });
+  state.reserve.mockResolvedValue({
+    ok: true,
+    id: "guest:test:today",
+    day: "today",
+  });
   state.check.mockResolvedValue(true);
   state.release.mockResolvedValue(undefined);
   state.lang = "en";
@@ -79,14 +93,19 @@ describe("public demo gateway limits", () => {
     state.fetch.mockImplementation(async (_url, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       const models = body.providerOptions.gateway.models as string[];
-      attempted.push(new Headers(init.headers).get("ai-language-model-id") ?? "");
+      attempted.push(
+        new Headers(init.headers).get("ai-language-model-id") ?? ""
+      );
       attempted.push(...models); // Simulate the primary returning 429 inside the gateway.
       return successfulStream();
     });
 
     const response = await POST(request());
     expect(await response.text()).toContain("Hello back");
-    expect(attempted).toEqual(["openai/gpt-4.1-mini", "google/gemini-2.5-flash-lite"]);
+    expect(attempted).toEqual([
+      "openai/gpt-4.1-mini",
+      "google/gemini-2.5-flash-lite",
+    ]);
     expect(state.commit).toHaveBeenCalledOnce();
     expect(state.release).not.toHaveBeenCalled();
   });
@@ -99,7 +118,9 @@ describe("public demo gateway limits", () => {
       const response = await POST(request());
       const body = await response.text();
       expect(body).toContain("demo_busy:12:");
-      expect(body).toContain(lang === "ar" ? "الخدمة مشغولة" : "The service is busy");
+      expect(body).toContain(
+        lang === "ar" ? "الخدمة مشغولة" : "The service is busy"
+      );
       expect(state.fetch).toHaveBeenCalledOnce();
       expect(state.release).toHaveBeenCalledOnce();
       expect(state.commit).not.toHaveBeenCalled();
@@ -107,7 +128,9 @@ describe("public demo gateway limits", () => {
   );
 
   test("retries once after a short nested retry-after", async () => {
-    state.fetch.mockResolvedValueOnce(rateLimited("1")).mockResolvedValueOnce(successfulStream());
+    state.fetch
+      .mockResolvedValueOnce(rateLimited("1"))
+      .mockResolvedValueOnce(successfulStream());
     const response = await POST(request());
     expect(await response.text()).toContain("Hello back");
     expect(state.fetch).toHaveBeenCalledTimes(2);
@@ -161,7 +184,10 @@ describe("public demo gateway limits", () => {
     const response = await POST(request());
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("60");
-    expect(await response.json()).toMatchObject({ code: "demo_busy", retryAfter: 60 });
+    expect(await response.json()).toMatchObject({
+      code: "demo_busy",
+      retryAfter: 60,
+    });
     expect(state.fetch).not.toHaveBeenCalled();
     expect(state.release).toHaveBeenCalledOnce();
   });
@@ -176,7 +202,11 @@ describe("public demo gateway limits", () => {
 
   test("releases the hold and skips the gateway when aborted during throttling", async () => {
     let finishCheck!: (allowed: boolean) => void;
-    state.check.mockReturnValue(new Promise<boolean>((resolve) => { finishCheck = resolve; }));
+    state.check.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        finishCheck = resolve;
+      })
+    );
     const controller = new AbortController();
     const original = request();
     const pending = POST(new Request(original, { signal: controller.signal }));
@@ -190,8 +220,18 @@ describe("public demo gateway limits", () => {
 
   test("parses dates and rejects non-rate-limit errors", () => {
     const date = new Date(Date.now() + 10_000).toUTCString();
-    expect(rateLimitRetrySeconds({ statusCode: 429, cause: { responseHeaders: { "retry-after": date } } })).toBeGreaterThan(0);
+    expect(
+      rateLimitRetrySeconds({
+        statusCode: 429,
+        cause: { responseHeaders: { "retry-after": date } },
+      })
+    ).toBeGreaterThan(0);
     expect(rateLimitRetrySeconds({ statusCode: 500 })).toBeNull();
-    expect(rateLimitRetrySeconds({ statusCode: 429, responseHeaders: { "retry-after": "bad" } })).toBe(60);
+    expect(
+      rateLimitRetrySeconds({
+        statusCode: 429,
+        responseHeaders: { "retry-after": "bad" },
+      })
+    ).toBe(60);
   });
 });

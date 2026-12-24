@@ -1,26 +1,33 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
+import { httpStatusFromText } from "@/lib/agent/connector-status";
 import {
   hasIntegrationAccessToken,
   listWorkspaceIntegrations,
 } from "@/lib/integrations/catalog";
-import { getTiktokAccess, getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 import { getGoogleConnectionHealth } from "@/lib/integrations/google-drive/server";
 import { isN8nConnected } from "@/lib/integrations/n8n/store";
-import { isOAuthProviderId, OAUTH_PROVIDERS } from "@/lib/integrations/oauth/config";
+import {
+  isOAuthProviderId,
+  OAUTH_PROVIDERS,
+} from "@/lib/integrations/oauth/config";
 import { getOAuthConnection } from "@/lib/integrations/oauth/store";
 
 const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
 
-export type LiveIntegrationStatus = {
+export interface LiveIntegrationStatus {
   /** Providers whose stored credential is present and usable right now. */
   connected: Set<string>;
   hasGoogleGrant: boolean;
   /** Providers that were connected once but must be re-authorised. */
   needsReconnect: Set<string>;
-};
+  /** A format error has a different remedy from an expired grant. */
+  invalidCredentials: Set<string>;
+}
 
 /**
  * Single source of truth for "is this integration connected?".
@@ -42,9 +49,7 @@ export async function getLiveIntegrationStatus(
   const runDb = options.runDb ?? inCurrentIntegrationScope;
   const connected = new Set<string>();
   const needsReconnect = new Set<string>();
-  const actor = integrationActor(runDb, organizationId);
-  let hasGoogleGrant = false;
-  if (!actor) return { connected, needsReconnect, hasGoogleGrant };
+  const invalidCredentials = new Set<string>();
 
   const tiktok = await runDb(() => getTiktokConnectionView(organizationId, actor.userId));
   if (tiktok.connected) {
@@ -112,9 +117,21 @@ export async function getLiveIntegrationStatus(
           (hasWorkspaceToken ? connected : needsReconnect).add(item.providerId);
           return;
         }
-        if (item.status === "connected") {
+        if (
+          item.status === "error" &&
+          item.lastError === "invalid_credentials"
+        ) {
+          invalidCredentials.add(item.providerId);
+          needsReconnect.add(item.providerId);
+        } else if (item.status === "connected") {
           connected.add(item.providerId);
-        } else if (item.status === "expired" || item.status === "revoked") {
+        } else if (
+          item.status === "expired" ||
+          item.status === "revoked" ||
+          (item.status === "error" &&
+            item.providerId === "whatsapp" &&
+            httpStatusFromText(item.lastError) === 401)
+        ) {
           needsReconnect.add(item.providerId);
         }
       })
@@ -131,5 +148,5 @@ export async function getLiveIntegrationStatus(
     }
   });
 
-  return { connected, needsReconnect, hasGoogleGrant };
+  return { connected, needsReconnect, invalidCredentials };
 }

@@ -1,57 +1,49 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, integrationActor, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import { hasIntegrationAccessToken } from "@/lib/integrations/catalog";
-import { probeIntegration } from "@/lib/integrations/connectors/probe";
-import { getGoogleAuthorizedProviders } from "@/lib/integrations/google-drive/server";
-import { isN8nConnected } from "@/lib/integrations/n8n/store";
-import { getTiktokConnectionView } from "@/lib/integrations/tiktok/store";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 import { getFacebookPage } from "@/lib/integrations/facebook/graph";
 import { listEmailDomains } from "@/lib/integrations/improvmx/api";
 import { getInstagramProfile } from "@/lib/integrations/instagram/graph";
 import { getLinkedInProfile } from "@/lib/integrations/linkedin/api";
+import { INTEGRATION_PLAYBOOKS } from "@/lib/integrations/playbooks";
 import { listGoogleAdsCustomers } from "@/lib/integrations/ryze/api";
 import { getSnapchatOverview } from "@/lib/integrations/snapchat/api";
 import { getTelegramAdsAccount } from "@/lib/integrations/telegram-ads/api";
 import { getTelegramBot } from "@/lib/integrations/telegram-bot/api";
-import { INTEGRATION_PLAYBOOKS } from "@/lib/integrations/playbooks";
 
-type VerifyResult =
-  | { ok: true; data: unknown }
-  | { ok: false; error: string };
+type VerifyResult = { ok: true; data: unknown } | { ok: false; error: string };
 
-export type IntegrationReadiness = {
+export interface IntegrationReadiness {
   providerId: string;
   connected: boolean;
   /** True only when a live provider call answered with real data. */
   verified: boolean;
   detail: string;
   selfServe: boolean;
-};
+}
 
 /**
  * One live proof per provider, run against the workspace's own stored
  * credential. A stored token is not evidence: only an answered provider call
  * counts, so this is what the agent quotes when a tenant asks "هل الربط شغال؟".
  */
-const VERIFIERS: Record<string, (workspaceId: string, runDb: IntegrationDbPhase) => Promise<VerifyResult>> =
-  {
-    instagram: (id, runDb) => getInstagramProfile(id, runDb),
-    meta: (id, runDb) => getFacebookPage(id, runDb),
-    linkedin: (id, runDb) => getLinkedInProfile(id, runDb),
-    snapchat: (id, runDb) => getSnapchatOverview(id, runDb),
-    telegram_ads: (id, runDb) => getTelegramAdsAccount(id, runDb),
-    telegram_bot: (id, runDb) => getTelegramBot(id, runDb),
-    improvmx: (id, runDb) => listEmailDomains(id, runDb),
-    google_ads: (id, runDb) => listGoogleAdsCustomers(id, runDb),
-    tiktok: async (id, runDb) => {
-      const result = await probeIntegration({ workspaceId: id, providerId: "tiktok", runDb });
-      return result.ok
-        ? { ok: true, data: { account: result.account, ...result.detail } }
-        : { ok: false, error: result.error ?? "تعذّر التحقق من اتصال TikTok." };
-    },
-  };
+const VERIFIERS: Record<
+  string,
+  (workspaceId: string, runDb: IntegrationDbPhase) => Promise<VerifyResult>
+> = {
+  instagram: (id, runDb) => getInstagramProfile(id, runDb),
+  meta: (id, runDb) => getFacebookPage(id, runDb),
+  linkedin: (id, runDb) => getLinkedInProfile(id, runDb),
+  snapchat: (id, runDb) => getSnapchatOverview(id, runDb),
+  telegram_ads: (id, runDb) => getTelegramAdsAccount(id, runDb),
+  telegram_bot: (id, runDb) => getTelegramBot(id, runDb),
+  improvmx: (id, runDb) => listEmailDomains(id, runDb),
+  google_ads: (id, runDb) => listGoogleAdsCustomers(id, runDb),
+};
 
 function summarize(data: unknown) {
   if (typeof data === "string") {
@@ -66,20 +58,15 @@ function summarize(data: unknown) {
 }
 
 // Connected means a usable, unexpired, unrevoked access token (#504), read inside the DB phase.
-async function hasStoredCredential(workspaceId: string, providerId: string, runDb: IntegrationDbPhase) {
-  const actor = integrationActor(runDb, workspaceId);
-  if (!actor) return false;
+async function hasStoredCredential(
+  workspaceId: string,
+  providerId: string,
+  runDb: IntegrationDbPhase
+) {
   try {
-    if (["google_drive", "gmail", "google_calendar"].includes(providerId)) {
-      return (await getGoogleAuthorizedProviders(workspaceId, runDb)).includes(providerId);
-    }
-    if (providerId === "n8n") {
-      return runDb(() => isN8nConnected(workspaceId, actor.userId));
-    }
-    if (providerId === "tiktok" && (await runDb(() => getTiktokConnectionView(workspaceId, actor.userId))).connected) {
-      return true;
-    }
-    return await runDb(() => hasIntegrationAccessToken(workspaceId, providerId, actor.userId));
+    return await runDb(() =>
+      hasIntegrationAccessToken(workspaceId, providerId)
+    );
   } catch {
     return false;
   }
@@ -127,11 +114,16 @@ export async function checkIntegrationReadiness(
   };
 }
 
-export async function listIntegrationReadiness(workspaceId: string, runDb: IntegrationDbPhase = inCurrentIntegrationScope) {
+export async function listIntegrationReadiness(
+  workspaceId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
   const providerIds = INTEGRATION_PLAYBOOKS.map((entry) => entry.providerId);
   const results: IntegrationReadiness[] = [];
   for (const providerId of providerIds) {
-    results.push(await checkIntegrationReadiness(workspaceId, providerId, runDb));
+    results.push(
+      await checkIntegrationReadiness(workspaceId, providerId, runDb)
+    );
   }
   return results;
 }

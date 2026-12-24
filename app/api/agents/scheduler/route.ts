@@ -1,16 +1,22 @@
-import { projectRuns, safeId, type SchedulerRunLog } from "@/lib/agents/scheduler-log";
-
 import { timingSafeEqual } from "node:crypto";
+import { runOwnedTask } from "@/lib/agents/run-owned-task";
 
 import { runScheduler, schedulerConfig } from "@/lib/agents/scheduler";
 import {
-  enqueueDailyEvolution,
+  passCounts,
+  projectRuns,
+  type SchedulerPhase,
+  type SchedulerRunLog,
+  safeId,
+} from "@/lib/agents/scheduler-log";
+import { PlatformUnavailable } from "@/lib/db/platform-client";
+import {
   type EnqueueOutcome,
+  enqueueDailyEvolution,
   evolutionWorkspaces,
   findPreviousPendingEvolution,
 } from "@/lib/evolution/daily-trigger";
-import { runOwnedTask } from "@/lib/agents/run-owned-task";
-import { PlatformUnavailable } from "@/lib/db/platform-client";
+import { checkStuckTasks } from "@/lib/ops/owner-alerts";
 
 export const maxDuration = 300;
 
@@ -18,7 +24,9 @@ export const maxDuration = 300;
 function matches(candidate: string, expected: string) {
   const a = Buffer.from(candidate);
   const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
+  if (a.length !== b.length) {
+    return false;
+  }
   return timingSafeEqual(a, b);
 }
 
@@ -26,9 +34,14 @@ function authorize(request: Request) {
   const scheduler = process.env.SCHEDULER_TOKEN;
   const cron = process.env.CRON_SECRET;
   // No secret configured means the endpoint is closed, never open.
-  if (!scheduler && !cron) return false;
+  if (!scheduler && !cron) {
+    return false;
+  }
   const direct = request.headers.get("x-scheduler-token") ?? "";
-  const bearer = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const bearer = (request.headers.get("authorization") ?? "").replace(
+    /^Bearer\s+/i,
+    ""
+  );
   // Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; n8n and humans use SCHEDULER_TOKEN.
   return Boolean(
     (scheduler && (matches(direct, scheduler) || matches(bearer, scheduler))) ||
@@ -49,24 +62,43 @@ async function POSTHandler(request: Request) {
   if (!authorize(request)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
+  let phase: SchedulerPhase = "configuration";
   try {
     const now = new Date();
     const workspaces = evolutionWorkspaces();
+    phase = "enqueue_evolution";
     const evolution = await enqueueDailyEvolution(workspaces, now);
+    phase = "dispatch_evolution";
     const evolutionRuns = await dispatchEvolution(evolution);
     // Today's cycle goes first. Recover a bounded number of already-queued jobs from yesterday.
+    phase = "recover_evolution";
     const evolutionRecovery = await findPreviousPendingEvolution(
       workspaces,
       now,
       schedulerConfig().batchSize
     );
+    phase = "dispatch_recovery";
     evolutionRuns.push(...(await dispatchEvolution(evolutionRecovery)));
+    // Tasks nobody claimed for ten minutes alert the owner; a failed count never stops the pass.
+    phase = "check_stuck";
+    let stuckCheck: "ok" | "failed" = "ok";
+    await Promise.resolve()
+      .then(() => checkStuckTasks(now, 0))
+      .catch(() => {
+        stuckCheck = "failed";
+      });
     let result: unknown;
     try {
+      phase = "queue_pass";
       result = await runScheduler();
     } catch (error) {
       // With no tenant-scoped work done, keep the explicit 503 below rather than a quiet 200.
-      if (!(error instanceof PlatformUnavailable) || evolutionRuns.length === 0) throw error;
+      if (
+        !(error instanceof PlatformUnavailable) ||
+        evolutionRuns.length === 0
+      ) {
+        throw error;
+      }
       // The cross-tenant pass is unavailable here (for example on production); the tenant-scoped
       // evolution runs above still happened.
       result = { ran: false, reason: error.message };
@@ -82,6 +114,8 @@ async function POSTHandler(request: Request) {
       recovered: evolutionRecovery.length,
       runs: projectRuns(evolutionRuns),
       platformPass: (result as { ran?: boolean } | null)?.ran !== false,
+      stuckCheck,
+      pass: passCounts(result),
     });
     return Response.json(
       { result, evolution, evolutionRecovery, evolutionRuns },
@@ -93,6 +127,7 @@ async function POSTHandler(request: Request) {
     logRun({
       msg: "scheduler.run",
       outcome: "error",
+      phase,
       error:
         message === "platform_connection_required"
           ? "platform_connection_required"
@@ -102,7 +137,10 @@ async function POSTHandler(request: Request) {
     });
     if (message === "platform_connection_required") {
       return Response.json(
-        { error: "platform_connection_required", detail: "DATABASE_URL_PLATFORM is not configured." },
+        {
+          error: "platform_connection_required",
+          detail: "DATABASE_URL_PLATFORM is not configured.",
+        },
         { status: 503 }
       );
     }
@@ -110,7 +148,7 @@ async function POSTHandler(request: Request) {
       // Closed by design (for example the platform connection must not point at production).
       return Response.json({ error: message }, { status: 503 });
     }
-    return Response.json({ error: "scheduler_failed", detail: message.slice(0, 300) }, { status: 500 });
+    return Response.json({ error: "scheduler_failed" }, { status: 500 });
   }
 }
 

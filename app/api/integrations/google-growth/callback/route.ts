@@ -9,6 +9,7 @@ import {
   GOOGLE_GROWTH_VERIFIER_COOKIE,
   verifyGrowthOAuthState,
 } from "@/lib/integrations/google-growth/oauth-state";
+import { validatedGrowthGrant } from "@/lib/integrations/google-growth/scopes";
 import {
   getGrowthOAuthConfig,
   saveGrowthTokens,
@@ -65,6 +66,12 @@ async function GETImpl(request: Request) {
     // The owner declined the consent screen: nothing was granted, nothing stored.
     return finish("cancelled");
   }
+  if (
+    requestUrl.searchParams.getAll("state").length > 1 ||
+    requestUrl.searchParams.getAll("code").length > 1
+  ) {
+    return finish("error", "state_binding");
+  }
   if (!state || !code || !stateCookie || !verifier) {
     return finish(
       "error",
@@ -99,6 +106,7 @@ async function GETImpl(request: Request) {
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: config.clientId,
@@ -113,11 +121,8 @@ async function GETImpl(request: Request) {
     });
 
     if (!response.ok) {
-      const body = await response.text();
-      // Status + Google's short error code only; the body may echo the code.
       console.error("Growth token exchange rejected", {
         status: response.status,
-        body: body.slice(0, 200),
       });
       return finish("error", `token_${response.status}`);
     }
@@ -125,6 +130,11 @@ async function GETImpl(request: Request) {
     const parsed = tokenResponseSchema.safeParse(await response.json());
     if (!parsed.success) {
       return finish("error", "token_shape");
+    }
+
+    const scope = validatedGrowthGrant(parsed.data.scope);
+    if (!scope) {
+      return finish("error", "token_scope");
     }
 
     // Offline access is the whole point; without a refresh token the connection
@@ -140,13 +150,13 @@ async function GETImpl(request: Request) {
           accessToken: parsed.data.access_token,
           refreshToken: parsed.data.refresh_token,
           expiresAt: Date.now() + parsed.data.expires_in * 1000,
-          scope: parsed.data.scope,
+          scope,
         },
         accountName: context.workspace?.name ?? null,
       });
     } catch (error) {
       console.error("Growth token storage failed", {
-        reason: error instanceof Error ? error.message : "unknown",
+        reason: error instanceof Error ? error.name : "unknown",
       });
       return finish("error", "save");
     }

@@ -37,7 +37,9 @@ describe("brand intro card", () => {
   });
 
   test("carries an accessible label and a direct file link as fallback", () => {
-    expect(markup).toContain('aria-label="مقطع تعريفي قصير بهوية ZOOKA-AI الرسمية"');
+    expect(markup).toContain(
+      'aria-label="مقطع تعريفي قصير بهوية ZOOKA-AI الرسمية"'
+    );
     expect(markup).toContain('href="/videos/brand/zk-intro-1080x1920.mp4"');
   });
 

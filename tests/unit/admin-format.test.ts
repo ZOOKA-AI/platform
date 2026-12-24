@@ -12,7 +12,7 @@ import { asFiniteNumber, formatCount, formatPercent } from "@/lib/admin/format";
 describe("admin number formatting", () => {
   it("prints a real count as a grouped number", () => {
     expect(formatCount(119, "en")).toBe("119");
-    expect(formatCount(12345, "en")).toBe("12,345");
+    expect(formatCount(12_345, "en")).toBe("12,345");
   });
 
   it("accepts the string a driver returns for an aggregate", () => {

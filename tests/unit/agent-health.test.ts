@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
@@ -18,11 +19,15 @@ vi.mock("@/lib/db/queries", async () => {
   const bootstrap = url ? drizzle(postgresClient(url, { max: 1 })) : null;
   return {
     get db() {
-      throw new Error("shared connection used: the health check escaped its tenant scope");
+      throw new Error(
+        "shared connection used: the health check escaped its tenant scope"
+      );
     },
     adminDb: () => {
       if (!bootstrap) {
-        throw new Error("adminDb needs ZOOKA_TEST_PG_ADMIN (or DATABASE_URL) in this test");
+        throw new Error(
+          "adminDb needs ZOOKA_TEST_PG_ADMIN (or DATABASE_URL) in this test"
+        );
       }
       return bootstrap;
     },
@@ -45,8 +50,10 @@ import { workspaceExecutionHealth } from "@/lib/agents/health";
 // rows or rewrites the tenant env in the same worker changes those answers underneath
 // it, which is how six tests failed intermittently while passing on their own. So it
 // prefers a database of its own when one is offered, and says so when it is not.
-const ADMIN = process.env.ZOOKA_TEST_PG_HEALTH_ADMIN ?? process.env.ZOOKA_TEST_PG_ADMIN;
-const RUNTIME = process.env.ZOOKA_TEST_PG_HEALTH_RUNTIME ?? process.env.ZOOKA_TEST_PG_RUNTIME;
+const ADMIN =
+  process.env.ZOOKA_TEST_PG_HEALTH_ADMIN ?? process.env.ZOOKA_TEST_PG_ADMIN;
+const RUNTIME =
+  process.env.ZOOKA_TEST_PG_HEALTH_RUNTIME ?? process.env.ZOOKA_TEST_PG_RUNTIME;
 const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "33333333-3333-4333-8333-333333333333";
@@ -54,7 +61,8 @@ const ORG_B = "44444444-4444-4444-8444-444444444444";
 
 let admin: ReturnType<typeof postgres>;
 
-const health = (org = ORG_A) => withCommanderScope(org, () => workspaceExecutionHealth(org));
+const health = (org = ORG_A) =>
+  withCommanderScope(org, () => workspaceExecutionHealth(org));
 const signal = (result: Awaited<ReturnType<typeof health>>, name: string) =>
   result.signals.find((s) => s.name === name);
 
@@ -73,13 +81,15 @@ async function clear(org: string) {
 }
 
 beforeAll(async () => {
-  if (!ready) return;
+  if (!ready) {
+    return;
+  }
   // Scoped to this file, not exported to the whole run: other suites assert the
   // shared-connection behaviour, and flipping the flag for them would test a
   // configuration the deployment does not use.
   process.env.TENANT_RLS_ENABLED = "on";
-  process.env.DATABASE_URL_TENANT = RUNTIME!;
-  admin = postgres(ADMIN!, { max: 2 });
+  process.env.DATABASE_URL_TENANT = requireTestFixture(RUNTIME);
+  admin = postgres(requireTestFixture(ADMIN), { max: 2 });
   await clear(ORG_A);
   await clear(ORG_B);
 });
@@ -107,7 +117,10 @@ describe.skipIf(!ready)("execution health is derived from rows", () => {
     // The scheduler table is global, not per-workspace, and other suites reset
     // it during a full run. So the scheduler signal is checked for shape here and
     // its freshness is asserted in the dedicated case below.
-    assert.match(signal(result, "scheduler")!.detail, /last pass|no scheduler pass/);
+    assert.match(
+      requireTestFixture(signal(result, "scheduler")).detail,
+      /last pass|no scheduler pass/
+    );
   });
 
   test("work that has waited for hours is reported as critical, with its age", async () => {
@@ -119,7 +132,10 @@ describe.skipIf(!ready)("execution health is derived from rows", () => {
 
     const result = await health();
     assert.equal(signal(result, "queue")?.status, "critical");
-    assert.match(signal(result, "queue")!.detail, /oldest 3h/);
+    assert.match(
+      requireTestFixture(signal(result, "queue")).detail,
+      /oldest 3h/
+    );
     assert.equal(result.counts.pending, 1);
   });
 
@@ -164,7 +180,10 @@ describe.skipIf(!ready)("execution health is derived from rows", () => {
     if (before[0].n === 0) {
       const result = await health();
       assert.equal(signal(result, "scheduler")?.status, "warn");
-      assert.match(signal(result, "scheduler")!.detail, /no scheduler pass/);
+      assert.match(
+        requireTestFixture(signal(result, "scheduler")).detail,
+        /no scheduler pass/
+      );
     }
   });
 
@@ -179,7 +198,10 @@ describe.skipIf(!ready)("execution health is derived from rows", () => {
     const result = await health();
     assert.equal(result.counts.pending, 50);
     assert.equal(signal(result, "queue")?.status, "critical");
-    assert.match(signal(result, "queue")!.detail, /^50 waiting, oldest 4h/);
+    assert.match(
+      requireTestFixture(signal(result, "queue")).detail,
+      /^50 waiting, oldest 4h/
+    );
   });
 
   test("one workspace's failures never change another's verdict", async () => {

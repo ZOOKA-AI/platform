@@ -69,7 +69,9 @@ const colors: Record<string, string> = {
   hubspot: "#f99b83",
 };
 export function ProviderIcon({ id }: { id: string }) {
-  if (id === "linkedin") return <Linkedin size={24} />;
+  if (id === "linkedin") {
+    return <Linkedin size={24} />;
+  }
   const Icon = icons[id as keyof typeof icons];
   return Icon ? (
     <Icon aria-hidden="true" color={colors[id] ?? "currentColor"} size={24} />

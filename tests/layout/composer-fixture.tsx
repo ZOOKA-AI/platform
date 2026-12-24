@@ -24,18 +24,18 @@ export default function Check() {
           <PromptInputToolbar className="min-w-0 items-end gap-2 p-0">
             <PromptInputTools className="min-w-0 flex-1 flex-wrap gap-0 sm:gap-0.5">
               {["الوكيل", "رقّي للوكيل", "🎤", "🔊", "صوتي", "📎"].map((t) => (
-                <button type="button" className="h-8 shrink-0 px-2" key={t}>
+                <button className="h-8 shrink-0 px-2" key={t} type="button">
                   {t}
                 </button>
               ))}
-              <button type="button" className="h-8 w-[200px] shrink-0 px-2">
+              <button className="h-8 w-[200px] shrink-0 px-2" type="button">
                 نموذج المحادثة
               </button>
             </PromptInputTools>
             <div className="flex shrink-0 items-center self-end">
               <PromptInputSubmit
-                data-testid="send-button"
                 className="size-10 shrink-0"
+                data-testid="send-button"
               >
                 ↑
               </PromptInputSubmit>
