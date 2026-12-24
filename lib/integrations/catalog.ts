@@ -1,6 +1,23 @@
 import "server-only";
 
 import { sql } from "drizzle-orm";
+import {
+  connectorActor,
+  requireConnectorActor,
+} from "@/lib/integrations/actor";
+import {
+  getPersonalIntegrationConnection,
+  listPersonalIntegrationConnections,
+  markPersonalIntegrationError,
+  type PersonalCredentialVersion,
+  replacePersonalIntegrationTokens,
+  revokePersonalIntegrationConnection,
+  savePersonalIntegrationConnection,
+  touchPersonalIntegrationConnection,
+} from "@/lib/integrations/personal-store";
+
+export type { PersonalCredentialVersion } from "@/lib/integrations/personal-store";
+
 import { adminDb, db } from "@/lib/db/queries";
 import { parseWhatsAppCredential } from "@/lib/integrations/connectors/whatsapp";
 import {
@@ -131,40 +148,37 @@ export async function listWorkspaceIntegrations(
   workspaceId: string,
   userId: string | null
 ): Promise<WorkspaceIntegration[]> {
-  const rows = (await db.execute(sql`
-    select provider, display_name, account_email, scopes, status, expires_at,
-           last_used_at, last_error,
-           case when provider = 'whatsapp' and status in ('connected', 'error')
-                then encrypted_tokens end as whatsapp_credential
-    from integration_connection
-    where workspace_id = ${workspaceId} and revoked_at is null
-    order by provider asc
-  `)) as unknown as Record<string, unknown>[];
-  return (
-    rows
-      .map((row) => {
-        const issue =
-          row.provider === "whatsapp" &&
-          (row.status === "connected" || row.status === "error")
-            ? credentialIssue(row.provider, row.whatsapp_credential)
-            : null;
-        return {
-          providerId: row.provider as string,
-          displayName: (row.display_name as string) ?? null,
-          accountEmail: (row.account_email as string) ?? null,
-          scopes: normalizeScopes(row.scopes),
-          status: (issue
-            ? "error"
-            : row.status) as WorkspaceIntegration["status"],
-          expiresAt: row.expires_at ? new Date(row.expires_at as string) : null,
-          lastUsedAt: row.last_used_at
-            ? new Date(row.last_used_at as string)
-            : null,
-          lastError: issue ?? (row.last_error as string) ?? null,
-        };
-      })
-      // Assets of the other business are read-boundary excluded, never deleted.
-      .filter((row) => !belongsToOtherProject(row))
+  const actor = connectorActor(workspaceId, userId);
+  if (!actor) {
+    return [];
+  }
+  const rows = await listPersonalIntegrationConnections(actor);
+  return Promise.all(
+    rows.map(async (row) => {
+      let issue: string | null = null;
+      if (
+        row.providerId === "whatsapp" &&
+        (row.status === "connected" || row.status === "error")
+      ) {
+        const connection = await getPersonalIntegrationConnection(
+          actor,
+          row.providerId
+        );
+        issue = credentialIssue(row.providerId, connection?.encryptedTokens);
+      }
+      return {
+        providerId: row.providerId,
+        displayName: row.displayName,
+        accountEmail: row.accountEmail,
+        scopes: row.scopes,
+        status: issue ? ("error" as const) : row.status,
+        expiresAt: row.expiresAt,
+        lastUsedAt: row.lastUsedAt,
+        lastError: issue ?? row.lastError,
+      };
+    })
+  ).then((connections) =>
+    connections.filter((row) => !belongsToOtherProject(row))
   );
 }
 
@@ -181,32 +195,20 @@ export async function saveIntegrationConnection(input: {
   connectedBy?: string | null;
   expiresAt?: Date | null;
 }) {
-  const encrypted = encryptTokens(input.tokens);
-  const expiresAt =
-    input.expiresAt ??
-    (input.tokens.expiresAt
-      ? new Date(input.tokens.expiresAt as string)
-      : null);
-  await db.execute(sql`
-    insert into integration_connection
-      (workspace_id, provider, provider_id, display_name, account_email, scopes,
-       encrypted_tokens, expires_at, status, connected_by, revoked_at)
-    values
-      (${input.workspaceId}, ${input.providerId}, ${input.providerId},
-       ${input.displayName ?? null}, ${input.accountEmail ?? null},
-       ${JSON.stringify(normalizeScopes(input.scopes))}::jsonb, ${encrypted},
-       ${expiresAt}, 'connected', ${input.connectedBy ?? null}, null)
-    on conflict (workspace_id, provider) do update set
-      encrypted_tokens = excluded.encrypted_tokens,
-      scopes = excluded.scopes,
-      account_email = coalesce(excluded.account_email, integration_connection.account_email),
-      display_name = coalesce(excluded.display_name, integration_connection.display_name),
-      expires_at = excluded.expires_at,
-      status = 'connected',
-      revoked_at = null,
-      last_error = null,
-      updated_at = now()
-  `);
+  const actor = requireConnectorActor(input.workspaceId, input.userId);
+  await savePersonalIntegrationConnection({
+    actor,
+    providerId: input.providerId,
+    source: "token",
+    encryptedTokens: encryptTokens(input.tokens),
+    scopes: input.scopes,
+    accountId: input.accountId,
+    accountEmail: input.accountEmail,
+    displayName: input.displayName,
+    expiresAt:
+      input.expiresAt ??
+      (input.tokens.expiresAt ? new Date(input.tokens.expiresAt) : null),
+  });
   await appendAudit({
     workspaceId: input.workspaceId,
     providerId: input.providerId,
@@ -285,25 +287,20 @@ export async function hasIntegrationAccessToken(
   providerId: string,
   userId: string | null
 ): Promise<boolean> {
-  const rows = (await db.execute(sql`
-    select encrypted_tokens, status
-    from integration_connection
-    where workspace_id = ${workspaceId}
-      and provider = ${providerId}
-      and revoked_at is null
-    limit 1
-  `)) as unknown as Record<string, unknown>[];
-  const row = rows[0];
+  const actor = connectorActor(workspaceId, userId);
+  if (!actor) {
+    return false;
+  }
+  const row = await getPersonalIntegrationConnection(actor, providerId);
   if (
     !row ||
-    (providerId === "whatsapp" && row.status !== "connected") ||
     row.status === "expired" ||
     row.status === "revoked" ||
-    typeof row.encrypted_tokens !== "string"
+    (providerId === "whatsapp" && row.status !== "connected")
   ) {
     return false;
   }
-  return credentialIssue(providerId, row.encrypted_tokens) === null;
+  return credentialIssue(providerId, row.encryptedTokens) === null;
 }
 
 /** A refresh uses this exact grant, not whichever account happens to be connected later. */
@@ -314,8 +311,13 @@ export async function getIntegrationTokenBundle(
   options?: { recordUse?: boolean }
 ) {
   const actor = connectorActor(workspaceId, userId);
+  if (!actor) {
+    return null;
+  }
   const row = await getPersonalIntegrationConnection(actor, providerId);
-  if (!row || !actor) return null;
+  if (!row) {
+    return null;
+  }
   const tokens = decryptTokens(row.encryptedTokens);
   if (options?.recordUse !== false) {
     await touchPersonalIntegrationConnection(actor, providerId, row);
@@ -326,9 +328,13 @@ export async function getIntegrationTokenBundle(
 export async function getIntegrationTokens(
   workspaceId: string,
   providerId: string,
+  userId: string | null,
   options?: { recordUse?: boolean }
 ): Promise<IntegrationTokens | null> {
-  return (await getIntegrationTokenBundle(workspaceId, providerId, userId, options))?.tokens ?? null;
+  return (
+    (await getIntegrationTokenBundle(workspaceId, providerId, userId, options))
+      ?.tokens ?? null
+  );
 }
 
 export async function updateIntegrationTokensIfUnchanged(input: {
@@ -360,7 +366,9 @@ export async function markConnectionError(
   version: PersonalCredentialVersion
 ) {
   const actor = connectorActor(workspaceId, userId);
-  if (!actor) return;
+  if (!actor) {
+    return;
+  }
   await markPersonalIntegrationError(actor, providerId, message, version);
 }
 
@@ -370,9 +378,17 @@ export async function disconnectIntegration(
   userId: string
 ): Promise<boolean> {
   const actor = requireConnectorActor(workspaceId, userId);
-  const disconnected = await revokePersonalIntegrationConnection(actor, providerId);
+  const disconnected = await revokePersonalIntegrationConnection(
+    actor,
+    providerId
+  );
   if (disconnected) {
-    await appendAudit({ workspaceId, providerId, action: "disconnected", userId: actor.userId });
+    await appendAudit({
+      workspaceId,
+      providerId,
+      action: "disconnected",
+      userId: actor.userId,
+    });
   }
   return disconnected;
 }
