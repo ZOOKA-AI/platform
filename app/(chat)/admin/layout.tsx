@@ -52,7 +52,18 @@ export default async function AdminLayout({
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
-      <aside className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:overflow-y-auto lg:border-e lg:border-b-0">
+      <header className="shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:hidden">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 px-1">
+          <p className="text-sm font-semibold text-white">
+            {lang === "ar" ? "مركز قيادة ZOOKA-AI" : "ZOOKA-AI command center"}
+          </p>
+          <p className="font-mono text-[10px] text-white/40" dir="ltr">
+            /admin · {admin?.role}
+          </p>
+        </div>
+        <AdminNav lang={lang} mobile />
+      </header>
+      <aside className="hidden shrink-0 border-b border-white/10 bg-[#070d18] p-3 lg:sticky lg:top-0 lg:block lg:h-dvh lg:w-60 lg:overflow-y-auto lg:border-e lg:border-b-0">
         <div className="mb-4 px-2">
           <p className="text-sm font-semibold text-white">
             {lang === "ar" ? "مركز قيادة ZOOKA-AI" : "ZOOKA-AI command center"}

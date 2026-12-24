@@ -3,45 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { ADMIN_PRIMARY_NAV } from "@/lib/admin/nav";
+
 /**
  * The phone navigation: five destinations, always reachable with one thumb.
  *
  * The sidebar carries all seventeen sections, which is right on a laptop and unusable on a phone, so
- * the bottom bar holds only the five the owner named. The desktop sidebar stays visible from `lg`
- * upward and this bar hides there, so the two never compete for the same space.
+ * the bottom bar holds the five primary destinations; the mobile disclosure contains the remaining
+ * sections. The desktop sidebar stays visible from `lg` upward and this bar hides there.
  */
-const PRIMARY = [
-  {
-    href: "/admin",
-    labelAr: "الرئيسية",
-    labelEn: "Home",
-    icon: "M3 10.5 12 3l9 7.5V21H3z",
-  },
-  {
-    href: "/admin/users",
-    labelAr: "المستخدمون",
-    labelEn: "Users",
-    icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 9a8 8 0 0 0-16 0",
-  },
-  {
-    href: "/admin/agents",
-    labelAr: "الوكلاء",
-    labelEn: "Agents",
-    icon: "M12 3v3m-7 4h14v9H5zm4 4h6",
-  },
-  {
-    href: "/admin/integrations",
-    labelAr: "التكاملات",
-    labelEn: "Integrations",
-    icon: "M8 3v6M16 3v6M5 9h14v6a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6z",
-  },
-  {
-    href: "/admin/security",
-    labelAr: "الإعدادات",
-    labelEn: "Settings",
-    icon: "M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6z",
-  },
-];
 
 export function AdminBottomNav({ lang }: { lang: "ar" | "en" }) {
   const pathname = usePathname();
@@ -53,7 +23,7 @@ export function AdminBottomNav({ lang }: { lang: "ar" | "en" }) {
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <ul className="grid grid-cols-5">
-        {PRIMARY.map((item) => {
+        {ADMIN_PRIMARY_NAV.map((item) => {
           const active =
             pathname === item.href ||
             (item.href !== "/admin" && pathname.startsWith(`${item.href}/`));

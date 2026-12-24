@@ -135,6 +135,40 @@ export const ADMIN_NAV: AdminNavItem[] = [
   },
 ];
 
+/** Primary destinations shared by the phone bar and its additional sections. */
+export const ADMIN_PRIMARY_NAV = [
+  {
+    href: "/admin",
+    labelAr: "الرئيسية",
+    labelEn: "Home",
+    icon: "M3 10.5 12 3l9 7.5V21H3z",
+  },
+  {
+    href: "/admin/users",
+    labelAr: "المستخدمون",
+    labelEn: "Users",
+    icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 9a8 8 0 0 0-16 0",
+  },
+  {
+    href: "/admin/agents",
+    labelAr: "الوكلاء",
+    labelEn: "Agents",
+    icon: "M12 3v3m-7 4h14v9H5zm4 4h6",
+  },
+  {
+    href: "/admin/integrations",
+    labelAr: "التكاملات",
+    labelEn: "Integrations",
+    icon: "M8 3v6M16 3v6M5 9h14v6a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6z",
+  },
+  {
+    href: "/admin/security",
+    labelAr: "الإعدادات",
+    labelEn: "Settings",
+    icon: "M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6z",
+  },
+] as const;
+
 export const GROUP_LABELS: Record<
   AdminNavItem["group"],
   { ar: string; en: string }
