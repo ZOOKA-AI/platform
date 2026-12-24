@@ -39,8 +39,8 @@ import {
   ImageStageError,
   PAID_IMAGE_DISABLED_MESSAGE,
 } from "@/lib/media/gateway-image";
-import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
 
 /**
  * Command layer for the workspace agent.
