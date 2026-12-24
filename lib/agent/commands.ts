@@ -3,20 +3,17 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { OrganizationRole } from "@/app/(auth)/auth";
+import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
+import { requirePlatformRole } from "@/lib/auth/platform-role";
+import { publishPost } from "@/lib/blog/store";
 import {
   createTask,
   ensureAuditAgent,
   ensureInspectorAgent,
 } from "@/lib/agents/command-center";
-import {
-  EMERGENCY_RESUME,
-  EMERGENCY_STOP,
-  isEmergencyStopped,
-  recordEmergency,
-} from "@/lib/agents/emergency";
-import { requirePlatformRole } from "@/lib/auth/platform-role";
-import type { PlatformRoleName } from "@/lib/auth/platform-role-policy";
-import { publishPost } from "@/lib/blog/store";
+import { EMERGENCY_RESUME, EMERGENCY_STOP, isEmergencyStopped, recordEmergency } from "@/lib/agents/emergency";
+import { EVOLUTION_TOOL, dubaiDate, evolutionTaskTitle } from "@/lib/evolution/daily-cycle";
+import { ensureEvolutionProject } from "@/lib/evolution/project";
 import {
   appendAgentMessage,
   finishMediaJob,
@@ -24,13 +21,6 @@ import {
   getWorkspaceBilling,
   reserveGatewayImage,
 } from "@/lib/db/queries";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
-import {
-  dubaiDate,
-  EVOLUTION_TOOL,
-  evolutionTaskTitle,
-} from "@/lib/evolution/daily-cycle";
-import { ensureEvolutionProject } from "@/lib/evolution/project";
 import { isGoogleDriveConfigured } from "@/lib/integrations/google-drive/server";
 import { getLiveIntegrationStatus } from "@/lib/integrations/live-status";
 import {
@@ -40,6 +30,8 @@ import {
   PAID_IMAGE_DISABLED_MESSAGE,
 } from "@/lib/media/gateway-image";
 import { paidGenerationEnabled } from "@/lib/studio/paid-switch";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * Command layer for the workspace agent.
@@ -69,7 +61,7 @@ export type CommandId =
   | "blog.create"
   | "image.generate";
 
-interface CommandSpec {
+type CommandSpec = {
   id: CommandId;
   titleAr: string;
   descriptionAr: string;
@@ -79,7 +71,7 @@ interface CommandSpec {
   patterns: RegExp[];
   example: string;
   requiresConfiguration: string[];
-}
+};
 
 const ROLE_PRIORITY: Record<OrganizationRole, number> = {
   member: 0,
@@ -89,7 +81,7 @@ const ROLE_PRIORITY: Record<OrganizationRole, number> = {
 
 const blogParams = z.object({
   title: z.string().min(3).max(160),
-  body: z.string().min(20).max(20_000),
+  body: z.string().min(20).max(20000),
   lang: z.enum(["ar", "en"]).optional(),
   status: z.enum(["draft", "published"]).optional(),
   keyword: z.string().max(120).optional(),
@@ -109,18 +101,11 @@ export const COMMANDS: CommandSpec[] = [
   {
     id: "agents.evolve",
     titleAr: "دورة التطوير اليومية",
-    descriptionAr:
-      "يجدول دورة تطوير زوكا لنفسها (جمع الأعطال، اختيار تحسين، كتابة مواصفة واختبارات) على العامل الدائم.",
+    descriptionAr: "يجدول دورة تطوير زوكا لنفسها (جمع الأعطال، اختيار تحسين، كتابة مواصفة واختبارات) على العامل الدائم.",
     minimumRole: "owner",
     minimumPlatformRole: "super_admin",
     schema: emptyParams,
-    patterns: [
-      /\bevolve\b/i,
-      /evolution/i,
-      /طو+ّ?ر نفسك/,
-      /طوري نفسك/,
-      /دورة التطوير/,
-    ],
+    patterns: [/\bevolve\b/i, /evolution/i, /طو+ّ?ر نفسك/, /طوري نفسك/, /دورة التطوير/],
     example: "طوّر نفسك",
     requiresConfiguration: [],
   },
@@ -129,72 +114,47 @@ export const COMMANDS: CommandSpec[] = [
     // full audit must never fall through to (or widen) the single-tool inspector.
     id: "agents.audit",
     titleAr: "فحص المنصة الشامل",
-    descriptionAr:
-      "يجدول فحصًا شاملًا للقراءة فقط (جاهزية مساحة العمل، النشر، المستودع، الموصّلات) على وكيل فحص مستقل ويرجع تقريرًا بالأدلة.",
+    descriptionAr: "يجدول فحصًا شاملًا للقراءة فقط (جاهزية مساحة العمل، النشر، المستودع، الموصّلات) على وكيل فحص مستقل ويرجع تقريرًا بالأدلة.",
     minimumRole: "admin",
     schema: emptyParams,
-    patterns: [
-      /افحص المنصة (بالكامل|كاملة|كلها)/,
-      /فحص المنصة (الشامل|بالكامل|الكامل)/,
-      /full platform audit/i,
-      /audit the (whole|full|entire) platform/i,
-    ],
+    patterns: [/افحص المنصة (بالكامل|كاملة|كلها)/, /فحص المنصة (الشامل|بالكامل|الكامل)/, /full platform audit/i, /audit the (whole|full|entire) platform/i],
     example: "افحص المنصة بالكامل",
     requiresConfiguration: [],
   },
   {
     id: "agents.inspect",
     titleAr: "فحص المنصة",
-    descriptionAr:
-      "يجدول فحص جاهزية مساحة العمل على العامل الدائم ويرجع تقريرًا بالأدلة.",
+    descriptionAr: "يجدول فحص جاهزية مساحة العمل على العامل الدائم ويرجع تقريرًا بالأدلة.",
     minimumRole: "admin",
     schema: emptyParams,
-    patterns: [
-      /افحص المنصة/,
-      /فحص المنصة/,
-      /readiness/i,
-      /inspect (the )?platform/i,
-    ],
+    patterns: [/افحص المنصة/, /فحص المنصة/, /readiness/i, /inspect (the )?platform/i],
     example: "افحص المنصة",
     requiresConfiguration: [],
   },
   {
     id: "agents.resume",
     titleAr: "استئناف الوكلاء",
-    descriptionAr:
-      "يلغي إيقاف الطوارئ ويعيد تشغيل تنفيذ الوكلاء في مساحة العمل.",
+    descriptionAr: "يلغي إيقاف الطوارئ ويعيد تشغيل تنفيذ الوكلاء في مساحة العمل.",
     minimumRole: "owner",
     schema: emptyParams,
-    patterns: [
-      /resume agents/i,
-      /استئناف الوكلاء/,
-      /شغ+ّ?ل الوكلاء/,
-      /(الغ[يى]|ألغ[يى]|إلغاء|بطّ?ل) إيقاف الطوارئ/,
-    ],
+    patterns: [/resume agents/i, /استئناف الوكلاء/, /شغ+ّ?ل الوكلاء/, /(الغ[يى]|ألغ[يى]|إلغاء|بطّ?ل) إيقاف الطوارئ/],
     example: "استئناف الوكلاء",
     requiresConfiguration: [],
   },
   {
     id: "agents.stop",
     titleAr: "إيقاف الطوارئ",
-    descriptionAr:
-      "يوقف كل تنفيذ الوكلاء في مساحة العمل فورًا، بما فيها العمال الدائمون، بدون حذف أي شيء.",
+    descriptionAr: "يوقف كل تنفيذ الوكلاء في مساحة العمل فورًا، بما فيها العمال الدائمون، بدون حذف أي شيء.",
     minimumRole: "owner",
     schema: emptyParams,
-    patterns: [
-      /emergency stop/i,
-      /إيقاف (ال)?طوارئ/,
-      /أوقف (كل )?الوكلاء/,
-      /وقف (كل )?الوكلاء/,
-    ],
+    patterns: [/emergency stop/i, /إيقاف (ال)?طوارئ/, /أوقف (كل )?الوكلاء/, /وقف (كل )?الوكلاء/],
     example: "إيقاف الطوارئ",
     requiresConfiguration: [],
   },
   {
     id: "integrations.status",
     titleAr: "حالة التكاملات",
-    descriptionAr:
-      "يفحص أي تكامل مربوط فعليًا وشغّال الآن، وأيه محتاج إعادة ربط.",
+    descriptionAr: "يفحص أي تكامل مربوط فعليًا وشغّال الآن، وأيه محتاج إعادة ربط.",
     minimumRole: "member",
     schema: emptyParams,
     patterns: [/integrations?/i, /تكامل/, /الربط/, /مربوط/],
@@ -204,8 +164,7 @@ export const COMMANDS: CommandSpec[] = [
   {
     id: "usage.status",
     titleAr: "الاستخدام والخطة",
-    descriptionAr:
-      "يعرض الخطة الحالية وعدد مرات تشغيل الوكيل والرسائل المستهلكة.",
+    descriptionAr: "يعرض الخطة الحالية وعدد مرات تشغيل الوكيل والرسائل المستهلكة.",
     minimumRole: "member",
     schema: emptyParams,
     patterns: [/usage/i, /plan/i, /استهلاك/, /استخدام/, /الخطة/, /الاشتراك/],
@@ -275,10 +234,8 @@ export function parseBlogText(text: string) {
 
   return {
     title: trimTo(title, 160),
-    body: trimTo(body, 20_000),
-    status: /^(?:انشر|publish)\s+/i.test(text.trim())
-      ? ("published" as const)
-      : ("draft" as const),
+    body: trimTo(body, 20000),
+    status: /^(?:انشر|publish)\s+/i.test(text.trim()) ? ("published" as const) : ("draft" as const),
     lang: /[\u0600-\u06FF]/.test(body) ? ("ar" as const) : ("en" as const),
   };
 }
@@ -286,9 +243,7 @@ export function parseBlogText(text: string) {
 export function parseImageText(text: string) {
   const quoted =
     text.match(/["“”](.+?)["“”]/)?.[1] ?? text.match(/«(.+?)»/)?.[1];
-  const prompt = (
-    quoted ?? text.replace(/^(ارسم|generate|image|صورة)/i, "")
-  ).trim();
+  const prompt = (quoted ?? text.replace(/^(ارسم|generate|image|صورة)/i, "")).trim();
   if (prompt.length < 3) {
     return null;
   }
@@ -333,7 +288,7 @@ export function parseCommand(text: string): ParsedCommand {
   return { kind: "command", spec, params: {} };
 }
 
-export interface CommandResult {
+export type CommandResult = {
   command: CommandId | null;
   ok: boolean;
   message: string;
@@ -351,14 +306,14 @@ export interface CommandResult {
     | "emergency_stop"
     | "inspector_unavailable"
     | "audit_agent_unavailable";
-}
+};
 
-export interface RunCommandInput {
+export type RunCommandInput = {
   organizationId: string;
   userId: string;
   role: OrganizationRole;
   text: string;
-}
+};
 
 function conversationKey(organizationId: string, userId: string) {
   return `${organizationId}:${userId}`;
@@ -372,54 +327,41 @@ async function audit(input: RunCommandInput, result: CommandResult) {
       userId: input.userId,
       conversationKey: key,
       role: "user",
-      content: `/${result.command ?? "unknown"} ${input.text}`
-        .trim()
-        .slice(0, 4000),
+      content: `/${result.command ?? "unknown"} ${input.text}`.trim().slice(0, 4000),
     });
     await appendAgentMessage({
       organizationId: input.organizationId,
       userId: input.userId,
       conversationKey: key,
       role: "assistant",
-      content: `${result.ok ? "ok" : "error"}: ${result.message}`.slice(
-        0,
-        4000
-      ),
+      content: `${result.ok ? "ok" : "error"}: ${result.message}`.slice(0, 4000),
     });
   } catch {
     // Audit must never hide a result that already happened.
   }
 }
 
-interface PendingImageCommand {
+type PendingImageCommand = {
   pendingImage: { jobId: string; prompt: string; cartoon: boolean };
-}
-interface PendingIntegrationStatusCommand {
-  pendingIntegrationStatus: true;
-}
-type PreparedCommand =
-  CommandResult | PendingImageCommand | PendingIntegrationStatusCommand;
+};
+type PendingIntegrationStatusCommand = { pendingIntegrationStatus: true };
+type PreparedCommand = CommandResult | PendingImageCommand | PendingIntegrationStatusCommand;
 
 function commandPhase<T>(input: RunCommandInput, work: () => Promise<T>) {
   return runInTenantPhase(
-    { organizationId: input.organizationId, userId: input.userId },
-    work
+    { organizationId: input.organizationId, userId: input.userId }, work
   );
 }
 
 /** Owns the transaction phases; callers must not wrap this in a tenant transaction. */
-export async function runCommand(
-  input: RunCommandInput
-): Promise<CommandResult> {
+export async function runCommand(input: RunCommandInput): Promise<CommandResult> {
   const parsed = parseCommand(input.text);
   let prepared: PreparedCommand;
   try {
     prepared = await commandPhase(input, () => prepareCommand(input, parsed));
   } catch (error) {
     // A failed admission COMMIT is not permission to contact the image provider.
-    if (parsed.kind === "unknown" || parsed.spec.id !== "image.generate") {
-      throw error;
-    }
+    if (parsed.kind === "unknown" || parsed.spec.id !== "image.generate") throw error;
     return imageFailure(input, error, "admission");
   }
   let result: CommandResult;
@@ -440,10 +382,9 @@ async function prepareCommand(
   input: RunCommandInput,
   parsed: ReturnType<typeof parseCommand>
 ): Promise<PreparedCommand> {
+
   if (parsed.kind === "unknown") {
-    const listing = COMMANDS.map(
-      (command) => `${command.id} — ${command.example}`
-    ).join("\n");
+    const listing = COMMANDS.map((command) => `${command.id} — ${command.example}`).join("\n");
     const result: CommandResult = {
       command: null,
       ok: false,
@@ -493,10 +434,7 @@ async function prepareCommand(
   }
 
   if (spec.minimumPlatformRole) {
-    const admin = await requirePlatformRole(
-      spec.minimumPlatformRole,
-      `agent.${spec.id}`
-    );
+    const admin = await requirePlatformRole(spec.minimumPlatformRole, `agent.${spec.id}`);
     if (admin?.userId !== input.userId) {
       const result: CommandResult = {
         command: spec.id,
@@ -511,10 +449,7 @@ async function prepareCommand(
 
   try {
     const result = await execute(spec, validated.data, input);
-    if (
-      !("pendingImage" in result) &&
-      !("pendingIntegrationStatus" in result)
-    ) {
+    if (!("pendingImage" in result) && !("pendingIntegrationStatus" in result)) {
       await audit(input, result);
     }
     return result;
@@ -619,9 +554,7 @@ async function execute(
     const evolve = spec.id === "agents.evolve";
     // The platform check runs as the workspace's own internal inspector: created once,
     // read-only, assigned only the readiness tool. A disabled inspector stays disabled.
-    const inspector = evolve
-      ? null
-      : await ensureInspectorAgent(input.organizationId);
+    const inspector = evolve ? null : await ensureInspectorAgent(input.organizationId);
     if (inspector && !inspector.ok) {
       return {
         command: spec.id,
@@ -634,15 +567,11 @@ async function execute(
         data: { reason: inspector.reason },
       };
     }
-    const projectId = evolve
-      ? await evolutionProjectId(input.organizationId)
-      : null;
+    const projectId = evolve ? await evolutionProjectId(input.organizationId) : null;
     const task = await createTask({
       ownerAgentId: inspector?.ok ? inspector.agentId : null,
       organizationId: input.organizationId,
-      title: evolve
-        ? evolutionTaskTitle(dubaiDate())
-        : "Platform readiness inspection",
+      title: evolve ? evolutionTaskTitle(dubaiDate()) : "Platform readiness inspection",
       instruction: evolve
         ? "Run the native daily evolution cycle (collect, score, specify) for this workspace."
         : "Inspect this workspace's agents, projects, tasks, schedules and executions.",
@@ -650,10 +579,7 @@ async function execute(
       projectId,
       payload: evolve
         ? { tool: EVOLUTION_TOOL, projectId }
-        : {
-            tool: "workspace_readiness_inspect",
-            label: "Owner platform check",
-          },
+        : { tool: "workspace_readiness_inspect", label: "Owner platform check" },
     });
     return {
       command: spec.id,
@@ -672,15 +598,24 @@ async function execute(
   }
 
   if (spec.id === "usage.status") {
-    const { subscription, usage } = await getWorkspaceBilling(
-      input.organizationId
-    );
-    const plan = (subscription?.plan ?? "free").toLowerCase();
+    // The header and every quota check read entitlements (Stripe state plus
+    // owner testing / launch grants). Read the same source here so the command
+    // never contradicts the plan shown in the UI.
+    const [entitlements, billing] = await Promise.all([
+      getWorkspaceEntitlements(input.organizationId),
+      getWorkspaceBilling(input.organizationId),
+    ]);
+    const plan = entitlements.plan.toLowerCase();
     return {
       command: spec.id,
       ok: true,
-      message: `خطتك ${plan}. تشغيلات الوكيل: ${usage.agentRuns}.`,
-      data: { plan, agentRuns: usage.agentRuns },
+      message: `خطتك ${plan}. تشغيلات الوكيل: ${billing.usage.agentRuns}.`,
+      data: {
+        plan,
+        grant: entitlements.grant,
+        agentRuns: billing.usage.agentRuns,
+        agentRunsRemaining: entitlements.agentRunsRemaining,
+      },
     };
   }
 
@@ -724,20 +659,12 @@ async function execute(
   if (spec.id === "image.generate") {
     const image = params as z.infer<typeof imageParams>;
     if (!paidGenerationEnabled()) {
-      return {
-        command: spec.id,
-        ok: false,
-        error: "paid_disabled",
-        message: PAID_IMAGE_DISABLED_MESSAGE,
-      };
+      return { command: spec.id, ok: false, error: "paid_disabled", message: PAID_IMAGE_DISABLED_MESSAGE };
     }
     if (!process.env.BLOB_READ_WRITE_TOKEN) {
       return {
-        command: spec.id,
-        ok: false,
-        error: "image_storage_not_configured",
-        message:
-          "تخزين الصور غير مُعدّ على هذه البيئة. لم يُرسل طلب إلى مزوّد الصور.",
+        command: spec.id, ok: false, error: "image_storage_not_configured",
+        message: "تخزين الصور غير مُعدّ على هذه البيئة. لم يُرسل طلب إلى مزوّد الصور.",
       };
     }
 
@@ -751,19 +678,12 @@ async function execute(
       });
       if (!job) {
         return {
-          command: spec.id,
-          ok: false,
-          error: "daily_image_limit",
-          message:
-            "وصلت مساحة العمل إلى حد محاولات الصور اليومي (3). يتجدد الحد منتصف الليل بتوقيت UTC.",
+          command: spec.id, ok: false, error: "daily_image_limit",
+          message: "وصلت مساحة العمل إلى حد محاولات الصور اليومي (3). يتجدد الحد منتصف الليل بتوقيت UTC.",
         };
       }
       return {
-        pendingImage: {
-          jobId: job.id,
-          prompt: image.prompt,
-          cartoon: image.cartoon ?? false,
-        },
+        pendingImage: { jobId: job.id, prompt: image.prompt, cartoon: image.cartoon ?? false },
       };
     } catch (error) {
       return imageFailure(input, error, "admission");
@@ -778,9 +698,7 @@ async function execute(
   };
 }
 
-async function completeIntegrationStatusCommand(
-  input: RunCommandInput
-): Promise<CommandResult> {
+async function completeIntegrationStatusCommand(input: RunCommandInput): Promise<CommandResult> {
   try {
     const status = await getLiveIntegrationStatus(input.organizationId, {
       googleConfigured: isGoogleDriveConfigured(),
@@ -824,19 +742,12 @@ async function completeImageCommand(
       cartoon: image.cartoon,
     });
     stage = "persistence";
-    const saved = await commandPhase(input, () =>
-      finishMediaJob({
-        id: image.jobId,
-        status: "succeeded",
-        assetUrl: url,
-      })
-    );
-    if (!saved) {
-      throw new Error("Unable to commit image result");
-    }
+    const saved = await commandPhase(input, () => finishMediaJob({
+      id: image.jobId, status: "succeeded", assetUrl: url,
+    }));
+    if (!saved) throw new Error("Unable to commit image result");
     return {
-      command: "image.generate",
-      ok: true,
+      command: "image.generate", ok: true,
       message: "الصورة اتولّدت واتحفظت في تخزين مساحة العمل.",
       data: { jobId: image.jobId, url },
     };
@@ -859,28 +770,19 @@ async function imageFailure(
       reference,
       stage: failedStage,
       category: error instanceof ImageStageError ? error.category : "unknown",
-      upstreamStatus:
-        error instanceof ImageStageError ? error.upstreamStatus : null,
+      upstreamStatus: error instanceof ImageStageError ? error.upstreamStatus : null,
     });
   }
   if (jobId) {
-    await commandPhase(input, () =>
-      finishMediaJob({
-        id: jobId,
-        status: "failed",
-        error: disabled
-          ? "paid_disabled"
-          : `Image ${failedStage} failed. Reference: ${reference}`,
-      })
-    ).catch(() => {
-      console.error("[agent-image] failure status could not be persisted", {
-        reference,
-      });
+    await commandPhase(input, () => finishMediaJob({
+      id: jobId, status: "failed",
+      error: disabled ? "paid_disabled" : `Image ${failedStage} failed. Reference: ${reference}`,
+    })).catch(() => {
+      console.error("[agent-image] failure status could not be persisted", { reference });
     });
   }
   return {
-    command: "image.generate",
-    ok: false,
+    command: "image.generate", ok: false,
     error: disabled ? "paid_disabled" : "handler_failed",
     message: disabled
       ? PAID_IMAGE_DISABLED_MESSAGE
