@@ -167,7 +167,7 @@ function quranReference(value: string): OrphansPlanStep | undefined {
   );
   const named = value.match(
     new RegExp(
-      `(?:سورة\\s+)?(${aliases})(?:\\s*(?::|من\\s+آية|الآية|آية)\\s*(\\d{1,3})(?!\\d))?`,
+      `(?<![\\p{L}\\p{N}\\p{M}])(?:سورة\\s+)?(${aliases})(?![\\p{L}\\p{N}\\p{M}])(?:\\s*(?::|من\\s+آية|الآية|آية)\\s*(\\d{1,3})(?!\\d))?`,
       "u"
     )
   );
@@ -365,7 +365,7 @@ export function planOrphansMessage(
     ];
   }
   if (
-    /(?:\bhadith\b|\bhadeethenc\b|حديث|بخاري|\bbukhari\b|\bmuslim\b|صحيح مسلم)/iu.test(
+    /(?:\bhadith\b|\bhadeethenc\b|(?<![\p{L}\p{N}\p{M}])(?:[وفبك]?(?:ال)?|لل)(?:حديث|بخاري|صحيح مسلم)(?![\p{L}\p{N}\p{M}])|\bbukhari\b|\bmuslim\b)/iu.test(
       value
     )
   ) {

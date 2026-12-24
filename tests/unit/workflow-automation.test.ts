@@ -339,17 +339,11 @@ it("rejects caller destinations, model confirmation and oversized payloads", asy
   expect(mock.fetch).not.toHaveBeenCalled();
 });
 
-it("keeps legacy path-only requests inert", async () => {
+it("does not advertise the retired path-only workflow action", async () => {
   const { createN8nTools } = await import("@/lib/ai/tools/n8n");
-  const result = await createN8nTools(ctx.organizationId, ctx.userId)
-    .runN8nWorkflow.execute!(
-    { webhookPath: "/webhook/old", payload: { message: "fixture" } },
-    options
+  expect(createN8nTools(ctx.organizationId, ctx.userId)).not.toHaveProperty(
+    "runN8nWorkflow"
   );
-  expect(result).toMatchObject({
-    ok: false,
-    code: "workflow_version_required",
-  });
   expect(mock.creds).not.toHaveBeenCalled();
   expect(mock.fetch).not.toHaveBeenCalled();
 });

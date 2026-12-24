@@ -51,23 +51,5 @@ export function createN8nTools(organizationId: string, userId?: string | null) {
         };
       },
     }),
-    runN8nWorkflow: tool({
-      description:
-        "Legacy workflow requests use a path alone. List enrolled workflows with list_approved_n8n_workflows, then request a fresh approval using trigger_n8n_workflow with the selected ID and version.",
-      needsApproval: true,
-      inputSchema: z
-        .object({
-          webhookPath: z.string().max(256),
-          payload: z.record(z.string(), z.unknown()).optional(),
-        })
-        .strict(),
-      execute: async () => ({
-        ok: false,
-        status: "blocked",
-        code: "workflow_version_required",
-        error:
-          "Select an enrolled workflow ID and version, then request approval with trigger_n8n_workflow.",
-      }),
-    }),
   };
 }

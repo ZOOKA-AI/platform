@@ -99,8 +99,8 @@ const MESSAGES: Record<UploadErrorCode, { ar: string; en: string }> = {
     en: "Choose a non-empty UTF-8 TXT or Markdown file.",
   },
   unsupported_type: {
-    ar: "المرفقات المدعومة حاليًا: PNG وJPEG ومستندات TXT وMarkdown.",
-    en: "Supported attachments right now: PNG and JPEG images, TXT and Markdown documents.",
+    ar: "مرفقات الشات المدعومة حاليًا: صور PNG وJPEG. ارفع المستندات النصية من قسم معرفة مساحة العمل.",
+    en: "Chat attachments support PNG and JPEG images. Upload text documents through workspace knowledge.",
   },
   storage_unavailable: {
     ar: "التخزين غير متاح الآن. جرّب صورة أصغر من 128 كيلوبايت أو أعد المحاولة لاحقًا.",

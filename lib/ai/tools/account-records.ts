@@ -124,7 +124,16 @@ async function queryRecords(
   return {
     ok: true as const,
     table: input.table,
-    records: rows.slice(0, input.limit),
+    records: rows
+      .slice(0, input.limit)
+      .map((row) =>
+        Object.fromEntries(
+          Object.entries(row).map(([key, value]) => [
+            key,
+            value instanceof Date ? value.toISOString() : value,
+          ])
+        )
+      ),
     hasMore: rows.length > input.limit,
   };
 }

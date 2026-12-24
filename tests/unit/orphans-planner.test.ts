@@ -303,3 +303,48 @@ describe("orphans scoped deterministic planner", () => {
     ).toBe("text");
   });
 });
+
+describe("Arabic source intent boundaries", () => {
+  it.each(["الرئيس: 5", "تدريس: 5", "سورة يسامر: 5"])(
+    "does not infer a verse from an embedded surah alias: %s",
+    (text) => {
+      expect(
+        planOrphansMessage(text).some((step) => step.type === "source")
+      ).toBe(false);
+    }
+  );
+  it.each(["تحديث حجوزاتي", "حجوزاتي الحديثة"])(
+    "keeps booking requests out of the hadith prompt: %s",
+    (text) => {
+      expect(planOrphansMessage(text)).toContainEqual({
+        type: "tool",
+        tool: "query_supabase_records",
+        input: { table: "bookings" },
+      });
+    }
+  );
+  it.each(["يس: 5", "سورة يس آية 5", "اقرأ يس: ٥"])(
+    "retains explicit standalone surah references: %s",
+    (text) => {
+      expect(planOrphansMessage(text)).toContainEqual({
+        type: "source",
+        source: {
+          provider: "quranenc",
+          id: "36:5",
+          language: "en",
+          translationKey: "english_rwwad",
+        },
+      });
+    }
+  );
+  it.each(["حديث", "الحديث", "بالحديث", "وحديث", "HadeethEnc 2962"])(
+    "retains supported hadith words and prefixes: %s",
+    (text) => {
+      const step = planOrphansMessage(text)[0];
+      expect(
+        step.type === "source" ||
+          (step.type === "text" && /HadeethEnc/.test(step.text))
+      ).toBe(true);
+    }
+  );
+});
