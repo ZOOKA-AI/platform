@@ -81,9 +81,12 @@ async function POSTHandler(request: Request) {
     evolutionRuns.push(...(await dispatchEvolution(evolutionRecovery)));
     // Tasks nobody claimed for ten minutes alert the owner; a failed count never stops the pass.
     phase = "check_stuck";
+    let stuckCheck: "ok" | "failed" = "ok";
     await Promise.resolve()
       .then(() => checkStuckTasks(now, 0))
-      .catch(() => null);
+      .catch(() => {
+        stuckCheck = "failed";
+      });
     let result: unknown;
     try {
       phase = "queue_pass";
@@ -111,6 +114,7 @@ async function POSTHandler(request: Request) {
       recovered: evolutionRecovery.length,
       runs: projectRuns(evolutionRuns),
       platformPass: (result as { ran?: boolean } | null)?.ran !== false,
+      stuckCheck,
       pass: passCounts(result),
     });
     return Response.json(

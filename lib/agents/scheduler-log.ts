@@ -61,6 +61,8 @@ export interface SchedulerRunLog {
   recovered?: number;
   runs?: { taskId: string | null; status: string; error: string | null }[];
   platformPass?: boolean;
+  /** Whether the owner-alert stuck-task query completed or failed without stopping the pass. */
+  stuckCheck?: "ok" | "failed";
   /**
    * What the ordinary queue pass did, as counts only. platformPass alone said true for an empty
    * queue, a skipped task and a failed one alike, so a log could not show whether work moved.
