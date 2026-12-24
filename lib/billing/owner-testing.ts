@@ -27,10 +27,12 @@ export function ownerTestingEmails(
 }
 
 export function isOwnerTestingEmail(
-  email: string | null | undefined,
+  email: unknown,
   env: Record<string, string | undefined> = process.env
 ): boolean {
-  if (!email) {
+  // Database/runtime boundaries are not guaranteed by TypeScript. Never coerce
+  // an unexpected object into an address or grant owner access from it.
+  if (typeof email !== "string" || !email) {
     return false;
   }
   return ownerTestingEmails(env).has(email.trim().toLowerCase());
