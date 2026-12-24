@@ -3,9 +3,15 @@ import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ db: null as unknown, context: vi.fn() }));
-vi.mock("@/lib/db/queries", () => ({ get db() { return state.db; } }));
+vi.mock("@/lib/db/queries", () => ({
+  get db() {
+    return state.db;
+  },
+}));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: state.context }));
-vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: vi.fn() }));
+vi.mock("@/lib/saas/entitlements", () => ({
+  getWorkspaceEntitlements: vi.fn(),
+}));
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
 }));
@@ -19,19 +25,32 @@ let pg: PGlite;
 beforeAll(async () => {
   pg = new PGlite();
   state.db = drizzle(pg);
-  await pg.exec('CREATE TABLE "N8nConnection" ("organizationId" uuid PRIMARY KEY)');
+  await pg.exec(
+    'CREATE TABLE "N8nConnection" ("organizationId" uuid PRIMARY KEY)'
+  );
 });
 
 beforeEach(async () => {
   await pg.exec('TRUNCATE "N8nConnection"');
-  await pg.query('INSERT INTO "N8nConnection" VALUES ($1), ($2)', [workspace, other]);
-  state.context.mockResolvedValue({ organizationId: workspace, role: "owner", user: { type: "regular" } });
+  await pg.query('INSERT INTO "N8nConnection" VALUES ($1), ($2)', [
+    workspace,
+    other,
+  ]);
+  state.context.mockResolvedValue({
+    organizationId: workspace,
+    role: "owner",
+    user: { type: "regular" },
+  });
 });
 
-afterAll(async () => { await pg.close(); });
+afterAll(async () => {
+  await pg.close();
+});
 
 async function remainingWorkspaces() {
-  const result = await pg.query<{ id: string }>('SELECT "organizationId" AS id FROM "N8nConnection" ORDER BY id');
+  const result = await pg.query<{ id: string }>(
+    'SELECT "organizationId" AS id FROM "N8nConnection" ORDER BY id'
+  );
   return result.rows.map((row) => row.id);
 }
 
@@ -45,25 +64,35 @@ test("deletes only the caller's connection and tolerates a retry", async () => {
 });
 
 test("refuses a workspace member before touching storage", async () => {
-  state.context.mockResolvedValue({ organizationId: workspace, role: "member", user: { type: "regular" } });
+  state.context.mockResolvedValue({
+    organizationId: workspace,
+    role: "member",
+    user: { type: "regular" },
+  });
   expect((await DELETE()).status).toBe(403);
   expect(await remainingWorkspaces()).toEqual([workspace, other]);
 });
 
 test("reports a failed disconnect when the database rejects the delete", async () => {
-  await pg.exec('ALTER TABLE "N8nConnection" RENAME TO "UnavailableConnection"');
+  await pg.exec(
+    'ALTER TABLE "N8nConnection" RENAME TO "UnavailableConnection"'
+  );
   try {
     const response = await DELETE();
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "disconnect_failed" });
   } finally {
-    await pg.exec('ALTER TABLE "UnavailableConnection" RENAME TO "N8nConnection"');
+    await pg.exec(
+      'ALTER TABLE "UnavailableConnection" RENAME TO "N8nConnection"'
+    );
   }
   expect(await remainingWorkspaces()).toEqual([workspace, other]);
 });
 
 test("reports a failed disconnect when the row remains after a delete", async () => {
-  await pg.exec('CREATE RULE retain_connection AS ON DELETE TO "N8nConnection" DO INSTEAD NOTHING');
+  await pg.exec(
+    'CREATE RULE retain_connection AS ON DELETE TO "N8nConnection" DO INSTEAD NOTHING'
+  );
   try {
     const response = await DELETE();
     expect(response.status).toBe(503);

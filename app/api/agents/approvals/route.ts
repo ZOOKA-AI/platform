@@ -1,6 +1,4 @@
-import { listApprovals } from "@/lib/agents/command-center";
 import { z } from "zod";
-
 import {
   badRequest,
   callerOrganizationId,
@@ -8,8 +6,9 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { fields, validateQuery } from "@/lib/validation/api";
+import { listApprovals } from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { fields, validateQuery } from "@/lib/validation/api";
 
 /** Approvals are always read inside the caller's own organisation. */
 async function GETHandler(request: Request) {

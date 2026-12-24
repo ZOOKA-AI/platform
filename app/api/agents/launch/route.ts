@@ -1,8 +1,18 @@
 import { z } from "zod";
 
-import { canManage, callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  canManage,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { createStoredPlan, getStoredPlan, listStoredPlans } from "@/lib/agents/launch-store";
+import {
+  createStoredPlan,
+  getStoredPlan,
+  listStoredPlans,
+} from "@/lib/agents/launch-store";
 import { validateJson, validateQuery } from "@/lib/validation/api";
 
 /**
@@ -20,7 +30,10 @@ const briefSchema = z
     industry: z.string().min(2).max(120),
     city: z.string().min(2).max(80),
     country: z.string().min(2).max(80),
-    languages: z.array(z.enum(["ar", "en"])).min(1).max(2),
+    languages: z
+      .array(z.enum(["ar", "en"]))
+      .min(1)
+      .max(2),
     desiredDomain: z.string().min(4).max(120).optional(),
     services: z.array(z.string().min(2).max(80)).max(20).optional(),
     phone: z.string().max(40).optional(),
@@ -31,7 +44,9 @@ const briefSchema = z
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
 
   const query = validateQuery(
     request,
@@ -42,24 +57,36 @@ async function GETHandler(request: Request) {
       })
       .strict()
   );
-  if (!query.ok) return json({ error: "invalid_query", reason: query.reason }, 400);
+  if (!query.ok) {
+    return json({ error: "invalid_query", reason: query.reason }, 400);
+  }
 
   const organizationId = callerOrganizationId(caller);
 
   if (query.data.planId) {
-    const plan = await getStoredPlan({ organizationId, planId: query.data.planId });
+    const plan = await getStoredPlan({
+      organizationId,
+      planId: query.data.planId,
+    });
     // Another workspace's plan is not a 403 here: it does not exist from this side.
-    if (!plan) return json({ error: "not_found" }, 404);
+    if (!plan) {
+      return json({ error: "not_found" }, 404);
+    }
     return json({ plan });
   }
 
-  const plans = await listStoredPlans({ organizationId, limit: query.data.limit });
+  const plans = await listStoredPlans({
+    organizationId,
+    limit: query.data.limit,
+  });
   return json({ plans, count: plans.length });
 }
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
 
   if (!canManage(caller)) {
     return json({ error: "forbidden", reason: "owner_or_admin_required" }, 403);
@@ -70,11 +97,16 @@ async function POSTHandler(request: Request) {
     z
       .object({
         brief: briefSchema,
-        connectedProviders: z.array(z.string().min(2).max(40)).max(20).optional(),
+        connectedProviders: z
+          .array(z.string().min(2).max(40))
+          .max(20)
+          .optional(),
       })
       .strict()
   );
-  if (!parsed.ok) return json({ error: "invalid_body", reason: parsed.reason }, 400);
+  if (!parsed.ok) {
+    return json({ error: "invalid_body", reason: parsed.reason }, 400);
+  }
 
   const plan = await createStoredPlan({
     organizationId: callerOrganizationId(caller),

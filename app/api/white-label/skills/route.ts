@@ -1,10 +1,13 @@
 // Adds the ZOOKA-AI platform skills to the workspace, once. Safe to call
 // again: a skill that already exists is reported as skipped, not duplicated.
 import { NextResponse } from "next/server";
-
-import { ZOOKA_WHITE_LABEL_SKILLS } from "@/lib/base44/white-label-skills";
-import { WhiteLabelError, createWorkspaceSkill, isWhiteLabelConfigured } from "@/lib/base44/white-label";
 import { requirePlatformRole } from "@/lib/auth/platform-role";
+import {
+  createWorkspaceSkill,
+  isWhiteLabelConfigured,
+  WhiteLabelError,
+} from "@/lib/base44/white-label";
+import { ZOOKA_WHITE_LABEL_SKILLS } from "@/lib/base44/white-label-skills";
 
 export async function POST(request: Request) {
   const admin = await requirePlatformRole("admin", "api.white_label.skills");
@@ -16,7 +19,8 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error: "not_configured",
-        message: "Set WHITE_LABEL_TOKEN in the server environment, then call this again.",
+        message:
+          "Set WHITE_LABEL_TOKEN in the server environment, then call this again.",
       },
       { status: 503, headers: { "cache-control": "private, no-store" } }
     );
@@ -27,7 +31,9 @@ export async function POST(request: Request) {
     const payload = (await request.json()) as { skills?: string[] } | null;
     const names = payload?.skills;
     if (Array.isArray(names) && names.length > 0) {
-      wanted = ZOOKA_WHITE_LABEL_SKILLS.filter((skill) => names.includes(skill.name));
+      wanted = ZOOKA_WHITE_LABEL_SKILLS.filter((skill) =>
+        names.includes(skill.name)
+      );
     }
   } catch {
     // No body, or not JSON: add them all.
@@ -58,7 +64,9 @@ export async function POST(request: Request) {
   }
 
   const created = results.filter((row) => row.outcome === "created").length;
-  const existing = results.filter((row) => row.outcome === "already_exists").length;
+  const existing = results.filter(
+    (row) => row.outcome === "already_exists"
+  ).length;
 
   return NextResponse.json(
     { created, alreadyExisting: existing, results },

@@ -7,6 +7,7 @@ const {
   deleteOAuthConnection,
   disconnectIntegration,
   getOAuthConnection,
+  hasIntegrationAccessToken,
   getWorkspaceContext,
   listWorkspaceIntegrations,
   selectRemaining,
@@ -15,6 +16,7 @@ const {
   deleteOAuthConnection: vi.fn(),
   disconnectIntegration: vi.fn(),
   getOAuthConnection: vi.fn(),
+  hasIntegrationAccessToken: vi.fn(),
   getWorkspaceContext: vi.fn(),
   listWorkspaceIntegrations: vi.fn(),
   selectRemaining: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock("@/lib/db/request-tenant", () => ({
 }));
 vi.mock("@/lib/integrations/catalog", () => ({
   disconnectIntegration,
+  hasIntegrationAccessToken,
   listWorkspaceIntegrations,
 }));
 vi.mock("@/lib/integrations/oauth/store", () => ({
@@ -114,6 +117,92 @@ describe("integration provider status and disconnection", () => {
     expect(listWorkspaceIntegrations).toHaveBeenCalledWith(
       workspace.organizationId
     );
+  });
+
+  test("shows the same Vercel workspace key as the probe when one-click is unavailable", async () => {
+    vi.stubEnv("VERCEL_CLIENT_ID", "");
+    listWorkspaceIntegrations.mockResolvedValue([
+      {
+        providerId: "vercel",
+        status: "connected",
+        displayName: "Preview team",
+      },
+    ]);
+    hasIntegrationAccessToken.mockResolvedValue(true);
+    expect(await (await call(GET, "vercel")).json()).toMatchObject({
+      configured: false,
+      connected: true,
+      accountName: "Preview team",
+      credentialSource: "workspace",
+    });
+    expect(hasIntegrationAccessToken).toHaveBeenCalledWith(
+      workspace.organizationId,
+      "vercel"
+    );
+    hasIntegrationAccessToken.mockResolvedValue(false);
+    expect(await (await call(GET, "vercel")).json()).toMatchObject({
+      connected: false,
+    });
+    getOAuthConnection.mockResolvedValue({ accountName: "OAuth account" });
+    const oauth = await (await call(GET, "vercel")).json();
+    expect(oauth).toMatchObject({
+      connected: true,
+      accountName: "OAuth account",
+    });
+    expect(oauth.credentialSource).toBeUndefined();
+  });
+
+  test("disconnects only the Vercel workspace key selected by the owner", async () => {
+    listWorkspaceIntegrations.mockResolvedValue([
+      { providerId: "vercel", status: "connected" },
+    ]);
+    const response = await DELETE(
+      new Request(
+        "https://app.example.test/api/integrations/vercel?credential=workspace",
+        { method: "DELETE" }
+      ),
+      { params: Promise.resolve({ provider: "vercel" }) }
+    );
+    expect(response.ok).toBe(true);
+    expect(disconnectIntegration).toHaveBeenCalledWith(
+      workspace.organizationId,
+      "vercel",
+      workspace.user.id
+    );
+    expect(deleteOAuthConnection).not.toHaveBeenCalled();
+  });
+
+  test("never clears a hidden Vercel key or a grant that changed in another tab", async () => {
+    const disconnect = () =>
+      DELETE(
+        new Request(
+          "https://app.example.test/api/integrations/vercel?credential=workspace",
+          { method: "DELETE" }
+        ),
+        { params: Promise.resolve({ provider: "vercel" }) }
+      );
+    expect((await disconnect()).status).toBe(409);
+    listWorkspaceIntegrations.mockResolvedValue([
+      { providerId: "vercel", status: "connected" },
+    ]);
+    getOAuthConnection.mockResolvedValue({ accountName: "New OAuth account" });
+    expect((await disconnect()).status).toBe(409);
+    expect(disconnectIntegration).not.toHaveBeenCalled();
+    expect(deleteOAuthConnection).not.toHaveBeenCalled();
+  });
+
+  test("keeps an invalid WhatsApp key disconnected on the advanced card", async () => {
+    listWorkspaceIntegrations.mockResolvedValue([
+      {
+        providerId: "whatsapp",
+        status: "error",
+        lastError: "invalid_credentials",
+      },
+    ]);
+    expect(await (await call(GET, "whatsapp")).json()).toMatchObject({
+      connected: false,
+      lastError: "invalid_credentials",
+    });
   });
 
   test("keeps Shopify's store selection metadata", async () => {

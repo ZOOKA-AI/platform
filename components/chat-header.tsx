@@ -33,7 +33,7 @@ function PureChatHeader({
   const { width: windowWidth } = useWindowSize();
 
   return (
-    <header className="sticky top-0 flex min-w-0 flex-wrap items-center gap-1 bg-background px-2 py-1.5 sm:gap-2">
+    <header className="bg-background sticky top-0 flex min-w-0 flex-wrap items-center gap-1 px-2 py-1.5 sm:gap-2">
       <SidebarToggle />
       {!isGuest && (
         <Button

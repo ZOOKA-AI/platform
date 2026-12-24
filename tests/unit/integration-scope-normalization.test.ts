@@ -27,8 +27,12 @@ vi.mock("@/lib/integrations/scopes", async (importOriginal) => {
 });
 
 const { normalizeScopes } = await import("@/lib/integrations/scopes");
-const { getConnectorDetails } = await import("@/lib/integrations/connectors/detail");
-const { saveIntegrationConnection } = await import("@/lib/integrations/catalog");
+const { getConnectorDetails } = await import(
+  "@/lib/integrations/connectors/detail"
+);
+const { saveIntegrationConnection } = await import(
+  "@/lib/integrations/catalog"
+);
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 
@@ -53,7 +57,10 @@ describe("normalizeScopes", () => {
   });
 
   it("splits the space-delimited string an OAuth token response returns", () => {
-    expect(normalizeScopes("read:user read:org")).toEqual(["read:user", "read:org"]);
+    expect(normalizeScopes("read:user read:org")).toEqual([
+      "read:user",
+      "read:org",
+    ]);
   });
 
   it("splits a JSON string that came back out of the jsonb column", () => {

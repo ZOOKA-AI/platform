@@ -10,8 +10,13 @@ export const contentType = "image/png";
  * up with four different icons at once.
  */
 export default async function Icon() {
-  const file = await readFile(join(process.cwd(), "public/brand/apple-touch-icon-180.png"));
+  const file = await readFile(
+    join(process.cwd(), "public/brand/apple-touch-icon-180.png")
+  );
   return new Response(new Uint8Array(file), {
-    headers: { "content-type": contentType, "cache-control": "public, max-age=86400" },
+    headers: {
+      "content-type": contentType,
+      "cache-control": "public, max-age=86400",
+    },
   });
 }

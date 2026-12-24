@@ -7,8 +7,8 @@
  * a deleted one cannot linger. `--check` fails when the committed document is
  * stale, which is what keeps the registry honest in CI.
  */
-import { readFileSync, writeFileSync, readdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -17,15 +17,23 @@ const read = (path) => readFileSync(join(ROOT, path), "utf8");
 /** Provider rows declared for the settings page. */
 export function readProviders() {
   const source = read("lib/integrations/providers.ts");
-  const field = (chunk, name) => chunk.match(new RegExp(`${name}:\\s*"([^"]*)"`))?.[1];
+  const field = (chunk, name) =>
+    chunk.match(new RegExp(`${name}:\\s*"([^"]*)"`))?.[1];
   const rows = [];
   // Entries are either one line or spread over several, so split on the entry
   // opening brace at two-space indent and read each block on its own.
-  for (const chunk of source.replace(/^ {0,4}\{/gm, "\u0000{").split("\u0000").slice(1)) {
+  for (const chunk of source
+    .replace(/^ {0,4}\{/gm, "\u0000{")
+    .split("\u0000")
+    .slice(1)) {
     const id = field(chunk, "id");
     const status = field(chunk, "status");
-    if (!id || !status) continue;
-    if (!/available|beta|coming_soon/.test(status)) continue;
+    if (!id || !status) {
+      continue;
+    }
+    if (!/available|beta|coming_soon/.test(status)) {
+      continue;
+    }
     rows.push({
       id,
       name: field(chunk, "name") ?? id,
@@ -40,18 +48,26 @@ export function readProviders() {
 
 const idsIn = (path, pattern) => {
   const found = new Set();
-  for (const match of read(path).matchAll(pattern)) found.add(match[1]);
+  for (const match of read(path).matchAll(pattern)) {
+    found.add(match[1]);
+  }
   return found;
 };
 
 /** Connector specs that can verify a pasted credential and run actions. */
 export function readConnectorIds() {
-  return idsIn("lib/integrations/connectors/registry.ts", /providerId:\s*"([a-z0-9_]+)"/g);
+  return idsIn(
+    "lib/integrations/connectors/registry.ts",
+    /providerId:\s*"([a-z0-9_]+)"/g
+  );
 }
 
 /** Ad-network connector specs. */
 export function readAdConnectorIds() {
-  return idsIn("lib/integrations/connectors/ads-registry.ts", /providerId:\s*"([a-z0-9_]+)"/g);
+  return idsIn(
+    "lib/integrations/connectors/ads-registry.ts",
+    /providerId:\s*"([a-z0-9_]+)"/g
+  );
 }
 
 /** Providers with a pasted-token connect path. */
@@ -64,7 +80,9 @@ export function readOAuthIds() {
   return idsIn("lib/integrations/oauth/config.ts", /id:\s*"([a-z0-9_]+)"/g);
 }
 
-/** Chat tools the agent can call, keyed by the provider they serve. */
+/** Inventory of tool definitions. Staged tools are not available in the live chat registry. */
+export const STAGED_TOOL_FILES = new Set(["scoped-services"]);
+
 export function readToolCoverage() {
   const dir = join(ROOT, "lib/ai/tools");
   const files = readdirSync(dir).filter((file) => file.endsWith(".ts"));
@@ -106,17 +124,30 @@ export function buildRegistry() {
 
   const rows = providers.map((provider) => {
     const paths = [];
-    if (oauth.has(provider.id)) paths.push("OAuth");
-    if (tokenProviders.has(provider.id)) paths.push("token");
-    if (connectors.has(provider.id)) paths.push("connector");
-    if (adConnectors.has(provider.id)) paths.push("ads connector");
-    if (provider.managed) paths.push("platform-managed");
+    if (oauth.has(provider.id)) {
+      paths.push("OAuth");
+    }
+    if (tokenProviders.has(provider.id)) {
+      paths.push("token");
+    }
+    if (connectors.has(provider.id)) {
+      paths.push("connector");
+    }
+    if (adConnectors.has(provider.id)) {
+      paths.push("ads connector");
+    }
+    if (provider.managed) {
+      paths.push("platform-managed");
+    }
 
     const toolFiles = [...tools.entries()]
       .filter(([, count]) => count > 0)
       .map(([name]) => name)
       .filter((name) => TOOL_TO_PROVIDER[name] === provider.id);
-    const toolCount = toolFiles.reduce((total, name) => total + tools.get(name), 0);
+    const toolCount = toolFiles.reduce(
+      (total, name) => total + tools.get(name),
+      0
+    );
 
     return { ...provider, paths, tools: toolCount, toolFiles };
   });
@@ -125,10 +156,17 @@ export function buildRegistry() {
 }
 
 export function renderMarkdown(registry) {
-  const { rows, connectors, adConnectors, tokenProviders, oauth, tools } = registry;
+  const { rows, connectors, adConnectors, tokenProviders, oauth, tools } =
+    registry;
   const byCategory = new Map();
+  const totalDefinitions = [...tools.values()].reduce((a, b) => a + b, 0);
+  const stagedDefinitions = [...tools.entries()]
+    .filter(([name]) => STAGED_TOOL_FILES.has(name))
+    .reduce((sum, [, count]) => sum + count, 0);
   for (const row of rows) {
-    if (!byCategory.has(row.category)) byCategory.set(row.category, []);
+    if (!byCategory.has(row.category)) {
+      byCategory.set(row.category, []);
+    }
     byCategory.get(row.category).push(row);
   }
 
@@ -143,7 +181,9 @@ export function renderMarkdown(registry) {
     `- Ad-network connector specs: **${adConnectors.size}**`,
     `- Pasted-token connect paths: **${tokenProviders.size}**`,
     `- OAuth clients configured: **${oauth.size}**`,
-    `- Chat tools registered: **${[...tools.values()].reduce((a, b) => a + b, 0)}** in **${tools.size}** files`,
+    `- Chat tool definitions: **${totalDefinitions}** in **${tools.size}** files`,
+    `- Staged tool definitions (not registered in the chat route): **${stagedDefinitions}**`,
+    `- Non-staged tool definitions: **${totalDefinitions - stagedDefinitions}** (availability remains subject to auth and entitlements)`,
     "",
     "## Providers",
     "",
@@ -151,7 +191,9 @@ export function renderMarkdown(registry) {
     "| --- | --- | --- | --- | --- | --- |",
   ];
 
-  for (const [category, list] of [...byCategory.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+  for (const [category, list] of [...byCategory.entries()].sort((a, b) =>
+    a[0].localeCompare(b[0])
+  )) {
     for (const row of list.sort((a, b) => a.id.localeCompare(b.id))) {
       lines.push(
         `| \`${row.id}\` | ${row.name} | ${category} | ${row.status} | ${row.paths.join(", ") || "—"} | ${row.tools} |`
@@ -170,18 +212,22 @@ export function renderMarkdown(registry) {
     "",
     "## Agent tool files",
     "",
-    "| file | tools |",
-    "| --- | --- |",
+    "| file | tools | registration |",
+    "| --- | --- | --- |",
     ...[...tools.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([name, count]) => `| \`${name}\` | ${count} |`),
+      .map(
+        ([name, count]) =>
+          `| \`${name}\` | ${count} | ${count === 0 ? "helper" : STAGED_TOOL_FILES.has(name) ? "staged" : "non-staged"} |`
+      ),
     ""
   );
 
   return lines.join("\n");
 }
 
-const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop());
+const isMain =
+  process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop());
 if (isMain) {
   const registry = buildRegistry();
   const markdown = renderMarkdown(registry);
@@ -194,7 +240,9 @@ if (isMain) {
       current = "";
     }
     if (current !== markdown) {
-      console.error("docs/INTEGRATION_REGISTRY.md is stale. Run: pnpm integrations:registry");
+      console.error(
+        "docs/INTEGRATION_REGISTRY.md is stale. Run: pnpm integrations:registry"
+      );
       process.exit(1);
     }
     console.log(`registry up to date: ${registry.rows.length} providers`);

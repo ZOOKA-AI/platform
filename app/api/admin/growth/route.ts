@@ -19,9 +19,12 @@ export async function GET(request: Request) {
     const funnel = await getGrowthFunnel(window);
     // Journey steps are read independently; a failure there never hides the funnel.
     const journey = await getJourney(window).catch(() => null);
-    return NextResponse.json({ ...funnel, journey }, {
-      headers: { "cache-control": "private, no-store" },
-    });
+    return NextResponse.json(
+      { ...funnel, journey },
+      {
+        headers: { "cache-control": "private, no-store" },
+      }
+    );
   } catch {
     return NextResponse.json({ error: "internal_error" }, { status: 500 });
   }

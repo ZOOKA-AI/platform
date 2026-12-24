@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
-import * as queriesModule from "@/lib/db/queries";
+import { db as queriesModuleDb } from "@/lib/db/queries";
 import { agentExecution, agentProject, projectDocument } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 import {
@@ -28,11 +28,11 @@ import { redact } from "../worker-types";
  * read another workspace's executions or file the document into another workspace's project.
  */
 
-const db = new Proxy({} as typeof queriesModule.db, {
+const db = new Proxy({} as typeof queriesModuleDb, {
   get(_target, property) {
     const active = commanderActiveDb() as Record<PropertyKey, unknown> | null;
     const source =
-      active ?? (queriesModule.db as unknown as Record<PropertyKey, unknown>);
+      active ?? (queriesModuleDb as unknown as Record<PropertyKey, unknown>);
     const value = Reflect.get(source, property, source);
     return typeof value === "function" ? value.bind(source) : value;
   },

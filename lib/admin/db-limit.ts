@@ -32,6 +32,8 @@ export async function limited<T>(run: () => Promise<T>): Promise<T> {
   } finally {
     active -= 1;
     const next = waiting.shift();
-    if (next) next();
+    if (next) {
+      next();
+    }
   }
 }

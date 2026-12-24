@@ -21,7 +21,7 @@ export default async function SovereignAgentPage() {
   const founderVerified = isFounderAgentPrincipal(
     { ...owner, workspaceRole: owner.role },
     process.env.ZOOKA_FOUNDER_USER_ID,
-    process.env.ZOOKA_FOUNDER_WORKSPACE_ID,
+    process.env.ZOOKA_FOUNDER_WORKSPACE_ID
   );
   return (
     <>
@@ -37,6 +37,7 @@ export default async function SovereignAgentPage() {
         lang={owner.lang}
         organizationId={owner.organizationId}
         title={ar ? "وكيل زوكا السيادي" : "ZOOKA Sovereign Agent"}
+        userId={owner.userId}
       />
       <Link
         className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-white/10 px-4 text-sm font-medium text-white"

@@ -10,14 +10,14 @@ import type { TokenProviderId } from "@/lib/integrations/token-providers";
  * account, create the credential, paste it into the card, verify).
  */
 export type PlaybookConnection =
-  | "oauth"
-  | "token"
-  | "agent_managed"
-  | "blocked";
+  "oauth" | "token" | "agent_managed" | "blocked";
 
-export type PlaybookStep = { en: string; ar: string };
+export interface PlaybookStep {
+  en: string;
+  ar: string;
+}
 
-export type IntegrationPlaybook = {
+export interface IntegrationPlaybook {
   providerId: string;
   /** False when our side still needs an owner-level secret before a tenant can connect. */
   selfServe: boolean;
@@ -33,7 +33,7 @@ export type IntegrationPlaybook = {
   limitsEn?: string;
   limitsAr?: string;
   docsUrl?: string;
-};
+}
 
 export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
   {
@@ -77,7 +77,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     ],
     verifyEn:
       "We call GET /{ig-user} and report the handle, followers and media count.",
-    verifyAr: "نستدعي GET /{ig-user} ونعرض اسم الحساب والمتابعين وعدد المنشورات.",
+    verifyAr:
+      "نستدعي GET /{ig-user} ونعرض اسم الحساب والمتابعين وعدد المنشورات.",
     limitsEn:
       "Publishing supports reels and single images; carousels and stories are not wired. The token must be a Page token, never a user token.",
     limitsAr:
@@ -115,7 +116,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "خُذ توكن الصفحة من GET /me/accounts والصقه في كارت فيسبوك.",
       },
     ],
-    verifyEn: "We read GET /{page-id} and return the page name and follower count.",
+    verifyEn:
+      "We read GET /{page-id} and return the page name and follower count.",
     verifyAr: "نقرأ GET /{page-id} ونعيد اسم الصفحة وعدد المتابعين.",
     limitsEn:
       "Without pages_read_user_content we cannot read reactions or comments; publishing is text-only posts.",
@@ -193,7 +195,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "استخدم مسار رمز التفويض بصلاحية snapchat-marketing-api. الصق توكن الوصول الناتج في إعدادات ربط سناب شات داخل زوكا.",
       },
     ],
-    verifyEn: "We call GET /v1/me/organizations and return the organization name.",
+    verifyEn:
+      "We call GET /v1/me/organizations and return the organization name.",
     verifyAr: "نستدعي GET /v1/me/organizations ونعيد اسم المؤسسة.",
     limitsEn:
       "Access tokens expire in about an hour. Automatic renewal requires a refresh token and a matching app configured in ZOOKA. Otherwise, reconnect with a fresh token.",
@@ -261,7 +264,8 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "الصقه في كارت بوت تيليجرام، ثم أرسل معرّف محادثتك للوكيل ليتمكن من مراسلتك.",
       },
     ],
-    verifyEn: "We call getMe and getWebhookInfo and return the bot handle and webhook.",
+    verifyEn:
+      "We call getMe and getWebhookInfo and return the bot handle and webhook.",
     verifyAr: "نستدعي getMe وgetWebhookInfo ونعيد اسم البوت والويب هوك.",
     limitsEn:
       "The bot can only message chats that started it. Sending needs the chat id.",
@@ -296,9 +300,11 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "الحساب → API → انسخ المفتاح والصقه في كارت توجيه البريد.",
       },
     ],
-    verifyEn: "We call GET /v3/domains/ and return each domain with its aliases.",
+    verifyEn:
+      "We call GET /v3/domains/ and return each domain with its aliases.",
     verifyAr: "نستدعي GET /v3/domains/ ونعيد كل نطاق ومرسلاته.",
-    limitsEn: "Read only: domains and aliases. Creating aliases is not wired yet.",
+    limitsEn:
+      "Read only: domains and aliases. Creating aliases is not wired yet.",
     limitsAr: "قراءة فقط: النطاقات والمرسلات. إنشاء المرسلات غير مربوط بعد.",
     docsUrl: "https://improvmx.com/api",
   },
@@ -351,7 +357,12 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialEn: "X user access token",
     credentialAr: "توكن مستخدم X",
     prerequisites: [],
-    steps: [{ en: "Use an X user token with users.read and tweet.read. Paste it in the X connection form.", ar: "استخدم توكن مستخدم X بصلاحيتي users.read وtweet.read وأدخله في نموذج ربط X." }],
+    steps: [
+      {
+        en: "Use an X user token with users.read and tweet.read. Paste it in the X connection form.",
+        ar: "استخدم توكن مستخدم X بصلاحيتي users.read وtweet.read وأدخله في نموذج ربط X.",
+      },
+    ],
     verifyEn: "GET /2/users/me returns the connected user.",
     verifyAr: "يعيد ‎/2/users/me المستخدم المتصل.",
     limitsEn: "Posting requires a separate supported write path.",
@@ -363,8 +374,10 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     selfServe: true,
     connection: "token",
     tokenProviderId: "whatsapp",
-    credentialEn: "PHONE_NUMBER_ID|TOKEN or PHONE_NUMBER_ID|TOKEN|WABA_ID for templates",
-    credentialAr: "معرّف الرقم والتوكن بصيغة PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID للقوالب",
+    credentialEn:
+      "PHONE_NUMBER_ID|TOKEN or PHONE_NUMBER_ID|TOKEN|WABA_ID for templates",
+    credentialAr:
+      "معرّف الرقم والتوكن بصيغة PHONE_NUMBER_ID|TOKEN وأضف ‎|WABA_ID للقوالب",
     prerequisites: [
       {
         en: "A Meta Business account verified for the business.",
@@ -405,12 +418,20 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialEn: "TikTok user access token from Login Kit",
     credentialAr: "توكن وصول مستخدم تيك توك من Login Kit",
     prerequisites: [],
-    steps: [{ en: "Authorize your TikTok account for user.info.basic in Login Kit and paste the user access token in the TikTok connection form.", ar: "فوّض حساب تيك توك لصلاحية user.info.basic عبر Login Kit ثم أدخل توكن المستخدم في نموذج الربط." }],
+    steps: [
+      {
+        en: "Authorize your TikTok account for user.info.basic in Login Kit and paste the user access token in the TikTok connection form.",
+        ar: "فوّض حساب تيك توك لصلاحية user.info.basic عبر Login Kit ثم أدخل توكن المستخدم في نموذج الربط.",
+      },
+    ],
     verifyEn: "GET /v2/user/info/ returns the connected user.",
     verifyAr: "تعيد واجهة معلومات المستخدم الحساب المتصل.",
-    limitsEn: "Detailed profile statistics require user.info.profile and user.info.stats.",
-    limitsAr: "تحتاج إحصاءات الملف التفصيلية صلاحيتي user.info.profile وuser.info.stats.",
-    docsUrl: "https://developers.tiktok.com/doc/content-posting-api-get-started",
+    limitsEn:
+      "Detailed profile statistics require user.info.profile and user.info.stats.",
+    limitsAr:
+      "تحتاج إحصاءات الملف التفصيلية صلاحيتي user.info.profile وuser.info.stats.",
+    docsUrl:
+      "https://developers.tiktok.com/doc/content-posting-api-get-started",
   },
   {
     providerId: "slack",
@@ -534,18 +555,23 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "للتطبيق الجديد، استخدم لوحة مطوري شوبيفاي (Dev Dashboard) من حساب التاجر أو الشريك. منذ 1 ديسمبر 2026، تحتاج التطبيقات المخصّصة الجديدة إلى توكن وصول صالح لمدة محدودة للعمل في الخلفية. الربط اليدوي لا يجدّده.",
       },
     ],
-    verifyEn: "Zooka verifies the store identity through Shopify's GraphQL Admin API.",
+    verifyEn:
+      "Zooka verifies the store identity through Shopify's GraphQL Admin API.",
     verifyAr: "تتحقق زوكا من هوية المتجر عبر واجهة Shopify GraphQL Admin API.",
-    limitsEn: "The connector lists products and counts orders within the permissions granted by Shopify.",
-    limitsAr: "يعرض الموصل المنتجات ويعدّ الطلبات ضمن الصلاحيات التي يمنحها شوبيفاي.",
-    docsUrl: "https://shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard",
+    limitsEn:
+      "The connector lists products and counts orders within the permissions granted by Shopify.",
+    limitsAr:
+      "يعرض الموصل المنتجات ويعدّ الطلبات ضمن الصلاحيات التي يمنحها شوبيفاي.",
+    docsUrl:
+      "https://shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard",
   },
   {
     providerId: "cloudflare",
     selfServe: true,
     connection: "token",
     tokenProviderId: "cloudflare",
-    credentialEn: "Cloudflare API token (scoped: Zone:Read, plus DNS:Edit if needed)",
+    credentialEn:
+      "Cloudflare API token (scoped: Zone:Read, plus DNS:Edit if needed)",
     credentialAr: "توكن Cloudflare API (بنطاق Zone:Read وDNS:Edit عند الحاجة)",
     prerequisites: [
       {
@@ -567,16 +593,20 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "الصق التوكن في كارت كلاودفلير هنا؛ نتحقق منه عبر /user/tokens/verify قبل حفظه.",
       },
     ],
-    verifyEn: "We call /client/v4/user/tokens/verify and then list up to 20 zones.",
+    verifyEn:
+      "We call /client/v4/user/tokens/verify and then list up to 20 zones.",
     verifyAr: "نستدعي /client/v4/user/tokens/verify ثم نسرد حتى 20 نطاقًا.",
-    limitsEn: "Reads only: token status and zones. DNS record changes are not implemented.",
+    limitsEn:
+      "Reads only: token status and zones. DNS record changes are not implemented.",
     limitsAr: "قراءة فقط: حالة التوكن والنطاقات. تعديل سجلات DNS غير منفّذ.",
-    docsUrl: "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
+    docsUrl:
+      "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
   },
   {
     providerId: "namecheap",
-    selfServe: false,
-    connection: "blocked",
+    selfServe: true,
+    connection: "token",
+    tokenProviderId: "namecheap",
     credentialEn: "Namecheap API user + key, with the egress IP allowlisted",
     credentialAr: "مستخدم ومفتاح Namecheap API مع السماح لعنوان IP الصادر",
     prerequisites: [
@@ -595,18 +625,20 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
         ar: "فعّل وصول API وانسخ مستخدم API والمفتاح.",
       },
       {
-        en: "Add the egress IP shown by our diagnostic to the allowlist in the same screen.",
-        ar: "أضف عنوان IP الصادر الذي يعرضه تشخيصنا إلى قائمة السماح في نفس الشاشة.",
+        en: "Allowlist the fixed outbound IPv4 address provided by your operator.",
+        ar: "أضف عنوان IPv4 الثابت للخادم الذي يوفره مسؤول المنصة إلى قائمة السماح.",
       },
       {
-        en: "Until the IP is allowlisted the connector cannot answer at all, so the card stays closed instead of failing silently.",
-        ar: "قبل السماح للـIP لا يستطيع الموصل الرد إطلاقًا، لذلك يبقى الكارت مغلقًا بدل الفشل الصامت.",
+        en: "Enter API_USER|API_KEY in the secure connection form only.",
+        ar: "أدخل API_USER|API_KEY في نموذج الربط الآمن فقط.",
       },
     ],
-    verifyEn: "namecheap.users.getBalances over HTTPS with the client IP sent explicitly.",
-    verifyAr: "نداء namecheap.users.getBalances عبر HTTPS مع إرسال IP العميل صراحةً.",
-    limitsEn: "Blocked by the IP allowlist today; reads only when it opens.",
-    limitsAr: "محجوب بقائمة السماح اليوم؛ قراءة فقط عند فتحها.",
+    verifyEn: "Verify namecheap.domains.getList over HTTPS.",
+    verifyAr: "التحقق من قائمة النطاقات عبر اتصال مشفر.",
+    limitsEn:
+      "Agent reads only. Owner-confirmed orders use the linked account in ZOOKA Domains.",
+    limitsAr:
+      "قراءة فقط للوكيل. يؤكد المالك الطلب من حسابه المرتبط عبر لوحة النطاقات.",
     docsUrl: "https://www.namecheap.com/support/api/",
   },
   {
@@ -844,34 +876,67 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialEn: "Marketing API access token + ad account id (TOKEN|act_…)",
     credentialAr: "توكن Marketing API ومعرّف الحساب الإعلاني (TOKEN|act_…)",
     prerequisites: [
-      { en: "A Meta app with Marketing API access.", ar: "تطبيق ميتا بصلاحية Marketing API." },
-      { en: "A user or system-user token that holds ads_read and can see the ad account.", ar: "توكن مستخدم أو مستخدم نظام يحمل ads_read ويرى الحساب الإعلاني." },
+      {
+        en: "A Meta app with Marketing API access.",
+        ar: "تطبيق ميتا بصلاحية Marketing API.",
+      },
+      {
+        en: "A user or system-user token that holds ads_read and can see the ad account.",
+        ar: "توكن مستخدم أو مستخدم نظام يحمل ads_read ويرى الحساب الإعلاني.",
+      },
     ],
     steps: [
-      { en: "developers.facebook.com → your app → Marketing API.", ar: "developers.facebook.com → تطبيقك → Marketing API." },
-      { en: "Mint a token with ads_read, then copy the account id act_… from Ads Manager.", ar: "أنشئ توكنًا بصلاحية ads_read ثم انسخ معرّف الحساب act_… من Ads Manager." },
-      { en: "Paste both into the card as TOKEN|act_…", ar: "الصق الاثنين في الكارت بصيغة TOKEN|act_…" },
+      {
+        en: "developers.facebook.com → your app → Marketing API.",
+        ar: "developers.facebook.com → تطبيقك → Marketing API.",
+      },
+      {
+        en: "Mint a token with ads_read, then copy the account id act_… from Ads Manager.",
+        ar: "أنشئ توكنًا بصلاحية ads_read ثم انسخ معرّف الحساب act_… من Ads Manager.",
+      },
+      {
+        en: "Paste both into the card as TOKEN|act_…",
+        ar: "الصق الاثنين في الكارت بصيغة TOKEN|act_…",
+      },
     ],
     verifyEn: "GET /v21.0/me/adaccounts returns the ad account.",
     verifyAr: "GET /v21.0/me/adaccounts يعيد الحساب الإعلاني.",
-    limitsEn: "Reads only: campaigns and last-7-day insights. Budgets and bids are excluded.",
-    limitsAr: "قراءة فقط: الحملات وأداء آخر سبعة أيام. الميزانيات والمزايدات مستثناة.",
+    limitsEn:
+      "Reads only: campaigns and last-7-day insights. Budgets and bids are excluded.",
+    limitsAr:
+      "قراءة فقط: الحملات وأداء آخر سبعة أيام. الميزانيات والمزايدات مستثناة.",
     docsUrl: "https://developers.facebook.com/docs/marketing-api/overview",
   },
   {
     providerId: "tiktok_ads",
     selfServe: true,
     connection: "token",
-    credentialEn: "Business API access token + advertiser id (TOKEN|advertiser_id)",
+    credentialEn:
+      "Business API access token + advertiser id (TOKEN|advertiser_id)",
     credentialAr: "توكن Business API ومعرّف المعلن (TOKEN|advertiser_id)",
     prerequisites: [
-      { en: "A TikTok for Business developer app approved for the Business API.", ar: "تطبيق مطوّر TikTok for Business معتمد على Business API." },
-      { en: "An advertiser id from TikTok Ads Manager.", ar: "معرّف معلن من TikTok Ads Manager." },
+      {
+        en: "A TikTok for Business developer app approved for the Business API.",
+        ar: "تطبيق مطوّر TikTok for Business معتمد على Business API.",
+      },
+      {
+        en: "An advertiser id from TikTok Ads Manager.",
+        ar: "معرّف معلن من TikTok Ads Manager.",
+      },
     ],
     steps: [
-      { en: "developers.tiktok.com → create an app → add the Business API product.", ar: "developers.tiktok.com → أنشئ تطبيقًا → أضف منتج Business API." },
-      { en: "Authorize the advertiser and copy the access token.", ar: "فوّض المعلن وانسخ توكن الوصول." },
-      { en: "Paste token and advertiser id as TOKEN|advertiser_id", ar: "الصق التوكن والمعرّف بصيغة TOKEN|advertiser_id" },
+      {
+        en: "developers.tiktok.com → create an app → add the Business API product.",
+        ar: "developers.tiktok.com → أنشئ تطبيقًا → أضف منتج Business API.",
+      },
+      {
+        en: "Authorize the advertiser and copy the access token.",
+        ar: "فوّض المعلن وانسخ توكن الوصول.",
+      },
+      {
+        en: "Paste token and advertiser id as TOKEN|advertiser_id",
+        ar: "الصق التوكن والمعرّف بصيغة TOKEN|advertiser_id",
+      },
     ],
     verifyEn: "GET /open_api/v1.3/advertiser/info/ returns the advertiser.",
     verifyAr: "GET /open_api/v1.3/advertiser/info/ يعيد المعلن.",
@@ -883,21 +948,39 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     providerId: "snapchat_ads",
     selfServe: true,
     connection: "token",
-    credentialEn: "Marketing API token + organization id (TOKEN|organization_id)",
+    credentialEn:
+      "Marketing API token + organization id (TOKEN|organization_id)",
     credentialAr: "توكن Marketing API ومعرّف المؤسسة (TOKEN|organization_id)",
     prerequisites: [
-      { en: "A Snapchat Business account with a Marketing API OAuth app.", ar: "حساب Snapchat Business مع تطبيق OAuth لـMarketing API." },
-      { en: "The organization id from Ads Manager.", ar: "معرّف المؤسسة من Ads Manager." },
+      {
+        en: "A Snapchat Business account with a Marketing API OAuth app.",
+        ar: "حساب Snapchat Business مع تطبيق OAuth لـMarketing API.",
+      },
+      {
+        en: "The organization id from Ads Manager.",
+        ar: "معرّف المؤسسة من Ads Manager.",
+      },
     ],
     steps: [
-      { en: "As an Organization Admin, open Business Details in Snap Business Manager and create an OAuth app.", ar: "بصلاحية مدير المؤسسة، افتح «تفاصيل النشاط التجاري» (Business Details) في مدير أعمال سناب وأنشئ تطبيق OAuth." },
-      { en: "Authorize and copy the access token.", ar: "فوّض وانسخ توكن الوصول." },
-      { en: "Paste token and organization id as TOKEN|organization_id", ar: "الصق التوكن والمعرّف بصيغة TOKEN|organization_id" },
+      {
+        en: "As an Organization Admin, open Business Details in Snap Business Manager and create an OAuth app.",
+        ar: "بصلاحية مدير المؤسسة، افتح «تفاصيل النشاط التجاري» (Business Details) في مدير أعمال سناب وأنشئ تطبيق OAuth.",
+      },
+      {
+        en: "Authorize and copy the access token.",
+        ar: "فوّض وانسخ توكن الوصول.",
+      },
+      {
+        en: "Paste token and organization id as TOKEN|organization_id",
+        ar: "الصق التوكن والمعرّف بصيغة TOKEN|organization_id",
+      },
     ],
     verifyEn: "GET /v1/me/organizations returns the organization.",
     verifyAr: "GET /v1/me/organizations يعيد المؤسسة.",
-    limitsEn: "Reads only: organizations and ad accounts. Publishing is a separate allowlisted app.",
-    limitsAr: "قراءة فقط: المؤسسات والحسابات الإعلانية. النشر تطبيق آخر يحتاج إدراجًا.",
+    limitsEn:
+      "Reads only: organizations and ad accounts. Publishing is a separate allowlisted app.",
+    limitsAr:
+      "قراءة فقط: المؤسسات والحسابات الإعلانية. النشر تطبيق آخر يحتاج إدراجًا.",
     docsUrl: "https://developers.snap.com/marketing-api/Ads-API/authentication",
   },
   {
@@ -907,16 +990,33 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialEn: "Access token + sponsored account id (TOKEN|account_id)",
     credentialAr: "توكن الوصول ومعرّف الحساب الإعلاني (TOKEN|account_id)",
     prerequisites: [
-      { en: "A LinkedIn app with the Advertising API role.", ar: "تطبيق لينكدإن بدور Advertising API." },
-      { en: "The numeric sponsored account id from Campaign Manager.", ar: "معرّف الحساب الإعلاني الرقمي من Campaign Manager." },
+      {
+        en: "A LinkedIn app with the Advertising API role.",
+        ar: "تطبيق لينكدإن بدور Advertising API.",
+      },
+      {
+        en: "The numeric sponsored account id from Campaign Manager.",
+        ar: "معرّف الحساب الإعلاني الرقمي من Campaign Manager.",
+      },
     ],
     steps: [
-      { en: "developer portal → your app → request Advertising API access.", ar: "بوابة المطوّرين → تطبيقك → اطلب صلاحية Advertising API." },
-      { en: "Complete the OAuth flow and copy the access token.", ar: "أكمل تفويض OAuth وانسخ توكن الوصول." },
-      { en: "Paste token and account id as TOKEN|account_id", ar: "الصق التوكن والمعرّف بصيغة TOKEN|account_id" },
+      {
+        en: "developer portal → your app → request Advertising API access.",
+        ar: "بوابة المطوّرين → تطبيقك → اطلب صلاحية Advertising API.",
+      },
+      {
+        en: "Complete the OAuth flow and copy the access token.",
+        ar: "أكمل تفويض OAuth وانسخ توكن الوصول.",
+      },
+      {
+        en: "Paste token and account id as TOKEN|account_id",
+        ar: "الصق التوكن والمعرّف بصيغة TOKEN|account_id",
+      },
     ],
-    verifyEn: "GET /rest/adAccounts?q=search with LinkedIn-Version 202411 returns the account.",
-    verifyAr: "GET /rest/adAccounts?q=search مع LinkedIn-Version 202411 يعيد الحساب.",
+    verifyEn:
+      "GET /rest/adAccounts?q=search with LinkedIn-Version 202411 returns the account.",
+    verifyAr:
+      "GET /rest/adAccounts?q=search مع LinkedIn-Version 202411 يعيد الحساب.",
     limitsEn: "Reads only: ad accounts and campaigns.",
     limitsAr: "قراءة فقط: الحسابات الإعلانية والحملات.",
     docsUrl: "https://learn.microsoft.com/en-us/linkedin/marketing/",
@@ -928,13 +1028,28 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialEn: "Access token + ad account id (TOKEN|ad_account_id)",
     credentialAr: "توكن الوصول ومعرّف الحساب الإعلاني (TOKEN|ad_account_id)",
     prerequisites: [
-      { en: "A Pinterest app holding ads:read.", ar: "تطبيق بنترست بصلاحية ads:read." },
-      { en: "An ad account id from Pinterest Ads Manager.", ar: "معرّف حساب إعلاني من Pinterest Ads Manager." },
+      {
+        en: "A Pinterest app holding ads:read.",
+        ar: "تطبيق بنترست بصلاحية ads:read.",
+      },
+      {
+        en: "An ad account id from Pinterest Ads Manager.",
+        ar: "معرّف حساب إعلاني من Pinterest Ads Manager.",
+      },
     ],
     steps: [
-      { en: "developers.pinterest.com → your app → generate a token with ads:read.", ar: "developers.pinterest.com → تطبيقك → أنشئ توكنًا بصلاحية ads:read." },
-      { en: "Copy the ad account id from the Ads Manager URL.", ar: "انسخ معرّف الحساب من رابط Ads Manager." },
-      { en: "Paste token and account id as TOKEN|ad_account_id", ar: "الصق التوكن والمعرّف بصيغة TOKEN|ad_account_id" },
+      {
+        en: "developers.pinterest.com → your app → generate a token with ads:read.",
+        ar: "developers.pinterest.com → تطبيقك → أنشئ توكنًا بصلاحية ads:read.",
+      },
+      {
+        en: "Copy the ad account id from the Ads Manager URL.",
+        ar: "انسخ معرّف الحساب من رابط Ads Manager.",
+      },
+      {
+        en: "Paste token and account id as TOKEN|ad_account_id",
+        ar: "الصق التوكن والمعرّف بصيغة TOKEN|ad_account_id",
+      },
     ],
     verifyEn: "GET /v5/ad_accounts returns the ad account.",
     verifyAr: "GET /v5/ad_accounts يعيد الحساب الإعلاني.",
@@ -950,12 +1065,24 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن الوصول ومعرّف الحساب (TOKEN|account_id)",
     prerequisites: [
       { en: "A Reddit Ads account.", ar: "حساب Reddit Ads." },
-      { en: "A token with the adsread scope; every request needs a descriptive User-Agent.", ar: "توكن بصلاحية adsread، وكل طلب يحتاج User-Agent وصفيًا." },
+      {
+        en: "A token with the adsread scope; every request needs a descriptive User-Agent.",
+        ar: "توكن بصلاحية adsread، وكل طلب يحتاج User-Agent وصفيًا.",
+      },
     ],
     steps: [
-      { en: "ads.reddit.com → developer app → request adsread.", ar: "ads.reddit.com → تطبيق مطوّر → اطلب adsread." },
-      { en: "Copy the token and the ad account id.", ar: "انسخ التوكن ومعرّف الحساب الإعلاني." },
-      { en: "Paste both as TOKEN|account_id", ar: "الصق الاثنين بصيغة TOKEN|account_id" },
+      {
+        en: "ads.reddit.com → developer app → request adsread.",
+        ar: "ads.reddit.com → تطبيق مطوّر → اطلب adsread.",
+      },
+      {
+        en: "Copy the token and the ad account id.",
+        ar: "انسخ التوكن ومعرّف الحساب الإعلاني.",
+      },
+      {
+        en: "Paste both as TOKEN|account_id",
+        ar: "الصق الاثنين بصيغة TOKEN|account_id",
+      },
     ],
     verifyEn: "GET /api/v3/me returns the token identity.",
     verifyAr: "GET /api/v3/me يعيد هوية التوكن.",
@@ -967,21 +1094,42 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     providerId: "amazon_ads",
     selfServe: true,
     connection: "token",
-    credentialEn: "Access token, Login-with-Amazon client id and profile id (TOKEN|client_id|profile_id)",
-    credentialAr: "توكن الوصول ومعرّف عميل Login with Amazon ومعرّف الملف (TOKEN|client_id|profile_id)",
+    credentialEn:
+      "Access token, Login-with-Amazon client id and profile id (TOKEN|client_id|profile_id)",
+    credentialAr:
+      "توكن الوصول ومعرّف عميل Login with Amazon ومعرّف الملف (TOKEN|client_id|profile_id)",
     prerequisites: [
-      { en: "An Amazon Ads account with API access.", ar: "حساب Amazon Ads بصلاحية API." },
-      { en: "A Login with Amazon app that holds the client id and a refresh token.", ar: "تطبيق Login with Amazon يحمل معرّف العميل وتوكن تحديث." },
-      { en: "The advertising profile id from the Amazon Ads console.", ar: "معرّف الملف الإعلاني من لوحة Amazon Ads." },
+      {
+        en: "An Amazon Ads account with API access.",
+        ar: "حساب Amazon Ads بصلاحية API.",
+      },
+      {
+        en: "A Login with Amazon app that holds the client id and a refresh token.",
+        ar: "تطبيق Login with Amazon يحمل معرّف العميل وتوكن تحديث.",
+      },
+      {
+        en: "The advertising profile id from the Amazon Ads console.",
+        ar: "معرّف الملف الإعلاني من لوحة Amazon Ads.",
+      },
     ],
     steps: [
-      { en: "advertising.amazon.com → API access → create a Login with Amazon app.", ar: "advertising.amazon.com → وصول API → أنشئ تطبيق Login with Amazon." },
-      { en: "Exchange the refresh token for an access token (one hour), then read the profile id.", ar: "بادل توكن التحديث بتوكن وصول (ساعة) ثم اقرأ معرّف الملف." },
-      { en: "Paste all three as TOKEN|client_id|profile_id", ar: "الصق الثلاثة بصيغة TOKEN|client_id|profile_id" },
+      {
+        en: "advertising.amazon.com → API access → create a Login with Amazon app.",
+        ar: "advertising.amazon.com → وصول API → أنشئ تطبيق Login with Amazon.",
+      },
+      {
+        en: "Exchange the refresh token for an access token (one hour), then read the profile id.",
+        ar: "بادل توكن التحديث بتوكن وصول (ساعة) ثم اقرأ معرّف الملف.",
+      },
+      {
+        en: "Paste all three as TOKEN|client_id|profile_id",
+        ar: "الصق الثلاثة بصيغة TOKEN|client_id|profile_id",
+      },
     ],
     verifyEn: "GET /v2/profiles with the three headers returns the profile.",
     verifyAr: "GET /v2/profiles مع الترويسات الثلاث يعيد الملف.",
-    limitsEn: "Reads only, and the token must be re-minted hourly from the tenant's own refresh token.",
+    limitsEn:
+      "Reads only, and the token must be re-minted hourly from the tenant's own refresh token.",
     limitsAr: "قراءة فقط، والتوكن يجب تجديده كل ساعة من توكن تحديث العميل.",
     docsUrl: "https://advertising.amazon.com/API/docs/en-us",
   },
@@ -993,12 +1141,24 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن OAuth2 ومعرّف الحساب الإعلاني (TOKEN|account_id)",
     prerequisites: [
       { en: "An X Ads account.", ar: "حساب X Ads." },
-      { en: "A developer app with Ads API access and an OAuth2 user token.", ar: "تطبيق مطوّر بصلاحية Ads API وتوكن مستخدم OAuth2." },
+      {
+        en: "A developer app with Ads API access and an OAuth2 user token.",
+        ar: "تطبيق مطوّر بصلاحية Ads API وتوكن مستخدم OAuth2.",
+      },
     ],
     steps: [
-      { en: "developer.x.com → your app → Ads API.", ar: "developer.x.com → تطبيقك → Ads API." },
-      { en: "Complete OAuth2 and copy the token, then copy the account id from ads.x.com.", ar: "أكمل OAuth2 وانسخ التوكن ثم معرّف الحساب من ads.x.com." },
-      { en: "Paste both as TOKEN|account_id", ar: "الصق الاثنين بصيغة TOKEN|account_id" },
+      {
+        en: "developer.x.com → your app → Ads API.",
+        ar: "developer.x.com → تطبيقك → Ads API.",
+      },
+      {
+        en: "Complete OAuth2 and copy the token, then copy the account id from ads.x.com.",
+        ar: "أكمل OAuth2 وانسخ التوكن ثم معرّف الحساب من ads.x.com.",
+      },
+      {
+        en: "Paste both as TOKEN|account_id",
+        ar: "الصق الاثنين بصيغة TOKEN|account_id",
+      },
     ],
     verifyEn: "GET /12/accounts returns the ads account.",
     verifyAr: "GET /12/accounts يعيد الحساب الإعلاني.",
@@ -1014,11 +1174,20 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     credentialAr: "توكن تطبيق خاص (pat-…)",
     prerequisites: [
       { en: "A HubSpot portal.", ar: "بوابة هبسبوت." },
-      { en: "A private app with the CRM read scopes.", ar: "تطبيق خاص بصلاحيات قراءة CRM." },
+      {
+        en: "A private app with the CRM read scopes.",
+        ar: "تطبيق خاص بصلاحيات قراءة CRM.",
+      },
     ],
     steps: [
-      { en: "Settings → Integrations → Private apps → create an app.", ar: "الإعدادات → التكاملات → التطبيقات الخاصة → أنشئ تطبيقًا." },
-      { en: "Add crm.objects.contacts.read and crm.objects.deals.read, then copy the token.", ar: "أضف crm.objects.contacts.read وcrm.objects.deals.read ثم انسخ التوكن." },
+      {
+        en: "Settings → Integrations → Private apps → create an app.",
+        ar: "الإعدادات → التكاملات → التطبيقات الخاصة → أنشئ تطبيقًا.",
+      },
+      {
+        en: "Add crm.objects.contacts.read and crm.objects.deals.read, then copy the token.",
+        ar: "أضف crm.objects.contacts.read وcrm.objects.deals.read ثم انسخ التوكن.",
+      },
       { en: "Paste the token into the card.", ar: "الصق التوكن في الكارت." },
     ],
     verifyEn: "GET /crm/v3/objects/contacts?limit=1 returns a result list.",
@@ -1031,22 +1200,80 @@ export const INTEGRATION_PLAYBOOKS: IntegrationPlaybook[] = [
     providerId: "airtable",
     selfServe: true,
     connection: "token",
-    credentialEn: "Personal access token, base id and table id (TOKEN|app…|tbl…)",
+    credentialEn:
+      "Personal access token, base id and table id (TOKEN|app…|tbl…)",
     credentialAr: "توكن شخصي ومعرّف القاعدة والجدول (TOKEN|app…|tbl…)",
     prerequisites: [
-      { en: "An Airtable account with a base and a table.", ar: "حساب إيرتيبل بقاعدة وجدول." },
-      { en: "A personal access token holding data.records:read and schema.bases:read.", ar: "توكن شخصي بصلاحيات data.records:read وschema.bases:read." },
+      {
+        en: "An Airtable account with a base and a table.",
+        ar: "حساب إيرتيبل بقاعدة وجدول.",
+      },
+      {
+        en: "A personal access token holding data.records:read and schema.bases:read.",
+        ar: "توكن شخصي بصلاحيات data.records:read وschema.bases:read.",
+      },
     ],
     steps: [
-      { en: "airtable.com/create/tokens → create a token with both scopes.", ar: "airtable.com/create/tokens → أنشئ توكنًا بالصلاحيتين." },
-      { en: "Add the base to the token's access list.", ar: "أضف القاعدة إلى قائمة وصول التوكن." },
-      { en: "Paste token, base id app… and table id tbl… as TOKEN|app…|tbl…", ar: "الصق التوكن ومعرّف القاعدة app… والجدول tbl… بصيغة TOKEN|app…|tbl…" },
+      {
+        en: "airtable.com/create/tokens → create a token with both scopes.",
+        ar: "airtable.com/create/tokens → أنشئ توكنًا بالصلاحيتين.",
+      },
+      {
+        en: "Add the base to the token's access list.",
+        ar: "أضف القاعدة إلى قائمة وصول التوكن.",
+      },
+      {
+        en: "Paste token, base id app… and table id tbl… as TOKEN|app…|tbl…",
+        ar: "الصق التوكن ومعرّف القاعدة app… والجدول tbl… بصيغة TOKEN|app…|tbl…",
+      },
     ],
     verifyEn: "GET /v0/meta/bases returns the bases the token can read.",
     verifyAr: "GET /v0/meta/bases يعيد القواعد التي يقرأها التوكن.",
     limitsEn: "Reads only: bases and records.",
     limitsAr: "قراءة فقط: القواعد والسجلات.",
     docsUrl: "https://airtable.com/developers/web/api/introduction",
+  },
+  {
+    providerId: "lovable",
+    selfServe: true,
+    connection: "token",
+    credentialEn:
+      "Connect with Lovable, or a workspace API key (lov_…) optionally followed by |WORKSPACE_ID",
+    credentialAr:
+      "اتصال بزر لوفابل، أو مفتاح API لمساحة العمل (lov_…) ويمكن إضافة ‎|WORKSPACE_ID",
+    prerequisites: [
+      {
+        en: "A Lovable workspace on the Business or Enterprise plan (Lovable's API needs it).",
+        ar: "مساحة عمل في لوفابل على باقة Business أو Enterprise (يتطلبها API لوفابل).",
+      },
+      {
+        en: "For one-click connect: you approve read-only access on Lovable's consent screen.",
+        ar: "للاتصال بضغطة: توافق على صلاحيات القراءة فقط في شاشة موافقة لوفابل.",
+      },
+    ],
+    steps: [
+      {
+        en: "Press Connect and approve on Lovable; you come back connected.",
+        ar: "اضغط اتصال ووافق في لوفابل؛ ترجع وأنت متصل.",
+      },
+      {
+        en: "Or: Lovable → Workspace settings → API keys → create a key.",
+        ar: "أو: لوفابل ← إعدادات مساحة العمل ← API keys ← أنشئ مفتاحًا.",
+      },
+      {
+        en: "Paste the key, and add |WORKSPACE_ID to read that workspace's projects.",
+        ar: "الصق المفتاح، وأضف ‎|WORKSPACE_ID لقراءة مشاريع تلك المساحة.",
+      },
+    ],
+    verifyEn:
+      "GET /v1/token (API key) or the OAuth userinfo returns the signed-in account.",
+    verifyAr:
+      "GET /v1/token (مفتاح API) أو userinfo في OAuth يعيد الحساب المتصل.",
+    limitsEn:
+      "Reads only: workspaces and projects. Creating or editing projects stays in Lovable.",
+    limitsAr:
+      "قراءة فقط: مساحات العمل والمشاريع. إنشاء المشاريع وتعديلها يبقى داخل لوفابل.",
+    docsUrl: "https://docs.lovable.dev/integrations/lovable-api",
   },
 ];
 

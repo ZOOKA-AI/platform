@@ -42,7 +42,10 @@ export function safeFailureReason(
       /\b(access_token|refresh_token|id_token|client_secret|api_key|token|key|secret|password)=([^&\s]+)/gi,
       "$1=[redacted]"
     )
-    .replace(/[A-Za-z0-9_-]{3,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g, "[redacted-jwt]")
+    .replace(
+      /[A-Za-z0-9_-]{3,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g,
+      "[redacted-jwt]"
+    )
     .replace(/\s+/g, " ")
     .trim();
 
@@ -58,16 +61,27 @@ const SCOPES = [
   "https://www.googleapis.com/auth/webmasters.readonly",
 ].join(" ");
 
-type ServiceAccount = {
+interface ServiceAccount {
   client_email?: string;
   private_key?: string;
-};
+}
 
-export type ChannelRow = { label: string; sessions: number };
-export type PageRow = { path: string; views: number };
-export type QueryRow = { query: string; clicks: number; impressions: number; position: number };
+export interface ChannelRow {
+  label: string;
+  sessions: number;
+}
+export interface PageRow {
+  path: string;
+  views: number;
+}
+export interface QueryRow {
+  query: string;
+  clicks: number;
+  impressions: number;
+  position: number;
+}
 
-export type TrafficSnapshot = {
+export interface TrafficSnapshot {
   configured: boolean;
   reason?: string;
   generatedAt?: string;
@@ -92,14 +106,18 @@ export type TrafficSnapshot = {
     queries: QueryRow[];
   };
   error?: string;
-};
+}
 
 function readServiceAccount(): ServiceAccount | null {
   const raw = process.env.GOOGLE_GROWTH_SA_JSON;
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   try {
     const parsed = JSON.parse(raw) as ServiceAccount;
-    if (!parsed.client_email || !parsed.private_key) return null;
+    if (!parsed.client_email || !parsed.private_key) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -125,7 +143,7 @@ async function getAccessToken(sa: ServiceAccount): Promise<string> {
       aud: TOKEN_URL,
       iat: now,
       exp: now + 3600,
-    }),
+    })
   );
   const signer = createSign("RSA-SHA256");
   signer.update(`${header}.${claims}`);
@@ -154,17 +172,17 @@ async function getAccessToken(sa: ServiceAccount): Promise<string> {
   return payload.access_token;
 }
 
-type Ga4Response = {
+interface Ga4Response {
   rows?: Array<{
     dimensionValues?: Array<{ value?: string }>;
     metricValues?: Array<{ value?: string }>;
   }>;
-};
+}
 
 async function ga4Report(
   token: string,
   propertyId: string,
-  body: Record<string, unknown>,
+  body: Record<string, unknown>
 ): Promise<Ga4Response> {
   const response = await fetch(
     `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`,
@@ -177,7 +195,7 @@ async function ga4Report(
       body: JSON.stringify(body),
       // Chart data can be five minutes old; it is never used for billing or auth.
       next: { revalidate: 300 },
-    },
+    }
   );
 
   if (!response.ok) {
@@ -186,7 +204,7 @@ async function ga4Report(
   return (await response.json()) as Ga4Response;
 }
 
-type GscResponse = {
+interface GscResponse {
   rows?: Array<{
     keys?: string[];
     clicks?: number;
@@ -194,14 +212,14 @@ type GscResponse = {
     ctr?: number;
     position?: number;
   }>;
-};
+}
 
 async function gscQuery(
   token: string,
   site: string,
   startDate: string,
   endDate: string,
-  extra: Record<string, unknown>,
+  extra: Record<string, unknown>
 ): Promise<GscResponse> {
   const response = await fetch(
     `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(site)}/searchAnalytics/query`,
@@ -213,7 +231,7 @@ async function gscQuery(
       },
       body: JSON.stringify({ startDate, endDate, ...extra }),
       next: { revalidate: 300 },
-    },
+    }
   );
 
   if (!response.ok) {
@@ -281,7 +299,9 @@ async function resolveToken(organizationId?: string): Promise<ResolvedToken> {
   }
 }
 
-async function buildSnapshot(organizationId?: string): Promise<TrafficSnapshot> {
+async function buildSnapshot(
+  organizationId?: string
+): Promise<TrafficSnapshot> {
   const propertyId = process.env.GA4_PROPERTY_ID;
   const site = process.env.GSC_SITE ?? "sc-domain:zooka-ai.com";
 
@@ -348,7 +368,10 @@ async function buildSnapshot(organizationId?: string): Promise<TrafficSnapshot> 
 
     try {
       const [queryTotals, queryRows] = await Promise.all([
-        gscQuery(token, site, isoDate(-27), isoDate(-1), { dimensions: ["date"], rowLimit: 1 }),
+        gscQuery(token, site, isoDate(-27), isoDate(-1), {
+          dimensions: ["date"],
+          rowLimit: 1,
+        }),
         gscQuery(token, site, isoDate(-27), isoDate(-1), {
           dimensions: ["query"],
           rowLimit: 5,
@@ -360,10 +383,13 @@ async function buildSnapshot(organizationId?: string): Promise<TrafficSnapshot> 
         dimensions: ["date"],
         rowLimit: 100,
       });
-      const clicks = (daily.rows ?? []).reduce((sum, row) => sum + (row.clicks ?? 0), 0);
+      const clicks = (daily.rows ?? []).reduce(
+        (sum, row) => sum + (row.clicks ?? 0),
+        0
+      );
       const impressions = (daily.rows ?? []).reduce(
         (sum, row) => sum + (row.impressions ?? 0),
-        0,
+        0
       );
 
       snapshot.gsc = {

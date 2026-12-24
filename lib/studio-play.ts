@@ -10,9 +10,11 @@ export const winLines = [
 ];
 export type Mark = "X" | "O" | null;
 export function gameResult(board: Mark[]): "X" | "O" | "draw" | null {
-  for (const [a, b, c] of winLines)
-    if (board[a] && board[a] === board[b] && board[a] === board[c])
+  for (const [a, b, c] of winLines) {
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) {
       return board[a];
+    }
+  }
   return board.every(Boolean) ? "draw" : null;
 }
 export const creativeChallenges = [
@@ -76,7 +78,7 @@ export const creativeTemplates = [
     color: "#c6dbff",
     html: shell(
       "اختبر معلوماتك",
-      `<nav>مساحة التعلم / اختبار صغير</nav><h1>فضولك، أول خطوة.</h1><p>فكّر في الإجابة ثم افتح البطاقة. لا يوجد تصحيح آلي أو جمع بيانات.</p><details><summary>ما اللغة المستخدمة لتنسيق صفحات الويب؟</summary><p>CSS — تتحكم بالألوان والأبعاد والتخطيط.</p></details><details><summary>كيف تحمي مفاتيح API؟</summary><p>احتفظ بالمفاتيح السرية على الخادم، لا في كود المتصفح.</p></details><details><summary>هل ظهور التكامل يعني أنه يعمل؟</summary><p>لا. تحتاج تنفيذ العمليات والتفويض واختبار الاتصال.</p></details>`,
+      "<nav>مساحة التعلم / اختبار صغير</nav><h1>فضولك، أول خطوة.</h1><p>فكّر في الإجابة ثم افتح البطاقة. لا يوجد تصحيح آلي أو جمع بيانات.</p><details><summary>ما اللغة المستخدمة لتنسيق صفحات الويب؟</summary><p>CSS — تتحكم بالألوان والأبعاد والتخطيط.</p></details><details><summary>كيف تحمي مفاتيح API؟</summary><p>احتفظ بالمفاتيح السرية على الخادم، لا في كود المتصفح.</p></details><details><summary>هل ظهور التكامل يعني أنه يعمل؟</summary><p>لا. تحتاج تنفيذ العمليات والتفويض واختبار الاتصال.</p></details>"
     ),
   },
   {
@@ -87,7 +89,7 @@ export const creativeTemplates = [
     color: "#f4c9c1",
     html: shell(
       "ملتقى الأفكار",
-      `<nav>ملتقى الأفكار / دعوة توضيحية</nav><h1>أفكار تلتقي.<br>ومشاريع تبدأ.</h1><p>فعالية نموذجية — استبدل الموعد والمكان قبل إرسال الدعوة.</p><article><h2>الموعد والمكان</h2><p>ضع هنا اليوم والتاريخ والمدينة.</p></article><article><h2>البرنامج</h2><p>16:00 تعارف · 17:00 ورشة أفكار · 18:00 عرض المشاريع</p></article><details><summary>هل أحتاج خبرة؟</summary><p>اكتب هنا شروط المشاركة الفعلية.</p></details><details><summary>كيف أحجز؟</summary><p>أضف وسيلة الحجز الرسمية بعد إعدادها. هذا القالب لا يجمع حجوزات.</p></details>`,
+      "<nav>ملتقى الأفكار / دعوة توضيحية</nav><h1>أفكار تلتقي.<br>ومشاريع تبدأ.</h1><p>فعالية نموذجية — استبدل الموعد والمكان قبل إرسال الدعوة.</p><article><h2>الموعد والمكان</h2><p>ضع هنا اليوم والتاريخ والمدينة.</p></article><article><h2>البرنامج</h2><p>16:00 تعارف · 17:00 ورشة أفكار · 18:00 عرض المشاريع</p></article><details><summary>هل أحتاج خبرة؟</summary><p>اكتب هنا شروط المشاركة الفعلية.</p></details><details><summary>كيف أحجز؟</summary><p>أضف وسيلة الحجز الرسمية بعد إعدادها. هذا القالب لا يجمع حجوزات.</p></details>"
     ),
   },
   {
@@ -98,7 +100,7 @@ export const creativeTemplates = [
     color: "#e1dbb3",
     html: shell(
       "مقهى ورق",
-      `<nav><b>ورق.</b><a href="#coffee">القهوة</a><a href="#dessert">الحلوى</a></nav><h1>استراحة تستحقها.</h1><p>قائمة توضيحية — لا توجد طلبات أو مدفوعات متصلة.</p><section id="coffee"><h2>القهوة</h2><article><h3>قهوة اليوم</h3><p>مذاق متوازن وبداية هادئة.</p><small>ضع السعر الفعلي هنا</small></article><article><h3>لاتيه</h3><p>إسبريسو وحليب مخملي.</p><small>ضع السعر الفعلي هنا</small></article></section><section id="dessert"><h2>الحلوى</h2><article><h3>كيك منزلي</h3><p>أضف وصف المكونات ومعلومات الحساسية.</p></article></section><details><summary>معلومات الحساسية</summary><p>تحقق من المكونات الفعلية قبل نشر القائمة.</p></details>`,
+      `<nav><b>ورق.</b><a href="#coffee">القهوة</a><a href="#dessert">الحلوى</a></nav><h1>استراحة تستحقها.</h1><p>قائمة توضيحية — لا توجد طلبات أو مدفوعات متصلة.</p><section id="coffee"><h2>القهوة</h2><article><h3>قهوة اليوم</h3><p>مذاق متوازن وبداية هادئة.</p><small>ضع السعر الفعلي هنا</small></article><article><h3>لاتيه</h3><p>إسبريسو وحليب مخملي.</p><small>ضع السعر الفعلي هنا</small></article></section><section id="dessert"><h2>الحلوى</h2><article><h3>كيك منزلي</h3><p>أضف وصف المكونات ومعلومات الحساسية.</p></article></section><details><summary>معلومات الحساسية</summary><p>تحقق من المكونات الفعلية قبل نشر القائمة.</p></details>`
     ),
   },
 ];

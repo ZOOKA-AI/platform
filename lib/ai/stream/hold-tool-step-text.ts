@@ -12,7 +12,9 @@
  * finishes. The user sees tool cards (name, status, result) and the final answer only.
  */
 
-type Chunk = { type: string };
+interface Chunk {
+  type: string;
+}
 
 const TEXT_TYPES = new Set(["text-start", "text-delta", "text-end"]);
 const TOOL_TYPES = new Set(["tool-input-start", "tool-call"]);
@@ -24,7 +26,9 @@ export function holdToolStepText<T extends Chunk>(): TransformStream<T, T> {
 
   const release = (controller: TransformStreamDefaultController<T>) => {
     if (!stepHasTool) {
-      for (const chunk of held) controller.enqueue(chunk);
+      for (const chunk of held) {
+        controller.enqueue(chunk);
+      }
     }
     held = [];
   };
@@ -38,7 +42,9 @@ export function holdToolStepText<T extends Chunk>(): TransformStream<T, T> {
         return;
       }
       if (TEXT_TYPES.has(chunk.type)) {
-        if (stepHasTool) return; // text after a tool call in the same step is working notes too
+        if (stepHasTool) {
+          return; // text after a tool call in the same step is working notes too
+        }
         held.push(chunk);
         return;
       }
@@ -50,7 +56,9 @@ export function holdToolStepText<T extends Chunk>(): TransformStream<T, T> {
       }
       if (RELEASE_TYPES.has(chunk.type)) {
         release(controller);
-        if (chunk.type === "finish-step" || chunk.type === "start-step") stepHasTool = false;
+        if (chunk.type === "finish-step" || chunk.type === "start-step") {
+          stepHasTool = false;
+        }
         controller.enqueue(chunk);
         return;
       }

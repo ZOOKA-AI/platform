@@ -6,7 +6,9 @@ import { safeSameOriginPath } from "@/lib/auth/safe-callback";
 
 export function currentLanguagePath(): string {
   return (
-    safeSameOriginPath(`${window.location.pathname}${window.location.search}`) ?? "/"
+    safeSameOriginPath(
+      `${window.location.pathname}${window.location.search}`
+    ) ?? "/"
   );
 }
 
@@ -20,7 +22,9 @@ export function LanguageRouteSync({
   const searchParams = useSearchParams();
 
   useEffect(() => {
-    if (pathname === null || searchParams === null) return;
+    if (pathname === null || searchParams === null) {
+      return;
+    }
     // Read the visible URL after commit, preserving rewrites and query encoding.
     onChange(currentLanguagePath());
   }, [pathname, searchParams, onChange]);

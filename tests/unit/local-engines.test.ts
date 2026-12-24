@@ -27,18 +27,28 @@ describe("local engine readiness", () => {
     expect(readiness.blocked).toBeNull();
   });
 
-  it.each(["ffmpeg", "ffprobe"])("blocks when only %s fails its probe", async (failed) => {
-    const calls: string[] = [];
-    const readiness = await localMediaReadiness({
-      runner: async (command, args) => {
-        calls.push(`${command} ${args.join(" ")}`);
-        if (command === failed) throw new Error("probe failed");
-      },
-    });
-    expect(readiness.ready).toBe(false);
-    expect(readiness.detail).toContain(failed);
-    expect(calls).toEqual(expect.arrayContaining(["ffmpeg -hide_banner -version", "ffprobe -hide_banner -version"]));
-  });
+  it.each(["ffmpeg", "ffprobe"])(
+    "blocks when only %s fails its probe",
+    async (failed) => {
+      const calls: string[] = [];
+      const readiness = await localMediaReadiness({
+        runner: async (command, args) => {
+          calls.push(`${command} ${args.join(" ")}`);
+          if (command === failed) {
+            throw new Error("probe failed");
+          }
+        },
+      });
+      expect(readiness.ready).toBe(false);
+      expect(readiness.detail).toContain(failed);
+      expect(calls).toEqual(
+        expect.arrayContaining([
+          "ffmpeg -hide_banner -version",
+          "ffprobe -hide_banner -version",
+        ])
+      );
+    }
+  );
 
   it("probes once and reuses the cached answer", async () => {
     let calls = 0;
@@ -53,7 +63,8 @@ describe("local engine readiness", () => {
 
   it("distinguishes a failing binary from a missing one", async () => {
     const state = await probeLocalEngine("piper", {
-      runner: () => Promise.reject(new Error("command failed with exit code 2")),
+      runner: () =>
+        Promise.reject(new Error("command failed with exit code 2")),
     });
     expect(state.ready).toBe(false);
     expect(state.detail).toContain("probe failed");

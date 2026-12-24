@@ -1,13 +1,23 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isUserId, platformRoleSatisfies } from "@/lib/auth/platform-role-policy";
+import {
+  isUserId,
+  platformRoleSatisfies,
+} from "@/lib/auth/platform-role-policy";
 
 const state = vi.hoisted(() => ({
-  session: null as null | { user: { id?: string; email?: string; organizationRole?: string; platformRole?: string } },
+  session: null as null | {
+    user: {
+      id?: string;
+      email?: string;
+      organizationRole?: string;
+      platformRole?: string;
+    };
+  },
   roleRows: [] as Array<{ role: string }>,
   lookupThrows: false,
-  audits: [] as Array<Record<string, unknown>>,
+  audits: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/app/(auth)/auth", () => ({ auth: async () => state.session }));
@@ -17,7 +27,9 @@ vi.mock("@/lib/db/queries", () => ({
       from: () => ({
         where: () => ({
           limit: async () => {
-            if (state.lookupThrows) throw new Error('relation "PlatformRole" does not exist');
+            if (state.lookupThrows) {
+              throw new Error('relation "PlatformRole" does not exist');
+            }
             return state.roleRows;
           },
         }),
@@ -49,7 +61,16 @@ describe("platform role policy", () => {
     expect(platformRoleSatisfies("super_admin", "super_admin")).toBe(true);
     expect(platformRoleSatisfies("admin", "admin")).toBe(true);
     expect(platformRoleSatisfies("admin", "super_admin")).toBe(false);
-    for (const held of ["owner", "member", "SUPER_ADMIN", "", null, undefined, 2, {}]) {
+    for (const held of [
+      "owner",
+      "member",
+      "SUPER_ADMIN",
+      "",
+      null,
+      undefined,
+      2,
+      {},
+    ]) {
       expect(platformRoleSatisfies(held, "admin")).toBe(false);
     }
   });
@@ -70,7 +91,11 @@ describe("requirePlatformRole", () => {
   it("denies a workspace owner with no platform grant, and audits the denial", async () => {
     state.session = { user: { id: ID, organizationRole: "owner" } };
     expect(await requirePlatformRole("admin", "admin.page")).toBeNull();
-    expect(state.audits[0]).toMatchObject({ action: "admin.page", outcome: "denied", actorUserId: ID });
+    expect(state.audits[0]).toMatchObject({
+      action: "admin.page",
+      outcome: "denied",
+      actorUserId: ID,
+    });
   });
 
   it("ignores a forged platform role claim in the session", async () => {
@@ -81,14 +106,19 @@ describe("requirePlatformRole", () => {
   it("allows an admin grant for admin, and refuses it for super_admin", async () => {
     state.session = { user: { id: ID } };
     state.roleRows = [{ role: "admin" }];
-    expect(await requirePlatformRole("admin", "t")).toMatchObject({ userId: ID, role: "admin" });
+    expect(await requirePlatformRole("admin", "t")).toMatchObject({
+      userId: ID,
+      role: "admin",
+    });
     expect(await requirePlatformRole("super_admin", "t")).toBeNull();
   });
 
   it("allows super_admin everywhere and audits when asked", async () => {
     state.session = { user: { id: ID } };
     state.roleRows = [{ role: "super_admin" }];
-    expect(await requirePlatformRole("super_admin", "x", { auditAllowed: true })).toMatchObject({
+    expect(
+      await requirePlatformRole("super_admin", "x", { auditAllowed: true })
+    ).toMatchObject({
       role: "super_admin",
     });
     expect(state.audits[0]).toMatchObject({ action: "x", outcome: "allowed" });

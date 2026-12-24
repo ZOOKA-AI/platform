@@ -1,13 +1,13 @@
-import type { Lang } from "@/lib/i18n";
 import { isToolInputValidationError } from "@/lib/ai/tool-input-error";
+import type { Lang } from "@/lib/i18n";
 
-type ProviderEnvironment = {
+interface ProviderEnvironment {
   aiGatewayApiKey?: string;
   geminiApiKey?: string;
   groqApiKey?: string;
   vercel?: string;
   isTest?: boolean;
-};
+}
 
 export function getMissingModelProviderMessage(
   lang: Lang,
@@ -97,7 +97,9 @@ export function logModelProviderFailure(
     modelId,
     errorName: isToolInputValidationError(error)
       ? "AI_InvalidToolInputError"
-      : typeof name === "string" ? name : "unknown",
+      : typeof name === "string"
+        ? name
+        : "unknown",
     statusCode: getStatusCode(error),
   });
 }

@@ -12,6 +12,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const calls = vi.hoisted(() => ({
   ran: [] as string[],
   fail: new Set<string>(),
+  abortAt: null as string | null,
+  controller: null as AbortController | null,
   payloads: {} as Record<string, Record<string, unknown>>,
 }));
 
@@ -27,6 +29,9 @@ function stub(name: string, readOnly = true) {
     async run(context: { payload: Record<string, unknown> }) {
       calls.ran.push(name);
       calls.payloads[name] = context.payload;
+      if (calls.abortAt === name) {
+        calls.controller?.abort();
+      }
       return calls.fail.has(name)
         ? { ok: false, summary: `${name} failed`, error: "boom" }
         : { ok: true, summary: `${name} ok`, evidence: { name } };
@@ -62,14 +67,15 @@ interface LooseResult {
 
 function run(
   payload: Record<string, unknown>,
-  allowedTools: unknown
+  allowedTools: unknown,
+  signal = new AbortController().signal
 ): Promise<LooseResult> {
   return skillRun.run({
     organizationId: "org-a",
     agentId: "agent-1",
     taskId: "task-1",
     payload,
-    signal: new AbortController().signal,
+    signal,
     fetchImpl: fetch,
     allowedTools,
   });
@@ -78,6 +84,8 @@ function run(
 beforeEach(() => {
   calls.ran = [];
   calls.fail = new Set();
+  calls.abortAt = null;
+  calls.controller = null;
   calls.payloads = {};
 });
 
@@ -166,6 +174,40 @@ describe("skill_run reports honestly", () => {
   });
 });
 
+describe("skill_run rejects interrupted results", () => {
+  test.each([
+    ["platform-audit", "connector_status", AUDIT_TOOLS],
+    ["connector-probe-matrix", "connector_status", ["connector_status"]],
+    ["platform-audit", "vercel_deployment_inspect", AUDIT_TOOLS.slice(0, 2)],
+  ] as const)(
+    "rejects a late successful step in %s (%s)",
+    async (skillId, abortAt, expected) => {
+      calls.controller = new AbortController();
+      calls.abortAt = abortAt;
+      const result = await run(
+        { skillId },
+        ["skill_run", ...AUDIT_TOOLS],
+        calls.controller.signal
+      );
+      expect(result).toMatchObject({ ok: false, error: "aborted" });
+      expect(result.evidence).toBeUndefined();
+      expect(calls.ran).toEqual(expected);
+    }
+  );
+
+  test("a pre-aborted skill runs no tools", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const result = await run(
+      { skillId: "platform-audit" },
+      ["skill_run", ...AUDIT_TOOLS],
+      controller.signal
+    );
+    expect(result).toMatchObject({ ok: false, error: "aborted" });
+    expect(calls.ran).toEqual([]);
+  });
+});
+
 describe("each step gets the same payload a direct task would", () => {
   test("defaults apply and undeclared keys are dropped", async () => {
     await run(
@@ -191,7 +233,9 @@ describe("each step gets the same payload a direct task would", () => {
 describe("skill_run is a read, not a spend", () => {
   test("it needs no approval and is not classed as spending", async () => {
     vi.doUnmock("@/lib/agents/worker");
-    const { permissionsForTool, permissionsRequiringApproval } = await import("@/lib/agents/agent-tools");
+    const { permissionsForTool, permissionsRequiringApproval } = await import(
+      "@/lib/agents/agent-tools"
+    );
     expect(permissionsForTool("skill_run")).toEqual(["read"]);
     expect(permissionsRequiringApproval("skill_run", {}, null)).toEqual([]);
   });

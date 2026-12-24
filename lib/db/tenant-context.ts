@@ -18,12 +18,14 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export type CommanderDb = unknown;
 
 /** A transaction owner closes this only after COMMIT or ROLLBACK settles. */
-export type CommanderDbLifetime = { active: boolean };
+export interface CommanderDbLifetime {
+  active: boolean;
+}
 
-type CommanderDbContext = {
+interface CommanderDbContext {
   db: CommanderDb;
   lifetime: CommanderDbLifetime;
-};
+}
 
 const storage = new AsyncLocalStorage<CommanderDbContext>();
 
@@ -47,12 +49,14 @@ export function commanderContextEnded(): boolean {
 export async function runWithCommanderDb<T>(
   db: CommanderDb,
   work: () => Promise<T>,
-  lifetime?: CommanderDbLifetime,
+  lifetime?: CommanderDbLifetime
 ): Promise<T> {
   const ownedLifetime = lifetime ?? { active: true };
   try {
     return await storage.run({ db, lifetime: ownedLifetime }, work);
   } finally {
-    if (!lifetime) ownedLifetime.active = false;
+    if (!lifetime) {
+      ownedLifetime.active = false;
+    }
   }
 }

@@ -22,11 +22,11 @@ const getActionText = (
   }
 };
 
-type DocumentToolResultProps = {
+interface DocumentToolResultProps {
   type: "create" | "update" | "request-suggestions";
   result: { id: string; title: string; kind: ArtifactKind };
   isReadonly: boolean;
-};
+}
 
 function PureDocumentToolResult({
   type,
@@ -37,7 +37,7 @@ function PureDocumentToolResult({
 
   return (
     <button
-      className="flex w-fit cursor-pointer flex-row items-start gap-3 rounded-xl border bg-background px-3 py-2"
+      className="bg-background flex w-fit cursor-pointer flex-row items-start gap-3 rounded-xl border px-3 py-2"
       onClick={(event) => {
         if (isReadonly) {
           toast.error(
@@ -58,7 +58,10 @@ function PureDocumentToolResult({
         setArtifact((currentArtifact) => ({
           documentId: result.id,
           kind: result.kind,
-          content: currentArtifact.documentId === result.id ? currentArtifact.content : "",
+          content:
+            currentArtifact.documentId === result.id
+              ? currentArtifact.content
+              : "",
           title: result.title,
           isVisible: true,
           status: "idle",
@@ -67,7 +70,7 @@ function PureDocumentToolResult({
       }}
       type="button"
     >
-      <div className="mt-1 text-muted-foreground">
+      <div className="text-muted-foreground mt-1">
         {type === "create" ? (
           <FileIcon />
         ) : type === "update" ? (
@@ -85,14 +88,14 @@ function PureDocumentToolResult({
 
 export const DocumentToolResult = memo(PureDocumentToolResult, () => true);
 
-type DocumentToolCallProps = {
+interface DocumentToolCallProps {
   type: "create" | "update" | "request-suggestions";
   args:
     | { title: string; kind: ArtifactKind } // for create
     | { id: string; description: string } // for update
     | { documentId: string }; // for request-suggestions
   isReadonly: boolean;
-};
+}
 
 function PureDocumentToolCall({
   type,

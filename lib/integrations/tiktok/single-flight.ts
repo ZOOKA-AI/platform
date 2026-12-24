@@ -14,7 +14,10 @@
 
 const inFlight = new Map<string, Promise<unknown>>();
 
-export function runExclusive<T>(key: string, work: () => Promise<T>): Promise<T> {
+export function runExclusive<T>(
+  key: string,
+  work: () => Promise<T>
+): Promise<T> {
   const existing = inFlight.get(key);
   if (existing) {
     return existing as Promise<T>;

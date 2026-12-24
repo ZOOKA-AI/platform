@@ -23,12 +23,12 @@ export const SUBSCRIPTION_GRACE_DAYS = 3;
 /** How long the entitlement read waits for Stripe before falling back to the row. */
 export const STRIPE_READ_TIMEOUT_MS = 2500;
 
-export type SubscriptionSnapshot = {
+export interface SubscriptionSnapshot {
   plan: string;
   status: string;
   periodEnd: Date | string | null;
   externalSubscriptionId?: string | null;
-};
+}
 
 /** The part of a Stripe subscription that decides entitlement. */
 export type StripeSubscriptionState = {
@@ -36,7 +36,7 @@ export type StripeSubscriptionState = {
   currentPeriodEnd: Date | string | null;
 } | null;
 
-export type EntitlementDecision = {
+export interface EntitlementDecision {
   entitled: boolean;
   reason:
     | "current"
@@ -50,7 +50,7 @@ export type EntitlementDecision = {
    * The caller should reconcile with Stripe before trusting the answer.
    */
   needsReconcile: boolean;
-};
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -123,7 +123,10 @@ export function decideSubscriptionEntitlement({
  * treats as the row's own state plus the grace window.
  */
 const STATE_CACHE_MS = 10 * 60 * 1000;
-const stateCache = new Map<string, { at: number; value: StripeSubscriptionState }>();
+const stateCache = new Map<
+  string,
+  { at: number; value: StripeSubscriptionState }
+>();
 
 /** Test hook: forget cached Stripe answers. */
 export function clearStripeStateCache() {
@@ -143,7 +146,10 @@ export async function readStripeSubscriptionState(
   if (hit && Date.now() - hit.at < STATE_CACHE_MS) {
     return hit.value;
   }
-  const value = await readStripeSubscriptionStateUncached(externalSubscriptionId, timeoutMs);
+  const value = await readStripeSubscriptionStateUncached(
+    externalSubscriptionId,
+    timeoutMs
+  );
   if (value) {
     stateCache.set(externalSubscriptionId, { at: Date.now(), value });
   }
@@ -160,7 +166,9 @@ async function readStripeSubscriptionStateUncached(
     const read = stripe.subscriptions.retrieve(externalSubscriptionId);
     const subscription = await Promise.race([
       read,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+      new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), timeoutMs)
+      ),
     ]);
     if (!subscription) {
       read.catch(() => undefined);
@@ -177,7 +185,8 @@ async function readStripeSubscriptionStateUncached(
       .map((item) => item.current_period_end)
       .filter((value): value is number => typeof value === "number");
     const periodEndSeconds =
-      shape.current_period_end ?? (itemEnds.length > 0 ? Math.max(...itemEnds) : undefined);
+      shape.current_period_end ??
+      (itemEnds.length > 0 ? Math.max(...itemEnds) : undefined);
     return {
       status: subscription.status,
       currentPeriodEnd: periodEndSeconds

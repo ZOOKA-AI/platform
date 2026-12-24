@@ -1,11 +1,15 @@
 import { tool } from "ai";
 import { z } from "zod";
-
-import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { createTask, getTask, listTasks } from "@/lib/agents/command-center";
-import { executionReport } from "@/lib/agents/worker";
+import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { liveExecutorCount } from "@/lib/agents/executor-liveness";
 import { completedSkillSnapshot } from "@/lib/agents/skill-snapshot";
-import { declaredTaskPayload, type DeclaredTaskPayload } from "@/lib/agents/tool-payload";
+import {
+  type DeclaredTaskPayload,
+  declaredTaskPayload,
+} from "@/lib/agents/tool-payload";
+import { executionReport } from "@/lib/agents/worker";
+import { checkStuckTasks } from "@/lib/ops/owner-alerts";
 
 /**
  * The bridge between a conversation and real work.
@@ -29,25 +33,38 @@ export function createCommanderTools(input: {
   const createdBy = `user:${input.userId.slice(0, 8)}`;
 
   /** Every task read goes through the tenant scope, never the shared handle. */
-  const scoped = <T,>(work: () => Promise<T>) => withCommanderScope(input.organizationId, work, input.userId);
+  const scoped = <T>(work: () => Promise<T>) =>
+    withCommanderScope(input.organizationId, work, input.userId);
 
   return {
     createExecutionTask: tool({
       description:
-        "Put real work into this workspace's execution queue, where an agent claims and runs it. Use it whenever the user asks for something to be done rather than explained. It returns the created task's id and its true status, which is always 'pending' at this point: nothing has run yet, so never report the work as finished after calling this. Tell the user the task is queued and give them the id.",
+        "Put real work into this workspace's execution queue, where an agent claims and runs it. Use it whenever the user asks for something to be done rather than explained and no permitted direct tool does that work; prefer the direct tool when one does. For an existing task or approval follow-up, use getExecutionStatus instead of creating a duplicate. Never include a raw credential in the title, instruction, or payload. It returns the created task's id and its true status, which is always 'pending' at this point, and output: null because nothing has run yet: never report the work as finished, never show an output or result for it, and tell the user the task is queued and give them the id. When it returns ok: false with reason no_live_executor, no task was created: say plainly that the work was not run and not queued, and give the reason.",
       inputSchema: z.object({
-        title: z.string().min(3).max(200).describe("Short imperative title, e.g. 'Run the test suite'"),
+        title: z
+          .string()
+          .min(3)
+          .max(200)
+          .describe("Short imperative title, e.g. 'Run the test suite'"),
         instruction: z
           .string()
           .min(10)
           .max(4000)
-          .describe("What must be done, precisely enough for another agent to execute without asking"),
+          .describe(
+            "The requested supported operation and scope, without passwords, access tokens, or other raw credentials"
+          ),
         priority: z.enum(["low", "normal", "high", "critical"]).optional(),
         approvalRequired: z
           .boolean()
           .optional()
-          .describe("True for anything that changes production, spends money or touches credentials"),
-        payload: declaredTaskPayload.optional().describe("Declare an explicitly requested GitHub access probe by secret name, or load_skill with an ordered list of workspace skill names. Never include a credential value."),
+          .describe(
+            "True for anything that changes production, spends money or touches credentials"
+          ),
+        payload: declaredTaskPayload
+          .optional()
+          .describe(
+            "Declare an explicitly requested GitHub access probe by secret name, or load_skill with an ordered list of workspace skill names. Never include a credential value."
+          ),
       }),
       execute: async ({
         title,
@@ -69,8 +86,55 @@ export function createCommanderTools(input: {
               "Only the workspace owner or an admin can create execution tasks. Explain this to the user; do not claim the work was queued.",
           };
         }
-        if (payload !== undefined && !declaredTaskPayload.safeParse(payload).success) {
+        if (
+          payload !== undefined &&
+          !declaredTaskPayload.safeParse(payload).success
+        ) {
           return { ok: false, error: "Invalid execution task payload." };
+        }
+        // A task nobody can claim is not "queued", it is lost: check for a live executor first.
+        // Tasks left pending with nobody to claim them alert the owner (throttled per instance).
+        checkStuckTasks().catch(() => undefined);
+        let liveExecutors = 0;
+        try {
+          liveExecutors = await scoped(() =>
+            liveExecutorCount(input.organizationId)
+          );
+        } catch {
+          liveExecutors = 0;
+        }
+        // No external worker: the app can still run a task that names one of its own tools,
+        // as an agent of this workspace that is allowed that tool.
+        let inProcessTool: string | null = null;
+        if (liveExecutors === 0) {
+          try {
+            const dispatch = await import("@/lib/agents/in-process-dispatch");
+            const tool = dispatch.namedWorkerTool(
+              title,
+              instruction,
+              payload as Record<string, unknown> | undefined
+            );
+            if (
+              tool &&
+              (await scoped(() =>
+                dispatch.canRunInProcess(input.organizationId, tool)
+              ))
+            ) {
+              inProcessTool = tool;
+            }
+          } catch {
+            inProcessTool = null;
+          }
+        }
+        if (liveExecutors === 0 && !inProcessTool) {
+          return {
+            ok: false,
+            queued: false,
+            reason: "no_live_executor",
+            output: null,
+            error:
+              "No task was created: no execution agent or worker has reported in for this workspace in the last 10 minutes, so nothing could pick the work up. Tell the user the work was NOT run and NOT queued; do not show any output or claim a result. If the request was to run code, say that code execution is not available here right now.",
+          };
         }
         const task = await scoped(() =>
           createTask({
@@ -79,19 +143,34 @@ export function createCommanderTools(input: {
             instruction,
             priority: priority ?? "normal",
             approvalRequired: approvalRequired ?? false,
-            payload: payload ?? null,
+            payload:
+              inProcessTool && !payload
+                ? { tool: inProcessTool }
+                : (payload ?? null),
             createdBy,
           })
         );
+        if (inProcessTool) {
+          const dispatch = await import("@/lib/agents/in-process-dispatch");
+          dispatch.startInBackground(
+            input.organizationId,
+            task.id,
+            input.userId
+          );
+        }
         return {
           ok: true,
           taskId: task.id,
           status: task.status,
           approvalRequired: task.approvalRequired,
+          // Nothing has run, so there is no output; an explicit null leaves no gap to fill in.
+          output: null,
           // Spelled out so the model has no room to describe this as finished.
           note: task.approvalRequired
             ? "Queued and gated: it will not run until an owner or admin approves it in the Commander approvals screen."
-            : "Queued. No agent has run it yet; this status comes from the database.",
+            : inProcessTool
+              ? "Queued inside the app: it starts now if this workspace is below its limit of running tasks, otherwise it waits for the next scheduler pass. Nothing has finished yet: read getExecutionStatus before saying it is done."
+              : "Queued. No agent has run it yet; this status comes from the database.",
         };
       },
     }),
@@ -100,10 +179,15 @@ export function createCommanderTools(input: {
       description:
         "Read the true current state of one execution task from the database. Use it before telling the user whether their work is done, failed, blocked or still waiting, and quote the status you were given rather than the one you expected.",
       inputSchema: z.object({
-        taskId: z.string().uuid().describe("The task id returned by createExecutionTask"),
+        taskId: z
+          .string()
+          .uuid()
+          .describe("The task id returned by createExecutionTask"),
       }),
       execute: async ({ taskId }: { taskId: string }) => {
-        const task = await scoped(() => getTask({ organizationId: input.organizationId, taskId }));
+        const task = await scoped(() =>
+          getTask({ organizationId: input.organizationId, taskId })
+        );
         if (!task) {
           return {
             ok: false,
@@ -114,7 +198,9 @@ export function createCommanderTools(input: {
         // Same scope as the task read above. The first version called this on the
         // shared handle, which is a cross-tenant read in production and a hard
         // failure under enforced row-level security.
-        const run = await scoped(() => executionReport(input.organizationId, task.id));
+        const run = await scoped(() =>
+          executionReport(input.organizationId, task.id)
+        );
         const skillSnapshot = completedSkillSnapshot(task, run);
         return {
           ok: true,
@@ -148,9 +234,19 @@ export function createCommanderTools(input: {
           .describe("Optional filter by state"),
         limit: z.number().int().min(1).max(25).optional(),
       }),
-      execute: async ({ status, limit }: { status?: string; limit?: number }) => {
+      execute: async ({
+        status,
+        limit,
+      }: {
+        status?: string;
+        limit?: number;
+      }) => {
         const tasks = await scoped(() =>
-          listTasks({ organizationId: input.organizationId, status, limit: limit ?? 10 })
+          listTasks({
+            organizationId: input.organizationId,
+            status,
+            limit: limit ?? 10,
+          })
         );
         return {
           ok: true,

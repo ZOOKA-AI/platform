@@ -3,8 +3,8 @@ import "server-only";
 import { sql } from "drizzle-orm";
 
 import { limited } from "@/lib/admin/db-limit";
-import { adminDb } from "@/lib/db/queries";
 import { asFiniteNumber } from "@/lib/admin/format";
+import { adminDb } from "@/lib/db/queries";
 
 /**
  * The workspace section's fifteen counts in one round trip.
@@ -18,7 +18,7 @@ import { asFiniteNumber } from "@/lib/admin/format";
  * tables, so each predicate is written for its own column instead of casting the column to text
  * (which would throw the index away).
  */
-export type WorkspaceCounts = {
+export interface WorkspaceCounts {
   members: number;
   newMembersToday: number;
   chats: number;
@@ -34,12 +34,16 @@ export type WorkspaceCounts = {
   browserSessions: number;
   mailMessages: number;
   usageEvents: number;
-};
+}
 
 const TIMEOUT_MS = 8000;
 
-export async function readWorkspaceCounts(organizationId: string, today: Date): Promise<WorkspaceCounts> {
-  const query = limited(() => adminDb().execute(sql`
+export async function readWorkspaceCounts(
+  organizationId: string,
+  today: Date
+): Promise<WorkspaceCounts> {
+  const query = limited(() =>
+    adminDb().execute(sql`
     select
       (select count(*) from "OrganizationMember" where "organizationId" = ${organizationId}::uuid)::int as "members",
       (select count(*) from "OrganizationMember" where "organizationId" = ${organizationId}::uuid and "createdAt" >= ${today})::int as "newMembersToday",
@@ -56,14 +60,16 @@ export async function readWorkspaceCounts(organizationId: string, today: Date): 
       (select count(*) from "BrowserSession" where "organizationId" = ${organizationId})::int as "browserSessions",
       (select count(*) from "MailMessage" where "organizationId" = ${organizationId}::uuid)::int as "mailMessages",
       (select count(*) from "UsageEvent" where "organizationId" = ${organizationId}::uuid)::int as "usageEvents"
-  `));
+  `)
+  );
 
   const row = await withTimeout(query, "workspace counts");
   const first = (row as unknown as Record<string, unknown>[])[0] ?? {};
 
   // Every field goes through the same guard as the screen: a driver that returns a string, or a
   // column that arrives null, becomes 0 here rather than NaN three layers up.
-  const at = (key: keyof WorkspaceCounts): number => asFiniteNumber(first[key]) ?? 0;
+  const at = (key: keyof WorkspaceCounts): number =>
+    asFiniteNumber(first[key]) ?? 0;
 
   return {
     members: at("members"),

@@ -2,13 +2,18 @@ import "server-only";
 
 import type postgres from "postgres";
 import { settleInternalExecution } from "@/lib/saas/internal-execution-budget";
-import { REALTIME_PREFERRED_MODEL, realtimeTokenCostMicros } from "./realtime-pricing";
-import { totalRealtimeProviderUsage } from "./realtime-provider-usage";
+import {
+  REALTIME_PREFERRED_MODEL,
+  realtimeTokenCostMicros,
+} from "./realtime-pricing";
 import { hangUpRealtimeCall } from "./realtime-provider";
+import { totalRealtimeProviderUsage } from "./realtime-provider-usage";
 import type { RealtimeSideband } from "./realtime-sideband";
 
 /** A read-only check of the grants required before an internal provider call. */
-export async function realtimeLedgerCanTrackCalls(sql: postgres.Sql): Promise<boolean> {
+export async function realtimeLedgerCanTrackCalls(
+  sql: postgres.Sql
+): Promise<boolean> {
   const [status] = await sql<{ ready: boolean }[]>`
     SELECT
       has_table_privilege('public."InternalExecutionBudget"', 'SELECT')
@@ -33,7 +38,9 @@ export function realtimeDeadlineSupervisor(sql: postgres.Sql) {
           AND "dispatchStartedAt" IS NOT NULL AND "liveDeadlineAt" IS NULL
         RETURNING "operationId"
       `;
-      if (!row) throw new Error("Realtime deadline could not be registered.");
+      if (!row) {
+        throw new Error("Realtime deadline could not be registered.");
+      }
     },
     async attach(operationId: string, callId: string) {
       const [row] = await sql`
@@ -42,19 +49,29 @@ export function realtimeDeadlineSupervisor(sql: postgres.Sql) {
           AND "liveDeadlineAt" IS NOT NULL AND "liveCallId" IS NULL
         RETURNING "operationId"
       `;
-      if (!row) throw new Error("Realtime call could not be attached to its deadline.");
+      if (!row) {
+        throw new Error("Realtime call could not be attached to its deadline.");
+      }
     },
   };
 }
 
-async function confirmRealtimeHangup(callId: string, apiKey: string, fetcher: typeof fetch) {
+async function confirmRealtimeHangup(
+  callId: string,
+  apiKey: string,
+  fetcher: typeof fetch
+) {
   await hangUpRealtimeCall(callId, apiKey, (url, options) =>
-    fetcher(url, { ...options, signal: AbortSignal.timeout(5_000) })
+    fetcher(url, { ...options, signal: AbortSignal.timeout(5000) })
   );
 }
 
 /** Run from the persistent worker. Failed confirmations remain due for another tick. */
-export async function closeDueRealtimeCall(sql: postgres.Sql, apiKey: string, fetcher = fetch) {
+export async function closeDueRealtimeCall(
+  sql: postgres.Sql,
+  apiKey: string,
+  fetcher = fetch
+) {
   return sql.begin(async (tx) => {
     const [call] = await tx<{ operationId: string; liveCallId: string }[]>`
       SELECT "operationId", "liveCallId" FROM public."InternalExecutionBudget"
@@ -63,7 +80,9 @@ export async function closeDueRealtimeCall(sql: postgres.Sql, apiKey: string, fe
       ORDER BY "liveDeadlineAt", "operationId"
       LIMIT 1 FOR UPDATE SKIP LOCKED
     `;
-    if (!call) return false;
+    if (!call) {
+      return false;
+    }
 
     await confirmRealtimeHangup(call.liveCallId, apiKey, fetcher);
     await tx`
@@ -83,13 +102,17 @@ async function reconcileClosedRealtimeCall(
   capture: ProviderCapture
 ) {
   const usage = totalRealtimeProviderUsage(capture);
-  if (!usage) return false;
+  if (!usage) {
+    return false;
+  }
 
   const [call] = await sql<{ operationId: string }[]>`
     SELECT "operationId" FROM public."InternalExecutionBudget"
     WHERE "service" = 'live' AND "liveCallId" = ${callId} AND "liveEndedAt" IS NOT NULL
   `;
-  if (!call) return false;
+  if (!call) {
+    return false;
+  }
   return settleInternalExecution(sql, {
     operationId: call.operationId,
     actualMicros: realtimeTokenCostMicros(REALTIME_PREFERRED_MODEL, usage),
@@ -111,8 +134,12 @@ export async function closeCapturedRealtimeCall(
         AND "liveCallId" = ${call.callId}
       FOR UPDATE
     `;
-    if (!tracked) return "missing";
-    if (tracked.ended) return "already_ended";
+    if (!tracked) {
+      return "missing";
+    }
+    if (tracked.ended) {
+      return "already_ended";
+    }
 
     await confirmRealtimeHangup(call.callId, apiKey, fetcher);
     // A clean close observed before the acknowledgement cannot prove that
@@ -139,7 +166,7 @@ export async function closeCapturedRealtimeCall(
   }
 
   // Drain the provider's final usage outside the database transaction.
-  const timer = setTimeout(() => call.sideband.close(), 5_000);
+  const timer = setTimeout(() => call.sideband.close(), 5000);
   try {
     const capture = await call.sideband.result;
     if (!capture.cleanClose || capture.events.length === 0) {
@@ -160,9 +187,11 @@ export async function closeCapturedRealtimeCall(
 }
 
 /** Bound each pass so a backlog cannot starve periodic work. */
-export async function drainDueRealtimeCalls(closeNext: () => Promise<boolean>): Promise<number> {
+export async function drainDueRealtimeCalls(
+  closeNext: () => Promise<boolean>
+): Promise<number> {
   let closed = 0;
-  while (closed < 4 && await closeNext()) {
+  while (closed < 4 && (await closeNext())) {
     closed++;
   }
   return closed;

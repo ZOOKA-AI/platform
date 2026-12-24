@@ -36,10 +36,6 @@
   text-decoration: none;
   color: inherit;
 }
-.studio button:disabled {
-  cursor: wait;
-  opacity: 0.5;
-}
 .studio :is(button, a, input, textarea, select):focus-visible {
   outline: 2px solid var(--mint);
   outline-offset: 4px;
@@ -317,9 +313,6 @@
   letter-spacing: -1.5px;
   margin: 12px 0;
 }
-.welcome h1 span {
-  color: var(--mint);
-}
 .welcome p {
   color: var(--muted);
   font-size: 12px;
@@ -394,9 +387,6 @@
   gap: 5px;
   align-items: center;
 }
-.commandFooter span:last-child {
-  margin-inline-start: auto;
-}
 .quickGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -444,12 +434,6 @@
   display: block;
   font-size: 14px;
   font-weight: 500;
-}
-.quickCard > span:not(.tileIcon) {
-  display: block;
-  font-size: 10px;
-  color: var(--muted);
-  margin-top: 3px;
 }
 .cardArrow {
   position: absolute;
@@ -525,9 +509,6 @@
   text-decoration: none;
   transition: transform 0.15s;
 }
-.templateActions a:hover {
-  transform: translateY(-1px);
-}
 .templateChatAction {
   background: var(--mint);
   border-color: var(--mint) !important;
@@ -544,14 +525,6 @@
   overflow: hidden;
   padding: 20px 23px;
   text-align: start;
-}
-.templateArtwork > span:first-child {
-  font: 8px system-ui;
-  letter-spacing: 1.5px;
-  opacity: 0.65;
-  display: block;
-  direction: ltr;
-  text-align: end;
 }
 .templateArtwork > strong {
   display: block;
@@ -654,10 +627,6 @@
   border-top: 1px solid var(--line);
   color: #66726a;
   font-size: 9px;
-}
-.footer > span:first-child {
-  font: 9px system-ui;
-  letter-spacing: 2px;
 }
 .pageHeading {
   margin: 4px 0 30px;
@@ -1032,10 +1001,6 @@
   background: transparent;
   color: #87998d;
 }
-.segment button[aria-pressed="true"] {
-  background: #35463b;
-  color: var(--mint);
-}
 .previewWrap {
   background: #101411;
   padding: 16px;
@@ -1353,9 +1318,6 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .commandFooter span:last-child {
-    display: none;
-  }
   .quickGrid {
     margin: 22px 0 30px;
     gap: 8px;
@@ -1372,10 +1334,6 @@
   }
   .quickCard strong {
     font-size: 11px;
-  }
-  .quickCard > span:not(.tileIcon) {
-    font-size: 8px;
-    line-height: 1.9;
   }
   .cardArrow {
     display: none;
@@ -1420,10 +1378,6 @@
     padding: 18px;
     font-size: 8px;
     flex-wrap: wrap;
-  }
-  .footer > span:first-child {
-    font-size: 8px;
-    letter-spacing: 1px;
   }
   .pageHeading h1 {
     font-size: 29px;
@@ -1492,11 +1446,11 @@
     font-size: 12px !important;
     min-height: 40px;
   }
-  .browserFrame .empty {
-    padding: 50px 20px;
-  }
   .empty {
     padding: 40px 20px;
+  }
+  .browserFrame .empty {
+    padding: 50px 20px;
   }
   .empty h2 {
     font-size: 18px;
@@ -1540,9 +1494,6 @@
     width: 100%;
     flex-wrap: wrap;
   }
-  .editorToolbar > .row > button {
-    flex: 1;
-  }
   .editorTop {
     padding: 10px;
   }
@@ -1556,6 +1507,9 @@
   .segment button {
     padding: 7px;
     font-size: 10px;
+  }
+  .editorToolbar > .row > button {
+    flex: 1;
   }
   .previewWrap {
     padding: 8px;
@@ -1671,10 +1625,6 @@
   color: #b5c6ba;
   font-size: 11px;
 }
-.taskForm label:first-child {
-  flex: 1;
-  min-width: 200px;
-}
 .taskForm input,
 .taskForm select,
 .taskCard select {
@@ -1710,13 +1660,6 @@
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
-.taskColumn > h2 span {
-  background: #344239;
-  color: var(--mint);
-  border-radius: 6px;
-  padding: 0 9px;
-  font: 12px / 24px system-ui;
-}
 .taskCard {
   padding: 15px;
   border: 1px solid #3e4d42;
@@ -1737,6 +1680,10 @@
 .taskCard label {
   font-size: 9px;
   color: #a6b8ab;
+}
+.taskForm label:first-child {
+  flex: 1;
+  min-width: 200px;
 }
 .taskCard p {
   margin-bottom: 15px;
@@ -1861,14 +1808,6 @@
   border: 1px solid #4a5e50;
   border-radius: 10px;
 }
-.quizOptions button[aria-pressed="true"] {
-  border-color: var(--mint);
-  color: var(--mint);
-}
-.quizOptions button:disabled {
-  opacity: 0.8;
-  cursor: default;
-}
 .quizFeedback {
   display: block;
   padding: 15px;
@@ -1908,10 +1847,6 @@
   border: 1px solid #496c53;
   border-radius: 12px;
   font: 500 36px system-ui;
-}
-.gameGrid button:disabled {
-  opacity: 1;
-  cursor: default;
 }
 .challenge {
   border-inline-start: 3px solid var(--mint);
@@ -1960,6 +1895,63 @@
 .platformLinks a:hover {
   color: var(--mint);
 }
+
+/* Nested labels and control states follow their base styles. */
+.templateActions a:hover {
+  transform: translateY(-1px);
+}
+.welcome h1 span {
+  color: var(--mint);
+}
+.taskColumn > h2 span {
+  background: #344239;
+  color: var(--mint);
+  border-radius: 6px;
+  padding: 0 9px;
+  font: 12px / 24px system-ui;
+}
+.commandFooter span:last-child {
+  margin-inline-start: auto;
+}
+.quickCard > span:not(.tileIcon) {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.templateArtwork > span:first-child {
+  font: 8px system-ui;
+  letter-spacing: 1.5px;
+  opacity: 0.65;
+  display: block;
+  direction: ltr;
+  text-align: end;
+}
+.footer > span:first-child {
+  font: 9px system-ui;
+  letter-spacing: 2px;
+}
+.studio button:disabled {
+  cursor: wait;
+  opacity: 0.5;
+}
+.segment button[aria-pressed="true"] {
+  background: #35463b;
+  color: var(--mint);
+}
+.quizOptions button[aria-pressed="true"] {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.quizOptions button:disabled {
+  opacity: 0.8;
+  cursor: default;
+}
+.gameGrid button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
 .mediaCard {
   border: 1px solid #405348;
   background: #202b24;
@@ -2071,6 +2063,17 @@
   font-size: 12px;
 }
 @media (max-width: 700px) {
+  .commandFooter span:last-child {
+    display: none;
+  }
+  .quickCard > span:not(.tileIcon) {
+    font-size: 8px;
+    line-height: 1.9;
+  }
+  .footer > span:first-child {
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
   .mediaCard {
     padding: 22px 17px;
   }
@@ -2090,7 +2093,7 @@
 }
 
 /* Direction-aware arrows: the icons are drawn for Arabic (RTL); mirror them for English. */
-.studio[dir="ltr"] :global(.lucide-arrow-up-left),
-.studio[dir="ltr"] :global(.lucide-chevron-left) {
+.studio[dir="ltr"] [class~="lucide-arrow-up-left"],
+.studio[dir="ltr"] [class~="lucide-chevron-left"] {
   transform: scaleX(-1);
 }

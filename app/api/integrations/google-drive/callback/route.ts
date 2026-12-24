@@ -1,6 +1,7 @@
-import { reportReadOnlyWrite } from "@/lib/db/write-incident";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { reportReadOnlyWrite } from "@/lib/db/write-incident";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   GOOGLE_DRIVE_COOKIE_PATH,
   GOOGLE_DRIVE_STATE_COOKIE,
@@ -11,7 +12,10 @@ import {
   getGoogleDriveOAuthConfig,
   saveGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/server";
-import { parseGoogleDriveTokens } from "@/lib/integrations/google-drive/token-response";
+import {
+  GOOGLE_CONSENT_SCOPES,
+  parseGoogleDriveTokens,
+} from "@/lib/integrations/google-drive/token-response";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 
 function finish(result: string, stage?: string) {
@@ -40,7 +44,12 @@ function finish(result: string, stage?: string) {
 export async function GET(request: Request) {
   // Back to the chat that asked for this connection, when one did.
   const done = (result: string, stage?: string) =>
-    applyReturnTo(finish(result, stage), request, "google_drive", result === "connected");
+    applyReturnTo(
+      finish(result, stage),
+      request,
+      "google_drive",
+      result === "connected"
+    );
   const requestUrl = new URL(request.url);
   const context = await requireWorkspaceRole("admin");
   const config = getGoogleDriveOAuthConfig();
@@ -60,6 +69,12 @@ export async function GET(request: Request) {
   if (requestUrl.searchParams.has("error")) {
     return done("cancelled");
   }
+  if (
+    requestUrl.searchParams.getAll("state").length > 1 ||
+    requestUrl.searchParams.getAll("code").length > 1
+  ) {
+    return done("error", "state_binding");
+  }
   if (!state || !code || !stateCookie || !verifier) {
     return done(
       "error",
@@ -73,9 +88,9 @@ export async function GET(request: Request) {
     );
   }
 
-  let stateBinding: ReturnType<typeof verifyGoogleDriveOAuthState>;
+  let stateBinding: Awaited<ReturnType<typeof verifyGoogleDriveOAuthState>>;
   try {
-    stateBinding = verifyGoogleDriveOAuthState(
+    stateBinding = await verifyGoogleDriveOAuthState(
       state,
       decodeURIComponent(stateCookie),
       config.authSecret
@@ -94,6 +109,7 @@ export async function GET(request: Request) {
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: config.clientId,
@@ -106,21 +122,31 @@ export async function GET(request: Request) {
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      const body = await response.text();
       console.error("Google token exchange rejected", {
         status: response.status,
-        body: body.slice(0, 300),
       });
       return done("error", `token_${response.status}`);
     }
     const value = await response.json();
-    const tokens = parseGoogleDriveTokens(value);
+    const tokens = parseGoogleDriveTokens(
+      value,
+      undefined,
+      GOOGLE_CONSENT_SCOPES[stateBinding.profile]
+    );
     try {
-      await saveGoogleDriveTokens(stateBinding.organizationId, tokens);
+      // The exchange must finish before a tenant transaction starts. Use the
+      // authenticated workspace already checked against the signed state.
+      const runDb = integrationDbPhases({
+        organizationId: context.organizationId,
+        userId: context.user.id,
+      });
+      await runDb(() => saveGoogleDriveTokens(context.organizationId, tokens));
     } catch (error) {
-      if (await reportReadOnlyWrite(error, "google_drive")) return done("retry");
+      if (await reportReadOnlyWrite(error, "google_drive")) {
+        return done("retry");
+      }
       console.error("Google Drive token storage failed", {
-        reason: error instanceof Error ? error.message : "unknown",
+        reason: error instanceof Error ? error.name : "unknown",
       });
       return done("error", "save");
     }
@@ -128,7 +154,6 @@ export async function GET(request: Request) {
   } catch (error) {
     console.error("Google Drive OAuth callback failed", {
       reason: error instanceof Error ? error.name : "unknown",
-      message: error instanceof Error ? error.message : undefined,
     });
     return done("error", "exception");
   }

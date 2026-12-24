@@ -20,9 +20,7 @@ export const TIKTOK_ALLOWED_MIME = [
 ] as const;
 
 export type TiktokMediaProblem =
-  | "empty_file"
-  | "file_too_large"
-  | "unsupported_type";
+  "empty_file" | "file_too_large" | "unsupported_type";
 
 export interface TiktokMediaCheck {
   ok: boolean;

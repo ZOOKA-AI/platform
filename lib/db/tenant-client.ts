@@ -1,23 +1,24 @@
 import "server-only";
-import { attachPostgresPool, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
 
 import { sql } from "drizzle-orm";
-import { drizzleDateSafe } from "@/lib/db/date-params";
 import postgres from "postgres";
-
+import { drizzleDateSafe } from "@/lib/db/date-params";
 import {
-  tenantScopeEnabled,
+  attachPostgresPool,
+  poolLifecycleOptions,
+} from "@/lib/db/pool-lifecycle";
+import { assertDatabaseBinding, primaryDatabaseUrl } from "./connection-policy";
+import {
+  isUuid,
   TENANT_SETTING,
   TENANT_USER_SETTING,
-  TenantScopeError,
-  assertUnprivilegedRole,
-  isUuid,
   type TenantContext,
   type TenantRunner,
+  TenantScopeError,
   type TenantTx,
+  tenantScopeEnabled,
 } from "./tenant";
 import { commanderActiveDb, runWithCommanderDb } from "./tenant-context";
-import { assertDatabaseBinding, primaryDatabaseUrl } from "./connection-policy";
 import { postgresTlsOptions } from "./tls-options.mjs";
 
 /**
@@ -39,6 +40,7 @@ import { postgresTlsOptions } from "./tls-options.mjs";
  */
 
 let cached: ReturnType<typeof postgres> | null = null;
+let independent: ReturnType<typeof postgres> | null = null;
 
 export function tenantRuntimeUrl(): string {
   const url = process.env.DATABASE_URL_TENANT;
@@ -54,27 +56,39 @@ export function tenantRuntimeUrl(): string {
   }
 
   assertDatabaseBinding(url, "tenant");
-  if (process.env.VERCEL_ENV === "production" && process.env.TENANT_RUNTIME_PRODUCTION_APPROVED !== "yes") {
-    throw new Error("refusing to run tenant-scoped work against a production project");
+  if (
+    process.env.VERCEL_ENV === "production" &&
+    process.env.TENANT_RUNTIME_PRODUCTION_APPROVED !== "yes"
+  ) {
+    throw new Error(
+      "refusing to run tenant-scoped work against a production project"
+    );
   }
 
   return url;
 }
 
-function client() {
-  if (!cached) {
+function client(useIndependentPool = false) {
+  const connect = (label: string, max: number) => {
     const url = tenantRuntimeUrl();
-    cached = attachPostgresPool(
+    return attachPostgresPool(
       () =>
-    postgres(url, {
-        max: 5,
-        prepare: false,
-        ...poolLifecycleOptions(),
-        ...postgresTlsOptions(url),
-      }),
-    "tenant"
+        postgres(url, {
+          max,
+          prepare: false,
+          ...poolLifecycleOptions(),
+          ...postgresTlsOptions(url),
+        }),
+      label
     );
+  };
+  // An outer request can hold a tenant connection while credential rotation
+  // must commit separately. Reserve a small pool using the same scoped role.
+  if (useIndependentPool) {
+    independent ??= connect("tenant-independent", 4);
+    return independent;
   }
+  cached ??= connect("tenant", 5);
   return cached;
 }
 
@@ -92,7 +106,10 @@ export function tenantRunner(): TenantRunner {
     transaction<T>(work: (tx: TenantTx) => Promise<T>): Promise<T> {
       return sql.begin(async (tx) => {
         const adapter: TenantTx = {
-          async query<R = Record<string, unknown>>(statement: string, params: unknown[] = []) {
+          async query<R = Record<string, unknown>>(
+            statement: string,
+            params: unknown[] = []
+          ) {
             const rows = await tx.unsafe(statement, params as never[]);
             return { rows: rows as unknown as R[] };
           },
@@ -110,10 +127,12 @@ export function tenantDb() {
 
 /** Drops the cached pool. For tests and for shutdown. */
 export async function closeTenantClient() {
-  if (cached) {
-    await cached.end({ timeout: 5 });
-    cached = null;
-  }
+  await Promise.all([
+    cached?.end({ timeout: 5 }),
+    independent?.end({ timeout: 5 }),
+  ]);
+  cached = null;
+  independent = null;
 }
 
 /**
@@ -124,29 +143,40 @@ export async function closeTenantClient() {
  */
 export async function runInTenantTransaction<T>(
   context: TenantContext | null,
-  work: () => Promise<T>
+  work: () => Promise<T>,
+  options?: { independent?: boolean }
 ): Promise<T> {
   if (!context) {
-    throw new TenantScopeError("missing_context", "no authenticated organisation");
+    throw new TenantScopeError(
+      "missing_context",
+      "no authenticated organisation"
+    );
   }
   if (!isUuid(context.organizationId)) {
-    throw new TenantScopeError("invalid_context", "organisation is not a valid identifier");
+    throw new TenantScopeError(
+      "invalid_context",
+      "organisation is not a valid identifier"
+    );
   }
 
-  const base = drizzleDateSafe(client());
+  const base = drizzleDateSafe(client(options?.independent));
 
   // drizzle's own transaction, so the handle published below is a real query
   // builder over one pinned connection rather than a foreign object.
   const lifetime = { active: true };
   try {
-    return await base.transaction(async (tx) => {
-      await tx.execute(sql`select set_config(${TENANT_SETTING}, ${context.organizationId}, true)`);
+    return (await base.transaction(async (tx) => {
+      await tx.execute(
+        sql`select set_config(${TENANT_SETTING}, ${context.organizationId}, true)`
+      );
 
       // Membership rows and other user-owned data are looked up by user id before
       // any organisation is known (workspace resolution at login). Without this the
       // user-owned policies would see no user and fail closed on a valid session.
       if (context.userId) {
-        await tx.execute(sql`select set_config(${TENANT_USER_SETTING}, ${context.userId}, true)`);
+        await tx.execute(
+          sql`select set_config(${TENANT_USER_SETTING}, ${context.userId}, true)`
+        );
 
         // app_is_member() reads auth.uid(), which resolves the JWT claim and not
         // app.user_id. Without the claim every member-scoped policy evaluates to
@@ -166,16 +196,25 @@ export async function runInTenantTransaction<T>(
         sql`select current_setting(${TENANT_SETTING}, true) as current`
       );
       if (applied[0]?.current !== context.organizationId) {
-        throw new TenantScopeError("invalid_context", "tenant context did not take effect");
+        throw new TenantScopeError(
+          "invalid_context",
+          "tenant context did not take effect"
+        );
       }
 
       // Refuses a superuser or BYPASSRLS connection before any Commander work runs.
-      const role = await tx.execute<{ rolsuper: boolean; rolbypassrls: boolean }>(
+      const role = await tx.execute<{
+        rolsuper: boolean;
+        rolbypassrls: boolean;
+      }>(
         sql`select rolsuper, rolbypassrls from pg_roles where rolname = current_user`
       );
       const current = role[0];
       if (!current) {
-        throw new TenantScopeError("privileged_role", "cannot determine the current role");
+        throw new TenantScopeError(
+          "privileged_role",
+          "cannot determine the current role"
+        );
       }
       if (current.rolsuper || current.rolbypassrls) {
         throw new TenantScopeError(
@@ -185,7 +224,7 @@ export async function runInTenantTransaction<T>(
       }
 
       return runWithCommanderDb(tx, () => work(), lifetime);
-    }) as Promise<T>;
+    })) as Promise<T>;
   } finally {
     // Captured stream callbacks must not reuse this handle, but it stays active
     // until COMMIT/ROLLBACK has actually completed, not just until work returns.
@@ -225,7 +264,9 @@ export async function runInTenantPhase<T>(
   if (commanderActiveDb()) {
     throw new Error("tenant_phase_requires_unscoped_call");
   }
-  if (tenantScopeEnabled()) return runInTenantTransaction(context, work);
+  if (tenantScopeEnabled()) {
+    return runInTenantTransaction(context, work);
+  }
 
   // A DB phase is atomic even before the tenant rollout. Clear only an absent
   // or completed context (the active guard above has already refused nesting).
@@ -233,7 +274,9 @@ export async function runInTenantPhase<T>(
     const { db } = await import("./queries");
     const lifetime = { active: true };
     try {
-      return await db.transaction((tx) => runWithCommanderDb(tx, work, lifetime));
+      return await db.transaction((tx) =>
+        runWithCommanderDb(tx, work, lifetime)
+      );
     } finally {
       lifetime.active = false;
     }

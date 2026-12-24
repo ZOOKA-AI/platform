@@ -36,17 +36,18 @@ vi.mock("@/lib/agents/auth", () => ({
   resolveCaller: async () => mocks.caller,
   json: (data: unknown, status = 200) =>
     Response.json(data, { status, headers: { "cache-control": "no-store" } }),
-  unauthorized: () =>
-    Response.json({ error: "unauthorized" }, { status: 401 }),
+  unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
   forbidden: (reason: string) =>
     Response.json({ error: "forbidden", reason }, { status: 403 }),
   badRequest: (reason: string) =>
     Response.json({ error: "bad_request", reason }, { status: 400 }),
   canManage: (caller: { kind: string; role?: string }) =>
-    caller.kind === "owner" && (caller.role === "owner" || caller.role === "admin"),
+    caller.kind === "owner" &&
+    (caller.role === "owner" || caller.role === "admin"),
   callerOrganizationId: (caller: { kind: string; organizationId?: string }) =>
     caller.kind === "agent"
-      ? (caller as unknown as { agent: { organizationId: string } }).agent.organizationId
+      ? (caller as unknown as { agent: { organizationId: string } }).agent
+          .organizationId
       : caller.organizationId,
 }));
 
@@ -65,7 +66,9 @@ vi.mock("@/lib/agents/command-center", () => ({
   createTask: mocks.createTask,
   listTasks: mocks.listTasks,
   listTaskPage: async (...a: unknown[]) => ({
-    tasks: await (mocks.listTasks as (...x: unknown[]) => Promise<unknown[]>)(...a),
+    tasks: await (mocks.listTasks as (...x: unknown[]) => Promise<unknown[]>)(
+      ...a
+    ),
     nextCursor: null,
   }),
   claimTask: mocks.claimTask,
@@ -112,7 +115,11 @@ const AGENT = {
 };
 const TASK_ID = "3f6a1d2e-4b5c-4d7e-8f90-1a2b3c4d5e6f";
 
-function post(url: string, body: unknown, headers: Record<string, string> = {}) {
+function post(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {}
+) {
   return new Request(`https://zooka.test${url}`, {
     method: "POST",
     headers: { "content-type": "application/json", ...headers },
@@ -141,11 +148,17 @@ beforeEach(() => {
 });
 
 test("the response helpers mocked above still match lib/agents/auth.ts", () => {
-  const source = readFileSync(join(process.cwd(), "lib/agents/auth.ts"), "utf8");
+  const source = readFileSync(
+    join(process.cwd(), "lib/agents/auth.ts"),
+    "utf8"
+  );
   assert.match(source, /\{ error: "bad_request", reason \}/);
   assert.match(source, /\{ error: "forbidden", reason \}/);
   assert.match(source, /\{ error: "unauthorized" \}/);
-  assert.match(source, /caller\.role === "owner" \|\| caller\.role === "admin"/);
+  assert.match(
+    source,
+    /caller\.role === "owner" \|\| caller\.role === "admin"/
+  );
   assert.match(source, /cache-control": "no-store"/);
 });
 
@@ -204,12 +217,36 @@ describe("POST /api/agents/tasks", () => {
       ["empty body", {}, "invalid_body"],
       ["title only", { title: "do it" }, "invalid_body"],
       ["title is a number", { title: 42, instruction: "x" }, "invalid_body"],
-      ["instruction too long", { title: "t", instruction: "x".repeat(8001) }, "invalid_body"],
-      ["title too long", { title: "t".repeat(201), instruction: "x" }, "invalid_body"],
-      ["unknown field", { title: "t", instruction: "x", isAdmin: true }, "invalid_body"],
-      ["bad priority", { title: "t", instruction: "x", priority: "urgent" }, "invalid_body"],
-      ["ownerAgentId not an id", { title: "t", instruction: "x", ownerAgentId: "a".repeat(200) }, "invalid_body"],
-      ["too many dependencies", { title: "t", instruction: "x", dependencies: Array(51).fill("d") }, "invalid_body"],
+      [
+        "instruction too long",
+        { title: "t", instruction: "x".repeat(8001) },
+        "invalid_body",
+      ],
+      [
+        "title too long",
+        { title: "t".repeat(201), instruction: "x" },
+        "invalid_body",
+      ],
+      [
+        "unknown field",
+        { title: "t", instruction: "x", isAdmin: true },
+        "invalid_body",
+      ],
+      [
+        "bad priority",
+        { title: "t", instruction: "x", priority: "urgent" },
+        "invalid_body",
+      ],
+      [
+        "ownerAgentId not an id",
+        { title: "t", instruction: "x", ownerAgentId: "a".repeat(200) },
+        "invalid_body",
+      ],
+      [
+        "too many dependencies",
+        { title: "t", instruction: "x", dependencies: new Array(51).fill("d") },
+        "invalid_body",
+      ],
     ];
     for (const [label, body, reason] of cases) {
       const response = await POST(post("/api/agents/tasks", body));
@@ -240,7 +277,9 @@ describe("POST /api/agents/tasks", () => {
   test("an agent key cannot create tasks at all", async () => {
     mocks.caller = AGENT;
     const { POST } = await import("@/app/api/agents/tasks/route");
-    const response = await POST(post("/api/agents/tasks", { title: "t", instruction: "x" }));
+    const response = await POST(
+      post("/api/agents/tasks", { title: "t", instruction: "x" })
+    );
     assert.equal(response.status, 400);
     assert.equal((await bodyOf(response)).reason, "owner_or_admin_required");
     assert.equal(mocks.createTask.mock.calls.length, 0);
@@ -250,7 +289,15 @@ describe("POST /api/agents/tasks", () => {
 describe("GET /api/agents/tasks", () => {
   test("the query is parsed: NaN, out of range and unknown filters are refused", async () => {
     const { GET } = await import("@/app/api/agents/tasks/route");
-    for (const query of ["limit=abc", "limit=0", "limit=100000", "limit=-5", "status=done", "available=yes", "tenant=x"]) {
+    for (const query of [
+      "limit=abc",
+      "limit=0",
+      "limit=100000",
+      "limit=-5",
+      "status=done",
+      "available=yes",
+      "tenant=x",
+    ]) {
       const response = await GET(get(`/api/agents/tasks?${query}`));
       assert.equal(response.status, 400, query);
       assert.equal((await bodyOf(response)).reason, "invalid_query", query);
@@ -260,7 +307,9 @@ describe("GET /api/agents/tasks", () => {
 
   test("a valid query reaches the store scoped to the caller", async () => {
     const { GET } = await import("@/app/api/agents/tasks/route");
-    const response = await GET(get("/api/agents/tasks?limit=25&available=true"));
+    const response = await GET(
+      get("/api/agents/tasks?limit=25&available=true")
+    );
     assert.equal(response.status, 200);
     const [args] = mocks.listTasks.mock.calls[0];
     assert.equal(args.limit, 25);
@@ -311,8 +360,18 @@ describe("POST /api/agents/registry", () => {
       { slug: "Bad Slug", displayName: "x", role: "worker" },
       { slug: "ok-slug", displayName: "", role: "worker" },
       { slug: "ok-slug", displayName: "x", role: "w" },
-      { slug: "ok-slug", displayName: "x", role: "worker", scopes: ["task:read", "admin:everything"] },
-      { slug: "ok-slug", displayName: "x", role: "worker", environment: "staging" },
+      {
+        slug: "ok-slug",
+        displayName: "x",
+        role: "worker",
+        scopes: ["task:read", "admin:everything"],
+      },
+      {
+        slug: "ok-slug",
+        displayName: "x",
+        role: "worker",
+        environment: "staging",
+      },
       { slug: "ok-slug", displayName: "x", role: "worker", isAdmin: true },
     ]) {
       const response = await POST(post("/api/agents/registry", body));

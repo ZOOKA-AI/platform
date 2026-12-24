@@ -1,8 +1,11 @@
 "use client";
 
-import { useBilling } from "@/components/billing-provider";
-import { GoogleWorkspaceConsentNotice, googleWorkspaceAccess } from "@/components/google-workspace-consent-notice";
 import type { UseChatHelpers } from "@ai-sdk/react";
+import { useBilling } from "@/components/billing-provider";
+import {
+  GoogleWorkspaceConsentNotice,
+  googleWorkspaceAccess,
+} from "@/components/google-workspace-consent-notice";
 import { savePendingTask } from "@/lib/agent/pending-task";
 import {
   classifyToolPart,
@@ -40,7 +43,7 @@ export function ExecutionStatusBadge({ status }: { status: ExecutionStatus }) {
   );
 }
 
-type GenericToolPart = {
+interface GenericToolPart {
   type: string;
   toolCallId: string;
   state?: string;
@@ -48,7 +51,7 @@ type GenericToolPart = {
   errorText?: string;
   input?: unknown;
   approval?: { id: string; approved?: boolean };
-};
+}
 
 /**
  * What a code run will do, shown before the user approves it: the exact program, its input files,
@@ -100,8 +103,9 @@ function keepRequestForReturn(url: string, output: unknown) {
       window.location.pathname;
     const chatId = /^\/chat\/([A-Za-z0-9-]{1,64})$/.exec(returnTo)?.[1];
     const provider = (output as { providerId?: unknown } | null)?.providerId;
-    if (chatId && typeof provider === "string")
+    if (chatId && typeof provider === "string") {
       savePendingTask(chatId, provider);
+    }
   } catch {
     // resuming is a convenience; the link still works
   }
@@ -115,7 +119,9 @@ function keepRequestForReturn(url: string, output: unknown) {
  * so the download works whether or not the prose mentions it.
  */
 function downloadOf(output: unknown): { url: string; filename: string } | null {
-  if (!output || typeof output !== "object") return null;
+  if (!output || typeof output !== "object") {
+    return null;
+  }
   const value = output as { url?: unknown; filename?: unknown; path?: unknown };
   const raw =
     typeof value.url === "string"
@@ -123,17 +129,23 @@ function downloadOf(output: unknown): { url: string; filename: string } | null {
       : typeof value.path === "string"
         ? value.path
         : null;
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   // Same origin only: an absolute link from a tool result may keep its path, never another host.
   let url = raw;
   try {
     const parsed = new URL(raw, window.location.origin);
-    if (parsed.origin !== window.location.origin) return null;
+    if (parsed.origin !== window.location.origin) {
+      return null;
+    }
     url = `${parsed.pathname}${parsed.search}`;
   } catch {
     return null;
   }
-  if (!url.startsWith("/api/files/")) return null;
+  if (!url.startsWith("/api/files/")) {
+    return null;
+  }
   const filename =
     typeof value.filename === "string" && value.filename.trim()
       ? value.filename.trim()
@@ -142,7 +154,9 @@ function downloadOf(output: unknown): { url: string; filename: string } | null {
 }
 
 function reauthorizeUrlOf(output: unknown): string | null {
-  if (!output || typeof output !== "object") return null;
+  if (!output || typeof output !== "object") {
+    return null;
+  }
   const value = (output as { reauthorizeUrl?: unknown }).reauthorizeUrl;
   // Only same-origin paths; a tool result must never send the user to another site.
   return typeof value === "string" ? safeCallbackPath(value) : null;
@@ -250,7 +264,10 @@ export function ToolExecutionCard({
         </a>
       )}
       {googleAccess && (status === "FAILED" || status === "BLOCKED") && (
-        <GoogleWorkspaceConsentNotice ar={lang === "ar"} access={googleAccess} />
+        <GoogleWorkspaceConsentNotice
+          access={googleAccess}
+          ar={lang === "ar"}
+        />
       )}
       {reconnect && (status === "FAILED" || status === "BLOCKED") && (
         <a

@@ -1,32 +1,50 @@
 // Setup check for Base44 white label, for the admin panel and for the setup
 // run. Read-only: it reports what the workspace has and never changes it.
 import { NextResponse } from "next/server";
-
+import { requirePlatformRole } from "@/lib/auth/platform-role";
 import {
-  WhiteLabelError,
   getWhiteLabelSettings,
   isWhiteLabelConfigured,
   listWorkspaceBrands,
   listWorkspaceSkills,
   resolveWorkspaceId,
+  WhiteLabelError,
 } from "@/lib/base44/white-label";
-import { requirePlatformRole } from "@/lib/auth/platform-role";
 
-type Brand = { id?: string; title?: string | null; status?: string | null; is_default?: boolean };
-type Skill = { name?: string; description?: string | null; enabled?: boolean };
+interface Brand {
+  id?: string;
+  title?: string | null;
+  status?: string | null;
+  is_default?: boolean;
+}
+interface Skill {
+  name?: string;
+  description?: string | null;
+  enabled?: boolean;
+}
 
 function brandsOf(body: unknown): Brand[] {
   // The management API answers a list as { items, total }; older paths answered
   // a bare array or { data } / { brands }. Read every shape so the report shows
   // what the workspace really has instead of an empty list.
-  const page = body as { data?: Brand[]; brands?: Brand[]; items?: Brand[] } | Brand[] | null;
-  if (Array.isArray(page)) return page;
+  const page = body as
+    | { data?: Brand[]; brands?: Brand[]; items?: Brand[] }
+    | Brand[]
+    | null;
+  if (Array.isArray(page)) {
+    return page;
+  }
   return page?.items ?? page?.data ?? page?.brands ?? [];
 }
 
 function skillsOf(body: unknown): Skill[] {
-  const page = body as { data?: Skill[]; skills?: Skill[]; items?: Skill[] } | Skill[] | null;
-  if (Array.isArray(page)) return page;
+  const page = body as
+    | { data?: Skill[]; skills?: Skill[]; items?: Skill[] }
+    | Skill[]
+    | null;
+  if (Array.isArray(page)) {
+    return page;
+  }
   return page?.items ?? page?.data ?? page?.skills ?? [];
 }
 
@@ -40,7 +58,8 @@ export async function GET() {
     return NextResponse.json(
       {
         error: "not_configured",
-        message: "Set WHITE_LABEL_TOKEN in the server environment, then call this again.",
+        message:
+          "Set WHITE_LABEL_TOKEN in the server environment, then call this again.",
       },
       { status: 503, headers: { "cache-control": "private, no-store" } }
     );
@@ -81,7 +100,9 @@ export async function GET() {
       report.whiteLabel = { error: status };
     }
   } catch (error) {
-    report.whiteLabel = { error: error instanceof Error ? error.message : "failed" };
+    report.whiteLabel = {
+      error: error instanceof Error ? error.message : "failed",
+    };
   }
 
   try {
@@ -96,7 +117,9 @@ export async function GET() {
           }))
         : { error: status };
   } catch (error) {
-    report.brands = { error: error instanceof Error ? error.message : "failed" };
+    report.brands = {
+      error: error instanceof Error ? error.message : "failed",
+    };
   }
 
   try {
@@ -110,8 +133,12 @@ export async function GET() {
           }))
         : { error: status };
   } catch (error) {
-    report.skills = { error: error instanceof Error ? error.message : "failed" };
+    report.skills = {
+      error: error instanceof Error ? error.message : "failed",
+    };
   }
 
-  return NextResponse.json(report, { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json(report, {
+    headers: { "cache-control": "private, no-store" },
+  });
 }

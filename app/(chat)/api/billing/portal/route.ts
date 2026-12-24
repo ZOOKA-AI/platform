@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { getWorkspaceBilling } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { getStripe } from "@/lib/saas/stripe";
 import { resolvePortalConfiguration } from "@/lib/saas/stripe-setup";
 

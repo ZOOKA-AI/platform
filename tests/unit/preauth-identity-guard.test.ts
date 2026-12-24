@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { ExpectStatic } from "vitest";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -17,9 +18,14 @@ import { describe, expect, it } from "vitest";
  * with RLS enforced by a non-owner role, which the unit suite does not host.
  */
 
-const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const read = (path: string) =>
+  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
-function bodyOf(source: string, signature: string): string {
+function bodyOf(
+  expect: ExpectStatic,
+  source: string,
+  signature: string
+): string {
   const start = source.indexOf(signature);
   expect(start, `${signature} must exist`).toBeGreaterThan(-1);
   const next = source.indexOf("\nexport ", start + signature.length);
@@ -29,16 +35,19 @@ function bodyOf(source: string, signature: string): string {
 describe("MCP key authentication uses the bootstrap connection", () => {
   const source = read("lib/db/mcp-keys.ts");
 
-  for (const signature of ["export async function verifyMcpKey", "export async function touchMcpKey"]) {
+  for (const signature of [
+    "export async function verifyMcpKey",
+    "export async function touchMcpKey",
+  ]) {
     it(`${signature.replace("export async function ", "")} does not read through the tenant handle`, () => {
-      const body = bodyOf(source, signature);
+      const body = bodyOf(expect, source, signature);
       expect(body).toMatch(/adminDb\(\)/);
       expect(body).not.toMatch(/\bdb\.execute/);
     });
   }
 
   it("the tenant handle is still used for the tenant-scoped functions", () => {
-    const list = bodyOf(source, "export async function listMcpKeys");
+    const list = bodyOf(expect, source, "export async function listMcpKeys");
     expect(list).toMatch(/\bdb\.execute/);
   });
 });

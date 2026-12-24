@@ -11,7 +11,8 @@ const entry = {
   last_verified: generated_at,
   status: "live",
 };
-const read = (...entries: unknown[]) => readCredentialRegistry(JSON.stringify({ generated_at, entries }));
+const read = (...entries: unknown[]) =>
+  readCredentialRegistry(JSON.stringify({ generated_at, entries }));
 
 describe("credential status snapshot", () => {
   test("accepts dated metadata with scopes and expiry", () => {
@@ -28,7 +29,9 @@ describe("credential status snapshot", () => {
   test("rejects extra fields, raw locations and token-like strings", () => {
     expect(read({ ...entry, token: "example" })).toBeNull();
     expect(read({ ...entry, storage: "vault/raw-account-path" })).toBeNull();
-    expect(read({ ...entry, scopes: ["unexpected sk_live_sample88"] })).toBeNull();
+    expect(
+      read({ ...entry, scopes: ["unexpected sk_live_sample88"] })
+    ).toBeNull();
     expect(read({ ...entry, service: "ghp_exampletest" })).toBeNull();
   });
 });

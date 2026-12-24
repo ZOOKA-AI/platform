@@ -16,7 +16,11 @@ const BASE = { DATABASE_URL: "postgres://u:p@db:5432/zooka" } as const;
 let saved: NodeJS.ProcessEnv;
 beforeEach(() => {
   saved = { ...process.env };
-  for (const key of Object.keys(process.env)) if (!(key in BASE)) delete process.env[key];
+  for (const key of Object.keys(process.env)) {
+    if (!(key in BASE)) {
+      delete process.env[key];
+    }
+  }
   Object.assign(process.env, BASE);
 });
 afterEach(() => {
@@ -28,7 +32,11 @@ describe("platform configuration", () => {
     const config = platformConfig();
     assert.equal(config.storage.driver, "local");
     assert.equal(config.models.provider, "gateway");
-    assert.equal(config.alerts.webhookUrl, null, "alerts must not deliver until a channel exists");
+    assert.equal(
+      config.alerts.webhookUrl,
+      null,
+      "alerts must not deliver until a channel exists"
+    );
     assert.ok(config.worker.concurrency >= 1);
     assert.ok(config.scheduler.batchSize >= 1);
   });
@@ -45,12 +53,18 @@ describe("platform configuration", () => {
 
   test("a malformed number fails loudly instead of becoming NaN", () => {
     process.env.WORKER_CONCURRENCY = "four";
-    assert.throws(() => platformConfig(), /WORKER_CONCURRENCY must be an integer/);
+    assert.throws(
+      () => platformConfig(),
+      /WORKER_CONCURRENCY must be an integer/
+    );
   });
 
   test("an unknown driver is refused, and lists what is allowed", () => {
     process.env.STORAGE_DRIVER = "s4";
-    assert.throws(() => platformConfig(), /STORAGE_DRIVER must be one of local, s3, vercel-blob/);
+    assert.throws(
+      () => platformConfig(),
+      /STORAGE_DRIVER must be one of local, s3, vercel-blob/
+    );
   });
 
   test("s3 without a bucket is refused at read time, not at first upload", () => {

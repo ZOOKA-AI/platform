@@ -3,19 +3,19 @@ import "server-only";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
 import { base44AgentSession, usageEvent } from "@/lib/db/schema";
-import { createBase44Conversation } from "./agent";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { createBase44Conversation } from "./agent";
 
 /** Usage events that the metered Base44 agent writes. */
 export const BASE44_TURN_EVENT = "base44_turn";
 /** Credits are stored as hundredths so the counter stays an integer. */
 export const BASE44_CREDIT_EVENT = "base44_credit";
 
-export type Base44Metering = {
+export interface Base44Metering {
   conversationId: string;
   turns: number;
   credits: number;
-};
+}
 
 export async function getBase44Session(
   userId: string
@@ -49,20 +49,24 @@ export async function ensureBase44Session({
   organizationId: string;
 }): Promise<Base44Metering> {
   const context = { organizationId, userId };
-  const existing = await runInTenantPhase(context, () => getBase44Session(userId));
+  const existing = await runInTenantPhase(context, () =>
+    getBase44Session(userId)
+  );
   if (existing) {
     return existing;
   }
 
   const conversationId = await createBase44Conversation();
-  const [row] = await runInTenantPhase(context, () => db
-    .insert(base44AgentSession)
-    .values({ userId, organizationId, conversationId })
-    .onConflictDoUpdate({
-      target: base44AgentSession.userId,
-      set: { organizationId, updatedAt: new Date() },
-    })
-    .returning());
+  const [row] = await runInTenantPhase(context, () =>
+    db
+      .insert(base44AgentSession)
+      .values({ userId, organizationId, conversationId })
+      .onConflictDoUpdate({
+        target: base44AgentSession.userId,
+        set: { organizationId, updatedAt: new Date() },
+      })
+      .returning()
+  );
 
   return {
     conversationId: row?.conversationId ?? conversationId,
@@ -124,10 +128,7 @@ export async function getBase44UsageThisMonth(userId: string) {
     })
     .from(usageEvent)
     .where(
-      and(
-        eq(usageEvent.userId, userId),
-        gte(usageEvent.createdAt, monthStart)
-      )
+      and(eq(usageEvent.userId, userId), gte(usageEvent.createdAt, monthStart))
     );
 
   return {

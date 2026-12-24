@@ -14,16 +14,18 @@ import { buildN8nAdminOverview } from "@/lib/integrations/n8n/admin-overview";
 async function GETImpl() {
   const context = await getWorkspaceContext();
   const access = decideN8nAdminAccess(
-    context ? { role: context.role, userType: context.user?.type ?? null } : null
+    context
+      ? { role: context.role, userType: context.user?.type ?? null }
+      : null
   );
-  if (access === "unauthorized") {
+  if (!context || access === "unauthorized") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   if (access === "forbidden") {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const overview = await buildN8nAdminOverview(context!.organizationId);
+  const overview = await buildN8nAdminOverview(context.organizationId);
   return NextResponse.json(overview, {
     headers: { "cache-control": "no-store" },
   });

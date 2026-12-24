@@ -15,7 +15,9 @@ vi.mock("@/lib/integrations/catalog", () => ({ appendAudit }));
 beforeEach(() => appendAudit.mockClear());
 
 test("writes one row per call and drops a replayed execution id", async () => {
-  const { recordToolExecution, TOOL_EXECUTED_ACTION } = await import("@/lib/integrations/executable");
+  const { recordToolExecution, TOOL_EXECUTED_ACTION } = await import(
+    "@/lib/integrations/executable"
+  );
   const base = {
     workspaceId: "ws-1",
     providerId: "github",
@@ -28,9 +30,16 @@ test("writes one row per call and drops a replayed execution id", async () => {
     attempts: 1,
   };
   assert.equal(await recordToolExecution(base), true);
-  assert.equal(await recordToolExecution(base), false, "a replayed id must not be written twice");
+  assert.equal(
+    await recordToolExecution(base),
+    false,
+    "a replayed id must not be written twice"
+  );
   assert.equal(appendAudit.mock.calls.length, 1);
-  const arg = appendAudit.mock.calls[0][0] as unknown as { action: string; detail: { tool: string; executionId: string } };
+  const arg = appendAudit.mock.calls[0][0] as unknown as {
+    action: string;
+    detail: { tool: string; executionId: string };
+  };
   assert.equal(arg.action, TOOL_EXECUTED_ACTION);
   assert.equal(arg.detail.executionId, "exe_test_1");
 });
@@ -45,8 +54,15 @@ test("records a failed call too, with its code", async () => {
     status: "FAILED",
     errorCode: "tool_threw",
   });
-  const arg = appendAudit.mock.calls.at(-1)?.[0] as unknown as { providerId: string; detail: { status: string; errorCode: string } };
-  assert.equal(arg.providerId, "internal", "a tool with no provider is still recorded");
+  const arg = appendAudit.mock.calls.at(-1)?.[0] as unknown as {
+    providerId: string;
+    detail: { status: string; errorCode: string };
+  };
+  assert.equal(
+    arg.providerId,
+    "internal",
+    "a tool with no provider is still recorded"
+  );
   assert.equal(arg.detail.status, "FAILED");
   assert.equal(arg.detail.errorCode, "tool_threw");
 });
@@ -62,6 +78,6 @@ test("a write failure never throws into the tool call", async () => {
       executionId: "exe_test_dbdown",
       status: "SUCCESS",
     }),
-    false,
+    false
   );
 });

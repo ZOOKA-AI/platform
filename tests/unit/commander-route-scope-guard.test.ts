@@ -23,8 +23,11 @@ function routeFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...routeFiles(full));
-    else if (entry.name === "route.ts") out.push(full);
+    if (entry.isDirectory()) {
+      out.push(...routeFiles(full));
+    } else if (entry.name === "route.ts") {
+      out.push(full);
+    }
   }
   return out;
 }
@@ -47,22 +50,56 @@ describe("every Commander route runs inside the tenant scope", () => {
   };
 
   test("there are routes to check", () => {
-    assert.ok(files.length >= 12, `expected the Commander routes, found ${files.length}`);
+    assert.ok(
+      files.length >= 12,
+      `expected the Commander routes, found ${files.length}`
+    );
   });
 
   for (const file of files) {
     const platformRoute = PLATFORM_ROUTES[file.replace("app/api/agents/", "")];
 
-  test(file.replace("app/api/agents/", ""), () => {
+    test(file.replace("app/api/agents/", ""), () => {
       const source = readFileSync(file, "utf8");
 
-    if (platformRoute) {
-      // A platform route must authenticate itself and delegate per-tenant work.
-      assert.match(source, new RegExp(platformRoute.token));
-      assert.match(source, platformRoute.delegate);
-      return;
-    }
-
+      if (file === join(ROOT, "worker/route.ts")) {
+        // The worker must commit its tenant claim before tool I/O and re-enter for reporting.
+        assert.match(source, /export const POST = POSTHandler;/);
+        assert.match(
+          source,
+          /const agent = await authenticateAgent\(request\);/
+        );
+        assert.match(source, /const agent = await authorize\(request\);/);
+        assert.match(
+          source,
+          /const step = admittedStep\(agent.organizationId\);/
+        );
+        assert.match(
+          source,
+          /step\(\(\) => workerCandidates\(agent, tool, requestedId\)\)/
+        );
+        assert.match(
+          source,
+          /runTask\(agent, \{[^}]*step,\s*admission: \(\) => admitWorkspaceRun\(agent.organizationId\)/
+        );
+        assert.match(
+          source,
+          /step\(\(\) =>\s+executionReport\(agent\.organizationId, taskId\)\s*\)/
+        );
+        assert.deepEqual(
+          source.match(
+            /export (?:const|async function) (?:GET|POST|PUT|PATCH|DELETE)\b/g
+          ),
+          ["export const POST"]
+        );
+        return;
+      }
+      if (platformRoute) {
+        // A platform route must authenticate itself and delegate per-tenant work.
+        assert.match(source, new RegExp(platformRoute.token));
+        assert.match(source, platformRoute.delegate);
+        return;
+      }
 
       assert.match(
         source,
@@ -74,17 +111,27 @@ describe("every Commander route runs inside the tenant scope", () => {
       // original handler is renamed, so a handler that is exported directly
       // would bypass the scope silently.
       for (const method of METHODS) {
-        const exportedDirectly = new RegExp(`export async function ${method}\\s*\\(`).test(source);
+        const exportedDirectly = new RegExp(
+          `export async function ${method}\\s*\\(`
+        ).test(source);
         assert.equal(
           exportedDirectly,
           false,
           `${method} must not be exported unwrapped: export it through withCommanderTenant`
         );
 
-        const wrapped = new RegExp(`export const ${method} = withCommanderTenant\\(${method}Handler\\)`).test(source);
-        const present = new RegExp(`async function ${method}Handler\\(`).test(source);
+        const wrapped = new RegExp(
+          `export const ${method} = withCommanderTenant\\(${method}Handler\\)`
+        ).test(source);
+        const present = new RegExp(`async function ${method}Handler\\(`).test(
+          source
+        );
         if (present) {
-          assert.equal(wrapped, true, `${method}Handler exists but is not exported through the wrapper`);
+          assert.equal(
+            wrapped,
+            true,
+            `${method}Handler exists but is not exported through the wrapper`
+          );
         }
       }
     });

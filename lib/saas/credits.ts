@@ -1,8 +1,11 @@
 import postgres from "postgres";
-import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
+import {
+  assertDatabaseBinding,
+  primaryDatabaseUrl,
+} from "@/lib/db/connection-policy";
 
 import { holdUntilIdle, poolLifecycleOptions } from "@/lib/db/pool-lifecycle";
-import { assertDatabaseBinding, primaryDatabaseUrl } from "@/lib/db/connection-policy";
+import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
 
 /**
  * ZOOKA Credits: credits a workspace buys, kept apart from the monthly plan allowance.
@@ -18,11 +21,21 @@ import { assertDatabaseBinding, primaryDatabaseUrl } from "@/lib/db/connection-p
  * the balance check. The balance is the sum of the rows.
  */
 
-export type CreditKind = "topup" | "spend" | "hold" | "release" | "settle" | "refund" | "adjust";
+export type CreditKind =
+  "topup" | "spend" | "hold" | "release" | "settle" | "refund" | "adjust";
 
 export type LedgerResult =
   | { ok: true; balance: number; duplicate: boolean; credits: number }
-  | { ok: false; balance: number; reason: "insufficient" | "invalid" | "unknown_hold" | "hold_closed" | "key_conflict" };
+  | {
+      ok: false;
+      balance: number;
+      reason:
+        | "insufficient"
+        | "invalid"
+        | "unknown_hold"
+        | "hold_closed"
+        | "key_conflict";
+    };
 
 export type CreditSettlementResult =
   | (Extract<LedgerResult, { ok: true }> & { settledCredits?: number })
@@ -39,13 +52,22 @@ function sql() {
   if (!url) {
     throw new Error("POSTGRES_URL is not configured");
   }
-  client = postgres(url, { max: 1, prepare: false, ...poolLifecycleOptions(), ...postgresTlsOptions(url) });
+  client = postgres(url, {
+    max: 1,
+    prepare: false,
+    ...poolLifecycleOptions(),
+    ...postgresTlsOptions(url),
+  });
   return client;
 }
 
 /** For tests: point the module at a disposable database. */
 export function useCreditsDatabase(url: string) {
-  client = postgres(assertDatabaseBinding(url, "main"), { max: 4, prepare: false, ...postgresTlsOptions(url) });
+  client = postgres(assertDatabaseBinding(url, "main"), {
+    max: 4,
+    prepare: false,
+    ...postgresTlsOptions(url),
+  });
 }
 
 type Tx = postgres.TransactionSql;
@@ -71,12 +93,14 @@ async function existing(tx: Tx, key: string) {
   const rows = await tx`
     SELECT "organizationId", "kind", "credits", "metadata" -> 'used' AS "settledCredits"
     FROM "CreditLedger" WHERE "idempotencyKey" = ${key} LIMIT 1`;
-  return rows[0] as {
-    organizationId: string;
-    kind: CreditKind;
-    credits: string;
-    settledCredits: unknown;
-  } | undefined;
+  return rows[0] as
+    | {
+        organizationId: string;
+        kind: CreditKind;
+        credits: string;
+        settledCredits: unknown;
+      }
+    | undefined;
 }
 
 async function insert(
@@ -126,14 +150,22 @@ export async function grantCredits(input: {
     const seen = await existing(tx, input.key);
     if (seen) {
       const balance = await balanceIn(tx, input.organizationId);
-      if (seen.organizationId !== input.organizationId.toLowerCase() || seen.kind !== "topup" ||
-          Number(seen.credits) !== input.credits) {
+      if (
+        seen.organizationId !== input.organizationId.toLowerCase() ||
+        seen.kind !== "topup" ||
+        Number(seen.credits) !== input.credits
+      ) {
         return { ok: false, balance, reason: "key_conflict" };
       }
       return { ok: true, balance, duplicate: true, credits: 0 };
     }
     await insert(tx, { ...input, kind: "topup" });
-    return { ok: true, balance: await balanceIn(tx, input.organizationId), duplicate: false, credits: input.credits };
+    return {
+      ok: true,
+      balance: await balanceIn(tx, input.organizationId),
+      duplicate: false,
+      credits: input.credits,
+    };
   });
 }
 
@@ -152,8 +184,11 @@ export async function spendCredits(input: {
     const balance = await balanceIn(tx, input.organizationId);
     const seen = await existing(tx, input.key);
     if (seen) {
-      if (seen.organizationId !== input.organizationId.toLowerCase() || seen.kind !== "spend" ||
-          Number(seen.credits) !== -input.credits) {
+      if (
+        seen.organizationId !== input.organizationId.toLowerCase() ||
+        seen.kind !== "spend" ||
+        Number(seen.credits) !== -input.credits
+      ) {
         return { ok: false, balance, reason: "key_conflict" };
       }
       return { ok: true, balance, duplicate: true, credits: 0 };
@@ -162,7 +197,12 @@ export async function spendCredits(input: {
       return { ok: false, balance, reason: "insufficient" };
     }
     await insert(tx, { ...input, kind: "spend", credits: -input.credits });
-    return { ok: true, balance: balance - input.credits, duplicate: false, credits: input.credits };
+    return {
+      ok: true,
+      balance: balance - input.credits,
+      duplicate: false,
+      credits: input.credits,
+    };
   });
 }
 
@@ -181,8 +221,11 @@ export async function holdCredits(input: {
     const balance = await balanceIn(tx, input.organizationId);
     const seen = await existing(tx, `hold:${input.holdKey}`);
     if (seen) {
-      if (seen.organizationId !== input.organizationId.toLowerCase() || seen.kind !== "hold" ||
-          Number(seen.credits) !== -input.credits) {
+      if (
+        seen.organizationId !== input.organizationId.toLowerCase() ||
+        seen.kind !== "hold" ||
+        Number(seen.credits) !== -input.credits
+      ) {
         return { ok: false, balance, reason: "key_conflict" };
       }
       return { ok: true, balance, duplicate: true, credits: 0 };
@@ -197,7 +240,12 @@ export async function holdCredits(input: {
       key: `hold:${input.holdKey}`,
       reference: input.reference,
     });
-    return { ok: true, balance: balance - input.credits, duplicate: false, credits: input.credits };
+    return {
+      ok: true,
+      balance: balance - input.credits,
+      duplicate: false,
+      credits: input.credits,
+    };
   });
 }
 
@@ -217,17 +265,27 @@ export async function settleHold(input: {
     await lock(tx, input.organizationId);
     const balance = await balanceIn(tx, input.organizationId);
     const hold = await existing(tx, `hold:${input.holdKey}`);
-    if (!hold || hold.organizationId !== input.organizationId.toLowerCase() || hold.kind !== "hold") {
+    if (
+      !hold ||
+      hold.organizationId !== input.organizationId.toLowerCase() ||
+      hold.kind !== "hold"
+    ) {
       return { ok: false, balance, reason: "unknown_hold" };
     }
     const settled = await existing(tx, `settle:${input.holdKey}`);
     if (settled) {
-      if (settled.organizationId !== input.organizationId.toLowerCase() || settled.kind !== "settle") {
+      if (
+        settled.organizationId !== input.organizationId.toLowerCase() ||
+        settled.kind !== "settle"
+      ) {
         return { ok: false, balance, reason: "key_conflict" };
       }
       const used = settled.settledCredits;
-      const recordedCredits = typeof used === "number" &&
-        Number.isSafeInteger(used) && used >= 0 && used <= -Number(hold.credits);
+      const recordedCredits =
+        typeof used === "number" &&
+        Number.isSafeInteger(used) &&
+        used >= 0 &&
+        used <= -Number(hold.credits);
       return {
         ok: true,
         balance,
@@ -259,7 +317,12 @@ export async function settleHold(input: {
       key: `settle:${input.holdKey}`,
       metadata: { held, used },
     });
-    return { ok: true, balance: balance + released, duplicate: false, credits: used };
+    return {
+      ok: true,
+      balance: balance + released,
+      duplicate: false,
+      credits: used,
+    };
   });
 }
 
@@ -281,7 +344,10 @@ export async function refundCredits(input: {
     const balance = await balanceIn(tx, input.organizationId);
     const seen = await existing(tx, input.key);
     if (seen) {
-      if (seen.organizationId !== input.organizationId.toLowerCase() || seen.kind !== "refund") {
+      if (
+        seen.organizationId !== input.organizationId.toLowerCase() ||
+        seen.kind !== "refund"
+      ) {
         return { ok: false, balance, reason: "key_conflict" };
       }
       return { ok: true, balance, duplicate: true, credits: 0 };
@@ -298,6 +364,12 @@ export async function refundCredits(input: {
       reference: input.reference,
       metadata: { requested: input.credits, shortfall },
     });
-    return { ok: true, balance: balance - taken, duplicate: false, credits: taken, shortfall };
+    return {
+      ok: true,
+      balance: balance - taken,
+      duplicate: false,
+      credits: taken,
+      shortfall,
+    };
   });
 }

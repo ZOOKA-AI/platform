@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { LanguageToggle } from "@/components/language-toggle";
 
@@ -28,12 +29,13 @@ export function AuthBrandShell({
 
       <aside className="border-border relative hidden flex-col justify-between gap-10 overflow-hidden border-e p-10 lg:flex">
         <Link className="flex items-center gap-3" href="/">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             alt="ZOOKA-AI"
             className="size-11 rounded-xl"
             height={44}
+            loading="eager"
             src="/brand/zooka-mark-256.png"
+            unoptimized
             width={44}
           />
           <span className="text-xl font-bold tracking-wide" dir="ltr">
@@ -46,8 +48,7 @@ export function AuthBrandShell({
             aria-hidden="true"
             className="zk-orbit inset-x-0 top-[24%] h-[48%]"
           />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             alt={
               isArabic
                 ? "شخصية زوكا AI الروبوتية — رسم توضيحي للعلامة"
@@ -56,7 +57,9 @@ export function AuthBrandShell({
             className="zk-mascot relative w-full max-w-xl object-cover"
             decoding="async"
             height={675}
+            loading="eager"
             src="/images/zooka-mascot.webp"
+            unoptimized
             width={1200}
           />
         </div>
@@ -111,12 +114,13 @@ export function AuthBrandShell({
               className="flex items-center gap-2 lg:hidden"
               href="/"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <Image
                 alt=""
                 className="size-10 rounded-xl"
                 height={40}
+                loading="eager"
                 src="/brand/zooka-mark-256.png"
+                unoptimized
                 width={40}
               />
               <span className="text-lg font-bold tracking-wide" dir="ltr">

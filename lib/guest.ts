@@ -36,7 +36,8 @@ export function nextGuestResetAt(now = new Date()) {
   }
   return reset;
 }
-const GUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const GUEST_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function consumeGuestMessage(ip: string | undefined) {
   const cookieStore = await cookies();
@@ -57,8 +58,7 @@ export async function consumeGuestMessage(ip: string | undefined) {
   const day = guestDayKey();
 
   if (
-    (await incrementGuestUsage(`guest:${guestId}:${day}`)) >
-    GUEST_FREE_MESSAGES
+    (await incrementGuestUsage(`guest:${guestId}:${day}`)) > GUEST_FREE_MESSAGES
   ) {
     throw new ChatbotError("payment_required:chat");
   }
@@ -82,9 +82,7 @@ export async function readGuestQuota() {
   const cookieStore = await cookies();
   const existing = cookieStore.get(GUEST_COOKIE)?.value;
   const day = guestDayKey();
-  const used = existing
-    ? await getGuestUsage(`guest:${existing}:${day}`)
-    : 0;
+  const used = existing ? await getGuestUsage(`guest:${existing}:${day}`) : 0;
   return {
     used: Math.min(used, GUEST_FREE_MESSAGES),
     limit: GUEST_FREE_MESSAGES,

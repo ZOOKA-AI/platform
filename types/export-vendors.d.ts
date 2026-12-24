@@ -10,15 +10,26 @@ declare module "arabic-persian-reshaper" {
 }
 
 declare module "bidi-js" {
-  export type EmbeddingLevels = {
+  export interface EmbeddingLevels {
     levels: Uint8Array;
     paragraphs: Array<{ start: number; end: number; level: number }>;
-  };
-  export type Bidi = {
-    getEmbeddingLevels(text: string, direction?: "ltr" | "rtl" | "auto"): EmbeddingLevels;
+  }
+  export interface Bidi {
+    getEmbeddingLevels(
+      text: string,
+      direction?: "ltr" | "rtl" | "auto"
+    ): EmbeddingLevels;
     getReorderedString(text: string, embeddingLevels: EmbeddingLevels): string;
-    getReorderedIndices(text: string, embeddingLevels: EmbeddingLevels): number[];
-    getReorderSegments(text: string, embeddingLevels: EmbeddingLevels, start?: number, end?: number): Array<[number, number]>;
-  };
+    getReorderedIndices(
+      text: string,
+      embeddingLevels: EmbeddingLevels
+    ): number[];
+    getReorderSegments(
+      text: string,
+      embeddingLevels: EmbeddingLevels,
+      start?: number,
+      end?: number
+    ): [number, number][];
+  }
   export default function bidiFactory(): Bidi;
 }

@@ -59,7 +59,9 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(
-    props.flash.error ? (ERROR_TEXT[props.flash.error] ?? props.flash.error) : null
+    props.flash.error
+      ? (ERROR_TEXT[props.flash.error] ?? props.flash.error)
+      : null
   );
   const [uploads, setUploads] = useState<TiktokUploadRow[]>(props.uploads);
 
@@ -176,7 +178,8 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
     <div className="flex flex-col gap-4">
       {props.flash.connected ? (
         <p className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
-          تم ربط حساب تيك توك{props.flash.account ? ` (${props.flash.account})` : ""}.
+          تم ربط حساب تيك توك
+          {props.flash.account ? ` (${props.flash.account})` : ""}.
         </p>
       ) : null}
       {problem ? (
@@ -218,7 +221,9 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
                 }
                 disabled={busy}
                 lang={props.lang}
-                onConfirm={() => void disconnect()}
+                onConfirm={() => {
+                  disconnect();
+                }}
                 title={
                   isArabic ? "فصل حساب تيك توك؟" : "Disconnect TikTok account?"
                 }
@@ -229,21 +234,21 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
               </ConfirmDestructiveAction>
             ) : (
               <a
+                aria-disabled={!props.configured || !props.canManage}
                 className="rounded-md bg-[#2E86AB] px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
                 href="/api/integrations/tiktok/authorize"
-                aria-disabled={!props.configured || !props.canManage}
               >
                 ربط حساب تيك توك
               </a>
             )}
           </div>
         </div>
-        {!props.configured ? (
+        {props.configured ? null : (
           <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
             الربط معطّل الآن: مفاتيح التطبيق أو مفتاح التشفير غير مضبوطين على هذا
             النشر. زر الربط لا يعمل قبل ضبطهما.
           </p>
-        ) : null}
+        )}
         <p className="mt-3 text-[11px] opacity-50" dir="ltr">
           redirect URI: {props.redirectUri}
         </p>
@@ -278,14 +283,14 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
             </span>
           ) : null}
         </div>
-        {progress !== null ? (
+        {progress === null ? null : (
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded bg-white/10">
             <div
               className="h-full bg-[#2E86AB] transition-all"
               style={{ width: `${progress}%` }}
             />
           </div>
-        ) : null}
+        )}
       </section>
 
       <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4">
@@ -311,7 +316,10 @@ export function TiktokConnectionPanel(props: TiktokPanelProps) {
                   ) : null}
                 </span>
                 <span className="flex items-center gap-2">
-                  <span className="rounded border border-white/20 px-2 py-0.5" dir="ltr">
+                  <span
+                    className="rounded border border-white/20 px-2 py-0.5"
+                    dir="ltr"
+                  >
                     {row.status}
                   </span>
                   <button

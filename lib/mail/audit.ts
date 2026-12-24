@@ -47,14 +47,22 @@ const SAFE_METADATA_KEYS: ReadonlySet<string> = new Set([
  * `localPart`, which is what the reservation row needs to stay useful.
  */
 function safeValue(key: string, value: unknown): unknown {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "boolean" || typeof value === "number") return value;
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "boolean" || typeof value === "number") {
+    return value;
+  }
   if (typeof value === "string") {
     const text = value.slice(0, 120);
-    if (key.endsWith("Domain")) return text;
+    if (key.endsWith("Domain")) {
+      return text;
+    }
     // Mask every address-shaped token inside the value, so a sentence that
     // quotes a sender cannot smuggle the full address into the log.
-    return text.replace(/[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}/gi, (found) => maskAddress(found));
+    return text.replace(/[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}/gi, (found) =>
+      maskAddress(found)
+    );
   }
   return null;
 }
@@ -68,9 +76,13 @@ export function buildMailAudit(input: {
 }): MailAuditRecord {
   const metadata: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input.metadata ?? {})) {
-    if (!SAFE_METADATA_KEYS.has(key)) continue;
+    if (!SAFE_METADATA_KEYS.has(key)) {
+      continue;
+    }
     const safe = safeValue(key, value);
-    if (safe !== null) metadata[key] = safe;
+    if (safe !== null) {
+      metadata[key] = safe;
+    }
   }
   return {
     organizationId: input.organizationId,

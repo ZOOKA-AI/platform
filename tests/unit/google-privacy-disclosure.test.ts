@@ -60,7 +60,9 @@ describe("Google OAuth privacy disclosures", () => {
     expect(html).toContain(copy.sharedAccess);
     expect(html).toContain(copy.actionApproval);
     expect(html).toContain(copy.mailboxCounts);
-    expect(html).toContain('href="https://developers.google.com/terms/api-services-user-data-policy"');
+    expect(html).toContain(
+      'href="https://developers.google.com/terms/api-services-user-data-policy"'
+    );
     expect(html).toContain(copy.providerRevocation);
     expect(html).toContain(copy.chatHistory);
     expect(html).toContain('href="https://myaccount.google.com/connections"');

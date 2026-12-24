@@ -53,7 +53,9 @@ type RouteHandler = (request: any, context: any) => Promise<Response>;
  * With enforcement off the handler is called untouched, so authentication
  * responses stay byte-identical to today.
  */
-export function withRequestTenantHandler<H extends RouteHandler>(handler: H): H {
+export function withRequestTenantHandler<H extends RouteHandler>(
+  handler: H
+): H {
   return (async (request: Request, context: unknown) => {
     if (!tenantScopeEnabled()) {
       return handler(request, context);
@@ -116,7 +118,9 @@ export function withTenantPage<C extends (props: any) => any>(Component: C): C {
  * session exactly like a route. Fails closed: an action with no authenticated
  * workspace throws rather than running unscoped.
  */
-export function withRequestTenantAction<F extends (...args: any[]) => Promise<any>>(fn: F): F {
+export function withRequestTenantAction<
+  F extends (...args: any[]) => Promise<any>,
+>(fn: F): F {
   const wrapped = async (...args: Parameters<F>) => {
     if (!tenantScopeEnabled()) {
       return fn(...args);

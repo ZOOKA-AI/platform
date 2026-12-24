@@ -1,7 +1,6 @@
-import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { studioFileResponse } from "@/lib/studio/asset-file";
+import { expect, test } from "@playwright/test";
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
 import {
   navigationSections,
@@ -9,8 +8,9 @@ import {
   workspaceCapabilities,
   workspaceNavigationFor,
 } from "@/lib/navigation";
-import { requireAcceptanceCredentials } from "./acceptance-guard";
+import { studioFileResponse } from "@/lib/studio/asset-file";
 import { studioTestWav } from "../support/studio-audio";
+import { requireAcceptanceCredentials } from "./acceptance-guard";
 
 const email = process.env.ZOOKA_TEST_USER_EMAIL ?? "";
 const password = process.env.ZOOKA_TEST_USER_PASSWORD ?? "";
@@ -59,7 +59,7 @@ async function openWorkspaceSearch(page: import("@playwright/test").Page) {
   // "More" in the phone bottom bar, the sidebar toggle on a wider screen.
   // A sheet the caller just opened may still be sliding in: give it a moment first.
   const alreadyShown = await expect
-    .poll(onScreen, { timeout: 3_000 })
+    .poll(onScreen, { timeout: 3000 })
     .toBe(true)
     .then(() => true)
     .catch(() => false);
@@ -87,7 +87,7 @@ async function openWorkspaceSearch(page: import("@playwright/test").Page) {
     if (!(await searchBox.isVisible())) {
       await button.first().click({ force: true });
     }
-    await expect(searchBox).toBeVisible({ timeout: 2_000 });
+    await expect(searchBox).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 30_000 });
 }
 
@@ -99,8 +99,9 @@ async function signIn(page: import("@playwright/test").Page) {
     )
   );
   page.on("console", (message) => {
-    if (message.type() === "error")
+    if (message.type() === "error") {
       console.log(`CONSOLE ${message.text().slice(0, 400)}`);
+    }
   });
   // Answer the first-visit consent banner up front (as a returning user would have):
   // on a phone it sits over the lower half of the sign-in form.
@@ -146,6 +147,14 @@ async function signIn(page: import("@playwright/test").Page) {
 async function expectReachableComposer(page: import("@playwright/test").Page) {
   const composer = page.getByTestId("message-composer");
   await expect(composer).toBeInViewport();
+  // On a narrow box the voice tools fold behind "More"; open it so every control is checked.
+  const more = composer.getByTestId("composer-more-toggle");
+  if (
+    (await more.isVisible()) &&
+    (await more.getAttribute("aria-expanded")) !== "true"
+  ) {
+    await more.click();
+  }
   for (const id of [
     "multimodal-input",
     "agent-mode-toggle",
@@ -160,44 +169,70 @@ async function expectReachableComposer(page: import("@playwright/test").Page) {
   await expect(async () => {
     const layout = await composer.evaluate((form) => {
       const bounds = form.getBoundingClientRect();
-      const controls = [...form.querySelectorAll<HTMLElement>("button, a, textarea")]
+      const controls = [
+        ...form.querySelectorAll<HTMLElement>("button, a, textarea"),
+      ]
         .map((element) => ({ element, rect: element.getBoundingClientRect() }))
-        .filter(({ element, rect }) =>
-          rect.width > 0 && rect.height > 0 &&
-          getComputedStyle(element).visibility !== "hidden"
+        .filter(
+          ({ element, rect }) =>
+            rect.width > 0 &&
+            rect.height > 0 &&
+            getComputedStyle(element).visibility !== "hidden"
         );
       const name = (element: HTMLElement) =>
-        element.getAttribute("data-testid") ?? element.getAttribute("aria-label") ?? element.tagName;
-      const clipped = controls.filter(({ rect }) =>
-        rect.left < Math.max(0, bounds.left) - 1 ||
-        rect.right > Math.min(innerWidth, bounds.right) + 1 ||
-        rect.top < Math.max(0, bounds.top) - 1 ||
-        rect.bottom > Math.min(innerHeight, bounds.bottom) + 1
-      ).map(({ element }) => name(element));
+        element.getAttribute("data-testid") ??
+        element.getAttribute("aria-label") ??
+        element.tagName;
+      const clipped = controls
+        .filter(
+          ({ rect }) =>
+            rect.left < Math.max(0, bounds.left) - 1 ||
+            rect.right > Math.min(innerWidth, bounds.right) + 1 ||
+            rect.top < Math.max(0, bounds.top) - 1 ||
+            rect.bottom > Math.min(innerHeight, bounds.bottom) + 1
+        )
+        .map(({ element }) => name(element));
       const overlaps: string[] = [];
       for (let i = 0; i < controls.length; i++) {
         for (let j = i + 1; j < controls.length; j++) {
           const a = controls[i];
           const b = controls[j];
-          if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
+          if (a.element.contains(b.element) || b.element.contains(a.element)) {
+            continue;
+          }
           if (
-            Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left) > 1 &&
-            Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top) > 1
-          ) overlaps.push(`${name(a.element)} / ${name(b.element)}`);
+            Math.min(a.rect.right, b.rect.right) -
+              Math.max(a.rect.left, b.rect.left) >
+              1 &&
+            Math.min(a.rect.bottom, b.rect.bottom) -
+              Math.max(a.rect.top, b.rect.top) >
+              1
+          ) {
+            overlaps.push(`${name(a.element)} / ${name(b.element)}`);
+          }
         }
       }
       return {
-        horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+        horizontalOverflow:
+          document.documentElement.scrollWidth > innerWidth + 1,
         clipped,
         overlaps,
       };
     });
-    expect(layout).toEqual({ horizontalOverflow: false, clipped: [], overlaps: [] });
+    expect(layout).toEqual({
+      horizontalOverflow: false,
+      clipped: [],
+      overlaps: [],
+    });
   }).toPass({ timeout: 10_000 });
   // A trial click also catches an overlay covering the controls. It does not
   // submit a message, open the file picker, request microphone access or infer.
-  await composer.getByTestId("send-button").click({ trial: true, timeout: 10_000 });
-  await composer.getByTestId("model-selector-trigger").click({ trial: true, timeout: 10_000 });
+  await composer
+    .getByTestId("send-button")
+    .click({ trial: true, timeout: 10_000 });
+  await composer
+    .getByTestId("model-selector-trigger")
+    .click({ trial: true, timeout: 10_000 });
 }
 
 const centerDestinations = navigationSections.map((section) => {
@@ -221,10 +256,13 @@ test.describe("workspace navigation browser coverage", () => {
   // When a test fails, write what the browser was actually showing into the log, so a
   // red gate can be read without downloading artifacts.
   test.afterEach(async ({ page }, testInfo) => {
-    if (testInfo.status === testInfo.expectedStatus) return;
+    if (testInfo.status === testInfo.expectedStatus) {
+      return;
+    }
     const text = await page
       .locator("body")
-      .innerText({ timeout: 5_000 })
+      .allInnerTexts()
+      .then(([value]) => value ?? "<no body text>")
       .catch((error: Error) => `<no body text: ${error.message}>`);
     const chrome = await page
       .evaluate(() => ({
@@ -247,46 +285,353 @@ test.describe("workspace navigation browser coverage", () => {
     "Set ZOOKA_TEST_USER_EMAIL and ZOOKA_TEST_USER_PASSWORD for authenticated navigation coverage."
   );
 
-  test("mobile Studio previews an added track and carries it into video until removed", async ({ page }, testInfo) => {
+  for (const lang of ["en", "ar"] as const) {
+    test(`project removal confirms, refuses failures and preserves archived evidence (${lang})`, async ({
+      page,
+      baseURL,
+    }) => {
+      await signIn(page);
+      await page.context().addCookies([
+        {
+          name: "zooka_lang",
+          value: lang,
+          url: baseURL ?? "http://localhost:3000",
+        },
+      ]);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const origin = baseURL ?? "http://localhost:3000";
+      const id = "b8c09c41-0db7-43ad-a9fc-d780ef91a198";
+      const name = "CI project confirmation fixture";
+      let status = "active";
+      let attempts = 0;
+      const project = () => ({
+        id,
+        name,
+        summary: null,
+        status,
+        createdAt: "2026-01-01T00:00:00Z",
+      });
+      // Intercept ALL project requests: the UI is real, data is synthetic, and
+      // no actual project or provider is modified by this test.
+      await page.route(`${origin}/api/workspace/projects**`, async (route) => {
+        const request = route.request();
+        const pathname = new URL(request.url()).pathname;
+        if (
+          pathname === "/api/workspace/projects" &&
+          request.method() === "GET"
+        ) {
+          await route.fulfill({ json: { projects: [project()] } });
+        } else if (
+          pathname === `/api/workspace/projects/${id}` &&
+          request.method() === "GET"
+        ) {
+          await route.fulfill({
+            json: {
+              project: project(),
+              agents: [],
+              tasks: [],
+              executions: [],
+              schedules: [],
+              documents: [],
+            },
+          });
+        } else if (
+          pathname === `/api/workspace/projects/${id}` &&
+          request.method() === "DELETE"
+        ) {
+          attempts++;
+          if (attempts === 1) {
+            await route.fulfill({
+              status: 503,
+              json: { error: "unavailable" },
+            });
+          } else if (attempts === 2) {
+            await route.abort("failed");
+          } else {
+            status = "archived";
+            await route.fulfill({
+              json: { ok: true, mode: "archived", detail: "preserved" },
+            });
+          }
+        } else {
+          await route.fulfill({
+            status: 400,
+            json: { error: "unexpected_fixture_request" },
+          });
+        }
+      });
+      await page.goto("/workspace/projects");
+      const row = page.getByRole("listitem").filter({ hasText: name });
+      await expect(row).toBeVisible();
+      await row.getByRole("button", { name: new RegExp(name) }).click();
+      const trigger = row.getByRole("button", {
+        name: lang === "ar" ? "إزالة" : "Remove",
+        exact: true,
+      });
+      await trigger.click();
+      let dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAttribute(
+        "dir",
+        lang === "ar" ? "rtl" : "ltr"
+      );
+      await dialog
+        .getByRole("button", {
+          name: lang === "ar" ? "إلغاء" : "Cancel",
+          exact: true,
+        })
+        .click();
+      await expect(dialog).not.toBeVisible();
+      expect(attempts).toBe(0);
+      for (let i = 1; i <= 3; i++) {
+        await trigger.click();
+        dialog = page.getByRole("alertdialog");
+        await dialog
+          .getByRole("button", {
+            name: lang === "ar" ? "إزالة المشروع" : "Remove project",
+            exact: true,
+          })
+          .click();
+        await expect.poll(() => attempts).toBe(i);
+        await expect(trigger).toBeEnabled();
+        await expect(row).toBeVisible();
+        if (i < 3) {
+          await expect(
+            page.getByText(
+              lang === "ar"
+                ? "تعذّر تأكيد إزالة المشروع. تحقق من حالته وحاول مجددًا."
+                : "Could not confirm project removal. Check its status and retry.",
+              { exact: true }
+            )
+          ).toBeVisible();
+        }
+      }
+      await expect(row).toContainText("archived");
+      await expect(
+        page.getByText(
+          lang === "ar"
+            ? "تمت أرشفة المشروع والاحتفاظ بسجل التنفيذ."
+            : "Project archived; execution history preserved.",
+          { exact: true }
+        )
+      ).toBeVisible();
+      expect(attempts).toBe(3);
+    });
+  }
+
+  for (const lang of ["ar", "en"] as const) {
+    test(`settings controls persist on mobile and desktop (${lang})`, async ({
+      page,
+      context,
+      baseURL,
+    }, testInfo) => {
+      testInfo.skip(
+        process.env.ZOOKA_ACCEPTANCE_REQUIRED !== "1",
+        "Disposable CI account required"
+      );
+      test.setTimeout(150_000);
+      const ar = lang === "ar";
+      await context.addCookies([
+        {
+          name: "zooka_lang",
+          value: lang,
+          url: baseURL ?? "http://localhost:3000",
+        },
+      ]);
+      await signIn(page);
+      await page.goto("/settings");
+      // Streamed HTML may also contain a hidden pending tree during hydration.
+      const card = (id: string) =>
+        page.locator(`main li#${id}`).filter({ visible: true });
+      const name = card("profile").getByRole("textbox");
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const value = ar ? `اختبار ${width}` : `Test ${width}`;
+        await name.fill(value);
+        await card("profile")
+          .getByRole("button", { name: ar ? "حفظ" : "Save", exact: true })
+          .click();
+        await expect(card("profile").getByRole("status")).toHaveText(
+          ar ? "تم الحفظ" : "Saved"
+        );
+        await page.reload();
+        await expect(name).toHaveValue(value);
+        await expect(card("security")).toContainText(
+          ar ? "آخر عمليات تسجيل الدخول" : "Recent sign-ins"
+        );
+        await expect(card("developer")).toContainText(
+          "/api/webhooks/workspace"
+        );
+        for (const section of ["notifications", "privacy"]) {
+          const off = card(section).getByRole("button", {
+            name: ar ? "إيقاف" : "Disable",
+            exact: true,
+          });
+          await off.click();
+          await expect(off).toHaveAttribute("aria-pressed", "true");
+        }
+        await expect(card("data").locator("a[download]")).toHaveAttribute(
+          "href",
+          "/api/account/export"
+        );
+        for (const id of [
+          "profile",
+          "security",
+          "developer",
+          "notifications",
+          "privacy",
+          "data",
+        ]) {
+          const section = card(id);
+          await expect(section).toHaveCount(1);
+          await expect(section).toBeVisible();
+          expect(
+            await section.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+          ).toBe(true);
+        }
+      }
+      await card("profile")
+        .getByRole("button", {
+          name: ar ? "استعادة الافتراضي" : "Reset",
+          exact: true,
+        })
+        .click();
+      await expect(name).toHaveValue("");
+    });
+  }
+
+  test("ordinary CI workspace owner receives real admin refusals", async ({
+    page,
+    browser,
+  }, testInfo) => {
+    // This account is created by the Gate on disposable PostgreSQL and has no
+    // platform grant. Never assume a manually supplied owner is an ordinary user.
+    testInfo.skip(
+      process.env.ZOOKA_ACCEPTANCE_REQUIRED !== "1",
+      "Disposable CI account required"
+    );
+    await signIn(page);
+    for (const path of ["/admin", "/admin/users"]) {
+      const response = await page.goto(path);
+      expect(response?.status()).toBe(403);
+      await expect(page.locator("body")).toContainText(
+        "platform administrators only"
+      );
+    }
+    for (const path of ["/api/admin/overview", "/api/admin/users"]) {
+      const response = await page.request.get(path);
+      expect(response.status()).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "forbidden" });
+    }
+    const anonymous = await browser.newContext();
+    try {
+      for (const path of ["/api/admin/overview", "/api/admin/users"]) {
+        const response = await anonymous.request.get(path, {
+          headers: { accept: "application/json" },
+          maxRedirects: 0,
+        });
+        expect(response.status()).toBe(401);
+      }
+    } finally {
+      await anonymous.close();
+    }
+  });
+
+  test("mobile Studio previews an added track and carries it into video until removed", async ({
+    page,
+  }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
     const wav = studioTestWav();
-    const track = { id: crypto.randomUUID(), label: "تجربة.wav", kind: "audio", bytes: wav.length, durationSeconds: "1.000", status: "ready" };
-    const image = { id: crypto.randomUUID(), label: "مشهد", kind: "image", width: 1, height: 1, status: "ready", bytes: 100 };
+    const track = {
+      id: crypto.randomUUID(),
+      label: "تجربة.wav",
+      kind: "audio",
+      bytes: wav.length,
+      durationSeconds: "1.000",
+      status: "ready",
+    };
+    const image = {
+      id: crypto.randomUUID(),
+      label: "مشهد",
+      kind: "image",
+      width: 1,
+      height: 1,
+      status: "ready",
+      bytes: 100,
+    };
     const storagePath = testInfo.outputPath("studio.wav");
     await mkdir(dirname(storagePath), { recursive: true });
     await writeFile(storagePath, wav);
     let received: Buffer | null = null;
     // UI contract only: real media bytes, no Blob credential or render worker in the gate.
-    await page.route("**/api/studio/assets", async route => {
+    await page.route("**/api/studio/assets", async (route) => {
       if (route.request().method() === "POST") {
         received = route.request().postDataBuffer();
         await route.fulfill({ status: 201, json: { asset: track } });
       } else {
         // A page of newer assets may no longer include the just-selected track.
-        await route.fulfill({ json: { assets: [image], usage: { assets: received ? 2 : 1, bytes: wav.length } } });
+        await route.fulfill({
+          json: {
+            assets: [image],
+            usage: { assets: received ? 2 : 1, bytes: wav.length },
+          },
+        });
       }
     });
-    await page.route(`**/api/studio/assets/${track.id}/file`, async route => {
-      const response = await studioFileResponse({ ...track, storagePath, mimeType: "audio/wav" },
-        new Request(route.request().url(), { headers: route.request().headers() }));
-      await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
+    await page.route(`**/api/studio/assets/${track.id}/file`, async (route) => {
+      const response = await studioFileResponse(
+        { ...track, storagePath, mimeType: "audio/wav" },
+        new Request(route.request().url(), {
+          headers: route.request().headers(),
+        })
+      );
+      await route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: Buffer.from(await response.arrayBuffer()),
+      });
     });
-    await page.route("**/api/studio/providers", route => route.fulfill({ json: { providers: [{ provider: "local-ffmpeg", ready: true }] } }));
-    await page.route("**/api/studio/render", route => route.fulfill({ status: 409, json: { error: "engine_missing" } }));
+    await page.route("**/api/studio/providers", (route) =>
+      route.fulfill({
+        json: { providers: [{ provider: "local-ffmpeg", ready: true }] },
+      })
+    );
+    await page.route("**/api/studio/render", (route) =>
+      route.fulfill({ status: 409, json: { error: "engine_missing" } })
+    );
     await page.goto("/workspace/studio");
     await page.getByRole("button", { name: "الصوت", exact: true }).click();
-    await page.getByLabel("إضافة صوت", { exact: true }).setInputFiles({ name: track.label, mimeType: "audio/x-wav", buffer: wav });
+    await page.getByLabel("إضافة صوت", { exact: true }).setInputFiles({
+      name: track.label,
+      mimeType: "audio/x-wav",
+      buffer: wav,
+    });
     const preview = page.getByLabel(`معاينة ${track.label}`, { exact: true });
     await expect(preview).toBeVisible();
     expect(received).not.toBeNull();
     expect(Buffer.from(received ?? []).includes(wav)).toBe(true);
-    await preview.evaluate(async (audio: HTMLAudioElement) => { await audio.play(); });
-    await expect.poll(() => preview.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.1);
-    await preview.evaluate((audio: HTMLAudioElement) => { audio.currentTime = 0.5; });
-    await expect.poll(() => preview.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.55);
+    await preview.evaluate(async (audio: HTMLAudioElement) => {
+      await audio.play();
+    });
+    await expect
+      .poll(() =>
+        preview.evaluate((audio: HTMLAudioElement) => audio.currentTime)
+      )
+      .toBeGreaterThan(0.1);
+    await preview.evaluate((audio: HTMLAudioElement) => {
+      audio.currentTime = 0.5;
+    });
+    await expect
+      .poll(() =>
+        preview.evaluate((audio: HTMLAudioElement) => audio.currentTime)
+      )
+      .toBeGreaterThan(0.55);
     await page.getByRole("button", { name: "الفيديو", exact: true }).click();
-    const soundtrack = page.getByRole("combobox", { name: "الصوت", exact: true });
+    const soundtrack = page.getByRole("combobox", {
+      name: "الصوت",
+      exact: true,
+    });
     await expect(soundtrack).toHaveValue(track.id);
     await expect(preview).toBeVisible();
     const render = page.getByRole("button", { name: /أنتج الفيديو/ });
@@ -295,7 +640,10 @@ test.describe("workspace navigation browser coverage", () => {
         await soundtrack.selectOption("");
         await expect(preview).toHaveCount(0);
       }
-      const sent = page.waitForRequest(req => req.url().endsWith("/api/studio/render") && req.method() === "POST");
+      const sent = page.waitForRequest(
+        (req) =>
+          req.url().endsWith("/api/studio/render") && req.method() === "POST"
+      );
       await render.click();
       expect((await sent).postDataJSON().audioAssetId).toBe(id);
     }
@@ -308,28 +656,44 @@ test.describe("workspace navigation browser coverage", () => {
     }, testInfo) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await context.addCookies([
-        { name: "zooka_lang", value: lang, url: baseURL ?? "http://localhost:3000" },
-        { name: "sidebar_state", value: "false", url: baseURL ?? "http://localhost:3000" },
+        {
+          name: "zooka_lang",
+          value: lang,
+          url: baseURL ?? "http://localhost:3000",
+        },
+        {
+          name: "sidebar_state",
+          value: "false",
+          url: baseURL ?? "http://localhost:3000",
+        },
       ]);
       await signIn(page);
       const chatSubmissions: string[] = [];
       const pageErrors: string[] = [];
       page.on("request", (request) => {
-        if (request.method() === "POST" && new URL(request.url()).pathname === "/api/chat") {
+        if (
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === "/api/chat"
+        ) {
           chatSubmissions.push("unexpected chat submission");
         }
       });
       page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.goto("/");
       await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
-      await expect(page.locator("html")).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+      await expect(page.locator("html")).toHaveAttribute(
+        "dir",
+        lang === "ar" ? "rtl" : "ltr"
+      );
       const input = page.getByTestId("multimodal-input");
       const send = page.getByTestId("send-button");
       await expect(input).toBeVisible();
 
       const agentToggle = page.getByTestId("agent-mode-toggle");
       if (await agentToggle.isEnabled()) {
-        if (await agentToggle.getAttribute("aria-pressed") !== "true") await agentToggle.click();
+        if ((await agentToggle.getAttribute("aria-pressed")) !== "true") {
+          await agentToggle.click();
+        }
         const templates = page.getByTestId("agent-presets");
         await expect(templates).not.toHaveAttribute("open");
         await templates.locator("summary").click();
@@ -346,7 +710,8 @@ test.describe("workspace navigation browser coverage", () => {
         await expect(page.getByTestId("agent-presets")).toHaveCount(0);
         testInfo.annotations.push({
           type: "coverage-limit",
-          description: "The authenticated account cannot enable Agent mode; paid-plan template selection is not exercised.",
+          description:
+            "The authenticated account cannot enable Agent mode; paid-plan template selection is not exercised.",
         });
       }
 
@@ -366,22 +731,43 @@ test.describe("workspace navigation browser coverage", () => {
           await page.setViewportSize(viewport);
           await input.fill("");
           await expect(send).toBeDisabled();
-          const compactHeight = await input.evaluate((element) => element.getBoundingClientRect().height);
+          const compactHeight = await input.evaluate(
+            (element) => element.getBoundingClientRect().height
+          );
           await input.fill(longDraft);
           await expect(input).toHaveValue(longDraft);
           await expect(send).toBeEnabled();
-          await expect.poll(() => input.evaluate((element) => element.getBoundingClientRect().height))
+          await expect
+            .poll(() =>
+              input.evaluate(
+                (element) => element.getBoundingClientRect().height
+              )
+            )
             .toBeGreaterThan(compactHeight + 20);
-          const expandedHeight = await input.evaluate((element) => element.getBoundingClientRect().height);
+          const expandedHeight = await input.evaluate(
+            (element) => element.getBoundingClientRect().height
+          );
           expect(expandedHeight).toBeLessThan(viewport.height / 2);
-          await expect.poll(() => input.evaluate((element) => element.scrollHeight > element.clientHeight))
+          await expect
+            .poll(() =>
+              input.evaluate(
+                (element) => element.scrollHeight > element.clientHeight
+              )
+            )
             .toBe(true);
           await input.press("Control+End");
-          await expect.poll(() => input.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+          await expect
+            .poll(() => input.evaluate((element) => element.scrollTop))
+            .toBeGreaterThan(0);
           await expectReachableComposer(page);
 
           await input.fill(shortDraft);
-          await expect.poll(() => input.evaluate((element) => element.getBoundingClientRect().height))
+          await expect
+            .poll(() =>
+              input.evaluate(
+                (element) => element.getBoundingClientRect().height
+              )
+            )
             .toBeLessThan(expandedHeight);
           await input.press("End");
           await input.press("Shift+Enter");
@@ -389,7 +775,12 @@ test.describe("workspace navigation browser coverage", () => {
           await expectReachableComposer(page);
           await input.fill("");
           await expect(send).toBeDisabled();
-          await expect.poll(() => input.evaluate((element) => element.getBoundingClientRect().height))
+          await expect
+            .poll(() =>
+              input.evaluate(
+                (element) => element.getBoundingClientRect().height
+              )
+            )
             .toBeLessThanOrEqual(compactHeight + 1);
           expect(chatSubmissions).toEqual([]);
         });
@@ -542,9 +933,7 @@ test.describe("workspace navigation browser coverage", () => {
         .poll(() => new URL(page.url()).pathname)
         .toBe(KNOWN_REDIRECTS[capability.href] ?? capability.href);
       await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
-      await expect(page.locator("body")).not.toContainText(
-        PAGE_FAILURE_TEXT
-      );
+      await expect(page.locator("body")).not.toContainText(PAGE_FAILURE_TEXT);
       await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
     }
     expect(pageErrors).toEqual([]);
@@ -559,12 +948,19 @@ test.describe("workspace navigation browser coverage", () => {
       '[data-testid="workspace-navigation-result"][data-href="/settings#notifications"]'
     );
     await expect(notifications).toBeVisible();
-    await expect(notifications).toContainText("Not ready");
+    await expect(notifications).toContainText("Chat tab");
     await notifications.click();
     await expect(page).toHaveURL(/\/settings#notifications$/);
-    await expect(page.locator("body")).toContainText(
-      "Notification preferences are not available yet."
-    );
+    const prefs = page.locator("#notifications");
+    const enable = prefs.getByRole("button", { name: "Enable", exact: true });
+    const disable = prefs.getByRole("button", { name: "Disable", exact: true });
+    await enable.click();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await page.reload();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await disable.click();
+    await expect(disable).toHaveAttribute("aria-pressed", "true");
+    await expect(enable).toHaveAttribute("aria-pressed", "false");
 
     await page.goto("/workspace/home");
     await openWorkspaceSearch(page);
@@ -651,9 +1047,10 @@ test.describe("workspace navigation browser coverage", () => {
     ).toHaveCount(0);
     const searchBox = page.getByPlaceholder("Search pages and tools...");
     await expect(async () => {
-      if (!(await searchBox.isVisible()))
+      if (!(await searchBox.isVisible())) {
         await page.keyboard.press("Control+k");
-      await expect(searchBox).toBeVisible({ timeout: 2_000 });
+      }
+      await expect(searchBox).toBeVisible({ timeout: 2000 });
     }).toPass({ timeout: 30_000 });
     await expect(page.getByPlaceholder(/hidden tunnels/)).toHaveCount(0);
   });
@@ -677,9 +1074,11 @@ test.describe("workspace navigation browser coverage", () => {
         .getByTestId("sidebar-collapse")
         .filter({ visible: true });
       await expect(async () => {
-        if (await collapse.isVisible()) await collapse.click();
+        if (await collapse.isVisible()) {
+          await collapse.click();
+        }
         await expect(page.getByTestId("sidebar-rail")).toBeAttached({
-          timeout: 2_000,
+          timeout: 2000,
         });
       }).toPass({ timeout: 30_000 });
 
@@ -766,9 +1165,7 @@ test.describe("workspace navigation browser coverage", () => {
         .poll(() => new URL(page.url()).pathname)
         .toBe(KNOWN_REDIRECTS[capability.href] ?? capability.href);
       await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
-      await expect(page.locator("body")).not.toContainText(
-        PAGE_FAILURE_TEXT
-      );
+      await expect(page.locator("body")).not.toContainText(PAGE_FAILURE_TEXT);
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     }
     expect(pageErrors).toEqual([]);
@@ -787,12 +1184,19 @@ test.describe("workspace navigation browser coverage", () => {
       '[data-testid="workspace-navigation-result"][data-href="/settings#notifications"]'
     );
     await expect(notifications).toBeVisible();
-    await expect(notifications).toContainText("غير جاهز");
+    await expect(notifications).toContainText("تبويب المحادثة");
     await notifications.click();
     await expect(page).toHaveURL(/\/settings#notifications$/);
-    await expect(page.locator("body")).toContainText(
-      "تفضيلات الإشعارات غير متاحة بعد."
-    );
+    const prefs = page.locator("#notifications");
+    const enable = prefs.getByRole("button", { name: "تفعيل", exact: true });
+    const disable = prefs.getByRole("button", { name: "إيقاف", exact: true });
+    await enable.click();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await page.reload();
+    await expect(enable).toHaveAttribute("aria-pressed", "true");
+    await disable.click();
+    await expect(disable).toHaveAttribute("aria-pressed", "true");
+    await expect(enable).toHaveAttribute("aria-pressed", "false");
 
     await page.goto("/workspace/home");
     await page
@@ -810,4 +1214,129 @@ test.describe("workspace navigation browser coverage", () => {
     await workspaceStudio.click();
     await expect(page).toHaveURL(/\/workspace\/studio$/);
   });
+});
+
+// #474 covers public pages without submitting the forms or sending an OTP.
+test.describe("public auth accessibility at five widths", () => {
+  const widths = [360, 390, 412, 768, 1440] as const;
+  for (const lang of ["ar", "en"] as const) {
+    for (const theme of ["light", "dark"] as const) {
+      test(`${lang} ${theme}: login and registration retain one accessible label per field`, async ({
+        page,
+        context,
+        baseURL,
+      }, testInfo) => {
+        test.setTimeout(120_000);
+        const origin = baseURL ?? "http://localhost:3000";
+        await context.addCookies([
+          { name: "zooka_lang", value: lang, url: origin },
+        ]);
+        await page.emulateMedia({
+          colorScheme: theme,
+          reducedMotion: "reduce",
+        });
+        await page.addInitScript((choice) => {
+          localStorage.setItem("zooka-cookie-consent", "rejected");
+          localStorage.setItem("theme", choice);
+        }, theme);
+        const ar = lang === "ar";
+        const labels = {
+          email: ar ? "البريد الإلكتروني" : "Email Address",
+          password: ar ? "كلمة المرور" : "Password",
+        };
+        const screens = [
+          {
+            autocomplete: "current-password",
+            path: "/login",
+            submit: ar ? "دخول" : "Sign in",
+            title: ar ? "تسجيل الدخول" : "Sign In",
+          },
+          {
+            autocomplete: "new-password",
+            path: "/register",
+            submit: ar ? "إنشاء الحساب" : "Sign Up",
+            title: ar ? "إنشاء حساب" : "Sign Up",
+          },
+        ];
+        for (const screen of screens) {
+          const response = await page.goto(screen.path);
+          expect(response?.status()).toBe(200);
+          await expect(page).toHaveURL(new URL(screen.path, origin).href);
+          const heading = page.getByRole("heading", {
+            exact: true,
+            level: 1,
+            name: screen.title,
+          });
+          await expect(heading).toBeVisible();
+          const html = page.locator("html");
+          await expect(html).toHaveAttribute("lang", lang);
+          await expect(html).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+          await expect(html).toHaveClass(
+            new RegExp(`(?:^|\\s)${theme}(?:\\s|$)`)
+          );
+          const form = page.locator("form").filter({
+            has: page.locator("input#email"),
+          });
+          await expect(form).toHaveCount(1);
+          const submit = form.getByRole("button", {
+            exact: true,
+            name: screen.submit,
+          });
+          const passwordInput = form.locator("input#password");
+          await expect(passwordInput).toHaveAttribute(
+            "autocomplete",
+            screen.autocomplete
+          );
+          for (const width of widths) {
+            await page.setViewportSize({ width, height: 900 });
+            await expect
+              .poll(() =>
+                page.evaluate(
+                  () =>
+                    document.documentElement.scrollWidth <= window.innerWidth &&
+                    document.body.scrollWidth <= window.innerWidth
+                )
+              )
+              .toBe(true);
+            for (const [id, label] of Object.entries(labels)) {
+              const field = form.locator(`input#${id}`);
+              await expect(page.locator(`[id="${id}"]`)).toHaveCount(1);
+              await expect(field).toBeVisible();
+              await expect(field).toHaveAccessibleName(label);
+              const associated = await field.evaluate((element) =>
+                Array.from(
+                  (element as HTMLInputElement).labels ?? [],
+                  (entry) => entry.textContent?.trim()
+                )
+              );
+              expect(associated).toEqual([label]);
+              await expect(field).toHaveAttribute("required", "");
+            }
+            for (const control of [
+              form.locator("input#email"),
+              passwordInput,
+              submit,
+            ]) {
+              await control.scrollIntoViewIfNeeded();
+              const bounds = await control.boundingBox();
+              if (!bounds) {
+                throw new Error(`${screen.path} ${width}: control is hidden`);
+              }
+              expect(bounds.width).toBeGreaterThanOrEqual(40);
+              expect(bounds.height).toBeGreaterThanOrEqual(40);
+              expect(bounds.x).toBeGreaterThanOrEqual(-1);
+              expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
+              await control.click({ trial: true, timeout: 5000 });
+            }
+            const image = `${screen.path.slice(1)}-${lang}-${theme}-${width}.png`;
+            await page.screenshot({
+              animations: "disabled",
+              fullPage: true,
+              path: testInfo.outputPath(image),
+            });
+          }
+        }
+      });
+    }
+  }
 });

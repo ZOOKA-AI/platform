@@ -306,13 +306,18 @@ export function LiveSessionConsole({
     };
   }, []);
   const useNativeScreen = nativeScreen && support !== null && !support.screen;
-  const screenUnavailable = support !== null && !support.screen && !nativeScreen;
-  const userMediaUnavailable = support !== null && (!support.camera || !support.microphone);
+  const screenUnavailable =
+    support !== null && !support.screen && !nativeScreen;
+  const userMediaUnavailable =
+    support !== null && (!support.camera || !support.microphone);
   const notice = support
     ? supportNotice(support, isArabic ? "ar" : "en", { nativeScreen })
     : null;
   const offerAndroidApp =
-    support !== null && support.platform === "android" && !support.screen && !nativeScreen;
+    support !== null &&
+    support.platform === "android" &&
+    !support.screen &&
+    !nativeScreen;
   const [connecting, setConnecting] = useState(false);
   const [connected, setConnected] = useState(false);
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -734,7 +739,15 @@ export function LiveSessionConsole({
           : errorMessage(error)
       );
     }
-  }, [connected, isArabic, quality, refreshPreview, screenEnabled, screenUnavailable, stopStream]);
+  }, [
+    connected,
+    isArabic,
+    quality,
+    refreshPreview,
+    screenEnabled,
+    screenUnavailable,
+    stopStream,
+  ]);
 
   const joinRoom = useCallback(async () => {
     const client = clientRef.current;
@@ -785,7 +798,8 @@ export function LiveSessionConsole({
     }
   }, [releaseLocalCapture]);
 
-  const isSessionLive = cameraEnabled || micEnabled || screenEnabled || nativeScreenEnabled;
+  const isSessionLive =
+    cameraEnabled || micEnabled || screenEnabled || nativeScreenEnabled;
   const summary = useMemo(() => {
     const tracks: string[] = [];
     if (micEnabled) {
@@ -913,10 +927,14 @@ export function LiveSessionConsole({
               </Button>
               <Button
                 aria-describedby={notice ? "live-media-support" : undefined}
-                aria-pressed={useNativeScreen ? nativeScreenEnabled : screenEnabled}
+                aria-pressed={
+                  useNativeScreen ? nativeScreenEnabled : screenEnabled
+                }
                 data-testid="live-screen-button"
                 disabled={connecting || screenUnavailable}
-                onClick={useNativeScreen ? toggleNativeScreenShare : toggleScreenShare}
+                onClick={
+                  useNativeScreen ? toggleNativeScreenShare : toggleScreenShare
+                }
                 title={screenUnavailable && notice ? notice : undefined}
                 type="button"
                 variant={

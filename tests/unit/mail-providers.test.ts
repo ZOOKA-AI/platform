@@ -9,7 +9,11 @@ import {
 
 describe("mail provider adapters", () => {
   it("declares the three providers without overclaiming", () => {
-    expect(MAIL_PROVIDERS.map((provider) => provider.id)).toEqual(["hosted", "gmail", "outlook"]);
+    expect(MAIL_PROVIDERS.map((provider) => provider.id)).toEqual([
+      "hosted",
+      "gmail",
+      "outlook",
+    ]);
   });
 
   it("marks hosted and Outlook as not activated, with the requirement spelled out", () => {
@@ -34,7 +38,9 @@ describe("mail provider adapters", () => {
   });
 
   it("throws a typed refusal instead of pretending to send", async () => {
-    await expect(sendMessage()).rejects.toBeInstanceOf(MailProviderNotActivated);
+    await expect(sendMessage()).rejects.toBeInstanceOf(
+      MailProviderNotActivated
+    );
     await expect(sendMessage()).rejects.toThrow(/not activated/i);
   });
 });

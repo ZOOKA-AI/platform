@@ -32,7 +32,9 @@ function fakePort() {
       listeners.splice(listeners.indexOf(listener), 1);
     },
     emit(data: unknown) {
-      for (const listener of [...listeners]) listener({ data });
+      for (const listener of [...listeners]) {
+        listener({ data });
+      }
     },
   };
   return port;
@@ -53,16 +55,22 @@ describe("detecting the app", () => {
 
 describe("messages from the app", () => {
   test("only known shapes are accepted, from strings or objects", () => {
-    assert.deepEqual(parseNativeMessage('{"type":"hello","screen":true,"version":"1.0.3"}'), {
-      type: "hello",
-      screen: true,
-      version: "1.0.3",
-    });
-    assert.deepEqual(parseNativeMessage({ type: "screen", state: "error", message: "x" }), {
-      type: "screen",
-      state: "error",
-      message: "x",
-    });
+    assert.deepEqual(
+      parseNativeMessage('{"type":"hello","screen":true,"version":"1.0.3"}'),
+      {
+        type: "hello",
+        screen: true,
+        version: "1.0.3",
+      }
+    );
+    assert.deepEqual(
+      parseNativeMessage({ type: "screen", state: "error", message: "x" }),
+      {
+        type: "screen",
+        state: "error",
+        message: "x",
+      }
+    );
     assert.equal(parseNativeMessage("not json"), null);
     assert.equal(parseNativeMessage({ type: "screen", state: "hijack" }), null);
     assert.equal(parseNativeMessage({ type: "other" }), null);
@@ -80,7 +88,11 @@ describe("driving the app's screen capture", () => {
       port.sent.map((raw) => JSON.parse(raw)),
       [
         { type: "hello" },
-        { type: "screen:start", url: "wss://example.livekit.cloud", token: "token-123" },
+        {
+          type: "screen:start",
+          url: "wss://example.livekit.cloud",
+          token: "token-123",
+        },
         { type: "screen:stop" },
       ]
     );
@@ -94,12 +106,17 @@ describe("driving the app's screen capture", () => {
     port.emit("garbage");
     bridge.dispose();
     port.emit('{"type":"screen","state":"stopped"}');
-    assert.deepEqual(onMessage.mock.calls, [[{ type: "screen", state: "started" }]]);
+    assert.deepEqual(onMessage.mock.calls, [
+      [{ type: "screen", state: "started" }],
+    ]);
   });
 
   test("a port with only onmessage works too", () => {
     const sent: string[] = [];
-    const port: NativePort = { postMessage: (data) => sent.push(data), onmessage: null };
+    const port: NativePort = {
+      postMessage: (data) => sent.push(data),
+      onmessage: null,
+    };
     const onMessage = vi.fn();
     const bridge = createNativeScreenBridge(port, onMessage);
     port.onmessage?.({ data: { type: "hello", screen: true } });
@@ -111,14 +128,20 @@ describe("driving the app's screen capture", () => {
 
 describe("what the Android notice says", () => {
   const support = detectMediaSupport(
-    { userAgent: androidChrome, mediaDevices: { getUserMedia: async () => ({}) as MediaStream } },
+    {
+      userAgent: androidChrome,
+      mediaDevices: { getUserMedia: async () => ({}) as MediaStream },
+    },
     true
   );
 
   test("in an Android browser it points to the app", () => {
     assert.match(supportNotice(support, "ar") ?? "", /تطبيق ZOOKA-AI لأندرويد/);
     assert.match(supportNotice(support, "en") ?? "", /Android app/);
-    assert.match(ANDROID_APP_URL, /^https:\/\/github\.com\/ZOOKA-AI\/platform\/releases\/download\/android-latest\/zooka-live\.apk$/);
+    assert.match(
+      ANDROID_APP_URL,
+      /^https:\/\/github\.com\/ZOOKA-AI\/platform\/releases\/download\/android-latest\/zooka-live\.apk$/
+    );
   });
 
   test("inside the app the screen works, so there is nothing to explain", () => {

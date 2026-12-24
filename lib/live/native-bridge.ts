@@ -13,20 +13,37 @@ export const ANDROID_APP_URL =
 
 export type NativeMessage =
   | { type: "hello"; screen: boolean; version?: string }
-  | { type: "screen"; state: "started" | "stopped" | "error"; reason?: string; message?: string };
+  | {
+      type: "screen";
+      state: "started" | "stopped" | "error";
+      reason?: string;
+      message?: string;
+    };
 
-type NativeEvent = { data: unknown };
+interface NativeEvent {
+  data: unknown;
+}
 
-export type NativePort = {
+export interface NativePort {
   postMessage(data: string): void;
   onmessage?: ((event: NativeEvent) => void) | null;
-  addEventListener?: (type: "message", listener: (event: NativeEvent) => void) => void;
-  removeEventListener?: (type: "message", listener: (event: NativeEvent) => void) => void;
-};
+  addEventListener?: (
+    type: "message",
+    listener: (event: NativeEvent) => void
+  ) => void;
+  removeEventListener?: (
+    type: "message",
+    listener: (event: NativeEvent) => void
+  ) => void;
+}
 
-export function getNativePort(win: { ZookaNative?: unknown } | undefined): NativePort | null {
+export function getNativePort(
+  win: { ZookaNative?: unknown } | undefined
+): NativePort | null {
   const candidate = win?.ZookaNative as Partial<NativePort> | undefined;
-  return candidate && typeof candidate.postMessage === "function" ? (candidate as NativePort) : null;
+  return candidate && typeof candidate.postMessage === "function"
+    ? (candidate as NativePort)
+    : null;
 }
 
 export function parseNativeMessage(data: unknown): NativeMessage | null {
@@ -38,32 +55,43 @@ export function parseNativeMessage(data: unknown): NativeMessage | null {
       return null;
     }
   }
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
   const message = value as Record<string, unknown>;
   if (message.type === "hello") {
     return {
       type: "hello",
       screen: message.screen === true,
-      ...(typeof message.version === "string" ? { version: message.version } : {}),
+      ...(typeof message.version === "string"
+        ? { version: message.version }
+        : {}),
     };
   }
-  if (message.type === "screen" && (message.state === "started" || message.state === "stopped" || message.state === "error")) {
+  if (
+    message.type === "screen" &&
+    (message.state === "started" ||
+      message.state === "stopped" ||
+      message.state === "error")
+  ) {
     return {
       type: "screen",
       state: message.state,
       ...(typeof message.reason === "string" ? { reason: message.reason } : {}),
-      ...(typeof message.message === "string" ? { message: message.message } : {}),
+      ...(typeof message.message === "string"
+        ? { message: message.message }
+        : {}),
     };
   }
   return null;
 }
 
-export type NativeScreenBridge = {
+export interface NativeScreenBridge {
   hello(): void;
   start(url: string, token: string): void;
   stop(): void;
   dispose(): void;
-};
+}
 
 export function createNativeScreenBridge(
   port: NativePort,
@@ -71,14 +99,17 @@ export function createNativeScreenBridge(
 ): NativeScreenBridge {
   const listener = (event: NativeEvent) => {
     const message = parseNativeMessage(event.data);
-    if (message) onMessage(message);
+    if (message) {
+      onMessage(message);
+    }
   };
   if (typeof port.addEventListener === "function") {
     port.addEventListener("message", listener);
   } else {
     port.onmessage = listener;
   }
-  const post = (payload: Record<string, string>) => port.postMessage(JSON.stringify(payload));
+  const post = (payload: Record<string, string>) =>
+    port.postMessage(JSON.stringify(payload));
   return {
     hello: () => post({ type: "hello" }),
     start: (url, token) => post({ type: "screen:start", url, token }),

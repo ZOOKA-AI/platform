@@ -3,7 +3,12 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { CREDIT_PACKS, creditsForUsd } from "@/lib/saas/credit-packs";
 
-export function CreditPackForm({ ar, organizationId, userId, ledgerUnavailableMessage }: {
+export function CreditPackForm({
+  ar,
+  organizationId,
+  userId,
+  ledgerUnavailableMessage,
+}: {
   ar: boolean;
   organizationId: string;
   userId: string;
@@ -36,9 +41,13 @@ export function CreditPackForm({ ar, organizationId, userId, ledgerUnavailableMe
 
   async function checkout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current) {
+      return;
+    }
     const pack = new FormData(event.currentTarget).get("pack");
-    if (typeof pack !== "string") return;
+    if (typeof pack !== "string") {
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     setError(null);
@@ -54,24 +63,33 @@ export function CreditPackForm({ ar, organizationId, userId, ledgerUnavailableMe
       attempts.current.set(key, attemptId);
       const response = await fetch("/api/credits/topup", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": attemptId,
+        },
         body: JSON.stringify({ pack }),
       });
       if (!response.ok) {
-        if (response.status === 503 && (await response.json()).error === "credits_ledger_unavailable") {
+        if (
+          response.status === 503 &&
+          (await response.json()).error === "credits_ledger_unavailable"
+        ) {
           setError("ledger");
           return;
         }
-        if (response.status === 400) finishAttempt(key);
-        throw new Error();
+        if (response.status === 400) {
+          finishAttempt(key);
+        }
+        throw new Error("Checkout request failed");
       }
       const session = await response.json();
       const url = new URL(session.url);
       if (
         session.livemode !== false ||
         url.origin !== "https://checkout.stripe.com"
-      )
-        throw new Error();
+      ) {
+        throw new Error("Unsafe checkout destination");
+      }
       window.location.assign(url.toString());
       finishAttempt(key);
     } catch {
@@ -80,7 +98,9 @@ export function CreditPackForm({ ar, organizationId, userId, ledgerUnavailableMe
       setBusy(false);
     }
   }
-  if (error === "ledger") return <p role="status">{ledgerUnavailableMessage}</p>;
+  if (error === "ledger") {
+    return <p role="status">{ledgerUnavailableMessage}</p>;
+  }
   return (
     <form className="flex flex-col gap-3" onSubmit={checkout}>
       <label htmlFor="pack">

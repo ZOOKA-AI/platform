@@ -1,14 +1,23 @@
 import { renderDocx } from "./docx";
 import { renderPdf } from "./pdf";
 import type { ExportDocument, ExportFormat, RenderedExport } from "./types";
-import { assertExportDocument, exportContentType, exportFilename } from "./types";
+import {
+  assertExportDocument,
+  exportContentType,
+  exportFilename,
+} from "./types";
 import { renderXlsx } from "./xlsx";
 
+export { renderDocx } from "./docx";
+export { renderPdf } from "./pdf";
 export * from "./types";
-export { renderDocx, renderPdf, renderXlsx };
+export { renderXlsx } from "./xlsx";
 
 /** Single entry point used by the API route and by tests. */
-export async function renderExport(format: ExportFormat, doc: ExportDocument): Promise<RenderedExport> {
+export async function renderExport(
+  format: ExportFormat,
+  doc: ExportDocument
+): Promise<RenderedExport> {
   assertExportDocument(doc);
 
   const buffer =

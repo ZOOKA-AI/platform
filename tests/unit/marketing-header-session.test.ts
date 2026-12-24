@@ -17,7 +17,9 @@ describe("marketing header session", () => {
   it("reserves the account area without showing sign-in links while loading", () => {
     auth.status = "loading";
     auth.data = null;
-    const html = renderToStaticMarkup(createElement(SiteHeader, { lang: "ar" }));
+    const html = renderToStaticMarkup(
+      createElement(SiteHeader, { lang: "ar" })
+    );
 
     expect(html).toContain('aria-hidden="true" class="invisible');
     expect(html).not.toContain('href="/login"');
@@ -31,7 +33,9 @@ describe("marketing header session", () => {
   ])("shows sign-in and registration for %s visitors", (status, data) => {
     auth.status = status;
     auth.data = data;
-    const html = renderToStaticMarkup(createElement(SiteHeader, { lang: "en" }));
+    const html = renderToStaticMarkup(
+      createElement(SiteHeader, { lang: "en" })
+    );
 
     expect(html).toContain('href="/login"');
     expect(html).toContain('href="/register"');

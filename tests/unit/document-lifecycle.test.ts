@@ -1,16 +1,16 @@
-import {
-  documentRequested,
-  operationalRequestWithoutDocument,
-} from "@/lib/artifacts/request-intent";
 import { describe, expect, it, vi } from "vitest";
+import type { UIArtifact } from "@/components/artifact";
 import {
   assertDocumentContent,
   documentAttemptCache,
   documentSignal,
   persistVerifiedDocument,
 } from "@/lib/artifacts/document-lifecycle";
+import {
+  documentRequested,
+  operationalRequestWithoutDocument,
+} from "@/lib/artifacts/request-intent";
 import { applyDocumentDelta, hideDocument } from "@/lib/artifacts/stream-state";
-import type { UIArtifact } from "@/components/artifact";
 
 const initial = (): UIArtifact => ({
   documentId: "init",
@@ -94,7 +94,7 @@ describe("verified document lifecycle", () => {
   });
   it("bounds waiting for a stalled save without retrying it", async () => {
     const controller = new AbortController();
-    const save = vi.fn(() => new Promise(() => {}));
+    const save = vi.fn(() => new Promise(() => undefined));
     const pending = persistVerifiedDocument({
       content: "draft",
       signal: controller.signal,
@@ -123,8 +123,9 @@ describe("artifact streaming state", () => {
       { type: "data-textDelta", data: "مرحبا " },
       { type: "data-textDelta", data: "بالعالم" },
       { type: "data-finish", data: null },
-    ] as const)
+    ] as const) {
       state = applyDocumentDelta(state, delta);
+    }
     expect(state).toMatchObject({
       content: "مرحبا بالعالم",
       kind: "text",

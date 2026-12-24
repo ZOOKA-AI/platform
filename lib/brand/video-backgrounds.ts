@@ -63,14 +63,14 @@ export const VIDEO_SLOTS = [
 
 export type VideoSlot = (typeof VIDEO_SLOTS)[number];
 
-export type ClipTone = {
+export interface ClipTone {
   /** Mean luminance, 0-255. */
   brightness: number;
   /** Mean absolute frame-to-frame difference, higher is busier. */
   motion: number;
   /** Mean red minus blue. Positive is warm, negative is cool. */
   warmth: number;
-};
+}
 
 export const CLIP_TONES: Record<VideoClipId, ClipTone> = {
   "cool-deep": { brightness: 84.9, motion: 9.9, warmth: -42.1 },
@@ -112,13 +112,13 @@ export const CLIP_CONTENT: Record<VideoClipId, string> = {
   pharaoh: "a golden pharaoh bust, slow turn",
 };
 
-export type SlotAssignment = {
+export interface SlotAssignment {
   clip: VideoClipId | null;
   /** False means: plausible by tone, not approved by the owner yet. */
   confirmed: boolean;
   /** Why this clip, in one line. Shown in the identity report. */
   rationale: string;
-};
+}
 
 export const VIDEO_BACKGROUNDS: Record<VideoSlot, SlotAssignment> = {
   "marketing-hero": {
@@ -176,6 +176,8 @@ export function clipAssets(clip: VideoClipId) {
 
 export function slotBackground(slot: VideoSlot) {
   const assignment = VIDEO_BACKGROUNDS[slot];
-  if (!assignment.clip) return null;
+  if (!assignment.clip) {
+    return null;
+  }
   return { ...assignment, ...clipAssets(assignment.clip) };
 }

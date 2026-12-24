@@ -1,5 +1,9 @@
 "use client";
 
+import { Binary, Bot, Gauge, Layers, Sparkles, Waypoints } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
+import { type ComponentType, useEffect, useMemo, useState } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -16,20 +20,16 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { Binary, Bot, Gauge, Layers, Sparkles, Waypoints } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
-import { type ComponentType, useEffect, useMemo, useState } from "react";
 
 const COMPACT_COPY_KEY = "zooka_compact_copy";
 
-type TunnelAction = {
+interface TunnelAction {
   id: string;
   label: string;
   hint: string;
   icon: ComponentType<{ className?: string }>;
   run: () => void;
-};
+}
 
 export function SecretTunnelConsole() {
   const pathname = usePathname();
@@ -44,6 +44,9 @@ export function SecretTunnelConsole() {
   const [inApp, setInApp] = useState(false);
 
   useEffect(() => {
+    if (!pathname) {
+      return;
+    }
     // The sidebar may stream in after this mounts: watch briefly, stop once found.
     const found = () =>
       Boolean(document.querySelector('[data-sidebar="sidebar"]'));

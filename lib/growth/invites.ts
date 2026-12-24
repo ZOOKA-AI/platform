@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { sql } from "drizzle-orm";
 
 import { adminDb } from "@/lib/db/queries";
@@ -26,7 +26,9 @@ export const INVITE_DAILY_CAP = 10;
 export const INVITE_MAX_RECIPIENTS = 5;
 
 const SECRET =
-  process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? "zooka-invite-dev-secret";
+  process.env.AUTH_SECRET ??
+  process.env.NEXTAUTH_SECRET ??
+  "zooka-invite-dev-secret";
 
 export function normalizeAddress(raw: string): string {
   return raw.trim().toLowerCase();
@@ -34,14 +36,20 @@ export function normalizeAddress(raw: string): string {
 
 export function isDeliverableAddress(raw: string): boolean {
   const value = normalizeAddress(raw);
-  if (value.length < 6 || value.length > 254) return false;
-  if (/\s/.test(value)) return false;
+  if (value.length < 6 || value.length > 254) {
+    return false;
+  }
+  if (/\s/.test(value)) {
+    return false;
+  }
   return /^[^@]+@[^@.]+(\.[^@.]+)+$/.test(value);
 }
 
 /** Keyed hash: the same address always maps to the same row, and a dump without the key reveals nothing. */
 export function hashAddress(raw: string): string {
-  return createHmac("sha256", SECRET).update(normalizeAddress(raw)).digest("hex");
+  return createHmac("sha256", SECRET)
+    .update(normalizeAddress(raw))
+    .digest("hex");
 }
 
 /** Stable, unforgeable unsubscribe token for an address. */
@@ -101,7 +109,15 @@ export function inviteBody(input: {
 
 export type InviteOutcome =
   | { email: string; status: "sent" }
-  | { email: string; status: "invalid" | "suppressed" | "already_invited" | "capped" | "failed" };
+  | {
+      email: string;
+      status:
+        | "invalid"
+        | "suppressed"
+        | "already_invited"
+        | "capped"
+        | "failed";
+    };
 
 export async function invitesSentToday(inviterUserId: string): Promise<number> {
   const rows = (await adminDb().execute(sql`
@@ -135,7 +151,9 @@ export async function sendInvitations(input: {
   const unique: string[] = [];
   for (const raw of input.recipients.slice(0, INVITE_MAX_RECIPIENTS)) {
     const value = normalizeAddress(raw);
-    if (value && !unique.includes(value)) unique.push(value);
+    if (value && !unique.includes(value)) {
+      unique.push(value);
+    }
   }
 
   let budget = remainingToday(await invitesSentToday(input.inviterUserId));
@@ -199,8 +217,13 @@ export async function sendInvitations(input: {
   return { remaining: budget, results };
 }
 
-export async function suppressAddress(raw: string, reason = "unsubscribed"): Promise<boolean> {
-  if (!isDeliverableAddress(raw)) return false;
+export async function suppressAddress(
+  raw: string,
+  reason = "unsubscribed"
+): Promise<boolean> {
+  if (!isDeliverableAddress(raw)) {
+    return false;
+  }
   await adminDb().execute(sql`
     INSERT INTO "EmailSuppression" ("emailHash", "reason")
     VALUES (${hashAddress(raw)}, ${reason})

@@ -24,25 +24,32 @@ export async function section<T>(
     const data = await Promise.race([
       work(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
+        timer = setTimeout(
+          () => reject(new Error(`timed out after ${timeoutMs}ms`)),
+          timeoutMs
+        );
       }),
     ]);
     return { ok: true, data };
   } catch (error) {
-    console.error("dashboard section unavailable", name, (error as Error)?.message);
+    console.error(
+      "dashboard section unavailable",
+      name,
+      (error as Error)?.message
+    );
     return { ok: false };
   } finally {
     clearTimeout(timer);
   }
 }
 
-export type AgentSummary = {
+export interface AgentSummary {
   id: string;
   name: string;
   role: string;
   status: string;
   lastSeenAt: Date | null;
-};
+}
 
 export function summarizeAgents(
   rows: Array<{
@@ -68,13 +75,20 @@ export function summarizeAgents(
 }
 
 export function summarizeSchedules(
-  rows: Array<{ id: string; title: string; enabled: boolean; nextRunAt: Date | null }>,
+  rows: Array<{
+    id: string;
+    title: string;
+    enabled: boolean;
+    nextRunAt: Date | null;
+  }>,
   limit = 3
 ) {
   const enabled = rows.filter((row) => row.enabled);
   const upcoming = enabled
     .filter((row) => row.nextRunAt)
-    .sort((a, b) => (a.nextRunAt?.getTime() ?? 0) - (b.nextRunAt?.getTime() ?? 0))
+    .sort(
+      (a, b) => (a.nextRunAt?.getTime() ?? 0) - (b.nextRunAt?.getTime() ?? 0)
+    )
     .slice(0, limit)
     .map((row) => ({ id: row.id, title: row.title, nextRunAt: row.nextRunAt }));
   return { total: rows.length, enabled: enabled.length, upcoming };
@@ -91,7 +105,10 @@ const INTEGRATION_LABELS: Record<string, { ar: string; en: string }> = {
   supabase: { ar: "Supabase", en: "Supabase" },
 };
 
-export function integrationLabel(providerId: string, lang: "ar" | "en"): string {
+export function integrationLabel(
+  providerId: string,
+  lang: "ar" | "en"
+): string {
   return INTEGRATION_LABELS[providerId]?.[lang] ?? providerId;
 }
 
@@ -101,12 +118,18 @@ export function summarizeIntegrations(status: {
 }) {
   return {
     connected: [...status.connected].sort(),
-    needsReconnect: [...status.needsReconnect].filter((id) => !status.connected.has(id)).sort(),
+    needsReconnect: [...status.needsReconnect]
+      .filter((id) => !status.connected.has(id))
+      .sort(),
   };
 }
 
 /** "منذ 5 دقائق" / "5 min ago", without a dependency. */
-export function relativeTime(date: Date | null | undefined, lang: "ar" | "en", now = Date.now()) {
+export function relativeTime(
+  date: Date | null | undefined,
+  lang: "ar" | "en",
+  now = Date.now()
+) {
   if (!date) {
     return lang === "ar" ? "لم يُسجَّل" : "never";
   }

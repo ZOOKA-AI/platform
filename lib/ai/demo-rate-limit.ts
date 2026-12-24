@@ -7,18 +7,23 @@ const MAX_RETRY_DELAY_MS = 3000;
 function errorChain(error: unknown) {
   const chain: Record<string, unknown>[] = [];
   const seen = new Set<unknown>();
-  while (error && typeof error === "object" && !seen.has(error)) {
-    seen.add(error);
-    const item = error as Record<string, unknown>;
+  let current = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const item = current as Record<string, unknown>;
     chain.push(item);
-    error = item.cause;
+    current = item.cause;
   }
   return chain;
 }
 
 export function rateLimitRetrySeconds(error: unknown): number | null {
   const chain = errorChain(error);
-  if (!chain.some((item) => item.statusCode === 429 || item.name === "GatewayRateLimitError")) {
+  if (
+    !chain.some(
+      (item) => item.statusCode === 429 || item.name === "GatewayRateLimitError"
+    )
+  ) {
     return null;
   }
   for (const item of chain) {

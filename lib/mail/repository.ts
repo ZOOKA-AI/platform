@@ -18,9 +18,7 @@ import { adminDb } from "@/lib/db/queries";
 import type {
   MailAddressRecord,
   MailDraftRecord,
-  MailFolder,
   MailMessageRecord,
-  MailProviderId,
   MailRepository,
 } from "./types";
 
@@ -31,7 +29,9 @@ function rows(result: unknown): Row[] {
 }
 
 function toDate(value: unknown): Date {
-  if (value instanceof Date) return value;
+  if (value instanceof Date) {
+    return value;
+  }
   const parsed = new Date(String(value ?? ""));
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
@@ -75,7 +75,9 @@ function toDraft(row: Row): MailDraftRecord {
     organizationId: String(row.organizationId),
     mailAddressId: String(row.mailAddressId),
     userId: String(row.userId),
-    toAddresses: Array.isArray(row.toAddresses) ? row.toAddresses.map(String) : [],
+    toAddresses: Array.isArray(row.toAddresses)
+      ? row.toAddresses.map(String)
+      : [],
     subject: row.subject ?? null,
     bodyText: row.bodyText ?? null,
     aiGenerated: Boolean(row.aiGenerated),
@@ -222,7 +224,9 @@ export function createMailRepository(): MailRepository {
                   "bodyText", "aiGenerated", "status", "createdAt", "updatedAt"
       `);
       const row = rows(result)[0];
-      if (!row) throw new Error("draft_insert_failed");
+      if (!row) {
+        throw new Error("draft_insert_failed");
+      }
       return toDraft(row);
     },
 
@@ -260,4 +264,4 @@ export function createMailRepository(): MailRepository {
   };
 }
 
-export type { MailProviderId, MailFolder };
+export type { MailFolder, MailProviderId } from "./types";

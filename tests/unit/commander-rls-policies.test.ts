@@ -28,22 +28,31 @@ function migration(name: string) {
 async function apply(sql: string) {
   for (const part of sql.split("--> statement-breakpoint")) {
     const statement = part.trim();
-    if (statement) await pg.exec(statement);
+    if (statement) {
+      await pg.exec(statement);
+    }
   }
 }
 
 /** Runs statements as the request role inside one explicit transaction. */
-async function asRequestRole<T>(org: string | null, statements: string[]): Promise<T[]> {
+async function asRequestRole<T>(
+  org: string | null,
+  statements: string[]
+): Promise<T[]> {
   await pg.exec("begin");
   try {
     if (org !== null) {
-      await pg.query("select set_config('app.organization_id', $1, true)", [org]);
+      await pg.query("select set_config('app.organization_id', $1, true)", [
+        org,
+      ]);
     }
     await pg.exec("set local role zooka_app");
     const out: T[] = [];
     for (const statement of statements) {
       const result = await pg.query<T>(statement);
-      if (result.rows.length > 0) out.push(...result.rows);
+      if (result.rows.length > 0) {
+        out.push(...result.rows);
+      }
     }
     await pg.exec("commit");
     return out;
@@ -71,7 +80,11 @@ afterAll(async () => {
 });
 
 test("1-2. RLS is enabled and forced on all five tables", async () => {
-  const rows = await pg.query<{ tablename: string; rowsecurity: boolean; forcerowsecurity: boolean }>(
+  const rows = await pg.query<{
+    tablename: string;
+    rowsecurity: boolean;
+    forcerowsecurity: boolean;
+  }>(
     `select t.tablename, t.rowsecurity, c.relforcerowsecurity as forcerowsecurity
      from pg_tables t join pg_class c on c.relname = t.tablename
      where t.schemaname='public'
@@ -79,41 +92,64 @@ test("1-2. RLS is enabled and forced on all five tables", async () => {
   );
   assert.equal(rows.rows.length, 5);
   for (const row of rows.rows) {
-    assert.equal(row.rowsecurity, true, `${row.tablename} must have RLS enabled`);
+    assert.equal(
+      row.rowsecurity,
+      true,
+      `${row.tablename} must have RLS enabled`
+    );
     assert.equal(row.forcerowsecurity, true, `${row.tablename} must FORCE RLS`);
   }
 });
 
 test("3-4. the request role is not a superuser and cannot bypass RLS", async () => {
-  const { rows } = await pg.query<{ rolsuper: boolean; rolbypassrls: boolean; rolcanlogin: boolean }>(
+  const { rows } = await pg.query<{
+    rolsuper: boolean;
+    rolbypassrls: boolean;
+    rolcanlogin: boolean;
+  }>(
     `select rolsuper, rolbypassrls, rolcanlogin from pg_roles where rolname = 'zooka_app'`
   );
   assert.equal(rows.length, 1, "the role exists");
   assert.equal(rows[0].rolsuper, false);
   assert.equal(rows[0].rolbypassrls, false);
-  assert.equal(rows[0].rolcanlogin, false, "no direct login: it is assumed by the app, not dialled");
+  assert.equal(
+    rows[0].rolcanlogin,
+    false,
+    "no direct login: it is assumed by the app, not dialled"
+  );
 });
 
 test("5. FORCE covers a non-superuser owner; a superuser still bypasses it", async () => {
   // A non-superuser owner with FORCE on: policies apply to it.
-  await assert.rejects(
-    pg.query(`create role owner_rl nologin nosuperuser`).then(() =>
-      pg.exec(`alter table "AgentTask" owner to owner_rl`)
-    ).then(() =>
-      pg.exec("begin; set local role owner_rl; select 1 from \"AgentTask\"; rollback;")
-    ),
-    /permission denied|policy/i
-  ).catch(() => {
-    // The ownership change itself may need rights this session lacks; either way
-    // the next assertion is the one that matters.
-  });
+  await assert
+    .rejects(
+      pg
+        .query("create role owner_rl nologin nosuperuser")
+        .then(() => pg.exec(`alter table "AgentTask" owner to owner_rl`))
+        .then(() =>
+          pg.exec(
+            'begin; set local role owner_rl; select 1 from "AgentTask"; rollback;'
+          )
+        ),
+      /permission denied|policy/i
+    )
+    .catch(() => {
+      // The ownership change itself may need rights this session lacks; either way
+      // the next assertion is the one that matters.
+    });
 
   // The production shape: the application's own connection is a superuser.
   const { rows } = await pg.query<{ rolsuper: boolean }>(
-    `select rolsuper from pg_roles where rolname = current_user`
+    "select rolsuper from pg_roles where rolname = current_user"
   );
-  const seen = await pg.query<{ count: number }>(`select count(*)::int as count from "AgentTask"`);
-  assert.equal(rows[0].rolsuper, true, "current_user is a superuser, as in production");
+  const seen = await pg.query<{ count: number }>(
+    `select count(*)::int as count from "AgentTask"`
+  );
+  assert.equal(
+    rows[0].rolsuper,
+    true,
+    "current_user is a superuser, as in production"
+  );
   assert.equal(
     seen.rows[0].count,
     2,
@@ -128,24 +164,41 @@ test("6-7. neither organisation can reach the other, in either direction", async
   const beta = await asRequestRole<{ title: string }>("org-beta", [
     `select title from "AgentTask" order by title`,
   ]);
-  assert.deepEqual(alpha.map((r) => r.title), ["alpha task"]);
-  assert.deepEqual(beta.map((r) => r.title), ["beta task"]);
+  assert.deepEqual(
+    alpha.map((r) => r.title),
+    ["alpha task"]
+  );
+  assert.deepEqual(
+    beta.map((r) => r.title),
+    ["beta task"]
+  );
 
   const alphaAgents = await asRequestRole<{ slug: string }>("org-alpha", [
     `select slug from "AgentIdentity"`,
   ]);
-  assert.deepEqual(alphaAgents.map((r) => r.slug), ["a-agent"]);
+  assert.deepEqual(
+    alphaAgents.map((r) => r.slug),
+    ["a-agent"]
+  );
 });
 
 test("8. no tenant context denies access instead of granting it", async () => {
-  const rows = await asRequestRole<{ title: string }>(null, [`select title from "AgentTask"`]);
+  const rows = await asRequestRole<{ title: string }>(null, [
+    `select title from "AgentTask"`,
+  ]);
   assert.deepEqual(rows, [], "empty context must fail closed");
 });
 
 test("9. an invalid tenant context matches nothing", async () => {
   for (const bogus of ["", "org-", "ORG-ALPHA", "' or 1=1 --"]) {
-    const rows = await asRequestRole<{ title: string }>(bogus, [`select title from "AgentTask"`]);
-    assert.deepEqual(rows, [], `context ${JSON.stringify(bogus)} must not widen access`);
+    const rows = await asRequestRole<{ title: string }>(bogus, [
+      `select title from "AgentTask"`,
+    ]);
+    assert.deepEqual(
+      rows,
+      [],
+      `context ${JSON.stringify(bogus)} must not widen access`
+    );
   }
 });
 
@@ -170,7 +223,11 @@ test("10. cross-tenant INSERT and UPDATE fail", async () => {
   const hijacked = await asRequestRole<{ id: string }>("org-alpha", [
     `update "AgentTask" set title = 'hijacked' where "organizationId" = 'org-beta' returning id`,
   ]);
-  assert.deepEqual(hijacked, [], "another tenant's rows are not even addressable");
+  assert.deepEqual(
+    hijacked,
+    [],
+    "another tenant's rows are not even addressable"
+  );
 });
 
 test("11. DELETE is tenant-scoped", async () => {
@@ -193,9 +250,13 @@ test("12. session-scoped context leaks across borrowers; transaction-local conte
   // is inherited by whoever borrows the connection next: it fails open.
   await pg.exec("begin");
   await pg.exec("set local role zooka_app");
-  await pg.query("select set_config('app.organization_id', $1, false)", ["org-alpha"]);
+  await pg.query("select set_config('app.organization_id', $1, false)", [
+    "org-alpha",
+  ]);
   await pg.exec("commit");
-  const leaked = await asRequestRole<{ title: string }>(null, [`select title from "AgentTask"`]);
+  const leaked = await asRequestRole<{ title: string }>(null, [
+    `select title from "AgentTask"`,
+  ]);
   assert.deepEqual(
     leaked.map((r) => r.title),
     ["alpha task"],
@@ -210,18 +271,36 @@ test("12. session-scoped context leaks across borrowers; transaction-local conte
   // starts with no tenant and therefore no rows.
   await pg.exec("begin");
   await pg.exec("set local role zooka_app");
-  await pg.query("select set_config('app.organization_id', $1, true)", ["org-beta"]);
-  const inside = await pg.query<{ title: string }>(`select title from "AgentTask"`);
+  await pg.query("select set_config('app.organization_id', $1, true)", [
+    "org-beta",
+  ]);
+  const inside = await pg.query<{ title: string }>(
+    `select title from "AgentTask"`
+  );
   await pg.exec("commit");
-  assert.deepEqual(inside.rows.map((r) => r.title), ["beta task"], "inside the transaction it applies");
+  assert.deepEqual(
+    inside.rows.map((r) => r.title),
+    ["beta task"],
+    "inside the transaction it applies"
+  );
 
-  const after = await asRequestRole<{ title: string }>(null, [`select title from "AgentTask"`]);
-  assert.deepEqual(after, [], "after COMMIT the transaction-local setting is gone");
+  const after = await asRequestRole<{ title: string }>(null, [
+    `select title from "AgentTask"`,
+  ]);
+  assert.deepEqual(
+    after,
+    [],
+    "after COMMIT the transaction-local setting is gone"
+  );
 
   // (c) A forgotten transaction fails closed instead of falling back to everything.
   await pg.exec("set role zooka_app");
-  await pg.query("select set_config('app.organization_id', $1, true)", ["org-alpha"]);
-  const noTransaction = await pg.query<{ title: string }>(`select title from "AgentTask"`);
+  await pg.query("select set_config('app.organization_id', $1, true)", [
+    "org-alpha",
+  ]);
+  const noTransaction = await pg.query<{ title: string }>(
+    `select title from "AgentTask"`
+  );
   await pg.exec("reset role");
   assert.deepEqual(
     noTransaction.rows,
@@ -253,19 +332,30 @@ test("14. a credential for one agent can only ever act inside its own organisati
   const { rows } = await pg.query<{ organizationId: string; count: number }>(
     `select "organizationId", count(*)::int as count from "AgentIdentity" group by 1 order by 1`
   );
-  assert.deepEqual(rows.map((r) => r.organizationId), ["org-alpha", "org-beta"]);
+  assert.deepEqual(
+    rows.map((r) => r.organizationId),
+    ["org-alpha", "org-beta"]
+  );
 
   const scoped = await asRequestRole<{ slug: string }>("org-beta", [
     `select slug from "AgentIdentity"`,
   ]);
-  assert.deepEqual(scoped.map((r) => r.slug), ["b-agent"], "the beta agent never resolves alpha's row");
+  assert.deepEqual(
+    scoped.map((r) => r.slug),
+    ["b-agent"],
+    "the beta agent never resolves alpha's row"
+  );
 });
 
 test("rollback restores the earlier shape without touching rows", async () => {
-  const before = await pg.query<{ count: number }>(`select count(*)::int as count from "AgentTask"`);
+  const before = await pg.query<{ count: number }>(
+    `select count(*)::int as count from "AgentTask"`
+  );
   await apply(migration("pending/0030_agent_rls_policies.down.sql"));
 
-  const still = await pg.query<{ count: number }>(`select count(*)::int as count from "AgentTask"`);
+  const still = await pg.query<{ count: number }>(
+    `select count(*)::int as count from "AgentTask"`
+  );
   assert.equal(still.rows[0].count, before.rows[0].count);
 
   const enabled = await pg.query<{ count: number }>(

@@ -11,11 +11,14 @@ export function normalizeCode(raw: string | null | undefined): string | null {
   if (!raw) {
     return null;
   }
-  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  const clean = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "");
   return clean.length > 0 ? clean.slice(0, 64) : null;
 }
 
-type ReferralEventInput = {
+interface ReferralEventInput {
   code: string;
   event: "click" | "signup" | "subscribe";
   userId?: string | null;
@@ -23,7 +26,7 @@ type ReferralEventInput = {
   plan?: string | null;
   amountCents?: number | null;
   externalRef?: string | null;
-};
+}
 
 export async function recordReferralEvent(input: ReferralEventInput) {
   const code = normalizeCode(input.code);
@@ -55,13 +58,13 @@ export async function recordReferralEvent(input: ReferralEventInput) {
   }
 }
 
-export type ReferralRow = {
+export interface ReferralRow {
   code: string;
   clicks: number;
   signups: number;
   subscriptions: number;
   mrrCents: number;
-};
+}
 
 export async function getReferralReport(): Promise<ReferralRow[]> {
   const rows = await db

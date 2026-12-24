@@ -290,8 +290,7 @@ export async function copyAgentTemplate(token: string, organizationId: string) {
       scopes: template.agent.scopes,
       allowedTools: template.agent.allowedTools,
       instructions: template.agent.instructions,
-      updateWithoutApproval:
-        DEFAULT_AGENT_PERMISSIONS.updateWithoutApproval,
+      updateWithoutApproval: DEFAULT_AGENT_PERMISSIONS.updateWithoutApproval,
       deleteWithoutApproval: DEFAULT_AGENT_PERMISSIONS.deleteWithoutApproval,
       sendMessagesWithoutApproval:
         DEFAULT_AGENT_PERMISSIONS.sendMessagesWithoutApproval,

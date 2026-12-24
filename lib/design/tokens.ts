@@ -44,7 +44,8 @@ export const color = {
 export const gradient = {
   /** The workspace surface from the approved mockups: two static violet glows
    *  over deep navy. Static on purpose, so it costs nothing to render. */
-  reference: `radial-gradient(1100px 560px at 12% -8%, rgba(100, 56, 250, 0.30), transparent 62%), radial-gradient(900px 520px at 108% 4%, rgba(125, 41, 254, 0.22), transparent 58%), #0D1324`,
+  reference:
+    "radial-gradient(1100px 560px at 12% -8%, rgba(100, 56, 250, 0.30), transparent 62%), radial-gradient(900px 520px at 108% 4%, rgba(125, 41, 254, 0.22), transparent 58%), #0D1324",
   brand: `linear-gradient(135deg, ${color.brandBlue} 0%, ${color.brandPlum} 100%)`,
   neural:
     "radial-gradient(1200px 600px at 15% -10%, rgba(46,134,171,0.28), transparent 60%), radial-gradient(900px 500px at 110% 10%, rgba(162,59,114,0.22), transparent 55%), #0B1020",

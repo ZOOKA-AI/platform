@@ -21,7 +21,9 @@ describe("Date parameters in raw sql", () => {
     drizzleDateSafe(client);
     const s = client.options.serializers as any;
     for (const type of ["1184", "1114", "1082", "1083"]) {
-      expect(s[type](new Date("2026-11-23T06:03:38.189Z"))).toBe("2026-11-23T06:03:38.189Z");
+      expect(s[type](new Date("2026-11-23T06:03:38.189Z"))).toBe(
+        "2026-11-23T06:03:38.189Z"
+      );
       expect(s[type]("2026-11-23 06:03:38")).toBe("2026-11-23 06:03:38");
     }
   });
@@ -30,7 +32,9 @@ describe("Date parameters in raw sql", () => {
     const client = postgres(fakeUrl, { max: 1 });
     drizzleDateSafe(client);
     drizzleDateSafe(client, { logger: false });
-    expect((client.options.serializers as any)["1184"](new Date(0))).toBe("1970-01-01T00:00:00.000Z");
+    expect((client.options.serializers as any)["1184"](new Date(0))).toBe(
+      "1970-01-01T00:00:00.000Z"
+    );
   });
 
   it("dateSafeSerialize passes non-dates through", () => {

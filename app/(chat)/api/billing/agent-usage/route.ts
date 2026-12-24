@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 async function GETImpl() {

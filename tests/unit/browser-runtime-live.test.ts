@@ -22,7 +22,9 @@ const hasChromium = await (async () => {
   // when that probe is refused. The probe runs first so a dead remote token is not masked by a
   // local Chromium that happens to be installed.
   const remoteConfigured = Boolean(
-    process.env.BROWSER_CDP_URL || process.env.BROWSERLESS_TOKEN || process.env.BROWSERBASE_API_KEY
+    process.env.BROWSER_CDP_URL ||
+      process.env.BROWSERLESS_TOKEN ||
+      process.env.BROWSERBASE_API_KEY
   );
   if (remoteConfigured) {
     const probe = await browserRuntime().open("live-probe", "live-probe-org");
@@ -51,7 +53,11 @@ describe.skipIf(!hasChromium)("real browser runtime", () => {
     const opened = await browserRuntime().open(SESSION, ORG);
     expect(opened).toMatchObject({ ok: true });
 
-    const navigated = await browserRuntime().navigate(SESSION, ORG, "https://example.com");
+    const navigated = await browserRuntime().navigate(
+      SESSION,
+      ORG,
+      "https://example.com"
+    );
     expect(navigated.ok).toBe(true);
     if (navigated.ok) {
       // example.com now answers with a localised notice, so the check is that a real title and a
@@ -63,7 +69,11 @@ describe.skipIf(!hasChromium)("real browser runtime", () => {
     // The page arrives on domcontentloaded, so text can be empty for a moment. Poll briefly, the way
     // a caller would, instead of asserting on the first frame.
     let read = await browserRuntime().read(SESSION, ORG, {});
-    for (let attempt = 0; attempt < 5 && read.ok && read.text.length < 80; attempt += 1) {
+    for (
+      let attempt = 0;
+      attempt < 5 && read.ok && read.text.length < 80;
+      attempt += 1
+    ) {
       await new Promise((resolve) => setTimeout(resolve, 400));
       read = await browserRuntime().read(SESSION, ORG, {});
     }
@@ -81,14 +91,22 @@ describe.skipIf(!hasChromium)("real browser runtime", () => {
 
     const shot = await browserRuntime().screenshot(SESSION, ORG, "live-check");
     expect(shot.ok).toBe(true);
-    if (shot.ok) expect(shot.bytes).toBeGreaterThan(1000);
+    if (shot.ok) {
+      expect(shot.bytes).toBeGreaterThan(1000);
+    }
   }, 180_000);
 
   it("refuses a loopback address before the browser opens it", async () => {
     await browserRuntime().open(SESSION, ORG);
-    const refused = await browserRuntime().navigate(SESSION, ORG, "http://127.0.0.1:8080/admin");
+    const refused = await browserRuntime().navigate(
+      SESSION,
+      ORG,
+      "http://127.0.0.1:8080/admin"
+    );
     expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.code.startsWith("url_refused")).toBe(true);
+    if (!refused.ok) {
+      expect(refused.code.startsWith("url_refused")).toBe(true);
+    }
   }, 120_000);
 
   it("keeps each workspace on its own browser", async () => {
@@ -100,9 +118,15 @@ describe.skipIf(!hasChromium)("real browser runtime", () => {
     await browserRuntime().navigate(b, "org-b", "https://example.org");
 
     // A workspace cannot reach into another workspace's browser even with its session id.
-    const crossed = await browserRuntime().navigate(a, "org-b", "https://example.net");
+    const crossed = await browserRuntime().navigate(
+      a,
+      "org-b",
+      "https://example.net"
+    );
     expect(crossed.ok).toBe(false);
-    if (!crossed.ok) expect(crossed.code).toBe("session_owned_by_another_workspace");
+    if (!crossed.ok) {
+      expect(crossed.code).toBe("session_owned_by_another_workspace");
+    }
 
     // And the two pages are genuinely separate documents, not one shared tab.
     const pageA = await browserRuntime().read(a, "org-a", {});
@@ -117,8 +141,11 @@ describe.skipIf(!hasChromium)("real browser runtime", () => {
   }, 180_000);
 
   it("reports which engine is serving", () => {
-    expect(["local_chromium", "browserless", "browserbase", "remote_cdp"]).toContain(
-      browserRuntime().engine()
-    );
+    expect([
+      "local_chromium",
+      "browserless",
+      "browserbase",
+      "remote_cdp",
+    ]).toContain(browserRuntime().engine());
   });
 });

@@ -52,18 +52,22 @@ export const starterTemplates = [
   ...creativeTemplates,
 ] as const;
 
-export type LocalProject = {
+export interface LocalProject {
   id: string;
   name: string;
   html: string;
   updatedAt: string;
-};
+}
 export const PROJECT_STORAGE_KEY = "zooka-studio-projects-v1";
 export function parseLocalProjects(raw: string | null): LocalProject[] {
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
     return parsed.filter(
       (p): p is LocalProject =>
         p !== null &&
@@ -216,7 +220,9 @@ export const additionalRequestedProviders = [
  */
 export function templateChatPrompt(templateId: string): string | null {
   const template = starterTemplates.find((item) => item.id === templateId);
-  if (!template) return null;
+  if (!template) {
+    return null;
+  }
   return [
     `عدّل قالب "${template.title}" (${template.category}) — ${template.description}`,
     "",

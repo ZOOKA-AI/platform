@@ -37,7 +37,11 @@ export class FalError extends Error {
   readonly code: FalErrorCode;
   readonly status: number | null;
 
-  constructor(code: FalErrorCode, detail: string, status: number | null = null) {
+  constructor(
+    code: FalErrorCode,
+    detail: string,
+    status: number | null = null
+  ) {
     super(detail.slice(0, 300));
     this.name = "FalError";
     this.code = code;
@@ -45,60 +49,88 @@ export class FalError extends Error {
   }
 }
 
-export type FalSubmitReceipt = {
+export interface FalSubmitReceipt {
   requestId: string;
   statusUrl: string;
   responseUrl: string;
   cancelUrl: string | null;
   queuePosition: number | null;
-};
+}
 
-export type FalStatus = {
+export interface FalStatus {
   requestId: string;
   status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELLED";
   queuePosition: number | null;
-};
+}
 
-type CallOptions = {
+interface CallOptions {
   fetchImpl?: typeof fetch;
   token?: string | null;
   timeoutMs?: number;
   retries?: number;
-};
+}
 
-export function falKey(env: Record<string, string | undefined> = process.env): string | null {
+export function falKey(
+  env: Record<string, string | undefined> = process.env
+): string | null {
   const direct = env.FAL_KEY?.trim() || env.FAL_API_KEY?.trim();
-  if (!direct) return null;
+  if (!direct) {
+    return null;
+  }
   // fal issues a credential as "<key id>:<secret>". Some secret stores split on the
   // colon, so a bare key id authenticates as 401 while the joined pair works. Join
   // them here instead of asking an operator to paste a combined value.
-  if (direct.includes(":")) return direct;
+  if (direct.includes(":")) {
+    return direct;
+  }
   const secret = env.FAL_API_SECRET?.trim();
   return secret ? `${direct}:${secret}` : direct;
 }
 
-export function isFalConfigured(env: Record<string, string | undefined> = process.env): boolean {
+export function isFalConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
   return falKey(env) !== null;
 }
 
 function sanitise(text: string, key: string | null): string {
   let clean = text;
-  if (key) clean = clean.split(key).join("[redacted]");
-  return clean.replace(/Key\s+[A-Za-z0-9._\-]{8,}/g, "Key [redacted]").slice(0, 300);
+  if (key) {
+    clean = clean.split(key).join("[redacted]");
+  }
+  return clean
+    .replace(/Key\s+[A-Za-z0-9._-]{8,}/g, "Key [redacted]")
+    .slice(0, 300);
 }
 
 function classify(status: number): FalErrorCode {
-  if (status === 401 || status === 403) return "unauthorized";
-  if (status === 404) return "not_found";
-  if (status === 429) return "rate_limited";
-  if (status === 405) return "invalid_request"; // documented: a path-shaped request URL is refused
-  if (status >= 500) return "provider_unavailable";
+  if (status === 401 || status === 403) {
+    return "unauthorized";
+  }
+  if (status === 404) {
+    return "not_found";
+  }
+  if (status === 429) {
+    return "rate_limited";
+  }
+  if (status === 405) {
+    return "invalid_request"; // documented: a path-shaped request URL is refused
+  }
+  if (status >= 500) {
+    return "provider_unavailable";
+  }
   return "invalid_request";
 }
 
-async function call<T>(url: string, init: RequestInit = {}, options: CallOptions = {}): Promise<T> {
+async function call<T>(
+  url: string,
+  init: RequestInit = {},
+  options: CallOptions = {}
+): Promise<T> {
   const key = options.token ?? falKey();
-  if (!key) throw new FalError("not_configured", "FAL_KEY is not set on the server");
+  if (!key) {
+    throw new FalError("not_configured", "FAL_KEY is not set on the server");
+  }
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const retries = options.retries ?? 2;
@@ -124,17 +156,33 @@ async function call<T>(url: string, init: RequestInit = {}, options: CallOptions
       try {
         body = text ? JSON.parse(text) : null;
       } catch {
-        throw new FalError("bad_response", sanitise(`non-JSON response (${response.status}): ${text.slice(0, 100)}`, key), response.status);
+        throw new FalError(
+          "bad_response",
+          sanitise(
+            `non-JSON response (${response.status}): ${text.slice(0, 100)}`,
+            key
+          ),
+          response.status
+        );
       }
 
       if (!response.ok) {
         const record = (body ?? {}) as Record<string, unknown>;
         const detail =
-          typeof record.detail === "string" ? record.detail : typeof record.message === "string" ? record.message : `HTTP ${response.status}`;
+          typeof record.detail === "string"
+            ? record.detail
+            : typeof record.message === "string"
+              ? record.message
+              : `HTTP ${response.status}`;
         const code = classify(response.status);
-        if ((code === "rate_limited" || code === "provider_unavailable") && attempt < retries) {
+        if (
+          (code === "rate_limited" || code === "provider_unavailable") &&
+          attempt < retries
+        ) {
           last = new FalError(code, sanitise(detail, key), response.status);
-          await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** attempt));
+          await new Promise((resolve) =>
+            setTimeout(resolve, 400 * 2 ** attempt)
+          );
           continue;
         }
         throw new FalError(code, sanitise(detail, key), response.status);
@@ -144,7 +192,11 @@ async function call<T>(url: string, init: RequestInit = {}, options: CallOptions
     } catch (error) {
       clearTimeout(timer);
       if (error instanceof FalError) {
-        if ((error.code === "rate_limited" || error.code === "provider_unavailable") && attempt < retries) {
+        if (
+          (error.code === "rate_limited" ||
+            error.code === "provider_unavailable") &&
+          attempt < retries
+        ) {
           last = error;
           continue;
         }
@@ -152,8 +204,16 @@ async function call<T>(url: string, init: RequestInit = {}, options: CallOptions
       }
       const aborted = error instanceof Error && error.name === "AbortError";
       const message = error instanceof Error ? error.message : String(error);
-      last = new FalError(aborted ? "timeout" : "provider_unavailable", sanitise(`${aborted ? "timed out" : "network failure"}: ${message}`, key));
-      if (attempt < retries) continue;
+      last = new FalError(
+        aborted ? "timeout" : "provider_unavailable",
+        sanitise(
+          `${aborted ? "timed out" : "network failure"}: ${message}`,
+          key
+        )
+      );
+      if (attempt < retries) {
+        continue;
+      }
       throw last;
     } finally {
       clearTimeout(timer);
@@ -175,7 +235,12 @@ export async function submitFal(
   options: CallOptions = {}
 ): Promise<FalSubmitReceipt> {
   const clean = modelId.trim().replace(/^\/+/, "");
-  if (!clean.includes("/")) throw new FalError("invalid_request", "model id must look like owner/app/path");
+  if (!clean.includes("/")) {
+    throw new FalError(
+      "invalid_request",
+      "model id must look like owner/app/path"
+    );
+  }
 
   const body = await call<Record<string, unknown>>(
     `${FAL_QUEUE_BASE}/${clean}`,
@@ -184,7 +249,9 @@ export async function submitFal(
   );
 
   const requestId = String(body.request_id ?? "");
-  if (!requestId) throw new FalError("bad_response", "provider returned no request_id");
+  if (!requestId) {
+    throw new FalError("bad_response", "provider returned no request_id");
+  }
 
   // The returned URLs are authoritative; rebuilding them from the model path yields a documented 405.
   return {
@@ -192,12 +259,18 @@ export async function submitFal(
     statusUrl: String(body.status_url ?? ""),
     responseUrl: String(body.response_url ?? ""),
     cancelUrl: body.cancel_url ? String(body.cancel_url) : null,
-    queuePosition: typeof body.queue_position === "number" ? body.queue_position : null,
+    queuePosition:
+      typeof body.queue_position === "number" ? body.queue_position : null,
   };
 }
 
-export async function falStatus(receipt: Pick<FalSubmitReceipt, "requestId" | "statusUrl">, options: CallOptions = {}): Promise<FalStatus> {
-  const url = receipt.statusUrl || `${FAL_QUEUE_BASE}/requests/${receipt.requestId}/status`;
+export async function falStatus(
+  receipt: Pick<FalSubmitReceipt, "requestId" | "statusUrl">,
+  options: CallOptions = {}
+): Promise<FalStatus> {
+  const url =
+    receipt.statusUrl ||
+    `${FAL_QUEUE_BASE}/requests/${receipt.requestId}/status`;
   const body = await call<Record<string, unknown>>(url, {}, options);
   const raw = String(body.status ?? "");
   const map: Record<string, FalStatus["status"]> = {
@@ -213,11 +286,14 @@ export async function falStatus(receipt: Pick<FalSubmitReceipt, "requestId" | "s
     cancelled: "CANCELLED",
   };
   const status = map[raw];
-  if (!status) throw new FalError("bad_response", `unknown status "${raw}"`);
+  if (!status) {
+    throw new FalError("bad_response", `unknown status "${raw}"`);
+  }
   return {
     requestId: String(body.request_id ?? receipt.requestId),
     status,
-    queuePosition: typeof body.queue_position === "number" ? body.queue_position : null,
+    queuePosition:
+      typeof body.queue_position === "number" ? body.queue_position : null,
   };
 }
 
@@ -226,18 +302,33 @@ export async function falResult(
   receipt: Pick<FalSubmitReceipt, "requestId" | "responseUrl">,
   options: CallOptions = {}
 ): Promise<unknown> {
-  const url = receipt.responseUrl || `${FAL_QUEUE_BASE}/requests/${receipt.requestId}`;
+  const url =
+    receipt.responseUrl || `${FAL_QUEUE_BASE}/requests/${receipt.requestId}`;
   return call<unknown>(url, {}, options);
 }
 
-export async function falCancel(receipt: Pick<FalSubmitReceipt, "requestId" | "cancelUrl">, options: CallOptions = {}): Promise<{ cancelled: boolean }> {
-  if (!receipt.cancelUrl) return { cancelled: false };
+export async function falCancel(
+  receipt: Pick<FalSubmitReceipt, "requestId" | "cancelUrl">,
+  options: CallOptions = {}
+): Promise<{ cancelled: boolean }> {
+  if (!receipt.cancelUrl) {
+    return { cancelled: false };
+  }
   try {
-    await call<unknown>(receipt.cancelUrl, { method: "PUT" }, { ...options, retries: 0 });
+    await call<unknown>(
+      receipt.cancelUrl,
+      { method: "PUT" },
+      { ...options, retries: 0 }
+    );
     return { cancelled: true };
   } catch (error) {
     // A cancel that arrives too late is a normal answer, not a failure of the caller's work.
-    if (error instanceof FalError && (error.code === "not_found" || error.code === "invalid_request")) return { cancelled: false };
+    if (
+      error instanceof FalError &&
+      (error.code === "not_found" || error.code === "invalid_request")
+    ) {
+      return { cancelled: false };
+    }
     throw error;
   }
 }
@@ -249,7 +340,9 @@ export async function falCancel(receipt: Pick<FalSubmitReceipt, "requestId" | "c
  * key is either present or it is not, and the honest answer is `credential_present` without claiming the
  * key works until a real call is made. `verifyKey` exists for the owner to run one cheap documented call.
  */
-export function falReadiness(env: Record<string, string | undefined> = process.env): {
+export function falReadiness(
+  env: Record<string, string | undefined> = process.env
+): {
   configured: boolean;
   verified: boolean;
   detail: string;

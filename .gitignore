@@ -60,5 +60,8 @@ tsconfig.tsbuildinfo
 state/
 __pycache__/
 
+# Local Namecheap sandbox attempt records
+.zooka-sandbox/
+
 # Unsealed at build time from lib/brand-sealed.json (scripts/unseal-identity.mjs); never committed.
 lib/brand-identity.generated.ts

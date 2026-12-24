@@ -17,12 +17,12 @@ import { adminDb } from "@/lib/db/queries";
  * proceeds, because message-id idempotency is what actually protects the data.
  */
 
-export type RateLimitStore = {
+export interface RateLimitStore {
   /** Atomically increments the window counter and returns the new value. */
   consume: (key: string, bucket: number, expiresAt: Date) => Promise<number>;
   /** Best-effort removal of expired windows. */
   prune?: () => Promise<void>;
-};
+}
 
 const DDL = [
   `CREATE TABLE IF NOT EXISTS "WebhookRateBucket" (
@@ -150,7 +150,7 @@ export function createSharedRateLimiter(deps: {
       const count = await deps.store.consume(clientKey, bucket, expiresAt);
       if (deps.store.prune && at - lastPrune > 60_000) {
         lastPrune = at;
-        void deps.store.prune();
+        deps.store.prune();
       }
       return count > deps.limit;
     } catch (error) {

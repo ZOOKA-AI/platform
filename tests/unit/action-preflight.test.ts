@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-
+import type { ActionTemplate } from "@/lib/actions/catalog";
 import {
   classifyRisk,
   estimateCost,
   idempotencyKey,
   preflightAction,
 } from "@/lib/actions/preflight";
-import type { ActionTemplate } from "@/lib/actions/catalog";
 
 const template = (over: Partial<ActionTemplate> = {}): ActionTemplate => ({
   schemaVersion: 1,
@@ -46,7 +45,9 @@ describe("preflight risk classification", () => {
   it("runs a read-only action without asking", () => {
     const result = preflightAction({ ...base, template: template() });
     expect(result.decision).toBe("execute");
-    if (result.decision === "deny") throw new Error("unexpected denial");
+    if (result.decision === "deny") {
+      throw new Error("unexpected denial");
+    }
     expect(result.risk).toBe("low");
     expect(result.cost.readOnly).toBe(true);
   });
@@ -57,7 +58,9 @@ describe("preflight risk classification", () => {
       template: template({ requiredTools: ["project_document_create"] }),
     });
     expect(result.decision).toBe("confirm");
-    if (result.decision === "deny") throw new Error("unexpected denial");
+    if (result.decision === "deny") {
+      throw new Error("unexpected denial");
+    }
     expect(result.risk).toBe("medium");
     expect(result.cost.readOnly).toBe(false);
   });
@@ -68,7 +71,9 @@ describe("preflight risk classification", () => {
       template: template({ approval: "required" }),
     });
     expect(result.decision).toBe("approve");
-    if (result.decision === "deny") throw new Error("unexpected denial");
+    if (result.decision === "deny") {
+      throw new Error("unexpected denial");
+    }
     expect(result.risk).toBe("high");
     expect(result.reasons).toContain("catalogue_requires_approval");
   });
@@ -88,7 +93,9 @@ describe("preflight denials", () => {
       template: template(),
     });
     expect(result.decision).toBe("deny");
-    if (result.decision !== "deny") throw new Error("expected denial");
+    if (result.decision !== "deny") {
+      throw new Error("expected denial");
+    }
     expect(result.error).toBe("run_allowance_exhausted");
     expect(result.detail).toContain("agent runs");
   });
@@ -100,7 +107,9 @@ describe("preflight denials", () => {
       template: template(),
     });
     expect(result.decision).toBe("deny");
-    if (result.decision !== "deny") throw new Error("expected denial");
+    if (result.decision !== "deny") {
+      throw new Error("expected denial");
+    }
     expect(result.error).toBe("plan_does_not_include_agent_runs");
   });
 
@@ -111,7 +120,9 @@ describe("preflight denials", () => {
       template: template(),
     });
     expect(result.decision).toBe("deny");
-    if (result.decision !== "deny") throw new Error("expected denial");
+    if (result.decision !== "deny") {
+      throw new Error("expected denial");
+    }
     expect(result.error).toBe("assigned_agent_inactive");
   });
 
@@ -122,7 +133,9 @@ describe("preflight denials", () => {
       template: template(),
     });
     expect(result.decision).toBe("deny");
-    if (result.decision !== "deny") throw new Error("expected denial");
+    if (result.decision !== "deny") {
+      throw new Error("expected denial");
+    }
     expect(result.error).toBe("tool_not_assigned");
   });
 });
@@ -130,7 +143,13 @@ describe("preflight denials", () => {
 describe("preflight cost and idempotency", () => {
   it("counts one agent run and every distinct tool", () => {
     const cost = estimateCost(
-      template({ requiredTools: ["github_repo_inspect", "github_repo_inspect", "project_document_create"] })
+      template({
+        requiredTools: [
+          "github_repo_inspect",
+          "github_repo_inspect",
+          "project_document_create",
+        ],
+      })
     );
     expect(cost.agentRuns).toBe(1);
     expect(cost.toolCalls).toBe(2);
@@ -153,8 +172,16 @@ describe("preflight cost and idempotency", () => {
   });
 
   it("never lets one workspace's key stand in for another's", () => {
-    const a = idempotencyKey({ organizationId: "org_tenant_a", actionId: "repo_status", inputs: {} });
-    const b = idempotencyKey({ organizationId: "org_tenant_b", actionId: "repo_status", inputs: {} });
+    const a = idempotencyKey({
+      organizationId: "org_tenant_a",
+      actionId: "repo_status",
+      inputs: {},
+    });
+    const b = idempotencyKey({
+      organizationId: "org_tenant_b",
+      actionId: "repo_status",
+      inputs: {},
+    });
     expect(a).not.toBe(b);
   });
 });

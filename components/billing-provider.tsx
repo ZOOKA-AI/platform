@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo } from "react";
 import useSWR from "swr";
 import type { Lang } from "@/lib/i18n";
+import type { WorkspaceNavigationRole } from "@/lib/navigation";
 
 type AgentUsageSnapshot = Pick<
   BillingState,
@@ -13,7 +14,10 @@ export interface BillingState {
   lang: Lang;
   isGuest: boolean;
   organizationId: string | null;
+  workspaceRole?: WorkspaceNavigationRole;
   isSubscribed: boolean;
+  /** The workspace's plan key, for showing what a message costs on it. */
+  plan: string;
   canUseAgentMode: boolean;
   hasAgentPlan: boolean;
   agentRunsRemaining: number;
@@ -28,6 +32,7 @@ const defaultState: BillingState = {
   isGuest: true,
   organizationId: null,
   isSubscribed: false,
+  plan: "free",
   canUseAgentMode: false,
   hasAgentPlan: false,
   agentRunsRemaining: 0,

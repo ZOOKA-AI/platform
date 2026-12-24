@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
-import * as schema from "@/lib/db/schema";
+import { schema } from "./drizzle-fixture";
 
 /**
  * The studio's rules, tested without trusting the client.
@@ -15,7 +15,9 @@ import * as schema from "@/lib/db/schema";
  * enforced, or an asset id that resolves across tenants.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof drizzle>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
@@ -24,7 +26,13 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 
-import { acceptUpload, getAsset, listAssets, StudioError, usage } from "@/lib/studio/media";
+import {
+  acceptUpload,
+  getAsset,
+  listAssets,
+  StudioError,
+  usage,
+} from "@/lib/studio/media";
 
 const ORG_A = "org-alpha";
 const ORG_B = "org-beta";
@@ -46,8 +54,13 @@ beforeEach(async () => {
     "pending/0043_browser_sessions.sql",
     "pending/0044_studio_media.sql",
   ]) {
-    for (const part of readFileSync(join(process.cwd(), "lib/db/migrations", file), "utf8").split("--> statement-breakpoint")) {
-      if (part.trim()) await pg.exec(part);
+    for (const part of readFileSync(
+      join(process.cwd(), "lib/db/migrations", file),
+      "utf8"
+    ).split("--> statement-breakpoint")) {
+      if (part.trim()) {
+        await pg.exec(part);
+      }
     }
   }
   holder.db = drizzle(pg, { schema });
@@ -65,32 +78,70 @@ function insertAsset(values: Record<string, unknown>) {
   return pg.query(
     `insert into "StudioAsset"("organizationId","projectId",kind,source,"storagePath","mimeType",bytes,status,label)
      values ($1,$2,$3,'upload',$4,$5,$6,'ready',$7) returning id`,
-    [values.organizationId, values.projectId ?? null, values.kind, `/tmp/${Math.random()}.bin`, values.mimeType, values.bytes, values.label ?? null]
+    [
+      values.organizationId,
+      values.projectId ?? null,
+      values.kind,
+      `/tmp/${Math.random()}.bin`,
+      values.mimeType,
+      values.bytes,
+      values.label ?? null,
+    ]
   );
 }
 
 describe("what a browser may hand the studio", () => {
   test("known types are accepted and mapped to a kind", () => {
-    assert.deepEqual(acceptUpload({ mimeType: "image/png", bytes: 1000 }), { kind: "image", ext: ".png", mimeType: "image/png" });
-    assert.deepEqual(acceptUpload({ mimeType: "video/mp4", bytes: 1000 }), { kind: "video", ext: ".mp4", mimeType: "video/mp4" });
-    assert.deepEqual(acceptUpload({ mimeType: "audio/mpeg; charset=binary", bytes: 1000 }), { kind: "audio", ext: ".mp3", mimeType: "audio/mpeg" });
+    assert.deepEqual(acceptUpload({ mimeType: "image/png", bytes: 1000 }), {
+      kind: "image",
+      ext: ".png",
+      mimeType: "image/png",
+    });
+    assert.deepEqual(acceptUpload({ mimeType: "video/mp4", bytes: 1000 }), {
+      kind: "video",
+      ext: ".mp4",
+      mimeType: "video/mp4",
+    });
+    assert.deepEqual(
+      acceptUpload({ mimeType: "audio/mpeg; charset=binary", bytes: 1000 }),
+      { kind: "audio", ext: ".mp3", mimeType: "audio/mpeg" }
+    );
   });
 
   test("only supported audio extensions fill a missing type; an explicit non-audio type wins", () => {
     const wav = { kind: "audio", ext: ".wav", mimeType: "audio/wav" };
     assert.deepEqual(acceptUpload({ mimeType: "Audio/X-Wav", bytes: 90 }), wav);
-    assert.deepEqual(acceptUpload({ mimeType: "", fileName: "clip.WAV", bytes: 90 }), wav);
-    for (const [mimeType, fileName] of [["text/html", "clip.wav"], ["application/octet-stream", "image.png"], ["audio/aac", "raw.m4a"]]) {
-      assert.throws(() => acceptUpload({ mimeType, fileName, bytes: 90 }), { code: "unsupported_type" });
+    assert.deepEqual(
+      acceptUpload({ mimeType: "", fileName: "clip.WAV", bytes: 90 }),
+      wav
+    );
+    for (const [mimeType, fileName] of [
+      ["text/html", "clip.wav"],
+      ["application/octet-stream", "image.png"],
+      ["audio/aac", "raw.m4a"],
+    ]) {
+      assert.throws(() => acceptUpload({ mimeType, fileName, bytes: 90 }), {
+        code: "unsupported_type",
+      });
     }
-    assert.throws(() => acceptUpload({ mimeType: "audio/x-m4a", bytes: 40 * 1024 * 1024 + 1 }), { code: "file_too_large" });
+    assert.throws(
+      () =>
+        acceptUpload({ mimeType: "audio/x-m4a", bytes: 40 * 1024 * 1024 + 1 }),
+      { code: "file_too_large" }
+    );
   });
 
   test("an unknown type is refused, so a renamed file cannot pose as media", () => {
-    for (const mimeType of ["application/x-msdownload", "text/html", "image/svg+xml", ""]) {
+    for (const mimeType of [
+      "application/x-msdownload",
+      "text/html",
+      "image/svg+xml",
+      "",
+    ]) {
       assert.throws(
         () => acceptUpload({ mimeType, bytes: 10 }),
-        (error: unknown) => error instanceof StudioError && error.code === "unsupported_type"
+        (error: unknown) =>
+          error instanceof StudioError && error.code === "unsupported_type"
       );
     }
   });
@@ -98,55 +149,104 @@ describe("what a browser may hand the studio", () => {
   test("the size limit is per kind and it is enforced", () => {
     assert.throws(
       () => acceptUpload({ mimeType: "image/png", bytes: 21 * 1024 * 1024 }),
-      (error: unknown) => error instanceof StudioError && error.code === "file_too_large"
+      (error: unknown) =>
+        error instanceof StudioError && error.code === "file_too_large"
     );
     // A video may be larger than an image and is still refused above its own limit.
-    assert.doesNotThrow(() => acceptUpload({ mimeType: "video/mp4", bytes: 21 * 1024 * 1024 }));
+    assert.doesNotThrow(() =>
+      acceptUpload({ mimeType: "video/mp4", bytes: 21 * 1024 * 1024 })
+    );
     assert.throws(
       () => acceptUpload({ mimeType: "video/mp4", bytes: 300 * 1024 * 1024 }),
-      (error: unknown) => error instanceof StudioError && error.code === "file_too_large"
+      (error: unknown) =>
+        error instanceof StudioError && error.code === "file_too_large"
     );
     assert.throws(
       () => acceptUpload({ mimeType: "image/png", bytes: 0 }),
-      (error: unknown) => error instanceof StudioError && error.code === "empty_file"
+      (error: unknown) =>
+        error instanceof StudioError && error.code === "empty_file"
     );
   });
 });
 
 describe("what a workspace may read back", () => {
   test("an asset is visible only inside its own workspace", async () => {
-    const created = await insertAsset({ organizationId: ORG_A, kind: "image", mimeType: "image/png", bytes: 500 });
+    const created = await insertAsset({
+      organizationId: ORG_A,
+      kind: "image",
+      mimeType: "image/png",
+      bytes: 500,
+    });
     const id = (created.rows[0] as { id: string }).id;
     assert.ok(await getAsset(ORG_A, id));
-    assert.equal(await getAsset(ORG_B, id), null, "another workspace sees nothing");
+    assert.equal(
+      await getAsset(ORG_B, id),
+      null,
+      "another workspace sees nothing"
+    );
     assert.deepEqual(await listAssets(ORG_B), []);
   });
 
   test("listing can be scoped to a project without leaking the rest", async () => {
-    await insertAsset({ organizationId: ORG_A, projectId: PROJECT_A, kind: "image", mimeType: "image/png", bytes: 10 });
-    await insertAsset({ organizationId: ORG_A, kind: "image", mimeType: "image/png", bytes: 20 });
+    await insertAsset({
+      organizationId: ORG_A,
+      projectId: PROJECT_A,
+      kind: "image",
+      mimeType: "image/png",
+      bytes: 10,
+    });
+    await insertAsset({
+      organizationId: ORG_A,
+      kind: "image",
+      mimeType: "image/png",
+      bytes: 20,
+    });
     const scoped = await listAssets(ORG_A, { projectId: PROJECT_A });
     assert.equal(scoped.length, 1);
     assert.equal((await listAssets(ORG_A)).length, 2);
   });
 
   test("usage is counted per workspace, which is what the quota is measured against", async () => {
-    await insertAsset({ organizationId: ORG_A, kind: "image", mimeType: "image/png", bytes: 300 });
-    await insertAsset({ organizationId: ORG_A, kind: "image", mimeType: "image/png", bytes: 200 });
-    await insertAsset({ organizationId: ORG_B, kind: "image", mimeType: "image/png", bytes: 999 });
+    await insertAsset({
+      organizationId: ORG_A,
+      kind: "image",
+      mimeType: "image/png",
+      bytes: 300,
+    });
+    await insertAsset({
+      organizationId: ORG_A,
+      kind: "image",
+      mimeType: "image/png",
+      bytes: 200,
+    });
+    await insertAsset({
+      organizationId: ORG_B,
+      kind: "image",
+      mimeType: "image/png",
+      bytes: 999,
+    });
     assert.deepEqual(await usage(ORG_A), { assets: 2, bytes: 500 });
     assert.deepEqual(await usage(ORG_B), { assets: 1, bytes: 999 });
   });
 
   test("an asset cannot be filed under a project from another workspace", async () => {
     await assert.rejects(() =>
-      insertAsset({ organizationId: ORG_A, projectId: PROJECT_B, kind: "image", mimeType: "image/png", bytes: 10 })
+      insertAsset({
+        organizationId: ORG_A,
+        projectId: PROJECT_B,
+        kind: "image",
+        mimeType: "image/png",
+        bytes: 10,
+      })
     );
   });
 
   test("only the three kinds exist, and only upload or derived", async () => {
     await assert.rejects(() =>
-      pg.query(`insert into "StudioAsset"("organizationId",kind,source,"storagePath","mimeType",bytes) values ($1,'document','upload','/tmp/x','text/plain',1)`, [ORG_A])
+      pg.query(
+        `insert into "StudioAsset"("organizationId",kind,source,"storagePath","mimeType",bytes) values ($1,'document','upload','/tmp/x','text/plain',1)`,
+        [ORG_A]
+      )
     );
   });
 });

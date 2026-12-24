@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { actionForTool, requiresHumanApproval } from "@/lib/agent/permissions";
 
 import {
   buildRegistry,
@@ -10,6 +11,7 @@ import {
   readProviders,
   readTokenProviderIds,
   renderMarkdown,
+  STAGED_TOOL_FILES,
 } from "../../scripts/integrations/registry-report.mjs";
 
 /**
@@ -25,7 +27,7 @@ describe("integration registry", () => {
 
   test("reads every declared provider exactly once", () => {
     const ids = readProviders().map((row: { id: string }) => row.id);
-    expect(ids.length).toBe(41);
+    expect(ids.length).toBe(42);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.every((id: string) => /^[a-z][a-z0-9_]*$/.test(id))).toBe(true);
   });
@@ -49,10 +51,18 @@ describe("integration registry", () => {
   });
 
   test("counts the real connector surfaces", () => {
-    expect(readConnectorIds().size).toBe(9);
+    expect(readConnectorIds().size).toBe(10);
     expect(readAdConnectorIds().size).toBe(10);
     expect(readTokenProviderIds().size).toBe(10);
     expect(readOAuthIds().size).toBe(5);
+  });
+
+  test("registers document readback as a read, separate from the two write tools", () => {
+    expect(registry.tools.get("document-tools")).toBe(1);
+    expect(actionForTool("readDocument")).toBe("READ");
+    expect(requiresHumanApproval("readDocument")).toBe(false);
+    expect(actionForTool("createDocument")).toBe("CREATE");
+    expect(actionForTool("updateDocument")).toBe("UPDATE");
   });
 
   test("every agent tool file is accounted for", () => {
@@ -61,6 +71,19 @@ describe("integration registry", () => {
     const total = [...tools.values()].reduce((sum, count) => sum + count, 0);
     // GitHub now has five additional read tools and one approved batch-write tool.
     expect(tools.get("github")).toBe(13);
-    expect(total).toBe(96);
+    expect(tools.get("scoped-services")).toBe(7);
+    expect(total).toBe(105);
+    const staged = [...tools.entries()]
+      .filter(([name]) => STAGED_TOOL_FILES.has(name))
+      .reduce((sum, [, count]) => sum + count, 0);
+    expect(staged).toBe(7);
+    expect(total - staged).toBe(98);
+    // Do not silently advertise the staged scope as active in the existing chat handler.
+    const route = readFileSync(
+      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      "utf8"
+    );
+    expect(route).not.toContain("createScopedServiceTools");
+    expect(route).not.toContain("scoped-services");
   });
 });

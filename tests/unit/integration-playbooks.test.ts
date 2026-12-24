@@ -63,7 +63,7 @@ test("blocked playbooks never claim self-serve", () => {
       );
     }
   }
-  assert.equal(getPlaybook("namecheap")?.connection, "blocked");
+  assert.equal(getPlaybook("namecheap")?.connection, "token");
   assert.equal(getPlaybook("nope"), null);
 });
 

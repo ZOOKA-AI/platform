@@ -24,7 +24,8 @@ export function languageEntry(
   // Same-origin paths only: "/\\host" and "/\t/host" resolve to another site in a URL parser.
   // A language change must keep login and signup pages. Post-sign-in callback
   // exclusions do not apply here; both query and catch-all paths still stay local.
-  const destination = safeSameOriginPath(next) ?? safeSameOriginPath(target) ?? "/";
+  const destination =
+    safeSameOriginPath(next) ?? safeSameOriginPath(target) ?? "/";
 
   const response = NextResponse.redirect(new URL(destination, url.origin), 307);
   response.cookies.set("zooka_lang", lang, {

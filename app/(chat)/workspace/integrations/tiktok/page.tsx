@@ -3,13 +3,16 @@ import { redirect } from "next/navigation";
 import { TiktokConnectionPanel } from "@/components/tiktok-connection-panel";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getLang } from "@/lib/i18n";
-import { isTiktokConfigured, tiktokRedirectUri } from "@/lib/integrations/tiktok/config";
+import {
+  isTiktokConfigured,
+  TIKTOK_SCOPES,
+  tiktokRedirectUri,
+} from "@/lib/integrations/tiktok/config";
 import {
   getTiktokConnectionView,
   isTiktokStorageKeyPresent,
   listUploads,
 } from "@/lib/integrations/tiktok/store";
-import { TIKTOK_SCOPES } from "@/lib/integrations/tiktok/config";
 import { TIKTOK_MAX_UPLOAD_BYTES } from "@/lib/integrations/tiktok/validate";
 
 export const metadata: Metadata = {
@@ -19,7 +22,11 @@ export const metadata: Metadata = {
 export default async function TiktokIntegrationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ connected?: string; error?: string; account?: string }>;
+  searchParams: Promise<{
+    connected?: string;
+    error?: string;
+    account?: string;
+  }>;
 }) {
   const context = await getWorkspaceContext();
   if (!context) {
@@ -33,7 +40,11 @@ export default async function TiktokIntegrationPage({
     context.organizationId,
     context.user.id
   );
-  const uploads = await listUploads(context.organizationId, context.user.id, 10);
+  const uploads = await listUploads(
+    context.organizationId,
+    context.user.id,
+    10
+  );
   const configured = isTiktokConfigured() && isTiktokStorageKeyPresent();
 
   return (
@@ -51,17 +62,17 @@ export default async function TiktokIntegrationPage({
       </header>
 
       <TiktokConnectionPanel
-        configured={configured}
         canManage={canManage}
-        lang={lang}
-        redirectUri={tiktokRedirectUri()}
+        configured={configured}
         connection={connection}
-        uploads={uploads}
         flash={{
           connected: params.connected === "1",
           account: params.account ?? null,
           error: params.error ?? null,
         }}
+        lang={lang}
+        redirectUri={tiktokRedirectUri()}
+        uploads={uploads}
       />
 
       <section className="rounded-lg border border-white/10 bg-white/[0.03] p-4 text-xs leading-6 opacity-80">
@@ -73,12 +84,12 @@ export default async function TiktokIntegrationPage({
             <code dir="ltr">video.publish</code> لأن لا ميزة لدينا تنشر مباشرة.
           </li>
           <li>
-            لا يُخزَّن أي توكن بصورة نصية: التخزين مشفّر AES-256-GCM، والقراءة
-            تُفكّ في الذاكرة فقط، والتوكن لا يظهر في أي استجابة.
+            لا يُخزَّن أي توكن بصورة نصية: التخزين مشفّر AES-256-GCM، والقراءة تُفكّ
+            في الذاكرة فقط، والتوكن لا يظهر في أي استجابة.
           </li>
           <li>
-            كل ربط مرتبط بالمستخدم نفسه: زميلك في المساحة لا يرى حسابك ولا يستخدم
-            توكنك.
+            كل ربط مرتبط بالمستخدم نفسه: زميلك في المساحة لا يرى حسابك ولا
+            يستخدم توكنك.
           </li>
         </ul>
       </section>

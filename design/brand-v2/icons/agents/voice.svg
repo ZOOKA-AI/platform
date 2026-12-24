@@ -1,1 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Voice"><title>Voice · صوت</title><g fill="none" stroke="#10D4FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 28v8M27 24v16M32 20v24M37 24v16M42 28v8"/></g></svg>
+<svg
+  aria-label="Voice"
+  height="64"
+  role="img"
+  viewBox="0 0 64 64"
+  width="64"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <title>Voice · صوت</title>
+  <g
+    fill="none"
+    stroke="#10D4FF"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="2.5"
+  >
+    <path d="M22 28v8M27 24v16M32 20v24M37 24v16M42 28v8" />
+  </g>
+</svg>

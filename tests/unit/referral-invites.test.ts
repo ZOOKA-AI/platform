@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  INVITE_DAILY_CAP,
   hashAddress,
+  INVITE_DAILY_CAP,
   inviteBody,
   inviteSubject,
   isDeliverableAddress,
@@ -14,12 +14,23 @@ import {
 
 describe("invitation addresses", () => {
   it("normalises case and surrounding space so one person is one row", () => {
-    expect(normalizeAddress("  Someone@Example.COM ")).toBe("someone@example.com");
-    expect(hashAddress(" Someone@Example.COM ")).toBe(hashAddress("someone@example.com"));
+    expect(normalizeAddress("  Someone@Example.COM ")).toBe(
+      "someone@example.com"
+    );
+    expect(hashAddress(" Someone@Example.COM ")).toBe(
+      hashAddress("someone@example.com")
+    );
   });
 
   it("refuses addresses that cannot be delivered", () => {
-    for (const bad of ["", "no-at-sign", "a@b", "two@@dots.com", "sp ace@x.com", "x".repeat(250) + "@y.com"]) {
+    for (const bad of [
+      "",
+      "no-at-sign",
+      "a@b",
+      "two@@dots.com",
+      "sp ace@x.com",
+      `${"x".repeat(250)}@y.com`,
+    ]) {
       expect(isDeliverableAddress(bad)).toBe(false);
     }
     expect(isDeliverableAddress("owner@zooka-ai.com")).toBe(true);
@@ -38,7 +49,9 @@ describe("unsubscribe tokens", () => {
     const token = unsubscribeToken("owner@zooka-ai.com");
     expect(verifyUnsubscribeToken("owner@zooka-ai.com", token)).toBe(true);
     expect(verifyUnsubscribeToken("other@zooka-ai.com", token)).toBe(false);
-    expect(verifyUnsubscribeToken("owner@zooka-ai.com", "x" + token)).toBe(false);
+    expect(verifyUnsubscribeToken("owner@zooka-ai.com", `x${token}`)).toBe(
+      false
+    );
   });
 });
 
@@ -56,7 +69,8 @@ describe("invitation copy", () => {
   const base = {
     inviterName: "helmy",
     referrerCode: "ABC23456",
-    baseUrl: "https://chatbot-clean-git-release-clean-acceptance-zooka-ai1.vercel.app",
+    baseUrl:
+      "https://chatbot-clean-git-release-clean-acceptance-zooka-ai1.vercel.app",
     unsubscribeToken: "t0ken",
     recipient: "friend@example.com",
   };
@@ -74,7 +88,11 @@ describe("invitation copy", () => {
   });
 
   it("escapes the personal note so an invite cannot carry markup", () => {
-    const html = inviteBody({ ...base, lang: "en", personalNote: '<script>alert(1)</script>' });
+    const html = inviteBody({
+      ...base,
+      lang: "en",
+      personalNote: "<script>alert(1)</script>",
+    });
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
   });

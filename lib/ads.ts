@@ -5,13 +5,13 @@
  * URL, landing URL, category, start/end dates). Until then every slot shows as
  * "available" — never a brand that has not agreed to appear.
  */
-export type AdCategory = {
+export interface AdCategory {
   id: string;
   icon: string;
   name: { ar: string; en: string };
-};
+}
 
-export type Advertiser = {
+export interface Advertiser {
   id: string;
   name: string;
   categoryId: string;
@@ -20,7 +20,7 @@ export type Advertiser = {
   /** ISO dates; the slot is shown only inside this window. */
   startsAt: string;
   endsAt: string;
-};
+}
 
 export const AD_CATEGORIES: AdCategory[] = [
   { id: "cars", icon: "🚗", name: { ar: "سيارات", en: "Cars" } },

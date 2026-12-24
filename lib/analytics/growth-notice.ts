@@ -9,9 +9,15 @@ import type { TrafficSnapshot } from "@/lib/analytics/growth";
  * and no explanation. Keeping the decision here makes it testable without a
  * Next.js runtime.
  */
-export type GrowthNotice = { tone: "failure" | "partial"; message: string };
+export interface GrowthNotice {
+  tone: "failure" | "partial";
+  message: string;
+}
 
-export function growthNotice(traffic: TrafficSnapshot, ar: boolean): GrowthNotice | null {
+export function growthNotice(
+  traffic: TrafficSnapshot,
+  ar: boolean
+): GrowthNotice | null {
   if (!traffic.configured) {
     // Not configured is a setup instruction, not a failure. The page owns that.
     return null;

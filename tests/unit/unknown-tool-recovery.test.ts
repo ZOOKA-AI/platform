@@ -13,18 +13,44 @@ test("an unknown tool call finishes with text and no additional tools", async ()
         outputTokens: { total: 1, text: 1, reasoning: 0 },
       };
       if (options.tools?.length) {
-        return { stream: simulateReadableStream({ chunks: [
-          { type: "tool-call", toolName: "allowed", toolCallId: "allowed-1", input: "{}" },
-          { type: "tool-call", toolName: "missing", toolCallId: "unknown-1", input: "{}" },
-          { type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage },
-        ] }) };
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              {
+                type: "tool-call",
+                toolName: "allowed",
+                toolCallId: "allowed-1",
+                input: "{}",
+              },
+              {
+                type: "tool-call",
+                toolName: "missing",
+                toolCallId: "unknown-1",
+                input: "{}",
+              },
+              {
+                type: "finish",
+                finishReason: { unified: "tool-calls", raw: undefined },
+                usage,
+              },
+            ],
+          }),
+        };
       }
-      return { stream: simulateReadableStream({ chunks: [
-        { type: "text-start", id: "answer" },
-        { type: "text-delta", id: "answer", delta: "Recovered answer." },
-        { type: "text-end", id: "answer" },
-        { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage },
-      ] }) };
+      return {
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "text-start", id: "answer" },
+            { type: "text-delta", id: "answer", delta: "Recovered answer." },
+            { type: "text-end", id: "answer" },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: undefined },
+              usage,
+            },
+          ],
+        }),
+      };
     },
   });
   const result = streamText({

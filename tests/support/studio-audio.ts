@@ -13,6 +13,9 @@ export function studioTestWav(samples = 8000) {
   data.writeUInt16LE(8, 34);
   data.write("data", 36);
   data.writeUInt32LE(samples, 40);
-  for (let i = 0; i < samples; i++) data[44 + i] = 128 + Math.round(24 * Math.sin(2 * Math.PI * 440 * i / 8000));
+  for (let i = 0; i < samples; i++) {
+    data[44 + i] =
+      128 + Math.round(24 * Math.sin((2 * Math.PI * 440 * i) / 8000));
+  }
   return data;
 }

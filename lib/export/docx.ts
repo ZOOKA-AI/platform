@@ -19,8 +19,12 @@ function alignment(direction: "rtl" | "ltr") {
 }
 
 function headingLevel(level: 1 | 2 | 3 | undefined) {
-  if (level === 3) return HeadingLevel.HEADING_3;
-  if (level === 2) return HeadingLevel.HEADING_2;
+  if (level === 3) {
+    return HeadingLevel.HEADING_3;
+  }
+  if (level === 2) {
+    return HeadingLevel.HEADING_2;
+  }
   return HeadingLevel.HEADING_1;
 }
 
@@ -39,7 +43,9 @@ export async function renderDocx(doc: ExportDocument): Promise<Buffer> {
       bidirectional: rtl,
       alignment: alignment(direction),
       heading: HeadingLevel.TITLE,
-      children: [new TextRun({ text: doc.title, rightToLeft: rtl, bold: true })],
+      children: [
+        new TextRun({ text: doc.title, rightToLeft: rtl, bold: true }),
+      ],
     })
   );
 
@@ -50,7 +56,9 @@ export async function renderDocx(doc: ExportDocument): Promise<Buffer> {
           bidirectional: rtl,
           alignment: alignment(direction),
           heading: headingLevel(block.level),
-          children: [new TextRun({ text: block.text, rightToLeft: rtl, bold: true })],
+          children: [
+            new TextRun({ text: block.text, rightToLeft: rtl, bold: true }),
+          ],
         })
       );
       continue;
@@ -90,7 +98,9 @@ export async function renderDocx(doc: ExportDocument): Promise<Buffer> {
               new Paragraph({
                 bidirectional: rtl,
                 alignment: alignment(direction),
-                children: [new TextRun({ text: header, rightToLeft: rtl, bold: true })],
+                children: [
+                  new TextRun({ text: header, rightToLeft: rtl, bold: true }),
+                ],
               }),
             ],
           })

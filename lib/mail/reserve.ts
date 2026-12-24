@@ -12,8 +12,12 @@
  * final answer.
  */
 
-import { checkLocalPart, type AddressProblem } from "./address";
-import type { MailAddressRecord, MailProviderId, MailRepository } from "./types";
+import { type AddressProblem, checkLocalPart } from "./address";
+import type {
+  MailAddressRecord,
+  MailProviderId,
+  MailRepository,
+} from "./types";
 
 /** Small enough that a single workspace cannot claim the namespace. */
 export const MAX_ADDRESSES_PER_ORGANIZATION = 5;
@@ -21,7 +25,11 @@ export const MAX_ADDRESSES_PER_USER = 3;
 
 export type ReserveOutcome =
   | { ok: true; record: MailAddressRecord }
-  | { ok: false; reason: "invalid" | "reserved" | "taken" | "quota"; detail?: AddressProblem | string };
+  | {
+      ok: false;
+      reason: "invalid" | "reserved" | "taken" | "quota";
+      detail?: AddressProblem | string;
+    };
 
 export async function reserveMailAddress(input: {
   repo: MailRepository;
@@ -34,15 +42,22 @@ export async function reserveMailAddress(input: {
   if (!check.ok) {
     // "reserved" is reported as its own reason so the UI can explain it without
     // revealing whether any particular reserved name is in use.
-    if (check.reason === "reserved") return { ok: false, reason: "reserved" };
+    if (check.reason === "reserved") {
+      return { ok: false, reason: "reserved" };
+    }
     return { ok: false, reason: "invalid", detail: check.reason };
   }
 
-  const organizationCount = await input.repo.countAddresses(input.organizationId);
+  const organizationCount = await input.repo.countAddresses(
+    input.organizationId
+  );
   if (organizationCount >= MAX_ADDRESSES_PER_ORGANIZATION) {
     return { ok: false, reason: "quota", detail: "organization" };
   }
-  const userCount = await input.repo.countAddresses(input.organizationId, input.userId);
+  const userCount = await input.repo.countAddresses(
+    input.organizationId,
+    input.userId
+  );
   if (userCount >= MAX_ADDRESSES_PER_USER) {
     return { ok: false, reason: "quota", detail: "user" };
   }
@@ -55,6 +70,8 @@ export async function reserveMailAddress(input: {
     provider: input.provider ?? "hosted",
   });
 
-  if (!record) return { ok: false, reason: "taken" };
+  if (!record) {
+    return { ok: false, reason: "taken" };
+  }
   return { ok: true, record };
 }

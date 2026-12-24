@@ -3,23 +3,22 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-
-import { and, desc, eq, sql, sum } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
+import { and, desc, eq, sql, sum } from "drizzle-orm";
 
 import { db } from "@/lib/db/queries";
-import * as schema from "@/lib/db/schema";
+import { studioAsset as schemaStudioAsset } from "@/lib/db/schema";
 import {
   AUDIO_PROXY_LIMIT,
   studioAudioType,
 } from "@/lib/studio/audio-upload-type";
 import { StudioError } from "@/lib/studio/errors";
+import { readImageSize } from "@/lib/studio/image-size";
 import {
   processFailure,
   recordStudioFailure,
   withStudioJob,
 } from "@/lib/studio/job-diagnostics";
-import { readImageSize } from "@/lib/studio/image-size";
 import {
   assertDurableStorageConfigured,
   assertDurableStoragePath,
@@ -32,7 +31,7 @@ import {
   withScratch,
 } from "@/lib/studio/storage";
 
-export { StudioError };
+export { StudioError } from "@/lib/studio/errors";
 
 const run = promisify(execFile);
 
@@ -75,11 +74,15 @@ export function acceptUpload(input: {
     studioAudioType(input.mimeType, input.fileName) ??
     input.mimeType.toLowerCase().split(";")[0].trim();
   const known = Object.hasOwn(MIME, mimeType) ? MIME[mimeType] : null;
-  if (!known) throw new StudioError("unsupported_type", input.mimeType);
-  if (!Number.isSafeInteger(input.bytes) || input.bytes <= 0)
+  if (!known) {
+    throw new StudioError("unsupported_type", input.mimeType);
+  }
+  if (!Number.isSafeInteger(input.bytes) || input.bytes <= 0) {
     throw new StudioError("empty_file");
-  if (input.bytes > LIMITS[known.kind])
+  }
+  if (input.bytes > LIMITS[known.kind]) {
     throw new StudioError("file_too_large", `${input.bytes}`);
+  }
   return { ...known, mimeType };
 }
 
@@ -96,7 +99,7 @@ async function ffprobeJson(path: string) {
         "-show_streams",
         path,
       ],
-      { maxBuffer: 8 * 1024 * 1024 }
+      { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 }
     );
     return JSON.parse(stdout) as {
       streams?: Array<{ codec_type?: string; width?: number; height?: number }>;
@@ -108,23 +111,36 @@ async function ffprobeJson(path: string) {
 }
 
 /** Dimensions and duration read from the file itself, not from the client. */
-export async function inspect(
-  path: string
-): Promise<{
+export async function inspect(path: string): Promise<{
   width: number | null;
   height: number | null;
   durationSeconds: number | null;
 }> {
   const probe = await ffprobeJson(path);
-  if (!probe) throw new StudioError("unreadable_media");
+  if (!probe) {
+    throw new StudioError("unreadable_media");
+  }
   const video = probe.streams?.find((stream) => stream.codec_type === "video");
   const duration = probe.format?.duration
     ? Number(probe.format.duration)
     : null;
   return {
-    width: video?.width ?? null,
-    height: video?.height ?? null,
-    durationSeconds: duration,
+    width:
+      typeof video?.width === "number" &&
+      Number.isSafeInteger(video.width) &&
+      video.width > 0
+        ? video.width
+        : null,
+    height:
+      typeof video?.height === "number" &&
+      Number.isSafeInteger(video.height) &&
+      video.height > 0
+        ? video.height
+        : null,
+    durationSeconds:
+      duration !== null && Number.isFinite(duration) && duration > 0
+        ? duration
+        : null,
   };
 }
 
@@ -138,7 +154,7 @@ export async function store(input: {
   fileName?: string;
   /** Server-supplied DB boundary; storage and inspection stay outside it. */
   runDb?: <T>(work: () => Promise<T>) => Promise<T>;
-}): Promise<InferSelectModel<typeof schema.studioAsset> & { jobId?: string }> {
+}): Promise<InferSelectModel<typeof schemaStudioAsset> & { jobId?: string }> {
   const runDb = input.runDb ?? (async <T>(work: () => Promise<T>) => work());
   const accepted = acceptUpload({
     mimeType: input.mimeType,
@@ -160,7 +176,9 @@ export async function store(input: {
     }
     const dimensions =
       accepted.kind === "image" ? readImageSize(input.bytes, mimeType) : null;
-    if (dimensions) return { ...dimensions, durationSeconds: null };
+    if (dimensions) {
+      return { ...dimensions, durationSeconds: null };
+    }
     return withScratch(async (directory) => {
       const path = join(directory, `probe${accepted.ext}`);
       await writeFile(path, input.bytes);
@@ -170,7 +188,9 @@ export async function store(input: {
   const { width, height, durationSeconds, status, jobId } = await measure()
     .then((details) => ({ ...details, status: "ready", jobId: undefined }))
     .catch(async (error: unknown) => {
-      if (!(error instanceof StudioError)) throw error;
+      if (!(error instanceof StudioError)) {
+        throw error;
+      }
       const id = await runDb(() =>
         recordStudioFailure(input.organizationId, "studio_upload", error)
       );
@@ -224,26 +244,26 @@ export async function listAssets(
 ) {
   const where = options.projectId
     ? and(
-        eq(schema.studioAsset.organizationId, organizationId),
-        eq(schema.studioAsset.projectId, options.projectId)
+        eq(schemaStudioAsset.organizationId, organizationId),
+        eq(schemaStudioAsset.projectId, options.projectId)
       )
-    : eq(schema.studioAsset.organizationId, organizationId);
+    : eq(schemaStudioAsset.organizationId, organizationId);
   return db
     .select()
-    .from(schema.studioAsset)
+    .from(schemaStudioAsset)
     .where(where)
-    .orderBy(desc(schema.studioAsset.createdAt))
+    .orderBy(desc(schemaStudioAsset.createdAt))
     .limit(options.limit ?? 50);
 }
 
 export async function getAsset(organizationId: string, assetId: string) {
   const [row] = await db
     .select()
-    .from(schema.studioAsset)
+    .from(schemaStudioAsset)
     .where(
       and(
-        eq(schema.studioAsset.id, assetId),
-        eq(schema.studioAsset.organizationId, organizationId)
+        eq(schemaStudioAsset.id, assetId),
+        eq(schemaStudioAsset.organizationId, organizationId)
       )
     )
     .limit(1);
@@ -252,8 +272,12 @@ export async function getAsset(organizationId: string, assetId: string) {
 
 export async function getReadyAsset(organizationId: string, assetId: string) {
   const asset = await getAsset(organizationId, assetId);
-  if (!asset) throw new StudioError("asset_not_found");
-  if (asset.status !== "ready") throw new StudioError("asset_not_ready");
+  if (!asset) {
+    throw new StudioError("asset_not_found");
+  }
+  if (asset.status !== "ready") {
+    throw new StudioError("asset_not_ready");
+  }
   return asset;
 }
 
@@ -268,9 +292,9 @@ export async function usage(
   organizationId: string
 ): Promise<{ assets: number; bytes: number }> {
   const rows = await db
-    .select({ bytes: schema.studioAsset.bytes })
-    .from(schema.studioAsset)
-    .where(eq(schema.studioAsset.organizationId, organizationId));
+    .select({ bytes: schemaStudioAsset.bytes })
+    .from(schemaStudioAsset)
+    .where(eq(schemaStudioAsset.organizationId, organizationId));
   return {
     assets: rows.length,
     bytes: rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0),
@@ -282,7 +306,7 @@ export const STUDIO_QUOTA_BYTES = Number(
 );
 
 async function insertUploadWithinQuota(
-  values: typeof schema.studioAsset.$inferInsert
+  values: typeof schemaStudioAsset.$inferInsert
 ) {
   if (!Number.isSafeInteger(STUDIO_QUOTA_BYTES) || STUDIO_QUOTA_BYTES < 0) {
     throw new StudioError("invalid_storage_quota");
@@ -292,15 +316,13 @@ async function insertUploadWithinQuota(
       sql`select pg_advisory_xact_lock(hashtext(${`studio-upload:${values.organizationId}`}))`
     );
     const [used] = await tx
-      .select({ bytes: sum(schema.studioAsset.bytes) })
-      .from(schema.studioAsset)
-      .where(eq(schema.studioAsset.organizationId, values.organizationId));
-    if (Number(used.bytes ?? 0) + values.bytes > STUDIO_QUOTA_BYTES)
+      .select({ bytes: sum(schemaStudioAsset.bytes) })
+      .from(schemaStudioAsset)
+      .where(eq(schemaStudioAsset.organizationId, values.organizationId));
+    if (Number(used.bytes ?? 0) + values.bytes > STUDIO_QUOTA_BYTES) {
       throw new StudioError("quota_exceeded");
-    const [row] = await tx
-      .insert(schema.studioAsset)
-      .values(values)
-      .returning();
+    }
+    const [row] = await tx.insert(schemaStudioAsset).values(values).returning();
     return row;
   });
 }
@@ -311,8 +333,9 @@ export async function beginAudioUpload(
   file: { name: string; mimeType: string; bytes: number }
 ) {
   const accepted = acceptUpload({ ...file, fileName: file.name });
-  if (accepted.kind !== "audio" || file.bytes <= AUDIO_PROXY_LIMIT)
+  if (accepted.kind !== "audio" || file.bytes <= AUDIO_PROXY_LIMIT) {
     throw new StudioError("invalid_direct_upload");
+  }
   assertDurableStorageConfigured();
   const id = randomUUID();
   const pathname = studioBlobPathname(organizationId, id, accepted.ext);
@@ -348,37 +371,47 @@ export async function beginAudioUpload(
 /** Finalise a reserved upload or retry an old failed audio inspection, always from the stored path. */
 export async function inspectUploadedAudio(organizationId: string, id: string) {
   const asset = await getAsset(organizationId, id);
-  if (!asset) throw new StudioError("asset_not_found");
-  if (asset.kind !== "audio" || asset.source !== "upload")
+  if (!asset) {
+    throw new StudioError("asset_not_found");
+  }
+  if (asset.kind !== "audio" || asset.source !== "upload") {
     throw new StudioError("not_audio_upload");
-  if (asset.status === "ready") return asset;
+  }
+  if (asset.status === "ready") {
+    return asset;
+  }
   const mimeType = studioAudioType(asset.mimeType, asset.storagePath);
-  if (!mimeType) throw new StudioError("unsupported_type");
+  if (!mimeType) {
+    throw new StudioError("unsupported_type");
+  }
   const target = and(
-    eq(schema.studioAsset.organizationId, organizationId),
-    eq(schema.studioAsset.id, id),
-    eq(schema.studioAsset.status, asset.status)
+    eq(schemaStudioAsset.organizationId, organizationId),
+    eq(schemaStudioAsset.id, id),
+    eq(schemaStudioAsset.status, asset.status)
   );
   let duration: number;
   try {
     acceptUpload({ mimeType, bytes: asset.bytes });
     const bytes = await readStoredBytes(asset.storagePath, asset.bytes);
-    if (bytes.length !== asset.bytes)
+    if (bytes.length !== asset.bytes) {
       throw new StudioError("upload_size_mismatch");
+    }
     const { audioDuration } = await import("@/lib/studio/audio-metadata");
     duration = await audioDuration(bytes, mimeType);
   } catch (error) {
-    if (!(error instanceof StudioError)) throw error;
+    if (!(error instanceof StudioError)) {
+      throw error;
+    }
     if (asset.status !== "failed" && error.code !== "asset_bytes_missing") {
       await db
-        .update(schema.studioAsset)
+        .update(schemaStudioAsset)
         .set({ status: "failed", updatedAt: new Date() })
         .where(target);
     }
     throw error;
   }
   const [updated] = await db
-    .update(schema.studioAsset)
+    .update(schemaStudioAsset)
     .set({
       mimeType,
       status: "ready",
@@ -442,17 +475,23 @@ async function editImageImpl(input: {
   operation: ImageOperation;
   projectId?: string | null;
   createdBy?: string | null;
-}): Promise<InferSelectModel<typeof schema.studioAsset>> {
+}): Promise<InferSelectModel<typeof schemaStudioAsset>> {
   const source = await getAsset(input.organizationId, input.assetId);
-  if (!source) throw new StudioError("asset_not_found");
-  if (source.kind !== "image") throw new StudioError("not_an_image");
+  if (!source) {
+    throw new StudioError("asset_not_found");
+  }
+  if (source.kind !== "image") {
+    throw new StudioError("not_an_image");
+  }
 
   const op = input.operation;
   const logo =
     op.op === "logo"
       ? await getAsset(input.organizationId, op.logoAssetId)
       : null;
-  if (op.op === "logo" && !logo) throw new StudioError("logo_not_found");
+  if (op.op === "logo" && !logo) {
+    throw new StudioError("logo_not_found");
+  }
   assertDurableStorageConfigured();
 
   const outId = randomUUID();
@@ -482,8 +521,9 @@ async function editImageImpl(input: {
         outPath,
       ];
     } else if (op.op === "crop") {
-      if (op.width < 16 || op.height < 16 || op.x < 0 || op.y < 0)
+      if (op.width < 16 || op.height < 16 || op.x < 0 || op.y < 0) {
         throw new StudioError("invalid_dimensions");
+      }
       args = [
         "-i",
         sourcePath,
@@ -493,9 +533,13 @@ async function editImageImpl(input: {
       ];
     } else if (op.op === "text") {
       const font = process.env.STUDIO_FONT_FILE;
-      if (!font) throw new StudioError("font_not_configured");
+      if (!font) {
+        throw new StudioError("font_not_configured");
+      }
       const text = op.text.replace(/[\\:'%]/g, " ").slice(0, 120);
-      if (!text.trim()) throw new StudioError("empty_text");
+      if (!text.trim()) {
+        throw new StudioError("empty_text");
+      }
       const size = Math.min(Math.max(op.size ?? 48, 12), 200);
       const color = (op.color ?? "white").replace(/[^#a-zA-Z0-9]/g, "");
       const y = Math.min(Math.max(op.y ?? 40, 0), 4000);
@@ -548,7 +592,7 @@ async function editImageImpl(input: {
   });
 
   const [row] = await db
-    .insert(schema.studioAsset)
+    .insert(schemaStudioAsset)
     .values({
       id: outId,
       organizationId: input.organizationId,
@@ -598,25 +642,36 @@ async function renderVideoImpl(input: {
   }>;
   audioAssetId?: string | null;
   label?: string | null;
-}): Promise<InferSelectModel<typeof schema.studioAsset>> {
-  if (input.scenes.length === 0) throw new StudioError("no_scenes");
-  if (input.scenes.length > 12) throw new StudioError("too_many_scenes");
+}): Promise<InferSelectModel<typeof schemaStudioAsset>> {
+  if (input.scenes.length === 0) {
+    throw new StudioError("no_scenes");
+  }
+  if (input.scenes.length > 12) {
+    throw new StudioError("too_many_scenes");
+  }
   const target = ASPECTS[input.aspect];
-  if (!target) throw new StudioError("invalid_aspect");
+  if (!target) {
+    throw new StudioError("invalid_aspect");
+  }
 
   const sources: Array<{
-    asset: InferSelectModel<typeof schema.studioAsset>;
+    asset: InferSelectModel<typeof schemaStudioAsset>;
     seconds: number;
     title: string | null;
     transition: "cut" | "fade";
   }> = [];
   for (const scene of input.scenes) {
-    const asset = await getAsset(input.organizationId, scene.assetId);
-    if (!asset) throw new StudioError("asset_not_found");
-    if (asset.kind !== "image" && asset.kind !== "video")
-      throw new StudioError("not_visual_media");
-    if (scene.seconds < 0.5 || scene.seconds > 30)
+    if (
+      !Number.isFinite(scene.seconds) ||
+      scene.seconds < 0.5 ||
+      scene.seconds > 30
+    ) {
       throw new StudioError("invalid_scene_seconds");
+    }
+    const asset = await getReadyAsset(input.organizationId, scene.assetId);
+    if (asset.kind !== "image" && asset.kind !== "video") {
+      throw new StudioError("not_visual_media");
+    }
     sources.push({
       asset,
       seconds: scene.seconds,
@@ -628,10 +683,15 @@ async function renderVideoImpl(input: {
   const audio = input.audioAssetId
     ? await getAsset(input.organizationId, input.audioAssetId)
     : null;
-  if (input.audioAssetId && !audio) throw new StudioError("audio_not_found");
-  if (audio && audio.kind !== "audio") throw new StudioError("not_audio");
-  if (audio && audio.status !== "ready")
+  if (input.audioAssetId && !audio) {
+    throw new StudioError("audio_not_found");
+  }
+  if (audio && audio.kind !== "audio") {
+    throw new StudioError("not_audio");
+  }
+  if (audio && audio.status !== "ready") {
     throw new StudioError("asset_not_ready");
+  }
 
   assertDurableStorageConfigured();
   const outId = randomUUID();
@@ -651,8 +711,9 @@ async function renderVideoImpl(input: {
         args.push("-t", String(Math.min(source.seconds, 30)), "-i", local);
       }
     }
-    if (audio)
+    if (audio) {
       args.push("-i", await materialize(audio.storagePath, directory, "audio"));
+    }
 
     const font = process.env.STUDIO_FONT_FILE;
     const filters = sources
@@ -688,8 +749,9 @@ async function renderVideoImpl(input: {
     // picture, which is what `-shortest` would do.
     const totalSeconds = sources.reduce((sum, scene) => sum + scene.seconds, 0);
     args.push("-filter_complex", `${filters};${concat}`, "-map", "[vout]");
-    if (audio)
+    if (audio) {
       args.push("-map", `${sources.length}:a`, "-t", String(totalSeconds));
+    }
     args.push(
       "-c:v",
       "libx264",
@@ -706,8 +768,9 @@ async function renderVideoImpl(input: {
 
     await ffmpeg(args);
     const details = await inspect(outPath);
-    if (!details.width || !details.height || !details.durationSeconds)
+    if (!details.width || !details.height || !details.durationSeconds) {
       throw new StudioError("render_unreadable");
+    }
     const stored = await persistFile({
       organizationId: input.organizationId,
       assetId: outId,
@@ -727,7 +790,7 @@ async function renderVideoImpl(input: {
   const { details, bytes } = produced;
 
   const [row] = await db
-    .insert(schema.studioAsset)
+    .insert(schemaStudioAsset)
     .values({
       id: outId,
       organizationId: input.organizationId,
@@ -767,11 +830,17 @@ async function editAudioImpl(input: {
   voiceoverAssetId?: string | null;
   pressing?: boolean;
   createdBy?: string | null;
-}): Promise<InferSelectModel<typeof schema.studioAsset>> {
+}): Promise<InferSelectModel<typeof schemaStudioAsset>> {
   const source = await getAsset(input.organizationId, input.assetId);
-  if (!source) throw new StudioError("asset_not_found");
-  if (source.kind !== "audio") throw new StudioError("not_audio");
-  if (source.status !== "ready") throw new StudioError("asset_not_ready");
+  if (!source) {
+    throw new StudioError("asset_not_found");
+  }
+  if (source.kind !== "audio") {
+    throw new StudioError("not_audio");
+  }
+  if (source.status !== "ready") {
+    throw new StudioError("asset_not_ready");
+  }
 
   const op = input.op ?? "trim";
   if (
@@ -787,9 +856,15 @@ async function editAudioImpl(input: {
       ? await getAsset(input.organizationId, input.voiceoverAssetId)
       : null;
   if (op === "mix") {
-    if (!voice) throw new StudioError("voiceover_not_found");
-    if (voice.kind !== "audio") throw new StudioError("not_audio");
-    if (voice.status !== "ready") throw new StudioError("asset_not_ready");
+    if (!voice) {
+      throw new StudioError("voiceover_not_found");
+    }
+    if (voice.kind !== "audio") {
+      throw new StudioError("not_audio");
+    }
+    if (voice.status !== "ready") {
+      throw new StudioError("asset_not_ready");
+    }
   }
   assertDurableStorageConfigured();
 
@@ -813,17 +888,21 @@ async function editAudioImpl(input: {
         "[out]"
       );
     } else if (op === "gain") {
-      if (input.start !== undefined)
+      if (input.start !== undefined) {
         args.push("-ss", String(Math.max(input.start, 0)));
-      if (input.seconds !== undefined)
+      }
+      if (input.seconds !== undefined) {
         args.push("-t", String(Math.min(Math.max(input.seconds, 0.5), 300)));
+      }
       const gain = Math.min(Math.max(input.gainDb ?? 0, -30), 20);
       args.push("-af", `volume=${gain}dB`);
     } else {
-      if (input.start !== undefined)
+      if (input.start !== undefined) {
         args.push("-ss", String(Math.max(input.start, 0)));
-      if (input.seconds !== undefined)
+      }
+      if (input.seconds !== undefined) {
         args.push("-t", String(Math.min(Math.max(input.seconds, 0.5), 300)));
+      }
       args.push("-af", "loudnorm=I=-16:TP=-1.5:LRA=11");
     }
     args.push("-c:a", "aac", "-b:a", "128k", outPath);
@@ -844,7 +923,7 @@ async function editAudioImpl(input: {
   const { duration, bytes } = produced;
 
   const [row] = await db
-    .insert(schema.studioAsset)
+    .insert(schemaStudioAsset)
     .values({
       id: outId,
       organizationId: input.organizationId,
@@ -889,7 +968,9 @@ export const editAudio = (input: Parameters<typeof editAudioImpl>[0]) =>
 
 export async function deleteAsset(organizationId: string, assetId: string) {
   const asset = await getAsset(organizationId, assetId);
-  if (!asset) throw new StudioError("asset_not_found");
+  if (!asset) {
+    throw new StudioError("asset_not_found");
+  }
   const op = asset.operation;
   if (
     op &&
@@ -902,11 +983,11 @@ export async function deleteAsset(organizationId: string, assetId: string) {
   }
   await deleteStoredBytes(asset.storagePath);
   await db
-    .delete(schema.studioAsset)
+    .delete(schemaStudioAsset)
     .where(
       and(
-        eq(schema.studioAsset.id, assetId),
-        eq(schema.studioAsset.organizationId, organizationId)
+        eq(schemaStudioAsset.id, assetId),
+        eq(schemaStudioAsset.organizationId, organizationId)
       )
     );
 }

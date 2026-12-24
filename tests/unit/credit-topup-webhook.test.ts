@@ -1,8 +1,9 @@
-import Stripe from "stripe";
 import { NextRequest } from "next/server";
+import Stripe from "stripe";
 import { proxy } from "@/proxy";
 
 vi.mock("next-auth/jwt", () => ({ getToken: vi.fn(async () => null) }));
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/(chat)/api/credits/webhook/route";
 import { grantCredits } from "@/lib/saas/credits";
@@ -27,7 +28,11 @@ const session = {
     credits: "500",
   },
 };
-function receipt(livemode = false, signatureValid = true, type = "checkout.session.completed") {
+function receipt(
+  livemode = false,
+  signatureValid = true,
+  type = "checkout.session.completed"
+) {
   const payload = JSON.stringify({
     type,
     livemode,
@@ -74,19 +79,44 @@ describe("isolated signed top-up receipt", () => {
     expect(grantCredits).not.toHaveBeenCalled();
   });
   it("admits a delayed, signed Stripe POST through the proxy using the same settlement key", async () => {
-    const signed = receipt(false, true, "checkout.session.async_payment_succeeded");
+    const signed = receipt(
+      false,
+      true,
+      "checkout.session.async_payment_succeeded"
+    );
     const incoming = new NextRequest(signed);
     const admission = await proxy(incoming);
     expect(admission.headers.get("x-middleware-next")).toBe("1");
-    vi.mocked(grantCredits).mockResolvedValue({ ok: true, credits: 500, balance: 500, duplicate: true });
-    expect(await (await POST(incoming)).json()).toMatchObject({ duplicate: true, granted: false });
-    expect(grantCredits).toHaveBeenCalledWith(expect.objectContaining({ key: "stripe:topup:cs_test_fixture" }));
+    vi.mocked(grantCredits).mockResolvedValue({
+      ok: true,
+      credits: 500,
+      balance: 500,
+      duplicate: true,
+    });
+    expect(await (await POST(incoming)).json()).toMatchObject({
+      duplicate: true,
+      granted: false,
+    });
+    expect(grantCredits).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "stripe:topup:cs_test_fixture" })
+    );
   });
-  it.each([["GET", "/api/credits/webhook"], ["POST", "/api/credits/webhook/other"], ["POST", "/api/credits/topup"]])(
-    "retains browser authentication for %s %s", async (method, path) => {
-      expect((await proxy(new NextRequest("http://localhost" + path, { method, headers: { accept: "application/json" } }))).status).toBe(401);
-    }
-  );
+  it.each([
+    ["GET", "/api/credits/webhook"],
+    ["POST", "/api/credits/webhook/other"],
+    ["POST", "/api/credits/topup"],
+  ])("retains browser authentication for %s %s", async (method, path) => {
+    expect(
+      (
+        await proxy(
+          new NextRequest(`http://localhost${path}`, {
+            method,
+            headers: { accept: "application/json" },
+          })
+        )
+      ).status
+    ).toBe(401);
+  });
   it("does not credit the production ledger from a test event", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     expect((await POST(receipt())).status).toBe(503);

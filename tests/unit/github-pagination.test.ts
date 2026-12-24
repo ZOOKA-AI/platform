@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { requireTestMethod } from "./require-test-fixture";
+
 vi.mock("@/lib/integrations/github/token-refresh", () => ({
   getFreshGitHubOAuthToken: async () => "synthetic-test-token",
 }));
@@ -9,7 +11,9 @@ vi.mock("@/lib/integrations/oauth/store", () => ({
   getOAuthAccessToken: async () => null,
   getStoredOAuthTokenBundle: async () => null,
 }));
+
 import { createGitHubTools } from "@/lib/ai/tools/github";
+
 const options = { toolCallId: "test-call", messages: [] };
 afterEach(() => vi.unstubAllGlobals());
 it("continues beyond 30 results with an explicit bounded page and metadata-only evidence", async () => {
@@ -31,7 +35,7 @@ it("continues beyond 30 results with an explicit bounded page and metadata-only 
   });
   vi.stubGlobal("fetch", fetcher);
   const tool = createGitHubTools("org-a").listGitHubIssues;
-  const first = await tool.execute!(
+  const first = await requireTestMethod(tool, "execute")(
     { owner: "example", repo: "repo", maxResults: 30 },
     options
   );
@@ -43,7 +47,7 @@ it("continues beyond 30 results with an explicit bounded page and metadata-only 
     inspectedChecks: false,
     inspectedLogs: false,
   });
-  const second = await tool.execute!(
+  const second = await requireTestMethod(tool, "execute")(
     { owner: "example", repo: "repo", maxResults: 30, page: 2 },
     options
   );
@@ -70,10 +74,10 @@ it("distinguishes PRs from issues without mistaking filtered emptiness for the e
         )
     )
   );
-  const result = await createGitHubTools("org-a").listGitHubIssues.execute!(
-    { owner: "example", repo: "repo", kind: "issue" },
-    options
-  );
+  const result = await requireTestMethod(
+    createGitHubTools("org-a").listGitHubIssues,
+    "execute"
+  )({ owner: "example", repo: "repo", kind: "issue" }, options);
   expect(result).toMatchObject({
     returnedCount: 0,
     fetchedCount: 1,
@@ -84,13 +88,18 @@ it("distinguishes PRs from issues without mistaking filtered emptiness for the e
 it("does not call malformed provider data a completed list", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ message: "unexpected" })))
+    vi.fn(async () =>
+      Response.json(
+        { message: "unexpected" },
+        { headers: { "Content-Type": "text/plain;charset=UTF-8" } }
+      )
+    )
   );
   expect(
-    await createGitHubTools("org-a").listGitHubIssues.execute!(
-      { owner: "example", repo: "repo" },
-      options
-    )
+    await requireTestMethod(
+      createGitHubTools("org-a").listGitHubIssues,
+      "execute"
+    )({ owner: "example", repo: "repo" }, options)
   ).toMatchObject({ error: "github_invalid_page", state: "NOT_VERIFIED" });
 });
 it("100 isolated simple reads preserve bounded metadata and never claim code or log inspection", async () => {
@@ -101,7 +110,7 @@ it("100 isolated simple reads preserve bounded metadata and never claim code or 
           Array.from({ length: 30 }, (_, i) => ({
             number: i + 1,
             title: "x".repeat(1000),
-            body: "private large body".repeat(10000),
+            body: "private large body".repeat(10_000),
             pull_request: i % 2 ? {} : undefined,
           }))
         ),
@@ -114,8 +123,10 @@ it("100 isolated simple reads preserve bounded metadata and never claim code or 
   );
   vi.stubGlobal("fetch", fetcher);
   for (let i = 0; i < 100; i++) {
-    const result = await createGitHubTools(`isolated-org-${i}`).listGitHubIssues
-      .execute!(
+    const result = await requireTestMethod(
+      createGitHubTools(`isolated-org-${i}`).listGitHubIssues,
+      "execute"
+    )(
       { owner: "example", repo: "repo", maxResults: 30 },
       { toolCallId: `call-${i}`, messages: [] }
     );
@@ -126,7 +137,7 @@ it("100 isolated simple reads preserve bounded metadata and never claim code or 
       inspectedLogs: false,
       inspectedChecks: false,
     });
-    expect(JSON.stringify(result).length).toBeLessThan(14000);
+    expect(JSON.stringify(result).length).toBeLessThan(14_000);
     expect(JSON.stringify(result)).not.toContain("private large body");
   }
   expect(fetcher).toHaveBeenCalledTimes(100);

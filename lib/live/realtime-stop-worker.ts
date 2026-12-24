@@ -41,11 +41,11 @@ export async function stopWorkerAlive(sql: postgres.Sql): Promise<boolean> {
   return row?.alive === true;
 }
 
-export type StopWorkerLease = {
+export interface StopWorkerLease {
   /** Touches the server so the lease reads as fresh. Throws when the connection is gone. */
   beat: () => Promise<void>;
   release: () => Promise<void>;
-};
+}
 
 /**
  * Taken by the persistent worker. Returns null when another live worker already holds it;

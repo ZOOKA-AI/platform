@@ -2,7 +2,10 @@
 // Deliberately plain HTML so a failure here is the browser's, not a framework's.
 import { createServer } from "node:http";
 
-const page = (body, title) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${title}</title></head>
+const page = (
+  body,
+  title
+) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${title}</title></head>
 <body style="font-family:sans-serif;padding:24px"><h1 id="title">${title}</h1>${body}</body></html>`;
 
 const routes = {
@@ -18,7 +21,10 @@ const routes = {
      <div style="height:2000px"></div><p id="bottom">أسفل الصفحة</p>`,
     "صفحة الاختبار"
   ),
-  "/second": page(`<p id="done">وصلت إلى الصفحة الثانية</p><a id="back" href="/">رجوع</a>`, "الصفحة الثانية"),
+  "/second": page(
+    `<p id="done">وصلت إلى الصفحة الثانية</p><a id="back" href="/">رجوع</a>`,
+    "الصفحة الثانية"
+  ),
 };
 
 export function startTestSite(port = 4517) {
@@ -27,7 +33,9 @@ export function startTestSite(port = 4517) {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(body);
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return new Promise((resolve) =>
+    server.listen(port, "127.0.0.1", () => resolve(server))
+  );
 }
 
 if (process.argv[1]?.endsWith("browser-test-site.mjs")) {

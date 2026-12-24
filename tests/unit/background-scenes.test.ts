@@ -25,9 +25,13 @@ test("every scene has its files on disk, a label in both languages and a light p
     expect(scene.ar.length).toBeGreaterThan(2);
     expect(scene.en.length).toBeGreaterThan(2);
     const media = sceneMedia(scene);
-    if (!media) continue;
+    if (!media) {
+      continue;
+    }
     for (const url of [media.still, media.thumb, media.mp4, media.webm]) {
-      if (url) expect(existsSync(file(url)), url).toBe(true);
+      if (url) {
+        expect(existsSync(file(url)), url).toBe(true);
+      }
     }
     expect(statSync(file(media.thumb)).size).toBeLessThan(80 * 1024);
   }

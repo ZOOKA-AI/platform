@@ -1,45 +1,51 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { createHash, randomBytes } from "node:crypto";
+import { cookies, headers } from "next/headers";
+import { after } from "next/server";
 import { z } from "zod";
-
 import { REFERRAL_COOKIE, recordReferralEvent } from "@/lib/affiliate";
-import type { Attribution } from "@/lib/growth/attribution";
-import { ATTRIBUTION_COOKIE, deserializeAttribution } from "@/lib/growth/attribution";
+import {
+  isTokenShape,
+  NEUTRAL_SIGNUP_STATUS,
+  normalizeEmail,
+  planRegistration,
+} from "@/lib/auth/registration";
+import { ipThrottle, resetThrottle, signupThrottle } from "@/lib/auth/throttle";
+import { issueVerificationToken } from "@/lib/auth/verification";
+import { isDatabaseUnavailable } from "@/lib/db/diagnostics";
+import { isUniqueViolation, pgError } from "@/lib/db/errors";
 import {
   consumePasswordResetToken,
   createPasswordResetToken,
   createUser,
   getUser,
 } from "@/lib/db/queries";
-import { sendPasswordResetEmail, sendWelcomeEmail } from "@/lib/email/send";
-import { createHash, randomBytes } from "node:crypto";
-
-import { headers } from "next/headers";
-import { after } from "next/server";
-
-import {
-  NEUTRAL_SIGNUP_STATUS,
-  isTokenShape,
-  normalizeEmail,
-  planRegistration,
-} from "@/lib/auth/registration";
-import { issueVerificationToken } from "@/lib/auth/verification";
-import { ipThrottle, resetThrottle, signupThrottle } from "@/lib/auth/throttle";
 import { generateHashedPassword } from "@/lib/db/utils";
-import { sendExistingAccountNotice, sendVerificationEmail } from "@/lib/email/send";
-
+import {
+  sendExistingAccountNotice,
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+} from "@/lib/email/send";
+import type { Attribution } from "@/lib/growth/attribution";
+import {
+  ATTRIBUTION_COOKIE,
+  deserializeAttribution,
+} from "@/lib/growth/attribution";
+import {
+  award,
+  getOrCreateReferralCode,
+  resolveReferralCode,
+} from "@/lib/growth/referrals";
 import { signIn } from "./auth";
-import { isDatabaseUnavailable } from "@/lib/db/diagnostics";
-import { award, getOrCreateReferralCode, resolveReferralCode } from "@/lib/growth/referrals";
-import { isUniqueViolation, pgError } from "@/lib/db/errors";
 
 const authFormSchema = z.object({
   email: z.string().trim().email().max(64),
+  factorCode: z.string().trim().max(32),
   password: z.string().min(6),
 });
 
-export type LoginActionState = {
+export interface LoginActionState {
   status:
     | "idle"
     | "in_progress"
@@ -47,7 +53,7 @@ export type LoginActionState = {
     | "failed"
     | "invalid_data"
     | "unavailable";
-};
+}
 
 export const login = async (
   _: LoginActionState,
@@ -56,11 +62,13 @@ export const login = async (
   try {
     const validatedData = authFormSchema.parse({
       email: formData.get("email"),
+      factorCode: formData.get("factorCode") ?? "",
       password: formData.get("password"),
     });
 
     await signIn("credentials", {
       email: validatedData.email,
+      ...(validatedData.factorCode && { factorCode: validatedData.factorCode }),
       password: validatedData.password,
       redirect: false,
     });
@@ -78,9 +86,14 @@ export const login = async (
   }
 };
 
-export type RegisterActionState = {
-  status: "idle" | "in_progress" | "check_email" | "unavailable" | "invalid_data";
-};
+export interface RegisterActionState {
+  status:
+    | "idle"
+    | "in_progress"
+    | "check_email"
+    | "unavailable"
+    | "invalid_data";
+}
 
 /** Verification mail is sent only when the flow has been switched on. */
 function verificationEnabled() {
@@ -137,7 +150,6 @@ export const register = async (
     attribution = null;
   }
 
-
   try {
     const [existingUser] = await getUser(email);
     let plan = planRegistration({ existing: Boolean(existingUser) });
@@ -164,10 +176,16 @@ export const register = async (
         // A unique violation means the address was registered between the read
         // and the insert: the race collapses into the neutral existing branch.
         if (isUniqueViolation(error)) {
-          plan = planRegistration({ existing: true, createFailedOnConflict: true });
+          plan = planRegistration({
+            existing: true,
+            createFailedOnConflict: true,
+          });
           generateHashedPassword(password);
         } else {
-          console.error("registration failed", pgError(error).message.slice(0, 200));
+          console.error(
+            "registration failed",
+            pgError(error).message.slice(0, 200)
+          );
           return { status: "unavailable" };
         }
       }
@@ -178,7 +196,9 @@ export const register = async (
       // slot. Best effort on purpose — a claim must never fail a sign-up, and a
       // failed registration never reaches this point so it cannot burn a slot.
       try {
-        const { claimLaunchSlot } = await import("@/lib/billing/launch-program");
+        const { claimLaunchSlot } = await import(
+          "@/lib/billing/launch-program"
+        );
         await claimLaunchSlot(createdUserId);
       } catch (error) {
         console.error("launch slot claim skipped", (error as Error)?.message);
@@ -197,7 +217,11 @@ export const register = async (
         const cookieStore = await cookies();
         const refCode = cookieStore.get(REFERRAL_COOKIE)?.value ?? null;
         if (refCode) {
-          await recordReferralEvent({ code: refCode, event: "signup", userId: createdUserId });
+          await recordReferralEvent({
+            code: refCode,
+            event: "signup",
+            userId: createdUserId,
+          });
         }
         // Referral rewards: welcome points for the new account (released on
         // verification) and the referrer's reward, also pending until then.
@@ -232,7 +256,10 @@ export const register = async (
         try {
           await sendExistingAccountNotice(email, "ar");
         } catch (error) {
-          console.error("existing-account notice skipped", (error as Error)?.message);
+          console.error(
+            "existing-account notice skipped",
+            (error as Error)?.message
+          );
         }
       });
     }
@@ -250,7 +277,9 @@ export const register = async (
   }
 };
 
-export type ForgotPasswordState = { status: "idle" | "sent" | "invalid" };
+export interface ForgotPasswordState {
+  status: "idle" | "sent" | "invalid";
+}
 
 export const requestPasswordReset = async (
   _: ForgotPasswordState,
@@ -286,7 +315,10 @@ export const requestPasswordReset = async (
         await createPasswordResetToken(existing.id, tokenHash);
         await sendPasswordResetEmail(email, token, "ar");
       } catch (error) {
-        console.error("password reset delivery failed", (error as Error)?.message);
+        console.error(
+          "password reset delivery failed",
+          (error as Error)?.message
+        );
       }
     });
   } catch (error) {
@@ -296,9 +328,9 @@ export const requestPasswordReset = async (
   return { status: "sent" };
 };
 
-export type ResetPasswordState = {
+export interface ResetPasswordState {
   status: "idle" | "success" | "invalid_token" | "invalid_data" | "unavailable";
-};
+}
 
 export const resetPassword = async (
   _: ResetPasswordState,

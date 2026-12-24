@@ -8,7 +8,7 @@ import { Greeting } from "./greeting";
 import { PreviewMessage, ThinkingMessage } from "./message";
 import { WorkAssistantOverview, WorkAssistantProgress } from "./work-assistant";
 
-type MessagesProps = {
+interface MessagesProps {
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
   chatId: string;
   status: UseChatHelpers<ChatMessage>["status"];
@@ -26,7 +26,7 @@ type MessagesProps = {
   lang: "ar" | "en";
   onSelectWorkPrompt: (prompt: string) => void;
   onRetryDraft: (prompt: string) => void;
-};
+}
 
 function PureMessages({
   addToolApprovalResponse,
@@ -64,7 +64,7 @@ function PureMessages({
         className="absolute inset-0 touch-pan-y overflow-y-auto bg-transparent"
         ref={messagesContainerRef}
       >
-        <div className="mx-auto flex min-w-0 max-w-4xl flex-col gap-4 px-2 py-4 md:gap-6 md:px-4">
+        <div className="mx-auto flex max-w-4xl min-w-0 flex-col gap-4 px-2 py-4 md:gap-6 md:px-4">
           {messages.length === 0 &&
             (isWorkAssistant ? (
               <WorkAssistantOverview
@@ -128,7 +128,7 @@ function PureMessages({
 
       <button
         aria-label="Scroll to bottom"
-        className={`absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border bg-background p-2 shadow-lg transition-all hover:bg-muted ${
+        className={`bg-background hover:bg-muted absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border p-2 shadow-lg transition-all ${
           isAtBottom
             ? "pointer-events-none scale-0 opacity-0"
             : "pointer-events-auto scale-100 opacity-100"

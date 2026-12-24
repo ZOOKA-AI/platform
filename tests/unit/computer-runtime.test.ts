@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMPUTER_LIMITS,
   type ArtifactStore,
-  type SandboxFactory,
+  COMPUTER_LIMITS,
   computerEnabled,
   runInComputer,
+  type SandboxFactory,
   validateRun,
 } from "../../lib/computer/runtime";
 
@@ -39,7 +39,9 @@ function fakeSandbox(
           cmd === "sh" &&
           /^(python3|node) main\.(py|mjs) >/.test(args[1] ?? "")
         ) {
-          if (opts.throwOnRun) throw opts.throwOnRun;
+          if (opts.throwOnRun) {
+            throw opts.throwOnRun;
+          }
           fs.set("/tmp/zooka-run/stdout", Buffer.from(opts.stdout ?? "ok"));
           fs.set("/tmp/zooka-run/stderr", Buffer.from(""));
           return { exitCode: opts.exitCode ?? 0, stdout: "", stderr: "" };
@@ -128,7 +130,9 @@ describe("ZOOKA Computer runtime (C1)", () => {
       { createSandbox: vm.factory, store, enabled: true }
     );
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(result.stdout).toBe("done");
     expect(result.artifacts).toHaveLength(1);
     expect(result.artifacts[0]).toMatchObject({
@@ -140,9 +144,11 @@ describe("ZOOKA Computer runtime (C1)", () => {
       `${ORG}/computer/${result.runId}/result.csv`
     );
     expect(result.artifacts[0].sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(vm.calls.some((c) => c.includes("python3 main.py > /tmp/zooka-run/stdout"))).toBe(
-      true
-    );
+    expect(
+      vm.calls.some((c) =>
+        c.includes("python3 main.py > /tmp/zooka-run/stdout")
+      )
+    ).toBe(true);
     expect(vm.calls[0]).toContain("/vercel/sandbox/in/data.txt");
     expect(vm.created[0].allowedDomains).toEqual([]);
     expect(vm.stopped()).toBe(1);
@@ -162,13 +168,17 @@ describe("ZOOKA Computer runtime (C1)", () => {
 
   it("caps the number of returned files and skips empty ones", async () => {
     const many: Record<string, Buffer> = { "empty.txt": Buffer.alloc(0) };
-    for (let i = 0; i < 12; i++) many[`f${i}.txt`] = Buffer.from(`file ${i}`);
+    for (let i = 0; i < 12; i++) {
+      many[`f${i}.txt`] = Buffer.from(`file ${i}`);
+    }
     const vm = fakeSandbox(many);
     const result = await runInComputer(
       { organizationId: ORG, language: "python", code: "x" },
       { createSandbox: vm.factory, store, enabled: true }
     );
-    if (!result.ok) throw new Error("expected ok");
+    if (!result.ok) {
+      throw new Error("expected ok");
+    }
     expect(result.artifacts).toHaveLength(COMPUTER_LIMITS.maxOutputFiles);
     expect(result.skipped).toContain("empty.txt");
   });
@@ -238,7 +248,9 @@ describe("ZOOKA Computer runtime (C1)", () => {
       { organizationId: ORG, language: "python", code: "x" },
       { createSandbox: vm.factory, store, enabled: true }
     );
-    if (!result.ok) throw new Error("expected ok");
+    if (!result.ok) {
+      throw new Error("expected ok");
+    }
     expect(result.artifacts[0].pathname).toBe(
       `${ORG}/computer/${result.runId}/charts-a.png`
     );
@@ -250,7 +262,9 @@ describe("ZOOKA Computer runtime (C1)", () => {
       { organizationId: ORG, language: "python", code: "x" },
       { createSandbox: vm.factory, store, enabled: true }
     );
-    if (!result.ok) throw new Error("expected ok");
+    if (!result.ok) {
+      throw new Error("expected ok");
+    }
     expect(result.stdout.length).toBeLessThan(
       COMPUTER_LIMITS.maxOutputTextChars + 50
     );
@@ -270,7 +284,9 @@ describe("ZOOKA Computer runtime (C1)", () => {
       { organizationId: ORG, language: "python", code: "x" },
       { createSandbox: vm.factory, store, enabled: true }
     );
-    if (!result.ok) throw new Error("expected ok");
+    if (!result.ok) {
+      throw new Error("expected ok");
+    }
     expect(result.artifacts).toHaveLength(0);
     expect(result.skipped).toContain("small.txt");
   });
@@ -334,6 +350,8 @@ describe("review fixes around runCode", () => {
       "merge my Gmail and Google Drive data with Python",
       all
     );
-    if (kept) expect(kept).toContain("runCode");
+    if (kept) {
+      expect(kept).toContain("runCode");
+    }
   });
 });

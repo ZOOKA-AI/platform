@@ -23,32 +23,85 @@ const STATEMENTS = SQL.split("--> statement-breakpoint")
 
 const EXPECTED_COLUMNS: Record<string, string[]> = {
   AgentIdentity: [
-    "id", "slug", "displayName", "role", "keyHash", "scopes",
-    "environment", "status", "lastSeenAt", "createdAt",
+    "id",
+    "slug",
+    "displayName",
+    "role",
+    "keyHash",
+    "scopes",
+    "environment",
+    "status",
+    "lastSeenAt",
+    "createdAt",
   ],
   AgentTask: [
-    "id", "title", "instruction", "ownerAgentId", "priority", "dependencies",
-    "environment", "status", "evidence", "approvalRequired", "rollbackPlan",
-    "claimedAt", "reportedAt", "createdBy", "createdAt",
+    "id",
+    "title",
+    "instruction",
+    "ownerAgentId",
+    "priority",
+    "dependencies",
+    "environment",
+    "status",
+    "evidence",
+    "approvalRequired",
+    "rollbackPlan",
+    "claimedAt",
+    "reportedAt",
+    "createdBy",
+    "createdAt",
   ],
-  AgentDecision: ["id", "agentId", "title", "body", "state", "taskId", "createdAt"],
+  AgentDecision: [
+    "id",
+    "agentId",
+    "title",
+    "body",
+    "state",
+    "taskId",
+    "createdAt",
+  ],
   AgentApproval: [
-    "id", "taskId", "requestedBy", "reason", "status", "decidedBy",
-    "decidedAt", "createdAt",
+    "id",
+    "taskId",
+    "requestedBy",
+    "reason",
+    "status",
+    "decidedBy",
+    "decidedAt",
+    "createdAt",
   ],
   AgentDeployment: [
-    "id", "environment", "commitSha", "deploymentId", "status", "notes",
-    "agentId", "rollbackOf", "createdAt",
+    "id",
+    "environment",
+    "commitSha",
+    "deploymentId",
+    "status",
+    "notes",
+    "agentId",
+    "rollbackOf",
+    "createdAt",
   ],
 };
 
 const EXPECTED_FKS: Record<string, { table: string; onDelete: string }> = {
-  AgentTask_ownerAgentId_AgentIdentity_id_fk: { table: "AgentIdentity", onDelete: "n" },
-  AgentDecision_agentId_AgentIdentity_id_fk: { table: "AgentIdentity", onDelete: "n" },
+  AgentTask_ownerAgentId_AgentIdentity_id_fk: {
+    table: "AgentIdentity",
+    onDelete: "n",
+  },
+  AgentDecision_agentId_AgentIdentity_id_fk: {
+    table: "AgentIdentity",
+    onDelete: "n",
+  },
   AgentDecision_taskId_AgentTask_id_fk: { table: "AgentTask", onDelete: "n" },
   AgentApproval_taskId_AgentTask_id_fk: { table: "AgentTask", onDelete: "c" },
-  AgentApproval_requestedBy_AgentIdentity_id_fk: { table: "AgentIdentity", onDelete: "n" },
-  AgentDeployment_agentId_AgentIdentity_id_fk: { table: "AgentIdentity", onDelete: "n" },
+  AgentApproval_requestedBy_AgentIdentity_id_fk: {
+    table: "AgentIdentity",
+    onDelete: "n",
+  },
+  AgentDeployment_agentId_AgentIdentity_id_fk: {
+    table: "AgentIdentity",
+    onDelete: "n",
+  },
 };
 
 const EXPECTED_INDEXES = [
@@ -134,7 +187,11 @@ test("0027 applies cleanly to a stand-in production database without touching ex
   }
 
   // 2. six foreign keys, with set null vs cascade exactly as declared
-  const fks = await db.query<{ name: string; referenced: string; deltype: string }>(`
+  const fks = await db.query<{
+    name: string;
+    referenced: string;
+    deltype: string;
+  }>(`
     select c.conname as name,
            ref.relname as referenced,
            c.confdeltype::text as deltype
@@ -153,17 +210,23 @@ test("0027 applies cleanly to a stand-in production database without touching ex
   }
 
   // 3. six indexes
-  const indexes = await db.query<{ indexname: string }>(`
+  const indexes = await db.query<{ indexname: string }>(
+    `
     select indexname from pg_indexes
     where schemaname='public' and indexname = any($1)
-  `, [EXPECTED_INDEXES]);
+  `,
+    [EXPECTED_INDEXES]
+  );
   assert.equal(indexes.rows.length, 6, "all six indexes must exist");
 
   // 4. RLS enabled on all five
-  const rls = await db.query<{ name: string; on: boolean }>(`
+  const rls = await db.query<{ name: string; on: boolean }>(
+    `
     select relname as name, relrowsecurity as on from pg_class
     where relname = any($1)
-  `, [Object.keys(EXPECTED_COLUMNS)]);
+  `,
+    [Object.keys(EXPECTED_COLUMNS)]
+  );
   assert.equal(rls.rows.length, 5);
   for (const row of rls.rows) {
     assert.equal(row.on, true, `${row.name} must have RLS enabled`);
@@ -171,7 +234,11 @@ test("0027 applies cleanly to a stand-in production database without touching ex
 
   // 5. existing tables and rows untouched
   const after = await snapshot(db);
-  assert.deepEqual(after.counts, before.counts, "existing row counts unchanged");
+  assert.deepEqual(
+    after.counts,
+    before.counts,
+    "existing row counts unchanged"
+  );
   assert.deepEqual(after.columns, before.columns, "existing columns unchanged");
 
   await db.close();
@@ -179,7 +246,9 @@ test("0027 applies cleanly to a stand-in production database without touching ex
 
 test("0027 enforces the foreign keys it declares", async () => {
   const db = new PGlite();
-  for (const statement of STATEMENTS) await db.exec(statement);
+  for (const statement of STATEMENTS) {
+    await db.exec(statement);
+  }
 
   const identity = await db.query<{ id: string }>(
     `insert into "AgentIdentity" (slug,"displayName",role,"keyHash")
@@ -226,7 +295,9 @@ test("0027 enforces the foreign keys it declares", async () => {
 test("RLS on the new tables denies a non-owner role, and workspace scoping holds", async () => {
   const db = new PGlite();
   await seedCurrentProductionShape(db);
-  for (const statement of STATEMENTS) await db.exec(statement);
+  for (const statement of STATEMENTS) {
+    await db.exec(statement);
+  }
 
   // a plain role that owns nothing, similar to anon/authenticated in Supabase
   await db.exec(`
@@ -236,25 +307,35 @@ test("RLS on the new tables denies a non-owner role, and workspace scoping holds
     insert into "AgentTask" (title,instruction) values ('secret','internal only');
   `);
 
-  await db.exec(`set role app_client`);
+  await db.exec("set role app_client");
   const visible = await db.query<{ n: number }>(
     `select count(*)::int as n from "AgentTask"`
   );
-  assert.equal(visible.rows[0].n, 0, "RLS without policies must deny every row");
-  await db.exec(`reset role`);
+  assert.equal(
+    visible.rows[0].n,
+    0,
+    "RLS without policies must deny every row"
+  );
+  await db.exec("reset role");
 
   // the app connects as the table owner, so isolation rests on the workspace
   // predicate; prove that predicate separates the two tenants
   const tenantA = await db.query<{ provider: string }>(
-    `select provider from integration_connection where workspace_id = $1`,
+    "select provider from integration_connection where workspace_id = $1",
     ["11111111-1111-1111-1111-111111111111"]
   );
   const tenantB = await db.query<{ provider: string }>(
-    `select provider from integration_connection where workspace_id = $1`,
+    "select provider from integration_connection where workspace_id = $1",
     ["22222222-2222-2222-2222-222222222222"]
   );
-  assert.deepEqual(tenantA.rows.map((r) => r.provider), ["instagram"]);
-  assert.deepEqual(tenantB.rows.map((r) => r.provider), ["snapchat"]);
+  assert.deepEqual(
+    tenantA.rows.map((r) => r.provider),
+    ["instagram"]
+  );
+  assert.deepEqual(
+    tenantB.rows.map((r) => r.provider),
+    ["snapchat"]
+  );
 
   // and a cross-tenant read returns nothing
   const cross = await db.query<{ n: number }>(
@@ -262,7 +343,11 @@ test("RLS on the new tables denies a non-owner role, and workspace scoping holds
      where workspace_id = $1 and secret = 'ciphertext-b'`,
     ["11111111-1111-1111-1111-111111111111"]
   );
-  assert.equal(cross.rows[0].n, 0, "workspace A must never read workspace B's row");
+  assert.equal(
+    cross.rows[0].n,
+    0,
+    "workspace A must never read workspace B's row"
+  );
 
   await db.close();
 });
@@ -270,10 +355,14 @@ test("RLS on the new tables denies a non-owner role, and workspace scoping holds
 test("0027 is idempotent: a second run changes nothing", async () => {
   const db = new PGlite();
   await seedCurrentProductionShape(db);
-  for (const statement of STATEMENTS) await db.exec(statement);
+  for (const statement of STATEMENTS) {
+    await db.exec(statement);
+  }
   const first = await snapshot(db);
 
-  for (const statement of STATEMENTS) await db.exec(statement);
+  for (const statement of STATEMENTS) {
+    await db.exec(statement);
+  }
   const second = await snapshot(db);
 
   assert.deepEqual(second, first, "re-applying the migration must be a no-op");

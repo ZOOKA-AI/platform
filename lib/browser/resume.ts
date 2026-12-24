@@ -45,8 +45,10 @@ export async function ensureLiveBrowser(input: {
     input.sessionId,
     input.organizationId,
     endpoint,
-    input.preferredUrl,
+    input.preferredUrl
   );
-  if (result.ok === false) return { ok: false, code: result.code, message: result.message };
+  if (result.ok === false) {
+    return { ok: false, code: result.code, message: result.message };
+  }
   return { ok: true, adopted: result.adopted };
 }

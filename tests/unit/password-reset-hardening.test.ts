@@ -20,7 +20,10 @@ vi.mock("next/server", async (importOriginal) => ({
     mocks.deferred.push(task);
   },
 }));
-vi.mock("@/lib/affiliate", () => ({ REFERRAL_COOKIE: "referral", recordReferralEvent: vi.fn() }));
+vi.mock("@/lib/affiliate", () => ({
+  REFERRAL_COOKIE: "referral",
+  recordReferralEvent: vi.fn(),
+}));
 vi.mock("@/lib/db/queries", () => ({
   getUser: mocks.getUser,
   createUser: vi.fn(),
@@ -43,7 +46,9 @@ function form(email: string) {
 }
 
 async function flush() {
-  for (const task of mocks.deferred.splice(0)) await task();
+  for (const task of mocks.deferred.splice(0)) {
+    await task();
+  }
 }
 
 beforeEach(() => {
@@ -55,7 +60,10 @@ beforeEach(() => {
 
 test("reset request answers before any account lookup, so timing cannot reveal the address", async () => {
   mocks.getUser.mockResolvedValue([{ id: "u1" }]);
-  const state = await requestPasswordReset({ status: "idle" }, form("known@example.test"));
+  const state = await requestPasswordReset(
+    { status: "idle" },
+    form("known@example.test")
+  );
   expect(state).toEqual({ status: "sent" });
   // Nothing account-dependent ran on the response path.
   expect(mocks.getUser).not.toHaveBeenCalled();
@@ -72,7 +80,10 @@ test("reset request answers before any account lookup, so timing cannot reveal t
 
 test("unknown and known addresses get the identical answer", async () => {
   mocks.getUser.mockResolvedValueOnce([]);
-  const unknown = await requestPasswordReset({ status: "idle" }, form("nobody@example.test"));
+  const unknown = await requestPasswordReset(
+    { status: "idle" },
+    form("nobody@example.test")
+  );
   await flush();
   expect(unknown).toEqual({ status: "sent" });
   expect(mocks.createPasswordResetToken).not.toHaveBeenCalled();
@@ -82,17 +93,24 @@ test("unknown and known addresses get the identical answer", async () => {
 test("a failing mail relay never changes the answer", async () => {
   mocks.getUser.mockResolvedValue([{ id: "u2" }]);
   mocks.sendPasswordResetEmail.mockRejectedValue(new Error("relay down"));
-  const state = await requestPasswordReset({ status: "idle" }, form("relay@example.test"));
+  const state = await requestPasswordReset(
+    { status: "idle" },
+    form("relay@example.test")
+  );
   await expect(flush()).resolves.toBeUndefined();
   expect(state).toEqual({ status: "sent" });
 });
 
 test("a database outage during reset answers 'unavailable' instead of crashing the page", async () => {
-  mocks.consumePasswordResetToken.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+  mocks.consumePasswordResetToken.mockRejectedValueOnce(
+    new Error("connect ECONNREFUSED")
+  );
   const data = new FormData();
   data.set("token", "a".repeat(64));
   data.set("password", "new-password-123");
-  expect(await resetPassword({ status: "idle" }, data)).toEqual({ status: "unavailable" });
+  expect(await resetPassword({ status: "idle" }, data)).toEqual({
+    status: "unavailable",
+  });
 });
 
 test("an unknown, expired or already-used token is refused", async () => {
@@ -100,5 +118,7 @@ test("an unknown, expired or already-used token is refused", async () => {
   const data = new FormData();
   data.set("token", "b".repeat(64));
   data.set("password", "new-password-123");
-  expect(await resetPassword({ status: "idle" }, data)).toEqual({ status: "invalid_token" });
+  expect(await resetPassword({ status: "idle" }, data)).toEqual({
+    status: "invalid_token",
+  });
 });

@@ -1,8 +1,5 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-import { getIntegrationTokens } from "@/lib/integrations/catalog";
-
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -11,6 +8,11 @@ import {
   saveGoogleDriveConnection,
   updateGoogleDriveConnectionIfUnchanged,
 } from "@/lib/db/queries";
+import { getIntegrationTokens } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 import {
   decryptGoogleDriveTokens,
   encryptGoogleDriveTokens,
@@ -19,6 +21,7 @@ import {
 import {
   type GoogleDriveTokens,
   googleProvidersForScopes,
+  grantedGoogleScopes,
   isRevokedGoogleDriveGrant,
 } from "@/lib/integrations/google-drive/token-response";
 
@@ -106,7 +109,9 @@ export async function getGoogleAuthorizedProviders(
   organizationId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const connection = await runDb(() => getGoogleDriveConnection(organizationId));
+  const connection = await runDb(() =>
+    getGoogleDriveConnection(organizationId)
+  );
   if (!connection) {
     return [];
   }
@@ -177,7 +182,9 @@ export async function getGoogleDriveAccessToken(
   organizationId: string,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const connection = await runDb(() => getGoogleDriveConnection(organizationId));
+  const connection = await runDb(() =>
+    getGoogleDriveConnection(organizationId)
+  );
   if (!connection) {
     // A Google credential saved from the integrations card lives in integration_connection, which
     // these tools never read: the card said "connected" while Gmail and Drive answered "not
@@ -205,6 +212,7 @@ export async function getGoogleDriveAccessToken(
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: config.clientId,
@@ -220,18 +228,17 @@ export async function getGoogleDriveAccessToken(
         typeof result === "object" && result !== null && "error" in result
           ? result.error
           : undefined;
-      // Log only Google's error code (e.g. invalid_grant, invalid_client):
-      // never tokens or response bodies. This is what tells an operator
-      // whether the user must reconnect or the OAuth client is misconfigured.
       console.error("Google token refresh rejected", {
-        error: typeof errorCode === "string" ? errorCode : "unknown",
+        revoked: isRevokedGoogleDriveGrant(errorCode),
         status: response.status,
       });
       if (isRevokedGoogleDriveGrant(errorCode)) {
-        await runDb(() => deleteGoogleDriveConnectionIfUnchanged({
-          organizationId,
-          connectionId: connection.connectionId,
-        }));
+        await runDb(() =>
+          deleteGoogleDriveConnectionIfUnchanged({
+            organizationId,
+            connectionId: connection.connectionId,
+          })
+        );
       }
       return null;
     }
@@ -246,19 +253,26 @@ export async function getGoogleDriveAccessToken(
       ...tokens,
       accessToken: refreshed.access_token,
       expiresAt: Date.now() + refreshed.expires_in * 1000,
-      scope: refreshed.scope ?? tokens.scope,
+      scope: grantedGoogleScopes(
+        refreshed.scope ?? tokens.scope,
+        tokens.scope.split(/\s+/)
+      ),
     };
-    const saved = await runDb(() => saveRefreshedGoogleDriveTokens({
-      organizationId,
-      connectionId: connection.connectionId,
-      previousEncryptedTokens: connection.encryptedTokens,
-      tokens: updatedTokens,
-    }));
+    const saved = await runDb(() =>
+      saveRefreshedGoogleDriveTokens({
+        organizationId,
+        connectionId: connection.connectionId,
+        previousEncryptedTokens: connection.encryptedTokens,
+        tokens: updatedTokens,
+      })
+    );
     if (saved) {
       return updatedTokens.accessToken;
     }
 
-    const currentConnection = await runDb(() => getGoogleDriveConnection(organizationId));
+    const currentConnection = await runDb(() =>
+      getGoogleDriveConnection(organizationId)
+    );
     if (!currentConnection) {
       return null;
     }
@@ -274,8 +288,13 @@ export async function getGoogleDriveAccessToken(
   }
 }
 
-export async function disconnectGoogleDrive(organizationId: string) {
-  const connection = await getGoogleDriveConnection(organizationId);
+export async function disconnectGoogleDrive(
+  organizationId: string,
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+) {
+  const connection = await runDb(() =>
+    getGoogleDriveConnection(organizationId)
+  );
   if (!connection) {
     return { revoked: false, disconnected: true };
   }
@@ -284,6 +303,7 @@ export async function disconnectGoogleDrive(organizationId: string) {
     const { refreshToken } = decryptTokens(connection.encryptedTokens);
     const response = await fetch("https://oauth2.googleapis.com/revoke", {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token: refreshToken }),
       signal: AbortSignal.timeout(10_000),
@@ -294,17 +314,25 @@ export async function disconnectGoogleDrive(organizationId: string) {
       reason: error instanceof Error ? error.name : "unknown",
     });
   }
-  const disconnected = await deleteGoogleDriveConnectionIfUnchanged({
-    organizationId,
-    connectionId: connection.connectionId,
-  });
+  const disconnected = await runDb(() =>
+    deleteGoogleDriveConnectionIfUnchanged({
+      organizationId,
+      connectionId: connection.connectionId,
+    })
+  );
   return { revoked, disconnected };
 }
 
-async function integrationGoogleToken(organizationId: string): Promise<string | null> {
+async function integrationGoogleToken(
+  organizationId: string
+): Promise<string | null> {
   for (const provider of ["google_drive", "gmail", "google_calendar"]) {
-    const stored = await getIntegrationTokens(organizationId, provider).catch(() => null);
-    if (typeof stored?.accessToken === "string" && stored.accessToken) return stored.accessToken;
+    const stored = await getIntegrationTokens(organizationId, provider).catch(
+      () => null
+    );
+    if (typeof stored?.accessToken === "string" && stored.accessToken) {
+      return stored.accessToken;
+    }
   }
   return null;
 }

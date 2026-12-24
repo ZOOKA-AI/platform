@@ -49,7 +49,10 @@ export async function readAccountExportRows(
       createdAt: organizationMember.createdAt,
     })
     .from(organizationMember)
-    .leftJoin(organization, eq(organization.id, organizationMember.organizationId))
+    .leftJoin(
+      organization,
+      eq(organization.id, organizationMember.organizationId)
+    )
     .where(eq(organizationMember.userId, userId));
 
   const chats = await db

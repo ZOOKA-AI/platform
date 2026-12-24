@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createTask } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
-import * as queriesModule from "@/lib/db/queries";
+import { db as queriesModuleDb } from "@/lib/db/queries";
 import { agentTask } from "@/lib/db/schema";
 import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 import {
@@ -15,22 +15,32 @@ import {
 } from "@/lib/evolution/daily-cycle";
 import { ensureEvolutionProject } from "@/lib/evolution/project";
 
-export { evolutionTaskTitle, evolutionWorkspaces };
+export {
+  evolutionTaskTitle,
+  evolutionWorkspaces,
+} from "@/lib/evolution/daily-cycle";
 
-export type EnqueueOutcome = {
+export interface EnqueueOutcome {
   organizationId: string;
-  status: "queued" | "pending_recovery" | "already_queued" | "stopped" | "error";
+  status:
+    | "queued"
+    | "pending_recovery"
+    | "already_queued"
+    | "stopped"
+    | "error";
   taskId?: string;
   error?: string;
-};
+}
 
 const SCHEDULER_CREATOR = "zooka-scheduler";
 const DAY_MS = 86_400_000;
 
-async function findScheduledEvolutionTask(organizationId: string, date: string) {
+async function findScheduledEvolutionTask(
+  organizationId: string,
+  date: string
+) {
   const db =
-    (commanderActiveDb() as typeof queriesModule.db | null) ??
-    queriesModule.db;
+    (commanderActiveDb() as typeof queriesModuleDb | null) ?? queriesModuleDb;
   const [task] = await db
     .select({ id: agentTask.id, status: agentTask.status })
     .from(agentTask)
@@ -45,7 +55,11 @@ async function findScheduledEvolutionTask(organizationId: string, date: string) 
       )
     )
     // If old invocations created duplicates, keep a task that already left the queue.
-    .orderBy(sql`${agentTask.status} = 'pending'`, agentTask.createdAt, agentTask.id)
+    .orderBy(
+      sql`${agentTask.status} = 'pending'`,
+      agentTask.createdAt,
+      agentTask.id
+    )
     .limit(1);
   return task ?? null;
 }
@@ -66,7 +80,7 @@ export async function enqueueDailyEvolution(
   for (const organizationId of organizations) {
     try {
       const enqueue = async (): Promise<EnqueueOutcome> => {
-        const db = commanderActiveDb() as typeof queriesModule.db;
+        const db = commanderActiveDb() as typeof queriesModuleDb;
         await db.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`evolution:${organizationId}:${date}`}, 0))`
         );
@@ -78,7 +92,9 @@ export async function enqueueDailyEvolution(
           return {
             organizationId,
             status:
-              existing.status === "pending" ? "pending_recovery" : "already_queued",
+              existing.status === "pending"
+                ? "pending_recovery"
+                : "already_queued",
             taskId: existing.id,
           };
         }
@@ -98,7 +114,7 @@ export async function enqueueDailyEvolution(
       const outcome = await withCommanderScope(organizationId, () =>
         commanderActiveDb()
           ? enqueue()
-          : queriesModule.db.transaction((tx) => runWithCommanderDb(tx, enqueue))
+          : queriesModuleDb.transaction((tx) => runWithCommanderDb(tx, enqueue))
       );
       outcomes.push(outcome);
     } catch (error) {

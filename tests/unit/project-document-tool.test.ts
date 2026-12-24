@@ -5,12 +5,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
-
-import { runWithCommanderDb } from "@/lib/db/tenant-context";
-import * as schema from "@/lib/db/schema";
-import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
 import { projectDocumentCreate } from "@/lib/agents/worker-tools/project-document";
+import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
 import { isUniqueViolation } from "@/lib/db/errors";
+import { runWithCommanderDb } from "@/lib/db/tenant-context";
+import { schema } from "./drizzle-fixture";
 
 vi.mock("server-only", () => ({}));
 
@@ -32,8 +31,13 @@ const TASK_B = "44444444-4444-4444-8444-444444444444";
 let pg: PGlite;
 
 const apply = async (file: string) => {
-  for (const part of readFileSync(join(process.cwd(), "lib/db/migrations", file), "utf8").split("--> statement-breakpoint")) {
-    if (part.trim()) await pg.exec(part);
+  for (const part of readFileSync(
+    join(process.cwd(), "lib/db/migrations", file),
+    "utf8"
+  ).split("--> statement-breakpoint")) {
+    if (part.trim()) {
+      await pg.exec(part);
+    }
   }
 };
 
@@ -65,8 +69,22 @@ async function seed() {
     { id: PROJECT_B, organizationId: B, name: "B project" },
   ]);
   await db.insert(schema.agentTask).values([
-    { id: TASK_A, organizationId: A, title: "A task", instruction: "Run", status: "pending", projectId: PROJECT_A },
-    { id: TASK_B, organizationId: B, title: "B task", instruction: "Run", status: "pending", projectId: PROJECT_B },
+    {
+      id: TASK_A,
+      organizationId: A,
+      title: "A task",
+      instruction: "Run",
+      status: "pending",
+      projectId: PROJECT_A,
+    },
+    {
+      id: TASK_B,
+      organizationId: B,
+      title: "B task",
+      instruction: "Run",
+      status: "pending",
+      projectId: PROJECT_B,
+    },
   ]);
   return db;
 }
@@ -87,14 +105,21 @@ const run = (
     })
   );
 
-const BRIEF = "نريد متجرًا إلكترونيًا لبيع منتجات التنظيف. الإطلاق قبل نهاية الربع. الشحن داخل الإمارات فقط.";
+const BRIEF =
+  "نريد متجرًا إلكترونيًا لبيع منتجات التنظيف. الإطلاق قبل نهاية الربع. الشحن داخل الإمارات فقط.";
 
 describe("project document action", () => {
   test("writes one real document into the caller's project", async () => {
     const db = await seed();
-    const result = await run(db, { title: "خطة إطلاق المتجر", brief: BRIEF, projectId: PROJECT_A });
+    const result = await run(db, {
+      title: "خطة إطلاق المتجر",
+      brief: BRIEF,
+      projectId: PROJECT_A,
+    });
     assert.equal(result.ok, true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
 
     const rows = await db.select().from(schema.projectDocument);
     assert.equal(rows.length, 1);
@@ -107,25 +132,46 @@ describe("project document action", () => {
 
   test("the body is the customer's own sentences, not invented content", async () => {
     const db = await seed();
-    const result = await run(db, { title: "خطة", brief: BRIEF, projectId: PROJECT_A });
+    const result = await run(db, {
+      title: "خطة",
+      brief: BRIEF,
+      projectId: PROJECT_A,
+    });
     assert.equal(result.ok, true);
     const [row] = await db.select().from(schema.projectDocument);
-    for (const clause of ["متجرًا إلكترونيًا لبيع منتجات التنظيف", "الإطلاق قبل نهاية الربع", "الشحن داخل الإمارات فقط"]) {
+    for (const clause of [
+      "متجرًا إلكترونيًا لبيع منتجات التنظيف",
+      "الإطلاق قبل نهاية الربع",
+      "الشحن داخل الإمارات فقط",
+    ]) {
       assert.ok(row.body.includes(clause), `missing clause: ${clause}`);
     }
     assert.match(row.body, /## الهدف/);
     assert.match(row.body, /## معايير القبول/);
     assert.match(row.body, /بلا استنتاج خارجي/);
-    assert.ok(row.body.includes(TASK_A), "the document must name the task that produced it");
+    assert.ok(
+      row.body.includes(TASK_A),
+      "the document must name the task that produced it"
+    );
   });
 
   test("a project from another workspace is refused and nothing is written", async () => {
     const db = await seed();
-    const result = await run(db, { title: "خطة", brief: BRIEF, projectId: PROJECT_B });
+    const result = await run(db, {
+      title: "خطة",
+      brief: BRIEF,
+      projectId: PROJECT_B,
+    });
     assert.equal(result.ok, false);
-    if (!result.ok) assert.equal(result.error, "unknown_project");
+    if (!result.ok) {
+      assert.equal(result.error, "unknown_project");
+    }
     const rows = await db.select().from(schema.projectDocument);
-    assert.equal(rows.length, 0, "a refused action must not leave a row behind");
+    assert.equal(
+      rows.length,
+      0,
+      "a refused action must not leave a row behind"
+    );
   });
 
   test("invalid input is refused before the database is touched", async () => {
@@ -134,12 +180,17 @@ describe("project document action", () => {
       [{ title: "ab", brief: BRIEF, projectId: PROJECT_A }, "invalid_title"],
       [{ title: "خطة", brief: "قصير", projectId: PROJECT_A }, "invalid_brief"],
       [{ title: "خطة", brief: BRIEF }, "project_required"],
-      [{ title: "خطة", brief: BRIEF, projectId: "not-a-uuid" }, "project_required"],
+      [
+        { title: "خطة", brief: BRIEF, projectId: "not-a-uuid" },
+        "project_required",
+      ],
     ];
     for (const [payload, expected] of cases) {
       const result = await run(db, payload);
       assert.equal(result.ok, false);
-      if (!result.ok) assert.equal(result.error, expected);
+      if (!result.ok) {
+        assert.equal(result.error, expected);
+      }
     }
     const rows = await db.select().from(schema.projectDocument);
     assert.equal(rows.length, 0);
@@ -149,9 +200,15 @@ describe("project document action", () => {
     const db = await seed();
     const controller = new AbortController();
     controller.abort();
-    const result = await run(db, { title: "خطة", brief: BRIEF, projectId: PROJECT_A }, { signal: controller.signal });
+    const result = await run(
+      db,
+      { title: "خطة", brief: BRIEF, projectId: PROJECT_A },
+      { signal: controller.signal }
+    );
     assert.equal(result.ok, false);
-    if (!result.ok) assert.equal(result.error, "aborted");
+    if (!result.ok) {
+      assert.equal(result.error, "aborted");
+    }
     const rows = await db.select().from(schema.projectDocument);
     assert.equal(rows.length, 0);
   });
@@ -162,13 +219,20 @@ describe("project document action", () => {
     const result = await run(db, { title: "خطة", brief, projectId: PROJECT_A });
     assert.equal(result.ok, true);
     const [row] = await db.select().from(schema.projectDocument);
-    assert.ok(!row.body.includes("SuperSecret123"), "the secret must be redacted");
+    assert.ok(
+      !row.body.includes("SuperSecret123"),
+      "the secret must be redacted"
+    );
     assert.match(row.body, /\[redacted\]/);
   });
 
   test("one task cannot overwrite another run's document", async () => {
     const db = await seed();
-    const first = await run(db, { title: "الأول", brief: BRIEF, projectId: PROJECT_A });
+    const first = await run(db, {
+      title: "الأول",
+      brief: BRIEF,
+      projectId: PROJECT_A,
+    });
     assert.equal(first.ok, true);
     await assert.rejects(
       () => run(db, { title: "الثاني", brief: BRIEF, projectId: PROJECT_A }),
@@ -186,7 +250,12 @@ describe("project document action", () => {
     const visibleToB = await db
       .select()
       .from(schema.projectDocument)
-      .where(and(eq(schema.projectDocument.id, row.id), eq(schema.projectDocument.organizationId, B)));
+      .where(
+        and(
+          eq(schema.projectDocument.id, row.id),
+          eq(schema.projectDocument.organizationId, B)
+        )
+      );
     assert.equal(visibleToB.length, 0);
   });
 

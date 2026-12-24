@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 /**
  * Agent management: what may be assigned, what may be stored, and what the execution path
@@ -14,7 +15,9 @@ import { afterAll, beforeAll, describe, test, vi } from "vitest";
  * it when the agent runs differently from what they configured.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof drizzle>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
@@ -23,8 +26,13 @@ vi.mock("@/lib/db/queries", () => ({
   },
 }));
 
-import { agentAllowsTool, isKnownTool, toolCatalog, validateToolSelection } from "@/lib/agents/agent-tools";
 import { parseAgentPatch } from "@/lib/agents/agent-config";
+import {
+  agentAllowsTool,
+  isKnownTool,
+  toolCatalog,
+  validateToolSelection,
+} from "@/lib/agents/agent-tools";
 
 const ADMIN_URL = process.env.ZOOKA_TEST_PG_ADMIN;
 const ORG_A = "aaaaaaaa-5555-4555-8555-555555555555";
@@ -35,8 +43,14 @@ describe("the tool catalogue comes from the worker", () => {
     const catalog = toolCatalog();
     assert.ok(catalog.length >= 2);
     for (const entry of catalog) {
-      assert.ok(isKnownTool(entry.id), `${entry.id} is offered but not implemented`);
-      assert.ok(entry.summary.length > 10, `${entry.id} needs a real description`);
+      assert.ok(
+        isKnownTool(entry.id),
+        `${entry.id} is offered but not implemented`
+      );
+      assert.ok(
+        entry.summary.length > 10,
+        `${entry.id} needs a real description`
+      );
     }
   });
 
@@ -60,11 +74,17 @@ describe("tool selection is validated before it is stored", () => {
   test("an unknown tool is refused by name", () => {
     const result = validateToolSelection(["github_repo_inspect", "shell_exec"]);
     assert.equal(result.ok, false);
-    assert.match((result as { error: string }).error, /unknown_tool:shell_exec/);
+    assert.match(
+      (result as { error: string }).error,
+      /unknown_tool:shell_exec/
+    );
   });
 
   test("duplicates collapse, so the stored value is what was meant", () => {
-    const result = validateToolSelection(["github_repo_inspect", "github_repo_inspect"]);
+    const result = validateToolSelection([
+      "github_repo_inspect",
+      "github_repo_inspect",
+    ]);
     assert.deepEqual(result, { ok: true, tools: ["github_repo_inspect"] });
   });
 
@@ -80,7 +100,10 @@ describe("the patch parser accepts the real configuration fields", () => {
       instructions: "  Always summarise in one paragraph.  ",
     });
     assert.equal(parsed.ok, true);
-    assert.deepEqual((parsed as { patch: { allowedTools: string[] } }).patch.allowedTools, ["github_repo_inspect"]);
+    assert.deepEqual(
+      (parsed as { patch: { allowedTools: string[] } }).patch.allowedTools,
+      ["github_repo_inspect"]
+    );
     assert.equal(
       (parsed as { patch: { instructions: string } }).patch.instructions,
       "Always summarise in one paragraph."
@@ -88,9 +111,15 @@ describe("the patch parser accepts the real configuration fields", () => {
   });
 
   test("an unknown field is still refused", () => {
-    const parsed = parseAgentPatch({ allowedTools: ["github_repo_inspect"], organizationId: "org-b" });
+    const parsed = parseAgentPatch({
+      allowedTools: ["github_repo_inspect"],
+      organizationId: "org-b",
+    });
     assert.equal(parsed.ok, false);
-    assert.match((parsed as { error: string }).error, /unknown_fields:organizationId/);
+    assert.match(
+      (parsed as { error: string }).error,
+      /unknown_fields:organizationId/
+    );
   });
 
   test("over-long instructions are refused", () => {
@@ -101,7 +130,10 @@ describe("the patch parser accepts the real configuration fields", () => {
 
   test("an empty instruction string clears rather than storing whitespace", () => {
     const parsed = parseAgentPatch({ instructions: "   " });
-    assert.equal((parsed as { patch: { instructions: string | null } }).patch.instructions, null);
+    assert.equal(
+      (parsed as { patch: { instructions: string | null } }).patch.instructions,
+      null
+    );
   });
 
   test("an unknown tool in a patch is refused", () => {
@@ -113,20 +145,44 @@ describe("the patch parser accepts the real configuration fields", () => {
 describe("enforcement uses the stored assignment", () => {
   test("only a stored NULL is unrestricted; an absent policy is not", () => {
     // NULL is a legacy row written before the column existed: it really was unrestricted.
-    assert.equal(agentAllowsTool({ allowedTools: null }, "github_repo_inspect"), true);
+    assert.equal(
+      agentAllowsTool({ allowedTools: null }, "github_repo_inspect"),
+      true
+    );
     // An absent value means the policy never arrived (the authentication query omitted it), so it
     // must not be read as permission. This is the shape of the fail-open that was fixed.
-    assert.equal(agentAllowsTool({ allowedTools: undefined }, "vercel_deployment_inspect"), false);
+    assert.equal(
+      agentAllowsTool({ allowedTools: undefined }, "vercel_deployment_inspect"),
+      false
+    );
     assert.equal(agentAllowsTool({}, "github_repo_inspect"), false);
   });
 
   test("a restricted agent may run only what it was assigned", () => {
-    assert.equal(agentAllowsTool({ allowedTools: ["github_repo_inspect"] }, "github_repo_inspect"), true);
-    assert.equal(agentAllowsTool({ allowedTools: ["github_repo_inspect"] }, "vercel_deployment_inspect"), false);
+    assert.equal(
+      agentAllowsTool(
+        { allowedTools: ["github_repo_inspect"] },
+        "github_repo_inspect"
+      ),
+      true
+    );
+    assert.equal(
+      agentAllowsTool(
+        { allowedTools: ["github_repo_inspect"] },
+        "vercel_deployment_inspect"
+      ),
+      false
+    );
   });
 
   test("a malformed stored value fails closed", () => {
-    assert.equal(agentAllowsTool({ allowedTools: "github_repo_inspect" }, "github_repo_inspect"), false);
+    assert.equal(
+      agentAllowsTool(
+        { allowedTools: "github_repo_inspect" },
+        "github_repo_inspect"
+      ),
+      false
+    );
   });
 });
 
@@ -135,13 +191,20 @@ let sql: ReturnType<typeof postgres> | null = null;
 let center: typeof import("@/lib/agents/command-center") | null = null;
 
 beforeAll(async () => {
-  if (!ADMIN_URL) return;
+  if (!ADMIN_URL) {
+    return;
+  }
   process.env.DATABASE_URL = ADMIN_URL;
   process.env.TENANT_RLS_ENABLED = "off";
-  sql = postgres(ADMIN_URL, { max: 2, onnotice: () => {} });
-  const migration = readFileSync(join(process.cwd(), "lib/db/migrations/pending/0070_agent_permissions.sql"), "utf8");
+  sql = postgres(ADMIN_URL, { max: 2, onnotice: () => undefined });
+  const migration = readFileSync(
+    join(process.cwd(), "lib/db/migrations/pending/0070_agent_permissions.sql"),
+    "utf8"
+  );
   for (const statement of migration.split("--> statement-breakpoint")) {
-    if (statement.trim()) await sql.unsafe(statement.trim());
+    if (statement.trim()) {
+      await sql.unsafe(statement.trim());
+    }
   }
   holder.db = drizzle(sql);
   center = await import("@/lib/agents/command-center");
@@ -153,7 +216,7 @@ afterAll(async () => {
 
 suite("a saved configuration is what the database holds", () => {
   test("model, tools and instructions are persisted, not dropped", async () => {
-    const created = await center!.registerAgent({
+    const created = await requireTestFixture(center).registerAgent({
       organizationId: ORG_A,
       slug: `agent-${Date.now()}`,
       displayName: "Research agent",
@@ -161,7 +224,7 @@ suite("a saved configuration is what the database holds", () => {
       scopes: ["task:read"],
     });
 
-    const updated = await center!.updateAgentConfig({
+    const updated = await requireTestFixture(center).updateAgentConfig({
       organizationId: ORG_A,
       agentId: created.agent.id,
       patch: {
@@ -174,26 +237,34 @@ suite("a saved configuration is what the database holds", () => {
 
     assert.ok(updated);
     // The regression: these three used to be accepted and never written.
-    assert.equal((updated as { modelProvider: string }).modelProvider, "anthropic");
+    assert.equal(
+      (updated as { modelProvider: string }).modelProvider,
+      "anthropic"
+    );
     assert.equal((updated as { modelId: string }).modelId, "claude-sonnet-5");
-    assert.deepEqual((updated as { allowedTools: string[] }).allowedTools, ["github_repo_inspect"]);
-    assert.equal((updated as { instructions: string }).instructions, "Cite the commit hash for every claim.");
+    assert.deepEqual((updated as { allowedTools: string[] }).allowedTools, [
+      "github_repo_inspect",
+    ]);
+    assert.equal(
+      (updated as { instructions: string }).instructions,
+      "Cite the commit hash for every claim."
+    );
   });
 
   test("clearing the restriction is possible and means unrestricted", async () => {
-    const created = await center!.registerAgent({
+    const created = await requireTestFixture(center).registerAgent({
       organizationId: ORG_A,
       slug: `agent-clear-${Date.now()}`,
       displayName: "Cleared agent",
       role: "worker",
       scopes: [],
     });
-    await center!.updateAgentConfig({
+    await requireTestFixture(center).updateAgentConfig({
       organizationId: ORG_A,
       agentId: created.agent.id,
       patch: { allowedTools: ["github_repo_inspect"] },
     });
-    const cleared = await center!.updateAgentConfig({
+    const cleared = await requireTestFixture(center).updateAgentConfig({
       organizationId: ORG_A,
       agentId: created.agent.id,
       patch: { allowedTools: null },
@@ -201,14 +272,18 @@ suite("a saved configuration is what the database holds", () => {
     if (!cleared) {
       // Seen once in a full-suite run and not reproduced in isolation. If it returns, this prints the
       // row's actual state so the cause is evidence rather than a guess.
-      const probe = await sql!`select id, "organizationId", status, "allowedTools" from "AgentIdentity" where id = ${created.agent.id}`;
-      assert.fail(`updateAgentConfig returned null; row reads ${JSON.stringify(probe[0] ?? null)}`);
+      const probe = await requireTestFixture(
+        sql
+      )`select id, "organizationId", status, "allowedTools" from "AgentIdentity" where id = ${created.agent.id}`;
+      assert.fail(
+        `updateAgentConfig returned null; row reads ${JSON.stringify(probe[0] ?? null)}`
+      );
     }
     assert.equal((cleared as { allowedTools: unknown }).allowedTools, null);
   });
 
   test("another workspace cannot change the configuration", async () => {
-    const created = await center!.registerAgent({
+    const created = await requireTestFixture(center).registerAgent({
       organizationId: ORG_A,
       slug: `agent-scope-${Date.now()}`,
       displayName: "Scoped agent",
@@ -216,14 +291,16 @@ suite("a saved configuration is what the database holds", () => {
       scopes: [],
     });
 
-    const attempt = await center!.updateAgentConfig({
+    const attempt = await requireTestFixture(center).updateAgentConfig({
       organizationId: ORG_B,
       agentId: created.agent.id,
       patch: { displayName: "hijacked", allowedTools: null },
     });
     assert.equal(attempt, null);
 
-    const [row] = await sql!`select "displayName" from "AgentIdentity" where id = ${created.agent.id}`;
+    const [row] = await requireTestFixture(
+      sql
+    )`select "displayName" from "AgentIdentity" where id = ${created.agent.id}`;
     assert.equal(row.displayName, "Scoped agent");
   });
 });
@@ -236,7 +313,7 @@ suite("a new agent starts with no permissions", () => {
       import("drizzle-orm"),
       import("@/lib/db/schema"),
     ]);
-    const { agent } = await center!.registerAgent({
+    const { agent } = await requireTestFixture(center).registerAgent({
       organizationId: ORG_A,
       slug: `agent-defaults-${Date.now()}`,
       displayName: "Defaults agent",
@@ -244,7 +321,10 @@ suite("a new agent starts with no permissions", () => {
       environment: "production",
     });
     const [row] = await holder.db
-      .select({ allowedTools: agentIdentity.allowedTools, instructions: agentIdentity.instructions })
+      .select({
+        allowedTools: agentIdentity.allowedTools,
+        instructions: agentIdentity.instructions,
+      })
       .from(agentIdentity)
       .where(eq(agentIdentity.id, agent.id));
     assert.deepEqual(row.allowedTools, []);
@@ -257,7 +337,7 @@ suite("a new agent starts with no permissions", () => {
       import("@/lib/db/schema"),
       import("@/lib/agents/agent-tools"),
     ]);
-    const { agent } = await center!.registerAgent({
+    const { agent } = await requireTestFixture(center).registerAgent({
       organizationId: ORG_A,
       slug: `agent-legacy-${Date.now()}`,
       displayName: "Legacy agent",
@@ -265,13 +345,20 @@ suite("a new agent starts with no permissions", () => {
       environment: "production",
     });
     // Simulate a row that predates tool assignment.
-    await holder.db.update(agentIdentity).set({ allowedTools: null }).where(eq(agentIdentity.id, agent.id));
+    await holder.db
+      .update(agentIdentity)
+      .set({ allowedTools: null })
+      .where(eq(agentIdentity.id, agent.id));
     const [row] = await holder.db
       .select({ allowedTools: agentIdentity.allowedTools })
       .from(agentIdentity)
       .where(eq(agentIdentity.id, agent.id));
     assert.equal(tools.describeToolAssignment(row).mode, "legacy_unrestricted");
-    assert.equal(tools.agentAllowsTool(row, "github_repo_inspect"), true, "legacy rows keep their historical reach");
+    assert.equal(
+      tools.agentAllowsTool(row, "github_repo_inspect"),
+      true,
+      "legacy rows keep their historical reach"
+    );
   });
 });
 
@@ -283,7 +370,7 @@ suite("a disabled agent cannot execute", () => {
       import("drizzle-orm"),
       import("@/lib/db/schema"),
     ]);
-    const { agent, key } = await center!.registerAgent({
+    const { agent, key } = await requireTestFixture(center).registerAgent({
       organizationId: ORG_A,
       slug: `agent-disable-${Date.now()}`,
       displayName: "Disable me",
@@ -291,13 +378,22 @@ suite("a disabled agent cannot execute", () => {
       environment: "production",
     });
     const auth = (raw: string) =>
-      new Request("http://localhost/api/agents/worker", { headers: { authorization: `Bearer ${raw}` } });
-    const active = await center!.authenticateAgent(auth(key));
+      new Request("http://localhost/api/agents/worker", {
+        headers: { authorization: `Bearer ${raw}` },
+      });
+    const active = await requireTestFixture(center).authenticateAgent(
+      auth(key)
+    );
     assert.ok(active, "an active key authenticates");
 
-    await holder.db.update(agentIdentity).set({ status: "inactive" }).where(eq(agentIdentity.id, agent.id));
+    await holder.db
+      .update(agentIdentity)
+      .set({ status: "inactive" })
+      .where(eq(agentIdentity.id, agent.id));
 
-    const disabled = await center!.authenticateAgent(auth(key));
+    const disabled = await requireTestFixture(center).authenticateAgent(
+      auth(key)
+    );
     assert.equal(disabled, null, "a disabled identity must not authenticate");
   });
 });

@@ -3,8 +3,8 @@ import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { db as baseDb } from "@/lib/db/queries";
-import { commanderActiveDb } from "@/lib/db/tenant-context";
 import { agentDecision } from "@/lib/db/schema";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
 
 /**
  * Emergency stop, per workspace.

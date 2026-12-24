@@ -158,14 +158,114 @@ describe("bounded read continuation", () => {
       join(process.cwd(), "app/(chat)/api/chat/route.ts"),
       "utf8"
     );
-    expect(route).toContain(
-      "focusedToolNames !== null || steps.length > 0"
+    expect(route).toContain("focusedToolNames !== null || steps.length > 0");
+    expect(route).toMatch(
+      /progressGuard\(\s*steps,\s*activeToolNames,\s*turnText\s*\)/
     );
-    expect(route).toContain(
-      "progressGuard(steps, activeToolNames)"
+    expect(route).toMatch(
+      /const stepLimit = agentAccessAuthorized\s*\?\s*AGENT_STEP_LIMIT\s*:\s*PLAIN_CHAT_STEP_LIMIT;/
     );
-    expect(route).toContain(
-      "stopWhen: stepCountIs(agentAccessAuthorized ? 16 : 5)"
-    );
+    expect(route).toMatch(/stopWhen: \[\s*stepCountIs\(stepLimit\),/);
   });
+});
+
+describe("single private draft continuation", () => {
+  const request = "أنشئ مستندًا خاصًا واحدًا ثم عدّله واقرأه. لا تنشئ مستندًا بديلًا";
+  const allowed = [
+    ...focused,
+    "createDocument",
+    "updateDocument",
+    "readDocument",
+  ];
+  const save = call("createDocument", { id: "one", persisted: true });
+  const update = call("updateDocument", { id: "one", persisted: true });
+  it("offers only the requested edit, then the read, with neither forced", () => {
+    expect(progressGuard([save], allowed, request)).toEqual({
+      activeTools: ["updateDocument"],
+      toolChoice: "auto",
+    });
+    expect(progressGuard([save, update], allowed, request)).toEqual({
+      activeTools: ["readDocument"],
+      toolChoice: "auto",
+    });
+    expect(
+      progressGuard([save, update, call("readDocument")], allowed, request)
+    ).toEqual(stopped);
+  });
+  it("does not override a user exclusion or an edit ban", () => {
+    expect(progressGuard([save], focused, request)).toEqual(stopped);
+    expect(
+      progressGuard([save], [...focused, "readDocument"], request)
+    ).toEqual(stopped);
+    expect(
+      progressGuard([save], allowed, "أنشئ مستندًا واحدًا ولا تعدّله")
+    ).toEqual({
+      activeTools: ["readDocument"],
+      toolChoice: "auto",
+    });
+  });
+  it("preserves stop conditions for missing saves, mixed calls, awaiting approval and failures", () => {
+    for (const steps of [
+      [call("createDocument", { id: "one" })],
+      [call("createDocument", { persisted: true, error: "failed" })],
+      [
+        call("createDocument", {
+          persisted: true,
+          status: "awaiting_approval",
+        }),
+      ],
+      [plan("blocked"), save],
+      [
+        {
+          toolCalls: [...save.toolCalls, ...update.toolCalls],
+          toolResults: [...save.toolResults, ...update.toolResults],
+        },
+      ],
+      [
+        ...Array.from({ length: MAX_FORCED_STEPS }, () =>
+          call("listGitHubRepos")
+        ),
+        save,
+      ],
+    ]) {
+      expect(progressGuard(steps, allowed, request)).toEqual(stopped);
+    }
+    expect(progressGuard([save], allowed, "Run an audit")).toEqual(stopped);
+  });
+});
+
+it("permits only a read after a verified edit of an existing document", () => {
+  const request =
+    "Update the existing document, then read it. Do not create a new document.";
+  const allowed = ["updateDocument", "readDocument", "sendGmailMessage"];
+  const persisted = call("updateDocument", { id: "existing", persisted: true });
+  expect(progressGuard([plan("pending")], allowed, request)).toBeNull();
+  expect(progressGuard([persisted], allowed, request)).toEqual({
+    activeTools: ["readDocument"],
+    toolChoice: "auto",
+  });
+  expect(progressGuard([persisted], ["updateDocument"], request)).toEqual(
+    stopped
+  );
+  expect(
+    progressGuard(
+      [call("updateDocument", { persisted: false })],
+      allowed,
+      request
+    )
+  ).toEqual(stopped);
+  expect(
+    progressGuard(
+      [call("updateDocument", { error: "read failed" })],
+      allowed,
+      request
+    )
+  ).toEqual(stopped);
+  expect(
+    progressGuard(
+      [call("createDocument", { persisted: true })],
+      allowed,
+      request
+    )
+  ).toEqual(stopped);
 });

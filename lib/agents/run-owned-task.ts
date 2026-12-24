@@ -1,12 +1,12 @@
 import "server-only";
 
+import { admittedStep, admitWorkspaceRun } from "@/lib/agents/admission";
 import {
   agentIdentityForTask,
   firstAgentIdentityWithTool,
   getTask,
   settleRefusedTask,
 } from "@/lib/agents/command-center";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
@@ -27,72 +27,75 @@ export async function runOwnedTask(
   | WorkerOutcome
   | { ok: false; status: "rejected"; taskId: string; error: string }
 > {
-  const work = await withCommanderScope(
-    organizationId,
-    async () => {
-      const task = await getTask({ organizationId, taskId });
-      if (!task) {
-        return {
-          ok: false as const,
-          status: "rejected" as const,
-          taskId,
-          error: "task_not_found",
-        };
-      }
-      const payload = (task.payload ?? {}) as Record<string, unknown>;
-      const tool =
-        typeof payload.tool === "string" && WORKER_TOOLS[payload.tool]
-          ? payload.tool
-          : null;
-      if (!tool) {
-        return {
-          ok: false as const,
-          status: "rejected" as const,
-          taskId,
-          error: "task_has_no_tool",
-        };
-      }
-      // An assigned task runs as its agent or not at all. An unassigned one runs as an
-      // active agent that is already allowed this tool, so the worker's own gate passes.
-      const agent = task.ownerAgentId
-        ? await agentIdentityForTask(organizationId, task.ownerAgentId)
-        : await firstAgentIdentityWithTool(organizationId, tool);
-      if (!agent) {
-        return {
-          ok: false as const,
-          status: "rejected" as const,
-          taskId,
-          error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
-        };
-      }
-      const toolInput = {
+  interface Refusal {
+    ok: false;
+    status: "rejected";
+    taskId: string;
+    error: string;
+  }
+  interface Admitted {
+    kind: "run";
+    agent: unknown;
+    toolInput: {
+      taskId: string;
+      tool: string;
+      payload: ReturnType<typeof toolPayloadFor>;
+    };
+  }
+  const step = admittedStep(organizationId, userId);
+  const work = await step<Refusal | Admitted>(async () => {
+    const task = await getTask({ organizationId, taskId });
+    if (!task) {
+      return {
+        ok: false as const,
+        status: "rejected" as const,
         taskId,
-        tool,
-        payload: toolPayloadFor(tool, payload),
+        error: "task_not_found",
       };
-      // skill_run includes the readiness read, so it takes the same committed-step path.
-      if (tool !== "workspace_readiness_inspect" && tool !== "skill_run") {
-        return {
-          kind: "inline" as const,
-          outcome: await runTask(agent as never, toolInput),
-        };
-      }
-      return { kind: "inspection" as const, agent, toolInput };
-    },
-    userId
-  );
+    }
+    const payload = (task.payload ?? {}) as Record<string, unknown>;
+    const tool =
+      typeof payload.tool === "string" && WORKER_TOOLS[payload.tool]
+        ? payload.tool
+        : null;
+    if (!tool) {
+      return {
+        ok: false as const,
+        status: "rejected" as const,
+        taskId,
+        error: "task_has_no_tool",
+      };
+    }
+    // An assigned task runs as its agent or not at all. An unassigned one runs as an
+    // active agent that is already allowed this tool, so the worker's own gate passes.
+    const agent = task.ownerAgentId
+      ? await agentIdentityForTask(organizationId, task.ownerAgentId)
+      : await firstAgentIdentityWithTool(organizationId, tool);
+    if (!agent) {
+      return {
+        ok: false as const,
+        status: "rejected" as const,
+        taskId,
+        error: task.ownerAgentId ? "no_agent_identity" : "no_agent_with_tool",
+      };
+    }
+    return {
+      kind: "run" as const,
+      agent,
+      toolInput: { taskId, tool, payload: toolPayloadFor(tool, payload) },
+    };
+  });
 
-  if (work.kind !== "inline" && work.kind !== "inspection") {
+  if ("ok" in work) {
     return work;
   }
-  if (work.kind === "inline") {
-    return work.outcome;
-  }
-  // Commit an inspector attempt before its independent read. If PostgreSQL
-  // aborts that read, record the failure in a fresh tenant-scoped transaction.
+  // Every step is its own short tenant transaction, so the claim, lease and heartbeats commit as
+  // they happen and an inspector attempt commits before its independent read. The claim step also
+  // takes the workspace's admission decision: a full workspace leaves the task pending.
   return runTask(work.agent as never, {
     ...work.toolInput,
-    step: (perform) => withCommanderScope(organizationId, perform, userId),
+    step,
+    admission: () => admitWorkspaceRun(organizationId),
   });
 }
 
@@ -113,7 +116,7 @@ export async function taskStatusAfterRun(
   taskId: string,
   ranNow: unknown
 ): Promise<string | null> {
-  return withCommanderScope(organizationId, async () => {
+  return admittedStep(organizationId)(async () => {
     const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
     const reason = typeof outcome.error === "string" ? outcome.error : null;
     if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {

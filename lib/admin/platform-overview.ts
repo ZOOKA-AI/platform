@@ -1,6 +1,6 @@
 import "server-only";
 
-import { sql, type SQL } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { cacheLife } from "next/cache";
 
 import { probe, probeRows } from "@/lib/admin/probe";
@@ -20,7 +20,9 @@ import { adminDb } from "@/lib/db/queries";
  */
 
 async function scalar(query: SQL): Promise<number> {
-  const rows = (await adminDb().execute(query)) as unknown as Array<{ value: number | string | null }>;
+  const rows = (await adminDb().execute(query)) as unknown as Array<{
+    value: number | string | null;
+  }>;
   const value = rows[0]?.value;
   return value === null || value === undefined ? 0 : Number(value);
 }
@@ -56,21 +58,30 @@ async function getPlatformAggregates(): Promise<AdminSection> {
       "مستخدمون مسجلون",
       "Registered users",
       "User rows excluding guest sessions and internal/test accounts",
-      () => scalar(sql`select count(*)::int as value from "User" where ${userEmail.real}`)
+      () =>
+        scalar(
+          sql`select count(*)::int as value from "User" where ${userEmail.real}`
+        )
     ),
     probe(
       "platform_guests",
       "جلسات ضيافة (ليست مستخدمين)",
       "Guest sessions (not users)",
       "One throwaway User row per anonymous session",
-      () => scalar(sql`select count(*)::int as value from "User" where ${userEmail.guest}`)
+      () =>
+        scalar(
+          sql`select count(*)::int as value from "User" where ${userEmail.guest}`
+        )
     ),
     probe(
       "platform_internal_accounts",
       "حسابات داخلية/اختبار (ليست عملاء)",
       "Internal/test accounts (not customers)",
       "Owner, QA, smoke and demo accounts",
-      () => scalar(sql`select count(*)::int as value from "User" where ${userEmail.internal}`)
+      () =>
+        scalar(
+          sql`select count(*)::int as value from "User" where ${userEmail.internal}`
+        )
     ),
     probe(
       "platform_new_users_7d",
@@ -104,8 +115,12 @@ async function getPlatformAggregates(): Promise<AdminSection> {
           select 1 from "OrganizationMember" m join "User" u on u."id" = m."userId"
           where m."organizationId" = o."id" and m."role" = 'owner' and ${emailScope('u."email"').real})`)
     ),
-    probe("platform_chats", "المحادثات", "Conversations", "Chat (all workspaces)", () =>
-      scalar(sql`select count(*)::int as value from "Chat"`)
+    probe(
+      "platform_chats",
+      "المحادثات",
+      "Conversations",
+      "Chat (all workspaces)",
+      () => scalar(sql`select count(*)::int as value from "Chat"`)
     ),
     probe(
       "platform_messages_24h",
@@ -117,25 +132,39 @@ async function getPlatformAggregates(): Promise<AdminSection> {
           sql`select count(*)::int as value from "Message_v2" where "createdAt" > now() - interval '24 hours'`
         )
     ),
-    probe("platform_agent_executions", "تنفيذات الوكيل", "Agent executions", "AgentExecution (all)", () =>
-      scalar(sql`select count(*)::int as value from "AgentExecution"`)
+    probe(
+      "platform_agent_executions",
+      "تنفيذات الوكيل",
+      "Agent executions",
+      "AgentExecution (all)",
+      () => scalar(sql`select count(*)::int as value from "AgentExecution"`)
     ),
     probe(
       "platform_agent_failed",
       "تنفيذات فاشلة",
       "Failed agent executions",
       "AgentExecution.status = failed",
-      () => scalar(sql`select count(*)::int as value from "AgentExecution" where "status" = 'failed'`)
+      () =>
+        scalar(
+          sql`select count(*)::int as value from "AgentExecution" where "status" = 'failed'`
+        )
     ),
-    probe("platform_media_jobs", "مهام الاستوديو", "Studio jobs", "MediaJob (all)", () =>
-      scalar(sql`select count(*)::int as value from "MediaJob"`)
+    probe(
+      "platform_media_jobs",
+      "مهام الاستوديو",
+      "Studio jobs",
+      "MediaJob (all)",
+      () => scalar(sql`select count(*)::int as value from "MediaJob"`)
     ),
     probe(
       "platform_media_failed",
       "مهام استوديو فاشلة",
       "Failed studio jobs",
       "MediaJob.status = failed",
-      () => scalar(sql`select count(*)::int as value from "MediaJob" where "status" = 'failed'`)
+      () =>
+        scalar(
+          sql`select count(*)::int as value from "MediaJob" where "status" = 'failed'`
+        )
     ),
   ]);
 
@@ -155,7 +184,10 @@ async function getPlatformAggregates(): Promise<AdminSection> {
           sql`select "event", count(*)::int as count from "UsageEvent"
               where "createdAt" > now() - interval '24 hours' group by "event" order by count desc`
         )) as unknown as Array<{ event: string; count: number }>;
-        return rows.map((row) => ({ event: row.event, count: Number(row.count) }));
+        return rows.map((row) => ({
+          event: row.event,
+          count: Number(row.count),
+        }));
       }
     ),
   ];
@@ -163,7 +195,9 @@ async function getPlatformAggregates(): Promise<AdminSection> {
   return { metrics, tables };
 }
 
-export async function getPlatformOverview(role: PlatformRoleName): Promise<AdminSection> {
+export async function getPlatformOverview(
+  role: PlatformRoleName
+): Promise<AdminSection> {
   const { metrics, tables: aggregates } = await getPlatformAggregates();
   // Only shared counts are cached; privileged records are read after the role check.
   const tables = [...aggregates];
@@ -186,7 +220,7 @@ export async function getPlatformOverview(role: PlatformRoleName): Promise<Admin
           const rows = (await adminDb().execute(
             sql`select u."email" as user, r."role", r."grantedBy", to_char(r."grantedAt", 'YYYY-MM-DD HH24:MI') as "grantedAt"
                 from "PlatformRole" r join "User" u on u."id" = r."userId" order by r."grantedAt"`
-          )) as unknown as Array<Record<string, string>>;
+          )) as unknown as Record<string, string>[];
           return rows;
         }
       ),
@@ -208,7 +242,7 @@ export async function getPlatformOverview(role: PlatformRoleName): Promise<Admin
                        coalesce(u."email", '—') as actor
                 from "PlatformAuditLog" a left join "User" u on u."id" = a."actorUserId"
                 order by a."createdAt" desc limit 20`
-          )) as unknown as Array<Record<string, string>>;
+          )) as unknown as Record<string, string>[];
           return rows;
         }
       )

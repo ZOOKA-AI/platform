@@ -20,7 +20,9 @@ describe("detectImageType", () => {
   });
 
   it("rejects files that only claim to be images", () => {
-    expect(detectImageType(new TextEncoder().encode("<svg onload=x>"))).toBeNull();
+    expect(
+      detectImageType(new TextEncoder().encode("<svg onload=x>"))
+    ).toBeNull();
     expect(detectImageType(new TextEncoder().encode("a,b\n1,2"))).toBeNull();
     expect(detectImageType(new Uint8Array())).toBeNull();
   });
@@ -37,7 +39,9 @@ describe("safeUploadName", () => {
   });
 
   it("keeps Arabic names and falls back when empty", () => {
-    expect(safeUploadName("فاتورة نوفمبر.png", "png")).toBe("فاتورة-نوفمبر.png");
+    expect(safeUploadName("فاتورة نوفمبر.png", "png")).toBe(
+      "فاتورة-نوفمبر.png"
+    );
     expect(safeUploadName("", "png")).toBe("image.png");
   });
 });

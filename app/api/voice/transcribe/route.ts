@@ -138,7 +138,10 @@ export async function POST(request: Request) {
     }
   }
   if (!geminiKey) {
-    return NextResponse.json({ error: "provider_unavailable" }, { status: 502 });
+    return NextResponse.json(
+      { error: "provider_unavailable" },
+      { status: 502 }
+    );
   }
   const mimeType = audio.type || "audio/webm";
   const data = Buffer.from(await audio.arrayBuffer()).toString("base64");

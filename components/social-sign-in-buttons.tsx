@@ -86,14 +86,16 @@ export function SocialSignInButtons({
             <path d="M1 12h10v10H1z" fill="#00A4EF" />
             <path d="M12 12h10v10H12z" fill="#FFB900" />
           </svg>
-          {lang === "ar" ? "المتابعة بحساب Microsoft" : "Continue with Microsoft"}
+          {lang === "ar"
+            ? "المتابعة بحساب Microsoft"
+            : "Continue with Microsoft"}
         </button>
       ) : null}
 
-      <div className="flex items-center gap-3 text-muted-foreground text-xs">
-        <span className="h-px flex-1 bg-border" />
+      <div className="text-muted-foreground flex items-center gap-3 text-xs">
+        <span className="bg-border h-px flex-1" />
         {lang === "ar" ? "أو بالبريد الإلكتروني" : "or with email"}
-        <span className="h-px flex-1 bg-border" />
+        <span className="bg-border h-px flex-1" />
       </div>
     </div>
   );

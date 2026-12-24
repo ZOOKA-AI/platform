@@ -1,6 +1,10 @@
-import { inCurrentIntegrationScope, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
 
 /**
@@ -125,10 +129,18 @@ async function fetchGmail(
   return { ok: true, data: await response.json() };
 }
 
-export function createGmailTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
-  const gmailFetch = (org: string, path: string, init?: { method: string; body: unknown }) =>
-    fetchGmail(org, path, init, runDb);
+export function createGmailTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
+  const gmailFetch = (
+    org: string,
+    path: string,
+    init?: { method: string; body: unknown }
+  ) => fetchGmail(org, path, init, runDb);
   return {
     getGmailAccount: tool({
       description:
@@ -139,12 +151,19 @@ export function createGmailTools(organizationId: string, userId?: string | null)
         if (!profile.ok) {
           return { ok: false, error: profile.error };
         }
-        const data = profile.data as { emailAddress?: unknown; messagesTotal?: unknown; threadsTotal?: unknown };
+        const data = profile.data as {
+          emailAddress?: unknown;
+          messagesTotal?: unknown;
+          threadsTotal?: unknown;
+        };
         return {
           ok: true,
-          emailAddress: typeof data.emailAddress === "string" ? data.emailAddress : null,
-          messagesTotal: typeof data.messagesTotal === "number" ? data.messagesTotal : null,
-          threadsTotal: typeof data.threadsTotal === "number" ? data.threadsTotal : null,
+          emailAddress:
+            typeof data.emailAddress === "string" ? data.emailAddress : null,
+          messagesTotal:
+            typeof data.messagesTotal === "number" ? data.messagesTotal : null,
+          threadsTotal:
+            typeof data.threadsTotal === "number" ? data.threadsTotal : null,
         };
       },
     }),
@@ -165,7 +184,13 @@ export function createGmailTools(organizationId: string, userId?: string | null)
         if (!parsed.success || !parsed.data.messages?.length) {
           return { messages: [], note: "No messages matched that query." };
         }
-        const messages = [];
+        const messages: {
+          id: string;
+          from: string;
+          date: string;
+          subject: string;
+          snippet: string;
+        }[] = [];
         for (const item of parsed.data.messages.slice(0, limit)) {
           const detail = await gmailFetch(
             organizationId,
@@ -244,16 +269,20 @@ export function createGmailTools(organizationId: string, userId?: string | null)
             .toString("base64")
             .replace(/(.{76})/g, "$1\r\n"),
         ].join("\r\n");
-        const sent = await gmailFetch(organizationId, "/users/me/messages/send", {
-          method: "POST",
-          body: {
-            raw: Buffer.from(mime, "utf8")
-              .toString("base64")
-              .replace(/\+/g, "-")
-              .replace(/\//g, "_")
-              .replace(/=+$/, ""),
-          },
-        });
+        const sent = await gmailFetch(
+          organizationId,
+          "/users/me/messages/send",
+          {
+            method: "POST",
+            body: {
+              raw: Buffer.from(mime, "utf8")
+                .toString("base64")
+                .replace(/\+/g, "-")
+                .replace(/\//g, "_")
+                .replace(/=+$/, ""),
+            },
+          }
+        );
         if (!sent.ok) {
           return { error: sent.error };
         }
@@ -265,7 +294,9 @@ export function createGmailTools(organizationId: string, userId?: string | null)
           })
           .safeParse(sent.data);
         if (!result.success) {
-          return { error: "Gmail accepted the request but returned no message id." };
+          return {
+            error: "Gmail accepted the request but returned no message id.",
+          };
         }
         return {
           sent: true,

@@ -1,30 +1,33 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
+import { finishAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
 import {
   getOAuthClientConfig,
   getOAuthStateSecret,
   isOAuthProviderId,
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
+import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
 import {
   oauthCookiePath,
   oauthStateCookieName,
   readOAuthState,
 } from "@/lib/integrations/oauth/state";
 import { saveOAuthConnection } from "@/lib/integrations/oauth/store";
-import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
-import { isAppConnectProviderId } from "@/lib/integrations/oauth/app-connect";
-import { finishAppConnect } from "@/lib/integrations/oauth/app-connect-routes";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 
 // The app-connect callback stores a credential, so it runs in the signed-in
 // admin's tenant transaction like every other write.
 const finishAppConnectInTenant = withRequestTenantHandler(
   (request: Request, context: { provider: string }) =>
-    finishAppConnect(request, context.provider as Parameters<typeof finishAppConnect>[1])
+    finishAppConnect(
+      request,
+      context.provider as Parameters<typeof finishAppConnect>[1]
+    )
 );
 
-type TokenPayload = {
+interface TokenPayload {
   access_token?: string;
   refresh_token?: string;
   token_type?: string;
@@ -32,7 +35,7 @@ type TokenPayload = {
   expires_in?: number;
   error?: string;
   error_description?: string;
-};
+}
 
 function bounce(origin: string, provider: string, outcome: string) {
   return NextResponse.redirect(

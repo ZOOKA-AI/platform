@@ -86,8 +86,9 @@ test("one failure does not hide the others", async () => {
     fetchImpl: (async (url: string) => {
       calls.push(String(url));
       // The lookup URL ends with the domain being checked (e.g. …/domain/b.com).
-      if (new URL(String(url)).pathname.split("/").pop() === "b.com")
+      if (new URL(String(url)).pathname.split("/").pop() === "b.com") {
         return response(200);
+      }
       return response(404);
     }) as unknown as typeof fetch,
   });

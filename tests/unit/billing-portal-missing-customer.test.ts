@@ -111,7 +111,9 @@ describe("POST /api/billing/portal", () => {
       subscription: { externalCustomerId: "cus_live" },
       usage: {},
     });
-    mocks.portalCreate.mockResolvedValue({ url: "https://billing.stripe.com/session" });
+    mocks.portalCreate.mockResolvedValue({
+      url: "https://billing.stripe.com/session",
+    });
 
     const response = await POST(request());
     const body = await response.json();

@@ -4,9 +4,10 @@ import {
   expect,
   test,
 } from "@playwright/test";
+import { requiresFixture } from "./acceptance-guard";
 
 /**
- * Beta Tier 1 — workspace isolation, proven with direct API requests (not the UI).
+ * Beta Tier 1 — workspace isolation, verified via the API and document library.
  * Two unrelated users, each in their own workspace. User A creates a project, a
  * document and a workspace secret; user B tries to read, change and delete each
  * one by id. Every attempt must fail, and A's data must be intact afterwards.
@@ -61,12 +62,12 @@ async function signedIn(
 const denied = (status: number) =>
   status === 401 || status === 403 || status === 404;
 
-test.describe("workspace isolation (direct API)", () => {
-  test.skip(
-    !required && !(userA.email && userB.email),
-    "needs two acceptance users (set by the gate)"
-  );
+const prerequisites = requiresFixture(
+  required || Boolean(userA.email && userB.email),
+  "needs two acceptance users (set by the gate)"
+);
 
+test.describe("workspace isolation (direct API)", prerequisites, () => {
   test("user B cannot read, change or delete user A's project, document or secret", async ({
     browser,
     baseURL,
@@ -96,6 +97,51 @@ test.describe("workspace isolation (direct API)", () => {
       },
     });
     expect(docRes.ok(), await docRes.text()).toBeTruthy();
+
+    const revised = await a.request.post(`/api/document?id=${documentId}`, {
+      data: {
+        title: `Updated private doc ${tag}`,
+        kind: "text",
+        content: "A's private text after editing",
+      },
+    });
+    expect(revised.ok()).toBeTruthy();
+    const library = await a.context.newPage();
+    // Ignore the hidden streaming placeholder and the language switcher's
+    // alternate URL, while still rejecting two visible rows for the same id.
+    const link = library
+      .locator(`main a[href="/workspace/documents?artifact=${documentId}"]`)
+      .filter({ visible: true });
+    const article = library.locator("main article").filter({ visible: true });
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await library.setViewportSize(viewport);
+      await library.goto("/workspace/documents");
+      await expect(link).toHaveCount(1);
+      await expect(link).toHaveText(`Updated private doc ${tag}`);
+      await link.click();
+      await expect(article).toHaveText("A's private text after editing");
+      await library.reload();
+      await expect(article).toHaveText("A's private text after editing");
+      await expect(link).toHaveCount(1);
+    }
+    const download = await a.request.get(
+      `/api/document?id=${documentId}&download=1`
+    );
+    expect(download.status()).toBe(200);
+    expect(await download.text()).toBe("A's private text after editing");
+    const hidden = await b.request.get(
+      `/workspace/documents?artifact=${documentId}`
+    );
+    const html = await hidden.text();
+    expect(html).not.toContain(`Updated private doc ${tag}`);
+    expect(html).not.toContain("A's private text after editing");
+    const blockedDownload = await b.request.get(
+      `/api/document?id=${documentId}&download=1`
+    );
+    expect(denied(blockedDownload.status())).toBe(true);
 
     const secretName = `ISOLATION_A_${tag.toUpperCase()}`;
     const secretRes = await a.request.post("/api/workspace/secrets", {
@@ -128,8 +174,9 @@ test.describe("workspace isolation (direct API)", () => {
           lists.length,
           `B GET ${path} → 200 must be a list`
         ).toBeGreaterThan(0);
-        for (const list of lists)
+        for (const list of lists) {
           expect(list, `B GET ${path} returned A's rows`).toEqual([]);
+        }
       } else {
         expect(denied(res.status()), `B GET ${path} → ${res.status()}`).toBe(
           true
@@ -161,10 +208,10 @@ test.describe("workspace isolation (direct API)", () => {
       `B DELETE project → ${del.status()}`
     ).toBe(true);
     const docDel = await b.request.delete(
-      `/api/document?id=${documentId}&timestamp=${new Date(0).toISOString()}`
+      `/api/document?id=${documentId}&timestamp=0`
     );
     expect(
-      denied(docDel.status()) || docDel.status() === 400,
+      denied(docDel.status()),
       `B DELETE document → ${docDel.status()}`
     ).toBe(true);
     const docWrite = await b.request.post(`/api/document?id=${documentId}`, {

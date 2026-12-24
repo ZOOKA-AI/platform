@@ -1,8 +1,8 @@
-export type ProviderGuide = {
+export interface ProviderGuide {
   auth: string;
   requirements: string[];
   source: string;
-};
+}
 /** Requirements researched from official sources in docs/provider-readiness.md. Not connection status. */
 export const providerGuides: Record<string, ProviderGuide> = {
   whatsapp: {

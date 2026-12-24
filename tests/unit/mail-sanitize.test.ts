@@ -17,9 +17,13 @@ describe("HTML sanitiser", () => {
   });
 
   it("defeats tag splitting and unclosed tags", () => {
-    expect(sanitizeHtml("<scr<script>ipt>alert(1)</script>")).not.toContain("script");
+    expect(sanitizeHtml("<scr<script>ipt>alert(1)</script>")).not.toContain(
+      "script"
+    );
     expect(sanitizeHtml("<p>never closed")).toBe("<p>never closed</p>");
-    expect(sanitizeHtml("<<script>>alert(1)<</script>>")).not.toContain("<script");
+    expect(sanitizeHtml("<<script>>alert(1)<</script>>")).not.toContain(
+      "<script"
+    );
   });
 
   it("drops every event handler attribute", () => {
@@ -42,7 +46,9 @@ describe("HTML sanitiser", () => {
   });
 
   it("hardens a legitimate link", () => {
-    const clean = sanitizeHtml('<a href="https://example.com/a?b=1&amp;c=2" title="t">x</a>');
+    const clean = sanitizeHtml(
+      '<a href="https://example.com/a?b=1&amp;c=2" title="t">x</a>'
+    );
     expect(clean).toContain('href="https://example.com/a?b=1&amp;c=2"');
     expect(clean).toContain('target="_blank"');
     expect(clean).toContain('rel="noopener noreferrer nofollow"');
@@ -82,7 +88,9 @@ describe("HTML sanitiser", () => {
   });
 
   it("removes comments", () => {
-    expect(sanitizeHtml("<!-- <script>alert(1)</script> --><p>ok</p>")).toBe("<p>ok</p>");
+    expect(sanitizeHtml("<!-- <script>alert(1)</script> --><p>ok</p>")).toBe(
+      "<p>ok</p>"
+    );
   });
 
   it("produces plain text for the model without markup", () => {
@@ -91,7 +99,9 @@ describe("HTML sanitiser", () => {
     expect(text).not.toContain("<");
   });
   it("decodes entities once, so escaped markup stays text", () => {
-    expect(htmlToText("<p>&amp;lt;b&amp;gt; and &amp;#60;</p>")).toBe("&lt;b&gt; and &#60;");
+    expect(htmlToText("<p>&amp;lt;b&amp;gt; and &amp;#60;</p>")).toBe(
+      "&lt;b&gt; and &#60;"
+    );
     expect(htmlToText("a<script>x()</script >b")).toBe("a b");
   });
 });
@@ -104,7 +114,9 @@ describe("From header display name", () => {
     expect(displayName("<jane@example.com>")).toBeNull();
   });
   it("never keeps a fragment of markup", () => {
-    const name = displayName("<<script>script>alert(1)</script> <x@example.com>");
+    const name = displayName(
+      "<<script>script>alert(1)</script> <x@example.com>"
+    );
     expect(name ?? "").not.toMatch(/<|>/);
   });
 });

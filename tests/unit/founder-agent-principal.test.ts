@@ -13,9 +13,35 @@ const founder = {
 
 test("founder mode requires the bound user and workspace and both roles", () => {
   expect(isFounderAgentPrincipal(founder, userId, organizationId)).toBe(true);
-  expect(isFounderAgentPrincipal({ ...founder, userId: anotherId }, userId, organizationId)).toBe(false);
-  expect(isFounderAgentPrincipal({ ...founder, organizationId: anotherId }, userId, organizationId)).toBe(false);
-  expect(isFounderAgentPrincipal({ ...founder, platformRole: null }, userId, organizationId)).toBe(false);
-  expect(isFounderAgentPrincipal({ ...founder, workspaceRole: "member" }, userId, organizationId)).toBe(false);
-  expect(isFounderAgentPrincipal(founder, undefined, organizationId)).toBe(false);
+  expect(
+    isFounderAgentPrincipal(
+      { ...founder, userId: anotherId },
+      userId,
+      organizationId
+    )
+  ).toBe(false);
+  expect(
+    isFounderAgentPrincipal(
+      { ...founder, organizationId: anotherId },
+      userId,
+      organizationId
+    )
+  ).toBe(false);
+  expect(
+    isFounderAgentPrincipal(
+      { ...founder, platformRole: null },
+      userId,
+      organizationId
+    )
+  ).toBe(false);
+  expect(
+    isFounderAgentPrincipal(
+      { ...founder, workspaceRole: "member" },
+      userId,
+      organizationId
+    )
+  ).toBe(false);
+  expect(isFounderAgentPrincipal(founder, undefined, organizationId)).toBe(
+    false
+  );
 });

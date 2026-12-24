@@ -1,12 +1,12 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   exchangeAuthorizationCode,
   fetchAccount,
   type TiktokAccount,
 } from "@/lib/integrations/tiktok/api";
 import { tiktokStateSecret } from "@/lib/integrations/tiktok/config";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   readTiktokState,
   TIKTOK_STATE_COOKIE,
@@ -46,7 +46,9 @@ export async function GET(request: Request) {
   };
 
   if (providerError) {
-    return fail(providerError === "access_denied" ? "access_denied" : "provider_error");
+    return fail(
+      providerError === "access_denied" ? "access_denied" : "provider_error"
+    );
   }
   if (!code || !state || !secret) {
     return fail("missing_code");
@@ -72,7 +74,10 @@ export async function GET(request: Request) {
     return fail("session_mismatch");
   }
 
-  const exchanged = await exchangeAuthorizationCode(code, verified.codeVerifier);
+  const exchanged = await exchangeAuthorizationCode(
+    code,
+    verified.codeVerifier
+  );
   if (!exchanged.ok) {
     return fail(exchanged.error);
   }

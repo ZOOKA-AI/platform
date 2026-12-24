@@ -1,7 +1,12 @@
-import { callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { getSession, listEvents, listEvidence } from "@/lib/browser/sessions";
 import { browserRuntime } from "@/lib/browser/runtime";
+import { getSession, listEvents, listEvidence } from "@/lib/browser/sessions";
 
 /**
  * One session, with the timeline and the screenshots that prove it happened.
@@ -11,14 +16,21 @@ import { browserRuntime } from "@/lib/browser/runtime";
  * now, and which Chromium build is running, so the interface cannot imply a live view it does not have.
  */
 
-async function GETHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+async function GETHandler(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
   const organizationId = callerOrganizationId(caller);
   const { id } = await context.params;
 
   const session = await getSession(organizationId, id);
-  if (!session) return json({ error: "not_found" }, 404);
+  if (!session) {
+    return json({ error: "not_found" }, 404);
+  }
 
   const [events, evidence] = await Promise.all([
     listEvents(organizationId, id, 100),
@@ -26,7 +38,13 @@ async function GETHandler(request: Request, context: { params: Promise<{ id: str
   ]);
 
   const health = browserRuntime().health(id, organizationId);
-  const active = ["ready", "running", "paused", "taken_over", "starting"].includes(session.status);
+  const active = [
+    "ready",
+    "running",
+    "paused",
+    "taken_over",
+    "starting",
+  ].includes(session.status);
 
   return json({
     session,

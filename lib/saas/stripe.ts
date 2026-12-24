@@ -1,19 +1,39 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import Stripe from "stripe";
+import { liveStripeAllowed, stripeKeyMode } from "@/lib/saas/stripe-mode";
 
-let stripeClient: Stripe | undefined;
+let cached: { fingerprint: string; client: Stripe } | undefined;
 
 export function getStripe() {
-  if (!process.env.STRIPE_SECRET_KEY) {
+  const secret = process.env.STRIPE_SECRET_KEY;
+  if (!secret) {
     throw new Error("STRIPE_SECRET_KEY is not configured");
   }
 
-  stripeClient ??= new Stripe(process.env.STRIPE_SECRET_KEY, {
-    timeout: 45_000,
-    maxNetworkRetries: 2,
-  });
-  return stripeClient;
+  // Check every request, including warm processes after a configuration change.
+  const mode = stripeKeyMode(secret);
+  if (!mode) {
+    throw new Error("stripe_invalid_secret_key");
+  }
+  if (mode === "live" && !liveStripeAllowed()) {
+    throw new Error("stripe_live_key_outside_production");
+  }
+  if (mode === "test" && liveStripeAllowed()) {
+    throw new Error("stripe_test_key_in_production");
+  }
+
+  // Rotate the client even if the replacement credential has the same mode.
+  const fingerprint = createHash("sha256").update(secret).digest("hex");
+  if (cached?.fingerprint !== fingerprint) {
+    const client = new Stripe(secret, {
+      timeout: 45_000,
+      maxNetworkRetries: 2,
+    });
+    cached = { fingerprint, client };
+  }
+  return cached.client;
 }
 
 export function getStripeId(

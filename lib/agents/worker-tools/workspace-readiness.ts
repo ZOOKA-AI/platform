@@ -1,9 +1,17 @@
 import { eq, sql } from "drizzle-orm";
-
+import {
+  PlatformUnavailable,
+  platformDatabaseUrl,
+} from "@/lib/db/platform-client";
+import { db as queriesModuleDb } from "@/lib/db/queries";
+import {
+  agentExecution,
+  agentIdentity,
+  agentProject,
+  agentSchedule,
+  agentTask,
+} from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
-import * as queriesModule from "@/lib/db/queries";
-import { agentExecution, agentIdentity, agentProject, agentSchedule, agentTask } from "@/lib/db/schema";
-import { platformDatabaseUrl, PlatformUnavailable } from "@/lib/db/platform-client";
 import { evolutionWorkspaces } from "@/lib/evolution/daily-cycle";
 import type { WorkerTool } from "../worker-types";
 import { redact } from "../worker-types";
@@ -27,10 +35,11 @@ const count = sql<number>`count(*)`.mapWith(Number);
  * to that tenant's policies, and outside one they fall back to the shared connection. Lazy so
  * the shared connection is touched only when a report is actually requested.
  */
-const db = new Proxy({} as typeof queriesModule.db, {
+const db = new Proxy({} as typeof queriesModuleDb, {
   get(_target, property) {
     const active = commanderActiveDb() as Record<PropertyKey, unknown> | null;
-    const source = active ?? (queriesModule.db as unknown as Record<PropertyKey, unknown>);
+    const source =
+      active ?? (queriesModuleDb as unknown as Record<PropertyKey, unknown>);
     const value = Reflect.get(source, property, source);
     return typeof value === "function" ? value.bind(source) : value;
   },
@@ -55,18 +64,34 @@ export const workspaceReadinessInspect: WorkerTool = {
       };
     }
     if (signal.aborted) {
-      return { ok: false, summary: "The run was cancelled before it started.", error: "aborted" };
+      return {
+        ok: false,
+        summary: "The run was cancelled before it started.",
+        error: "aborted",
+      };
     }
 
     const scope = eq(agentIdentity.organizationId, organizationId);
 
     const [agents] = await db
-      .select({ total: count, active: sql<number>`count(*) filter (where ${agentIdentity.status} = 'active')`.mapWith(Number) })
+      .select({
+        total: count,
+        active:
+          sql<number>`count(*) filter (where ${agentIdentity.status} = 'active')`.mapWith(
+            Number
+          ),
+      })
       .from(agentIdentity)
       .where(scope);
 
     const [projects] = await db
-      .select({ total: count, archived: sql<number>`count(*) filter (where ${agentProject.status} = 'archived')`.mapWith(Number) })
+      .select({
+        total: count,
+        archived:
+          sql<number>`count(*) filter (where ${agentProject.status} = 'archived')`.mapWith(
+            Number
+          ),
+      })
       .from(agentProject)
       .where(eq(agentProject.organizationId, organizationId));
 
@@ -83,28 +108,45 @@ export const workspaceReadinessInspect: WorkerTool = {
       .groupBy(agentExecution.status);
 
     const [schedules] = await db
-      .select({ total: count, active: sql<number>`count(*) filter (where ${agentSchedule.enabled} = true)`.mapWith(Number) })
+      .select({
+        total: count,
+        active:
+          sql<number>`count(*) filter (where ${agentSchedule.enabled} = true)`.mapWith(
+            Number
+          ),
+      })
       .from(agentSchedule)
       .where(eq(agentSchedule.organizationId, organizationId));
 
-    const tasks = Object.fromEntries(taskRows.map((row) => [row.status, row.total]));
-    const executions = Object.fromEntries(executionRows.map((row) => [row.status, row.total]));
+    const tasks = Object.fromEntries(
+      taskRows.map((row) => [row.status, row.total])
+    );
+    const executions = Object.fromEntries(
+      executionRows.map((row) => [row.status, row.total])
+    );
     const taskTotal = taskRows.reduce((sum, row) => sum + row.total, 0);
-    const executionTotal = executionRows.reduce((sum, row) => sum + row.total, 0);
+    const executionTotal = executionRows.reduce(
+      (sum, row) => sum + row.total,
+      0
+    );
     const pending = tasks.pending ?? 0;
     const failed = executions.failed ?? 0;
 
     const cronConfigured = Boolean(process.env.CRON_SECRET);
-    const schedulerConfigured = cronConfigured || Boolean(process.env.SCHEDULER_TOKEN);
+    const schedulerConfigured =
+      cronConfigured || Boolean(process.env.SCHEDULER_TOKEN);
     let queueConnectionConfigured = false;
     if (schedulerConfigured) {
       try {
         queueConnectionConfigured = Boolean(platformDatabaseUrl());
       } catch (error) {
-        if (!(error instanceof PlatformUnavailable)) throw error;
+        if (!(error instanceof PlatformUnavailable)) {
+          throw error;
+        }
       }
     }
-    const dailyEvolutionEnrolled = evolutionWorkspaces().includes(organizationId);
+    const dailyEvolutionEnrolled =
+      evolutionWorkspaces().includes(organizationId);
     const dailyEvolutionConfigured = cronConfigured && dailyEvolutionEnrolled;
     const queueScheduled = queueConnectionConfigured && cronConfigured;
     const autonomy = {
@@ -119,42 +161,57 @@ export const workspaceReadinessInspect: WorkerTool = {
     } as const;
 
     const attention: string[] = [];
-    if (agents.total === 0) attention.push("no agent exists yet, so nothing can be assigned work");
-    else if (agents.active === 0) attention.push("every agent is disabled, so queued work will not run");
+    if (agents.total === 0) {
+      attention.push("no agent exists yet, so nothing can be assigned work");
+    } else if (agents.active === 0) {
+      attention.push("every agent is disabled, so queued work will not run");
+    }
     if (pending > 0) {
       attention.push(`${pending} task(s) are waiting for a worker`);
       if (!schedulerConfigured) {
-        attention.push("the scheduler endpoint is closed, so ordinary queued work needs a manual run");
+        attention.push(
+          "the scheduler endpoint is closed, so ordinary queued work needs a manual run"
+        );
       } else if (!queueConnectionConfigured) {
-        attention.push("ordinary queue scheduling has no permitted platform connection");
+        attention.push(
+          "ordinary queue scheduling has no permitted platform connection"
+        );
       }
     }
     if (schedules.active === 0 && schedulerConfigured) {
-      attention.push("no schedule is active for creating recurring workspace jobs");
+      attention.push(
+        "no schedule is active for creating recurring workspace jobs"
+      );
     }
     if (dailyEvolutionEnrolled && !cronConfigured) {
-      attention.push("this workspace is enrolled for daily evolution but cron authentication is not configured");
+      attention.push(
+        "this workspace is enrolled for daily evolution but cron authentication is not configured"
+      );
     }
-    if (failed > 0) attention.push(`${failed} execution(s) ended in an error`);
+    if (failed > 0) {
+      attention.push(`${failed} execution(s) ended in an error`);
+    }
 
     const summary = redact(
       `${label} — ` +
-      [
-        `${agents.total} agent(s) (${agents.active} active)`,
-        `${projects.total} project(s)`,
-        `${taskTotal} task(s) (${pending} pending)`,
-        `${executionTotal} execution(s) (${executions.succeeded ?? 0} succeeded, ${failed} failed)`,
-        `${schedules.total} schedule(s) (${schedules.active} active)`,
-        queueScheduled
-          ? "ordinary queue cron is configured"
-          : queueConnectionConfigured
-            ? "ordinary queued work can be dispatched by an authorized scheduler call"
-            : "ordinary queued work defaults to manual runs",
-        ...(dailyEvolutionConfigured
-          ? ["tenant-scoped daily evolution cron is configured"]
-          : []),
-        attention.length ? `Needs attention: ${attention.join("; ")}.` : "Nothing needs attention.",
-      ].join(" · ")
+        [
+          `${agents.total} agent(s) (${agents.active} active)`,
+          `${projects.total} project(s)`,
+          `${taskTotal} task(s) (${pending} pending)`,
+          `${executionTotal} execution(s) (${executions.succeeded ?? 0} succeeded, ${failed} failed)`,
+          `${schedules.total} schedule(s) (${schedules.active} active)`,
+          queueScheduled
+            ? "ordinary queue cron is configured"
+            : queueConnectionConfigured
+              ? "ordinary queued work can be dispatched by an authorized scheduler call"
+              : "ordinary queued work defaults to manual runs",
+          ...(dailyEvolutionConfigured
+            ? ["tenant-scoped daily evolution cron is configured"]
+            : []),
+          attention.length
+            ? `Needs attention: ${attention.join("; ")}.`
+            : "Nothing needs attention.",
+        ].join(" · ")
     );
 
     return {
