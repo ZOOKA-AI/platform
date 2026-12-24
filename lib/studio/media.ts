@@ -99,7 +99,7 @@ async function ffprobeJson(path: string) {
         "-show_streams",
         path,
       ],
-      { maxBuffer: 8 * 1024 * 1024 }
+      { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 }
     );
     return JSON.parse(stdout) as {
       streams?: Array<{ codec_type?: string; width?: number; height?: number }>;
@@ -125,9 +125,22 @@ export async function inspect(path: string): Promise<{
     ? Number(probe.format.duration)
     : null;
   return {
-    width: video?.width ?? null,
-    height: video?.height ?? null,
-    durationSeconds: duration,
+    width:
+      typeof video?.width === "number" &&
+      Number.isSafeInteger(video.width) &&
+      video.width > 0
+        ? video.width
+        : null,
+    height:
+      typeof video?.height === "number" &&
+      Number.isSafeInteger(video.height) &&
+      video.height > 0
+        ? video.height
+        : null,
+    durationSeconds:
+      duration !== null && Number.isFinite(duration) && duration > 0
+        ? duration
+        : null,
   };
 }
 

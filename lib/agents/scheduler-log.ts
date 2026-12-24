@@ -41,6 +41,15 @@ export function safeId(value: unknown): string | null {
   return typeof value === "string" && UUID.test(value) ? value : null;
 }
 
+export type SchedulerPhase =
+  | "configuration"
+  | "enqueue_evolution"
+  | "dispatch_evolution"
+  | "recover_evolution"
+  | "dispatch_recovery"
+  | "check_stuck"
+  | "queue_pass";
+
 export interface SchedulerRunLog {
   msg: "scheduler.run";
   outcome: "ok" | "error";
@@ -64,6 +73,8 @@ export interface SchedulerRunLog {
     reclaimed: number;
   };
   error?: string;
+  /** Fixed stage only: never provider text or task payloads. */
+  phase?: SchedulerPhase;
 }
 
 /** Counts from a scheduler result, or undefined when there were none (overlap, unavailable). */
