@@ -196,3 +196,33 @@ describe("integration directory and advanced settings", () => {
     }
   );
 });
+
+it.each(["ar", "en"])(
+  "does not label unknown connection state as disconnected after a status read fails (%s)",
+  async (lang) => {
+    fixture.lang = lang;
+    fixture.live.mockRejectedValueOnce(new Error("private-provider-failure"));
+    const html = await render("whatsapp");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(
+      lang === "ar"
+        ? "تعذّر التحقق من حالة الاتصال"
+        : "Connection status unavailable"
+    );
+    expect(html).not.toContain(
+      lang === "ar" ? ">غير مربوط<" : ">Not connected<"
+    );
+    expect(html).not.toContain("private-provider-failure");
+    expect(html).toContain(
+      'href="/settings/integrations?advanced=whatsapp#connector-settings"'
+    );
+  }
+);
+
+it("keeps known connection status when only the setup-detail query fails", async () => {
+  fixture.details.mockRejectedValueOnce(new Error("private-database-failure"));
+  const html = await render("vercel");
+  expect(html).toContain("Connection saved");
+  expect(html).toContain("Connection details unavailable");
+  expect(html).not.toContain("private-database-failure");
+});

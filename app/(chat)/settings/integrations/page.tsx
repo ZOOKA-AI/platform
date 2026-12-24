@@ -75,12 +75,10 @@ async function IntegrationsPage({
   const focusedId = focusedProvider?.id;
   const advancedOpen = advanced === "1" || Boolean(focusedProvider);
   const googleDriveConfigured = isGoogleDriveConfigured();
-  const [entitlements, connectorDetails, liveStatus] = await Promise.all([
+  const [entitlements, loadedConnectorDetails, liveStatus] = await Promise.all([
     getWorkspaceEntitlements(context.organizationId),
     advancedOpen
-      ? getConnectorDetails(context.organizationId).catch(
-          () => new Map<string, never>()
-        )
+      ? getConnectorDetails(context.organizationId).catch(() => null)
       : new Map<string, never>(),
     advancedOpen
       ? getLiveIntegrationStatus(context.organizationId, {
@@ -88,6 +86,12 @@ async function IntegrationsPage({
         }).catch(() => null)
       : null,
   ]);
+  const connectorDetails = loadedConnectorDetails ?? new Map<string, never>();
+  const statusUnavailable = advancedOpen && liveStatus === null;
+  const detailsUnavailable = advancedOpen && loadedConnectorDetails === null;
+  const retryHref = focusedProvider
+    ? connectorSettingsHref(focusedProvider.id)
+    : "/settings/integrations?advanced=1#connector-settings";
   const oauthFeedback = (() => {
     const entries: [string, string | undefined][] = [
       ["GitHub", github],
@@ -360,6 +364,34 @@ async function IntegrationsPage({
         </p>
       )}
 
+      {(statusUnavailable || detailsUnavailable) && (
+        <div
+          className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 text-sm"
+          role="alert"
+        >
+          <p>
+            {statusUnavailable
+              ? isArabic
+                ? "تعذّر التحقق من حالة الاتصال"
+                : "Connection status unavailable"
+              : isArabic
+                ? "تعذّر تحميل تفاصيل الاتصال"
+                : "Connection details unavailable"}
+          </p>
+          <p className="text-muted-foreground mt-1">
+            {isArabic
+              ? "تعذّر تحميل بعض البيانات؛ هذا لا يعني أن حساباتك غير مربوطة. أعد المحاولة قبل تغيير بيانات الاتصال."
+              : "Some data could not be loaded; this does not mean your accounts are disconnected. Retry before changing connection details."}
+          </p>
+          <a
+            className="mt-2 inline-flex min-h-11 items-center underline"
+            href={retryHref}
+          >
+            {isArabic ? "إعادة المحاولة" : "Retry"}
+          </a>
+        </div>
+      )}
+
       {!advancedOpen && (
         <section
           aria-label={isArabic ? "دليل الموصلات" : "Connector directory"}
@@ -430,29 +462,33 @@ async function IntegrationsPage({
                                 : "text-muted-foreground shrink-0 rounded-full border px-2 py-0.5 text-[11px]"
                           }
                         >
-                          {connected
+                          {statusUnavailable
                             ? isArabic
-                              ? "الربط محفوظ"
-                              : "Connection saved"
-                            : invalid
+                              ? "الحالة غير متاحة"
+                              : "Status unavailable"
+                            : connected
                               ? isArabic
-                                ? "صحّح بيانات الاتصال"
-                                : "Correct connection details"
-                              : needsReconnect
+                                ? "الربط محفوظ"
+                                : "Connection saved"
+                              : invalid
                                 ? isArabic
-                                  ? "يحتاج إعادة ربط"
-                                  : "Reconnect needed"
-                                : available
+                                  ? "صحّح بيانات الاتصال"
+                                  : "Correct connection details"
+                                : needsReconnect
                                   ? isArabic
-                                    ? "ربط ذاتي"
-                                    : "Self-serve"
-                                  : provider.status === "beta"
+                                    ? "يحتاج إعادة ربط"
+                                    : "Reconnect needed"
+                                  : available
                                     ? isArabic
-                                      ? "عبر الوكيل"
-                                      : "Via agent"
-                                    : isArabic
-                                      ? "قريبًا"
-                                      : "Coming soon"}
+                                      ? "ربط ذاتي"
+                                      : "Self-serve"
+                                    : provider.status === "beta"
+                                      ? isArabic
+                                        ? "عبر الوكيل"
+                                        : "Via agent"
+                                      : isArabic
+                                        ? "قريبًا"
+                                        : "Coming soon"}
                         </span>
                       </div>
                       <p className="text-muted-foreground text-xs">
@@ -496,9 +532,13 @@ async function IntegrationsPage({
                                     ? isArabic
                                       ? "الربط محفوظ"
                                       : "Connection saved"
-                                    : isArabic
-                                      ? "غير مربوط"
-                                      : "Not connected")}
+                                    : statusUnavailable
+                                      ? isArabic
+                                        ? "الحالة غير متاحة"
+                                        : "Status unavailable"
+                                      : isArabic
+                                        ? "غير مربوط"
+                                        : "Not connected")}
                               </span>
                             </summary>
                             <div className="flex flex-col gap-3 border-t p-3">
