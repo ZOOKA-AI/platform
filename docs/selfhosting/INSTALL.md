@@ -17,11 +17,12 @@ git checkout main          # or the tag you intend to run
 cp deploy/.env.selfhost.example deploy/.env.selfhost
 ```
 
-Two values are mandatory:
+Three values are mandatory (the third is required for encrypted backups):
 
 ```bash
 openssl rand -base64 24    # → POSTGRES_PASSWORD
 openssl rand -base64 32    # → AUTH_SECRET
+openssl rand -base64 32    # → BACKUP_ENCRYPTION_KEY
 ```
 
 Set `PUBLIC_URL` to the address people will actually use. It appears in file URLs and
