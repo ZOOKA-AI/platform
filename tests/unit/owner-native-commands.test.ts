@@ -297,7 +297,16 @@ test("usage.status reports the entitlement plan, matching the header even with a
   });
   const { getWorkspaceBilling } = await import("@/lib/db/queries");
   vi.mocked(getWorkspaceBilling).mockResolvedValue({
-    subscription: undefined,
+    subscription: {
+      id: "sub-test",
+      organizationId: "ws-a",
+      plan: "free",
+      status: "active",
+      externalCustomerId: null,
+      externalSubscriptionId: null,
+      periodEnd: null,
+      createdAt: new Date("2026-12-24T00:00:00.000Z"),
+    },
     usage: { messages: 12, agentRuns: 273, webSearches: 0 },
   });
   const result = await runCommand({ ...owner, text: "الاستخدام" });
