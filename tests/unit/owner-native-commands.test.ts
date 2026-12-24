@@ -297,7 +297,7 @@ test("usage.status reports the entitlement plan, matching the header even with a
   });
   const { getWorkspaceBilling } = await import("@/lib/db/queries");
   vi.mocked(getWorkspaceBilling).mockResolvedValue({
-    subscription: null,
+    subscription: undefined,
     usage: { messages: 12, agentRuns: 273, webSearches: 0 },
   });
   const result = await runCommand({ ...owner, text: "الاستخدام" });
