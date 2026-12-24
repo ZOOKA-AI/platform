@@ -1,10 +1,17 @@
 import "server-only";
 
 import { and, eq } from "drizzle-orm";
-
+import {
+  allowedModelIds,
+  modelSupportsTools,
+  normalizeModelId,
+} from "@/lib/ai/models";
+import { registryModel } from "@/lib/ai/routing/registry";
 import { db } from "@/lib/db/queries";
-import * as schema from "@/lib/db/schema";
-import { allowedModelIds, modelSupportsTools, normalizeModelId } from "@/lib/ai/models";
+import {
+  agentIdentity as schemaAgentIdentity,
+  usageEvent as schemaUsageEvent,
+} from "@/lib/db/schema";
 
 /**
  * A real, authorized model call for a worker agent.
@@ -45,21 +52,25 @@ export const PROVIDER_MODEL_CATALOG: Record<string, string[]> = {
   ],
 };
 
-export type ModelProviderConfig = {
+export interface ModelProviderConfig {
   id: string;
   baseUrl: string;
   apiKey: string;
-};
+}
 
 /** Providers this deployment will call. An unknown provider is a refusal, not a guess. */
-export function modelProviders(env: ModelEnv = process.env): Record<string, ModelProviderConfig> {
+export function modelProviders(
+  env: ModelEnv = process.env
+): Record<string, ModelProviderConfig> {
   const providers: Record<string, ModelProviderConfig> = {};
 
   const groqKey = env.GROQ_API_KEY?.trim();
   if (groqKey) {
     providers.groq = {
       id: "groq",
-      baseUrl: (env.GROQ_BASE_URL?.trim() || "https://api.groq.com/openai/v1").replace(/\/+$/, ""),
+      baseUrl: (
+        env.GROQ_BASE_URL?.trim() || "https://api.groq.com/openai/v1"
+      ).replace(/\/+$/, ""),
       apiKey: groqKey,
     };
   }
@@ -68,14 +79,18 @@ export function modelProviders(env: ModelEnv = process.env): Record<string, Mode
   if (gatewayKey) {
     const base = env.AI_GATEWAY_BASE_URL?.trim();
     if (base) {
-      providers.gateway = { id: "gateway", baseUrl: base.replace(/\/+$/, ""), apiKey: gatewayKey };
+      providers.gateway = {
+        id: "gateway",
+        baseUrl: base.replace(/\/+$/, ""),
+        apiKey: gatewayKey,
+      };
     }
   }
 
   return providers;
 }
 
-export type ModelRefusal = {
+export interface ModelRefusal {
   ok: false;
   code: string;
   detail?: string;
@@ -85,21 +100,25 @@ export type ModelRefusal = {
    * reported as "nothing happened".
    */
   invoked: boolean;
-};
+}
 
-export type ModelSuccess = {
+export interface ModelSuccess {
   ok: true;
   invoked: true;
   provider: string;
   model: string;
   text: string;
-  usage: { promptTokens: number; completionTokens: number; totalTokens: number } | null;
+  usage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  } | null;
   latencyMs: number;
-};
+}
 
 export type ModelResult = ModelSuccess | ModelRefusal;
 
-export type InvokeInput = {
+export interface InvokeInput {
   organizationId: string;
   agentId: string;
   prompt: string;
@@ -107,7 +126,7 @@ export type InvokeInput = {
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   /** A per-call ceiling so a runaway agent cannot hold a request open. */
   timeoutMs?: number;
-};
+}
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 
@@ -117,23 +136,38 @@ const DEFAULT_TIMEOUT_MS = 20_000;
  * A null modelId must not silently pick a default. Before this work, the UI let an owner choose a model and
  * the choice was stored and never used; choosing one now is required for execution, and the absence says so.
  */
-export function resolveAgentModel(
-  agent: { modelProvider: string | null; modelId: string | null }
-): { provider: string; model: string } | { error: string } {
-  if (!agent.modelId) return { error: "model_not_configured" };
+export function resolveAgentModel(agent: {
+  modelProvider: string | null;
+  modelId: string | null;
+}): { provider: string; model: string } | { error: string } {
+  if (!agent.modelId) {
+    return { error: "model_not_configured" };
+  }
   // An agent saved with a retired id (e.g. claude-3.7-sonnet-thinking) runs on its replacement.
-  const modelId = normalizeModelId(agent.modelId);
+  const target = normalizeModelId(agent.modelId);
+  // Preserve the existing worker mapping until Luna is independently verified.
+  const modelId =
+    agent.modelId === "openai/gpt-5-mini" &&
+    registryModel(target)?.awaitingAccessVerification
+      ? "openai/gpt-4.1-mini"
+      : target;
 
   // The registry id is "provider/model". An explicit provider column wins when it disagrees, because an
   // operator may deliberately point a model id at a compatible endpoint.
   const fromId = modelId.split("/")[0];
   const provider = (agent.modelProvider ?? fromId).trim();
-  if (!provider) return { error: "provider_not_configured" };
+  if (!provider) {
+    return { error: "provider_not_configured" };
+  }
 
   // A model is usable when either the shared registry or the provider's own catalogue lists it. Nothing
   // outside both is executed, so a typo cannot become a silent fallback to some other model.
-  const known = allowedModelIds.has(modelId) || (PROVIDER_MODEL_CATALOG[provider] ?? []).includes(modelId);
-  if (!known) return { error: `model_not_allowed:${modelId}` };
+  const known =
+    allowedModelIds.has(modelId) ||
+    (PROVIDER_MODEL_CATALOG[provider] ?? []).includes(modelId);
+  if (!known) {
+    return { error: `model_not_allowed:${modelId}` };
+  }
 
   return { provider, model: modelId };
 }
@@ -152,26 +186,39 @@ export async function invokeAgentModel(
   const env = options.env ?? process.env;
   const doFetch = options.fetchImpl ?? fetch;
 
-  if (!input.prompt.trim()) return { ok: false, code: "empty_prompt", invoked: false };
+  if (!input.prompt.trim()) {
+    return { ok: false, code: "empty_prompt", invoked: false };
+  }
 
   const [agent] = await db
     .select()
-    .from(schema.agentIdentity)
+    .from(schemaAgentIdentity)
     .where(
       and(
-        eq(schema.agentIdentity.id, input.agentId),
-        eq(schema.agentIdentity.organizationId, input.organizationId)
+        eq(schemaAgentIdentity.id, input.agentId),
+        eq(schemaAgentIdentity.organizationId, input.organizationId)
       )
     )
     .limit(1);
 
   // Same answer for "does not exist" and "belongs to someone else": a caller must not be able to probe
   // another workspace's agent ids.
-  if (!agent) return { ok: false, code: "agent_not_found", invoked: false };
-  if (agent.status !== "active") return { ok: false, code: `agent_${agent.status}`, invoked: false };
+  if (!agent) {
+    return { ok: false, code: "agent_not_found", invoked: false };
+  }
+  if (agent.status !== "active") {
+    return { ok: false, code: `agent_${agent.status}`, invoked: false };
+  }
 
   const resolved = resolveAgentModel(agent);
-  if ("error" in resolved) return { ok: false, code: resolved.error, invoked: false };
+  if ("error" in resolved) {
+    return { ok: false, code: resolved.error, invoked: false };
+  }
+
+  // Resolving a saved alias is not authorization to call an unverified model.
+  if (registryModel(resolved.model)?.awaitingAccessVerification) {
+    return { ok: false, code: "model_access_unverified", invoked: false };
+  }
 
   const providers = modelProviders(env);
   const config = providers[resolved.provider];
@@ -185,13 +232,21 @@ export async function invokeAgentModel(
   }
 
   const messages = [
-    ...(agent.instructions ? [{ role: "system" as const, content: agent.instructions }] : []),
-    ...(input.history ?? []).map((turn) => ({ role: turn.role, content: turn.content })),
+    ...(agent.instructions
+      ? [{ role: "system" as const, content: agent.instructions }]
+      : []),
+    ...(input.history ?? []).map((turn) => ({
+      role: turn.role,
+      content: turn.content,
+    })),
     { role: "user" as const, content: input.prompt },
   ];
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(),
+    input.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  );
   const started = Date.now();
 
   try {
@@ -223,10 +278,16 @@ export async function invokeAgentModel(
 
     const body = (await response.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+      };
     };
     const text = body.choices?.[0]?.message?.content ?? "";
-    if (!text.trim()) return { ok: false, code: "empty_completion", invoked: true };
+    if (!text.trim()) {
+      return { ok: false, code: "empty_completion", invoked: true };
+    }
 
     return {
       ok: true,
@@ -270,7 +331,7 @@ export async function recordModelUsage(input: {
   usage: ModelSuccess["usage"];
   latencyMs: number;
 }): Promise<void> {
-  await db.insert(schema.usageEvent).values({
+  await db.insert(schemaUsageEvent).values({
     organizationId: input.organizationId,
     userId: input.userId,
     event: "agent_model_call",

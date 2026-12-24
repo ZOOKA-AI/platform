@@ -12,7 +12,9 @@ export function getLeadsIngestKey() {
   if (!secret) {
     return null;
   }
-  return createHmac("sha256", secret).update("zooka-leads-ingest").digest("hex");
+  return createHmac("sha256", secret)
+    .update("zooka-leads-ingest")
+    .digest("hex");
 }
 
 export function isLeadsIngestKeyValid(provided: string | null) {

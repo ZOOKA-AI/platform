@@ -5,7 +5,7 @@ import { and, asc, desc, eq, lte } from "drizzle-orm";
 import { db } from "@/lib/db/queries";
 import { agentSchedule, agentTask } from "@/lib/db/schema";
 
-import { nextRunAfter, isValidCron, isValidTimezone } from "./cron";
+import { isValidCron, isValidTimezone, nextRunAfter } from "./cron";
 
 /**
  * Turning a due schedule into exactly one task.
@@ -18,13 +18,13 @@ import { nextRunAfter, isValidCron, isValidTimezone } from "./cron";
  * it can also see - a lesson from the first run, which failed on exactly that.
  */
 
-export type MaterialiseResult = {
+export interface MaterialiseResult {
   created: number;
   advanced: number;
   skipped: number;
-};
+}
 
-export type ScheduleRecord = {
+export interface ScheduleRecord {
   id: string;
   organizationId: string;
   agentId?: string | null;
@@ -38,10 +38,13 @@ export type ScheduleRecord = {
   nextRunAt: Date | null;
   lastRunAt?: Date | null;
   createdBy: string;
-};
+}
 
 /** The next instant a schedule should fire, or null if its expression cannot fire again. */
-export function nextOccurrence(schedule: Pick<ScheduleRecord, "cronExpression" | "timezone">, from: Date): Date | null {
+export function nextOccurrence(
+  schedule: Pick<ScheduleRecord, "cronExpression" | "timezone">,
+  from: Date
+): Date | null {
   return nextRunAfter(schedule.cronExpression, from, schedule.timezone);
 }
 
@@ -52,10 +55,17 @@ export function nextOccurrence(schedule: Pick<ScheduleRecord, "cronExpression" |
  * Neither policy backfills every missed occurrence: a scheduler that was down for a week
  * should not wake up and launch a week of work.
  */
-export function slotFor(schedule: Pick<ScheduleRecord, "nextRunAt" | "missedRunPolicy">, now: Date): Date | null {
-  if (!schedule.nextRunAt) return null;
+export function slotFor(
+  schedule: Pick<ScheduleRecord, "nextRunAt" | "missedRunPolicy">,
+  now: Date
+): Date | null {
+  if (!schedule.nextRunAt) {
+    return null;
+  }
   const due = schedule.nextRunAt.getTime() <= now.getTime();
-  if (!due) return null;
+  if (!due) {
+    return null;
+  }
   return schedule.nextRunAt;
 }
 
@@ -72,8 +82,15 @@ export async function materialiseDueSchedules(input: {
     .from(agentSchedule)
     .where(
       input.organizationId
-        ? and(eq(agentSchedule.enabled, true), lte(agentSchedule.nextRunAt, now), eq(agentSchedule.organizationId, input.organizationId))
-        : and(eq(agentSchedule.enabled, true), lte(agentSchedule.nextRunAt, now))
+        ? and(
+            eq(agentSchedule.enabled, true),
+            lte(agentSchedule.nextRunAt, now),
+            eq(agentSchedule.organizationId, input.organizationId)
+          )
+        : and(
+            eq(agentSchedule.enabled, true),
+            lte(agentSchedule.nextRunAt, now)
+          )
     )
     .orderBy(asc(agentSchedule.nextRunAt))
     .limit(limit)) as ScheduleRecord[];
@@ -91,11 +108,13 @@ export async function materialiseDueSchedules(input: {
 
     // An expression that was edited into something impossible keeps its row and stops
     // firing, rather than being deleted: a schedule that vanishes is harder to notice.
-    if (!isValidCron(schedule.cronExpression) || !isValidTimezone(schedule.timezone)) {
+    if (
+      !isValidCron(schedule.cronExpression) ||
+      !isValidTimezone(schedule.timezone)
+    ) {
       skipped += 1;
       continue;
     }
-
 
     const inserted = await db
       .insert(agentTask)
@@ -111,11 +130,16 @@ export async function materialiseDueSchedules(input: {
         scheduledFor: slot,
         payload: { tool: schedule.tool },
       })
-      .onConflictDoNothing({ target: [agentTask.scheduleId, agentTask.scheduledFor] })
+      .onConflictDoNothing({
+        target: [agentTask.scheduleId, agentTask.scheduledFor],
+      })
       .returning({ id: agentTask.id });
 
-    if (inserted.length > 0) created += 1;
-    else skipped += 1; // another scheduler already materialised this slot
+    if (inserted.length > 0) {
+      created += 1;
+    } else {
+      skipped += 1; // another scheduler already materialised this slot
+    }
 
     const next = nextOccurrence(schedule, now);
 
@@ -125,7 +149,12 @@ export async function materialiseDueSchedules(input: {
       // silently never fires. The due slot still runs; the schedule then says why it stopped.
       await db
         .update(agentSchedule)
-        .set({ enabled: false, nextRunAt: null, lastRunAt: now, updatedAt: now })
+        .set({
+          enabled: false,
+          nextRunAt: null,
+          lastRunAt: now,
+          updatedAt: now,
+        })
         .where(eq(agentSchedule.id, schedule.id));
       advanced += 1;
       continue;
@@ -139,10 +168,17 @@ export async function materialiseDueSchedules(input: {
     const updated = await db
       .update(agentSchedule)
       .set({ nextRunAt: next, lastRunAt: now, updatedAt: now })
-      .where(and(eq(agentSchedule.id, schedule.id), lte(agentSchedule.nextRunAt, now)))
+      .where(
+        and(
+          eq(agentSchedule.id, schedule.id),
+          lte(agentSchedule.nextRunAt, now)
+        )
+      )
       .returning({ id: agentSchedule.id });
 
-    if (updated.length > 0) advanced += 1;
+    if (updated.length > 0) {
+      advanced += 1;
+    }
   }
 
   return { created, advanced, skipped };
@@ -159,19 +195,33 @@ export async function setScheduleEnabled(input: {
   const [existing] = (await db
     .select()
     .from(agentSchedule)
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(agentSchedule.id, input.scheduleId),
+        eq(agentSchedule.organizationId, input.organizationId)
+      )
+    )
     .limit(1)) as ScheduleRecord[];
 
-  if (!existing) return null;
+  if (!existing) {
+    return null;
+  }
 
   // Resuming recomputes from now, so a schedule paused for a month does not fire once per
   // missed day the moment it is resumed.
-  const nextRunAt = input.enabled ? nextOccurrence(existing, now) : existing.nextRunAt;
+  const nextRunAt = input.enabled
+    ? nextOccurrence(existing, now)
+    : existing.nextRunAt;
 
   const [row] = await db
     .update(agentSchedule)
     .set({ enabled: input.enabled, nextRunAt, updatedAt: now })
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(agentSchedule.id, input.scheduleId),
+        eq(agentSchedule.organizationId, input.organizationId)
+      )
+    )
     .returning();
 
   return (row ?? null) as ScheduleRecord | null;
@@ -186,8 +236,14 @@ export function upcomingOccurrences(
   const result: Date[] = [];
   let cursor = from;
   for (let i = 0; i < count; i += 1) {
-    const next = nextRunAfter(schedule.cronExpression, cursor, schedule.timezone);
-    if (!next) break;
+    const next = nextRunAfter(
+      schedule.cronExpression,
+      cursor,
+      schedule.timezone
+    );
+    if (!next) {
+      break;
+    }
     result.push(next);
     cursor = next;
   }
@@ -203,7 +259,7 @@ export function upcomingOccurrences(
  * skipped silently at run time, so neither is storable.
  */
 
-export type ScheduleInput = {
+export interface ScheduleInput {
   organizationId: string;
   title: string;
   instruction: string;
@@ -213,7 +269,7 @@ export type ScheduleInput = {
   agentId?: string | null;
   missedRunPolicy?: "skip" | "run_once";
   createdBy?: string;
-};
+}
 
 const DEFAULT_TOOL = "github_repo_inspect";
 
@@ -222,9 +278,13 @@ export function validateScheduleInput(input: {
   cronExpression: string;
   timezone?: string;
 }): { ok: true } | { ok: false; error: string } {
-  if (!isValidCron(input.cronExpression)) return { ok: false, error: "invalid_cron" };
+  if (!isValidCron(input.cronExpression)) {
+    return { ok: false, error: "invalid_cron" };
+  }
   const timezone = input.timezone ?? "Asia/Dubai";
-  if (!isValidTimezone(timezone)) return { ok: false, error: "invalid_timezone" };
+  if (!isValidTimezone(timezone)) {
+    return { ok: false, error: "invalid_timezone" };
+  }
   // An expression that parses but can never fire would create a schedule that looks live and
   // never runs. nextRunAfter already knows the answer, so the write is refused rather than
   // stored and disabled later.
@@ -234,13 +294,22 @@ export function validateScheduleInput(input: {
   return { ok: true };
 }
 
-export async function createSchedule(input: ScheduleInput): Promise<ScheduleRecord | { error: string }> {
-  const check = validateScheduleInput({ cronExpression: input.cronExpression, timezone: input.timezone });
-  if (!check.ok) return { error: check.error };
+export async function createSchedule(
+  input: ScheduleInput
+): Promise<ScheduleRecord | { error: string }> {
+  const check = validateScheduleInput({
+    cronExpression: input.cronExpression,
+    timezone: input.timezone,
+  });
+  if (!check.ok) {
+    return { error: check.error };
+  }
 
   const timezone = input.timezone ?? "Asia/Dubai";
   const next = nextRunAfter(input.cronExpression, Date.now(), timezone);
-  if (!next) return { error: "cron_never_fires" };
+  if (!next) {
+    return { error: "cron_never_fires" };
+  }
 
   const [row] = await db
     .insert(agentSchedule)
@@ -262,7 +331,10 @@ export async function createSchedule(input: ScheduleInput): Promise<ScheduleReco
   return row as unknown as ScheduleRecord;
 }
 
-export async function listSchedules(organizationId: string, limit = 50): Promise<ScheduleRecord[]> {
+export async function listSchedules(
+  organizationId: string,
+  limit = 50
+): Promise<ScheduleRecord[]> {
   const rows = await db
     .select()
     .from(agentSchedule)
@@ -272,11 +344,19 @@ export async function listSchedules(organizationId: string, limit = 50): Promise
   return rows as unknown as ScheduleRecord[];
 }
 
-export async function getSchedule(input: { organizationId: string; scheduleId: string }): Promise<ScheduleRecord | null> {
+export async function getSchedule(input: {
+  organizationId: string;
+  scheduleId: string;
+}): Promise<ScheduleRecord | null> {
   const [row] = await db
     .select()
     .from(agentSchedule)
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(agentSchedule.id, input.scheduleId),
+        eq(agentSchedule.organizationId, input.organizationId)
+      )
+    )
     .limit(1);
   return (row as unknown as ScheduleRecord) ?? null;
 }
@@ -291,21 +371,46 @@ export async function getSchedule(input: { organizationId: string; scheduleId: s
 export async function updateSchedule(input: {
   organizationId: string;
   scheduleId: string;
-  patch: Partial<Pick<ScheduleInput, "title" | "instruction" | "cronExpression" | "timezone" | "tool" | "missedRunPolicy">>;
+  patch: Partial<
+    Pick<
+      ScheduleInput,
+      | "title"
+      | "instruction"
+      | "cronExpression"
+      | "timezone"
+      | "tool"
+      | "missedRunPolicy"
+    >
+  >;
 }): Promise<ScheduleRecord | { error: string } | null> {
-  const current = await getSchedule({ organizationId: input.organizationId, scheduleId: input.scheduleId });
-  if (!current) return null;
-
-  const cronExpression = input.patch.cronExpression?.trim() ?? current.cronExpression;
-  const timezone = input.patch.timezone ?? current.timezone;
-
-  if (input.patch.cronExpression !== undefined || input.patch.timezone !== undefined) {
-    const check = validateScheduleInput({ cronExpression, timezone });
-    if (!check.ok) return { error: check.error };
+  const current = await getSchedule({
+    organizationId: input.organizationId,
+    scheduleId: input.scheduleId,
+  });
+  if (!current) {
+    return null;
   }
 
-  const retimed = input.patch.cronExpression !== undefined || input.patch.timezone !== undefined;
-  const next = retimed ? nextRunAfter(cronExpression, Date.now(), timezone) : current.nextRunAt;
+  const cronExpression =
+    input.patch.cronExpression?.trim() ?? current.cronExpression;
+  const timezone = input.patch.timezone ?? current.timezone;
+
+  if (
+    input.patch.cronExpression !== undefined ||
+    input.patch.timezone !== undefined
+  ) {
+    const check = validateScheduleInput({ cronExpression, timezone });
+    if (!check.ok) {
+      return { error: check.error };
+    }
+  }
+
+  const retimed =
+    input.patch.cronExpression !== undefined ||
+    input.patch.timezone !== undefined;
+  const next = retimed
+    ? nextRunAfter(cronExpression, Date.now(), timezone)
+    : current.nextRunAt;
 
   const [row] = await db
     .update(agentSchedule)
@@ -319,7 +424,12 @@ export async function updateSchedule(input: {
       nextRunAt: next,
       updatedAt: new Date(),
     })
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(agentSchedule.id, input.scheduleId),
+        eq(agentSchedule.organizationId, input.organizationId)
+      )
+    )
     .returning();
 
   return row as unknown as ScheduleRecord;
@@ -331,10 +441,18 @@ export async function updateSchedule(input: {
  * Its tasks stay. They are execution history, and deleting the record of work that ran
  * would make the history disagree with what happened. Only the schedule is removed.
  */
-export async function deleteSchedule(input: { organizationId: string; scheduleId: string }): Promise<boolean> {
+export async function deleteSchedule(input: {
+  organizationId: string;
+  scheduleId: string;
+}): Promise<boolean> {
   const rows = await db
     .delete(agentSchedule)
-    .where(and(eq(agentSchedule.id, input.scheduleId), eq(agentSchedule.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(agentSchedule.id, input.scheduleId),
+        eq(agentSchedule.organizationId, input.organizationId)
+      )
+    )
     .returning({ id: agentSchedule.id });
   return rows.length > 0;
 }
@@ -344,7 +462,15 @@ export async function scheduleHistory(input: {
   organizationId: string;
   scheduleId: string;
   limit?: number;
-}): Promise<Array<{ id: string; status: string; scheduledFor: string | null; createdAt: string; title: string }>> {
+}): Promise<
+  Array<{
+    id: string;
+    status: string;
+    scheduledFor: string | null;
+    createdAt: string;
+    title: string;
+  }>
+> {
   const rows = await db
     .select({
       id: agentTask.id,
@@ -354,7 +480,12 @@ export async function scheduleHistory(input: {
       title: agentTask.title,
     })
     .from(agentTask)
-    .where(and(eq(agentTask.scheduleId, input.scheduleId), eq(agentTask.organizationId, input.organizationId)))
+    .where(
+      and(
+        eq(agentTask.scheduleId, input.scheduleId),
+        eq(agentTask.organizationId, input.organizationId)
+      )
+    )
     .orderBy(desc(agentTask.scheduledFor))
     .limit(Math.min(Math.max(input.limit ?? 20, 1), 100));
 

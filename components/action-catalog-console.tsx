@@ -11,9 +11,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
  * into a finished one, so "waiting for the worker" is said plainly when that is the truth.
  */
 
-type Localized = { ar: string; en: string };
+interface Localized {
+  ar: string;
+  en: string;
+}
 
-type ActionInput = {
+interface ActionInput {
   key: string;
   type: "text" | "repo" | "url" | "number";
   required: boolean;
@@ -21,9 +24,9 @@ type ActionInput = {
   help: Localized;
   placeholder?: string;
   pattern?: string;
-};
+}
 
-type Action = {
+interface Action {
   id: string;
   version: number;
   category: string;
@@ -38,17 +41,25 @@ type Action = {
   outputs: Localized[];
   executable: boolean;
   ready: boolean;
-};
+}
 
-type Project = { id: string; name: string };
-type ProjectAgent = { id: string; displayName: string; status: string; allowedTools?: string[] | null };
-type TaskDetail = {
+interface Project {
+  id: string;
+  name: string;
+}
+interface ProjectAgent {
+  id: string;
+  displayName: string;
+  status: string;
+  allowedTools?: string[] | null;
+}
+interface TaskDetail {
   task: { id: string; title: string; status: string };
   line: string;
   evidence: { present: boolean; tool: string | null; summary: unknown };
   error: string | null;
-};
-type RunResult = {
+}
+interface RunResult {
   taskId: string;
   status: string;
   approvalRequired: boolean;
@@ -56,7 +67,7 @@ type RunResult = {
   agent: { id: string; displayName: string };
   action: { id: string; version: number };
   tool: string;
-};
+}
 
 const CATEGORIES: { id: string; ar: string; en: string }[] = [
   { id: "all", ar: "الكل", en: "All" },
@@ -68,14 +79,25 @@ const CATEGORIES: { id: string; ar: string; en: string }[] = [
   { id: "creative", ar: "الاستوديو الإبداعي", en: "Creative studio" },
 ];
 
-const TERMINAL = new Set(["completed", "failed", "cancelled", "canceled", "rejected", "timed_out"]);
+const TERMINAL = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "canceled",
+  "rejected",
+  "timed_out",
+]);
 
 async function call<T>(url: string, init?: RequestInit) {
   const response = await fetch(url, {
     ...init,
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
-  const body = (await response.json().catch(() => ({}))) as T & { error?: string; detail?: string; reason?: string };
+  const body = (await response.json().catch(() => ({}))) as T & {
+    error?: string;
+    detail?: string;
+    reason?: string;
+  };
   return { ok: response.ok, status: response.status, body };
 }
 
@@ -99,16 +121,20 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
       call<{ actions: Action[] }>("/api/actions"),
       call<{ projects: Project[] }>("/api/workspace/projects"),
     ]);
-    if (catalog.ok) setActions(catalog.body.actions ?? []);
+    if (catalog.ok) {
+      setActions(catalog.body.actions ?? []);
+    }
     if (projectList.ok) {
       setProjects(projectList.body.projects ?? []);
-      setProjectId((current) => current || (projectList.body.projects?.[0]?.id ?? ""));
+      setProjectId(
+        (current) => current || (projectList.body.projects?.[0]?.id ?? "")
+      );
     }
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    void load();
+    load();
   }, [load]);
 
   // Which agents on the chosen project could take each action is decided by the server's own
@@ -118,8 +144,10 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
       setAgents([]);
       return;
     }
-    void (async () => {
-      const result = await call<{ agents: ProjectAgent[] }>(`/api/workspace/projects/${projectId}/agents`);
+    (async () => {
+      const result = await call<{ agents: ProjectAgent[] }>(
+        `/api/workspace/projects/${projectId}/agents`
+      );
       setAgents(result.ok ? (result.body.agents ?? []) : []);
     })();
   }, [projectId]);
@@ -127,11 +155,16 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
   const openAction = actions.find((action) => action.id === openId) ?? null;
 
   const eligibleAgent = useMemo(() => {
-    if (!openAction) return null;
+    if (!openAction) {
+      return null;
+    }
     const tool = openAction.requiredTools[0];
     return (
       agents.find(
-        (agent) => agent.status === "active" && Array.isArray(agent.allowedTools) && agent.allowedTools.includes(tool)
+        (agent) =>
+          agent.status === "active" &&
+          Array.isArray(agent.allowedTools) &&
+          agent.allowedTools.includes(tool)
       ) ?? null
     );
   }, [agents, openAction]);
@@ -139,9 +172,19 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return actions.filter((action) => {
-      if (category !== "all" && action.category !== category) return false;
-      if (!needle) return true;
-      return [action.title.ar, action.title.en, action.description.ar, action.description.en, action.id]
+      if (category !== "all" && action.category !== category) {
+        return false;
+      }
+      if (!needle) {
+        return true;
+      }
+      return [
+        action.title.ar,
+        action.title.en,
+        action.description.ar,
+        action.description.en,
+        action.id,
+      ]
         .join(" ")
         .toLowerCase()
         .includes(needle);
@@ -157,7 +200,9 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
   };
 
   const execute = async () => {
-    if (!openAction) return;
+    if (!openAction) {
+      return;
+    }
     setRunning(true);
     setMessage(null);
     setRun(null);
@@ -169,7 +214,9 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
     });
     setRunning(false);
     if (!result.ok) {
-      setMessage(`${result.body.error ?? "could_not_run"}${result.body.detail ? ` — ${result.body.detail}` : ""}`);
+      setMessage(
+        `${result.body.error ?? "could_not_run"}${result.body.detail ? ` — ${result.body.detail}` : ""}`
+      );
       return;
     }
     setRun(result.body);
@@ -177,10 +224,16 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
     // Read the real task back until it reaches a terminal state. No invented progress: if the
     // worker has not claimed it, the panel says it is waiting.
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      const state = await call<TaskDetail>(`/api/agents/tasks/${result.body.taskId}`);
-      if (!state.ok) break;
+      const state = await call<TaskDetail>(
+        `/api/agents/tasks/${result.body.taskId}`
+      );
+      if (!state.ok) {
+        break;
+      }
       setDetail(state.body);
-      if (TERMINAL.has(state.body.task.status)) break;
+      if (TERMINAL.has(state.body.task.status)) {
+        break;
+      }
       await new Promise((resolve) => setTimeout(resolve, 3000));
     }
   };
@@ -215,14 +268,19 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
 
       {loading ? <p className="text-xs opacity-60">…</p> : null}
       {!loading && visible.length === 0 ? (
-        <p className="text-xs opacity-60">لا إجراء يطابق بحثك / No action matches your search.</p>
+        <p className="text-xs opacity-60">
+          لا إجراء يطابق بحثك / No action matches your search.
+        </p>
       ) : null}
 
       <ul className="flex flex-col gap-2">
         {visible.map((action) => {
           const available = action.executable;
           return (
-            <li className="rounded-lg border border-black/10 p-3 dark:border-white/15" key={action.id}>
+            <li
+              className="rounded-lg border border-black/10 p-3 dark:border-white/15"
+              key={action.id}
+            >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="text-sm font-semibold">{action.title.ar}</h3>
@@ -239,11 +297,11 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
                         : "bg-black/10 text-black/60 dark:bg-white/10 dark:text-white/60"
                     }`}
                   >
-                    {!available
-                      ? "غير متاح بعد / Not available yet"
-                      : action.ready
+                    {available
+                      ? action.ready
                         ? "جاهز / Ready"
-                        : "يحتاج وكيلًا بالأداة / Needs an agent with the tool"}
+                        : "يحتاج وكيلًا بالأداة / Needs an agent with the tool"
+                      : "غير متاح بعد / Not available yet"}
                   </span>
                   <span className="opacity-60">v{action.version}</span>
                 </div>
@@ -251,21 +309,33 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
 
               <dl className="mt-2 grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
                 <div>
-                  <dt className="inline font-medium opacity-70">الأداة / Tool: </dt>
+                  <dt className="inline font-medium opacity-70">
+                    الأداة / Tool:{" "}
+                  </dt>
                   <dd className="inline">{action.requiredTools.join(", ")}</dd>
                 </div>
                 <div>
-                  <dt className="inline font-medium opacity-70">التكاملات / Integrations: </dt>
-                  <dd className="inline">{action.requiredIntegrations.join(", ") || "—"}</dd>
+                  <dt className="inline font-medium opacity-70">
+                    التكاملات / Integrations:{" "}
+                  </dt>
+                  <dd className="inline">
+                    {action.requiredIntegrations.join(", ") || "—"}
+                  </dd>
                 </div>
                 <div>
-                  <dt className="inline font-medium opacity-70">الدور / Role: </dt>
+                  <dt className="inline font-medium opacity-70">
+                    الدور / Role:{" "}
+                  </dt>
                   <dd className="inline">{action.responsibleRole}</dd>
                 </div>
                 <div>
-                  <dt className="inline font-medium opacity-70">الموافقة / Approval: </dt>
+                  <dt className="inline font-medium opacity-70">
+                    الموافقة / Approval:{" "}
+                  </dt>
                   <dd className="inline">
-                    {action.approval === "required" ? "مطلوبة / required" : "غير مطلوبة / not required"}
+                    {action.approval === "required"
+                      ? "مطلوبة / required"
+                      : "غير مطلوبة / not required"}
                   </dd>
                 </div>
               </dl>
@@ -283,31 +353,39 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
               {openId === action.id ? (
                 <div className="mt-3 flex flex-col gap-2 border-t border-black/10 pt-3 dark:border-white/10">
                   <div>
-                    <h4 className="text-xs font-semibold opacity-70">الخطوات / What it does</h4>
+                    <h4 className="text-xs font-semibold opacity-70">
+                      الخطوات / What it does
+                    </h4>
                     <ol className="list-inside list-decimal text-xs">
-                      {action.workflow.map((step, index) => (
-                        <li key={index}>{step.ar}</li>
+                      {action.workflow.map((step) => (
+                        <li key={step.en}>{step.ar}</li>
                       ))}
                     </ol>
                   </div>
                   <div>
-                    <h4 className="text-xs font-semibold opacity-70">المخرجات / Outputs</h4>
+                    <h4 className="text-xs font-semibold opacity-70">
+                      المخرجات / Outputs
+                    </h4>
                     <ul className="list-inside list-disc text-xs">
-                      {action.outputs.map((output, index) => (
-                        <li key={index}>{output.ar}</li>
+                      {action.outputs.map((output) => (
+                        <li key={output.en}>{output.ar}</li>
                       ))}
                     </ul>
                   </div>
 
                   <label className="text-xs">
-                    <span className="mb-1 block font-semibold opacity-70">المشروع / Project</span>
+                    <span className="mb-1 block font-semibold opacity-70">
+                      المشروع / Project
+                    </span>
                     <select
                       aria-label="Project"
                       className="w-full rounded-md border border-black/15 px-2 py-1 text-sm dark:border-white/20 dark:bg-transparent"
                       onChange={(event) => setProjectId(event.target.value)}
                       value={projectId}
                     >
-                      <option value="">— اختر مشروعًا / Choose a project —</option>
+                      <option value="">
+                        — اختر مشروعًا / Choose a project —
+                      </option>
                       {projects.map((project) => (
                         <option key={project.id} value={project.id}>
                           {project.name}
@@ -319,19 +397,25 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
                   {action.inputs.map((input) => (
                     <label className="text-xs" key={input.key}>
                       <span className="mb-1 block font-semibold opacity-70">
-                        {input.label.ar} <span className="opacity-60">/ {input.label.en}</span>
+                        {input.label.ar}{" "}
+                        <span className="opacity-60">/ {input.label.en}</span>
                         {input.required ? " *" : ""}
                       </span>
                       <input
                         aria-label={input.label.en}
                         className="w-full rounded-md border border-black/15 px-2 py-1 text-sm dark:border-white/20 dark:bg-transparent"
                         onChange={(event) =>
-                          setInputs((current) => ({ ...current, [input.key]: event.target.value }))
+                          setInputs((current) => ({
+                            ...current,
+                            [input.key]: event.target.value,
+                          }))
                         }
                         placeholder={input.placeholder ?? ""}
                         value={inputs[input.key] ?? ""}
                       />
-                      <span className="mt-1 block opacity-60">{input.help.ar}</span>
+                      <span className="mt-1 block opacity-60">
+                        {input.help.ar}
+                      </span>
                     </label>
                   ))}
 
@@ -346,15 +430,24 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
 
                   <button
                     className="w-fit rounded-md bg-[#2E86AB] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                    disabled={running || !canManage || !action.executable || !projectId || !eligibleAgent}
+                    disabled={
+                      running ||
+                      !canManage ||
+                      !action.executable ||
+                      !projectId ||
+                      !eligibleAgent
+                    }
                     onClick={execute}
                     type="button"
                   >
                     {running ? "جارٍ الإنشاء… / Creating…" : "تشغيل / Run"}
                   </button>
-                  {!canManage ? (
-                    <p className="text-xs opacity-60">التشغيل يحتاج صلاحية مالك أو مدير / Running needs owner or admin.</p>
-                  ) : null}
+                  {canManage ? null : (
+                    <p className="text-xs opacity-60">
+                      التشغيل يحتاج صلاحية مالك أو مدير / Running needs owner or
+                      admin.
+                    </p>
+                  )}
                 </div>
               ) : null}
             </li>
@@ -366,22 +459,32 @@ export function ActionCatalogConsole({ canManage }: { canManage: boolean }) {
 
       {run ? (
         <section className="rounded-lg border border-black/10 p-3 text-xs dark:border-white/15">
-          <h3 className="mb-1 text-sm font-semibold">حالة التنفيذ / Run status</h3>
+          <h3 className="mb-1 text-sm font-semibold">
+            حالة التنفيذ / Run status
+          </h3>
           <p>
-            المهمة / Task: <span className="font-mono">{run.taskId.slice(0, 8)}</span> · {run.project.name} ·{" "}
-            {run.agent.displayName} · {run.tool}
+            المهمة / Task:{" "}
+            <span className="font-mono">{run.taskId.slice(0, 8)}</span> ·{" "}
+            {run.project.name} · {run.agent.displayName} · {run.tool}
           </p>
           {detail ? (
             <>
               <p className="mt-1">
-                الحالة / State: <span className="font-semibold">{detail.task.status}</span>
+                الحالة / State:{" "}
+                <span className="font-semibold">{detail.task.status}</span>
                 {detail.line ? ` — ${detail.line}` : ""}
               </p>
-              {detail.error ? <p className="mt-1 text-rose-600">خطأ / Error: {detail.error}</p> : null}
+              {detail.error ? (
+                <p className="mt-1 text-rose-600">
+                  خطأ / Error: {detail.error}
+                </p>
+              ) : null}
               {detail.evidence.present ? (
                 <details className="mt-1">
-                  <summary className="cursor-pointer opacity-70">الدليل / Evidence</summary>
-                  <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-black/5 p-2 text-[11px] dark:bg-white/10">
+                  <summary className="cursor-pointer opacity-70">
+                    الدليل / Evidence
+                  </summary>
+                  <pre className="mt-1 max-h-56 overflow-auto rounded bg-black/5 p-2 text-[11px] whitespace-pre-wrap dark:bg-white/10">
                     {JSON.stringify(detail.evidence.summary, null, 2)}
                   </pre>
                 </details>

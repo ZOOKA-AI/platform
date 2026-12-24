@@ -1,7 +1,4 @@
 import { NextResponse } from "next/server";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
-import { requestIdFrom } from "@/lib/http/request-id";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   Base44AgentError,
@@ -19,6 +16,9 @@ import {
   settleWorkspaceUsageReservation,
   type UsageReservation,
 } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { requestIdFrom } from "@/lib/http/request-id";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { getQuotaStatus } from "@/lib/saas/quota-utils";
 
@@ -36,7 +36,6 @@ function isAgentAccessAllowed(role: string) {
   }
   return role === "owner" || role === "admin";
 }
-
 
 async function GETImpl() {
   const context = await getWorkspaceContext();
@@ -69,9 +68,11 @@ async function POSTImpl(request: Request): Promise<Response> {
   if (!context) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const inWorkspace = <T,>(work: () => Promise<T>) => runInTenantPhase(
-    { organizationId: context.organizationId, userId: context.user.id }, work
-  );
+  const inWorkspace = <T>(work: () => Promise<T>) =>
+    runInTenantPhase(
+      { organizationId: context.organizationId, userId: context.user.id },
+      work
+    );
 
   let message = "";
   try {
@@ -92,8 +93,15 @@ async function POSTImpl(request: Request): Promise<Response> {
     return NextResponse.json({ error: "role_required" }, { status: 403 });
   }
 
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, inWorkspace);
-  const agentRunsLimit = getQuotaStatus(entitlements.plan, "agent_run", 0).limit;
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    inWorkspace
+  );
+  const agentRunsLimit = getQuotaStatus(
+    entitlements.plan,
+    "agent_run",
+    0
+  ).limit;
 
   // Entitlements already resolve active subscriptions and grants to their
   // effective plan. canUseAgentMode also includes remaining allowance, so use
@@ -124,10 +132,17 @@ async function POSTImpl(request: Request): Promise<Response> {
         limit: entitlements.messagesLimit,
       });
       if (!message.allowed) {
-        return { allowed: false as const, response: NextResponse.json(
-          { error: "quota_exhausted", used: message.used, limit: entitlements.messagesLimit },
-          { status: 402 }
-        ) };
+        return {
+          allowed: false as const,
+          response: NextResponse.json(
+            {
+              error: "quota_exhausted",
+              used: message.used,
+              limit: entitlements.messagesLimit,
+            },
+            { status: 402 }
+          ),
+        };
       }
       const agent = await reserveWorkspaceUsage({
         organizationId: context.organizationId,
@@ -141,14 +156,27 @@ async function POSTImpl(request: Request): Promise<Response> {
           reservationId: message.reservationId,
           outcome: "void",
         });
-        return { allowed: false as const, response: NextResponse.json(
-          { error: "quota_exhausted", feature: "agent_run", used: agent.used, limit: agentRunsLimit },
-          { status: 402 }
-        ) };
+        return {
+          allowed: false as const,
+          response: NextResponse.json(
+            {
+              error: "quota_exhausted",
+              feature: "agent_run",
+              used: agent.used,
+              limit: agentRunsLimit,
+            },
+            { status: 402 }
+          ),
+        };
       }
-      return { allowed: true as const, reservations: [message, agent] as const };
+      return {
+        allowed: true as const,
+        reservations: [message, agent] as const,
+      };
     });
-    if (!admission.allowed) return admission.response;
+    if (!admission.allowed) {
+      return admission.response;
+    }
     [messageReservation, agentReservation] = admission.reservations;
 
     const session = await ensureBase44Session({
@@ -213,13 +241,17 @@ async function POSTImpl(request: Request): Promise<Response> {
     // while recording the accounting failure for repair.
     const outcome = answered ? "keep" : "void";
     for (const reservation of [messageReservation, agentReservation]) {
-      if (!reservation?.allowed) continue;
+      if (!reservation?.allowed) {
+        continue;
+      }
       try {
-        await inWorkspace(() => settleWorkspaceUsageReservation({
-          organizationId: context.organizationId,
-          reservationId: reservation.reservationId,
-          outcome,
-        }));
+        await inWorkspace(() =>
+          settleWorkspaceUsageReservation({
+            organizationId: context.organizationId,
+            reservationId: reservation.reservationId,
+            outcome,
+          })
+        );
       } catch (error) {
         console.error("Failed to settle Base44 usage reservation", {
           organizationId: context.organizationId,

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { db } from "@/lib/db/queries";
-import * as schema from "@/lib/db/schema";
+import { studioAsset as schemaStudioAsset } from "@/lib/db/schema";
 import { getAsset, inspect, StudioError } from "@/lib/studio/media";
 import {
   assertDurableStorageConfigured,
@@ -54,11 +54,23 @@ function pythonBinary(): string {
 let engineCache: { ready: boolean; detail: string } | null = null;
 
 /** Whether the engine is installed, checked once per process and reported honestly when absent. */
-export async function backgroundEngineStatus(): Promise<{ ready: boolean; detail: string }> {
-  if (engineCache) return engineCache;
+export async function backgroundEngineStatus(): Promise<{
+  ready: boolean;
+  detail: string;
+}> {
+  if (engineCache) {
+    return engineCache;
+  }
   try {
-    const { stdout } = await run(pythonBinary(), ["-c", "import rembg, PIL; print('ok')"], { timeout: 60_000 });
-    engineCache = { ready: stdout.trim() === "ok", detail: "rembg (MIT) with U2Net (Apache-2.0)" };
+    const { stdout } = await run(
+      pythonBinary(),
+      ["-c", "import rembg, PIL; print('ok')"],
+      { timeout: 60_000 }
+    );
+    engineCache = {
+      ready: stdout.trim() === "ok",
+      detail: "rembg (MIT) with U2Net (Apache-2.0)",
+    };
   } catch {
     engineCache = {
       ready: false,
@@ -69,11 +81,21 @@ export async function backgroundEngineStatus(): Promise<{ ready: boolean; detail
 }
 
 export function resolveModel(requested?: string | null): SegmentationModel {
-  const name = (requested ?? process.env.STUDIO_SEGMENTATION_MODEL ?? "u2net") as SegmentationModel;
+  const name = (requested ??
+    process.env.STUDIO_SEGMENTATION_MODEL ??
+    "u2net") as SegmentationModel;
   const entry = SEGMENTATION_MODELS[name];
-  if (!entry) throw new StudioError("unknown_model", name);
-  if (!entry.commercial && process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL !== "1") {
-    throw new StudioError("license_not_commercial", `${name} is ${entry.license}`);
+  if (!entry) {
+    throw new StudioError("unknown_model", name);
+  }
+  if (
+    !entry.commercial &&
+    process.env.STUDIO_ALLOW_NONCOMMERCIAL_MODEL !== "1"
+  ) {
+    throw new StudioError(
+      "license_not_commercial",
+      `${name} is ${entry.license}`
+    );
   }
   return name;
 }
@@ -93,18 +115,28 @@ export async function removeBackground(input: {
   projectId?: string | null;
 }) {
   const source = await getAsset(input.organizationId, input.assetId);
-  if (!source) throw new StudioError("asset_not_found");
-  if (source.kind !== "image") throw new StudioError("not_an_image");
+  if (!source) {
+    throw new StudioError("asset_not_found");
+  }
+  if (source.kind !== "image") {
+    throw new StudioError("not_an_image");
+  }
 
   const engine = await backgroundEngineStatus();
-  if (!engine.ready) throw new StudioError("engine_missing", engine.detail);
+  if (!engine.ready) {
+    throw new StudioError("engine_missing", engine.detail);
+  }
   const model = resolveModel(input.model);
 
   assertDurableStorageConfigured();
 
   const outId = randomUUID();
   const produced = await withScratch(async (directory) => {
-    const sourcePath = await materialize(source.storagePath, directory, "source");
+    const sourcePath = await materialize(
+      source.storagePath,
+      directory,
+      "source"
+    );
     const outPath = join(directory, `${outId}.png`);
 
     const script = join(process.cwd(), "scripts/studio/remove_bg.py");
@@ -142,7 +174,7 @@ export async function removeBackground(input: {
   });
   const { details, bytes, cornerAlpha, centreAlpha } = produced;
   const [row] = await db
-    .insert(schema.studioAsset)
+    .insert(schemaStudioAsset)
     .values({
       id: outId,
       organizationId: input.organizationId,
@@ -185,4 +217,3 @@ export async function alphaCoverage(path: string): Promise<number | null> {
     return null;
   }
 }
-

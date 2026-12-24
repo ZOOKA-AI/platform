@@ -108,8 +108,8 @@
 /* Voice and live-session triggers are shared elsewhere. Enlarge their touch
    targets here without altering those components or their dialogs. */
 .extras > button,
-.extras > span > button,
 .end > button,
+.extras > span > button,
 .end > span > button {
   min-width: 2.5rem;
   height: 2.5rem;

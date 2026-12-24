@@ -16,7 +16,12 @@ describe("journey report", () => {
       "connection",
       "success",
     ]);
-    expect(report.steps.map((s) => s.fromPrevious)).toEqual([null, 0.2, 0.25, 0.6]);
+    expect(report.steps.map((s) => s.fromPrevious)).toEqual([
+      null,
+      0.2,
+      0.25,
+      0.6,
+    ]);
     expect(report.demoMessages).toBe(640);
   });
 

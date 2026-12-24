@@ -8,10 +8,10 @@ import {
   encryptGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/crypto";
 
-export type N8nCredentials = {
+export interface N8nCredentials {
   baseUrl: string;
   apiKey: string;
-};
+}
 
 function getEncryptionKey(): string | null {
   const key =
@@ -27,7 +27,9 @@ export function normalizeN8nBaseUrl(input: string): string | null {
     return null;
   }
   try {
-    const url = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+    const url = new URL(
+      trimmed.includes("://") ? trimmed : `https://${trimmed}`
+    );
     if (url.protocol !== "https:") {
       return null;
     }

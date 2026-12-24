@@ -10,13 +10,16 @@ vi.mock("@/lib/agents/auth", () => ({
   unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
 }));
 vi.mock("@/lib/auth/workspace", () => ({ getWorkspaceContext: mocks.context }));
-vi.mock("@/lib/db/request-tenant", () => ({ withRequestTenantHandler: (handler: unknown) => handler }));
+vi.mock("@/lib/db/request-tenant", () => ({
+  withRequestTenantHandler: (handler: unknown) => handler,
+}));
 vi.mock("@/lib/db/skills", () => ({ listWorkspaceSkills: mocks.skills }));
 
-const request = (skills: string[]) => new Request("https://example.test/api/workspace/skills/fusion/preflight", {
-  method: "POST",
-  body: JSON.stringify({ skills }),
-});
+const request = (skills: string[]) =>
+  new Request("https://example.test/api/workspace/skills/fusion/preflight", {
+    method: "POST",
+    body: JSON.stringify({ skills }),
+  });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -32,7 +35,10 @@ describe("workspace skill fusion validation", () => {
   it("validates ordered enabled skills only in the caller workspace", async () => {
     const response = await POST(request(["research", "design"]));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ skills: ["research", "design"], status: "validated" });
+    expect(await response.json()).toEqual({
+      skills: ["research", "design"],
+      status: "validated",
+    });
     expect(mocks.skills).toHaveBeenCalledExactlyOnceWith("workspace-a");
   });
 

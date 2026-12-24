@@ -1,12 +1,12 @@
-import { Suspense } from "react";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { McpKeysManager } from "@/components/mcp-keys-manager";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { listMcpKeys } from "@/lib/db/mcp-keys";
-import { MCP_TOOL_CATALOG } from "@/lib/mcp/catalog";
+import { withTenantPage } from "@/lib/db/request-tenant";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import { MCP_TOOL_CATALOG } from "@/lib/mcp/catalog";
 
 export const metadata: Metadata = {
   title: "MCP",
@@ -39,7 +39,7 @@ async function McpSettingsContent() {
       style={{ fontFamily: fontOf(lang) }}
     >
       <header className="flex flex-col gap-2">
-        <h1 className="font-semibold text-2xl">
+        <h1 className="text-2xl font-semibold">
           {ar ? "ربط MCP" : "MCP connection"}
         </h1>
         <p className="text-muted-foreground">
@@ -51,11 +51,12 @@ async function McpSettingsContent() {
 
       <McpKeysManager initialKeys={keys} lang={lang} />
 
-      <section className="flex flex-col gap-2 rounded-2xl border bg-muted/30 p-5 text-sm">
+      <section className="bg-muted/30 flex flex-col gap-2 rounded-2xl border p-5 text-sm">
         <h2 className="font-semibold">
-          {ar ? "الأدوات المتاحة" : "Available tools"} ({MCP_TOOL_CATALOG.length})
+          {ar ? "الأدوات المتاحة" : "Available tools"} (
+          {MCP_TOOL_CATALOG.length})
         </h2>
-        <ul className="flex flex-col gap-1 text-muted-foreground">
+        <ul className="text-muted-foreground flex flex-col gap-1">
           {MCP_TOOL_CATALOG.map((tool) => (
             <li key={tool.name}>
               • <code dir="ltr">{tool.name}</code> — {ar ? tool.ar : tool.en} (

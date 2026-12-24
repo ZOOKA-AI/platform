@@ -8,13 +8,13 @@ import { db } from "@/lib/db/queries";
  * تكرار خارجي حتى لا يُنشر المنشور مرتين عند إعادة محاولة n8n.
  */
 
-export type PublishRow = {
+export interface PublishRow {
   id: string;
   channel: string;
   status: string;
   providerId: string | null;
   error: string | null;
-};
+}
 
 export async function enqueuePublish({
   organizationId,

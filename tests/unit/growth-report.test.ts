@@ -13,7 +13,13 @@ const funnel = {
     { source: "unknown", signups: 20, activated: 9, activeLast7d: 1 },
     { source: "youtube", signups: 5, activated: 0, activeLast7d: 0 },
   ],
-  totals: { signups: 35, activated: 13, activeLast7d: 3, unattributedSignups: 20, unknownSignupDate: 7 },
+  totals: {
+    signups: 35,
+    activated: 13,
+    activeLast7d: 3,
+    unattributedSignups: 20,
+    unknownSignupDate: 7,
+  },
 };
 
 function call(headers: Record<string, string> = {}, body?: string) {
@@ -41,7 +47,13 @@ describe("buildGrowthReport", () => {
     const report = buildGrowthReport({
       days: 7,
       rows: [],
-      totals: { signups: 0, activated: 0, activeLast7d: 0, unattributedSignups: 0, unknownSignupDate: 0 },
+      totals: {
+        signups: 0,
+        activated: 0,
+        activeLast7d: 0,
+        unattributedSignups: 0,
+        unknownSignupDate: 0,
+      },
     });
     expect(report.totals.activationRate).toBeNull();
     expect(report.bestChannel).toBeNull();
@@ -55,7 +67,14 @@ describe("parseReportDays", () => {
     expect(parseReportDays({ days: 7 })).toBe(7);
   });
   it("refuses anything else", () => {
-    for (const bad of [{ days: 0 }, { days: 366 }, { days: 1.5 }, { days: "7" }, [], "x"]) {
+    for (const bad of [
+      { days: 0 },
+      { days: 366 },
+      { days: 1.5 },
+      { days: "7" },
+      [],
+      "x",
+    ]) {
       expect(parseReportDays(bad)).toBeNull();
     }
   });
@@ -78,7 +97,11 @@ describe("POST /api/integrations/n8n/growth/report", () => {
 
   it("401 on a missing, wrong or prefix secret, without reading the database", async () => {
     vi.stubEnv("N8N_GROWTH_REPORT_SECRET", "report-secret-value");
-    const attempts: Record<string, string>[] = [{}, { "x-n8n-secret": "wrong" }, { "x-n8n-secret": "report-secret" }];
+    const attempts: Record<string, string>[] = [
+      {},
+      { "x-n8n-secret": "wrong" },
+      { "x-n8n-secret": "report-secret" },
+    ];
     for (const headers of attempts) {
       expect((await call(headers)).status).toBe(401);
     }
@@ -88,7 +111,9 @@ describe("POST /api/integrations/n8n/growth/report", () => {
   it("does not accept the publishing secret", async () => {
     vi.stubEnv("N8N_GROWTH_REPORT_SECRET", "report-secret-value");
     vi.stubEnv("N8N_WEBHOOK_SECRET", "publish-secret-value");
-    expect((await call({ "x-n8n-secret": "publish-secret-value" })).status).toBe(401);
+    expect(
+      (await call({ "x-n8n-secret": "publish-secret-value" })).status
+    ).toBe(401);
   });
 
   it("400 on a malformed body or out-of-range days", async () => {
@@ -100,10 +125,16 @@ describe("POST /api/integrations/n8n/growth/report", () => {
 
   it("200 with the aggregate report", async () => {
     vi.stubEnv("N8N_GROWTH_REPORT_SECRET", "report-secret-value");
-    const response = await call({ "x-n8n-secret": "report-secret-value" }, JSON.stringify({ days: 14 }));
+    const response = await call(
+      { "x-n8n-secret": "report-secret-value" },
+      JSON.stringify({ days: 14 })
+    );
     expect(response.status).toBe(200);
     expect(getGrowthFunnel).toHaveBeenCalledWith(14);
-    const body = (await response.json()) as { bestChannel: string; channels: unknown[] };
+    const body = (await response.json()) as {
+      bestChannel: string;
+      channels: unknown[];
+    };
     expect(body.bestChannel).toBe("linkedin");
     expect(body.channels).toHaveLength(3);
   });

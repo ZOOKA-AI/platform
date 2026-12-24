@@ -1,6 +1,4 @@
 import { createHmac, randomUUID } from "node:crypto";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -10,6 +8,8 @@ import {
   getMediaJob,
   reserveGatewayImage,
 } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
   generateStoredImage,
   ImageGenerationDisabledError,
@@ -38,9 +38,11 @@ async function createJob(request: Request) {
   if (!context || context.user.type === "guest") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const inWorkspace = <T,>(work: () => Promise<T>) => runInTenantPhase(
-    { organizationId: context.organizationId, userId: context.user.id }, work
-  );
+  const inWorkspace = <T>(work: () => Promise<T>) =>
+    runInTenantPhase(
+      { organizationId: context.organizationId, userId: context.user.id },
+      work
+    );
 
   let raw: unknown;
   try {
@@ -88,11 +90,13 @@ async function createJob(request: Request) {
         { status: 503 }
       );
     }
-    const job = await inWorkspace(() => reserveGatewayImage({
-      organizationId: context.organizationId,
-      actionType,
-      prompt,
-    }));
+    const job = await inWorkspace(() =>
+      reserveGatewayImage({
+        organizationId: context.organizationId,
+        actionType,
+        prompt,
+      })
+    );
     if (!job) {
       return NextResponse.json(
         { error: "Daily image attempt limit reached (3 per workspace, UTC)" },
@@ -106,11 +110,13 @@ async function createJob(request: Request) {
         prompt,
         cartoon: actionType === "CARTOON",
       });
-      const saved = await inWorkspace(() => finishMediaJob({
-        id: job.id,
-        status: "succeeded",
-        assetUrl,
-      }));
+      const saved = await inWorkspace(() =>
+        finishMediaJob({
+          id: job.id,
+          status: "succeeded",
+          assetUrl,
+        })
+      );
       if (!saved) {
         throw new Error("Unable to commit image result");
       }
@@ -120,9 +126,19 @@ async function createJob(request: Request) {
       );
     } catch (error) {
       if (error instanceof ImageGenerationDisabledError) {
-        await inWorkspace(() => finishMediaJob({ id: job.id, status: "failed", error: "paid_disabled" })).catch(() => null);
+        await inWorkspace(() =>
+          finishMediaJob({
+            id: job.id,
+            status: "failed",
+            error: "paid_disabled",
+          })
+        ).catch(() => null);
         return NextResponse.json(
-          { jobId: job.id, code: "paid_disabled", error: PAID_IMAGE_DISABLED_MESSAGE },
+          {
+            jobId: job.id,
+            code: "paid_disabled",
+            error: PAID_IMAGE_DISABLED_MESSAGE,
+          },
           { status: 409, headers: { "Cache-Control": "no-store" } }
         );
       }
@@ -137,11 +153,13 @@ async function createJob(request: Request) {
           error instanceof ImageStageError ? error.upstreamStatus : null,
       });
       try {
-        await inWorkspace(() => finishMediaJob({
-          id: job.id,
-          status: "failed",
-          error: `Image ${stage} failed. Reference: ${reference}`,
-        }));
+        await inWorkspace(() =>
+          finishMediaJob({
+            id: job.id,
+            status: "failed",
+            error: `Image ${stage} failed. Reference: ${reference}`,
+          })
+        );
       } catch {
         console.error("[media-image] failure status could not be persisted", {
           reference,
@@ -172,11 +190,13 @@ async function createJob(request: Request) {
     );
   }
 
-  const job = await inWorkspace(() => createMediaJob({
-    organizationId: context.organizationId,
-    actionType: parsed.data.actionType,
-    prompt: parsed.data.prompt,
-  }));
+  const job = await inWorkspace(() =>
+    createMediaJob({
+      organizationId: context.organizationId,
+      actionType: parsed.data.actionType,
+      prompt: parsed.data.prompt,
+    })
+  );
 
   const origin = new URL(request.url).origin;
   const body = JSON.stringify({
@@ -197,22 +217,26 @@ async function createJob(request: Request) {
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      await inWorkspace(() => finishMediaJob({
-        id: job.id,
-        status: "failed",
-        error: `Media engine rejected the job (${response.status})`,
-      }));
+      await inWorkspace(() =>
+        finishMediaJob({
+          id: job.id,
+          status: "failed",
+          error: `Media engine rejected the job (${response.status})`,
+        })
+      );
       return NextResponse.json(
         { error: "Media engine rejected the job", jobId: job.id },
         { status: 502 }
       );
     }
   } catch {
-    await inWorkspace(() => finishMediaJob({
-      id: job.id,
-      status: "failed",
-      error: "Media engine is unreachable",
-    }));
+    await inWorkspace(() =>
+      finishMediaJob({
+        id: job.id,
+        status: "failed",
+        error: "Media engine is unreachable",
+      })
+    );
     return NextResponse.json(
       { error: "Media engine is unreachable", jobId: job.id },
       { status: 502 }

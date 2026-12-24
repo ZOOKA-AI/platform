@@ -1,9 +1,14 @@
 import { z } from "zod";
-
+import {
+  badRequest,
+  forbidden,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { hasScope, reportTask } from "@/lib/agents/command-center";
-import { fields, validateJson } from "@/lib/validation/api";
-import { badRequest, forbidden, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { fields, validateJson } from "@/lib/validation/api";
 
 const STATUSES = ["completed", "failed", "blocked"] as const;
 type ReportStatus = (typeof STATUSES)[number];

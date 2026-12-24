@@ -14,9 +14,13 @@ import { checkDemoMinuteLimit } from "@/lib/guest-quota";
 
 const pg = new PGlite();
 beforeAll(async () => {
-  await pg.exec('CREATE TABLE "GuestUsage" ("key" varchar(128) PRIMARY KEY, "count" integer NOT NULL, "updatedAt" timestamp NOT NULL)');
+  await pg.exec(
+    'CREATE TABLE "GuestUsage" ("key" varchar(128) PRIMARY KEY, "count" integer NOT NULL, "updatedAt" timestamp NOT NULL)'
+  );
   const db = drizzle(pg);
-  state.execute.mockImplementation(async (query) => (await db.execute(query)).rows);
+  state.execute.mockImplementation(
+    async (query) => (await db.execute(query)).rows
+  );
   state.delete.mockImplementation((table) => db.delete(table));
 });
 
@@ -40,7 +44,9 @@ test("pruning removes stale minute rows without touching active or daily rows", 
       ('guest:daily', 1, now() - interval '3 days')
   `);
   await pruneDemoMinuteLimits();
-  const rows = await pg.query<{ key: string }>('SELECT "key" FROM "GuestUsage"');
+  const rows = await pg.query<{ key: string }>(
+    'SELECT "key" FROM "GuestUsage"'
+  );
   const keys = rows.rows.map((row) => row.key);
   expect(keys).not.toContain("demo-minute:stale");
   expect(keys).toContain("demo-minute:active");
@@ -50,11 +56,15 @@ afterAll(async () => pg.close());
 
 test("minute claims are atomic, isolated by visitor, and reset after the window", async () => {
   const results = await Promise.all(
-    Array.from({ length: 10 }, () => tryClaimDemoMinute("demo-minute:guest:one", 2))
+    Array.from({ length: 10 }, () =>
+      tryClaimDemoMinute("demo-minute:guest:one", 2)
+    )
   );
   expect(results.filter(Boolean)).toHaveLength(2);
   expect(await tryClaimDemoMinute("demo-minute:guest:two", 2)).toBe(true);
-  await pg.exec(`UPDATE "GuestUsage" SET "updatedAt" = now() - interval '61 seconds' WHERE "key" = 'demo-minute:guest:one'`);
+  await pg.exec(
+    `UPDATE "GuestUsage" SET "updatedAt" = now() - interval '61 seconds' WHERE "key" = 'demo-minute:guest:one'`
+  );
   expect(await tryClaimDemoMinute("demo-minute:guest:one", 2)).toBe(true);
   expect(await tryClaimDemoMinute("demo-minute:guest:one", 2)).toBe(true);
   expect(await tryClaimDemoMinute("demo-minute:guest:one", 2)).toBe(false);

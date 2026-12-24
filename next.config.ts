@@ -1,4 +1,3 @@
-import { withBotId } from "botid/next/config";
 import type { NextConfig } from "next";
 
 const mediaPermissions = {
@@ -7,7 +6,8 @@ const mediaPermissions = {
 };
 const chatMediaPermissions = {
   ...mediaPermissions,
-  value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
+  value:
+    "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
 };
 
 const nextConfig: NextConfig = {
@@ -94,4 +94,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withBotId(nextConfig);
+export default nextConfig;

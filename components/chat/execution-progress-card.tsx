@@ -24,7 +24,13 @@ const STAGES: ReadonlySet<string> = new Set([
 ]);
 
 /** A transient read failure must not be mistaken for task failure or stop tracking forever. */
-export function ExecutionProgressCard({ taskId, lang }: { taskId: string; lang?: "ar" | "en" }) {
+export function ExecutionProgressCard({
+  taskId,
+  lang,
+}: {
+  taskId: string;
+  lang?: "ar" | "en";
+}) {
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<{
     taskId: string;
@@ -34,7 +40,9 @@ export function ExecutionProgressCard({ taskId, lang }: { taskId: string; lang?:
   const [resolvedLang, setResolvedLang] = useState<"ar" | "en">("en");
 
   useEffect(() => {
-    if (lang) return;
+    if (lang) {
+      return;
+    }
     const tag = document.documentElement.lang?.toLowerCase() ?? "";
     setResolvedLang(tag.startsWith("ar") ? "ar" : "en");
   }, [lang]);
@@ -45,11 +53,16 @@ export function ExecutionProgressCard({ taskId, lang }: { taskId: string; lang?:
     () =>
       startTaskStatusPolling<TaskDetail>({
         load: async (signal) => {
-          const response = await fetch(`/api/agents/tasks/${encodeURIComponent(taskId)}`, {
-            cache: "no-store",
-            signal,
-          });
-          if (!response.ok) throw new TaskStatusHttpError(response.status);
+          const response = await fetch(
+            `/api/agents/tasks/${encodeURIComponent(taskId)}`,
+            {
+              cache: "no-store",
+              signal,
+            }
+          );
+          if (!response.ok) {
+            throw new TaskStatusHttpError(response.status);
+          }
           const body = (await response.json()) as TaskDetail;
           if (
             body?.task?.id !== taskId ||
@@ -67,23 +80,36 @@ export function ExecutionProgressCard({ taskId, lang }: { taskId: string; lang?:
   );
 
   const state: TaskStatusPollState<TaskDetail> =
-    view.taskId === taskId && view.attempt === attempt ? view.state : { kind: "loading" };
+    view.taskId === taskId && view.attempt === attempt
+      ? view.state
+      : { kind: "loading" };
 
   const detailsLink = (
-    <a className="text-[11px] text-muted-foreground underline" href={`/workspace/commander?task=${encodeURIComponent(taskId)}`}>
-      {t === "ar" ? "التفاصيل والدليل في مركز القيادة" : "Details and evidence in Commander"}
+    <a
+      className="text-muted-foreground text-[11px] underline"
+      href={`/workspace/commander?task=${encodeURIComponent(taskId)}`}
+    >
+      {t === "ar"
+        ? "التفاصيل والدليل في مركز القيادة"
+        : "Details and evidence in Commander"}
     </a>
   );
 
   if (state.kind !== "ready") {
     const message =
       state.kind === "loading"
-        ? t === "ar" ? "جارٍ قراءة حالة المهمة…" : "Reading the task state…"
+        ? t === "ar"
+          ? "جارٍ قراءة حالة المهمة…"
+          : "Reading the task state…"
         : state.kind === "retrying"
-          ? t === "ar" ? "تعذّرت قراءة الحالة مؤقتًا. ستتم إعادة المحاولة…" : "State temporarily unavailable. Retrying…"
-          : t === "ar" ? "تعذّر قراءة حالة المهمة. حالة التنفيذ غير مؤكدة." : "Could not read the task state. Execution status is unverified.";
+          ? t === "ar"
+            ? "تعذّرت قراءة الحالة مؤقتًا. ستتم إعادة المحاولة…"
+            : "State temporarily unavailable. Retrying…"
+          : t === "ar"
+            ? "تعذّر قراءة حالة المهمة. حالة التنفيذ غير مؤكدة."
+            : "Could not read the task state. Execution status is unverified.";
     return (
-      <div className="flex flex-col gap-1 rounded-md border p-2 text-xs text-muted-foreground">
+      <div className="text-muted-foreground flex flex-col gap-1 rounded-md border p-2 text-xs">
         <span role="status">{message}</span>
         {state.kind === "unavailable" && (
           <button
@@ -105,9 +131,19 @@ export function ExecutionProgressCard({ taskId, lang }: { taskId: string; lang?:
   return (
     <div className="flex flex-col gap-1 rounded-md border p-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={detail.progress.stage === "failed" ? "destructive" : "secondary"}>{detail.progress.stage}</Badge>
+        <Badge
+          variant={
+            detail.progress.stage === "failed" ? "destructive" : "secondary"
+          }
+        >
+          {detail.progress.stage}
+        </Badge>
         <span>{detail.line}</span>
-        {live ? <span className="text-muted-foreground">{t === "ar" ? "(يُحدَّث)" : "(live)"}</span> : null}
+        {live ? (
+          <span className="text-muted-foreground">
+            {t === "ar" ? "(يُحدَّث)" : "(live)"}
+          </span>
+        ) : null}
       </div>
       {detailsLink}
     </div>

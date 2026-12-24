@@ -19,25 +19,35 @@ describe("parseChannelCredentials", () => {
     "not-a-bot-token",
     "0:abc",
   ])("refuses a Telegram token that is not a BotFather token: %s", (token) => {
-    expect(parseChannelCredentials("telegram", JSON.stringify({ token }))).toBeNull();
+    expect(
+      parseChannelCredentials("telegram", JSON.stringify({ token }))
+    ).toBeNull();
   });
 
   it("accepts a BotFather token", () => {
-    expect(parseChannelCredentials("telegram", JSON.stringify({ token: TOKEN }))).toMatchObject({ token: TOKEN });
+    expect(
+      parseChannelCredentials("telegram", JSON.stringify({ token: TOKEN }))
+    ).toMatchObject({ token: TOKEN });
   });
 
   it.each(["../123456", "123456/messages", "12a456", "123456?x", "-1"])(
     "refuses a WhatsApp phone number id that is not numeric: %s",
     (phoneNumberId) => {
       expect(
-        parseChannelCredentials("whatsapp", JSON.stringify({ token: "synthetic", phoneNumberId }))
+        parseChannelCredentials(
+          "whatsapp",
+          JSON.stringify({ token: "synthetic", phoneNumberId })
+        )
       ).toBeNull();
     }
   );
 
   it("accepts a numeric WhatsApp phone number id", () => {
     expect(
-      parseChannelCredentials("whatsapp", JSON.stringify({ token: "synthetic", phoneNumberId: "109876543210" }))
+      parseChannelCredentials(
+        "whatsapp",
+        JSON.stringify({ token: "synthetic", phoneNumberId: "109876543210" })
+      )
     ).toMatchObject({ phoneNumberId: "109876543210" });
   });
 });
@@ -52,7 +62,10 @@ describe("sendChannelMessage checks again before building a URL", () => {
       text: "hi",
       fetchImpl,
     });
-    expect(result).toMatchObject({ ok: false, error: "invalid_telegram_token" });
+    expect(result).toMatchObject({
+      ok: false,
+      error: "invalid_telegram_token",
+    });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -65,13 +78,25 @@ describe("sendChannelMessage checks again before building a URL", () => {
       text: "hi",
       fetchImpl,
     });
-    expect(result).toMatchObject({ ok: false, error: "invalid_phone_number_id" });
+    expect(result).toMatchObject({
+      ok: false,
+      error: "invalid_phone_number_id",
+    });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("sends to the fixed method for a valid token", async () => {
     const fetchImpl = vi.fn(async () => new Response("{}", { status: 200 }));
-    await sendChannelMessage({ provider: "telegram", credentials: { token: TOKEN }, externalId: "1", text: "hi", fetchImpl });
-    expect(fetchImpl).toHaveBeenCalledWith(`https://api.telegram.org/bot${TOKEN}/sendMessage`, expect.anything());
+    await sendChannelMessage({
+      provider: "telegram",
+      credentials: { token: TOKEN },
+      externalId: "1",
+      text: "hi",
+      fetchImpl,
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `https://api.telegram.org/bot${TOKEN}/sendMessage`,
+      expect.anything()
+    );
   });
 });

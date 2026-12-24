@@ -1,6 +1,4 @@
 import { z } from "zod";
-
-import { hasScope, listDecisions, recordDecision } from "@/lib/agents/command-center";
 import {
   badRequest,
   callerOrganizationId,
@@ -9,8 +7,13 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { fields, validateJson, validateQuery } from "@/lib/validation/api";
+import {
+  hasScope,
+  listDecisions,
+  recordDecision,
+} from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { fields, validateJson, validateQuery } from "@/lib/validation/api";
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
@@ -47,7 +50,9 @@ async function POSTHandler(request: Request) {
       .object({
         title: fields.shortText,
         body: fields.body,
-        state: z.enum(["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"]).optional(),
+        state: z
+          .enum(["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"])
+          .optional(),
         taskId: fields.uuid.nullish(),
       })
       .strict()
@@ -62,18 +67,28 @@ async function POSTHandler(request: Request) {
     return badRequest("title_and_body_required");
   }
 
-  const states = ["PROPOSED", "APPROVED", "IMPLEMENTED", "VERIFIED", "DEPRECATED"];
-  const state = typeof payload.state === "string" && states.includes(payload.state)
-    ? payload.state
-    : "PROPOSED";
+  const states = [
+    "PROPOSED",
+    "APPROVED",
+    "IMPLEMENTED",
+    "VERIFIED",
+    "DEPRECATED",
+  ];
+  const state =
+    typeof payload.state === "string" && states.includes(payload.state)
+      ? payload.state
+      : "PROPOSED";
 
-  const decision = await recordDecision(caller.kind === "agent" ? caller.agent : null, {
-    organizationId: callerOrganizationId(caller),
-    title,
-    body,
-    state,
-    taskId: typeof payload.taskId === "string" ? payload.taskId : null,
-  });
+  const decision = await recordDecision(
+    caller.kind === "agent" ? caller.agent : null,
+    {
+      organizationId: callerOrganizationId(caller),
+      title,
+      body,
+      state,
+      taskId: typeof payload.taskId === "string" ? payload.taskId : null,
+    }
+  );
 
   return json({ decision }, 201);
 }

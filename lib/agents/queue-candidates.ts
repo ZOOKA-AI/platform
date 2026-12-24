@@ -1,7 +1,7 @@
-import { and, asc, count, eq, notExists, sql } from "drizzle-orm";
+import { and, asc, count, eq, not, sql } from "drizzle-orm";
 
 import { isEmergencyStopped } from "@/lib/agents/emergency";
-import type * as queriesModule from "@/lib/db/queries";
+import type { db as sharedDb } from "@/lib/db/queries";
 import { agentApproval, agentTask } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 
@@ -19,7 +19,7 @@ import { commanderActiveDb } from "@/lib/db/tenant-context";
  * approval for the exact payload and actor, and runTask still refuses an emergency-stopped workspace.
  */
 
-export type RunnableCandidate = {
+export interface RunnableCandidate {
   id: string;
   organizationId: string;
   createdAt: Date;
@@ -27,38 +27,42 @@ export type RunnableCandidate = {
   title: string | null;
   instruction: string | null;
   ownerAgentId: string | null;
-};
+}
 
-export type WorkspaceQueue = {
+export interface WorkspaceQueue {
   organizationId: string;
   stopped: boolean;
   /** Oldest first, at most `limit`. */
   runnable: RunnableCandidate[];
   /** Pending tasks held by an approval that nobody has decided yet. */
   waitingApproval: number;
-};
+}
 
-function tenantDb(): typeof queriesModule.db {
-  const scoped = commanderActiveDb() as typeof queriesModule.db | null;
+function tenantDb(): typeof sharedDb {
+  const scoped = commanderActiveDb() as typeof sharedDb | null;
   if (!scoped) {
-    // Outside a commander scope this would run on the shared connection, which under tenant RLS
-    // sees nothing (and without RLS sees every tenant). Refuse instead of guessing.
+    // Outside a database scope this would run on the shared connection, which under tenant RLS
+    // sees nothing (and without RLS sees every tenant). Refuse instead of guessing. The flag-off
+    // scheduler path opens its own scoped phase (#583).
     throw new Error("workspace_queue_requires_commander_scope");
   }
   return scoped;
 }
 
-const awaitingDecision = (db: typeof queriesModule.db) =>
-  db
-    .select({ one: sql`1` })
-    .from(agentApproval)
-    .where(
-      and(
-        eq(agentApproval.taskId, agentTask.id),
-        eq(agentApproval.organizationId, agentTask.organizationId),
-        eq(agentApproval.status, "pending")
-      )
-    );
+/**
+ * True when the task's latest approval request is still undecided.
+ *
+ * Only the latest request counts, as in the worker (approvalState and requestTaskApproval read the
+ * newest row): a changed payload adds a new request without closing the earlier one, so an old
+ * pending row must not hide a newer approval or rejection.
+ */
+const latestApprovalPending = sql<boolean>`coalesce((
+  select ${agentApproval.status} from ${agentApproval}
+  where ${agentApproval.taskId} = ${agentTask.id}
+    and ${agentApproval.organizationId} = ${agentTask.organizationId}
+  order by ${agentApproval.createdAt} desc, ${agentApproval.id} desc
+  limit 1
+) = 'pending', false)`;
 
 export async function workspaceQueue(
   organizationId: string,
@@ -85,10 +89,10 @@ export async function workspaceQueue(
             and(
               eq(agentTask.organizationId, organizationId),
               eq(agentTask.status, "pending"),
-              notExists(awaitingDecision(db))
+              not(latestApprovalPending)
             )
           )
-          .orderBy(asc(agentTask.createdAt))
+          .orderBy(asc(agentTask.createdAt), asc(agentTask.id))
           .limit(limit)
       : [];
   const [waiting] = await db
@@ -98,7 +102,7 @@ export async function workspaceQueue(
       and(
         eq(agentTask.organizationId, organizationId),
         eq(agentTask.status, "pending"),
-        sql`exists (${awaitingDecision(db)})`
+        latestApprovalPending
       )
     );
   return {

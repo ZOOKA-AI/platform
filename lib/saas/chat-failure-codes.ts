@@ -27,15 +27,23 @@ const SECRET_PATTERNS: RegExp[] = [
 
 /** Remove anything that looks like a credential or an identity, then cap the length. */
 export function sanitizeFailureMessage(message: string): string {
-  if (isToolInputValidationError(message)) return TOOL_INPUT_FAILURE_MESSAGE;
+  if (isToolInputValidationError(message)) {
+    return TOOL_INPUT_FAILURE_MESSAGE;
+  }
   let out = message;
-  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, "[redacted]");
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, "[redacted]");
+  }
   return out.replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
 function textOf(error: unknown): string {
-  if (error instanceof Error) return `${error.name}: ${error.message}`;
-  if (typeof error === "string") return error;
+  if (error instanceof Error) {
+    return `${error.name}: ${error.message}`;
+  }
+  if (typeof error === "string") {
+    return error;
+  }
   try {
     return JSON.stringify(error).slice(0, 500);
   } catch {
@@ -47,7 +55,10 @@ function textOf(error: unknown): string {
  * Map a thrown value to one code. Ordered: the most specific signals first, so a 429 from a
  * provider is not reported as a generic model error, and a user pressing stop is not a fault.
  */
-export function classifyChatFailure(error: unknown): { code: ChatFailureCode; message: string } {
+export function classifyChatFailure(error: unknown): {
+  code: ChatFailureCode;
+  message: string;
+} {
   if (isToolInputValidationError(error)) {
     return { code: "TOOL_INPUT_ERROR", message: TOOL_INPUT_FAILURE_MESSAGE };
   }
@@ -58,23 +69,85 @@ export function classifyChatFailure(error: unknown): { code: ChatFailureCode; me
   const has = (...needles: string[]) => needles.some((n) => text.includes(n));
 
   let code: ChatFailureCode;
-  if (has("user_cancel", "user cancelled", "user canceled", "aborterror: the operation was aborted by the user")) {
+  if (
+    has(
+      "user_cancel",
+      "user cancelled",
+      "user canceled",
+      "aborterror: the operation was aborted by the user"
+    )
+  ) {
     code = "USER_CANCELLED";
-  } else if (has("timeout", "etimedout", "timed out", "deadline exceeded") || name.includes("timeout")) {
+  } else if (
+    has("timeout", "etimedout", "timed out", "deadline exceeded") ||
+    name.includes("timeout")
+  ) {
     code = "TIMEOUT";
-  } else if (has("quota", "rate limit", "too many requests", "429", "insufficient_quota", "limit reached")) {
+  } else if (
+    has(
+      "quota",
+      "rate limit",
+      "too many requests",
+      "429",
+      "insufficient_quota",
+      "limit reached"
+    )
+  ) {
     code = "QUOTA_EXCEEDED";
-  } else if (has("401", "403", "unauthorized", "forbidden", "invalid api key", "api key", "authentication", "permission denied")) {
+  } else if (
+    has(
+      "401",
+      "403",
+      "unauthorized",
+      "forbidden",
+      "invalid api key",
+      "api key",
+      "authentication",
+      "permission denied"
+    )
+  ) {
     code = "AUTHENTICATION_ERROR";
   } else if (has("approval", "needs_approval", "requires approval")) {
     code = "APPROVAL_REQUIRED";
-  } else if (has("tool_threw", "tool execution", "tool call", "zod", "invalid_type")) {
+  } else if (
+    has("tool_threw", "tool execution", "tool call", "zod", "invalid_type")
+  ) {
     code = "TOOL_EXECUTION_ERROR";
-  } else if (has("database", "postgres", "relation \"", "econnrefused: 5432", "pgerror", "sql")) {
+  } else if (
+    has(
+      "database",
+      "postgres",
+      'relation "',
+      "econnrefused: 5432",
+      "pgerror",
+      "sql"
+    )
+  ) {
     code = "DATABASE_ERROR";
-  } else if (has("econnreset", "socket hang up", "fetch failed", "network", "econnrefused", "enotfound", "dns")) {
+  } else if (
+    has(
+      "econnreset",
+      "socket hang up",
+      "fetch failed",
+      "network",
+      "econnrefused",
+      "enotfound",
+      "dns"
+    )
+  ) {
     code = "CONNECTION_INTERRUPTED";
-  } else if (has("502", "503", "504", "500", "overloaded", "unavailable", "upstream", "service error")) {
+  } else if (
+    has(
+      "502",
+      "503",
+      "504",
+      "500",
+      "overloaded",
+      "unavailable",
+      "upstream",
+      "service error"
+    )
+  ) {
     code = "PROVIDER_UNAVAILABLE";
   } else {
     code = "MODEL_ERROR";

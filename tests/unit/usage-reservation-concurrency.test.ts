@@ -21,12 +21,12 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
 
   beforeAll(async () => {
     // A throwaway database of its own, so the shared CI database is never touched.
-    root = postgres(URL_ as string, { max: 1, onnotice: () => {} });
+    root = postgres(URL_ as string, { max: 1, onnotice: () => undefined });
     await root.unsafe(`CREATE DATABASE ${dbName}`);
     const url = new URL(URL_ as string);
     url.pathname = `/${dbName}`;
     const testUrl = url.toString();
-    admin = postgres(testUrl, { max: 1, onnotice: () => {} });
+    admin = postgres(testUrl, { max: 1, onnotice: () => undefined });
     await admin.unsafe(`
       CREATE TABLE "Organization" (id uuid PRIMARY KEY, name text NOT NULL DEFAULT 'x', "createdAt" timestamp NOT NULL DEFAULT now());
       CREATE TABLE "User" (id uuid PRIMARY KEY, email varchar(64) NOT NULL, password varchar(64));
@@ -46,19 +46,37 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
 
   afterAll(async () => {
     await admin?.end();
-    const queries = q as unknown as { db?: { $client?: { end?: () => Promise<void> } } };
+    const queries = q as unknown as {
+      db?: { $client?: { end?: () => Promise<void> } };
+    };
     await queries?.db?.$client?.end?.().catch(() => undefined);
-    await root?.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`).catch(() => undefined);
+    await root
+      ?.unsafe(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`)
+      .catch(() => undefined);
     await root?.end();
   });
 
   const count = async (org: string, event: string) =>
-    Number((await admin`SELECT count(*)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${org} AND event = ${event}`)[0].n);
+    Number(
+      (
+        await admin`SELECT count(*)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${org} AND event = ${event}`
+      )[0].n
+    );
 
-  const burst = (org: string, event: "chat_message" | "agent_run", limit: number, n: number) =>
+  const burst = (
+    org: string,
+    event: "chat_message" | "agent_run",
+    limit: number,
+    n: number
+  ) =>
     Promise.all(
       Array.from({ length: n }, () =>
-        q.reserveWorkspaceUsage({ organizationId: org, userId: user, event, limit })
+        q.reserveWorkspaceUsage({
+          organizationId: org,
+          userId: user,
+          event,
+          limit,
+        })
       )
     );
 
@@ -89,23 +107,39 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
   it("a voided reservation frees its unit; a failed turn is relabelled and not counted", async () => {
     const [denied] = await burst(orgA, "agent_run", 3, 1);
     expect(denied.allowed).toBe(false);
-    const [kept] = await admin`SELECT id FROM "UsageEvent" WHERE "organizationId" = ${orgA} AND event = 'agent_run' LIMIT 1`;
-    await q.settleWorkspaceUsageReservation({ reservationId: kept.id, organizationId: orgA, outcome: "void" });
+    const [kept] =
+      await admin`SELECT id FROM "UsageEvent" WHERE "organizationId" = ${orgA} AND event = 'agent_run' LIMIT 1`;
+    await q.settleWorkspaceUsageReservation({
+      reservationId: kept.id,
+      organizationId: orgA,
+      outcome: "void",
+    });
     expect(await count(orgA, "agent_run")).toBe(2);
     const again = await burst(orgA, "agent_run", 3, 4);
     expect(again.filter((r) => r.allowed)).toHaveLength(1);
 
     const [chat] = await burst(orgA, "chat_message", 5, 1);
     expect(chat.allowed).toBe(true);
-    if (!chat.allowed) return;
-    await q.settleWorkspaceUsageReservation({ reservationId: chat.reservationId, organizationId: orgA, outcome: "failed" });
+    if (!chat.allowed) {
+      return;
+    }
+    await q.settleWorkspaceUsageReservation({
+      reservationId: chat.reservationId,
+      organizationId: orgA,
+      outcome: "failed",
+    });
     expect(await count(orgA, "chat_message")).toBe(0);
     expect(await count(orgA, "chat_failed")).toBe(1);
   });
 
   it("settling is scoped to the workspace: another workspace's id is untouched", async () => {
-    const [row] = await admin`SELECT id FROM "UsageEvent" WHERE "organizationId" = ${orgB} AND event = 'chat_message' LIMIT 1`;
-    await q.settleWorkspaceUsageReservation({ reservationId: row.id, organizationId: orgA, outcome: "void" });
+    const [row] =
+      await admin`SELECT id FROM "UsageEvent" WHERE "organizationId" = ${orgB} AND event = 'chat_message' LIMIT 1`;
+    await q.settleWorkspaceUsageReservation({
+      reservationId: row.id,
+      organizationId: orgA,
+      outcome: "void",
+    });
     expect(await count(orgB, "chat_message")).toBe(3);
   });
 
@@ -113,17 +147,39 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
     const org = randomUUID();
     await admin`INSERT INTO "Organization" (id) VALUES (${org})`;
     const units = async () =>
-      Number((await admin`SELECT coalesce(sum(quantity), 0)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${org} AND event = 'chat_message'`)[0].n);
+      Number(
+        (
+          await admin`SELECT coalesce(sum(quantity), 0)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${org} AND event = 'chat_message'`
+        )[0].n
+      );
     // 10 units: an 8-unit message fits, then a second 8-unit one must not (8 + 8 > 10).
-    const first = await q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 10, quantity: 8 });
+    const first = await q.reserveWorkspaceUsage({
+      organizationId: org,
+      userId: user,
+      event: "chat_message",
+      limit: 10,
+      quantity: 8,
+    });
     expect(first.allowed).toBe(true);
     expect(await units()).toBe(8);
-    const second = await q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 10, quantity: 8 });
+    const second = await q.reserveWorkspaceUsage({
+      organizationId: org,
+      userId: user,
+      event: "chat_message",
+      limit: 10,
+      quantity: 8,
+    });
     expect(second).toMatchObject({ allowed: false, used: 8 });
     // Six simultaneous 1-unit messages against the 2 units left: exactly two win.
     const burstOne = await Promise.all(
       Array.from({ length: 6 }, () =>
-        q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 10, quantity: 1 })
+        q.reserveWorkspaceUsage({
+          organizationId: org,
+          userId: user,
+          event: "chat_message",
+          limit: 10,
+          quantity: 1,
+        })
       )
     );
     expect(burstOne.filter((r) => r.allowed)).toHaveLength(2);
@@ -132,8 +188,20 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
     for (const quantity of [0, -3, 1.5, Number.NaN]) {
       const other = randomUUID();
       await admin`INSERT INTO "Organization" (id) VALUES (${other})`;
-      await q.reserveWorkspaceUsage({ organizationId: other, userId: user, event: "chat_message", limit: 5, quantity });
-      expect(Number((await admin`SELECT sum(quantity)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${other}`)[0].n)).toBe(1);
+      await q.reserveWorkspaceUsage({
+        organizationId: other,
+        userId: user,
+        event: "chat_message",
+        limit: 5,
+        quantity,
+      });
+      expect(
+        Number(
+          (
+            await admin`SELECT sum(quantity)::int AS n FROM "UsageEvent" WHERE "organizationId" = ${other}`
+          )[0].n
+        )
+      ).toBe(1);
     }
   });
 
@@ -141,17 +209,46 @@ describe.skipIf(!URL_)("atomic usage reservation under concurrency", () => {
     const org = randomUUID();
     const other = randomUUID();
     await admin`INSERT INTO "Organization" (id) VALUES (${org}), (${other})`;
-    const r = await q.reserveWorkspaceUsage({ organizationId: org, userId: user, event: "chat_message", limit: 100, quantity: 27 });
+    const r = await q.reserveWorkspaceUsage({
+      organizationId: org,
+      userId: user,
+      event: "chat_message",
+      limit: 100,
+      quantity: 27,
+    });
     expect(r.allowed).toBe(true);
-    if (!r.allowed) return;
-    const qty = async () => Number((await admin`SELECT quantity FROM "UsageEvent" WHERE id = ${r.reservationId}`)[0].quantity);
-    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: other, quantity: 1 });
+    if (!r.allowed) {
+      return;
+    }
+    const qty = async () =>
+      Number(
+        (
+          await admin`SELECT quantity FROM "UsageEvent" WHERE id = ${r.reservationId}`
+        )[0].quantity
+      );
+    await q.lowerWorkspaceUsageReservation({
+      reservationId: r.reservationId,
+      organizationId: other,
+      quantity: 1,
+    });
     expect(await qty()).toBe(27);
-    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 40 });
+    await q.lowerWorkspaceUsageReservation({
+      reservationId: r.reservationId,
+      organizationId: org,
+      quantity: 40,
+    });
     expect(await qty()).toBe(27);
-    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 0 });
+    await q.lowerWorkspaceUsageReservation({
+      reservationId: r.reservationId,
+      organizationId: org,
+      quantity: 0,
+    });
     expect(await qty()).toBe(27);
-    await q.lowerWorkspaceUsageReservation({ reservationId: r.reservationId, organizationId: org, quantity: 1 });
+    await q.lowerWorkspaceUsageReservation({
+      reservationId: r.reservationId,
+      organizationId: org,
+      quantity: 1,
+    });
     expect(await qty()).toBe(1);
   });
 

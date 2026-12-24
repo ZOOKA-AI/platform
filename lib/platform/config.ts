@@ -13,9 +13,10 @@ import "server-only";
  */
 
 export type StorageDriverName = "local" | "s3" | "vercel-blob";
-export type ModelProviderName = "gateway" | "openai-compatible" | "anthropic" | "google" | "ollama";
+export type ModelProviderName =
+  "gateway" | "openai-compatible" | "anthropic" | "google" | "ollama";
 
-export type PlatformConfig = {
+export interface PlatformConfig {
   database: {
     url: string;
     tenantUrl: string | null;
@@ -44,7 +45,14 @@ export type PlatformConfig = {
     driver: StorageDriverName;
     localDir: string;
     publicBaseUrl: string | null;
-    s3: { bucket: string; region: string; endpoint: string | null; accessKeyId: string; secretAccessKey: string; forcePathStyle: boolean } | null;
+    s3: {
+      bucket: string;
+      region: string;
+      endpoint: string | null;
+      accessKeyId: string;
+      secretAccessKey: string;
+      forcePathStyle: boolean;
+    } | null;
   };
   models: {
     provider: ModelProviderName;
@@ -60,7 +68,7 @@ export type PlatformConfig = {
     cooldownMinutes: number;
   };
   publicUrl: string;
-};
+}
 
 function str(name: string, fallback = ""): string {
   const value = process.env[name];
@@ -69,19 +77,31 @@ function str(name: string, fallback = ""): string {
 
 function int(name: string, fallback: number, min = 1): number {
   const raw = process.env[name];
-  if (raw === undefined || raw === "") return fallback;
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
   const value = Number(raw);
   if (!Number.isInteger(value) || value < min) {
-    throw new Error(`${name} must be an integer >= ${min}, received ${JSON.stringify(raw)}`);
+    throw new Error(
+      `${name} must be an integer >= ${min}, received ${JSON.stringify(raw)}`
+    );
   }
   return value;
 }
 
-function oneOf<T extends string>(name: string, allowed: readonly T[], fallback: T): T {
+function oneOf<T extends string>(
+  name: string,
+  allowed: readonly T[],
+  fallback: T
+): T {
   const raw = process.env[name];
-  if (raw === undefined || raw === "") return fallback;
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
   if (!(allowed as readonly string[]).includes(raw)) {
-    throw new Error(`${name} must be one of ${allowed.join(", ")}, received ${JSON.stringify(raw)}`);
+    throw new Error(
+      `${name} must be one of ${allowed.join(", ")}, received ${JSON.stringify(raw)}`
+    );
   }
   return raw as T;
 }
@@ -92,13 +112,19 @@ function oneOf<T extends string>(name: string, allowed: readonly T[], fallback: 
  * misconfiguration is reported once, by the thing that needed it, instead of breaking
  * every module that happens to import this file.
  */
-export function platformConfig(overrides: Partial<PlatformConfig> = {}): PlatformConfig {
+export function platformConfig(
+  overrides: Partial<PlatformConfig> = {}
+): PlatformConfig {
   const databaseUrl = str("DATABASE_URL") || str("POSTGRES_URL");
   if (!databaseUrl && !overrides.database) {
     throw new Error("DATABASE_URL (or POSTGRES_URL) must be set");
   }
 
-  const storageDriver = oneOf<StorageDriverName>("STORAGE_DRIVER", ["local", "s3", "vercel-blob"], "local");
+  const storageDriver = oneOf<StorageDriverName>(
+    "STORAGE_DRIVER",
+    ["local", "s3", "vercel-blob"],
+    "local"
+  );
   const s3Configured = storageDriver === "s3";
 
   return {
@@ -106,7 +132,11 @@ export function platformConfig(overrides: Partial<PlatformConfig> = {}): Platfor
       url: databaseUrl,
       tenantUrl: str("DATABASE_URL_TENANT") || null,
       poolSize: int("DATABASE_POOL_SIZE", 10),
-      ssl: oneOf<"require" | "prefer" | "disable">("DATABASE_SSL", ["require", "prefer", "disable"], "prefer"),
+      ssl: oneOf<"require" | "prefer" | "disable">(
+        "DATABASE_SSL",
+        ["require", "prefer", "disable"],
+        "prefer"
+      ),
     },
     worker: {
       // A container hostname is a stable, unique worker identity for free; a random one
@@ -162,17 +192,30 @@ export function platformConfig(overrides: Partial<PlatformConfig> = {}): Platfor
 
 function required(name: string): string {
   const value = process.env[name];
-  if (!value) throw new Error(`${name} is required when STORAGE_DRIVER=s3`);
+  if (!value) {
+    throw new Error(`${name} is required when STORAGE_DRIVER=s3`);
+  }
   return value;
 }
 
 /** Per-service config for a container that only does one job. */
 export function workerConfig() {
   const config = platformConfig();
-  return { database: config.database, worker: config.worker, models: config.models, alerts: config.alerts, publicUrl: config.publicUrl };
+  return {
+    database: config.database,
+    worker: config.worker,
+    models: config.models,
+    alerts: config.alerts,
+    publicUrl: config.publicUrl,
+  };
 }
 
 export function schedulerConfig() {
   const config = platformConfig();
-  return { database: config.database, scheduler: config.scheduler, alerts: config.alerts, publicUrl: config.publicUrl };
+  return {
+    database: config.database,
+    scheduler: config.scheduler,
+    alerts: config.alerts,
+    publicUrl: config.publicUrl,
+  };
 }

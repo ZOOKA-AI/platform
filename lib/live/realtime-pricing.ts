@@ -8,7 +8,7 @@ const MINI_RATES = {
   audioOutput: 20_000,
   textInput: 600,
   cachedTextInput: 60,
-  textOutput: 2_400,
+  textOutput: 2400,
   imageInput: 800,
   cachedImageInput: 80,
 } as const;
@@ -17,7 +17,10 @@ const MINI_RATES = {
 type RealtimeUsage = Record<keyof typeof MINI_RATES, number>;
 
 /** Price model tokens only. The caller must account for tools separately. */
-export function realtimeTokenCostMicros(model: string, usage: RealtimeUsage): number {
+export function realtimeTokenCostMicros(
+  model: string,
+  usage: RealtimeUsage
+): number {
   if (model !== REALTIME_PREFERRED_MODEL) {
     throw new Error("Realtime model has no verified rate.");
   }

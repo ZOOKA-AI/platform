@@ -72,7 +72,11 @@ beforeEach(() => {
     agentId: "inspector-1",
     created: false,
   });
-  m.auditor.mockResolvedValue({ ok: true, agentId: "auditor-1", created: false });
+  m.auditor.mockResolvedValue({
+    ok: true,
+    agentId: "auditor-1",
+    created: false,
+  });
   m.taskStatus.mockResolvedValue("completed");
   m.scheduler.mockResolvedValue({ ran: true, succeeded: 1 });
 });
@@ -223,11 +227,17 @@ test("the evolution cycle does not touch the inspector", async () => {
 });
 
 test("the full platform audit has its own command, matched before the inspector", () => {
-  for (const text of ["افحص المنصة بالكامل", "فحص المنصة الشامل", "full platform audit"]) {
+  for (const text of [
+    "افحص المنصة بالكامل",
+    "فحص المنصة الشامل",
+    "full platform audit",
+  ]) {
     const parsed = parseCommand(text);
     expect(parsed).toMatchObject({ spec: { id: "agents.audit" } });
   }
-  expect(parseCommand("افحص المنصة")).toMatchObject({ spec: { id: "agents.inspect" } });
+  expect(parseCommand("افحص المنصة")).toMatchObject({
+    spec: { id: "agents.inspect" },
+  });
 });
 
 test("the full audit is assigned to the audit agent and never to the inspector", async () => {
@@ -254,7 +264,10 @@ test("the plain platform check still never reaches the audit agent", async () =>
 });
 
 test("a disabled audit agent stays disabled and no audit is queued", async () => {
-  m.auditor.mockResolvedValueOnce({ ok: false, reason: "audit_agent_disabled" });
+  m.auditor.mockResolvedValueOnce({
+    ok: false,
+    reason: "audit_agent_disabled",
+  });
   const result = await runCommand({ ...owner, text: "افحص المنصة بالكامل" });
   expect(result).toMatchObject({ ok: false, error: "audit_agent_unavailable" });
   expect(m.createTask).not.toHaveBeenCalled();

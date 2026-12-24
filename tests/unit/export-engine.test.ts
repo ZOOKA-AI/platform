@@ -1,7 +1,12 @@
 import ExcelJS from "exceljs";
 import { describe, expect, test } from "vitest";
-import { hasArabic, isShapedArabic, shapeArabic, toPdfVisualText } from "@/lib/export/arabic";
 import { renderDocx, renderExport, renderPdf, renderXlsx } from "@/lib/export";
+import {
+  hasArabic,
+  isShapedArabic,
+  shapeArabic,
+  toPdfVisualText,
+} from "@/lib/export/arabic";
 import type { ExportDocument } from "@/lib/export/types";
 import { assertExportDocument, exportFilename } from "@/lib/export/types";
 
@@ -10,7 +15,10 @@ const arabicDoc: ExportDocument = {
   direction: "rtl",
   blocks: [
     { type: "heading", text: "الملخص التنفيذي", level: 1 },
-    { type: "paragraph", text: "ارتفع عدد المحادثات بنسبة 24% خلال نوفمبر 2026." },
+    {
+      type: "paragraph",
+      text: "ارتفع عدد المحادثات بنسبة 24% خلال نوفمبر 2026.",
+    },
     { type: "bullets", items: ["العملاء الجدد: 128", "التكاملات المتصلة: 14"] },
     {
       type: "table",
@@ -29,7 +37,11 @@ const englishDoc: ExportDocument = {
   blocks: [
     { type: "heading", text: "Summary", level: 2 },
     { type: "paragraph", text: "Conversations grew 24% in November 2026." },
-    { type: "table", headers: ["Service", "Count"], rows: [["Villa cleaning", "42"]] },
+    {
+      type: "table",
+      headers: ["Service", "Count"],
+      rows: [["Villa cleaning", "42"]],
+    },
   ],
 };
 
@@ -69,11 +81,15 @@ describe("document limits", () => {
   });
 
   test("rejects a document without a title", () => {
-    expect(() => assertExportDocument({ title: "  ", blocks: [] })).toThrow("export_title_required");
+    expect(() => assertExportDocument({ title: "  ", blocks: [] })).toThrow(
+      "export_title_required"
+    );
   });
 
   test("builds a readable filename for an Arabic title", () => {
-    expect(exportFilename("تقرير زوكا / نوفمبر", "pdf")).toBe("تقرير-زوكا-نوفمبر.pdf");
+    expect(exportFilename("تقرير زوكا / نوفمبر", "pdf")).toBe(
+      "تقرير-زوكا-نوفمبر.pdf"
+    );
     expect(exportFilename("", "docx")).toBe("document.docx");
   });
 });
@@ -93,7 +109,7 @@ describe("docx output", () => {
     expect(xml).toBeTruthy();
     expect(xml).toContain("الملخص التنفيذي");
     expect(xml).toContain("تنظيف الفلل");
-    expect(xml).toContain('w:rtl');
+    expect(xml).toContain("w:rtl");
   });
 });
 
@@ -142,13 +158,22 @@ describe("pdf output", () => {
 
 describe("renderExport entry point", () => {
   test.each([
-    ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
-    ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    [
+      "docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ],
+    [
+      "xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ],
     ["pdf", "application/pdf"],
-  ] as const)("returns %s with the right content type", async (format, contentType) => {
-    const rendered = await renderExport(format, arabicDoc);
-    expect(rendered.contentType).toBe(contentType);
-    expect(rendered.filename.endsWith(`.${format}`)).toBe(true);
-    expect(rendered.buffer.byteLength).toBeGreaterThan(1000);
-  });
+  ] as const)(
+    "returns %s with the right content type",
+    async (format, contentType) => {
+      const rendered = await renderExport(format, arabicDoc);
+      expect(rendered.contentType).toBe(contentType);
+      expect(rendered.filename.endsWith(`.${format}`)).toBe(true);
+      expect(rendered.buffer.byteLength).toBeGreaterThan(1000);
+    }
+  );
 });

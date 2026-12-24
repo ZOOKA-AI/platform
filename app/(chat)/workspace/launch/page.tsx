@@ -16,8 +16,8 @@ export default async function WorkspaceLaunchPage() {
       <header>
         <h1 className="text-lg font-semibold">Business launch</h1>
         <p className="text-sm opacity-70">
-          A plan states what will be done, what needs your approval, and what only you can do. Nothing is marked completed
-          until it actually ran.
+          A plan states what will be done, what needs your approval, and what
+          only you can do. Nothing is marked completed until it actually ran.
         </p>
       </header>
       <LaunchConsole canManage={canManage} />

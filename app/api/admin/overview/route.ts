@@ -29,7 +29,10 @@ export async function GET() {
   try {
     const [overview, activity] = await Promise.all([
       getAdminOverview(context.organizationId),
-      getAdminRecentActivity({ organizationId: context.organizationId, limit: 20 }),
+      getAdminRecentActivity({
+        organizationId: context.organizationId,
+        limit: 20,
+      }),
     ]);
     return NextResponse.json({ overview, activity });
   } catch {

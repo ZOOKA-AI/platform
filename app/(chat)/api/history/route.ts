@@ -1,15 +1,15 @@
 import type { NextRequest } from "next/server";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import {
   getWorkspaceContext,
   requireWorkspaceRole,
 } from "@/lib/auth/workspace";
+import { CHAT_HISTORY_PAGE_SIZE, historyLimitSchema } from "@/lib/chat-history";
 import {
   deleteAllChatsByOrganizationId,
   getChatsByOrganizationId,
 } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
-import { CHAT_HISTORY_PAGE_SIZE, historyLimitSchema } from "@/lib/chat-history";
 import { cursorSchema } from "@/lib/validation/chat";
 
 async function GETImpl(request: NextRequest) {
@@ -18,7 +18,9 @@ async function GETImpl(request: NextRequest) {
   // "abc" used to become NaN and reach the query builder; a repeated or huge
   // cursor is refused here instead of being handed to the database.
   const limitRaw = searchParams.get("limit");
-  const limitParsed = historyLimitSchema.safeParse(limitRaw === null || limitRaw === "" ? 10 : limitRaw);
+  const limitParsed = historyLimitSchema.safeParse(
+    limitRaw === null || limitRaw === "" ? 10 : limitRaw
+  );
   if (!limitParsed.success) {
     return new ChatbotError(
       "bad_request:api",
@@ -33,7 +35,11 @@ async function GETImpl(request: NextRequest) {
     ["starting_after", startingAfter],
     ["ending_before", endingBefore],
   ] as const) {
-    if (value !== null && value !== "" && !cursorSchema.safeParse(value).success) {
+    if (
+      value !== null &&
+      value !== "" &&
+      !cursorSchema.safeParse(value).success
+    ) {
       return new ChatbotError(
         "bad_request:api",
         `Parameter ${name} must be between 1 and 64 characters`

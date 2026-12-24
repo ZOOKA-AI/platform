@@ -7,7 +7,7 @@ export type WorkerToolResult =
   | { ok: true; summary: string; evidence: unknown }
   | { ok: false; summary: string; error: string };
 
-export type WorkerToolContext = {
+export interface WorkerToolContext {
   organizationId: string;
   agentId: string;
   /** The task being executed, so an artifact can be traced back to the run that produced it. */
@@ -15,15 +15,17 @@ export type WorkerToolContext = {
   payload: Record<string, unknown>;
   signal: AbortSignal;
   fetchImpl: typeof fetch;
+  /** Server-owned workspace phase. Resolves only after its transaction commits. */
+  runDb?: <T>(work: () => Promise<T>) => Promise<T>;
   /**
    * The running agent's stored tool assignment, passed through unchanged. A tool that runs other
    * tools (skill_run) checks every step against it, so composing tools never widens what the agent
    * was assigned. Absent means unreadable, which permits nothing.
    */
   allowedTools?: unknown;
-};
+}
 
-export type WorkerTool = {
+export interface WorkerTool {
   name: string;
   /** A tool that is not read-only cannot be run by this worker at all. */
   readOnly: boolean;
@@ -36,7 +38,7 @@ export type WorkerTool = {
   maxAttempts: number;
   description: string;
   run(context: WorkerToolContext): Promise<WorkerToolResult>;
-};
+}
 
 const SECRET_PATTERNS: RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{20,}/g,

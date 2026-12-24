@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMailAudit, MAIL_AUDIT_ACTIONS } from "@/lib/mail/audit";
-import { checkMailLimit, MAIL_LIMITS, resetMailLimit } from "@/lib/mail/rate-limit";
+import {
+  checkMailLimit,
+  MAIL_LIMITS,
+  resetMailLimit,
+} from "@/lib/mail/rate-limit";
 
 describe("rate limits", () => {
   beforeEach(() => {
@@ -15,12 +19,16 @@ describe("rate limits", () => {
     }
     const refused = checkMailLimit("availability", "user-x");
     expect(refused.allowed).toBe(false);
-    if (!refused.allowed) expect(refused.retryAfterMs).toBeGreaterThan(0);
+    if (!refused.allowed) {
+      expect(refused.retryAfterMs).toBeGreaterThan(0);
+    }
   });
 
   it("keeps buckets separate per user and per kind", () => {
     const limit = MAIL_LIMITS.availability.limit;
-    for (let index = 0; index < limit; index += 1) checkMailLimit("availability", "user-x");
+    for (let index = 0; index < limit; index += 1) {
+      checkMailLimit("availability", "user-x");
+    }
     expect(checkMailLimit("availability", "user-x").allowed).toBe(false);
     expect(checkMailLimit("availability", "user-y").allowed).toBe(true);
     expect(checkMailLimit("reserve", "user-x").allowed).toBe(true);
@@ -60,7 +68,10 @@ describe("audit rows", () => {
       organizationId: "org-a",
       userId: null,
       action: "message.read",
-      metadata: { detail: "sender helmy@zooka-ai.com", senderDomain: "example.com" },
+      metadata: {
+        detail: "sender helmy@zooka-ai.com",
+        senderDomain: "example.com",
+      },
     });
     expect(record.metadata.detail).toBe("sender h***@zooka-ai.com");
     expect(record.metadata.senderDomain).toBe("example.com");

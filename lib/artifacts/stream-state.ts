@@ -1,6 +1,6 @@
+import type { DataUIPart } from "ai";
 import type { UIArtifact } from "@/components/artifact";
 import type { CustomUIDataTypes } from "@/lib/types";
-import type { DataUIPart } from "ai";
 
 /** Document deltas never open or re-open the editor. Visibility belongs to the user. */
 export function applyDocumentDelta(
@@ -15,8 +15,9 @@ export function applyDocumentDelta(
       "data-sheetDelta",
       "data-imageDelta",
     ].includes(delta.type)
-  )
+  ) {
     return current;
+  }
   switch (delta.type) {
     case "data-id":
       return {
@@ -50,9 +51,9 @@ export function applyDocumentDelta(
         status: "idle",
         error:
           current.error ??
-          (!current.content.trim()
-            ? "document_empty_or_interrupted"
-            : undefined),
+          (current.content.trim()
+            ? undefined
+            : "document_empty_or_interrupted"),
       };
     default:
       return current;

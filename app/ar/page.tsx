@@ -165,15 +165,16 @@ export default function ArabicLandingPage() {
 
       <main className="mx-auto max-w-5xl px-5 py-16">
         <section className="text-center">
-          <p className="mb-4 inline-block rounded-full bg-blue-50 px-4 py-1 text-blue-700 text-sm">
+          <p className="mb-4 inline-block rounded-full bg-blue-50 px-4 py-1 text-sm text-blue-700">
             مساحة عمل زوكا للذكاء الاصطناعي
           </p>
-          <h1 className="mx-auto max-w-3xl text-balance font-bold text-4xl leading-tight md:text-5xl">
+          <h1 className="mx-auto max-w-3xl text-4xl leading-tight font-bold text-balance md:text-5xl">
             اكتب ردودك وجهّز مستنداتك من مساحة عمل واحدة
           </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg text-slate-600 leading-relaxed">
+          <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-slate-600">
             استخدم زوكا بالعربية أو الإنجليزية لصياغة رد أو تلخيص مستند أو تجهيز
-            محتوى في الاستوديو. راجع إعدادات مساحة العمل لمعرفة الأدوات المتاحة لحسابك.
+            محتوى في الاستوديو. راجع إعدادات مساحة العمل لمعرفة الأدوات المتاحة
+            لحسابك.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
@@ -198,7 +199,9 @@ export default function ArabicLandingPage() {
         </section>
 
         <section className="mt-16">
-          <h2 className="mb-5 text-center font-semibold text-2xl">جرّب واحدة من هذه المهام</h2>
+          <h2 className="mb-5 text-center text-2xl font-semibold">
+            جرّب واحدة من هذه المهام
+          </h2>
           <ul className="grid gap-3 md:grid-cols-2">
             {TASKS.map((task) => (
               <li
@@ -212,20 +215,31 @@ export default function ArabicLandingPage() {
         </section>
 
         <section className="mt-16">
-          <h2 className="mb-6 text-center font-semibold text-2xl">ماذا يستطيع Zooka أن يفعل؟</h2>
+          <h2 className="mb-6 text-center text-2xl font-semibold">
+            ماذا يستطيع Zooka أن يفعل؟
+          </h2>
           <div className="grid gap-4 md:grid-cols-3">
             {workspaceCapabilities.map((item) => (
-              <div className="rounded-2xl border border-slate-200 p-5" key={item.title.en}>
+              <div
+                className="rounded-2xl border border-slate-200 p-5"
+                key={item.title.en}
+              >
                 <h3 className="mb-2 font-semibold">{item.title.ar}</h3>
-                <p className="text-slate-600 text-sm leading-relaxed">{item.body.ar}</p>
+                <p className="text-sm leading-relaxed text-slate-600">
+                  {item.body.ar}
+                </p>
               </div>
             ))}
           </div>
         </section>
 
         <section className="mt-16">
-          <h2 className="mb-2 text-center font-semibold text-2xl">خطط واضحة تناسب حجم عملك</h2>
-          <p className="mb-6 text-center text-slate-500 text-sm">الأسعار بالدولار الأمريكي</p>
+          <h2 className="mb-2 text-center text-2xl font-semibold">
+            خطط واضحة تناسب حجم عملك
+          </h2>
+          <p className="mb-6 text-center text-sm text-slate-500">
+            الأسعار بالدولار الأمريكي
+          </p>
           <div className="grid gap-4 md:grid-cols-4">
             {PLANS.map((plan) => (
               <div
@@ -236,13 +250,13 @@ export default function ArabicLandingPage() {
                 }`}
                 key={plan.name}
               >
-                <p className="text-slate-500 text-xs">{plan.forWho}</p>
-                <h3 className="mt-1 font-bold text-xl">{plan.name}</h3>
+                <p className="text-xs text-slate-500">{plan.forWho}</p>
+                <h3 className="mt-1 text-xl font-bold">{plan.name}</h3>
                 <p className="mt-2">
-                  <span className="font-bold text-3xl">{plan.price}</span>{" "}
-                  <span className="text-slate-500 text-sm">{plan.period}</span>
+                  <span className="text-3xl font-bold">{plan.price}</span>{" "}
+                  <span className="text-sm text-slate-500">{plan.period}</span>
                 </p>
-                <ul className="mt-4 flex-1 space-y-2 text-slate-700 text-sm">
+                <ul className="mt-4 flex-1 space-y-2 text-sm text-slate-700">
                   {plan.features.map((feature) => (
                     <li key={feature}>{feature}</li>
                   ))}
@@ -263,19 +277,30 @@ export default function ArabicLandingPage() {
         </section>
 
         <section className="mt-16">
-          <h2 className="mb-6 text-center font-semibold text-2xl">أسئلة شائعة</h2>
+          <h2 className="mb-6 text-center text-2xl font-semibold">
+            أسئلة شائعة
+          </h2>
           <div className="space-y-3">
             {FAQS.map((item) => (
-              <details className="rounded-xl border border-slate-200 p-4" key={item.q}>
-                <summary className="cursor-pointer font-semibold">{item.q}</summary>
-                <p className="mt-2 text-slate-600 text-sm leading-relaxed">{item.a}</p>
+              <details
+                className="rounded-xl border border-slate-200 p-4"
+                key={item.q}
+              >
+                <summary className="cursor-pointer font-semibold">
+                  {item.q}
+                </summary>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                  {item.a}
+                </p>
               </details>
             ))}
           </div>
         </section>
 
         <section className="mt-16 rounded-2xl bg-slate-900 p-8 text-center text-white">
-          <h2 className="font-semibold text-2xl">جاهز تجرّب Zooka على شغلك الحقيقي؟</h2>
+          <h2 className="text-2xl font-semibold">
+            جاهز تجرّب Zooka على شغلك الحقيقي؟
+          </h2>
           <p className="mt-2 text-slate-300">
             ابدأ بالباقة المجانية، واربط أدواتك عندما تكون جاهزًا.
           </p>
@@ -287,9 +312,14 @@ export default function ArabicLandingPage() {
           </Link>
         </section>
 
-        <footer className="mt-12 text-center text-slate-500 text-sm">
+        <footer className="mt-12 text-center text-sm text-slate-500">
           <p>
-            <a className="hover:text-slate-700" href="/en" hrefLang="en" lang="en">
+            <a
+              className="hover:text-slate-700"
+              href="/en"
+              hrefLang="en"
+              lang="en"
+            >
               English
             </a>
             {" · "}

@@ -1,6 +1,6 @@
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { getSuggestionsByDocumentId } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
 import { queryParamIsValid, uuidSchema } from "@/lib/validation/chat";
 
@@ -33,6 +33,7 @@ async function GETImpl(request: Request) {
   const suggestions = await getSuggestionsByDocumentId({
     documentId,
     organizationId: context.organizationId,
+    userId: context.user.id,
   });
 
   const [suggestion] = suggestions;

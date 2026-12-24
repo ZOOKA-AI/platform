@@ -1,4 +1,90 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 500" width="1500" height="500" role="img" aria-label="ZOOKA AI">
-<defs><linearGradient id="soa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2E86AB"/><stop offset="1" stop-color="#A23B72"/></linearGradient><linearGradient id="sob" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A23B72"/><stop offset="1" stop-color="#2E86AB"/></linearGradient><radialGradient id="sog" cx="0.75" cy="0.1" r="1"><stop offset="0" stop-color="#A23B72" stop-opacity="0.30"/><stop offset="0.6" stop-color="#0B1220"/><stop offset="1" stop-color="#0B1220"/></radialGradient><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40,0 L0,0 L0,40" fill="none" stroke="#2E86AB" stroke-opacity="0.07" stroke-width="1"/></pattern></defs><rect width="1500" height="500" fill="url(#sog)"/><rect width="1500" height="500" fill="url(#grid)"/><g transform="translate(30.0,30.0) scale(0.425)"><g transform="scale(0.425)"><path d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z" fill="url(#soa)" stroke="url(#soa)" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M16,18 H84 V36 H16 Z" fill="url(#sob)" opacity="0.92"/></g></g><text x="84" y="61" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="24" font-weight="700" fill="#F8F9FA" letter-spacing="2">ZOOKA <tspan fill="#4FD1E8">AI</tspan></text><text x="30.0" y="350.0" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="108" font-weight="700" fill="#F8F9FA">Innovate · Automate · Grow</text><text x="30.0" y="443" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="45" fill="#8FA3B8">zooka-ai.com</text><text x="750.0" y="485.0" font-family="Cairo, Tahoma, sans-serif" font-size="39.0" fill="#8FA3B8" text-anchor="middle" direction="rtl">تقنية بإيمان، تقدّم بأخلاق</text><rect x="0" y="494" width="1500" height="6" fill="url(#so)"/>
+<svg
+  aria-label="ZOOKA AI"
+  height="500"
+  role="img"
+  viewBox="0 0 1500 500"
+  width="1500"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <defs>
+    <linearGradient id="soa" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#2E86AB" />
+      <stop offset="1" stop-color="#A23B72" />
+    </linearGradient>
+    <linearGradient id="sob" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#A23B72" />
+      <stop offset="1" stop-color="#2E86AB" />
+    </linearGradient>
+    <radialGradient cx="0.75" cy="0.1" id="sog" r="1">
+      <stop offset="0" stop-color="#A23B72" stop-opacity="0.30" />
+      <stop offset="0.6" stop-color="#0B1220" />
+      <stop offset="1" stop-color="#0B1220" />
+    </radialGradient>
+    <pattern height="40" id="grid" patternUnits="userSpaceOnUse" width="40">
+      <path
+        d="M40,0 L0,0 L0,40"
+        fill="none"
+        stroke="#2E86AB"
+        stroke-opacity="0.07"
+        stroke-width="1"
+      />
+    </pattern>
+  </defs>
+  <rect fill="url(#sog)" height="500" width="1500" />
+  <rect fill="url(#grid)" height="500" width="1500" />
+  <g transform="translate(30.0,30.0) scale(0.425)">
+    <g transform="scale(0.425)">
+      <path
+        d="M16,18 H84 V36 L44,66 H84 V82 H16 V64 L56,34 H16 Z"
+        fill="url(#soa)"
+        stroke="url(#soa)"
+        stroke-linejoin="round"
+        stroke-width="4"
+      />
+      <path d="M16,18 H84 V36 H16 Z" fill="url(#sob)" opacity="0.92" />
+    </g>
+  </g>
+  <text
+    fill="#F8F9FA"
+    font-family="Inter, 'Helvetica Neue', Arial, sans-serif"
+    font-size="24"
+    font-weight="700"
+    letter-spacing="2"
+    x="84"
+    y="61"
+  >
+    ZOOKA
+    <tspan fill="#4FD1E8">AI</tspan>
+  </text>
+  <text
+    fill="#F8F9FA"
+    font-family="Inter, 'Helvetica Neue', Arial, sans-serif"
+    font-size="108"
+    font-weight="700"
+    x="30.0"
+    y="350.0"
+  >
+    Innovate · Automate · Grow
+  </text>
+  <text
+    fill="#8FA3B8"
+    font-family="Inter, 'Helvetica Neue', Arial, sans-serif"
+    font-size="45"
+    x="30.0"
+    y="443"
+  >
+    zooka-ai.com
+  </text>
+  <text
+    direction="rtl"
+    fill="#8FA3B8"
+    font-family="Cairo, Tahoma, sans-serif"
+    font-size="39.0"
+    text-anchor="middle"
+    x="750.0"
+    y="485.0"
+  >
+    تقنية بإيمان، تقدّم بأخلاق
+  </text>
+  <rect fill="url(#so)" height="6" width="1500" x="0" y="494" />
 </svg>

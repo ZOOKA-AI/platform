@@ -10,22 +10,36 @@ const listWorkspaceIntegrations = vi.fn();
 const getOAuthAccessToken = vi.fn();
 
 vi.mock("@/lib/integrations/connectors/registry", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/integrations/connectors/registry")>();
+  const actual =
+    await importOriginal<
+      typeof import("@/lib/integrations/connectors/registry")
+    >();
   return { ...actual, getConnectorSpec };
 });
-vi.mock("@/lib/integrations/connectors/execute", () => ({ verifyConnectorConnection: vi.fn() }));
-vi.mock("@/lib/integrations/google-drive/server", () => ({ getGoogleConnectionHealth: vi.fn() }));
+vi.mock("@/lib/integrations/connectors/execute", () => ({
+  verifyConnectorConnection: vi.fn(),
+}));
+vi.mock("@/lib/integrations/google-drive/server", () => ({
+  getGoogleConnectionHealth: vi.fn(),
+}));
 vi.mock("@/lib/integrations/oauth/store", () => ({ getOAuthAccessToken }));
-vi.mock("@/lib/integrations/catalog", () => ({ getIntegrationTokens, listWorkspaceIntegrations }));
+vi.mock("@/lib/integrations/catalog", () => ({
+  getIntegrationTokens,
+  listWorkspaceIntegrations,
+}));
 vi.mock("@/lib/integrations/n8n/store", () => ({ getN8nCredentials: vi.fn() }));
-vi.mock("@/lib/integrations/n8n/server", () => ({ validateN8nCredentials: vi.fn() }));
+vi.mock("@/lib/integrations/n8n/server", () => ({
+  validateN8nCredentials: vi.fn(),
+}));
 // Probes go through the outbound guard (#538); here it hands the call to the stubbed fetch so each
 // provider's outcome mapping stays observable. The guard is covered by connector-read-boundaries.
 vi.mock("@/lib/studio/outbound-guard", () => ({
   guardedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
 }));
 
-const { probeIntegration } = await import("@/lib/integrations/connectors/probe");
+const { probeIntegration } = await import(
+  "@/lib/integrations/connectors/probe"
+);
 const { TOKEN_PROVIDERS } = await import("@/lib/integrations/token-providers");
 
 // Providers whose stored credential is a compound value (shop + token, account id + token...).
@@ -33,7 +47,9 @@ const { TOKEN_PROVIDERS } = await import("@/lib/integrations/token-providers");
 const COMPOUND = new Set(
   Object.entries(TOKEN_PROVIDERS)
     .filter(([, def]) => {
-      if (typeof def.validateUrl !== "function") return false;
+      if (typeof def.validateUrl !== "function") {
+        return false;
+      }
       try {
         def.validateUrl("t0k3n");
         return false;
@@ -41,9 +57,11 @@ const COMPOUND = new Set(
         return true;
       }
     })
-    .map(([id]) => id),
+    .map(([id]) => id)
 );
-const providers = Object.keys(TOKEN_PROVIDERS).filter((id) => id !== "stripe" && !COMPOUND.has(id));
+const providers = Object.keys(TOKEN_PROVIDERS).filter(
+  (id) => id !== "stripe" && !COMPOUND.has(id)
+);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -56,7 +74,13 @@ afterEach(() => vi.unstubAllGlobals());
 function stubFetch(impl: () => Promise<Response>) {
   vi.stubGlobal("fetch", vi.fn(impl));
 }
-const token = { accessToken: "t0k3n", apiKey: "t0k3n", token: "t0k3n", shop: "demo.myshopify.com", baseUrl: "https://example.test" };
+const token = {
+  accessToken: "t0k3n",
+  apiKey: "t0k3n",
+  token: "t0k3n",
+  shop: "demo.myshopify.com",
+  baseUrl: "https://example.test",
+};
 
 describe.each(providers)("probe matrix: %s", (providerId) => {
   it("reports NOT_CONNECTED with no credential and makes no call", async () => {
@@ -71,7 +95,13 @@ describe.each(providers)("probe matrix: %s", (providerId) => {
 
   it("maps a provider 401 to AUTH_EXPIRED, never VERIFIED", async () => {
     getIntegrationTokens.mockResolvedValue(token);
-    stubFetch(async () => new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401, headers: { "content-type": "application/json" } }));
+    stubFetch(
+      async () =>
+        new Response(JSON.stringify({ message: "Bad credentials" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        })
+    );
     const r = await probeIntegration({ workspaceId: "ws", providerId });
     expect(r.ok).toBe(false);
     expect(r.state).toBe("AUTH_EXPIRED");
@@ -80,7 +110,13 @@ describe.each(providers)("probe matrix: %s", (providerId) => {
 
   it("maps a provider 403 to PERMISSION_DENIED or AUTH_EXPIRED, never VERIFIED", async () => {
     getIntegrationTokens.mockResolvedValue(token);
-    stubFetch(async () => new Response(JSON.stringify({ message: "Forbidden" }), { status: 403, headers: { "content-type": "application/json" } }));
+    stubFetch(
+      async () =>
+        new Response(JSON.stringify({ message: "Forbidden" }), {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        })
+    );
     const r = await probeIntegration({ workspaceId: "ws", providerId });
     expect(r.ok).toBe(false);
     expect(["PERMISSION_DENIED", "AUTH_EXPIRED"]).toContain(r.state);
@@ -105,36 +141,44 @@ describe.each(providers)("probe matrix: %s", (providerId) => {
   });
 });
 
-describe.each([...COMPOUND])("probe matrix (compound credential): %s", (providerId) => {
-  it("reports NOT_CONNECTED with no credential", async () => {
-    getIntegrationTokens.mockResolvedValue(null);
-    const r = await probeIntegration({ workspaceId: "ws", providerId });
-    expect(r.state).toBe("NOT_CONNECTED");
-  });
+describe.each([...COMPOUND])(
+  "probe matrix (compound credential): %s",
+  (providerId) => {
+    it("reports NOT_CONNECTED with no credential", async () => {
+      getIntegrationTokens.mockResolvedValue(null);
+      const r = await probeIntegration({ workspaceId: "ws", providerId });
+      expect(r.state).toBe("NOT_CONNECTED");
+    });
 
-  it("fails closed on an incomplete credential instead of throwing, and makes no call", async () => {
-    getIntegrationTokens.mockResolvedValue({ accessToken: "t0k3n" });
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    const r = await probeIntegration({ workspaceId: "ws", providerId });
-    expect(r.ok).toBe(false);
-    // #538 owns this branch of the probe: it reports the credential as invalid without echoing it.
-    expect(r.state).toBe("INVALID_CREDENTIAL");
-    expect(r.error).toContain("invalid format");
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
+    it("fails closed on an incomplete credential instead of throwing, and makes no call", async () => {
+      getIntegrationTokens.mockResolvedValue({ accessToken: "t0k3n" });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      const r = await probeIntegration({ workspaceId: "ws", providerId });
+      expect(r.ok).toBe(false);
+      // #538 owns this branch of the probe: it reports the credential as invalid without echoing it.
+      expect(r.state).toBe("INVALID_CREDENTIAL");
+      expect(r.error).toContain("invalid format");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+);
 
 describe("probe matrix: coverage", () => {
   it("covers every pasted-token provider", () => {
-    expect(providers.length + COMPOUND.size).toBe(Object.keys(TOKEN_PROVIDERS).length - 1);
+    expect(providers.length + COMPOUND.size).toBe(
+      Object.keys(TOKEN_PROVIDERS).length - 1
+    );
     expect(providers.length).toBeGreaterThan(5);
   });
 });
 
 describe("probe matrix: unknown provider", () => {
   it("returns no_probe instead of a green tick", async () => {
-    const r = await probeIntegration({ workspaceId: "ws", providerId: "made_up_provider" });
+    const r = await probeIntegration({
+      workspaceId: "ws",
+      providerId: "made_up_provider",
+    });
     expect(r.ok).toBe(false);
     expect(r.code).toBe("no_probe");
     expect(r.state).not.toBe("VERIFIED");

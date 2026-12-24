@@ -16,8 +16,9 @@ vi.mock("@/lib/agents/command-center", () => ({
   firstAgentIdentityWithTool: mocks.firstAgentIdentityWithTool,
   settleRefusedTask: mocks.settleRefusedTask,
 }));
-vi.mock("@/lib/agents/commander-scope", () => ({
-  withCommanderScope: (_org: string, work: () => unknown) => work(),
+vi.mock("@/lib/agents/admission", () => ({
+  admittedStep: (_org: string) => (work: () => Promise<unknown>) => work(),
+  admitWorkspaceRun: async () => true,
 }));
 vi.mock("@/lib/agents/tool-payload", () => ({
   toolPayloadFor: (_t: string, p: unknown) => p,

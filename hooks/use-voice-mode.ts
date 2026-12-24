@@ -73,7 +73,7 @@ function chunkForSpeech(text: string, max = 180) {
     if (!piece) {
       continue;
     }
-    if ((buffer + " " + piece).trim().length > max && buffer) {
+    if (`${buffer} ${piece}`.trim().length > max && buffer) {
       chunks.push(buffer.trim());
       buffer = piece;
     } else {
@@ -93,7 +93,9 @@ function pickVoice(lang: "ar" | "en") {
     return undefined;
   }
   const wanted = lang === "ar" ? "ar" : "en";
-  const exact = voices.find((voice) => voice.lang?.toLowerCase().startsWith(wanted));
+  const exact = voices.find((voice) =>
+    voice.lang?.toLowerCase().startsWith(wanted)
+  );
   const fallback = voices.find((voice) =>
     voice.lang?.toLowerCase().startsWith("ar")
   );
@@ -119,7 +121,7 @@ export function speakText(text: string, lang: "ar" | "en") {
 
   const speakChunks = () => {
     const voice = pickVoice(lang);
-    chunks.forEach((chunk) => {
+    for (const chunk of chunks) {
       const utterance = new SpeechSynthesisUtterance(chunk);
       utterance.lang = lang === "ar" ? "ar-SA" : "en-US";
       utterance.rate = 1;
@@ -127,7 +129,7 @@ export function speakText(text: string, lang: "ar" | "en") {
         utterance.voice = voice;
       }
       synth.speak(utterance);
-    });
+    }
   };
 
   if (synth.getVoices().length === 0) {

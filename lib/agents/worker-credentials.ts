@@ -1,6 +1,9 @@
 import "server-only";
 
-import { getWorkspaceConnection, getWorkspaceOAuthConnection } from "@/lib/agents/command-center";
+import {
+  getWorkspaceConnection,
+  getWorkspaceOAuthConnection,
+} from "@/lib/agents/command-center";
 import { getWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
 import { decryptTokens } from "@/lib/integrations/catalog";
 import { secretName } from "@/lib/workspace/secrets/validation";
@@ -18,13 +21,13 @@ import { secretName } from "@/lib/workspace/secrets/validation";
  * the very defect that made the value unusable.
  */
 
-export type ResolvedCredential = {
+export interface ResolvedCredential {
   ok: true;
   token: string;
   source: "workspace" | "platform";
-};
+}
 
-export type CredentialRefusal = {
+export interface CredentialRefusal {
   ok: false;
   error:
     | "not_connected"
@@ -33,14 +36,18 @@ export type CredentialRefusal = {
     | "credential_unreadable"
     | "platform_credential_not_enabled";
   detail: string;
-};
+}
 
 const ANSI_C_QUOTED = /^\s*\$\s*'/;
 const HAS_WHITESPACE_OR_QUOTES = /[\s"']/;
 
 function inspect(raw: unknown): CredentialRefusal | null {
   if (typeof raw !== "string" || raw.trim().length === 0) {
-    return { ok: false, error: "credential_missing", detail: "The stored connection holds no access token." };
+    return {
+      ok: false,
+      error: "credential_missing",
+      detail: "The stored connection holds no access token.",
+    };
   }
   if (ANSI_C_QUOTED.test(raw) || raw.includes("$'")) {
     return {
@@ -54,18 +61,27 @@ function inspect(raw: unknown): CredentialRefusal | null {
     return {
       ok: false,
       error: "credential_malformed",
-      detail: "The stored token contains whitespace or quote characters. Correct it where it is stored.",
+      detail:
+        "The stored token contains whitespace or quote characters. Correct it where it is stored.",
     };
   }
   return null;
 }
 
 function pickToken(tokens: Record<string, unknown>): unknown {
-  return tokens.accessToken ?? tokens.access_token ?? tokens.token ?? tokens.bearer;
+  return (
+    tokens.accessToken ?? tokens.access_token ?? tokens.token ?? tokens.bearer
+  );
 }
 
 /** Providers whose connect flow (OAuth or a pasted token) writes OAuthConnection. */
-const OAUTH_STORE_PROVIDERS = new Set(["github", "vercel", "x", "meta", "linkedin"]);
+const OAUTH_STORE_PROVIDERS = new Set([
+  "github",
+  "vercel",
+  "x",
+  "meta",
+  "linkedin",
+]);
 
 /** Explicit secret references never fall back to another credential. */
 export async function resolveNamedWorkspaceCredential(
@@ -73,15 +89,29 @@ export async function resolveNamedWorkspaceCredential(
   name: unknown
 ): Promise<ResolvedCredential | CredentialRefusal> {
   if (!secretName.safeParse(name).success) {
-    return { ok: false, error: "credential_malformed", detail: "Invalid workspace secret name." };
+    return {
+      ok: false,
+      error: "credential_malformed",
+      detail: "Invalid workspace secret name.",
+    };
   }
   try {
     const raw = await getWorkspaceSecretValue(organizationId, name as string);
-    if (raw === null) return { ok: false, error: "credential_missing", detail: "Workspace secret not found." };
+    if (raw === null) {
+      return {
+        ok: false,
+        error: "credential_missing",
+        detail: "Workspace secret not found.",
+      };
+    }
     const problem = inspect(raw);
     return problem ?? { ok: true, token: raw, source: "workspace" };
   } catch {
-    return { ok: false, error: "credential_unreadable", detail: "Workspace secret could not be read." };
+    return {
+      ok: false,
+      error: "credential_unreadable",
+      detail: "Workspace secret could not be read.",
+    };
   }
 }
 
@@ -94,13 +124,23 @@ async function fromOAuthStore(
   providerId: string,
   now: number
 ): Promise<ResolvedCredential | null> {
-  if (!OAUTH_STORE_PROVIDERS.has(providerId)) return null;
+  if (!OAUTH_STORE_PROVIDERS.has(providerId)) {
+    return null;
+  }
   try {
     const row = await getWorkspaceOAuthConnection(organizationId, providerId);
-    if (!row) return null;
-    if (row.tokenExpiresAt && row.tokenExpiresAt.getTime() <= now) return null;
-    const raw = pickToken(decryptTokens(row.encryptedTokens) as Record<string, unknown>);
-    if (inspect(raw)) return null;
+    if (!row) {
+      return null;
+    }
+    if (row.tokenExpiresAt && row.tokenExpiresAt.getTime() <= now) {
+      return null;
+    }
+    const raw = pickToken(
+      decryptTokens(row.encryptedTokens) as Record<string, unknown>
+    );
+    if (inspect(raw)) {
+      return null;
+    }
     return { ok: true, token: raw as string, source: "workspace" };
   } catch {
     return null;
@@ -113,7 +153,9 @@ export async function resolveWorkspaceCredential(
   now: number = Date.now()
 ): Promise<ResolvedCredential | CredentialRefusal> {
   const fresh = await fromOAuthStore(organizationId, providerId, now);
-  if (fresh) return fresh;
+  if (fresh) {
+    return fresh;
+  }
 
   let encrypted: string | null = null;
   try {
@@ -125,7 +167,11 @@ export async function resolveWorkspaceCredential(
     return {
       ok: false,
       error: "credential_unreadable",
-      detail: `The connection store could not be read: ${error instanceof Error ? error.message : "unknown"}`.slice(0, 300),
+      detail:
+        `The connection store could not be read: ${error instanceof Error ? error.message : "unknown"}`.slice(
+          0,
+          300
+        ),
     };
   }
   if (!encrypted) {
@@ -138,7 +184,9 @@ export async function resolveWorkspaceCredential(
   const tokens = decryptTokens(encrypted) as Record<string, unknown>;
   const raw = pickToken(tokens);
   const problem = inspect(raw);
-  if (problem) return problem;
+  if (problem) {
+    return problem;
+  }
   return { ok: true, token: raw as string, source: "workspace" };
 }
 
@@ -160,6 +208,8 @@ export function resolvePlatformCredential(
   }
   const raw = process.env[envName];
   const problem = inspect(raw);
-  if (problem) return problem;
+  if (problem) {
+    return problem;
+  }
   return { ok: true, token: raw as string, source: "platform" };
 }

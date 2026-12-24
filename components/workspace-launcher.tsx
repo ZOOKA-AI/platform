@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useBilling } from "@/components/billing-provider";
 import type { Lang } from "@/lib/i18n";
 import {
+  normalizeWorkspacePins,
   type WorkspaceNavigationRole,
   workspaceNavigationFor,
 } from "@/lib/navigation";
@@ -93,7 +94,7 @@ export function WorkspaceLauncher({
         localStorage.getItem(storageKey) ?? "[]"
       );
       if (Array.isArray(saved)) {
-        setPinned(saved.filter((id): id is string => typeof id === "string"));
+        setPinned(normalizeWorkspacePins(saved));
       }
     } catch {
       // The launcher remains usable when browser storage is unavailable.
@@ -142,12 +143,12 @@ export function WorkspaceLauncher({
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
         <h2
-          className="flex items-center gap-2 font-semibold text-lg sm:text-xl"
+          className="flex items-center gap-2 text-lg font-semibold sm:text-xl"
           id="workspace-tools-title"
         >
           <LayoutGrid
             aria-hidden="true"
-            className="size-[18px] shrink-0 text-primary"
+            className="text-primary size-[18px] shrink-0"
           />
           {t("أدوات مساحة العمل", "Workspace tools")}
         </h2>
@@ -155,7 +156,7 @@ export function WorkspaceLauncher({
           <button
             aria-controls="workspace-tool-results"
             aria-expanded={showAll}
-            className="hover:bg-muted focus-visible:ring-ring min-h-11 shrink-0 rounded-lg px-2 font-medium text-foreground text-xs focus-visible:ring-2 focus-visible:outline-none sm:px-3 sm:text-sm"
+            className="hover:bg-muted focus-visible:ring-ring text-foreground min-h-11 shrink-0 rounded-lg px-2 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none sm:px-3 sm:text-sm"
             onClick={() => setShowAll(!showAll)}
             type="button"
           >
@@ -165,7 +166,7 @@ export function WorkspaceLauncher({
           </button>
         )}
       </div>
-      <div className="focus-within:border-primary/60 focus-within:ring-primary/20 relative flex min-h-12 items-center rounded-xl border bg-card/85 text-muted-foreground focus-within:ring-2">
+      <div className="focus-within:border-primary/60 focus-within:ring-primary/20 bg-card/85 text-muted-foreground relative flex min-h-12 items-center rounded-xl border focus-within:ring-2">
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute start-3.5 size-[18px]"
@@ -173,7 +174,7 @@ export function WorkspaceLauncher({
         <input
           aria-controls="workspace-tool-results"
           aria-label={t("ابحث عن أداة", "Search tools")}
-          className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent py-3 ps-11 pe-3 text-base text-foreground outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="placeholder:text-muted-foreground text-foreground min-w-0 flex-1 bg-transparent py-3 ps-11 pe-3 text-base outline-none [&::-webkit-search-cancel-button]:hidden"
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t("ابحث عن أداة أو صفحة…", "Search for a tool or page…")}
           type="search"
@@ -196,7 +197,7 @@ export function WorkspaceLauncher({
           className={
             results.length > 0
               ? "sr-only"
-              : "rounded-xl border border-dashed p-4 text-muted-foreground text-sm"
+              : "text-muted-foreground rounded-xl border border-dashed p-4 text-sm"
           }
         >
           {results.length > 0
@@ -227,7 +228,7 @@ export function WorkspaceLauncher({
           return (
             <li className="relative min-w-0" data-tool={item.id} key={item.id}>
               <Link
-                className="group hover:border-primary/45 hover:bg-card focus-visible:ring-ring flex min-h-[7.25rem] h-full flex-col items-start gap-2 rounded-2xl border bg-card/75 p-3 text-start transition-colors focus-visible:ring-2 focus-visible:outline-none sm:p-4"
+                className="group hover:border-primary/45 hover:bg-card focus-visible:ring-ring bg-card/75 flex h-full min-h-[7.25rem] flex-col items-start gap-2 rounded-2xl border p-3 text-start transition-colors focus-visible:ring-2 focus-visible:outline-none sm:p-4"
                 href={href}
                 prefetch={false}
               >
@@ -242,11 +243,11 @@ export function WorkspaceLauncher({
                     className="size-[18px] sm:size-5"
                   />
                 </span>
-                <span className="w-full break-words font-semibold text-[13px] leading-snug sm:text-sm">
+                <span className="w-full text-[13px] leading-snug font-semibold break-words sm:text-sm">
                   {label}
                 </span>
                 {description && (
-                  <span className="-mt-1 text-muted-foreground text-[11px] leading-snug sm:text-xs">
+                  <span className="text-muted-foreground -mt-1 text-[11px] leading-snug sm:text-xs">
                     {t(description.ar, description.en)}
                   </span>
                 )}

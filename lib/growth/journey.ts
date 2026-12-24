@@ -22,7 +22,9 @@ import {
  * Each step is read on its own, so one missing table or column turns that step
  * into null instead of hiding the whole report.
  */
-async function count(query: ReturnType<typeof sql>): Promise<Record<string, unknown> | null> {
+async function count(
+  query: ReturnType<typeof sql>
+): Promise<Record<string, unknown> | null> {
   try {
     const rows = (await adminDb().execute(query)) as unknown as Record<
       string,

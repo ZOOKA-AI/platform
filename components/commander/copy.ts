@@ -8,13 +8,18 @@ import type { Lang } from "@/lib/i18n";
  * half-translated screen. Only labels live here: every number on the screen is
  * read from the API, because a hardcoded figure is a lie waiting to age.
  */
-export type Copy = {
+export interface Copy {
   title: string;
   subtitle: string;
   tabs: { history: string; approvals: string; create: string };
   refresh: string;
   empty: { tasks: string; approvals: string; history: string };
-  paging: { loadMore: string; loadingMore: string; allLoaded: string; shown: string };
+  paging: {
+    loadMore: string;
+    loadingMore: string;
+    allLoaded: string;
+    shown: string;
+  };
   columns: {
     task: string;
     status: string;
@@ -67,8 +72,14 @@ export type Copy = {
   loading: string;
   saving: string;
   readOnly: string;
-  resultOk: { created: string; cancelled: string; retried: string; approved: string; rejected: string };
-};
+  resultOk: {
+    created: string;
+    cancelled: string;
+    retried: string;
+    approved: string;
+    rejected: string;
+  };
+}
 
 const en: Copy = {
   title: "Commander",
@@ -79,7 +90,11 @@ const en: Copy = {
     allLoaded: "End of history.",
     shown: "tasks shown",
   },
-  tabs: { history: "Execution history", approvals: "Approvals", create: "New task" },
+  tabs: {
+    history: "Execution history",
+    approvals: "Approvals",
+    create: "New task",
+  },
   refresh: "Refresh",
   empty: {
     tasks: "No tasks yet. Create one to see it here.",
@@ -120,18 +135,23 @@ const en: Copy = {
     instruction: "Instruction",
     priority: "Priority",
     approvalRequired: "Needs approval before running",
-    approvalRequiredHint: "The agent cannot execute this until a human approves it.",
+    approvalRequiredHint:
+      "The agent cannot execute this until a human approves it.",
     priorityValue: { low: "Low", normal: "Normal", high: "High" },
   },
   confirm: {
     cancelTitle: "Cancel this task?",
-    cancelBody: "The agent stops immediately and cannot report a result afterwards.",
+    cancelBody:
+      "The agent stops immediately and cannot report a result afterwards.",
     retryTitle: "Retry this task?",
-    retryBody: "The task returns to the queue and any agent may claim it again.",
+    retryBody:
+      "The task returns to the queue and any agent may claim it again.",
     approveTitle: "Approve this request?",
-    approveBody: "Approving authorises the agent to perform the restricted action.",
+    approveBody:
+      "Approving authorises the agent to perform the restricted action.",
     rejectTitle: "Reject this request?",
-    rejectBody: "The action will not be allowed to run. The agent will be refused.",
+    rejectBody:
+      "The action will not be allowed to run. The agent will be refused.",
     reasonLabel: "Reason",
     reasonPlaceholder: "Why?",
   },
@@ -154,7 +174,8 @@ const en: Copy = {
     owner_or_admin_required: "Only an owner or admin can do this.",
     task_not_found: "That task no longer exists in this workspace.",
     not_retryable: "Only failed or cancelled tasks can be retried.",
-    approval_rejected: "This task was rejected. Create a new task instead of retrying it.",
+    approval_rejected:
+      "This task was rejected. Create a new task instead of retrying it.",
     invalid_body: "Check the fields and try again.",
     network: "Could not reach the server. Try again.",
     unknown: "Something went wrong.",
@@ -180,7 +201,11 @@ const ar: Copy = {
     allLoaded: "نهاية السجل.",
     shown: "مهمة معروضة",
   },
-  tabs: { history: "سجل التنفيذ", approvals: "الموافقات", create: "مهمة جديدة" },
+  tabs: {
+    history: "سجل التنفيذ",
+    approvals: "الموافقات",
+    create: "مهمة جديدة",
+  },
   refresh: "تحديث",
   empty: {
     tasks: "لا توجد مهام بعد. أنشئ مهمة لتظهر هنا.",
@@ -228,7 +253,8 @@ const ar: Copy = {
     cancelTitle: "إلغاء هذه المهمة؟",
     cancelBody: "سيتوقف الوكيل فورًا ولن يستطيع تسجيل نتيجة بعدها.",
     retryTitle: "إعادة محاولة هذه المهمة؟",
-    retryBody: "تعود المهمة إلى قائمة الانتظار ويمكن لأي وكيل استحواذها من جديد.",
+    retryBody:
+      "تعود المهمة إلى قائمة الانتظار ويمكن لأي وكيل استحواذها من جديد.",
     approveTitle: "الموافقة على هذا الطلب؟",
     approveBody: "الموافقة تسمح للوكيل بتنفيذ الإجراء المقيّد.",
     rejectTitle: "رفض هذا الطلب؟",
@@ -284,15 +310,24 @@ export function statusLabel(lang: Lang, status: string): string {
 
 export function errorText(lang: Lang, code: string | undefined): string {
   const copy = copyOf(lang);
-  if (!code) return copy.errors.unknown;
+  if (!code) {
+    return copy.errors.unknown;
+  }
   return copy.errors[code] ?? copy.errors.unknown;
 }
 
 /** Dates in the reader's language, with no locale-dependent surprise for tests. */
-export function formatStamp(value: Date | string | null | undefined, lang: Lang): string {
-  if (!value) return "—";
+export function formatStamp(
+  value: Date | string | null | undefined,
+  lang: Lang
+): string {
+  if (!value) {
+    return "—";
+  }
   const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
   return new Intl.DateTimeFormat(lang === "ar" ? "ar-AE" : "en-GB", {
     dateStyle: "medium",
     timeStyle: "short",

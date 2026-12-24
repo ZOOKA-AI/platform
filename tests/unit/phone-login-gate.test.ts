@@ -22,14 +22,21 @@ async function loadModule() {
 
 describe("phone login gate", () => {
   beforeEach(() => {
-    for (const key of ENV_KEYS) saved[key] = process.env[key];
-    for (const key of ENV_KEYS) delete process.env[key];
+    for (const key of ENV_KEYS) {
+      saved[key] = process.env[key];
+    }
+    for (const key of ENV_KEYS) {
+      delete process.env[key];
+    }
   });
 
   afterEach(() => {
     for (const key of ENV_KEYS) {
-      if (saved[key] === undefined) delete process.env[key];
-      else process.env[key] = saved[key];
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
     }
   });
 

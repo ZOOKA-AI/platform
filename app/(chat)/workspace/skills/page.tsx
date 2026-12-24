@@ -30,9 +30,13 @@ export default async function WorkspaceSkillsPage() {
       <SkillsConsole
         canManage={["owner", "admin"].includes(String(context.role))}
         lang={lang}
-        packs={Object.entries(SKILL_PACKS).map(([slug, { version, nameAr, nameEn }]) => ({
-          slug, version, name: lang === "ar" ? nameAr : nameEn,
-        }))}
+        packs={Object.entries(SKILL_PACKS).map(
+          ([slug, { version, nameAr, nameEn }]) => ({
+            slug,
+            version,
+            name: lang === "ar" ? nameAr : nameEn,
+          })
+        )}
       />
       <OperationalSkills
         lang={lang}

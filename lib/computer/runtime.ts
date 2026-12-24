@@ -38,7 +38,7 @@ export function computerEnabled(value = process.env.COMPUTER_ENABLED): boolean {
 }
 
 /** The small part of a sandbox this module uses, so tests need no real VM. */
-export type SandboxSession = {
+export interface SandboxSession {
   writeFiles(files: Array<{ path: string; content: Buffer }>): Promise<void>;
   run(
     cmd: string,
@@ -47,7 +47,7 @@ export type SandboxSession = {
   ): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   readFile(path: string): Promise<Buffer | null>;
   stop(): Promise<void>;
-};
+}
 
 export type SandboxFactory = (options: {
   timeoutMs: number;
@@ -61,22 +61,22 @@ export type ArtifactStore = (
   contentType: string
 ) => Promise<{ pathname: string }>;
 
-export type ComputerRunInput = {
+export interface ComputerRunInput {
   organizationId: string;
   language: ComputerLanguage;
   code: string;
   files?: Array<{ name: string; content: string }>;
   timeoutMs?: number;
   allowedDomains?: string[];
-};
+}
 
-export type ComputerArtifact = {
+export interface ComputerArtifact {
   name: string;
   pathname: string;
   size: number;
   sha256: string;
   contentType: string;
-};
+}
 
 export type ComputerRunResult =
   | {
@@ -119,23 +119,33 @@ function clip(text: string): string {
 
 /** Program and input files are validated before any VM is created, so bad input costs nothing. */
 export function validateRun(input: ComputerRunInput): string | null {
-  if (input.language !== "python" && input.language !== "node")
+  if (input.language !== "python" && input.language !== "node") {
     return "unsupported_language";
-  if (!input.code.trim()) return "empty_code";
-  if (Buffer.byteLength(input.code) > COMPUTER_LIMITS.maxCodeBytes)
+  }
+  if (!input.code.trim()) {
+    return "empty_code";
+  }
+  if (Buffer.byteLength(input.code) > COMPUTER_LIMITS.maxCodeBytes) {
     return "code_too_large";
+  }
   const files = input.files ?? [];
-  if (files.length > COMPUTER_LIMITS.maxInputFiles)
+  if (files.length > COMPUTER_LIMITS.maxInputFiles) {
     return "too_many_input_files";
+  }
   let bytes = 0;
   for (const file of files) {
-    if (!SAFE_NAME.test(file.name) || file.name.includes(".."))
+    if (!SAFE_NAME.test(file.name) || file.name.includes("..")) {
       return "invalid_file_name";
+    }
     bytes += Buffer.byteLength(file.content);
   }
-  if (bytes > COMPUTER_LIMITS.maxInputBytes) return "input_too_large";
+  if (bytes > COMPUTER_LIMITS.maxInputBytes) {
+    return "input_too_large";
+  }
   for (const domain of input.allowedDomains ?? []) {
-    if (!DOMAIN.test(domain)) return "invalid_domain";
+    if (!DOMAIN.test(domain)) {
+      return "invalid_domain";
+    }
   }
   return null;
 }
@@ -156,7 +166,9 @@ export async function runInComputer(
     return { ok: false, runId, error: "computer_disabled", durationMs: 0 };
   }
   const invalid = validateRun(input);
-  if (invalid) return { ok: false, runId, error: invalid, durationMs: 0 };
+  if (invalid) {
+    return { ok: false, runId, error: invalid, durationMs: 0 };
+  }
 
   const timeoutMs = Math.min(
     Math.max(input.timeoutMs ?? COMPUTER_LIMITS.defaultTimeoutMs, 1000),
@@ -193,8 +205,9 @@ export async function runInComputer(
       ],
       timeoutMs
     );
+    const activeSandbox = sandbox;
     const head = (file: string) =>
-      sandbox!
+      activeSandbox
         .run(
           "head",
           ["-c", String(COMPUTER_LIMITS.maxOutputTextChars + 1), file],
@@ -292,7 +305,7 @@ export async function runInComputer(
         : "runtime_unavailable";
     return { ok: false, runId, error: message, durationMs: now() - started };
   } finally {
-    await sandbox?.stop().catch(() => {});
+    await sandbox?.stop().catch(() => undefined);
   }
 }
 

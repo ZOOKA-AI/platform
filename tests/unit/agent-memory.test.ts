@@ -12,10 +12,7 @@ vi.mock("@/lib/db/queries", () => ({
   db: { execute: (query: unknown) => execute(query) },
 }));
 
-import {
-  listAgentMemories,
-  saveAgentMemory,
-} from "@/lib/db/agent-memory";
+import { listAgentMemories, saveAgentMemory } from "@/lib/db/agent-memory";
 
 test("agent memory can be saved and retrieved from the workspace", async () => {
   const client = new PGlite();
@@ -31,7 +28,10 @@ test("agent memory can be saved and retrieved from the workspace", async () => {
     // reads as a product defect when it is only a missing fixture step.
     await client.exec(
       readFileSync(
-        join(process.cwd(), "lib/db/migrations/pending/0056_runtime_own_tables.sql"),
+        join(
+          process.cwd(),
+          "lib/db/migrations/pending/0056_runtime_own_tables.sql"
+        ),
         "utf8"
       )
     );

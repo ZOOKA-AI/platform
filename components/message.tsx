@@ -2,14 +2,19 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ToolUIPart } from "ai";
 import { useState } from "react";
+import { mergeRunReports, type RunReport } from "@/lib/ai/execution-status";
 import { formatCompletedAssistantText } from "@/lib/assistant-response-text";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
+import { RunReportPanel } from "./agent/run-report";
+import { TaskProgressCard } from "./agent/task-progress-card";
+import { ToolExecutionCard } from "./agent/tool-execution-card";
+import { ZookaAgentAvatar } from "./brand/zooka-agent-avatar";
+import { ExecutionProgressCard } from "./chat/execution-progress-card";
 import { useDataStream } from "./data-stream-provider";
 import { DocumentToolResult } from "./document";
 import { DocumentPreview } from "./document-preview";
-import { ExecutionProgressCard } from "./chat/execution-progress-card";
 import { MessageContent } from "./elements/message";
 import { Response } from "./elements/response";
 import {
@@ -19,16 +24,11 @@ import {
   ToolInput,
   ToolOutput,
 } from "./elements/tool";
-import { ZookaAgentAvatar } from "./brand/zooka-agent-avatar";
 import { MessageActions } from "./message-actions";
 import { MessageEditor } from "./message-editor";
 import { MessageReasoning } from "./message-reasoning";
 import { PreviewAttachment } from "./preview-attachment";
 import { Weather } from "./weather";
-import { RunReportPanel } from "./agent/run-report";
-import { mergeRunReports, type RunReport } from "@/lib/ai/execution-status";
-import { TaskProgressCard } from "./agent/task-progress-card";
-import { ToolExecutionCard } from "./agent/tool-execution-card";
 
 const GITHUB_WRITE_TOOLS = new Set([
   "createGitHubIssue",
@@ -67,9 +67,11 @@ const PurePreviewMessage = ({
   const mergedReport = mergeRunReports(
     message.parts
       .filter((part) => part.type === "data-run-report")
-      .map((part) => (part as unknown as { data: RunReport }).data),
+      .map((part) => (part as unknown as { data: RunReport }).data)
   );
-  const runReport = mergedReport ? { type: "data-run-report" as const, data: mergedReport } : undefined;
+  const runReport = mergedReport
+    ? { type: "data-run-report" as const, data: mergedReport }
+    : undefined;
 
   const attachmentsFromMessage = message.parts.filter(
     (part) => part.type === "file"
@@ -79,7 +81,7 @@ const PurePreviewMessage = ({
 
   return (
     <div
-      className="group/message fade-in w-full animate-in duration-200"
+      className="group/message fade-in animate-in w-full duration-200"
       data-role={message.role}
       data-testid={`message-${message.role}`}
     >
@@ -157,7 +159,9 @@ const PurePreviewMessage = ({
                   const previousPart = message.parts[index - 1];
                   text = formatCompletedAssistantText(
                     text,
-                    previousPart?.type === "text" ? previousPart.text : undefined
+                    previousPart?.type === "text"
+                      ? previousPart.text
+                      : undefined
                   );
                   if (!text.trim()) {
                     return null;
@@ -168,7 +172,7 @@ const PurePreviewMessage = ({
                   <div key={key}>
                     <MessageContent
                       className={cn({
-                        "wrap-break-word w-fit rounded-2xl px-3 py-2 text-right text-white":
+                        "w-fit rounded-2xl px-3 py-2 text-right wrap-break-word text-white":
                           message.role === "user",
                         "bg-transparent px-0 py-0 text-left":
                           message.role === "assistant",
@@ -212,7 +216,7 @@ const PurePreviewMessage = ({
               if (state === "input-available" || state === "input-streaming") {
                 return (
                   <p
-                    className="animate-pulse text-muted-foreground text-sm"
+                    className="text-muted-foreground animate-pulse text-sm"
                     data-testid="image-generating"
                     key={toolCallId}
                   >
@@ -239,7 +243,7 @@ const PurePreviewMessage = ({
                     {output.error}{" "}
                     {output.upgradeUrl ? (
                       <a
-                        className="font-medium text-primary underline"
+                        className="text-primary font-medium underline"
                         href={output.upgradeUrl}
                       >
                         عرض الخطط
@@ -295,7 +299,7 @@ const PurePreviewMessage = ({
                     >
                       {output.error}{" "}
                       <a
-                        className="font-medium text-primary underline"
+                        className="text-primary font-medium underline"
                         href={output.upgradeUrl}
                       >
                         عرض الخطط
@@ -304,7 +308,7 @@ const PurePreviewMessage = ({
                   );
                 }
                 return (
-                  <p className="text-sm text-destructive" key={toolCallId}>
+                  <p className="text-destructive text-sm" key={toolCallId}>
                     {output.error}
                   </p>
                 );
@@ -327,7 +331,7 @@ const PurePreviewMessage = ({
                   data-testid="search-sources"
                   key={toolCallId}
                 >
-                  <summary className="cursor-pointer select-none text-muted-foreground">
+                  <summary className="text-muted-foreground cursor-pointer select-none">
                     مصادر البحث ({results.length})
                     <span className="ms-2 text-xs">
                       {results
@@ -340,17 +344,20 @@ const PurePreviewMessage = ({
                     {results.map((result, index) => (
                       <li key={result.url}>
                         <a
-                          className="font-medium text-primary underline"
+                          className="text-primary font-medium underline"
                           href={result.url}
                           rel="noopener noreferrer"
                           target="_blank"
                         >
                           [{index + 1}] {result.title}
                         </a>
-                        <span className="ms-2 text-muted-foreground text-xs" dir="ltr">
+                        <span
+                          className="text-muted-foreground ms-2 text-xs"
+                          dir="ltr"
+                        >
                           {domainOf(result.url)}
                         </span>
-                        <p className="line-clamp-2 text-muted-foreground text-xs">
+                        <p className="text-muted-foreground line-clamp-2 text-xs">
                           {result.content}
                         </p>
                       </li>
@@ -371,7 +378,7 @@ const PurePreviewMessage = ({
               }
               if ("error" in part.output) {
                 return (
-                  <p className="text-sm text-destructive" key={toolCallId}>
+                  <p className="text-destructive text-sm" key={toolCallId}>
                     {part.output.error}
                   </p>
                 );
@@ -382,11 +389,11 @@ const PurePreviewMessage = ({
                   className="rounded-lg border p-3"
                   key={toolCallId}
                 >
-                  <h3 className="mb-2 font-medium text-sm">
+                  <h3 className="mb-2 text-sm font-medium">
                     Google Drive results
                   </h3>
                   {part.output.files.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-muted-foreground text-sm">
                       No matching files were returned.
                     </p>
                   ) : (
@@ -395,7 +402,7 @@ const PurePreviewMessage = ({
                         <li className="text-sm" key={file.id}>
                           {file.webViewLink ? (
                             <a
-                              className="font-medium text-primary underline"
+                              className="text-primary font-medium underline"
                               href={file.webViewLink}
                               rel="noopener noreferrer"
                               target="_blank"
@@ -413,7 +420,7 @@ const PurePreviewMessage = ({
                       ))}
                     </ul>
                   )}
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="text-muted-foreground mt-2 text-xs">
                     {part.output.warning}
                   </p>
                 </section>
@@ -431,7 +438,7 @@ const PurePreviewMessage = ({
               }
               if ("error" in part.output) {
                 return (
-                  <p className="text-sm text-destructive" key={toolCallId}>
+                  <p className="text-destructive text-sm" key={toolCallId}>
                     {part.output.error}
                   </p>
                 );
@@ -443,7 +450,7 @@ const PurePreviewMessage = ({
                   key={toolCallId}
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="font-medium text-sm">
+                    <h3 className="text-sm font-medium">
                       {part.output.webViewLink ? (
                         <a
                           className="text-primary underline"
@@ -457,19 +464,19 @@ const PurePreviewMessage = ({
                         part.output.fileName
                       )}
                     </h3>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-muted-foreground text-xs">
                       {part.output.mimeType}
                     </span>
                   </div>
-                  <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-sm">
+                  <pre className="mt-2 max-h-80 overflow-auto text-sm break-words whitespace-pre-wrap">
                     {part.output.content}
                   </pre>
                   {part.output.truncated && (
-                    <p className="mt-2 text-xs text-muted-foreground">
+                    <p className="text-muted-foreground mt-2 text-xs">
                       File content was truncated.
                     </p>
                   )}
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="text-muted-foreground mt-2 text-xs">
                     {part.output.warning}
                   </p>
                 </section>
@@ -511,7 +518,7 @@ const PurePreviewMessage = ({
                         approvalId && (
                           <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
                             <button
-                              className="rounded-md px-3 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground"
+                              className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md px-3 py-1.5 text-sm transition-colors"
                               onClick={() => {
                                 addToolApprovalResponse({
                                   id: approvalId,
@@ -524,7 +531,7 @@ const PurePreviewMessage = ({
                               Deny
                             </button>
                             <button
-                              className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground text-sm transition-colors hover:bg-primary/90"
+                              className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-sm transition-colors"
                               onClick={() => {
                                 addToolApprovalResponse({
                                   id: approvalId,
@@ -538,7 +545,7 @@ const PurePreviewMessage = ({
                           </div>
                         )}
                       {isDenied && (
-                        <p className="px-4 py-3 text-muted-foreground text-sm">
+                        <p className="text-muted-foreground px-4 py-3 text-sm">
                           Denied. Nothing was changed on GitHub.
                         </p>
                       )}
@@ -546,7 +553,7 @@ const PurePreviewMessage = ({
                         <ToolOutput
                           errorText={undefined}
                           output={
-                            <pre className="whitespace-pre-wrap p-3">
+                            <pre className="p-3 whitespace-pre-wrap">
                               {JSON.stringify(githubPart.output, null, 2)}
                             </pre>
                           }
@@ -615,7 +622,7 @@ const PurePreviewMessage = ({
                         type="tool-getWeather"
                       />
                       <ToolContent>
-                        <div className="px-4 py-3 text-muted-foreground text-sm">
+                        <div className="text-muted-foreground px-4 py-3 text-sm">
                           Weather lookup was denied.
                         </div>
                       </ToolContent>
@@ -649,7 +656,7 @@ const PurePreviewMessage = ({
                       {state === "approval-requested" && approvalId && (
                         <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
                           <button
-                            className="rounded-md px-3 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground"
+                            className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md px-3 py-1.5 text-sm transition-colors"
                             onClick={() => {
                               addToolApprovalResponse({
                                 id: approvalId,
@@ -662,7 +669,7 @@ const PurePreviewMessage = ({
                             Deny
                           </button>
                           <button
-                            className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground text-sm transition-colors hover:bg-primary/90"
+                            className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-sm transition-colors"
                             onClick={() => {
                               addToolApprovalResponse({
                                 id: approvalId,
@@ -706,6 +713,26 @@ const PurePreviewMessage = ({
 
             if (type === "tool-updateDocument") {
               const { toolCallId } = part;
+              if (
+                part.state === "approval-requested" ||
+                part.state === "approval-responded" ||
+                part.state === "output-denied" ||
+                part.state === "output-error"
+              ) {
+                return (
+                  <div className="space-y-2" key={toolCallId}>
+                    <p className="text-sm break-words" dir="auto">
+                      {part.input?.description}
+                    </p>
+                    <ToolExecutionCard
+                      addToolApprovalResponse={addToolApprovalResponse}
+                      isReadonly={isReadonly}
+                      ledger={runReport?.data.executions}
+                      part={part}
+                    />
+                  </div>
+                );
+              }
 
               if (part.output && "error" in part.output) {
                 return (
@@ -763,12 +790,24 @@ const PurePreviewMessage = ({
             }
 
             if ((type as string) === "tool-showTaskProgress") {
-              const planPart = part as { state?: string; output?: unknown; toolCallId?: string };
-              if (planPart.state === "output-available" && planPart.output && typeof planPart.output === "object") {
+              const planPart = part as {
+                state?: string;
+                output?: unknown;
+                toolCallId?: string;
+              };
+              if (
+                planPart.state === "output-available" &&
+                planPart.output &&
+                typeof planPart.output === "object"
+              ) {
                 return (
                   <TaskProgressCard
                     key={planPart.toolCallId ?? `plan-${index}`}
-                    output={planPart.output as Parameters<typeof TaskProgressCard>[0]["output"]}
+                    output={
+                      planPart.output as Parameters<
+                        typeof TaskProgressCard
+                      >[0]["output"]
+                    }
                   />
                 );
               }
@@ -779,7 +818,10 @@ const PurePreviewMessage = ({
                 <ToolExecutionCard
                   addToolApprovalResponse={addToolApprovalResponse}
                   isReadonly={isReadonly}
-                  key={(part as { toolCallId?: string }).toolCallId ?? `tool-${index}`}
+                  key={
+                    (part as { toolCallId?: string }).toolCallId ??
+                    `tool-${index}`
+                  }
                   ledger={runReport?.data.executions}
                   part={part as never}
                 />
@@ -789,7 +831,12 @@ const PurePreviewMessage = ({
             return null;
           })}
 
-          {message.role === "assistant" && runReport && <RunReportPanel onRetryDraft={onRetryDraft} report={runReport.data} />}
+          {message.role === "assistant" && runReport && (
+            <RunReportPanel
+              onRetryDraft={onRetryDraft}
+              report={runReport.data}
+            />
+          )}
 
           {!isReadonly && (
             <MessageActions
@@ -812,7 +859,7 @@ export const PreviewMessage = PurePreviewMessage;
 export const ThinkingMessage = () => {
   return (
     <div
-      className="group/message fade-in w-full animate-in duration-300"
+      className="group/message fade-in animate-in w-full duration-300"
       data-role="assistant"
       data-testid="message-assistant-loading"
     >
@@ -821,7 +868,7 @@ export const ThinkingMessage = () => {
         <ZookaAgentAvatar className="-mt-2" size={44} />
 
         <div className="flex w-full flex-col gap-2 md:gap-4">
-          <div className="flex items-center gap-1 p-0 text-muted-foreground text-sm">
+          <div className="text-muted-foreground flex items-center gap-1 p-0 text-sm">
             <span className="animate-pulse">Thinking</span>
             <span className="inline-flex">
               <span className="animate-bounce [animation-delay:0ms]">.</span>

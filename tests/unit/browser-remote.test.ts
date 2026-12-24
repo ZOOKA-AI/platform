@@ -30,7 +30,9 @@ describe("remote browser endpoint", () => {
     vi.stubEnv("BROWSER_CDP_URL", "");
     vi.stubEnv("BROWSERLESS_REGION", "");
     vi.stubEnv("BROWSERLESS_TOKEN", "token-123");
-    expect(staticRemoteEndpoint()?.url).toContain("production-sfo.browserless.io");
+    expect(staticRemoteEndpoint()?.url).toContain(
+      "production-sfo.browserless.io"
+    );
   });
 
   it("reports nothing configured without any provider", () => {

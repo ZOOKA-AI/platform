@@ -14,7 +14,7 @@ export type ConnectorAuth =
   | { kind: "basic"; userField: string }
   | { kind: "query"; params: Record<string, string> };
 
-export type ConnectorOperation = {
+export interface ConnectorOperation {
   id: string;
   titleEn: string;
   titleAr: string;
@@ -26,6 +26,7 @@ export type ConnectorOperation = {
   body?: (fields: Record<string, string>) => string;
   contentType?: string;
   /** Field in the JSON payload that carries the rows, for compact summaries. */
+  decode?: (body: string) => Record<string, unknown>;
   collectionPath?: string;
   requiredCredentialField?: string;
   /** Some providers answer XML (Namecheap); the executor then returns raw text. */
@@ -33,9 +34,9 @@ export type ConnectorOperation = {
   /** Normalize a provider envelope or reject a logical failure in a 2xx response. */
   mapResponse?: (payload: Record<string, unknown>) => Record<string, unknown>;
   docsUrl?: string;
-};
+}
 
-export type ConnectorSpec = {
+export interface ConnectorSpec {
   providerId: string;
   label: string;
   labelAr: string;
@@ -55,6 +56,7 @@ export type ConnectorSpec = {
   parse: (raw: string) => Record<string, string>;
   auth: ConnectorAuth;
   verify: {
+    decode?: (body: string) => Record<string, unknown>;
     method: "GET" | "POST";
     url: (f: Record<string, string>) => string;
     body?: (f: Record<string, string>) => string;
@@ -72,7 +74,7 @@ export type ConnectorSpec = {
   docsUrl: string;
   /** Why writes are not available, shown instead of a fake publish button. */
   writeStatus: string;
-};
+}
 
 export function splitCredential(raw: string, separator = "|") {
   const parts = raw
@@ -82,10 +84,7 @@ export function splitCredential(raw: string, separator = "|") {
   return parts;
 }
 
-export function requireFields(
-  fields: Record<string, string>,
-  names: string[]
-) {
+export function requireFields(fields: Record<string, string>, names: string[]) {
   const missing = names.filter((name) => !fields[name]);
   if (missing.length) {
     throw new Error(`missing credential fields: ${missing.join(", ")}`);

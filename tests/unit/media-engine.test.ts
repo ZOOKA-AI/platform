@@ -135,7 +135,10 @@ test("configured dispatch creates a workspace job and signs the outbound payload
   } as Awaited<ReturnType<typeof createMediaJob>>);
   let committed = false;
   phase.mockImplementationOnce(async (scope, work) => {
-    assert.deepEqual(scope, { organizationId: "test-workspace", userId: "test-user" });
+    assert.deepEqual(scope, {
+      organizationId: "test-workspace",
+      userId: "test-user",
+    });
     const result = await work();
     committed = true;
     return result;
@@ -143,7 +146,11 @@ test("configured dispatch creates a workspace job and signs the outbound payload
   const fetchMock = vi
     .spyOn(globalThis, "fetch")
     .mockImplementationOnce(async () => {
-      assert.equal(committed, true, "dispatch must wait for the admission phase to commit");
+      assert.equal(
+        committed,
+        true,
+        "dispatch must wait for the admission phase to commit"
+      );
       return new Response(null, { status: 202 });
     });
   try {
@@ -160,7 +167,10 @@ test("configured dispatch creates a workspace job and signs the outbound payload
     });
     const options = fetchMock.mock.calls[0]?.[1];
     assert.equal(typeof options?.body, "string");
-    assert.equal(fetchMock.mock.calls[0]?.[0], "https://provider.example.test/jobs");
+    assert.equal(
+      fetchMock.mock.calls[0]?.[0],
+      "https://provider.example.test/jobs"
+    );
     assert.deepEqual(JSON.parse(String(options?.body)), {
       jobId,
       actionType: "IMAGE",
@@ -185,11 +195,18 @@ test("failed admission does not dispatch or expose database details", async () =
   vi.stubEnv("MEDIA_ENGINE_WEBHOOK_URL", "https://provider.example.test/jobs");
   vi.stubEnv("MEDIA_ENGINE_WEBHOOK_SECRET", "test-dispatch-secret");
   phase.mockRejectedValueOnce(new Error("private admission detail"));
-  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 202 }));
+  const fetchMock = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response(null, { status: 202 }));
   try {
-    const response = await POST(request({ actionType: "IMAGE", prompt: "city" }));
+    const response = await POST(
+      request({ actionType: "IMAGE", prompt: "city" })
+    );
     assert.equal(response.status, 500);
-    assert.equal((await response.text()).includes("private admission detail"), false);
+    assert.equal(
+      (await response.text()).includes("private admission detail"),
+      false
+    );
     assert.equal(vi.mocked(createMediaJob).mock.calls.length, 0);
     assert.equal(fetchMock.mock.calls.length, 0);
   } finally {

@@ -1,8 +1,9 @@
 "use client";
 
 import { ChevronDown, Menu, X } from "lucide-react";
-import { useSession } from "next-auth/react";
+import Image from "next/image";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { LanguageToggle } from "@/components/language-toggle";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -11,9 +12,16 @@ import { CTA } from "@/lib/marketing/cta";
 
 type Lang = "ar" | "en";
 
-type MenuItem = { label: string; href: string; hint: string };
+interface MenuItem {
+  label: string;
+  href: string;
+  hint: string;
+}
 
-type MenuGroup = { label: string; items: MenuItem[] };
+interface MenuGroup {
+  label: string;
+  items: MenuItem[];
+}
 
 export function SiteHeader({ lang }: { lang: Lang }) {
   const isArabic = lang === "ar";
@@ -22,7 +30,9 @@ export function SiteHeader({ lang }: { lang: Lang }) {
   const menuButton = useRef<HTMLButtonElement>(null);
   const { data: session, status } = useSession();
   const signedIn =
-    status === "authenticated" && !!session.user && session.user.type !== "guest";
+    status === "authenticated" &&
+    !!session.user &&
+    session.user.type !== "guest";
 
   // Escape closes the phone menu and hands focus back to the button that
   // opened it (the audit found aria-expanded stuck at true after Escape).
@@ -72,7 +82,7 @@ export function SiteHeader({ lang }: { lang: Lang }) {
           href: "/#integrations",
           hint: t(
             `${INTEGRATION_PROVIDERS.length} تكاملًا في الكتالوج`,
-            `${INTEGRATION_PROVIDERS.length} integrations in the catalog`,
+            `${INTEGRATION_PROVIDERS.length} integrations in the catalog`
           ),
         },
       ],
@@ -174,12 +184,13 @@ export function SiteHeader({ lang }: { lang: Lang }) {
     <header className="border-border bg-background/85 sticky top-0 z-40 border-b backdrop-blur-xl">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-3">
         <Link className="flex items-center gap-2 font-semibold" href="/">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Image
             alt="ZOOKA-AI"
             className="h-9 w-9 rounded-lg"
             height={36}
+            loading="eager"
             src="/brand/zooka-mark-256.png"
+            unoptimized
             width={36}
           />
           <span className="text-base font-bold tracking-wide" dir="ltr">
@@ -235,7 +246,7 @@ export function SiteHeader({ lang }: { lang: Lang }) {
               <span className="zk-btn-ghost hidden min-h-10 rounded-xl px-4 py-1.5 text-sm sm:inline-flex">
                 {t("تسجيل الدخول", "Sign in")}
               </span>
-              <span className="zk-btn-primary min-h-10 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs sm:px-4 sm:text-sm">
+              <span className="zk-btn-primary min-h-10 rounded-xl px-3 py-1.5 text-xs whitespace-nowrap sm:px-4 sm:text-sm">
                 {isArabic ? CTA.workspace.ar : CTA.workspace.en}
               </span>
             </div>
@@ -243,7 +254,7 @@ export function SiteHeader({ lang }: { lang: Lang }) {
               <div className="col-start-1 row-start-1 flex items-center justify-end gap-2">
                 {signedIn ? (
                   <Link
-                    className="zk-btn-primary min-h-10 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs sm:px-4 sm:text-sm"
+                    className="zk-btn-primary min-h-10 rounded-xl px-3 py-1.5 text-xs whitespace-nowrap sm:px-4 sm:text-sm"
                     href="/workspace"
                   >
                     {t("مساحة عملك", "Your workspace")}
@@ -257,7 +268,7 @@ export function SiteHeader({ lang }: { lang: Lang }) {
                       {t("تسجيل الدخول", "Sign in")}
                     </Link>
                     <Link
-                      className="zk-btn-primary min-h-10 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs sm:px-4 sm:text-sm"
+                      className="zk-btn-primary min-h-10 rounded-xl px-3 py-1.5 text-xs whitespace-nowrap sm:px-4 sm:text-sm"
                       href={CTA.workspace.href}
                     >
                       {isArabic ? CTA.workspace.ar : CTA.workspace.en}

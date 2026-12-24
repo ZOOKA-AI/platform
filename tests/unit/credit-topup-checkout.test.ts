@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { requireTestFixture } from "./require-test-fixture";
 
 const mocks = vi.hoisted(() => ({
   balance: vi.fn(),
@@ -25,16 +26,26 @@ vi.mock("@/lib/i18n", () => ({ getLang: async () => "en" }));
 import { POST } from "@/app/(chat)/api/credits/topup/route";
 import CreditsPage from "@/app/(chat)/workspace/billing/credits/page";
 
-const admin = { organizationId: "workspace-a", role: "admin", user: { type: "regular", id: "user-a" } };
+const admin = {
+  organizationId: "workspace-a",
+  role: "admin",
+  user: { type: "regular", id: "user-a" },
+};
 function checkout(id?: string, pack = "mini") {
-  return POST(new Request("https://example.test/api/credits/topup", {
-    method: "POST",
-    headers: id === undefined ? {} : { "Idempotency-Key": id },
-    body: JSON.stringify({ pack }),
-  }));
+  return POST(
+    new Request("https://example.test/api/credits/topup", {
+      method: "POST",
+      headers: id === undefined ? {} : { "Idempotency-Key": id },
+      body: JSON.stringify({ pack }),
+    })
+  );
 }
-const page = async () => renderToStaticMarkup(await CreditsPage({ searchParams: Promise.resolve({}) }));
-const providerKeys = () => mocks.create.mock.calls.map(([, options]) => options.idempotencyKey);
+const page = async () =>
+  renderToStaticMarkup(
+    await CreditsPage({ searchParams: Promise.resolve({}) })
+  );
+const providerKeys = () =>
+  mocks.create.mock.calls.map(([, options]) => options.idempotencyKey);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -44,7 +55,11 @@ beforeEach(() => {
   vi.stubEnv("STRIPE_WEBHOOK_SECRET_TEST", "whsec_fixture");
   mocks.workspace.mockResolvedValue(admin);
   mocks.balance.mockResolvedValue(0);
-  mocks.create.mockResolvedValue({ id: "cs_test", livemode: false, url: "https://checkout.stripe.com/test" });
+  mocks.create.mockResolvedValue({
+    id: "cs_test",
+    livemode: false,
+    url: "https://checkout.stripe.com/test",
+  });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -55,7 +70,9 @@ it("blocks both entry points when the ledger is unreadable", async () => {
   expect(html).not.toContain("<form");
   const response = await checkout();
   expect(response.status).toBe(503);
-  expect(await response.json()).toMatchObject({ error: "credits_ledger_unavailable" });
+  expect(await response.json()).toMatchObject({
+    error: "credits_ledger_unavailable",
+  });
   expect(mocks.create).not.toHaveBeenCalled();
 });
 
@@ -76,9 +93,15 @@ it("reuses the provider key after an ambiguous failure and isolates each new att
   expect((await checkout(id)).status).toBe(200);
   await checkout(randomUUID());
   await checkout(id, "basic");
-  mocks.workspace.mockResolvedValue({ ...admin, user: { ...admin.user, id: "user-b" } });
+  mocks.workspace.mockResolvedValue({
+    ...admin,
+    user: { ...admin.user, id: "user-b" },
+  });
   await checkout(id);
-  mocks.workspace.mockResolvedValue({ ...admin, organizationId: "workspace-b" });
+  mocks.workspace.mockResolvedValue({
+    ...admin,
+    organizationId: "workspace-b",
+  });
   await checkout(id);
   const [failedKey, retryKey, ...otherKeys] = providerKeys();
   expect(failedKey).toBe(retryKey);
@@ -90,7 +113,7 @@ it("treats pack-only requests as new purchases and returns the identifier for re
   const failed = await checkout();
   const retryId = failed.headers.get("Idempotency-Key");
   expect(retryId).toBeTruthy();
-  expect((await checkout(retryId!)).status).toBe(200);
+  expect((await checkout(requireTestFixture(retryId))).status).toBe(200);
   expect((await checkout()).status).toBe(200);
   const [first, retry, second] = providerKeys();
   expect(first).toBe(retry);

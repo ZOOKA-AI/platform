@@ -2,10 +2,7 @@ import { ChatbotError, type ErrorCode } from "@/lib/errors";
 import type { Lang } from "@/lib/i18n";
 
 export type AgentModeError =
-  | "paid_model_required"
-  | "unsupported_model"
-  | "plan_required"
-  | "quota";
+  "paid_model_required" | "unsupported_model" | "plan_required" | "quota";
 
 const errorCodes: Record<AgentModeError, ErrorCode> = {
   paid_model_required: "forbidden:chat",

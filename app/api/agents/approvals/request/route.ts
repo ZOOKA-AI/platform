@@ -1,6 +1,4 @@
 import { z } from "zod";
-
-import { hasScope, requestApproval } from "@/lib/agents/command-center";
 import {
   badRequest,
   callerOrganizationId,
@@ -9,8 +7,9 @@ import {
   resolveCaller,
   unauthorized,
 } from "@/lib/agents/auth";
-import { fields, validateJson, validateQuery } from "@/lib/validation/api";
+import { hasScope, requestApproval } from "@/lib/agents/command-center";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { fields, validateJson } from "@/lib/validation/api";
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);

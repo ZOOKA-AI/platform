@@ -1,20 +1,20 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
   attachVideoJobReceipt,
   getVideoJobState,
   reserveVideoJob,
   settleVideoJob,
 } from "@/lib/db/queries";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 import {
   cancelVideoJob,
   estimateVideoCost,
   parseReceipt,
   pollVideoJob,
   submitVideoJob,
-  type VideoMode,
   VIDEO_PROMPT_MAX_LENGTH,
+  type VideoMode,
   videoModelFor,
   videoProviderReadiness,
 } from "@/lib/media/video-provider";
@@ -38,11 +38,7 @@ import {
  */
 
 export type MediaJobState =
-  | "QUEUED"
-  | "PROCESSING"
-  | "COMPLETED"
-  | "FAILED"
-  | "CANCELLED";
+  "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED";
 
 export const CANCELLED_ERROR = "cancelled_by_user";
 
@@ -170,14 +166,16 @@ export async function generateVideoForAgent(input: {
       modelNote: NOT_A_VIDEO_NOTE,
     };
   }
-  const reservation = await runInTenantPhase(input, () => reserveVideoJob({
-    organizationId: input.organizationId,
-    prompt: input.prompt,
-    provider: "fal",
-    model: videoModelFor(mode),
-    estimatedCostUsd,
-    monthlyCapUsd,
-  }));
+  const reservation = await runInTenantPhase(input, () =>
+    reserveVideoJob({
+      organizationId: input.organizationId,
+      prompt: input.prompt,
+      provider: "fal",
+      model: videoModelFor(mode),
+      estimatedCostUsd,
+      monthlyCapUsd,
+    })
+  );
   if (!reservation.id) {
     return {
       state: "BLOCKED",
@@ -226,23 +224,29 @@ export async function generateVideoForAgent(input: {
               providerStatus === 403
             ? "provider_auth"
             : "provider_rejected";
-    await runInTenantPhase(input, () => settleVideoJob({
-      id: jobId,
-      organizationId: input.organizationId,
-      status: "failed",
-      error: jobDiagnostic(diagnosticCode),
-      costUsd: 0,
-    })).catch(() => null);
+    await runInTenantPhase(input, () =>
+      settleVideoJob({
+        id: jobId,
+        organizationId: input.organizationId,
+        status: "failed",
+        error: jobDiagnostic(diagnosticCode),
+        costUsd: 0,
+      })
+    ).catch(() => null);
     return { ...failure, jobId, modelNote: NOT_A_VIDEO_NOTE };
   }
 
-  const attached = await runInTenantPhase(input, () => attachVideoJobReceipt({
-    id: jobId,
-    organizationId: input.organizationId,
-    providerRef: JSON.stringify(submitted.receipt),
-    model: submitted.model,
-  }));
-  if (!attached) throw new Error("video_job_receipt_missing");
+  const attached = await runInTenantPhase(input, () =>
+    attachVideoJobReceipt({
+      id: jobId,
+      organizationId: input.organizationId,
+      providerRef: JSON.stringify(submitted.receipt),
+      model: submitted.model,
+    })
+  );
+  if (!attached) {
+    throw new Error("video_job_receipt_missing");
+  }
 
   return {
     state: "QUEUED",
@@ -275,7 +279,9 @@ export async function readMediaJobForAgent(input: {
   jobId: string;
   refresh?: boolean;
 }): Promise<MediaJobReadResult> {
-  const job = await runInTenantPhase(input, () => getVideoJobState(input.jobId, input.organizationId));
+  const job = await runInTenantPhase(input, () =>
+    getVideoJobState(input.jobId, input.organizationId)
+  );
   if (!job) {
     return {
       state: "NOT_FOUND",
@@ -307,15 +313,19 @@ export async function readMediaJobForAgent(input: {
     try {
       const poll = await pollVideoJob(receipt);
       if (poll.state === "COMPLETED") {
-        const settled = await runInTenantPhase(input, () => settleVideoJob({
-          id: input.jobId,
-          organizationId: input.organizationId,
-          status: "succeeded",
-          assetUrl: poll.videoUrl,
-        }));
+        const settled = await runInTenantPhase(input, () =>
+          settleVideoJob({
+            id: input.jobId,
+            organizationId: input.organizationId,
+            status: "succeeded",
+            assetUrl: poll.videoUrl,
+          })
+        );
         // A concurrent cancellation/settlement may have won while polling. The
         // persisted state wins; reread without another provider request.
-        if (!settled) return readMediaJobForAgent({ ...input, refresh: false });
+        if (!settled) {
+          return readMediaJobForAgent({ ...input, refresh: false });
+        }
         return {
           state: "COMPLETED",
           jobId: input.jobId,
@@ -330,13 +340,17 @@ export async function readMediaJobForAgent(input: {
       if (poll.state === "FAILED" || poll.state === "CANCELLED") {
         const diagnostic =
           poll.state === "FAILED" ? jobDiagnostic("provider_rejected") : null;
-        const settled = await runInTenantPhase(input, () => settleVideoJob({
-          id: input.jobId,
-          organizationId: input.organizationId,
-          status: "failed",
-          error: diagnostic ?? "provider_cancelled",
-        }));
-        if (!settled) return readMediaJobForAgent({ ...input, refresh: false });
+        const settled = await runInTenantPhase(input, () =>
+          settleVideoJob({
+            id: input.jobId,
+            organizationId: input.organizationId,
+            status: "failed",
+            error: diagnostic ?? "provider_cancelled",
+          })
+        );
+        if (!settled) {
+          return readMediaJobForAgent({ ...input, refresh: false });
+        }
         return {
           state: poll.state === "CANCELLED" ? "CANCELLED" : "FAILED",
           jobId: input.jobId,
@@ -386,7 +400,9 @@ export async function cancelMediaJobForAgent(input: {
   providerCancelled?: boolean;
   note?: string;
 }> {
-  const job = await runInTenantPhase(input, () => getVideoJobState(input.jobId, input.organizationId));
+  const job = await runInTenantPhase(input, () =>
+    getVideoJobState(input.jobId, input.organizationId)
+  );
   if (!job) {
     return { state: "NOT_FOUND", jobId: input.jobId, cancelled: false };
   }
@@ -420,12 +436,14 @@ export async function cancelMediaJobForAgent(input: {
     }
   }
 
-  const settled = await runInTenantPhase(input, () => settleVideoJob({
-    id: input.jobId,
-    organizationId: input.organizationId,
-    status: "failed",
-    error: CANCELLED_ERROR,
-  }));
+  const settled = await runInTenantPhase(input, () =>
+    settleVideoJob({
+      id: input.jobId,
+      organizationId: input.organizationId,
+      status: "failed",
+      error: CANCELLED_ERROR,
+    })
+  );
   if (!settled) {
     const stored = await readMediaJobForAgent({ ...input, refresh: false });
     return {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ interface Status {
   configured: boolean;
   connected: boolean;
   accountName: string | null;
+  credentialSource?: "workspace";
 }
 
 export function OAuthConnectionControl({
@@ -27,6 +29,7 @@ export function OAuthConnectionControl({
   allowToken?: boolean;
 }) {
   const isArabic = lang === "ar";
+  const router = useRouter();
   const [status, setStatus] = useState<Status | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -41,6 +44,7 @@ export function OAuthConnectionControl({
     // "Checking…" forever with no way to retry. A timeout is rendered as a failed read instead.
     const outcome = await loadIntegrationStatus<Status>(provider);
     if (!outcome.ok) {
+      setStatus(null);
       setStatusFailed(true);
       return;
     }
@@ -57,22 +61,32 @@ export function OAuthConnectionControl({
     setError("");
     setMessage("");
     try {
-      const response = await fetch(`/api/integrations/${provider}`, {
+      const target =
+        status?.credentialSource === "workspace" ? "?credential=workspace" : "";
+      const response = await fetch(`/api/integrations/${provider}${target}`, {
         method: "DELETE",
       });
       if (!response.ok) {
         setError(
-          isArabic ? "تعذّر فصل الحساب." : "Could not disconnect the account."
+          response.status === 409
+            ? isArabic
+              ? "تغيّر الاتصال قبل الفصل. راجع الحساب الحالي قبل تأكيد أي إجراء جديد."
+              : "The connection changed before disconnecting. Review the current account before confirming a new action."
+            : isArabic
+              ? "تعذّر فصل الحساب."
+              : "Could not disconnect the account."
         );
-        return;
       }
-      await load();
     } catch {
       setError(
         isArabic ? "تعذّر فصل الحساب." : "Could not disconnect the account."
       );
     } finally {
+      // A different grant may have replaced the one displayed. Refresh both
+      // the account and the parent card, never repeat DELETE automatically.
+      await load();
       setBusy(false);
+      router.refresh();
     }
   };
 
@@ -133,16 +147,28 @@ export function OAuthConnectionControl({
     }
   };
 
+  const errorNotice = error ? (
+    <p className="text-destructive text-xs" role="alert">
+      {error}
+    </p>
+  ) : null;
   if (!status) {
     if (statusFailed) {
       return (
         <div className="flex flex-col items-start gap-1">
+          {errorNotice}
           <p className="text-destructive text-xs">
             {isArabic
               ? "تعذّر قراءة حالة هذا التكامل من الخادم."
               : "Could not read this integration's status."}
           </p>
-          <Button onClick={() => void load()} size="sm" variant="outline">
+          <Button
+            onClick={() => {
+              load();
+            }}
+            size="sm"
+            variant="outline"
+          >
             {isArabic ? "إعادة المحاولة" : "Retry"}
           </Button>
         </div>
@@ -155,14 +181,15 @@ export function OAuthConnectionControl({
     );
   }
 
+  const oneClickUnavailable = isArabic
+    ? `الربط بضغطة واحدة مع ${label} غير متاح.`
+    : `One-click connection to ${label} is unavailable.`;
+
   if (provider === "x" && !status.configured) {
     return (
       <div className="flex flex-col items-start gap-2">
-        <p className="text-muted-foreground text-xs">
-          {isArabic
-            ? "تكامل X غير مُعدّ على الخادم."
-            : "X is not configured on the server."}
-        </p>
+        {errorNotice}
+        <p className="text-muted-foreground text-xs">{oneClickUnavailable}</p>
         {status.connected ? (
           <p className="text-muted-foreground text-xs">
             {isArabic
@@ -180,7 +207,9 @@ export function OAuthConnectionControl({
             }
             disabled={busy}
             lang={lang}
-            onConfirm={() => void disconnect()}
+            onConfirm={() => {
+              disconnect();
+            }}
             title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
             <Button disabled={busy} size="sm" variant="destructive">
@@ -195,10 +224,20 @@ export function OAuthConnectionControl({
   if (status.connected) {
     return (
       <div className="flex flex-col items-start gap-2 rounded-md border border-emerald-600/30 p-3">
+        {errorNotice}
         <p className="text-xs font-medium">
-          {isArabic ? "متصل" : "Connected"}
+          {status.credentialSource === "workspace"
+            ? isArabic
+              ? "بيانات الاتصال اليدوي محفوظة"
+              : "Manual connection saved"
+            : isArabic
+              ? "حساب مربوط"
+              : "Linked account"}
           {status.accountName ? ` · ${status.accountName}` : ""}
         </p>
+        {!status.configured && (
+          <p className="text-muted-foreground text-xs">{oneClickUnavailable}</p>
+        )}
         {canManage ? (
           <ConfirmDestructiveAction
             confirmLabel={isArabic ? "فصل الحساب" : "Disconnect"}
@@ -209,7 +248,9 @@ export function OAuthConnectionControl({
             }
             disabled={busy}
             lang={lang}
-            onConfirm={() => void disconnect()}
+            onConfirm={() => {
+              disconnect();
+            }}
             title={isArabic ? `فصل ${label}؟` : `Disconnect ${label}?`}
           >
             <Button disabled={busy} size="sm" variant="destructive">
@@ -251,11 +292,7 @@ export function OAuthConnectionControl({
           </a>
         </Button>
       ) : (
-        <p className="text-muted-foreground text-xs">
-          {isArabic
-            ? `تكامل ${label} غير مُعدّ على الخادم.`
-            : `${label} is not configured on the server.`}
-        </p>
+        <p className="text-muted-foreground text-xs">{oneClickUnavailable}</p>
       )}
       {allowToken && showTokenForm ? (
         <div className="flex w-full flex-col gap-2">
@@ -302,7 +339,7 @@ export function OAuthConnectionControl({
           {isArabic ? "ربط بتوكن وصول" : "Connect with a token"}
         </Button>
       ) : null}
-      {error ? <p className="text-destructive text-xs">{error}</p> : null}
+      {errorNotice}
       {message ? (
         <p className="text-xs text-emerald-700 dark:text-emerald-400">
           {message}

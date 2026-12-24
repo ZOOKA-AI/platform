@@ -1,5 +1,8 @@
 import { ADVANCED_INTELLIGENCE_CATALOG } from "@/lib/skills/advanced-intelligence-catalog";
-import { GLOBAL_MASTER_CATALOG, GLOBAL_MASTER_SKILLS } from "@/lib/skills/global-master-catalog";
+import {
+  GLOBAL_MASTER_CATALOG,
+  GLOBAL_MASTER_SKILLS,
+} from "@/lib/skills/global-master-catalog";
 
 export const SKILL_PACKS = {
   "global-master": {
@@ -17,7 +20,9 @@ export const SKILL_PACKS = {
   },
 } as const;
 
-export function skillPackDrafts(pack: (typeof SKILL_PACKS)[keyof typeof SKILL_PACKS]) {
+export function skillPackDrafts(
+  pack: (typeof SKILL_PACKS)[keyof typeof SKILL_PACKS]
+) {
   return pack.skills.map(({ id, name, instruction, ...details }) => ({
     name: id.replaceAll("_", "-"),
     description: `${name}. استخدم عندما يطلب المستخدم هذه القدرة.`,

@@ -67,11 +67,15 @@ describe("exportDocument tool", () => {
 
   test("rejects an unknown format and an empty block list", () => {
     expect(
-      exportDocumentInput.safeParse({ title: "x", format: "pptx", blocks: arabicBlocks })
-        .success
+      exportDocumentInput.safeParse({
+        title: "x",
+        format: "pptx",
+        blocks: arabicBlocks,
+      }).success
     ).toBe(false);
     expect(
-      exportDocumentInput.safeParse({ title: "x", format: "docx", blocks: [] }).success
+      exportDocumentInput.safeParse({ title: "x", format: "docx", blocks: [] })
+        .success
     ).toBe(false);
   });
 
@@ -101,7 +105,10 @@ describe("exportDocument tool", () => {
       expect(String(pathname).endsWith(`.${format}`)).toBe(true);
       expect(Buffer.isBuffer(bytes) || bytes instanceof Uint8Array).toBe(true);
       expect((bytes as Uint8Array).byteLength).toBeGreaterThan(1000);
-      expect(options).toMatchObject({ access: "private", addRandomSuffix: true });
+      expect(options).toMatchObject({
+        access: "private",
+        addRandomSuffix: true,
+      });
 
       expect(String(result.url)).toMatch(/^\/api\/files\/org-1\/exports\//);
       expect(result.format).toBe(format);
@@ -177,7 +184,11 @@ describe("exportDocument server-side gates", () => {
   });
 
   test("stores under the workspace prefix so another tenant cannot read it", async () => {
-    await tool().execute({ title: "تقرير", format: "docx", blocks: arabicBlocks });
+    await tool().execute({
+      title: "تقرير",
+      format: "docx",
+      blocks: arabicBlocks,
+    });
     const pathname = put.mock.calls[0][0] as string;
     expect(pathname.startsWith("org-1/exports/")).toBe(true);
     expect(put.mock.calls[0][2]).toMatchObject({ access: "private" });

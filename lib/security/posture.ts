@@ -15,22 +15,22 @@ import "server-only";
 
 export type PostureState = "measured" | "needs_action" | "unmeasured";
 
-export type PostureRow = {
+export interface PostureRow {
   area: string;
   account: string;
   state: PostureState;
   detail: string;
   measuredAt: string;
-};
+}
 
-export type ActionItem = {
+export interface ActionItem {
   id: string;
   title: string;
   why: string;
   where: string;
-};
+}
 
-export type PostureRelease = {
+export interface PostureRelease {
   version: string;
   versionCode: number;
   packageName: string;
@@ -39,19 +39,23 @@ export type PostureRelease = {
   downloadUrl: string;
   capabilities: string[];
   limits: string[];
-};
+}
 
-export type SecurityPosture = {
+export interface SecurityPosture {
   measuredAt: string | null;
   rows: PostureRow[];
   actions: ActionItem[];
   release: PostureRelease | null;
   auditReportUrl: string | null;
-};
+}
 
 export const POSTURE_ENV = "SECURITY_POSTURE_JSON";
 
-const STATES = new Set<PostureState>(["measured", "needs_action", "unmeasured"]);
+const STATES = new Set<PostureState>([
+  "measured",
+  "needs_action",
+  "unmeasured",
+]);
 
 const EMPTY: SecurityPosture = {
   measuredAt: null,
@@ -67,7 +71,9 @@ function str(value: unknown): string | null {
 
 function httpsUrl(value: unknown): string | null {
   const s = str(value);
-  if (!s) return null;
+  if (!s) {
+    return null;
+  }
   try {
     return new URL(s).protocol === "https:" ? s : null;
   } catch {
@@ -76,30 +82,40 @@ function httpsUrl(value: unknown): string | null {
 }
 
 function parseRow(value: unknown): PostureRow | null {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
   const v = value as Record<string, unknown>;
   const area = str(v.area);
   const account = str(v.account);
   const detail = str(v.detail);
   const measuredAt = str(v.measuredAt);
   const state = v.state as PostureState;
-  if (!area || !account || !detail || !measuredAt || !STATES.has(state)) return null;
+  if (!area || !account || !detail || !measuredAt || !STATES.has(state)) {
+    return null;
+  }
   return { area, account, state, detail, measuredAt };
 }
 
 function parseAction(value: unknown): ActionItem | null {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
   const v = value as Record<string, unknown>;
   const id = str(v.id);
   const title = str(v.title);
   const why = str(v.why);
   const where = str(v.where);
-  if (!id || !title || !why || !where) return null;
+  if (!id || !title || !why || !where) {
+    return null;
+  }
   return { id, title, why, where };
 }
 
 function parseRelease(value: unknown): PostureRelease | null {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
   const v = value as Record<string, unknown>;
   const version = str(v.version);
   const packageName = str(v.packageName);
@@ -107,7 +123,9 @@ function parseRelease(value: unknown): PostureRelease | null {
   const downloadUrl = httpsUrl(v.downloadUrl);
   const list = (x: unknown) =>
     Array.isArray(x) ? x.filter((i): i is string => typeof i === "string") : [];
-  if (!version || !packageName || !sha256 || !downloadUrl) return null;
+  if (!version || !packageName || !sha256 || !downloadUrl) {
+    return null;
+  }
   return {
     version,
     versionCode: Number(v.versionCode) || 0,
@@ -125,14 +143,18 @@ export function loadSecurityPosture(
   env: Record<string, string | undefined> = process.env
 ): SecurityPosture {
   const raw = env.SECURITY_POSTURE_JSON?.trim();
-  if (!raw) return EMPTY;
+  if (!raw) {
+    return EMPTY;
+  }
   let data: unknown;
   try {
     data = JSON.parse(raw);
   } catch {
     return EMPTY;
   }
-  if (!data || typeof data !== "object") return EMPTY;
+  if (!data || typeof data !== "object") {
+    return EMPTY;
+  }
   const d = data as Record<string, unknown>;
   const rows = Array.isArray(d.rows)
     ? d.rows.map(parseRow).filter((r): r is PostureRow => r !== null)
@@ -150,7 +172,11 @@ export function loadSecurityPosture(
 }
 
 export function stateLabel(state: PostureState): string {
-  if (state === "needs_action") return "يحتاج إجراء";
-  if (state === "measured") return "مقيس وسليم";
+  if (state === "needs_action") {
+    return "يحتاج إجراء";
+  }
+  if (state === "measured") {
+    return "مقيس وسليم";
+  }
   return "غير مقيس";
 }

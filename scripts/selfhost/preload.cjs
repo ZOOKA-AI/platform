@@ -1,3 +1,4 @@
+"use strict";
 // Makes the application modules runnable outside Next.
 //
 // Two differences matter. `server-only` throws unless a bundler replaces it, and the `@/`
@@ -12,9 +13,15 @@ const projectRoot = path.resolve(__dirname, "..", "..");
 
 const originalResolve = Module._resolveFilename;
 Module._resolveFilename = function resolve(request, ...rest) {
-  if (request === "server-only") return stub;
+  if (request === "server-only") {
+    return stub;
+  }
   if (request.startsWith("@/")) {
-    return originalResolve.call(this, path.join(projectRoot, request.slice(2)), ...rest);
+    return originalResolve.call(
+      this,
+      path.join(projectRoot, request.slice(2)),
+      ...rest
+    );
   }
   return originalResolve.call(this, request, ...rest);
 };

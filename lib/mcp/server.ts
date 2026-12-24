@@ -1,15 +1,15 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { listAgentMemories, saveAgentMemory } from "@/lib/db/agent-memory";
 import { generateBrandDna, readBrandDna } from "@/lib/brand/dna";
+import { listAgentMemories, saveAgentMemory } from "@/lib/db/agent-memory";
 import { listLeads, updateLeadStatus } from "@/lib/db/leads";
 import {
   ensureWalletForCurrentPeriod,
   readWallet,
 } from "@/lib/db/token-wallets";
-import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { chargeAllowanceThenCredits } from "@/lib/db/wallet-charge";
 import { LEAD_STATUSES } from "@/lib/leads/status";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 /**
  * خادم MCP لمساحة عمل واحدة. كل استدعاء أداة يُخصم من محفظة التوكنز
@@ -19,10 +19,10 @@ import { LEAD_STATUSES } from "@/lib/leads/status";
 const READ_COST = 1;
 const WRITE_COST = 5;
 
-type ToolContext = {
+interface ToolContext {
   organizationId: string;
   userId: string | null;
-};
+}
 
 function textResult(payload: unknown) {
   return {
@@ -52,7 +52,9 @@ async function charge(
   context: ToolContext,
   weighted: number,
   tool: string
-): Promise<{ ok: true; remaining: number | null } | { ok: false; message: string }> {
+): Promise<
+  { ok: true; remaining: number | null } | { ok: false; message: string }
+> {
   await ensureWallet(context);
   // Allowance first, then purchased credits (owner order 2026-12-03).
   const result = await chargeAllowanceThenCredits({
@@ -60,13 +62,16 @@ async function charge(
     weighted,
   });
   if (result.ok) {
-    return { ok: true, remaining: result.source === "allowance" ? result.remaining : null };
+    return {
+      ok: true,
+      remaining: result.source === "allowance" ? result.remaining : null,
+    };
   }
   return {
     message:
       result.remaining === null && result.creditBalance === null
         ? `لا توجد محفظة توكنز لهذه المساحة، فتعذّر تنفيذ ${tool}.`
-        : `الرصيد لا يكفي لتنفيذ ${tool}: المطلوب ${weighted} والرصيد ${result.remaining ?? 0}${result.creditBalance !== null ? ` والأرصدة الإضافية ${result.creditBalance}` : ""}.`,
+        : `الرصيد لا يكفي لتنفيذ ${tool}: المطلوب ${weighted} والرصيد ${result.remaining ?? 0}${result.creditBalance === null ? "" : ` والأرصدة الإضافية ${result.creditBalance}`}.`,
     ok: false,
   };
 }
@@ -90,7 +95,10 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
     async ({ limit }) => {
       const paid = await charge(context, READ_COST, "list_leads");
       if (!paid.ok) {
-        return { content: [{ text: paid.message, type: "text" }], isError: true };
+        return {
+          content: [{ text: paid.message, type: "text" }],
+          isError: true,
+        };
       }
       const leads = await listLeads(context.organizationId, limit ?? 25);
       return textResult({ count: leads.length, leads });
@@ -110,7 +118,10 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
     async ({ leadId, status }) => {
       const paid = await charge(context, WRITE_COST, "update_lead_status");
       if (!paid.ok) {
-        return { content: [{ text: paid.message, type: "text" }], isError: true };
+        return {
+          content: [{ text: paid.message, type: "text" }],
+          isError: true,
+        };
       }
       const updated = await updateLeadStatus(
         context.organizationId,
@@ -144,14 +155,20 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       if (!context.userId) {
         return {
           content: [
-            { text: "المفتاح غير مرتبط بمستخدم، فلا يمكن الحفظ.", type: "text" },
+            {
+              text: "المفتاح غير مرتبط بمستخدم، فلا يمكن الحفظ.",
+              type: "text",
+            },
           ],
           isError: true,
         };
       }
       const paid = await charge(context, WRITE_COST, "remember");
       if (!paid.ok) {
-        return { content: [{ text: paid.message, type: "text" }], isError: true };
+        return {
+          content: [{ text: paid.message, type: "text" }],
+          isError: true,
+        };
       }
       const saved = await saveAgentMemory({
         key,
@@ -175,7 +192,10 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
     async ({ limit }) => {
       const paid = await charge(context, READ_COST, "recall");
       if (!paid.ok) {
-        return { content: [{ text: paid.message, type: "text" }], isError: true };
+        return {
+          content: [{ text: paid.message, type: "text" }],
+          isError: true,
+        };
       }
       const memories = await listAgentMemories({
         limit: limit ?? 10,
@@ -196,7 +216,10 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
     async () => {
       const paid = await charge(context, READ_COST, "get_brand_dna");
       if (!paid.ok) {
-        return { content: [{ text: paid.message, type: "text" }], isError: true };
+        return {
+          content: [{ text: paid.message, type: "text" }],
+          isError: true,
+        };
       }
       const dna = await readBrandDna(context.organizationId);
       if (!dna) {
@@ -219,7 +242,10 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
     async ({ url }) => {
       const paid = await charge(context, WRITE_COST * 5, "generate_brand_dna");
       if (!paid.ok) {
-        return { content: [{ text: paid.message, type: "text" }], isError: true };
+        return {
+          content: [{ text: paid.message, type: "text" }],
+          isError: true,
+        };
       }
       if (!context.userId) {
         return {

@@ -1,14 +1,15 @@
 import cn from "classnames";
+import { pngDimensions } from "./elements/image";
 import { LoaderIcon } from "./icons";
 
-type ImageEditorProps = {
+interface ImageEditorProps {
   title: string;
   content: string;
   isCurrentVersion: boolean;
   currentVersionIndex: number;
   status: string;
   isInline: boolean;
-};
+}
 
 export function ImageEditor({
   title,
@@ -16,6 +17,7 @@ export function ImageEditor({
   status,
   isInline,
 }: ImageEditorProps) {
+  const size = status === "streaming" ? null : pngDimensions(content);
   return (
     <div
       className={cn("flex w-full flex-row items-center justify-center", {
@@ -39,7 +41,9 @@ export function ImageEditor({
             className={cn("h-fit w-full max-w-[800px]", {
               "p-0 md:p-20": !isInline,
             })}
+            height={size?.height}
             src={`data:image/png;base64,${content}`}
+            width={size?.width}
           />
         </picture>
       )}

@@ -20,7 +20,9 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 function contentTypeFor(pathname: string, fromBlob?: string) {
-  if (fromBlob && fromBlob.trim() !== "") return fromBlob;
+  if (fromBlob && fromBlob.trim() !== "") {
+    return fromBlob;
+  }
   const extension = pathname.split(".").pop()?.toLowerCase() ?? "";
   return CONTENT_TYPES[extension] ?? "application/octet-stream";
 }
@@ -39,8 +41,9 @@ function dispositionFor(pathname: string) {
     name = last;
   }
   const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) =>
-    `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
   );
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
@@ -79,7 +82,10 @@ export async function GET(
   if (result.statusCode === 304) {
     return new Response(null, { status: 304, headers });
   }
-  headers.set("Content-Type", contentTypeFor(pathname, result.blob.contentType));
+  headers.set(
+    "Content-Type",
+    contentTypeFor(pathname, result.blob.contentType)
+  );
   headers.set("Content-Disposition", dispositionFor(pathname));
   if (typeof result.blob.size === "number" && result.blob.size > 0) {
     headers.set("Content-Length", String(result.blob.size));

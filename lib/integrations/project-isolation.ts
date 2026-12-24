@@ -26,7 +26,10 @@ export interface IdentifiableConnection {
 const ALWAYS_VISIBLE_PROVIDERS = new Set(["stripe"]);
 
 export function belongsToOtherProject(connection: IdentifiableConnection) {
-  if (connection.providerId && ALWAYS_VISIBLE_PROVIDERS.has(connection.providerId)) {
+  if (
+    connection.providerId &&
+    ALWAYS_VISIBLE_PROVIDERS.has(connection.providerId)
+  ) {
     return false;
   }
   const haystack = [connection.displayName, connection.accountEmail]

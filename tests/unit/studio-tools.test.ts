@@ -53,7 +53,7 @@ describe("local studio tools", () => {
       expect(() => readProjectBackup(createProjectBackup([p]))).toThrow();
     }
     expect(() =>
-      readProjectBackup(createProjectBackup(Array(101).fill(project))),
+      readProjectBackup(createProjectBackup(new Array(101).fill(project)))
     ).toThrow();
   });
   it("accepts only bounded nonempty HTML files", () => {
@@ -61,7 +61,7 @@ describe("local studio tools", () => {
     expect(validateHtmlImport("site.exe", "html")).not.toBeNull();
     expect(validateHtmlImport("site.html", " ")).not.toBeNull();
     expect(
-      validateHtmlImport("site.html", "أ".repeat(MAX_HTML_BYTES)),
+      validateHtmlImport("site.html", "أ".repeat(MAX_HTML_BYTES))
     ).not.toBeNull();
   });
   it("rejects invalid tasks and duplicate IDs", () => {
@@ -76,13 +76,13 @@ describe("local studio tools", () => {
           task,
           { ...task, id: "two", stage: "executed" },
           { ...task, id: "three", dueDate: "yesterday" },
-        ]),
-      ),
+        ])
+      )
     ).toEqual([task]);
   });
   it("provides only HTTPS documented provider requirements, not fake connection status", () => {
     expect(providerGuides.n8n.requirements.join(" ")).toContain(
-      "Create an API key",
+      "Create an API key"
     );
     expect(providerGuides.whatsapp.auth).toContain("Embedded Signup");
     for (const guide of Object.values(providerGuides)) {

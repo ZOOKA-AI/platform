@@ -1,17 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ComputerRunResult } from "@/lib/computer/runtime";
 import {
   computerCostUsd,
   creditsForCost,
   isInternalWorkspace,
-  runMetered,
   type MeteringDeps,
+  runMetered,
   VM_OVERHEAD_MS,
 } from "@/lib/computer/metering";
+import type { ComputerRunResult } from "@/lib/computer/runtime";
+import { requireTestFixture } from "./require-test-fixture";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const ok = (durationMs = 4000): ComputerRunResult => ({
-  ok: true, runId: "r", exitCode: 0, stdout: "", stderr: "", artifacts: [], skipped: [], durationMs,
+  ok: true,
+  runId: "r",
+  exitCode: 0,
+  stdout: "",
+  stderr: "",
+  artifacts: [],
+  skipped: [],
+  durationMs,
 });
 
 function deps(over: Partial<MeteringDeps> = {}) {
@@ -23,14 +31,23 @@ function deps(over: Partial<MeteringDeps> = {}) {
       duplicate: false,
       credits: used,
     })),
-    reserveBudget: vi.fn(async () => ({ ok: true as const, reservationId: "res-1", usedMicroUsd: 0 })),
-    closeBudget: vi.fn(async () => {}),
-    recordCost: vi.fn(async () => {}),
+    reserveBudget: vi.fn(async () => ({
+      ok: true as const,
+      reservationId: "res-1",
+      usedMicroUsd: 0,
+    })),
+    closeBudget: vi.fn(async () => undefined),
+    recordCost: vi.fn(async () => undefined),
     ...over,
   };
   return d;
 }
-const input = { organizationId: ORG, userId: "u", key: "call-1", timeoutMs: 60_000 };
+const input = {
+  organizationId: ORG,
+  userId: "u",
+  key: "call-1",
+  timeoutMs: 60_000,
+};
 
 describe("Computer cost model", () => {
   it("prices the worst case from published rates, with the memory minute minimum", () => {
@@ -49,7 +66,9 @@ describe("Computer cost model", () => {
 
   it("reads internal workspaces from the configured list only", () => {
     expect(isInternalWorkspace(ORG, undefined)).toBe(false);
-    expect(isInternalWorkspace(ORG, ` ${ORG.toUpperCase()} , other `)).toBe(true);
+    expect(isInternalWorkspace(ORG, ` ${ORG.toUpperCase()} , other `)).toBe(
+      true
+    );
     // One aggregate budget: only the first listed workspace draws on it.
     expect(isInternalWorkspace(ORG, `other, ${ORG}`)).toBe(false);
     expect(isInternalWorkspace(ORG, "someone-else")).toBe(false);
@@ -58,7 +77,13 @@ describe("Computer cost model", () => {
 
 describe("customer runs are paid from the customer's credits", () => {
   it("refuses before any VM when credits are short, and charges nothing", async () => {
-    const d = deps({ holdCredits: vi.fn(async () => ({ ok: false as const, balance: 0, reason: "insufficient" })) });
+    const d = deps({
+      holdCredits: vi.fn(async () => ({
+        ok: false as const,
+        balance: 0,
+        reason: "insufficient",
+      })),
+    });
     const run = vi.fn(async () => ok());
     const out = await runMetered(input, run, d, { internal: false, markup: 3 });
     expect(out).toMatchObject({ ok: false, error: "insufficient_credits" });
@@ -71,9 +96,17 @@ describe("customer runs are paid from the customer's credits", () => {
     const run = vi.fn(async () => ok(4000));
     const out = await runMetered(input, run, d, { internal: false, markup: 3 });
     expect(run).toHaveBeenCalledOnce();
-    const held = vi.mocked(d.holdCredits).mock.calls[0]![0]!.credits;
-    expect(vi.mocked(d.holdCredits).mock.calls[0]![0]!.holdKey).toBe("computer:call-1");
-    const used = vi.mocked(d.settleHold).mock.calls[0]![0]!.used;
+    const held = requireTestFixture(
+      requireTestFixture(vi.mocked(d.holdCredits).mock.calls[0])[0]
+    ).credits;
+    expect(
+      requireTestFixture(
+        requireTestFixture(vi.mocked(d.holdCredits).mock.calls[0])[0]
+      ).holdKey
+    ).toBe("computer:call-1");
+    const used = requireTestFixture(
+      requireTestFixture(vi.mocked(d.settleHold).mock.calls[0])[0]
+    ).used;
     expect(used).toBeGreaterThanOrEqual(1);
     expect(used).toBeLessThanOrEqual(held);
     expect(out).toMatchObject({
@@ -98,7 +131,9 @@ describe("customer runs are paid from the customer's credits", () => {
       markup: 1,
     });
 
-    expect(d.settleHold).toHaveBeenCalledWith(expect.objectContaining({ used: 1 }));
+    expect(d.settleHold).toHaveBeenCalledWith(
+      expect.objectContaining({ used: 1 })
+    );
     expect(out).toMatchObject({
       ok: true,
       billing: { mode: "credits", status: "settled", credits: 0 },
@@ -108,42 +143,67 @@ describe("customer runs are paid from the customer's credits", () => {
   it.each([
     {
       label: "a rejected settlement",
-      settleHold: async () => ({ ok: false as const, balance: 90, reason: "unknown_hold" as const }),
+      settleHold: async () => ({
+        ok: false as const,
+        balance: 90,
+        reason: "unknown_hold" as const,
+      }),
       status: "unconfirmed",
     },
     {
       label: "a ledger error",
-      settleHold: async () => { throw new Error("ledger unavailable"); },
+      settleHold: async () => {
+        throw new Error("ledger unavailable");
+      },
       status: "unconfirmed",
     },
     {
       label: "a previously settled hold",
-      settleHold: async () => ({ ok: true as const, balance: 90, duplicate: true, credits: 0 }),
+      settleHold: async () => ({
+        ok: true as const,
+        balance: 90,
+        duplicate: true,
+        credits: 0,
+      }),
       status: "already_settled",
     },
-  ])("keeps a completed run and makes no claim about the amount after $label", async ({ settleHold, status }) => {
-    const d = deps({ settleHold: vi.fn(settleHold) });
-    const result = ok();
-    const run = vi.fn(async () => result);
+  ])(
+    "keeps a completed run and makes no claim about the amount after $label",
+    async ({ settleHold, status }) => {
+      const d = deps({ settleHold: vi.fn(settleHold) });
+      const result = ok();
+      const run = vi.fn(async () => result);
 
-    const out = await runMetered(input, run, d, { internal: false });
+      const out = await runMetered(input, run, d, { internal: false });
 
-    expect(out).toMatchObject({
-      ok: true,
-      result,
-      billing: { mode: "credits", status, credits: null },
-    });
-    expect(run).toHaveBeenCalledOnce();
-    expect(d.settleHold).toHaveBeenCalledOnce();
-  });
+      expect(out).toMatchObject({
+        ok: true,
+        result,
+        billing: { mode: "credits", status, credits: null },
+      });
+      expect(run).toHaveBeenCalledOnce();
+      expect(d.settleHold).toHaveBeenCalledOnce();
+    }
+  );
 
   it("retries a lost ledger reply once and reports the original recorded amount", async () => {
-    const settleHold = vi.fn<MeteringDeps["settleHold"]>()
-      .mockRejectedValueOnce(Object.assign(new Error("lost reply"), { code: "CONNECTION_CLOSED" }))
-      .mockResolvedValueOnce({ ok: true, duplicate: true, credits: 0, balance: 99, settledCredits: 1 });
+    const settleHold = vi
+      .fn<MeteringDeps["settleHold"]>()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("lost reply"), { code: "CONNECTION_CLOSED" })
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        duplicate: true,
+        credits: 0,
+        balance: 99,
+        settledCredits: 1,
+      });
     const run = vi.fn(async () => ok());
 
-    const out = await runMetered(input, run, deps({ settleHold }), { internal: false });
+    const out = await runMetered(input, run, deps({ settleHold }), {
+      internal: false,
+    });
 
     expect(out).toMatchObject({
       ok: true,
@@ -155,15 +215,20 @@ describe("customer runs are paid from the customer's credits", () => {
   });
 
   it("returns a reference for review after two failed closes", async () => {
-    const settleHold = vi.fn<MeteringDeps["settleHold"]>().mockRejectedValue(
-      Object.assign(new Error("storage timeout"), { code: "ETIMEDOUT" })
-    );
+    const settleHold = vi
+      .fn<MeteringDeps["settleHold"]>()
+      .mockRejectedValue(
+        Object.assign(new Error("storage timeout"), { code: "ETIMEDOUT" })
+      );
     const d = deps({ settleHold });
     const run = vi.fn(async () => ok());
     const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
     try {
-      const out = await runMetered(input, run, d, { internal: false, markup: 1 });
+      const out = await runMetered(input, run, d, {
+        internal: false,
+        markup: 1,
+      });
 
       expect(out).toMatchObject({
         ok: true,
@@ -194,12 +259,32 @@ describe("customer runs are paid from the customer's credits", () => {
 
   it("releases the whole hold when the platform failed, not the user's program", async () => {
     const d = deps();
-    await runMetered(input, async () => ({ ok: false, runId: "r", error: "runtime_unavailable", durationMs: 0 }), d, { internal: false });
-    expect(vi.mocked(d.settleHold).mock.calls[0]![0]!.used).toBe(0);
+    await runMetered(
+      input,
+      async () => ({
+        ok: false,
+        runId: "r",
+        error: "runtime_unavailable",
+        durationMs: 0,
+      }),
+      d,
+      { internal: false }
+    );
+    expect(
+      requireTestFixture(
+        requireTestFixture(vi.mocked(d.settleHold).mock.calls[0])[0]
+      ).used
+    ).toBe(0);
   });
 
   it("a retried tool call with the same key never runs or charges twice", async () => {
-    const d = deps({ holdCredits: vi.fn(async () => ({ ok: true as const, balance: 90, duplicate: true })) });
+    const d = deps({
+      holdCredits: vi.fn(async () => ({
+        ok: true as const,
+        balance: 90,
+        duplicate: true,
+      })),
+    });
     const run = vi.fn(async () => ok());
     const out = await runMetered(input, run, d, { internal: false });
     expect(out).toMatchObject({
@@ -213,27 +298,65 @@ describe("customer runs are paid from the customer's credits", () => {
 
   it("an unknown outcome settles at the worst case instead of giving compute away", async () => {
     const d = deps();
-    await expect(runMetered(input, async () => { throw new Error("boom"); }, d, { internal: false })).rejects.toThrow("boom");
-    expect(vi.mocked(d.settleHold).mock.calls[0]![0]!.used).toBe(vi.mocked(d.holdCredits).mock.calls[0]![0]!.credits);
+    await expect(
+      runMetered(
+        input,
+        async () => {
+          throw new Error("boom");
+        },
+        d,
+        { internal: false }
+      )
+    ).rejects.toThrow("boom");
+    expect(
+      requireTestFixture(
+        requireTestFixture(vi.mocked(d.settleHold).mock.calls[0])[0]
+      ).used
+    ).toBe(
+      requireTestFixture(
+        requireTestFixture(vi.mocked(d.holdCredits).mock.calls[0])[0]
+      ).credits
+    );
   });
 });
 
 describe("internal runs draw on the owner's test budget", () => {
   it("refuses before any VM when the month's budget cannot cover the worst case", async () => {
-    const d = deps({ reserveBudget: vi.fn(async () => ({ ok: false as const, usedMicroUsd: 9_999_000 })) });
+    const d = deps({
+      reserveBudget: vi.fn(async () => ({
+        ok: false as const,
+        usedMicroUsd: 9_999_000,
+      })),
+    });
     const run = vi.fn(async () => ok());
-    const out = await runMetered(input, run, d, { internal: true, budgetMicroUsd: 10_000_000 });
-    expect(out).toMatchObject({ ok: false, error: "computer_budget_exhausted" });
+    const out = await runMetered(input, run, d, {
+      internal: true,
+      budgetMicroUsd: 10_000_000,
+    });
+    expect(out).toMatchObject({
+      ok: false,
+      error: "computer_budget_exhausted",
+    });
     expect(run).not.toHaveBeenCalled();
     expect(d.holdCredits).not.toHaveBeenCalled();
   });
 
   it("reserves the worst case, then closes to the measured cost, and never touches credits", async () => {
     const d = deps();
-    const out = await runMetered(input, async () => ok(2000), d, { internal: true, budgetMicroUsd: 10_000_000 });
-    expect(out).toMatchObject({ ok: true, billing: { mode: "internal", credits: 0 } });
-    const reserved = vi.mocked(d.reserveBudget).mock.calls[0]![0]!.microUsd;
-    const closed = vi.mocked(d.closeBudget).mock.calls[0]![0]!.microUsd;
+    const out = await runMetered(input, async () => ok(2000), d, {
+      internal: true,
+      budgetMicroUsd: 10_000_000,
+    });
+    expect(out).toMatchObject({
+      ok: true,
+      billing: { mode: "internal", credits: 0 },
+    });
+    const reserved = requireTestFixture(
+      requireTestFixture(vi.mocked(d.reserveBudget).mock.calls[0])[0]
+    ).microUsd;
+    const closed = requireTestFixture(
+      requireTestFixture(vi.mocked(d.closeBudget).mock.calls[0])[0]
+    ).microUsd;
     expect(closed).toBeGreaterThan(0);
     expect(closed).toBeLessThanOrEqual(reserved);
     expect(d.holdCredits).not.toHaveBeenCalled();

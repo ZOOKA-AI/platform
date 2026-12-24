@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq, gte, sql } from "drizzle-orm";
 
-import * as queriesModule from "@/lib/db/queries";
+import { db as queriesModuleDb } from "@/lib/db/queries";
 import { agentExecution, agentIdentity } from "@/lib/db/schema";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
 
@@ -10,15 +10,15 @@ import { commanderActiveDb } from "@/lib/db/tenant-context";
 export const EXECUTOR_LIVENESS_WINDOW_MS = 10 * 60_000;
 
 /** Resolved per call so it reads inside the caller's tenant transaction (see health.ts). */
-const db = new Proxy({} as typeof queriesModule.db, {
+const db = new Proxy({} as typeof queriesModuleDb, {
   get(_target, property) {
     const active = commanderActiveDb() as Record<PropertyKey, unknown> | null;
     const source =
-      active ?? (queriesModule.db as unknown as Record<PropertyKey, unknown>);
+      active ?? (queriesModuleDb as unknown as Record<PropertyKey, unknown>);
     const value = Reflect.get(source, property, source);
     return typeof value === "function" ? value.bind(source) : value;
   },
-}) as typeof queriesModule.db;
+}) as typeof queriesModuleDb;
 
 /**
  * How many executors can pick up this workspace's queue right now, from rows other processes wrote.
@@ -44,7 +44,9 @@ export async function liveExecutorCount(
       )
     );
   const liveAgents = agents?.live ?? 0;
-  if (liveAgents > 0) return liveAgents;
+  if (liveAgents > 0) {
+    return liveAgents;
+  }
   const [leases] = await db
     .select({ live: sql<number>`count(*)::int` })
     .from(agentExecution)

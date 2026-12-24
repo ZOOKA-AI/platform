@@ -1,12 +1,14 @@
 import "server-only";
 
-import { inCurrentIntegrationScope, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
-
 import {
   getIntegrationTokens,
   markConnectionError,
   saveIntegrationConnection,
 } from "@/lib/integrations/catalog";
+import {
+  type IntegrationDbPhase,
+  inCurrentIntegrationScope,
+} from "@/lib/integrations/db-phase";
 
 const TOKEN_URL = "https://connector.get-ryze.ai/token";
 const MCP_URL = "https://connector.get-ryze.ai/mcp";
@@ -16,14 +18,20 @@ export const RYZE_NOT_CONNECTED =
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-type RyzeSession = { accessToken: string; refreshToken: string };
+interface RyzeSession {
+  accessToken: string;
+  refreshToken: string;
+}
 
 /**
  * The stored secret is the Ryze refresh token: access tokens live one hour, so
  * every call trades the refresh token for a fresh access token first and saves
  * the rotated refresh token when Ryze issues a new one.
  */
-async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Promise<Result<RyzeSession>> {
+async function ryzeSession(
+  workspaceId: string,
+  runDb: IntegrationDbPhase
+): Promise<Result<RyzeSession>> {
   const tokens = await runDb(() => getIntegrationTokens(workspaceId, "ryze"));
   const refresh =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
@@ -32,11 +40,15 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
   }
   const clientId = process.env.RYZE_CLIENT_ID ?? "";
   if (!clientId) {
-    return { ok: false, error: "RYZE_CLIENT_ID is not configured on the server." };
+    return {
+      ok: false,
+      error: "RYZE_CLIENT_ID is not configured on the server.",
+    };
   }
   try {
     const response = await fetch(TOKEN_URL, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "application/json",
@@ -55,7 +67,10 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
       return { ok: false, error: message };
     }
     if (!response.ok) {
-      return { ok: false, error: `Ryze token endpoint returned ${response.status}` };
+      return {
+        ok: false,
+        error: `Ryze token endpoint returned ${response.status}`,
+      };
     }
     const payload = (await response.json()) as {
       access_token?: string;
@@ -67,15 +82,17 @@ async function ryzeSession(workspaceId: string, runDb: IntegrationDbPhase): Prom
     }
     const refreshToken = payload.refresh_token ?? refresh;
     if (refreshToken !== refresh) {
-      await runDb(() => saveIntegrationConnection({
-        workspaceId,
-        providerId: "ryze",
-        tokens: { accessToken: refreshToken, tokenType: "bearer" },
-        scopes: ["ryze-mcp"],
-        displayName: "Ryze Ads",
-        connectedBy: null,
-        expiresAt: null,
-      }));
+      await runDb(() =>
+        saveIntegrationConnection({
+          workspaceId,
+          providerId: "ryze",
+          tokens: { accessToken: refreshToken, tokenType: "bearer" },
+          scopes: ["ryze-mcp"],
+          displayName: "Ryze Ads",
+          connectedBy: null,
+          expiresAt: null,
+        })
+      );
     }
     return { ok: true, data: { accessToken, refreshToken } };
   } catch (error) {
@@ -101,6 +118,7 @@ async function mcpRpc(
   }
   const response = await fetch(MCP_URL, {
     method: "POST",
+    redirect: "error",
     headers,
     body: JSON.stringify(payload),
     cache: "no-store",
@@ -189,7 +207,8 @@ async function ryzeTools(
         });
         continue;
       }
-      const result = (parsed.result as Record<string, unknown> | undefined) ?? {};
+      const result =
+        (parsed.result as Record<string, unknown> | undefined) ?? {};
       const content = Array.isArray(result.content)
         ? (result.content as { type?: string; text?: string }[])
         : [];
@@ -206,8 +225,7 @@ async function ryzeTools(
     } catch (error) {
       results.push({
         ok: false,
-        error:
-          error instanceof Error ? error.message : "Ryze tool call failed",
+        error: error instanceof Error ? error.message : "Ryze tool call failed",
       });
     }
   }
@@ -220,7 +238,11 @@ async function ryzeTool(
   args: Record<string, unknown>,
   runDb: IntegrationDbPhase
 ): Promise<Result<unknown>> {
-  const [first] = await ryzeTools(workspaceId, [{ name: toolName, args }], runDb);
+  const [first] = await ryzeTools(
+    workspaceId,
+    [{ name: toolName, args }],
+    runDb
+  );
   return first ?? { ok: false, error: "Ryze returned no result" };
 }
 
@@ -264,7 +286,8 @@ export async function listGoogleAdsCustomers(
     const row = rows[0] ?? {};
     return {
       customerId: id,
-      name: typeof row.descriptiveName === "string" ? row.descriptiveName : null,
+      name:
+        typeof row.descriptiveName === "string" ? row.descriptiveName : null,
       manager: row.manager ?? null,
       parentCustomerId: row.parentCustomerId ?? null,
     };
@@ -283,12 +306,20 @@ export async function googleAdsAccountSummary(
 ) {
   const id = customerId(options.customerId);
   if (!/^\d{6,}$/.test(id)) {
-    return { ok: false as const, error: "customerId must be the numeric Google Ads id." };
+    return {
+      ok: false as const,
+      error: "customerId must be the numeric Google Ads id.",
+    };
   }
-  const summary = await ryzeTool(workspaceId, "google_ads__getAccountSummary", {
-    customerId: id,
-    period: { startDate: options.startDate, endDate: options.endDate },
-  }, runDb);
+  const summary = await ryzeTool(
+    workspaceId,
+    "google_ads__getAccountSummary",
+    {
+      customerId: id,
+      period: { startDate: options.startDate, endDate: options.endDate },
+    },
+    runDb
+  );
   if (!summary.ok) {
     return summary;
   }
@@ -302,16 +333,27 @@ export async function runGoogleAdsQuery(
 ) {
   const id = customerId(options.customerId);
   if (!/^\d{6,}$/.test(id)) {
-    return { ok: false as const, error: "customerId must be the numeric Google Ads id." };
+    return {
+      ok: false as const,
+      error: "customerId must be the numeric Google Ads id.",
+    };
   }
   const query = options.query.trim();
   if (!/^select\s/i.test(query)) {
-    return { ok: false as const, error: "Only read queries (SELECT …) are allowed." };
+    return {
+      ok: false as const,
+      error: "Only read queries (SELECT …) are allowed.",
+    };
   }
-  const result = await ryzeTool(workspaceId, "google_ads__runRawGaql", {
-    customerId: id,
-    query,
-  }, runDb);
+  const result = await ryzeTool(
+    workspaceId,
+    "google_ads__runRawGaql",
+    {
+      customerId: id,
+      query,
+    },
+    runDb
+  );
   if (!result.ok) {
     return result;
   }

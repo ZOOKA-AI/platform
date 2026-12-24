@@ -94,7 +94,9 @@ export function GoogleDriveConnectionControl({
             }
             disabled={isDisconnecting}
             lang={lang}
-            onConfirm={() => void disconnect()}
+            onConfirm={() => {
+              disconnect();
+            }}
             title={isArabic ? "فصل Google Drive؟" : "Disconnect Google Drive?"}
           >
             <Button
@@ -115,12 +117,22 @@ export function GoogleDriveConnectionControl({
         )}
         {canManage && (
           <>
-            <GoogleWorkspaceConsentNotice ar={isArabic} access="choice" />
-            <a className="text-xs underline" href="/api/integrations/google-drive/connect?access=read">
-              {isArabic ? "تحديث الربط للقراءة فقط" : "Reconnect with read-only access"}
+            <GoogleWorkspaceConsentNotice access="choice" ar={isArabic} />
+            <a
+              className="text-xs underline"
+              href="/api/integrations/google-drive/connect?access=read"
+            >
+              {isArabic
+                ? "تحديث الربط للقراءة فقط"
+                : "Reconnect with read-only access"}
             </a>
-            <a className="text-xs underline" href="/api/integrations/google-drive/connect">
-              {isArabic ? "تحديث صلاحيات الربط الكامل" : "Reconnect with full access"}
+            <a
+              className="text-xs underline"
+              href="/api/integrations/google-drive/connect"
+            >
+              {isArabic
+                ? "تحديث صلاحيات الربط الكامل"
+                : "Reconnect with full access"}
             </a>
           </>
         )}
@@ -146,17 +158,22 @@ export function GoogleDriveConnectionControl({
 
   return (
     <div className="flex shrink-0 flex-col items-end gap-2">
-      <GoogleWorkspaceConsentNotice ar={isArabic} access="choice" />
-      <a className="text-sm underline" href="/api/integrations/google-drive/connect?access=read">
+      <GoogleWorkspaceConsentNotice access="choice" ar={isArabic} />
+      <a
+        className="text-sm underline"
+        href="/api/integrations/google-drive/connect?access=read"
+      >
         {isArabic ? "ربط للقراءة فقط" : "Connect with read-only access"}
       </a>
       <Button asChild size="sm" variant="outline">
         <Link
           data-testid="google-drive-connect"
-          prefetch={false}
           href="/api/integrations/google-drive/connect"
+          prefetch={false}
         >
-          {isArabic ? "ربط بالصلاحيات الكاملة الموضّحة" : "Connect with the full permissions shown"}
+          {isArabic
+            ? "ربط بالصلاحيات الكاملة الموضّحة"
+            : "Connect with the full permissions shown"}
         </Link>
       </Button>
       {revocationNotice && (

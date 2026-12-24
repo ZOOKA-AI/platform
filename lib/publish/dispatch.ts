@@ -6,8 +6,7 @@ import "server-only";
  */
 
 export type DispatchResult =
-  | { ok: true; providerId: string }
-  | { ok: false; reason: string };
+  { ok: true; providerId: string } | { ok: false; reason: string };
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
@@ -34,7 +33,10 @@ async function publishFacebook({
   const pageId = process.env.META_PAGE_ID;
   const token = process.env.META_PAGE_ACCESS_TOKEN;
   if (!pageId || !token) {
-    return { ok: false, reason: "needs_token: META_PAGE_ID و META_PAGE_ACCESS_TOKEN" };
+    return {
+      ok: false,
+      reason: "needs_token: META_PAGE_ID و META_PAGE_ACCESS_TOKEN",
+    };
   }
   const endpoint = mediaUrl
     ? `${GRAPH}/${pageId}/photos`

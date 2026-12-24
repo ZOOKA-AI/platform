@@ -1,21 +1,24 @@
 "use client";
 import { Download, Monitor, Pause, Play, Square, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import {
-  MAX_RECORDING_BYTES,
-  MAX_RECORDING_MS,
-  mediaError,
-  recordingMime,
-} from "@/lib/studio-media";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   detectMediaSupport,
   getDisplayMediaCompat,
   type MediaSupport,
   supportNotice,
 } from "@/lib/live/media-support";
+import {
+  MAX_RECORDING_BYTES,
+  MAX_RECORDING_MS,
+  mediaError,
+  recordingMime,
+} from "@/lib/studio-media";
+import { MediaPreview } from "./media-preview";
 import styles from "./studio.module.css";
+import { useStudioConfirmation } from "./use-studio-confirmation";
 
 export function ScreenRecorder() {
+  const { confirmation, requestConfirmation } = useStudioConfirmation();
   const [supported, setSupported] = useState(false);
   const [support, setSupport] = useState<MediaSupport | null>(null);
   const [state, setState] = useState<
@@ -36,12 +39,12 @@ export function ScreenRecorder() {
   const blobUrl = useRef("");
   const discard = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cleanupStream = () => {
-    stream.current?.getTracks().forEach((t) => {
+  const cleanupStream = useCallback(() => {
+    for (const t of stream.current?.getTracks() ?? []) {
       t.stop();
-    });
+    }
     stream.current = null;
-  };
+  }, []);
   const stop = () => {
     if (recorder.current && recorder.current.state !== "inactive") {
       setState("stopping");
@@ -57,21 +60,29 @@ export function ScreenRecorder() {
     return () => {
       active.current = false;
       discard.current = true;
-      if (timer.current) clearTimeout(timer.current);
-      if (recorder.current?.state !== "inactive") recorder.current?.stop();
+      if (timer.current) {
+        clearTimeout(timer.current);
+      }
+      if (recorder.current?.state !== "inactive") {
+        recorder.current?.stop();
+      }
       cleanupStream();
-      if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
+      if (blobUrl.current) {
+        URL.revokeObjectURL(blobUrl.current);
+      }
     };
-  }, []);
+  }, [cleanupStream]);
   useEffect(() => {
-    if (state !== "recording" && state !== "paused") return;
+    if (state !== "recording" && state !== "paused") {
+      return;
+    }
     const interval = window.setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => window.clearInterval(interval);
   }, [state]);
   const start = async () => {
-    if (starting.current || state !== "idle") return;
-    if (url && !window.confirm("سيُستبدل التسجيل السابق. هل نزّلت نسختك؟"))
+    if (starting.current || state !== "idle") {
       return;
+    }
     starting.current = true;
     setState("choosing");
     setMessage("");
@@ -82,9 +93,9 @@ export function ScreenRecorder() {
         audio,
       });
       if (!active.current) {
-        capture.getTracks().forEach((t) => {
+        for (const t of capture.getTracks()) {
           t.stop();
-        });
+        }
         return;
       }
       stream.current = capture;
@@ -98,10 +109,14 @@ export function ScreenRecorder() {
       setBytes(0);
       setSeconds(0);
       next.ondataavailable = (event) => {
-        if (discard.current || !event.data.size) return;
+        if (discard.current || !event.data.size) {
+          return;
+        }
         chunks.current.push(event.data);
         size.current += event.data.size;
-        if (active.current) setBytes(size.current);
+        if (active.current) {
+          setBytes(size.current);
+        }
         if (size.current >= MAX_RECORDING_BYTES && next.state !== "inactive") {
           setMessage(
             "وصل التسجيل إلى حد الحجم؛ أُوقف تلقائياً لحماية ذاكرة المتصفح."
@@ -110,7 +125,9 @@ export function ScreenRecorder() {
         }
       };
       next.onstop = () => {
-        if (timer.current) clearTimeout(timer.current);
+        if (timer.current) {
+          clearTimeout(timer.current);
+        }
         cleanupStream();
         if (!active.current || discard.current) {
           chunks.current = [];
@@ -120,12 +137,16 @@ export function ScreenRecorder() {
           type: next.mimeType || type || "video/webm",
         });
         chunks.current = [];
-        if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
+        if (blobUrl.current) {
+          URL.revokeObjectURL(blobUrl.current);
+        }
         blobUrl.current = blob.size ? URL.createObjectURL(blob) : "";
         setUrl(blobUrl.current);
         setMime(blob.type);
         setState("idle");
-        if (!blob.size) setMessage("لم ينتج التسجيل ملفاً قابلاً للتنزيل.");
+        if (!blob.size) {
+          setMessage("لم ينتج التسجيل ملفاً قابلاً للتنزيل.");
+        }
       };
       next.onerror = () => {
         setMessage("واجه المسجّل خطأ. أوقف التسجيل وراجع الملف الناتج إن وُجد.");
@@ -167,7 +188,9 @@ export function ScreenRecorder() {
     }
   };
   const remove = () => {
-    if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
+    if (blobUrl.current) {
+      URL.revokeObjectURL(blobUrl.current);
+    }
     blobUrl.current = "";
     setUrl("");
     setBytes(0);
@@ -176,6 +199,7 @@ export function ScreenRecorder() {
   };
   return (
     <section aria-label="تسجيل الشاشة" className={styles.mediaCard}>
+      {confirmation}
       <h2>
         <Monitor size={22} /> تسجيل الشاشة
       </h2>
@@ -203,7 +227,17 @@ export function ScreenRecorder() {
         <button
           className={styles.primary}
           disabled={!supported || state !== "idle"}
-          onClick={() => void start()}
+          onClick={() => {
+            if (url) {
+              requestConfirmation({
+                message: "سيُستبدل التسجيل السابق. هل نزّلت نسختك؟",
+                label: "تسجيل جديد",
+                accept: start,
+              });
+            } else {
+              start();
+            }
+          }}
           type="button"
         >
           <Monitor size={16} />
@@ -242,12 +276,12 @@ export function ScreenRecorder() {
       {message && <output className={styles.mediaNotice}>{message}</output>}
       {url && (
         <div className={styles.recordingPreview}>
-          {/* biome-ignore lint/a11y/useMediaCaption: User-generated local recording has no transcript; no fabricated captions are added. */}
-          <video
-            controls
+          <MediaPreview
+            key={url}
+            kind="video"
+            label="معاينة تسجيل الشاشة"
             playsInline
             src={url}
-            aria-label="معاينة تسجيل الشاشة"
           />
           <div className={styles.transferActions}>
             <a

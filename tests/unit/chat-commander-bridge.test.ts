@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, expect, test, vi } from "vitest";
+import { requireTestMethod } from "./require-test-fixture";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));
 
+import {
+  regularPrompt,
+  systemPrompt,
+  toolRequestsPrompt,
+} from "@/lib/ai/prompts";
 import { createCommanderTools } from "@/lib/ai/tools/commander";
-import { regularPrompt, systemPrompt, toolRequestsPrompt } from "@/lib/ai/prompts";
 
 /**
  * The bridge's contract, checked without a database.
@@ -19,10 +24,15 @@ const created: unknown[] = [];
 const rows: Record<string, unknown>[] = [];
 
 vi.mock("@/lib/agents/commander-scope", () => ({
-  withCommanderScope: async (_organizationId: string, work: () => Promise<unknown>) => work(),
+  withCommanderScope: async (
+    _organizationId: string,
+    work: () => Promise<unknown>
+  ) => work(),
 }));
 
-vi.mock("@/lib/agents/executor-liveness", () => ({ liveExecutorCount: async () => 1 }));
+vi.mock("@/lib/agents/executor-liveness", () => ({
+  liveExecutorCount: async () => 1,
+}));
 vi.mock("@/lib/agents/worker", () => ({
   executionReport: async (_organizationId: string, taskId: string) => ({
     tool: "github_repo_inspect",
@@ -55,7 +65,11 @@ vi.mock("@/lib/agents/command-center", () => ({
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const tools = (canManage = true) =>
-  createCommanderTools({ organizationId: ORG, userId: "user-alpha-1", canManage });
+  createCommanderTools({
+    organizationId: ORG,
+    userId: "user-alpha-1",
+    canManage,
+  });
 
 describe("the bridge offers no way to fake completion", () => {
   test("the toolset has exactly three tools, none of which writes a result", () => {
@@ -69,21 +83,33 @@ describe("the bridge offers no way to fake completion", () => {
   });
 
   test("creating a task returns pending and says so in words", async () => {
-    const result = (await tools().createExecutionTask.execute!(
-      { title: "Run the test suite", instruction: "Run the full suite and report failures" },
+    const result = (await requireTestMethod(
+      tools().createExecutionTask,
+      "execute"
+    )(
+      {
+        title: "Run the test suite",
+        instruction: "Run the full suite and report failures",
+      },
       { toolCallId: "c1", messages: [] } as never
     )) as Record<string, unknown>;
 
     assert.equal(result.ok, true);
     assert.equal(result.status, "pending");
     assert.match(String(result.note), /No agent has run it yet/);
-    const last = created.at(-1) as { organizationId: string; createdBy: string };
+    const last = created.at(-1) as {
+      organizationId: string;
+      createdBy: string;
+    };
     assert.equal(last.organizationId, ORG, "the tenant comes from the session");
     assert.equal(last.createdBy, `user:${"user-alpha-1".slice(0, 8)}`);
   });
 
   test("a gated task is described as gated, not as done", async () => {
-    const result = (await tools().createExecutionTask.execute!(
+    const result = (await requireTestMethod(
+      tools().createExecutionTask,
+      "execute"
+    )(
       {
         title: "Deploy to production",
         instruction: "Deploy the current build to production",
@@ -91,13 +117,22 @@ describe("the bridge offers no way to fake completion", () => {
       },
       { toolCallId: "c2", messages: [] } as never
     )) as Record<string, unknown>;
-    assert.match(String(result.note), /will not run until an owner or admin approves/);
+    assert.match(
+      String(result.note),
+      /will not run until an owner or admin approves/
+    );
   });
 
   test("a member cannot queue work, and is told why", async () => {
     const before = created.length;
-    const result = (await tools(false).createExecutionTask.execute!(
-      { title: "Delete the database", instruction: "Drop every table in production" },
+    const result = (await requireTestMethod(
+      tools(false).createExecutionTask,
+      "execute"
+    )(
+      {
+        title: "Delete the database",
+        instruction: "Drop every table in production",
+      },
       { toolCallId: "c3", messages: [] } as never
     )) as Record<string, unknown>;
     assert.equal(result.ok, false);
@@ -106,40 +141,57 @@ describe("the bridge offers no way to fake completion", () => {
   });
 
   test("reading a missing task refuses to invent a status", async () => {
-    const result = (await tools().getExecutionStatus.execute!(
-      { taskId: "99999999-9999-4999-8999-999999999999" },
-      { toolCallId: "c4", messages: [] } as never
-    )) as Record<string, unknown>;
+    const result = (await requireTestMethod(
+      tools().getExecutionStatus,
+      "execute"
+    )({ taskId: "99999999-9999-4999-8999-999999999999" }, {
+      toolCallId: "c4",
+      messages: [],
+    } as never)) as Record<string, unknown>;
     assert.equal(result.ok, false);
     assert.match(String(result.error), /cannot find it/);
   });
 
   test("reading a queued task says plainly that it is not completed", async () => {
-    const create = (await tools().createExecutionTask.execute!(
+    const create = (await requireTestMethod(
+      tools().createExecutionTask,
+      "execute"
+    )(
       { title: "Check the logs", instruction: "Read the last deployment logs" },
       { toolCallId: "c5", messages: [] } as never
     )) as Record<string, unknown>;
-    const status = (await tools().getExecutionStatus.execute!(
-      { taskId: create.taskId as string },
-      { toolCallId: "c6", messages: [] } as never
-    )) as Record<string, unknown>;
+    const status = (await requireTestMethod(
+      tools().getExecutionStatus,
+      "execute"
+    )({ taskId: create.taskId as string }, {
+      toolCallId: "c6",
+      messages: [],
+    } as never)) as Record<string, unknown>;
     assert.equal(status.status, "pending");
     assert.match(String(status.completion), /^Not completed/);
   });
 });
 
-
 describe("concise agent interaction contract", () => {
   const chatPrompt = systemPrompt({
     selectedChatModel: "openai/gpt-4.1-mini",
-    requestHints: { latitude: undefined, longitude: undefined, city: undefined, country: undefined },
+    requestHints: {
+      latitude: undefined,
+      longitude: undefined,
+      city: undefined,
+      country: undefined,
+    },
   });
 
   test("requires verified task state and preserves approval decisions", () => {
     expect(chatPrompt).toContain("use getExecutionStatus if available");
     expect(chatPrompt).toContain("the state is unverified");
-    expect(chatPrompt).toContain("a successful list call is not a recorded approval");
-    expect(chatPrompt).toContain("Never infer approval from chat text or bypass an approval gate");
+    expect(chatPrompt).toContain(
+      "a successful list call is not a recorded approval"
+    );
+    expect(chatPrompt).toContain(
+      "Never infer approval from chat text or bypass an approval gate"
+    );
     expect(chatPrompt).toContain("one precise next action");
   });
 
@@ -151,7 +203,9 @@ describe("concise agent interaction contract", () => {
 
   test("a pasted ZOOKA MCP key is rotated in Settings, never stored in the secrets vault (#557)", () => {
     expect(toolRequestsPrompt).toContain("/settings/mcp");
-    expect(toolRequestsPrompt).toContain("never store it as a workspace secret");
+    expect(toolRequestsPrompt).toContain(
+      "never store it as a workspace secret"
+    );
   });
 
   test("the tool-less WhatsApp prompt carries no tool names or admin paths", () => {
@@ -163,9 +217,13 @@ describe("concise agent interaction contract", () => {
   test("queue guidance does not encourage unsupported or duplicate work", () => {
     const description = tools().createExecutionTask.description;
     // Still offered for any request to get something done (no feature loss), with the direct tool preferred.
-    expect(description).toContain("whenever the user asks for something to be done");
+    expect(description).toContain(
+      "whenever the user asks for something to be done"
+    );
     expect(description).toContain("prefer the direct tool");
-    expect(description).toContain("getExecutionStatus instead of creating a duplicate");
+    expect(description).toContain(
+      "getExecutionStatus instead of creating a duplicate"
+    );
     expect(description).toContain("Never include a raw credential");
   });
 });

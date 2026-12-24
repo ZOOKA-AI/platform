@@ -7,15 +7,19 @@
  * TLS here makes the local runtime match production's cookie policy exactly: the app itself is
  * unchanged, and the login is the real one a customer performs.
  */
-import { createServer } from "node:https";
-import { request } from "node:http";
+
 import { readFileSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:https";
 
 const TARGET = Number(process.env.TARGET_PORT || 3005);
 const PORT = Number(process.env.PORT || 3443);
 
 const server = createServer(
-  { key: readFileSync(process.env.TLS_KEY), cert: readFileSync(process.env.TLS_CERT) },
+  {
+    key: readFileSync(process.env.TLS_KEY),
+    cert: readFileSync(process.env.TLS_CERT),
+  },
   (incoming, response) => {
     const proxied = request(
       {
@@ -46,4 +50,6 @@ const server = createServer(
   }
 );
 
-server.listen(PORT, "127.0.0.1", () => console.log(`https listening on ${PORT} → http ${TARGET}`));
+server.listen(PORT, "127.0.0.1", () =>
+  console.log(`https listening on ${PORT} → http ${TARGET}`)
+);

@@ -1,6 +1,11 @@
 import { AGENT_TEMPLATES } from "@/lib/agents/agent-templates";
 
-type RunnableAgent = { slug: string; displayName: string; allowedTools?: string[] | null; status: string };
+interface RunnableAgent {
+  slug: string;
+  displayName: string;
+  allowedTools?: string[] | null;
+  status: string;
+}
 
 const READ_FIRST = [
   "workspace_readiness_inspect",
@@ -12,7 +17,9 @@ const READ_FIRST = [
 
 /** The template an agent was added from, read from the slug the template gave it. */
 export function templateOf(agent: { slug: string }) {
-  return AGENT_TEMPLATES.find((template) => agent.slug.startsWith(`${template.id}-`));
+  return AGENT_TEMPLATES.find((template) =>
+    agent.slug.startsWith(`${template.id}-`)
+  );
 }
 
 /**
@@ -22,9 +29,13 @@ export function templateOf(agent: { slug: string }) {
  */
 export function runToolFor(agent: RunnableAgent): string | null {
   const tools = Array.isArray(agent.allowedTools) ? agent.allowedTools : [];
-  if (tools.length === 0) return null;
+  if (tools.length === 0) {
+    return null;
+  }
   const template = templateOf(agent);
-  if (template && tools.includes(template.runTool)) return template.runTool;
+  if (template && tools.includes(template.runTool)) {
+    return template.runTool;
+  }
   return READ_FIRST.find((tool) => tools.includes(tool)) ?? tools[0];
 }
 

@@ -29,7 +29,9 @@ function walk(dir, files = []) {
     const full = join(dir, entry);
     const stats = statSync(full);
     if (stats.isDirectory()) {
-      if (entry === "node_modules" || entry.startsWith(".")) continue;
+      if (entry === "node_modules" || entry.startsWith(".")) {
+        continue;
+      }
       walk(full, files);
     } else if (EXTENSIONS.some((extension) => full.endsWith(extension))) {
       files.push(full);
@@ -42,13 +44,18 @@ const problems = [];
 
 for (const file of ROOTS.flatMap((root) => walk(root))) {
   // The two legal modules are where raw tokens are defined and filled.
-  if (file.endsWith(join("lib", "legal-copy.ts")) || file.endsWith(join("lib", "legal-entity.ts"))) {
+  if (
+    file.endsWith(join("lib", "legal-copy.ts")) ||
+    file.endsWith(join("lib", "legal-entity.ts"))
+  ) {
     continue;
   }
   const text = readFileSync(file, "utf8");
   for (const match of text.match(TOKEN) ?? []) {
     if (ALLOWED.has(match)) {
-      problems.push(`${file}: ${match} must be filled at render time, not hardcoded`);
+      problems.push(
+        `${file}: ${match} must be filled at render time, not hardcoded`
+      );
     } else {
       problems.push(`${file}: unresolved placeholder ${match}`);
     }
@@ -56,7 +63,10 @@ for (const file of ROOTS.flatMap((root) => walk(root))) {
 }
 
 if (problems.length > 0) {
-  console.error("Placeholder check failed:\n" + problems.map((line) => `  ${line}`).join("\n"));
+  console.error(
+    "Placeholder check failed:\n" +
+      problems.map((line) => `  ${line}`).join("\n")
+  );
   process.exit(1);
 }
 

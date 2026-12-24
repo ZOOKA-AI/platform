@@ -1,9 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
-
-import { browserRuntime } from "@/lib/browser/runtime";
-import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { ensureLiveBrowser } from "@/lib/browser/resume";
+import { browserRuntime } from "@/lib/browser/runtime";
 import {
   agentMayAct,
   appendEvent,
@@ -13,6 +11,7 @@ import {
   listSessions,
   recordEvidence,
 } from "@/lib/browser/sessions";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
 
 /**
  * Browsing, as the model's own hands.
@@ -32,11 +31,18 @@ import {
 
 const SESSION_TTL_MINUTES = 30;
 
-type BrowserToolContext = { organizationId: string; userId: string };
+interface BrowserToolContext {
+  organizationId: string;
+  userId: string;
+}
 
-export function createBrowserTools({ organizationId, userId }: BrowserToolContext) {
+export function createBrowserTools({
+  organizationId,
+  userId,
+}: BrowserToolContext) {
   const caller = { userId, organizationId, role: "owner" };
-  const runDb = <T,>(work: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, work);
+  const runDb = <T>(work: () => Promise<T>) =>
+    runInTenantPhase({ organizationId, userId }, work);
 
   /**
    * The session this conversation keeps browsing in. A live session owned by the same user is
@@ -49,48 +55,82 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
     // function instance. Adopting it keeps the agent in one page instead of opening a second
     // browser and losing what it just did.
     for (const row of recent) {
-      if (row.ownerId !== userId) continue;
-      if (row.status !== "ready" && row.status !== "running") continue;
-      if (new Date(row.expiresAt).getTime() <= Date.now()) continue;
+      if (row.ownerId !== userId) {
+        continue;
+      }
+      if (row.status !== "ready" && row.status !== "running") {
+        continue;
+      }
+      if (new Date(row.expiresAt).getTime() <= Date.now()) {
+        continue;
+      }
       const resumed = await ensureLiveBrowser({
         sessionId: row.id,
         organizationId,
         preferredUrl: row.currentUrl ?? undefined,
       });
-      if (resumed.ok) return row;
+      if (resumed.ok) {
+        return row;
+      }
     }
 
-    const created = await runDb(() => createSession({
-      organizationId,
-      ownerId: userId,
-      ttlMinutes: SESSION_TTL_MINUTES,
-    }));
-    await controlSession({ caller, sessionId: created.id, action: "start", runDb });
-    return (await runDb(() => getSession(organizationId, created.id))) ?? created;
+    const created = await runDb(() =>
+      createSession({
+        organizationId,
+        ownerId: userId,
+        ttlMinutes: SESSION_TTL_MINUTES,
+      })
+    );
+    await controlSession({
+      caller,
+      sessionId: created.id,
+      action: "start",
+      runDb,
+    });
+    return (
+      (await runDb(() => getSession(organizationId, created.id))) ?? created
+    );
   }
 
   /** Every tool answers the same way, so the model can read a refusal instead of guessing. */
   async function step<T>(
     kind: string,
     detail: Record<string, unknown>,
-    run: (sessionId: string) => Promise<T | { ok: false; code: string; message: string }>
-  ): Promise<{ ok: boolean; reason?: string; message?: string } & Record<string, unknown>> {
+    run: (
+      sessionId: string
+    ) => Promise<T | { ok: false; code: string; message: string }>
+  ): Promise<
+    { ok: boolean; reason?: string; message?: string } & Record<string, unknown>
+  > {
     let session: Awaited<ReturnType<typeof ensureSession>>;
     try {
       session = await ensureSession();
     } catch {
-      return { ok: false, reason: "session_unavailable", message: "browser_unavailable" };
+      return {
+        ok: false,
+        reason: "session_unavailable",
+        message: "browser_unavailable",
+      };
     }
 
     const permission = agentMayAct(session);
     if (!permission.ok) {
-      return { ok: false, reason: permission.reason, message: "التحكم في المتصفح ليس بيد الوكيل الآن." };
+      return {
+        ok: false,
+        reason: permission.reason,
+        message: "التحكم في المتصفح ليس بيد الوكيل الآن.",
+      };
     }
 
     const result = await run(session.id);
-    await runDb(() => appendEvent({ organizationId, sessionId: session.id, kind, detail }));
+    await runDb(() =>
+      appendEvent({ organizationId, sessionId: session.id, kind, detail })
+    );
     return typeof result === "object" && result !== null
-      ? ({ sessionId: session.id, ...result } as { ok: boolean } & Record<string, unknown>)
+      ? ({ sessionId: session.id, ...result } as { ok: boolean } & Record<
+          string,
+          unknown
+        >)
       : { ok: true, sessionId: session.id };
   }
 
@@ -98,11 +138,19 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
     browserNavigate: tool({
       description:
         "Opens a URL in the workspace browser. Use it when the customer asks to open, check or read a specific site.",
-      inputSchema: z.object({ url: z.string().describe("الرابط الكامل http أو https") }),
+      inputSchema: z.object({
+        url: z.string().describe("الرابط الكامل http أو https"),
+      }),
       execute: async ({ url }) =>
         step("navigate", { url }, async (sessionId) => {
-          const result = await browserRuntime().navigate(sessionId, organizationId, url);
-          return result as { ok: false; code: string; message: string } | Record<string, unknown>;
+          const result = await browserRuntime().navigate(
+            sessionId,
+            organizationId,
+            url
+          );
+          return result as
+            | { ok: false; code: string; message: string }
+            | Record<string, unknown>;
         }),
     }),
 
@@ -110,14 +158,23 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
       description:
         "Reads the visible text of the current page or of one element in it. Returns the page URL and title with the text.",
       inputSchema: z.object({
-        selector: z.string().optional().describe("CSS selector لعنصر محدد، اتركه فارغًا لقراءة الصفحة"),
-        maxChars: z.number().min(200).max(20000).optional(),
+        selector: z
+          .string()
+          .optional()
+          .describe("CSS selector لعنصر محدد، اتركه فارغًا لقراءة الصفحة"),
+        maxChars: z.number().min(200).max(20_000).optional(),
       }),
       execute: async ({ selector, maxChars }) =>
-        step("read", { selector: selector ?? null }, async (sessionId) =>
-          (await browserRuntime().read(sessionId, organizationId, { selector, maxChars })) as
-            | { ok: false; code: string; message: string }
-            | Record<string, unknown>
+        step(
+          "read",
+          { selector: selector ?? null },
+          async (sessionId) =>
+            (await browserRuntime().read(sessionId, organizationId, {
+              selector,
+              maxChars,
+            })) as
+              | { ok: false; code: string; message: string }
+              | Record<string, unknown>
         ),
     }),
 
@@ -129,17 +186,25 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
       }),
       execute: async ({ label }) =>
         step("screenshot", { label: label ?? null }, async (sessionId) => {
-          const shot = await browserRuntime().screenshot(sessionId, organizationId, label ?? "frame");
-          if (!shot.ok) return shot;
-          const evidence = await runDb(() => recordEvidence({
-            organizationId,
+          const shot = await browserRuntime().screenshot(
             sessionId,
-            label: label ?? "frame",
-            url: shot.url,
-            title: shot.title,
-            path: shot.path,
-            bytes: shot.bytes,
-          }));
+            organizationId,
+            label ?? "frame"
+          );
+          if (!shot.ok) {
+            return shot;
+          }
+          const evidence = await runDb(() =>
+            recordEvidence({
+              organizationId,
+              sessionId,
+              label: label ?? "frame",
+              url: shot.url,
+              title: shot.title,
+              path: shot.path,
+              bytes: shot.bytes,
+            })
+          );
           return {
             ok: true,
             url: shot.url,
@@ -153,44 +218,73 @@ export function createBrowserTools({ organizationId, userId }: BrowserToolContex
     browserClick: tool({
       description:
         "Clicks one element in the current page. Anything that submits a form or could spend money needs the customer's approval first.",
-      inputSchema: z.object({ selector: z.string().describe("CSS selector للعنصر") }),
+      inputSchema: z.object({
+        selector: z.string().describe("CSS selector للعنصر"),
+      }),
       needsApproval: true,
       execute: async ({ selector }) =>
-        step("click", { selector }, async (sessionId) =>
-          (await browserRuntime().click(sessionId, organizationId, selector)) as
-            | { ok: false; code: string; message: string }
-            | Record<string, unknown>
+        step(
+          "click",
+          { selector },
+          async (sessionId) =>
+            (await browserRuntime().click(
+              sessionId,
+              organizationId,
+              selector
+            )) as
+              | { ok: false; code: string; message: string }
+              | Record<string, unknown>
         ),
     }),
 
     browserType: tool({
-      description: "Types text into a field on the current page, after the customer approves the action.",
+      description:
+        "Types text into a field on the current page, after the customer approves the action.",
       inputSchema: z.object({
         selector: z.string().describe("CSS selector للحقل"),
         text: z.string().describe("النص المطلوب كتابته"),
       }),
       needsApproval: true,
       execute: async ({ selector, text }) =>
-        step("type", { selector, chars: text.length }, async (sessionId) =>
-          (await browserRuntime().type(sessionId, organizationId, selector, text)) as
-            | { ok: false; code: string; message: string }
-            | Record<string, unknown>
+        step(
+          "type",
+          { selector, chars: text.length },
+          async (sessionId) =>
+            (await browserRuntime().type(
+              sessionId,
+              organizationId,
+              selector,
+              text
+            )) as
+              | { ok: false; code: string; message: string }
+              | Record<string, unknown>
         ),
     }),
 
     browserScroll: tool({
-      description: "Scrolls the current page vertically, positive values go down.",
-      inputSchema: z.object({ deltaY: z.number().min(-5000).max(5000).default(600) }),
+      description:
+        "Scrolls the current page vertically, positive values go down.",
+      inputSchema: z.object({
+        deltaY: z.number().min(-5000).max(5000).default(600),
+      }),
       execute: async ({ deltaY }) =>
-        step("scroll", { deltaY }, async (sessionId) =>
-          (await browserRuntime().scroll(sessionId, organizationId, deltaY)) as
-            | { ok: false; code: string; message: string }
-            | Record<string, unknown>
+        step(
+          "scroll",
+          { deltaY },
+          async (sessionId) =>
+            (await browserRuntime().scroll(
+              sessionId,
+              organizationId,
+              deltaY
+            )) as
+              | { ok: false; code: string; message: string }
+              | Record<string, unknown>
         ),
     }),
 
     browserStatus: tool({
-      description: "Reports whether a browser is open for this workspace and which page it is on.",
+      description:
+        "Reports whether a browser is open for this workspace and which page it is on.",
       inputSchema: z.object({}),
       execute: async () => {
         const recent = await runDb(() => listSessions(organizationId, 5));

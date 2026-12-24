@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { isTiktokConfigured, tiktokRedirectUri } from "@/lib/integrations/tiktok/config";
+import {
+  isTiktokConfigured,
+  tiktokRedirectUri,
+} from "@/lib/integrations/tiktok/config";
 import {
   getTiktokConnectionView,
   isTiktokStorageKeyPresent,
@@ -21,7 +24,11 @@ async function GETImpl() {
     context.organizationId,
     context.user.id
   );
-  const uploads = await listUploads(context.organizationId, context.user.id, 10);
+  const uploads = await listUploads(
+    context.organizationId,
+    context.user.id,
+    10
+  );
   return NextResponse.json({
     configured: isTiktokConfigured() && isTiktokStorageKeyPresent(),
     redirectUri: tiktokRedirectUri(),

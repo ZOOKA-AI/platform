@@ -5,13 +5,13 @@ import { ConfirmDestructiveAction } from "@/components/confirm-destructive-actio
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-type KeySummary = {
+interface KeySummary {
   id: string;
   name: string;
   prefix: string;
   createdAt: string;
   lastUsedAt: string | null;
-};
+}
 
 export function McpKeysManager({
   initialKeys,
@@ -97,9 +97,7 @@ export function McpKeysManager({
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3 rounded-2xl border p-5">
-        <h2 className="font-semibold">
-          {ar ? "مفتاح جديد" : "New key"}
-        </h2>
+        <h2 className="font-semibold">{ar ? "مفتاح جديد" : "New key"}</h2>
         <p className="text-muted-foreground text-sm">
           {ar
             ? "المفتاح يمنح عميل MCP وصولاً لبيانات مساحة العمل هذه فقط، ويُخصم من رصيد التوكنز عند كل استدعاء."
@@ -109,13 +107,17 @@ export function McpKeysManager({
           <Input
             className="max-w-xs"
             onChange={(event) => setName(event.target.value)}
-            placeholder={ar ? "الاسم، مثال: Claude Desktop" : "Name, e.g. Claude Desktop"}
+            placeholder={
+              ar ? "الاسم، مثال: Claude Desktop" : "Name, e.g. Claude Desktop"
+            }
             value={name}
           />
           <button
-            className="inline-flex h-10 items-center rounded-md bg-foreground px-4 font-medium text-background text-sm disabled:opacity-50"
+            className="bg-foreground text-background inline-flex h-10 items-center rounded-md px-4 text-sm font-medium disabled:opacity-50"
             disabled={busy}
-            onClick={() => void createKey()}
+            onClick={() => {
+              createKey();
+            }}
             type="button"
           >
             {ar ? "إنشاء مفتاح" : "Create key"}
@@ -131,26 +133,37 @@ export function McpKeysManager({
       {token && config ? (
         <section className="flex flex-col gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/5 p-5">
           <h2 className="font-semibold">
-            {ar ? "انسخه الآن، لن يظهر مرة أخرى" : "Copy it now, it won't show again"}
+            {ar
+              ? "انسخه الآن، لن يظهر مرة أخرى"
+              : "Copy it now, it won't show again"}
           </h2>
-          <code className="break-all rounded-md bg-background p-3 text-xs" dir="ltr">
+          <code
+            className="bg-background rounded-md p-3 text-xs break-all"
+            dir="ltr"
+          >
             {token}
           </code>
           <button
             className="inline-flex h-9 w-fit items-center rounded-md border px-3 text-sm"
             onClick={() => {
-              void navigator.clipboard.writeText(token);
+              navigator.clipboard.writeText(token);
               setCopied(true);
             }}
             type="button"
           >
-            {copied ? (ar ? "تم النسخ" : "Copied") : ar ? "نسخ المفتاح" : "Copy key"}
+            {copied
+              ? ar
+                ? "تم النسخ"
+                : "Copied"
+              : ar
+                ? "نسخ المفتاح"
+                : "Copy key"}
           </button>
           <p className="text-muted-foreground text-xs">
             {ar ? "إعداد جاهز لعميل MCP:" : "Ready-to-paste MCP client config:"}
           </p>
           <pre
-            className="overflow-auto rounded-md bg-background p-3 text-xs"
+            className="bg-background overflow-auto rounded-md p-3 text-xs"
             dir="ltr"
           >
             {config}
@@ -159,7 +172,9 @@ export function McpKeysManager({
       ) : null}
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-semibold">{ar ? "المفاتيح النشطة" : "Active keys"}</h2>
+        <h2 className="font-semibold">
+          {ar ? "المفاتيح النشطة" : "Active keys"}
+        </h2>
         {keys.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             {ar ? "لا مفاتيح بعد." : "No keys yet."}
@@ -193,11 +208,11 @@ export function McpKeysManager({
                   }
                   disabled={busy}
                   lang={lang}
-                  onConfirm={() => void revoke(key.id)}
+                  onConfirm={() => {
+                    revoke(key.id);
+                  }}
                   title={
-                    ar
-                      ? `إلغاء مفتاح ${key.name}؟`
-                      : `Revoke ${key.name}?`
+                    ar ? `إلغاء مفتاح ${key.name}؟` : `Revoke ${key.name}?`
                   }
                 >
                   <Button disabled={busy} size="sm" variant="destructive">

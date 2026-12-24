@@ -16,12 +16,20 @@ const base = (overrides: Partial<TrafficSnapshot>): TrafficSnapshot =>
 
 describe("growthNotice", () => {
   test("not configured is the page's setup notice, not a failure", () => {
-    expect(growthNotice(base({ configured: false, reason: "missing_property_id" }), true)).toBeNull();
+    expect(
+      growthNotice(
+        base({ configured: false, reason: "missing_property_id" }),
+        true
+      )
+    ).toBeNull();
   });
 
   test("a GA4 failure surfaces the real reason instead of an empty panel", () => {
     const notice = growthNotice(
-      base({ reason: "SERVICE_DISABLED: Google Analytics Data API has not been used in project 558007276278" }),
+      base({
+        reason:
+          "SERVICE_DISABLED: Google Analytics Data API has not been used in project 558007276278",
+      }),
       false
     );
     expect(notice?.tone).toBe("failure");
@@ -55,19 +63,28 @@ describe("growthNotice", () => {
 
   test("a healthy snapshot shows no notice at all", () => {
     expect(
-      growthNotice(base({ ga4: { sessions: 1, users: 1, views: 1, channels: [], pages: [] } }), false)
+      growthNotice(
+        base({
+          ga4: { sessions: 1, users: 1, views: 1, channels: [], pages: [] },
+        }),
+        false
+      )
     ).toBeNull();
   });
 });
 
 describe("safeFailureReason", () => {
   test("keeps the useful part of a Google error", () => {
-    expect(safeFailureReason(new Error("403 PERMISSION_DENIED"))).toBe("403 PERMISSION_DENIED");
+    expect(safeFailureReason(new Error("403 PERMISSION_DENIED"))).toBe(
+      "403 PERMISSION_DENIED"
+    );
   });
 
   test("strips bearer tokens and key value pairs", () => {
     const text = safeFailureReason(
-      new Error("failed with Bearer ya29.a0AfH6SMCsecret access_token=ya29.abc&key=AIzaSyTOPSECRET")
+      new Error(
+        "failed with Bearer ya29.a0AfH6SMCsecret access_token=ya29.abc&key=AIzaSyTOPSECRET"
+      )
     );
     expect(text).not.toContain("a0AfH6SMCsecret");
     expect(text).not.toContain("AIzaSyTOPSECRET");
@@ -75,7 +92,9 @@ describe("safeFailureReason", () => {
   });
 
   test("redacts something that looks like a JWT", () => {
-    const text = safeFailureReason(new Error("token eyJhbGciOi.eyJzdWIiOi.sigpart rejected"));
+    const text = safeFailureReason(
+      new Error("token eyJhbGciOi.eyJzdWIiOi.sigpart rejected")
+    );
     expect(text).not.toContain("eyJhbGciOi");
     expect(text).toContain("[redacted-jwt]");
   });
@@ -87,7 +106,10 @@ describe("safeFailureReason", () => {
   });
 
   test("falls back when there is nothing to show", () => {
-    expect(safeFailureReason(new Error("   "), "gsc_query_failed")).toBe("gsc_query_failed");
+    const whitespace = " ".repeat(3);
+    expect(safeFailureReason(new Error(whitespace), "gsc_query_failed")).toBe(
+      "gsc_query_failed"
+    );
     expect(safeFailureReason(undefined)).toBe("traffic_snapshot_failed");
   });
 });

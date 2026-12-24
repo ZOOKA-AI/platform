@@ -8,9 +8,9 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 - Ad-network connector specs: **10**
 - Pasted-token connect paths: **10**
 - OAuth clients configured: **5**
-- Chat tool definitions: **104** in **38** files
+- Chat tool definitions: **105** in **40** files
 - Staged tool definitions (not registered in the chat route): **7**
-- Non-staged tool definitions: **97** (availability remains subject to auth and entitlements)
+- Non-staged tool definitions: **98** (availability remains subject to auth and entitlements)
 
 ## Providers
 
@@ -38,7 +38,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `cloudflare` | Cloudflare | dev | available | connector | 0 |
 | `github` | GitHub | dev | available | OAuth, platform-managed | 13 |
 | `lovable` | Lovable | dev | available | connector | 0 |
-| `namecheap` | Namecheap | dev | coming_soon | connector | 0 |
+| `namecheap` | Namecheap | dev | available | connector | 0 |
 | `supabase` | Supabase | dev | available | token | 0 |
 | `vercel` | Vercel | dev | available | OAuth | 0 |
 | `plaid` | Plaid / Open Banking | finance | coming_soon | — | 0 |
@@ -78,7 +78,9 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `commander` | 3 | non-staged |
 | `connectors` | 5 | non-staged |
 | `create-document` | 1 | non-staged |
+| `document-tools` | 1 | non-staged |
 | `email-routing` | 2 | non-staged |
+| `exclusions` | 0 | helper |
 | `export-document` | 1 | non-staged |
 | `facebook` | 3 | non-staged |
 | `focus` | 0 | helper |

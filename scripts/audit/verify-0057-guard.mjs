@@ -17,11 +17,17 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 
 const UP = readFileSync(
-  new URL("../../lib/db/migrations/pending/0057_runtime_coverage_gaps.sql", import.meta.url),
+  new URL(
+    "../../lib/db/migrations/pending/0057_runtime_coverage_gaps.sql",
+    import.meta.url
+  ),
   "utf8"
 );
 const DOWN = readFileSync(
-  new URL("../../lib/db/migrations/pending/0057_runtime_coverage_gaps.down.sql", import.meta.url),
+  new URL(
+    "../../lib/db/migrations/pending/0057_runtime_coverage_gaps.down.sql",
+    import.meta.url
+  ),
   "utf8"
 );
 
@@ -58,7 +64,12 @@ async function fresh(fixture = FIXTURE) {
 }
 
 const canSelect = async (db, table) =>
-  (await db.query(`select has_table_privilege('zooka_runtime', $1, 'SELECT') ok`, [table])).rows[0].ok;
+  (
+    await db.query(
+      `select has_table_privilege('zooka_runtime', $1, 'SELECT') ok`,
+      [table]
+    )
+  ).rows[0].ok;
 
 // 1 + 2. clean fixture, then idempotency
 await guard("clean", async () => {
@@ -67,14 +78,25 @@ await guard("clean", async () => {
   await db.exec(UP);
   const afterClosed = await canSelect(db, '"PasswordResetToken"');
   const chatKept = await canSelect(db, '"Chat"');
-  check("stray grant on a service-only table existed first", before === true, String(before));
+  check(
+    "stray grant on a service-only table existed first",
+    before === true,
+    String(before)
+  );
   check("the guard revokes it", afterClosed === false, String(afterClosed));
-  check("the tenant table keeps its access", chatKept === true, String(chatKept));
+  check(
+    "the tenant table keeps its access",
+    chatKept === true,
+    String(chatKept)
+  );
 
   await db.exec(UP);
   check("second run is a no-op", (await canSelect(db, '"Chat"')) === true);
   await db.exec(DOWN);
-  check("down restores nothing", (await canSelect(db, '"PasswordResetToken"')) === false);
+  check(
+    "down restores nothing",
+    (await canSelect(db, '"PasswordResetToken"')) === false
+  );
   await db.close();
 });
 
@@ -91,15 +113,23 @@ GRANT SELECT ON "Loose" TO zooka_runtime;`);
     raised = true;
     message = error.message;
   }
-  check("guard refuses a granted table without RLS", raised, message.slice(0, 90));
-  check("the failure names the table", /Loose/.test(message), message.slice(0, 60));
+  check(
+    "guard refuses a granted table without RLS",
+    raised,
+    message.slice(0, 90)
+  );
+  check(
+    "the failure names the table",
+    /Loose/.test(message),
+    message.slice(0, 60)
+  );
   await db.close();
 }
 
 // 4. a superuser or BYPASSRLS runtime role must fail the guard
 {
   const db = await fresh(FIXTURE);
-  await db.exec(`ALTER ROLE zooka_runtime BYPASSRLS;`);
+  await db.exec("ALTER ROLE zooka_runtime BYPASSRLS;");
   let raised = false;
   let message = "";
   try {
@@ -127,7 +157,11 @@ GRANT SELECT ON "Loose" TO zooka_runtime;`);
 
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
-  console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail ? `  (${r.detail})` : ""}`);
+  console.log(
+    `${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail ? `  (${r.detail})` : ""}`
+  );
 }
-console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+console.log(
+  `\n${results.length - failed.length}/${results.length} checks passed`
+);
 process.exit(failed.length === 0 ? 0 : 1);

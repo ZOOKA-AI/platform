@@ -1,14 +1,17 @@
-import { NextResponse, after } from "next/server";
-import { findAgentChannelBySender, recordAgentChannelMessage } from "@/lib/db/agent-channels";
-import { getWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
-import { parseChannelCredentials } from "@/lib/agent/channels/providers";
-import { verifySlackSignature } from "@/lib/agent/channels/verify";
+import { after, NextResponse } from "next/server";
 import { askAgentForChannel } from "@/lib/agent/channels/bridge";
+import { parseChannelCredentials } from "@/lib/agent/channels/providers";
 import { sendChannelMessage } from "@/lib/agent/channels/send";
+import { verifySlackSignature } from "@/lib/agent/channels/verify";
+import {
+  findAgentChannelBySender,
+  recordAgentChannelMessage,
+} from "@/lib/db/agent-channels";
+import { getWorkspaceSecretValue } from "@/lib/db/workspace-secrets";
 
 export const maxDuration = 60;
 
-type SlackEvent = {
+interface SlackEvent {
   type?: string;
   challenge?: string;
   event?: {
@@ -18,7 +21,7 @@ type SlackEvent = {
     bot_id?: string;
     subtype?: string;
   };
-};
+}
 
 /**
  * Inbound Slack events for a linked workspace channel.
@@ -46,14 +49,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  if (payload.type === "url_verification" && typeof payload.challenge === "string") {
+  if (
+    payload.type === "url_verification" &&
+    typeof payload.challenge === "string"
+  ) {
     return NextResponse.json({ challenge: payload.challenge });
   }
 
   const event = payload.event;
   const channelId = event?.channel;
   const text = event?.text?.trim() ?? "";
-  if (event?.type !== "message" || event.bot_id || event.subtype || !channelId || !text) {
+  if (
+    event?.type !== "message" ||
+    event.bot_id ||
+    event.subtype ||
+    !channelId ||
+    !text
+  ) {
     return NextResponse.json({ ok: true, ignored: "not_a_user_message" });
   }
 
@@ -76,11 +88,21 @@ export async function POST(request: Request) {
     if (!credentials) {
       return;
     }
-    const answer = await askAgentForChannel({ userId: ownerId, provider: "slack", senderId: channelId, text });
+    const answer = await askAgentForChannel({
+      userId: ownerId,
+      provider: "slack",
+      senderId: channelId,
+      text,
+    });
     if (!answer.ok) {
       return;
     }
-    const sent = await sendChannelMessage({ provider: "slack", credentials, externalId: channelId, text: answer.reply });
+    const sent = await sendChannelMessage({
+      provider: "slack",
+      credentials,
+      externalId: channelId,
+      text: answer.reply,
+    });
     if (sent.ok) {
       await recordAgentChannelMessage(rowId);
     }

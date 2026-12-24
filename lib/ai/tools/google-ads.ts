@@ -1,6 +1,9 @@
-import { inCurrentIntegrationScope, integrationDbPhases } from "@/lib/integrations/db-phase";
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  inCurrentIntegrationScope,
+  integrationDbPhases,
+} from "@/lib/integrations/db-phase";
 import {
   googleAdsAccountSummary,
   listGoogleAdsCustomers,
@@ -12,8 +15,13 @@ import {
  * developer token that only Ryze holds for us). Reads only: no mutate tools are
  * exposed here.
  */
-export function createGoogleAdsTools(organizationId: string, userId?: string | null) {
-  const runDb = userId ? integrationDbPhases({ organizationId, userId }) : inCurrentIntegrationScope;
+export function createGoogleAdsTools(
+  organizationId: string,
+  userId?: string | null
+) {
+  const runDb = userId
+    ? integrationDbPhases({ organizationId, userId })
+    : inCurrentIntegrationScope;
   return {
     listGoogleAdsCustomers: tool({
       description:
@@ -39,11 +47,15 @@ export function createGoogleAdsTools(organizationId: string, userId?: string | n
         endDate: z.string().describe("End date, YYYY-MM-DD."),
       }),
       execute: async ({ customerId, startDate, endDate }) => {
-        const result = await googleAdsAccountSummary(organizationId, {
-          customerId,
-          startDate,
-          endDate,
-        }, runDb);
+        const result = await googleAdsAccountSummary(
+          organizationId,
+          {
+            customerId,
+            startDate,
+            endDate,
+          },
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }
@@ -63,10 +75,14 @@ export function createGoogleAdsTools(organizationId: string, userId?: string | n
           ),
       }),
       execute: async ({ customerId, query }) => {
-        const result = await runGoogleAdsQuery(organizationId, {
-          customerId,
-          query,
-        }, runDb);
+        const result = await runGoogleAdsQuery(
+          organizationId,
+          {
+            customerId,
+            query,
+          },
+          runDb
+        );
         if (!result.ok) {
           return { error: result.error };
         }

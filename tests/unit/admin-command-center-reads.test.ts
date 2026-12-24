@@ -69,7 +69,9 @@ describe("command center reads", () => {
     const usage = data.kpis.find((kpi) => kpi.key === "usage");
     expect(usage?.value).toBe(271);
     expect(usage?.series).toHaveLength(30);
-    expect(usage?.series.every((point) => Number.isFinite(point.value))).toBe(true);
+    expect(usage?.series.every((point) => Number.isFinite(point.value))).toBe(
+      true
+    );
   });
 
   it("names the reason on every series when the single statement fails", async () => {
@@ -82,12 +84,22 @@ describe("command center reads", () => {
       }),
     }));
 
-    const { getCommandCenter: failing } = await import("@/lib/admin/command-center");
+    const { getCommandCenter: failing } = await import(
+      "@/lib/admin/command-center"
+    );
     const data = await failing("super_admin");
 
-    for (const key of ["chats", "messages", "usage", "failures", "executions"]) {
+    for (const key of [
+      "chats",
+      "messages",
+      "usage",
+      "failures",
+      "executions",
+    ]) {
       const kpi = data.kpis.find((entry) => entry.key === key);
-      if (!kpi) continue;
+      if (!kpi) {
+        continue;
+      }
       expect(kpi.state).toBe("unavailable");
       expect(kpi.reason).toContain("timed out");
       expect(kpi.series).toEqual([]);

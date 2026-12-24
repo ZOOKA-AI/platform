@@ -73,18 +73,11 @@
   font: 800 19px system-ui;
   letter-spacing: 1px;
 }
-.logo strong span {
-  color: var(--gold);
-}
 .header nav {
   display: flex;
   align-items: center;
   gap: 24px;
   font-size: 12px;
-}
-.header nav a:hover,
-.inlineLink:hover {
-  color: var(--gold);
 }
 .headerActions {
   display: flex;
@@ -221,11 +214,6 @@
   font-size: 8px;
   color: #899a8a;
 }
-.visualTop > span:first-child {
-  font: 600 10px system-ui;
-  letter-spacing: 2px;
-  color: #9d8549;
-}
 .visualTitle {
   display: flex;
   gap: 14px;
@@ -274,10 +262,6 @@
   background: #faf9f1;
   color: #8c7847;
 }
-.visualGrid > a:last-child {
-  background: #f1f5f2;
-  color: #587560;
-}
 .visualBottom {
   display: flex;
   gap: 10px;
@@ -285,9 +269,6 @@
   font-size: 10px;
   color: #768771 !important;
   padding-top: 22px;
-}
-.visualBottom svg:last-child {
-  margin-inline-start: auto;
 }
 .trustStrip {
   border-block: 1px solid #e0e7db;
@@ -394,11 +375,6 @@
   font-weight: 550;
   margin: 12px 0;
 }
-.workflow > div > p {
-  color: var(--muted);
-  font-size: 12px;
-  max-width: 330px;
-}
 .workflow ol {
   list-style: none;
   padding: 0;
@@ -410,28 +386,6 @@
 }
 .workflow li:first-child {
   border-top: 1px solid #dae2d6;
-}
-.workflow li > a {
-  display: flex;
-  gap: 25px;
-  align-items: center;
-}
-.workflow li > a > span {
-  font: 24px system-ui;
-  color: #b29b5b;
-}
-.workflow li h3 {
-  font-size: 16px;
-  font-weight: 550;
-}
-.workflow li p {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 4px;
-}
-.workflow li svg {
-  margin-inline-start: auto;
-  color: var(--green);
 }
 .conversation {
   display: flex;
@@ -457,11 +411,6 @@
   color: #b7c9ba;
   margin-top: 10px;
   max-width: 600px;
-}
-.conversation .primary {
-  background: #e3d29c;
-  color: #283d22 !important;
-  border: 0;
 }
 .conversation > a {
   margin-inline-start: auto;
@@ -586,6 +535,59 @@
   font-size: 12px;
   margin-top: 10px;
 }
+
+/* Nested details and link states follow their base styles. */
+.logo strong span {
+  color: var(--gold);
+}
+.workflow > div > p {
+  color: var(--muted);
+  font-size: 12px;
+  max-width: 330px;
+}
+.workflow li > a {
+  display: flex;
+  gap: 25px;
+  align-items: center;
+}
+.workflow li > a > span {
+  font: 24px system-ui;
+  color: #b29b5b;
+}
+.workflow li h3 {
+  font-size: 16px;
+  font-weight: 550;
+}
+.workflow li p {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.workflow li svg {
+  margin-inline-start: auto;
+  color: var(--green);
+}
+.visualTop > span:first-child {
+  font: 600 10px system-ui;
+  letter-spacing: 2px;
+  color: #9d8549;
+}
+.visualGrid > a:last-child {
+  background: #f1f5f2;
+  color: #587560;
+}
+.visualBottom svg:last-child {
+  margin-inline-start: auto;
+}
+.header nav a:hover,
+.inlineLink:hover {
+  color: var(--gold);
+}
+.conversation .primary {
+  background: #e3d29c;
+  color: #283d22 !important;
+  border: 0;
+}
 @media (max-width: 1100px) {
   .header {
     flex-wrap: wrap;
@@ -637,11 +639,6 @@
   .headerActions {
     gap: 10px;
   }
-  .headerActions .primary {
-    padding: 8px 10px;
-    min-height: 38px;
-    font-size: 10px;
-  }
   .login {
     display: none;
   }
@@ -678,6 +675,11 @@
     padding: 11px 15px;
     font-size: 11px;
   }
+  .headerActions .primary {
+    padding: 8px 10px;
+    min-height: 38px;
+    font-size: 10px;
+  }
   .heroHints {
     gap: 10px;
     font-size: 8px;
@@ -700,9 +702,6 @@
   .visualTop {
     font-size: 7px;
   }
-  .visualTop > span:first-child {
-    font-size: 8px;
-  }
   .visualBottom {
     font-size: 9px;
   }
@@ -715,6 +714,9 @@
   .trustStrip > span {
     width: 100%;
     text-align: center;
+  }
+  .visualTop > span:first-child {
+    font-size: 8px;
   }
   .contentSection {
     padding: 45px 20px;
@@ -756,18 +758,6 @@
   }
   .workflow h2 {
     font-size: 29px;
-  }
-  .workflow > div > p {
-    font-size: 11px;
-  }
-  .workflow li > a {
-    gap: 18px;
-  }
-  .workflow li h3 {
-    font-size: 15px;
-  }
-  .workflow li p {
-    font-size: 10px;
   }
   .conversation {
     padding: 25px 22px;
@@ -828,6 +818,18 @@
   }
   .note p {
     font-size: 11px;
+  }
+  .workflow > div > p {
+    font-size: 11px;
+  }
+  .workflow li > a {
+    gap: 18px;
+  }
+  .workflow li h3 {
+    font-size: 15px;
+  }
+  .workflow li p {
+    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

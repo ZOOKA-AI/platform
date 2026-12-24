@@ -18,7 +18,7 @@ import {
 
 test("a numeric Retry-After is read as seconds, not milliseconds", () => {
   assert.equal(rateLimitDelayMs("30"), 30_000);
-  assert.equal(rateLimitDelayMs("1"), 1_000);
+  assert.equal(rateLimitDelayMs("1"), 1000);
 });
 
 test("an HTTP-date Retry-After is converted against the clock", () => {

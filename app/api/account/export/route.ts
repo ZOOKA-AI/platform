@@ -1,13 +1,17 @@
 import { captureException } from "@sentry/nextjs";
 import { ipAddress } from "@vercel/functions";
 import { NextResponse } from "next/server";
-import { accountExportFilename, buildAccountExport } from "@/lib/account/export";
+import {
+  accountExportFilename,
+  buildAccountExport,
+} from "@/lib/account/export";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { readAccountExportRows } from "@/lib/db/account-export";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { ChatbotError } from "@/lib/errors";
 import { getLang } from "@/lib/i18n";
 import { checkIpRateLimit } from "@/lib/ratelimit";
+import { loadProfile } from "@/lib/settings/profile-action";
 
 async function GETImpl(request: Request) {
   const isArabic = (await getLang()) === "ar";
@@ -45,8 +49,14 @@ async function GETImpl(request: Request) {
         { status: 404 }
       );
     }
+    // The optional profile lives behind its own account-scoped policy.
+    const profile = await loadProfile(context.user.id);
     const now = new Date();
-    const body = JSON.stringify(buildAccountExport(rows, now), null, 2);
+    const body = JSON.stringify(
+      buildAccountExport({ ...rows, profile }, now),
+      null,
+      2
+    );
     return new Response(body, {
       status: 200,
       headers: {

@@ -1,10 +1,10 @@
 "use client";
-import { applyDocumentDelta } from "@/lib/artifacts/stream-state";
 
 import { useEffect } from "react";
 import { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
 import { useArtifact } from "@/hooks/use-artifact";
+import { applyDocumentDelta } from "@/lib/artifacts/stream-state";
 import { artifactDefinitions } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
@@ -25,7 +25,9 @@ export function DataStreamHandler() {
 
     let streamKind = artifact.kind;
     for (const delta of newDeltas) {
-      if (delta.type === "data-kind") streamKind = delta.data;
+      if (delta.type === "data-kind") {
+        streamKind = delta.data;
+      }
       // Handle chat title updates
       if (delta.type === "data-chat-title") {
         mutate(unstable_serialize(getChatHistoryPaginationKey));
@@ -52,7 +54,9 @@ export function DataStreamHandler() {
   }, [dataStream, setArtifact, setMetadata, artifact, setDataStream, mutate]);
 
   useEffect(() => {
-    if (artifact.status !== "streaming") return;
+    if (artifact.status !== "streaming") {
+      return;
+    }
     const id = artifact.documentId;
     const timer = setTimeout(() => {
       setArtifact((current) =>

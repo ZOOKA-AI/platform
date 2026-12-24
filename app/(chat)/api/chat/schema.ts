@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { CHAT_TEXT_TOO_LONG, MAX_CHAT_TEXT_LENGTH } from "@/lib/chat-input-limit";
+import {
+  CHAT_TEXT_TOO_LONG,
+  MAX_CHAT_TEXT_LENGTH,
+} from "@/lib/chat-input-limit";
 
 const textPartSchema = z.object({
   type: z.enum(["text"]),
@@ -13,7 +16,10 @@ const filePartSchema = z.object({
   url: z.union([z.string().url(), z.string().startsWith("/api/files/")]),
 });
 
-const partSchema = z.discriminatedUnion("type", [textPartSchema, filePartSchema]);
+const partSchema = z.discriminatedUnion("type", [
+  textPartSchema,
+  filePartSchema,
+]);
 
 const userMessageSchema = z.object({
   id: z.string().uuid(),
@@ -41,7 +47,9 @@ const messageSchema = z.object({
 const MAX_CONTENT_CHARS = 60_000;
 
 function textOf(parts: unknown): number {
-  if (!Array.isArray(parts)) return 0;
+  if (!Array.isArray(parts)) {
+    return 0;
+  }
   return parts.reduce((total, part) => {
     if (part && typeof part === "object" && "text" in part) {
       const text = (part as { text?: unknown }).text;
@@ -51,40 +59,48 @@ function textOf(parts: unknown): number {
   }, 0);
 }
 
-export const postRequestBodySchema = z.object({
-  id: z.string().uuid(),
-  // Either a single new message or all messages (for tool approvals)
-  message: userMessageSchema.optional(),
-  // A long conversation is legitimate; an unbounded array is not.
-  messages: z.array(messageSchema).max(200).optional(),
-  // Prior turns for guests, whose conversations are not stored server-side
-  history: z.array(messageSchema).max(20).optional(),
-  selectedChatModel: z
-    .string()
-    .min(1)
-    .max(64)
-    // Gateway-prefixed ids carry exactly one slash (openai/gpt-4.1-mini,
-    // google/gemini-2.5-flash, groq/...). One separator, never leading,
-    // trailing or repeated, so "../../etc/passwd" stays rejected.
-    .regex(
-      /^[a-zA-Z0-9._:-]+(?:\/[a-zA-Z0-9._:-]+)?$/,
-      "unknown model identifier"
-    ),
-  selectedVisibilityType: z.enum(["public", "private"]),
-  agentMode: z.boolean().default(false),
-}).superRefine((body, ctx) => {
-  const total =
-    textOf(body.message?.parts) +
-    (body.messages ?? []).reduce((sum, message) => sum + textOf(message.parts), 0) +
-    (body.history ?? []).reduce((sum, message) => sum + textOf(message.parts), 0);
+export const postRequestBodySchema = z
+  .object({
+    id: z.string().uuid(),
+    // Either a single new message or all messages (for tool approvals)
+    message: userMessageSchema.optional(),
+    // A long conversation is legitimate; an unbounded array is not.
+    messages: z.array(messageSchema).max(200).optional(),
+    // Prior turns for guests, whose conversations are not stored server-side
+    history: z.array(messageSchema).max(20).optional(),
+    selectedChatModel: z
+      .string()
+      .min(1)
+      .max(64)
+      // Gateway-prefixed ids carry exactly one slash (openai/gpt-4.1-mini,
+      // google/gemini-2.5-flash, groq/...). One separator, never leading,
+      // trailing or repeated, so "../../etc/passwd" stays rejected.
+      .regex(
+        /^[a-zA-Z0-9._:-]+(?:\/[a-zA-Z0-9._:-]+)?$/,
+        "unknown model identifier"
+      ),
+    selectedVisibilityType: z.enum(["public", "private"]),
+    agentMode: z.boolean().default(false),
+  })
+  .superRefine((body, ctx) => {
+    const total =
+      textOf(body.message?.parts) +
+      (body.messages ?? []).reduce(
+        (sum, message) => sum + textOf(message.parts),
+        0
+      ) +
+      (body.history ?? []).reduce(
+        (sum, message) => sum + textOf(message.parts),
+        0
+      );
 
-  if (total > MAX_CONTENT_CHARS) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["messages"],
-      message: `conversation content exceeds ${MAX_CONTENT_CHARS} characters`,
-    });
-  }
-});
+    if (total > MAX_CONTENT_CHARS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["messages"],
+        message: `conversation content exceeds ${MAX_CONTENT_CHARS} characters`,
+      });
+    }
+  });
 
 export type PostRequestBody = z.infer<typeof postRequestBodySchema>;

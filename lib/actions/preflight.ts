@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { toolCatalog } from "@/lib/agents/agent-tools";
 
-import { planActionExecution, type ActionPlanInput } from "./run";
+import { type ActionPlanInput, planActionExecution } from "./run";
 
 /**
  * The decision that sits between "the user asked for something" and "a task is queued".
@@ -25,7 +25,7 @@ export type RiskTier = (typeof RISK_TIERS)[number];
 
 export type Decision = "execute" | "confirm" | "approve" | "deny";
 
-export type CostEstimate = {
+export interface CostEstimate {
   /** Agent runs this execution consumes from the workspace's monthly allowance. */
   agentRuns: number;
   /** Distinct tools the execution will call. Each one may reach an external service. */
@@ -34,7 +34,7 @@ export type CostEstimate = {
   writingTools: string[];
   /** True when every tool only reads. A read can be retried freely; a write cannot. */
   readOnly: boolean;
-};
+}
 
 export type PreflightInput = ActionPlanInput & {
   /** Normalised action inputs. Only used for the idempotency key, never logged. */
@@ -80,8 +80,12 @@ export function idempotencyKey(input: {
 }
 
 function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, v]) => v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -89,7 +93,9 @@ function stableStringify(value: unknown): string {
   return `{${entries.join(",")}}`;
 }
 
-export function estimateCost(template: ActionPlanInput["template"]): CostEstimate {
+export function estimateCost(
+  template: ActionPlanInput["template"]
+): CostEstimate {
   const writes = writingTools();
   const writing = template.requiredTools.filter((tool) => writes.has(tool));
   return {
@@ -110,8 +116,12 @@ export function classifyRisk(input: {
   approval: ActionPlanInput["template"]["approval"];
   cost: CostEstimate;
 }): RiskTier {
-  if (input.approval === "required") return "high";
-  if (!input.cost.readOnly) return "medium";
+  if (input.approval === "required") {
+    return "high";
+  }
+  if (!input.cost.readOnly) {
+    return "medium";
+  }
   return "low";
 }
 
@@ -121,7 +131,12 @@ export function preflightAction(input: PreflightInput): PreflightResult {
   if (!plan.ok) {
     // The refusal is passed through unchanged, including its message. A denial must read
     // the same here as it will if the caller somehow reaches execution anyway.
-    return { decision: "deny", error: plan.error, detail: plan.detail, reasons: [plan.error] };
+    return {
+      decision: "deny",
+      error: plan.error,
+      detail: plan.detail,
+      reasons: [plan.error],
+    };
   }
 
   const cost = estimateCost(input.template);
@@ -133,10 +148,17 @@ export function preflightAction(input: PreflightInput): PreflightResult {
   });
 
   const reasons: string[] = [`risk_${risk}`];
-  if (input.template.approval === "required") reasons.push("catalogue_requires_approval");
-  if (cost.readOnly) reasons.push("read_only");
-  else reasons.push(`writes:${cost.writingTools.join("+")}`);
-  if (plan.legacyUnrestrictedAgent) reasons.push("agent_unrestricted");
+  if (input.template.approval === "required") {
+    reasons.push("catalogue_requires_approval");
+  }
+  if (cost.readOnly) {
+    reasons.push("read_only");
+  } else {
+    reasons.push(`writes:${cost.writingTools.join("+")}`);
+  }
+  if (plan.legacyUnrestrictedAgent) {
+    reasons.push("agent_unrestricted");
+  }
 
   const decision: "execute" | "confirm" | "approve" =
     risk === "high" ? "approve" : risk === "medium" ? "confirm" : "execute";

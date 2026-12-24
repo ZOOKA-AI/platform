@@ -27,7 +27,12 @@ describe("summarizeInvoices", () => {
       NOW,
       30
     );
-    expect(result).toEqual({ currency: "usd", current: 68, previous: 19, count: 2 });
+    expect(result).toEqual({
+      currency: "usd",
+      current: 68,
+      previous: 19,
+      count: 2,
+    });
   });
 
   it("keeps to the main currency instead of adding different currencies together", () => {
@@ -45,7 +50,12 @@ describe("summarizeInvoices", () => {
   });
 
   it("reports no currency when there are no invoices", () => {
-    expect(summarizeInvoices([], NOW, 30)).toEqual({ currency: null, current: 0, previous: 0, count: 0 });
+    expect(summarizeInvoices([], NOW, 30)).toEqual({
+      currency: null,
+      current: 0,
+      previous: 0,
+      count: 0,
+    });
   });
 });
 
@@ -58,7 +68,11 @@ describe("sumFocusRecords", () => {
       JSON.stringify({ billedCost: 0.55 }),
       JSON.stringify({ BilledCost: "oops" }),
     ].join("\n");
-    expect(sumFocusRecords(body)).toEqual({ total: 1.22, currency: "USD", records: 2 });
+    expect(sumFocusRecords(body)).toEqual({
+      total: 1.22,
+      currency: "USD",
+      records: 2,
+    });
   });
 });
 

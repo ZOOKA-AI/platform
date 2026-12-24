@@ -3,15 +3,15 @@
 import { revalidatePath } from "next/cache";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { getLang } from "@/lib/i18n";
-import { getOrCreateReferralCode } from "@/lib/growth/referrals";
 import { INVITE_MAX_RECIPIENTS, sendInvitations } from "@/lib/growth/invites";
+import { getOrCreateReferralCode } from "@/lib/growth/referrals";
+import { getLang } from "@/lib/i18n";
 
-export type InviteState = {
+export interface InviteState {
   status: "idle" | "sent" | "error";
   message: string;
   detail?: string[];
-};
+}
 
 /**
  * Invitations are user initiated by definition: the caller's identity comes from
@@ -43,7 +43,9 @@ export async function sendInviteAction(
   const code = await getOrCreateReferralCode(context.user.id);
   const baseUrl =
     process.env.NEXT_PUBLIC_APP_URL ??
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://zooka-ai.com");
+    (process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL}`
+      : "https://zooka-ai.com");
 
   const { remaining, results } = await sendInvitations({
     inviterUserId: context.user.id,

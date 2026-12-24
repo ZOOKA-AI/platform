@@ -2,7 +2,11 @@ import "server-only";
 
 import { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 import type { RunComfyModel } from "./runcomfy";
-import { exceedsStudioSpend, studioQuoteUsd, studioSpendUnits } from "./spend-precision";
+import {
+  exceedsStudioSpend,
+  studioQuoteUsd,
+  studioSpendUnits,
+} from "./spend-precision";
 
 export { paidGenerationEnabled, spendCapUsd } from "./paid-switch";
 

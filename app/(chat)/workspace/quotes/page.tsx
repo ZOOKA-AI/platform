@@ -5,7 +5,9 @@ import { getWorkspaceContext } from "@/lib/auth/workspace";
 
 async function WorkspaceQuotes() {
   const context = await getWorkspaceContext();
-  if (!context) redirect("/login");
+  if (!context) {
+    redirect("/login");
+  }
 
   const storageKey = `zooka:quotes:v1:${context.organizationId}:${context.user.id}`;
   return <QuoteTracker key={storageKey} storageKey={storageKey} />;

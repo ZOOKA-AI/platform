@@ -39,7 +39,7 @@ export const Greeting = ({
         </motion.div>
         <motion.h1
           animate={{ opacity: 1, y: 0 }}
-          className="zk-neon-text relative z-10 text-center font-bold text-2xl tracking-tight md:text-3xl"
+          className="zk-neon-text relative z-10 text-center text-2xl font-bold tracking-tight md:text-3xl"
           exit={{ opacity: 0, y: 10 }}
           initial={{ opacity: 0, y: 10 }}
           transition={{ delay: 0.35 }}
@@ -48,7 +48,7 @@ export const Greeting = ({
         </motion.h1>
         <motion.p
           animate={{ opacity: 1, y: 0 }}
-          className="relative z-10 mt-1 text-center text-base text-muted-foreground md:text-lg"
+          className="text-muted-foreground relative z-10 mt-1 text-center text-base md:text-lg"
           exit={{ opacity: 0, y: 10 }}
           initial={{ opacity: 0, y: 10 }}
           transition={{ delay: 0.45 }}

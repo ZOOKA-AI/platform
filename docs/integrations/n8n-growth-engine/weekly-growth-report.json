@@ -5,7 +5,12 @@
       "parameters": {
         "rule": {
           "interval": [
-            { "field": "weeks", "weeksInterval": 1, "triggerAtDay": [1], "triggerAtHour": 9 }
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [1],
+              "triggerAtHour": 9
+            }
           ]
         }
       },
@@ -58,7 +63,11 @@
     }
   ],
   "connections": {
-    "Every Monday 09:00": { "main": [[{ "node": "Read funnel (aggregate)", "type": "main", "index": 0 }]] },
+    "Every Monday 09:00": {
+      "main": [
+        [{ "node": "Read funnel (aggregate)", "type": "main", "index": 0 }]
+      ]
+    },
     "Read funnel (aggregate)": {
       "main": [
         [{ "node": "Summarise", "type": "main", "index": 0 }],

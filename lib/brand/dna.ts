@@ -11,7 +11,7 @@ import { guardedFetch, OutboundBlocked } from "@/lib/studio/outbound-guard";
  * ويعاد استخدامها في كل رد. القراءة من الموقع الحقيقي، لا تخمين.
  */
 
-export type BrandDna = {
+export interface BrandDna {
   positioning: string;
   voice: string;
   audiences: string[];
@@ -20,7 +20,7 @@ export type BrandDna = {
   palette: string[];
   tagline: string;
   avoid: string[];
-};
+}
 
 const MEMORY_KEY = "brand.dna";
 const MAX_CHARS = 12_000;
@@ -83,17 +83,22 @@ function parseDna(raw: string): BrandDna | null {
     return null;
   }
   try {
-    const parsed = JSON.parse(withoutFence.slice(start, end + 1)) as Partial<BrandDna>;
+    const parsed = JSON.parse(
+      withoutFence.slice(start, end + 1)
+    ) as Partial<BrandDna>;
     const asList = (value: unknown): string[] =>
       Array.isArray(value)
-        ? value.filter((item): item is string => typeof item === "string").slice(0, 8)
+        ? value
+            .filter((item): item is string => typeof item === "string")
+            .slice(0, 8)
         : [];
     return {
       audiences: asList(parsed.audiences),
       avoid: asList(parsed.avoid),
       offers: asList(parsed.offers),
       palette: asList(parsed.palette),
-      positioning: typeof parsed.positioning === "string" ? parsed.positioning : "",
+      positioning:
+        typeof parsed.positioning === "string" ? parsed.positioning : "",
       proof: asList(parsed.proof),
       tagline: typeof parsed.tagline === "string" ? parsed.tagline : "",
       voice: typeof parsed.voice === "string" ? parsed.voice : "",

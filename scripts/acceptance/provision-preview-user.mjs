@@ -8,10 +8,11 @@
  *
  *   node scripts/acceptance/provision-preview-user.mjs
  */
-import { readFileSync, writeFileSync, copyFileSync } from "node:fs";
+
 import { randomBytes } from "node:crypto";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { neon } from "@neondatabase/serverless";
-import { hashSync, genSaltSync } from "bcrypt-ts";
+import { genSaltSync, hashSync } from "bcrypt-ts";
 
 const VAULT = "/app/.agents/vault.json";
 const EMAIL = process.env.PREVIEW_TEST_EMAIL || "qa.preview@zooka-ai.test";
@@ -35,7 +36,8 @@ const sql = neon(url);
 const existing = await sql`select id from "User" where email = ${EMAIL}`;
 let userId;
 if (existing.length > 0) {
-  const rows = await sql`update "User" set password = ${hash}, "emailVerifiedAt" = now()
+  const rows =
+    await sql`update "User" set password = ${hash}, "emailVerifiedAt" = now()
     where email = ${EMAIL} returning id`;
   userId = rows[0].id;
   console.log(`UPDATED existing preview account, id length ${userId.length}`);
@@ -52,7 +54,10 @@ const counts = await sql`select
   (select count(*) from "OrganizationMember") as members`;
 console.log("DB counts:", JSON.stringify(counts[0]));
 
-copyFileSync(VAULT, `${VAULT}.bak-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`);
+copyFileSync(
+  VAULT,
+  `${VAULT}.bak-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`
+);
 vault.logins_index.preview_test_account = {
   service: "ZOOKA-AI Preview (Neon zooka-ai-preview)",
   email: EMAIL,
@@ -62,5 +67,7 @@ vault.logins_index.preview_test_account = {
   created_at: new Date().toISOString(),
 };
 writeFileSync(VAULT, JSON.stringify(vault, null, 1));
-console.log("VAULT saved: logins_index.preview_test_account (values not printed)");
-console.log(`BASE_URL=https://chatbot-git-release-rc-1-zooka-ai1.vercel.app`);
+console.log(
+  "VAULT saved: logins_index.preview_test_account (values not printed)"
+);
+console.log("BASE_URL=https://chatbot-git-release-rc-1-zooka-ai1.vercel.app");

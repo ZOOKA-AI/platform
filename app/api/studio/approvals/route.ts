@@ -1,6 +1,16 @@
-import { callerOrganizationId, callerUserId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  callerUserId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { ApprovalError, listApprovals, requestApproval } from "@/lib/studio/spend-approvals";
+import {
+  ApprovalError,
+  listApprovals,
+  requestApproval,
+} from "@/lib/studio/spend-approvals";
 
 /**
  * The approval screen's data source.
@@ -11,9 +21,17 @@ import { ApprovalError, listApprovals, requestApproval } from "@/lib/studio/spen
 
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
   const url = new URL(request.url);
-  const status = url.searchParams.get("status") as "pending" | "approved" | "consumed" | "revoked" | "uncertain" | null;
+  const status = url.searchParams.get("status") as
+    | "pending"
+    | "approved"
+    | "consumed"
+    | "revoked"
+    | "uncertain"
+    | null;
   const rows = await listApprovals(callerOrganizationId(caller), {
     status: status ?? undefined,
     limit: Number(url.searchParams.get("limit") ?? 50),
@@ -23,12 +41,27 @@ async function GETHandler(request: Request) {
 
 async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
 
-  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-  const required = ["provider", "modelId", "capability", "operation", "idempotencyKey"] as const;
-  const missing = required.filter((key) => typeof body[key] !== "string" || !String(body[key]).trim());
-  if (missing.length > 0) return json({ error: "invalid_body", missing }, 400);
+  const body = (await request.json().catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
+  const required = [
+    "provider",
+    "modelId",
+    "capability",
+    "operation",
+    "idempotencyKey",
+  ] as const;
+  const missing = required.filter(
+    (key) => typeof body[key] !== "string" || !String(body[key]).trim()
+  );
+  if (missing.length > 0) {
+    return json({ error: "invalid_body", missing }, 400);
+  }
 
   try {
     const approval = await requestApproval({
@@ -47,7 +80,9 @@ async function POSTHandler(request: Request) {
     });
     return json({ approval }, 201);
   } catch (error) {
-    if (error instanceof ApprovalError) return json({ error: error.code }, 400);
+    if (error instanceof ApprovalError) {
+      return json({ error: error.code }, 400);
+    }
     return json({ error: "approval_request_failed" }, 500);
   }
 }

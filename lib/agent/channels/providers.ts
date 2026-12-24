@@ -10,7 +10,10 @@ export const CHANNEL_PROVIDERS = ["telegram", "whatsapp", "slack"] as const;
 
 export type ChannelProvider = (typeof CHANNEL_PROVIDERS)[number];
 
-export const CHANNEL_LABELS: Record<ChannelProvider, { ar: string; en: string }> = {
+export const CHANNEL_LABELS: Record<
+  ChannelProvider,
+  { ar: string; en: string }
+> = {
   telegram: { ar: "تلجرام", en: "Telegram" },
   whatsapp: { ar: "واتساب", en: "WhatsApp" },
   slack: { ar: "سلاك", en: "Slack" },
@@ -32,7 +35,10 @@ export function isChannelProvider(value: string): value is ChannelProvider {
  * E.164 digits, Slack ids are upper-case alphanumeric. Normalising here keeps
  * one sender from being stored twice because of spaces or a leading "+".
  */
-export function normalizeExternalId(provider: ChannelProvider, raw: string): string {
+export function normalizeExternalId(
+  provider: ChannelProvider,
+  raw: string
+): string {
   const trimmed = raw.trim();
   if (provider === "whatsapp") {
     return trimmed.replace(/[\s()+-]/g, "");
@@ -43,7 +49,10 @@ export function normalizeExternalId(provider: ChannelProvider, raw: string): str
   return trimmed;
 }
 
-export function isValidExternalId(provider: ChannelProvider, id: string): boolean {
+export function isValidExternalId(
+  provider: ChannelProvider,
+  id: string
+): boolean {
   if (provider === "telegram") {
     return /^-?\d{4,20}$/.test(id);
   }
@@ -53,25 +62,33 @@ export function isValidExternalId(provider: ChannelProvider, id: string): boolea
   return /^[A-Z0-9]{4,32}$/.test(id);
 }
 
-export type ChannelCredentials = {
+export interface ChannelCredentials {
   token: string;
   phoneNumberId?: string;
   replyLanguage?: "ar";
   ownerTelegramUserId?: string;
-};
+}
 
 /** Reads the JSON stored in the vault and rejects anything incomplete. */
 /** Same shape the Telegram connector accepts (lib/integrations/telegram-bot/token.ts). */
 export function isTelegramBotToken(value: string | undefined): value is string {
-  return typeof value === "string" && /^[1-9]\d{0,19}:[A-Za-z0-9_-]{1,128}$/.test(value);
+  return (
+    typeof value === "string" &&
+    /^[1-9]\d{0,19}:[A-Za-z0-9_-]{1,128}$/.test(value)
+  );
 }
 
 /** A WhatsApp Business phone number id is a numeric Graph object id. */
-export function isWhatsAppPhoneNumberId(value: string | undefined): value is string {
+export function isWhatsAppPhoneNumberId(
+  value: string | undefined
+): value is string {
   return typeof value === "string" && /^\d{1,32}$/.test(value);
 }
 
-export function parseChannelCredentials(provider: ChannelProvider, raw: string): ChannelCredentials | null {
+export function parseChannelCredentials(
+  provider: ChannelProvider,
+  raw: string
+): ChannelCredentials | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -89,7 +106,10 @@ export function parseChannelCredentials(provider: ChannelProvider, raw: string):
     }
   }
   const token = String(record.token).trim();
-  const phoneNumberId = typeof record.phoneNumberId === "string" ? record.phoneNumberId.trim() : undefined;
+  const phoneNumberId =
+    typeof record.phoneNumberId === "string"
+      ? record.phoneNumberId.trim()
+      : undefined;
   // A stored credential is data, never part of an API path: it cannot pick the provider method
   // (Telegram) or the Graph object (WhatsApp). Anything outside the expected shape is unusable.
   if (provider === "telegram" && !isTelegramBotToken(token)) {
@@ -98,13 +118,23 @@ export function parseChannelCredentials(provider: ChannelProvider, raw: string):
   if (provider === "whatsapp" && !isWhatsAppPhoneNumberId(phoneNumberId)) {
     return null;
   }
-  const ownerId = provider === "telegram" ? record.ownerTelegramUserId : undefined;
-  if (ownerId !== undefined && (typeof ownerId !== "string" || !/^[1-9]\d{3,19}$/.test(ownerId))) {
+  const ownerId =
+    provider === "telegram" ? record.ownerTelegramUserId : undefined;
+  if (
+    ownerId !== undefined &&
+    (typeof ownerId !== "string" || !/^[1-9]\d{3,19}$/.test(ownerId))
+  ) {
     return null;
   }
-  return { token, phoneNumberId, ...(ownerId === undefined ? {} : { ownerTelegramUserId: ownerId }), ...(provider === "telegram" && record.replyLanguage === "ar" ? { replyLanguage: "ar" as const } : {}) };
+  return {
+    token,
+    phoneNumberId,
+    ...(ownerId === undefined ? {} : { ownerTelegramUserId: ownerId }),
+    ...(provider === "telegram" && record.replyLanguage === "ar"
+      ? { replyLanguage: "ar" as const }
+      : {}),
+  };
 }
-
 
 /** Owner-command credentials are usable only in the owner's private Telegram chat. */
 export function allowsTelegramSender(
@@ -113,6 +143,12 @@ export function allowsTelegramSender(
   senderId: number | string | undefined
 ): boolean {
   const ownerId = credentials.ownerTelegramUserId;
-  if (!ownerId) return true;
-  return chat?.type === "private" && String(chat.id) === ownerId && String(senderId) === ownerId;
+  if (!ownerId) {
+    return true;
+  }
+  return (
+    chat?.type === "private" &&
+    String(chat.id) === ownerId &&
+    String(senderId) === ownerId
+  );
 }

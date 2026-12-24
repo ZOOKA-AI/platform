@@ -24,7 +24,9 @@ const { h } = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/agents/emergency", () => ({ isEmergencyStopped: h.isEmergencyStopped }));
+vi.mock("@/lib/agents/emergency", () => ({
+  isEmergencyStopped: h.isEmergencyStopped,
+}));
 vi.mock("@/lib/agents/command-center", () => ({
   authenticateAgent: h.authenticateAgent,
   hasScope: h.hasScope,
@@ -39,14 +41,25 @@ vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: h.getWorkspaceContext,
 }));
 
-import { GET as statusGET } from "@/app/api/agents/status/route";
-import { GET as tasksGET, POST as tasksPOST } from "@/app/api/agents/tasks/route";
 import { POST as approvalPOST } from "@/app/api/agents/approvals/request/route";
 import { GET as decisionsGET } from "@/app/api/agents/decisions/route";
+import { GET as statusGET } from "@/app/api/agents/status/route";
+import {
+  GET as tasksGET,
+  POST as tasksPOST,
+} from "@/app/api/agents/tasks/route";
 
 const agent = { id: "agent-1", slug: "builder", scopes: ["approval:request"] };
-const owner = { user: { id: "user-owner-1" }, organizationId: "org-1", role: "owner" };
-const viewer = { user: { id: "user-viewer-1" }, organizationId: "org-1", role: "member" };
+const owner = {
+  user: { id: "user-owner-1" },
+  organizationId: "org-1",
+  role: "owner",
+};
+const viewer = {
+  user: { id: "user-viewer-1" },
+  organizationId: "org-1",
+  role: "member",
+};
 
 function req(body?: unknown) {
   return new Request("https://zooka-ai.com/api/agents/tasks", {
@@ -70,7 +83,10 @@ test("nothing is readable without a caller", async () => {
 
 test("an authenticated agent sees the command centre status", async () => {
   h.authenticateAgent.mockResolvedValue(agent);
-  h.commandCenterStatus.mockResolvedValue({ pendingApprovals: 2, openTasks: 5 });
+  h.commandCenterStatus.mockResolvedValue({
+    pendingApprovals: 2,
+    openTasks: 5,
+  });
   h.recentAgentActivity.mockResolvedValue([]);
 
   const response = await statusGET(req());
@@ -97,7 +113,11 @@ test("only an owner or admin may enqueue work", async () => {
   );
   assert.equal(denied.status, 400);
   assert.equal((await denied.json()).reason, "owner_or_admin_required");
-  assert.equal(h.createTask.mock.calls.length, 0, "must not write for a member");
+  assert.equal(
+    h.createTask.mock.calls.length,
+    0,
+    "must not write for a member"
+  );
 
   assert.equal(h.isEmergencyStopped.mock.calls.length, 0);
   h.getWorkspaceContext.mockResolvedValue(owner);
@@ -119,7 +139,9 @@ test("the workspace emergency stop prevents an owner from enqueueing work", asyn
   h.getWorkspaceContext.mockResolvedValue(owner);
   h.isEmergencyStopped.mockResolvedValueOnce(true);
 
-  const response = await tasksPOST(req({ title: "do", instruction: "something" }));
+  const response = await tasksPOST(
+    req({ title: "do", instruction: "something" })
+  );
   assert.equal(response.status, 403);
   assert.equal((await response.json()).reason, "emergency_stop_active");
   assert.deepEqual(h.isEmergencyStopped.mock.calls, [[owner.organizationId]]);
@@ -150,7 +172,12 @@ test("an approval request needs a reason and lands pending the owner", async () 
   assert.equal((await noReason.json()).reason, "reason_required");
 
   h.requestApproval.mockResolvedValue({ id: "approval-1", status: "pending" });
-  const ok = await approvalPOST(req({ reason: "spend AED 50", taskId: "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60" }));
+  const ok = await approvalPOST(
+    req({
+      reason: "spend AED 50",
+      taskId: "3f1c2b4a-5d6e-4f70-8a91-0b2c3d4e5f60",
+    })
+  );
   assert.equal(ok.status, 201);
   const body = await ok.json();
   assert.equal(body.status, "pending_owner_decision");

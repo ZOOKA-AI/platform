@@ -63,7 +63,9 @@ export function LeadStatusSelect({
           </option>
         ))}
       </select>
-      {error ? <span className="text-destructive text-[10px]">{error}</span> : null}
+      {error ? (
+        <span className="text-destructive text-[10px]">{error}</span>
+      ) : null}
     </span>
   );
 }

@@ -1,13 +1,22 @@
 import { z } from "zod";
-
-import { canManage, callerOrganizationId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
-import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { preflightAction } from "@/lib/actions/preflight";
 import { findAction, parseActionInputs } from "@/lib/actions/catalog";
-import { getWorkspaceBilling } from "@/lib/db/queries";
-import { getProject, getProjectByName, resolveProjectAgentForTool } from "@/lib/projects/store";
-import { validateJson } from "@/lib/validation/api";
+import { preflightAction } from "@/lib/actions/preflight";
+import {
+  callerOrganizationId,
+  canManage,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
+import { withCommanderTenant } from "@/lib/agents/commander-scope";
 import type { PlanKey } from "@/lib/billing/entitlements";
+import { getWorkspaceBilling } from "@/lib/db/queries";
+import {
+  getProject,
+  getProjectByName,
+  resolveProjectAgentForTool,
+} from "@/lib/projects/store";
+import { validateJson } from "@/lib/validation/api";
 
 /**
  * The answer to "what happens if I run this", before anything is queued.
@@ -22,7 +31,9 @@ import type { PlanKey } from "@/lib/billing/entitlements";
  * caller cannot learn a different story from the two endpoints.
  */
 
-type Params = { params: Promise<{ actionId: string }> };
+interface Params {
+  params: Promise<{ actionId: string }>;
+}
 
 const body = z
   .object({
@@ -34,31 +45,54 @@ const body = z
 
 async function POSTHandler(request: Request, context: Params) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
   // Same audience as the run route: this describes a run, so it is answered to whoever could
   // have started one. A member who cannot run the action does not get to plan it either.
-  if (!canManage(caller)) return json({ error: "forbidden", reason: "owner_or_admin_required" }, 403);
+  if (!canManage(caller)) {
+    return json({ error: "forbidden", reason: "owner_or_admin_required" }, 403);
+  }
 
   const { actionId } = await context.params;
   const parsed = await validateJson(request, body);
-  if (!parsed.ok) return json({ error: "invalid_body", reason: parsed.reason }, 400);
+  if (!parsed.ok) {
+    return json({ error: "invalid_body", reason: parsed.reason }, 400);
+  }
   if (!parsed.data.projectId && !parsed.data.projectName) {
-    return json({ error: "project_required", detail: "A project is required so the work has an owner." }, 400);
+    return json(
+      {
+        error: "project_required",
+        detail: "A project is required so the work has an owner.",
+      },
+      400
+    );
   }
 
   const organizationId = callerOrganizationId(caller);
 
   const template = findAction(actionId);
-  if (!template) return json({ error: "unknown_action" }, 404);
+  if (!template) {
+    return json({ error: "unknown_action" }, 404);
+  }
 
   const inputs = parseActionInputs(template, parsed.data.inputs);
-  if (!inputs.ok) return json({ error: inputs.reason, detail: inputs.detail }, 400);
+  if (!inputs.ok) {
+    return json({ error: inputs.reason, detail: inputs.detail }, 400);
+  }
 
   const project = parsed.data.projectId
     ? await getProject({ organizationId, projectId: parsed.data.projectId })
-    : await getProjectByName({ organizationId, name: parsed.data.projectName as string });
-  if (!project) return json({ error: "project_required" }, 400);
-  if (project.status === "archived") return json({ error: "project_archived" }, 409);
+    : await getProjectByName({
+        organizationId,
+        name: parsed.data.projectName as string,
+      });
+  if (!project) {
+    return json({ error: "project_required" }, 400);
+  }
+  if (project.status === "archived") {
+    return json({ error: "project_archived" }, 409);
+  }
 
   const agent = await resolveProjectAgentForTool({
     organizationId,
@@ -69,7 +103,8 @@ async function POSTHandler(request: Request, context: Params) {
     return json(
       {
         error: "no_assigned_agent",
-        detail: "Assign an agent with this action's tool to the project before running it.",
+        detail:
+          "Assign an agent with this action's tool to the project before running it.",
       },
       409
     );
@@ -89,7 +124,10 @@ async function POSTHandler(request: Request, context: Params) {
   });
 
   if (decision.decision === "deny") {
-    return json({ decision: "deny", error: decision.error, detail: decision.detail }, 409);
+    return json(
+      { decision: "deny", error: decision.error, detail: decision.detail },
+      409
+    );
   }
 
   return json({

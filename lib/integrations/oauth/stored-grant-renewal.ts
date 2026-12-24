@@ -8,11 +8,11 @@ import {
 import type { IntegrationDbPhase } from "@/lib/integrations/db-phase";
 import { runExclusive } from "@/lib/integrations/tiktok/single-flight";
 
-export type RenewedGrant = {
+export interface RenewedGrant {
   accessToken: string;
   refreshToken?: string;
   expiresAt: string | null;
-};
+}
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
@@ -36,14 +36,23 @@ export function renewStoredGrant(input: {
   workspaceId: string;
   providerId: string;
   runDb: IntegrationDbPhase;
-  exchange: (refreshToken: string, stored: IntegrationTokens) => Promise<RenewedGrant | null>;
+  exchange: (
+    refreshToken: string,
+    stored: IntegrationTokens
+  ) => Promise<RenewedGrant | null>;
 }): Promise<string | null> {
   const { workspaceId, providerId, runDb } = input;
   return runExclusive(`oauth-renew:${providerId}:${workspaceId}`, async () => {
-    const snapshot = await runDb(() => readActiveTokenSnapshot(workspaceId, providerId));
-    if (!snapshot) return null;
+    const snapshot = await runDb(() =>
+      readActiveTokenSnapshot(workspaceId, providerId)
+    );
+    if (!snapshot) {
+      return null;
+    }
     const refreshToken = text(snapshot.tokens.refreshToken);
-    if (snapshot.tokens.connectedVia !== "oauth" || !refreshToken) return null;
+    if (snapshot.tokens.connectedVia !== "oauth" || !refreshToken) {
+      return null;
+    }
 
     let renewed: RenewedGrant | null = null;
     try {
@@ -52,7 +61,9 @@ export function renewStoredGrant(input: {
       renewed = null;
     }
     const accessToken = text(renewed?.accessToken);
-    if (!renewed || !accessToken) return null;
+    if (!renewed || !accessToken) {
+      return null;
+    }
     const expiresAt = renewed.expiresAt;
 
     const { accessToken: _old, ...kept } = snapshot.tokens;

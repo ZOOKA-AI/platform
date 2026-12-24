@@ -1,6 +1,17 @@
-import { callerOrganizationId, callerUserId, json, resolveCaller, unauthorized } from "@/lib/agents/auth";
+import {
+  callerOrganizationId,
+  callerUserId,
+  json,
+  resolveCaller,
+  unauthorized,
+} from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { ApprovalError, approveApproval, getApproval, revokeApproval } from "@/lib/studio/spend-approvals";
+import {
+  ApprovalError,
+  approveApproval,
+  getApproval,
+  revokeApproval,
+} from "@/lib/studio/spend-approvals";
 
 /**
  * Deciding an approval.
@@ -9,21 +20,36 @@ import { ApprovalError, approveApproval, getApproval, revokeApproval } from "@/l
  * row already approved and changes nothing, and an id from another workspace is not found at all.
  */
 
-async function GETHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+async function GETHandler(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
   const { id } = await context.params;
   const approval = await getApproval(callerOrganizationId(caller), id);
-  if (!approval) return json({ error: "approval_not_found" }, 404);
+  if (!approval) {
+    return json({ error: "approval_not_found" }, 404);
+  }
   return json({ approval });
 }
 
-async function POSTHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+async function POSTHandler(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
   const caller = await resolveCaller(request);
-  if (!caller || caller.kind !== "owner") return unauthorized();
+  if (!caller || caller.kind !== "owner") {
+    return unauthorized();
+  }
 
   const { id } = await context.params;
-  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = (await request.json().catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
   const action = String(body.action ?? "");
   const organizationId = callerOrganizationId(caller);
 
@@ -33,7 +59,8 @@ async function POSTHandler(request: Request, context: { params: Promise<{ id: st
         organizationId,
         id,
         approvedBy: callerUserId(caller),
-        maxCostUsd: body.maxCostUsd == null ? undefined : Number(body.maxCostUsd),
+        maxCostUsd:
+          body.maxCostUsd == null ? undefined : Number(body.maxCostUsd),
       });
       return json({ approval });
     }
@@ -45,7 +72,10 @@ async function POSTHandler(request: Request, context: { params: Promise<{ id: st
       });
       return json({ approval });
     }
-    return json({ error: "unknown_action", allowed: ["approve", "revoke"] }, 400);
+    return json(
+      { error: "unknown_action", allowed: ["approve", "revoke"] },
+      400
+    );
   } catch (error) {
     if (error instanceof ApprovalError) {
       const status = error.code.includes("not_found") ? 404 : 409;

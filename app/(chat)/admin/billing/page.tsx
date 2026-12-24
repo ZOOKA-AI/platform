@@ -1,15 +1,17 @@
-import { AdminDenied, adminPageContext } from "@/lib/admin/page-guard";
-import { getBilling } from "@/lib/admin/sections";
 import { BillingAuditPanel } from "@/components/admin/billing-audit-panel";
 import { StripeSetupPanel } from "@/components/admin/stripe-setup-panel";
 import { MetricGrid, SectionView } from "@/components/admin/ui";
+import { AdminDenied, adminPageContext } from "@/lib/admin/page-guard";
+import { getBilling } from "@/lib/admin/sections";
 import type { Metric } from "@/lib/admin/types";
 
 export const metadata = { title: "الفوترة — ZOOKA-AI" };
 
 export default async function BillingPage() {
   const admin = await adminPageContext();
-  if (!admin) return <AdminDenied />;
+  if (!admin) {
+    return <AdminDenied />;
+  }
   const billing = await getBilling(admin.organizationId);
   const lang = admin.lang;
 
@@ -34,18 +36,19 @@ export default async function BillingPage() {
 
   return (
     <SectionView
-      lang={lang}
-      title={lang === "ar" ? "الفوترة والاستخدام" : "Billing & usage"}
       description={
         lang === "ar"
           ? "الخطة والاستخدام من سجل الاشتراك والاستخدام. لا تُنفَّذ أي عملية دفع من هذه اللوحة."
           : "Plan and usage from the subscription and usage records. No payment runs from this panel."
       }
+      lang={lang}
+      title={lang === "ar" ? "الفوترة والاستخدام" : "Billing & usage"}
     >
-      <MetricGrid metrics={metrics} lang={lang} />
+      <MetricGrid lang={lang} metrics={metrics} />
       <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-white/70">
-        <p dir="ltr" className="font-mono">
-          plan={billing.plan} status={billing.status} periodEnd={billing.periodEnd ?? "—"}
+        <p className="font-mono" dir="ltr">
+          plan={billing.plan} status={billing.status} periodEnd=
+          {billing.periodEnd ?? "—"}
         </p>
       </div>
       <BillingAuditPanel lang={lang === "ar" ? "ar" : "en"} />

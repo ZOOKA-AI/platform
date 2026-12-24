@@ -14,7 +14,11 @@ export async function renderXlsx(doc: ExportDocument): Promise<Buffer> {
   workbook.created = new Date();
   workbook.title = doc.title;
 
-  const sheetName = doc.title.replace(/[\\/*?:[\]]/g, " ").trim().slice(0, 31) || "Sheet1";
+  const sheetName =
+    doc.title
+      .replace(/[\\/*?:[\]]/g, " ")
+      .trim()
+      .slice(0, 31) || "Sheet1";
   const sheet = workbook.addWorksheet(sheetName, {
     views: [{ rightToLeft: rtl }],
   });
@@ -56,13 +60,21 @@ export async function renderXlsx(doc: ExportDocument): Promise<Buffer> {
     const header = sheet.addRow(block.headers);
     header.font = { bold: true };
     header.eachCell((cell) => {
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEDE9FE" } };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFEDE9FE" },
+      };
       cell.alignment = { horizontal: rtl ? "right" : "left" };
     });
     for (const row of block.rows) {
       const added = sheet.addRow(row);
       added.eachCell((cell) => {
-        cell.alignment = { horizontal: rtl ? "right" : "left", vertical: "top", wrapText: true };
+        cell.alignment = {
+          horizontal: rtl ? "right" : "left",
+          vertical: "top",
+          wrapText: true,
+        };
       });
     }
     sheet.addRow([]);

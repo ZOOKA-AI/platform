@@ -56,16 +56,27 @@ export interface SchedulerRunLog {
    * What the ordinary queue pass did, as counts only. platformPass alone said true for an empty
    * queue, a skipped task and a failed one alike, so a log could not show whether work moved.
    */
-  pass?: { attempted: number; succeeded: number; failed: number; skipped: number; reclaimed: number };
+  pass?: {
+    attempted: number;
+    succeeded: number;
+    failed: number;
+    skipped: number;
+    reclaimed: number;
+  };
   error?: string;
 }
 
 /** Counts from a scheduler result, or undefined when there were none (overlap, unavailable). */
 export function passCounts(result: unknown): SchedulerRunLog["pass"] {
-  if (!result || typeof result !== "object") return undefined;
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
   const r = result as Record<string, unknown>;
-  const n = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-  if (typeof r.attempted !== "number") return undefined;
+  const n = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? value : 0;
+  if (typeof r.attempted !== "number") {
+    return undefined;
+  }
   return {
     attempted: n(r.attempted),
     succeeded: n(r.succeeded),

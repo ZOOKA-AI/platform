@@ -19,7 +19,9 @@ export default async function WorkspaceSchedulesPage() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
       <header>
-        <h1 className="text-lg font-semibold">{lang === "ar" ? "المهام المجدولة" : "Scheduled tasks"}</h1>
+        <h1 className="text-lg font-semibold">
+          {lang === "ar" ? "المهام المجدولة" : "Scheduled tasks"}
+        </h1>
         <p className="text-sm opacity-70">
           {lang === "ar"
             ? "ينشئ الجدول مهمة في كل موعد مستحق حسب المنطقة الزمنية المحددة له."

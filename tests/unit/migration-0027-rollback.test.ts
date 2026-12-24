@@ -12,8 +12,14 @@ import { test } from "vitest";
  * row untouched, and re-applying forward works again.
  */
 const MIGRATIONS = join(process.cwd(), "lib/db/migrations");
-const UP = readFileSync(join(MIGRATIONS, "0027_agent_command_center.sql"), "utf8");
-const DOWN = readFileSync(join(MIGRATIONS, "rollback", "0027_agent_command_center_down.sql"), "utf8");
+const UP = readFileSync(
+  join(MIGRATIONS, "0027_agent_command_center.sql"),
+  "utf8"
+);
+const DOWN = readFileSync(
+  join(MIGRATIONS, "rollback", "0027_agent_command_center_down.sql"),
+  "utf8"
+);
 
 const NEW_TABLES = [
   "AgentIdentity",
@@ -26,7 +32,9 @@ const NEW_TABLES = [
 async function run(db: PGlite, script: string) {
   for (const part of script.split("--> statement-breakpoint")) {
     const sql = part.trim();
-    if (sql) await db.exec(sql);
+    if (sql) {
+      await db.exec(sql);
+    }
   }
 }
 
@@ -62,13 +70,19 @@ test("0027 applies, rolls back cleanly, and re-applies", async () => {
   await run(db, UP);
   const afterUp = await tableNames(db);
   for (const table of NEW_TABLES) {
-    assert.ok(afterUp.includes(table), `${table} must exist after the migration`);
+    assert.ok(
+      afterUp.includes(table),
+      `${table} must exist after the migration`
+    );
   }
 
   await run(db, DOWN);
   const afterDown = await tableNames(db);
   for (const table of NEW_TABLES) {
-    assert.ok(!afterDown.includes(table), `${table} must be gone after the rollback`);
+    assert.ok(
+      !afterDown.includes(table),
+      `${table} must be gone after the rollback`
+    );
   }
   assert.deepEqual(
     [...afterDown].sort(),
@@ -84,14 +98,19 @@ test("0027 applies, rolls back cleanly, and re-applies", async () => {
     { id: "u1", email: "owner@example.test", password: "hash1" },
     { id: "u2", email: "second@example.test", password: "hash2" },
   ]);
-  const orgs = await db.query<{ n: number }>(`select count(*)::int as n from "Organization"`);
+  const orgs = await db.query<{ n: number }>(
+    `select count(*)::int as n from "Organization"`
+  );
   assert.equal(orgs.rows[0].n, 1);
 
   // Forward again: the rollback left nothing that blocks a second attempt.
   await run(db, UP);
   const reApplied = await tableNames(db);
   for (const table of NEW_TABLES) {
-    assert.ok(reApplied.includes(table), `${table} must be re-creatable after rollback`);
+    assert.ok(
+      reApplied.includes(table),
+      `${table} must be re-creatable after rollback`
+    );
   }
   await db.close();
 });
@@ -102,6 +121,9 @@ test("the rollback is idempotent and harmless on a database that never had 0027"
   await run(db, DOWN);
   const tables = await tableNames(db);
   assert.ok(!tables.includes("AgentTask"));
-  assert.ok(tables.includes("User"), "an unrelated table must never be dropped");
+  assert.ok(
+    tables.includes("User"),
+    "an unrelated table must never be dropped"
+  );
   await db.close();
 });

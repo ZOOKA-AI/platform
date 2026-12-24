@@ -5,17 +5,21 @@ import { sql } from "drizzle-orm";
 import { db } from "./queries";
 import { runInTenantPhase } from "./tenant-client";
 
-export const agentExportKeyPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const agentExportKeyPattern =
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-type ExportIdentity = {
+interface ExportIdentity {
   organizationId: string;
   userId: string;
   key: string;
   message: string;
   format: "pdf" | "docx" | "xlsx";
-};
+}
 
-const responseHeaders = { "cache-control": "no-store", "content-type": "application/json" };
+const responseHeaders = {
+  "cache-control": "no-store",
+  "content-type": "application/json",
+};
 
 /**
  * A committed claim prevents duplicate external work while the request is in flight.
@@ -26,7 +30,7 @@ const responseHeaders = { "cache-control": "no-store", "content-type": "applicat
  */
 export async function withAgentExportReplay(
   input: ExportIdentity,
-  work: (markExternalWorkStarted: () => void) => Promise<Response>,
+  work: (markExternalWorkStarted: () => void) => Promise<Response>
 ) {
   const key = input.key.toLowerCase();
   const { organizationId, userId } = input;
@@ -34,14 +38,15 @@ export async function withAgentExportReplay(
     .update(JSON.stringify([input.format, input.message]))
     .digest("hex");
 
-  const phase = <T>(operation: () => Promise<T>) => runInTenantPhase({ organizationId, userId }, async () => {
-    // The legacy flag-off path still uses these existing owner policies.
-    await db.execute(sql`
+  const phase = <T>(operation: () => Promise<T>) =>
+    runInTenantPhase({ organizationId, userId }, async () => {
+      // The legacy flag-off path still uses these existing owner policies.
+      await db.execute(sql`
       SELECT set_config('app.organization_id', ${organizationId}, true),
              set_config('app.user_id', ${userId}, true)
     `);
-    return operation();
-  });
+      return operation();
+    });
 
   const replay = await phase(async () => {
     const [lock] = await db.execute<{ acquired: boolean }>(sql`
@@ -50,19 +55,31 @@ export async function withAgentExportReplay(
       )) AS acquired
     `);
     if (!lock?.acquired) {
-      return Response.json({ error: "agent_export_in_progress" }, { status: 409, headers: responseHeaders });
+      return Response.json(
+        { error: "agent_export_in_progress" },
+        { status: 409, headers: responseHeaders }
+      );
     }
-    const [saved] = await db.execute<{ fingerprint: string; responseBody: string }>(sql`
+    const [saved] = await db.execute<{
+      fingerprint: string;
+      responseBody: string;
+    }>(sql`
       SELECT "fingerprint", "responseBody" FROM "AgentExportReplay"
       WHERE "organizationId" = ${organizationId}::uuid AND "userId" = ${userId}::uuid
         AND "requestKey" = ${key}::uuid
     `);
     if (saved) {
       if (saved.fingerprint !== fingerprint) {
-        return Response.json({ error: "agent_export_key_conflict" }, { status: 409, headers: responseHeaders });
+        return Response.json(
+          { error: "agent_export_key_conflict" },
+          { status: 409, headers: responseHeaders }
+        );
       }
       if (saved.responseBody === "") {
-        return Response.json({ error: "agent_export_in_progress" }, { status: 409, headers: responseHeaders });
+        return Response.json(
+          { error: "agent_export_in_progress" },
+          { status: 409, headers: responseHeaders }
+        );
       }
       return new Response(saved.responseBody, { headers: responseHeaders });
     }
@@ -72,26 +89,36 @@ export async function withAgentExportReplay(
     `);
     return null;
   });
-  if (replay) return replay;
+  if (replay) {
+    return replay;
+  }
 
   // No database transaction is held during n8n generation, rendering or Blob I/O.
   // An exception leaves the durable claim pending because the outcome is unknown.
   let externalWorkStarted = false;
-  const response = await work(() => { externalWorkStarted = true; });
+  const response = await work(() => {
+    externalWorkStarted = true;
+  });
   if (!response.ok) {
     // A route can turn a provider timeout, malformed response or later export
     // failure into a handled 502. That does not establish that no work was done.
-    if (externalWorkStarted) return response;
-    await phase(() => db.execute(sql`
+    if (externalWorkStarted) {
+      return response;
+    }
+    await phase(() =>
+      db.execute(sql`
       DELETE FROM "AgentExportReplay"
       WHERE "organizationId" = ${organizationId}::uuid AND "userId" = ${userId}::uuid
         AND "requestKey" = ${key}::uuid AND "fingerprint" = ${fingerprint} AND "responseBody" = ''
-    `));
+    `)
+    );
     return response;
   }
 
   const body = await response.clone().text();
-  if (!body) throw new Error("agent_export_empty_response");
+  if (!body) {
+    throw new Error("agent_export_empty_response");
+  }
   await phase(async () => {
     const saved = await db.execute(sql`
       UPDATE "AgentExportReplay" SET "responseBody" = ${body}
@@ -99,7 +126,9 @@ export async function withAgentExportReplay(
         AND "requestKey" = ${key}::uuid AND "fingerprint" = ${fingerprint} AND "responseBody" = ''
       RETURNING "requestKey"
     `);
-    if (!saved.length) throw new Error("agent_export_claim_lost");
+    if (!saved.length) {
+      throw new Error("agent_export_claim_lost");
+    }
   });
   return response;
 }

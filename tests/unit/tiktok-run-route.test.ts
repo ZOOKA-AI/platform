@@ -29,7 +29,10 @@ afterEach(() => {
 
 test("a caller with no secret is refused", async () => {
   vi.stubEnv("N8N_WEBHOOK_SECRET", SECRET);
-  const response = await callRun({}, { organizationId: "434c902f-eb9c-4532-b2d3-ba443e6d0ea6" });
+  const response = await callRun(
+    {},
+    { organizationId: "434c902f-eb9c-4532-b2d3-ba443e6d0ea6" }
+  );
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "unauthorized");
 });
@@ -93,7 +96,10 @@ test("an explicit organizationId on a missing queue answers 503, not an empty 50
     new Request("https://zooka-ai.com/api/integrations/n8n/tiktok/run", {
       method: "POST",
       headers: { "content-type": "application/json", "x-n8n-secret": SECRET },
-      body: JSON.stringify({ organizationId: "434c902f-eb9c-4532-b2d3-ba443e6d0ea6", limit: 2 }),
+      body: JSON.stringify({
+        organizationId: "434c902f-eb9c-4532-b2d3-ba443e6d0ea6",
+        limit: 2,
+      }),
     })
   );
   assert.equal(response.status, 503);

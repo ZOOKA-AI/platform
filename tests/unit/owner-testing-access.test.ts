@@ -26,7 +26,9 @@ describe("owner testing allowlist", () => {
   });
 
   test("matches listed addresses case-insensitively, any separator", () => {
-    const env = { OWNER_TESTING_EMAILS: " Owner@Zooka-AI.com, second@x.io;third@y.io " };
+    const env = {
+      OWNER_TESTING_EMAILS: " Owner@Zooka-AI.com, second@x.io;third@y.io ",
+    };
     expect(isOwnerTestingEmail("owner@zooka-ai.com", env)).toBe(true);
     expect(isOwnerTestingEmail("THIRD@y.io", env)).toBe(true);
     expect(isOwnerTestingEmail("other@zooka-ai.com", env)).toBe(false);
@@ -34,7 +36,9 @@ describe("owner testing allowlist", () => {
   });
 
   test("ignores entries that are not addresses", () => {
-    expect([...ownerTestingEmails({ OWNER_TESTING_EMAILS: "on, yes, a@b.co" })]).toEqual(["a@b.co"]);
+    expect([
+      ...ownerTestingEmails({ OWNER_TESTING_EMAILS: "on, yes, a@b.co" }),
+    ]).toEqual(["a@b.co"]);
   });
 });
 
@@ -44,7 +48,10 @@ describe("entitlements", () => {
     vi.clearAllMocks();
     queries.getWorkspaceOwnerId.mockResolvedValue("user-1");
     queries.getUserEmailById.mockResolvedValue("owner@zooka-ai.com");
-    queries.getWorkspaceBilling.mockResolvedValue({ subscription: null, usage: { agentRuns: 0 } });
+    queries.getWorkspaceBilling.mockResolvedValue({
+      subscription: null,
+      usage: { agentRuns: 0 },
+    });
   });
 
   test("a listed owner gets Agent mode without a subscription", async () => {

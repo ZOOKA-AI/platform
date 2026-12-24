@@ -54,7 +54,7 @@ describe("focusToolNames", () => {
   it("narrows a multi-connector request to the named connector families", () => {
     const focused = focusToolNames(
       "آخر نشر في Vercel، وأول 5 مستودعات في GitHub، وworkflows المعطّلة في n8n",
-      ALL,
+      ALL
     );
     expect(focused).toEqual([
       "listGitHubRepos",
@@ -81,7 +81,10 @@ describe("focusToolNames", () => {
   });
 
   it("keeps every tool of each named family, including the write tools", () => {
-    const focused = focusToolNames("راجع Gmail و Drive وأنشئ مستندًا بالملخص", ALL);
+    const focused = focusToolNames(
+      "راجع Gmail و Drive وأنشئ مستندًا بالملخص",
+      ALL
+    );
     expect(focused).toEqual([
       "listGoogleDriveFiles",
       "searchGoogleDrive",
@@ -125,7 +128,11 @@ describe("focusToolNames", () => {
   });
 
   it("falls back to the full set when a named family has no tools in this deployment", () => {
-    const thin = ["publishToInstagram", "showTaskProgress", "testConnectorConnection"];
+    const thin = [
+      "publishToInstagram",
+      "showTaskProgress",
+      "testConnectorConnection",
+    ];
     expect(focusToolNames("انستجرام و تويتر", thin)).toBeNull();
   });
 

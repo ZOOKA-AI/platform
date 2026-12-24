@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    if (window.top === window)
+    if (window.top === window) {
       localStorage.setItem("zooka-cookie-consent", "rejected");
+    }
   });
 });
 
@@ -11,7 +12,7 @@ test("edits, previews, saves and reopens a local project", async ({ page }) => {
   await page.goto("/studio/templates");
   await page.getByRole("button", { name: /موقع شركة خدمات/ }).click();
   await expect(
-    page.getByRole("heading", { name: "الكود، ثم النتيجة" }),
+    page.getByRole("heading", { name: "الكود، ثم النتيجة" })
   ).toBeVisible();
   await page.getByRole("button", { name: "الكود", exact: true }).click();
   await page
@@ -24,7 +25,7 @@ test("edits, previews, saves and reopens a local project", async ({ page }) => {
   await expect(
     page
       .frameLocator('iframe[title="معاينة الموقع المعزولة"]')
-      .getByRole("heading", { name: "مشروعي التجريبي" }),
+      .getByRole("heading", { name: "مشروعي التجريبي" })
   ).toBeVisible();
   await expect(page.locator("iframe")).toHaveAttribute("sandbox", "");
   await page.getByRole("button", { name: "حفظ محلي" }).click();
@@ -32,11 +33,11 @@ test("edits, previews, saves and reopens a local project", async ({ page }) => {
   await page.goto("/studio/projects");
   await page.getByRole("link", { name: "فتح المحرر" }).click();
   await expect(page.getByRole("textbox", { name: "اسم المشروع" })).toHaveValue(
-    "مشروع المراجعة",
+    "مشروع المراجعة"
   );
   await page.getByRole("button", { name: "الكود", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "كود HTML" })).toHaveValue(
-    '<h1 lang="ar">مشروعي التجريبي</h1>',
+    '<h1 lang="ar">مشروعي التجريبي</h1>'
   );
 });
 
@@ -54,13 +55,13 @@ test("searches inactive integrations without pretending to connect", async ({
   });
   await expect(guide).toContainText("لا يوجد موصل منفّذ");
   await expect(
-    guide.getByRole("link", { name: "وثائق المزوّد" }),
+    guide.getByRole("link", { name: "وثائق المزوّد" })
   ).toHaveAttribute("href", /postman.com\/meta/);
   await guide.getByRole("button", { name: "إغلاق دليل الربط" }).click();
   await page.getByRole("searchbox").fill("n8n");
   await expect(card).toContainText("مسار ربط متاح");
   await expect(
-    card.getByRole("link", { name: "فتح إعداد الربط" }),
+    card.getByRole("link", { name: "فتح إعداد الربط" })
   ).toHaveAttribute("href", "/settings/integrations");
 });
 
@@ -72,16 +73,16 @@ test("mobile navigation opens a keyboard-dismissible create sheet", async ({
   await page.getByRole("button", { name: "فتح القائمة" }).click();
   await page.getByRole("button", { name: /إنشاء جديد/ }).click();
   await expect(
-    page.getByRole("dialog", { name: "ماذا تريد أن تبدأ؟" }),
+    page.getByRole("dialog", { name: "ماذا تريد أن تبدأ؟" })
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(
-    page.getByRole("dialog", { name: "ماذا تريد أن تبدأ؟" }),
+    page.getByRole("dialog", { name: "ماذا تريد أن تبدأ؟" })
   ).toHaveCount(0);
   expect(
     await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
   ).toBe(true);
 });
 
@@ -99,16 +100,16 @@ test("task board persists real manual state and deletes with confirmation", asyn
     .selectOption("doing");
   await page.reload();
   await expect(
-    page.getByRole("region", { name: "قيد العمل", exact: true }),
+    page.getByRole("region", { name: "قيد العمل", exact: true })
   ).toContainText("مراجعة الموقع");
   await expect(
-    page.getByRole("combobox", { name: "حالة مراجعة الموقع" }),
+    page.getByRole("combobox", { name: "حالة مراجعة الموقع" })
   ).toHaveValue("doing");
   await page
     .getByRole("combobox", { name: "حالة مراجعة الموقع" })
     .selectOption("done");
   await expect(
-    page.getByRole("region", { name: "مكتملة", exact: true }),
+    page.getByRole("region", { name: "مكتملة", exact: true })
   ).toContainText("مراجعة الموقع");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "حذف المهمة مراجعة الموقع" }).click();
@@ -120,7 +121,7 @@ test("imports HTML and restores a backup as new copies without overwriting", asy
 }) => {
   await page.goto("/studio/projects");
   await expect(
-    page.getByRole("button", { name: "استيراد HTML" }),
+    page.getByRole("button", { name: "استيراد HTML" })
   ).toBeEnabled();
   await page.getByLabel("ملف HTML للاستيراد").setInputFiles({
     name: "imported.html",
@@ -128,15 +129,17 @@ test("imports HTML and restores a backup as new copies without overwriting", asy
     buffer: Buffer.from("<h1>موقع مستورد</h1>"),
   });
   await expect(
-    page.getByRole("heading", { name: "imported", exact: true }),
+    page.getByRole("heading", { name: "imported", exact: true })
   ).toBeVisible();
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "نسخة احتياطية" }).click();
   const file = await downloading;
   expect(file.suggestedFilename()).toMatch(/^zooka-projects-.*\.json$/);
   const stream = await file.createReadStream();
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+  }
   const backup = Buffer.concat(chunks);
   expect(JSON.parse(backup.toString()).projects).toHaveLength(1);
   page.once("dialog", (dialog) => dialog.accept());
@@ -146,11 +149,11 @@ test("imports HTML and restores a backup as new copies without overwriting", asy
     buffer: backup,
   });
   await expect(
-    page.getByRole("heading", { name: "imported", exact: true }),
+    page.getByRole("heading", { name: "imported", exact: true })
   ).toHaveCount(2);
   const links = page.getByRole("link", { name: "فتح المحرر" });
   const ids = await links.evaluateAll((elements) =>
-    elements.map((a) => a.getAttribute("href")),
+    elements.map((a) => a.getAttribute("href"))
   );
   expect(new Set(ids).size).toBe(2);
   await page.getByLabel("ملف النسخة الاحتياطية").setInputFiles({
@@ -172,16 +175,17 @@ test("local playground runs a real quiz and two-player game", async ({
   await expect(
     page.getByRole("heading", {
       name: "ما الذي لا يجب وضعه في كود المتصفح العام؟",
-    }),
+    })
   ).toBeVisible();
   await page.getByRole("button", { name: /تحدي X و O/ }).click();
-  for (const i of [1, 4, 2, 5, 3])
+  for (const i of [1, 4, 2, 5, 3]) {
     await page
       .getByRole("button", { name: `الخانة ${i}: فارغة`, exact: true })
       .click();
+  }
   await expect(page.getByRole("status")).toContainText("فاز اللاعب X");
   await expect(
-    page.getByRole("button", { name: "الخانة 6: فارغة", exact: true }),
+    page.getByRole("button", { name: "الخانة 6: فارغة", exact: true })
   ).toBeDisabled();
   await page.getByRole("button", { name: "جولة جديدة" }).click();
   await expect(page.getByRole("status")).toContainText("الدور على اللاعب X");

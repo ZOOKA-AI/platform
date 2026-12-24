@@ -6,8 +6,8 @@ import { useActionState, useEffect, useState } from "react";
 
 import {
   type LoginActionState,
-  type RegisterActionState,
   login,
+  type RegisterActionState,
   register,
 } from "@/app/(auth)/actions";
 import { AuthForm } from "@/components/auth-form";
@@ -69,26 +69,29 @@ export function EmbedAuth() {
 
   return (
     <div
-      className="flex h-dvh w-full items-center justify-center bg-background p-4"
+      className="bg-background flex min-h-dvh w-full items-center justify-center p-4"
       dir="rtl"
       lang="ar"
       style={{ fontFamily: "var(--font-cairo), system-ui" }}
     >
       <div className="flex w-full max-w-sm flex-col gap-8 overflow-hidden rounded-2xl border p-6">
         <div className="flex flex-col items-center justify-center gap-1 text-center">
-          <h3 className="font-semibold text-xl dark:text-zinc-50">{t.title}</h3>
-          <p className="text-gray-500 text-sm dark:text-zinc-400">{t.subtitle}</p>
+          <h3 className="text-xl font-semibold dark:text-zinc-50">{t.title}</h3>
+          <p className="text-sm text-gray-500 dark:text-zinc-400">
+            {t.subtitle}
+          </p>
         </div>
         <AuthForm
           action={mode === "login" ? loginAction : registerAction}
-          labels={{ email: t.email, password: t.password }}
           emailPlaceholder="name@example.com"
+          factorLang={mode === "login" ? "ar" : undefined}
+          labels={{ email: t.email, password: t.password }}
         >
           <SubmitButton isSuccessful={false}>
             {mode === "login" ? t.signIn : t.signUp}
           </SubmitButton>
           <button
-            className="mt-2 w-full text-center text-muted-foreground text-sm hover:underline"
+            className="text-muted-foreground mt-2 w-full text-center text-sm hover:underline"
             onClick={() => setMode(mode === "login" ? "register" : "login")}
             type="button"
           >

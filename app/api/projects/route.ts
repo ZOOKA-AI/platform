@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { z } from "zod";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { createProject, listProjects } from "@/lib/db/projects";
 import { isUniqueViolation } from "@/lib/db/errors";
+import { createProject, listProjects } from "@/lib/db/projects";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const RESERVED = new Set([

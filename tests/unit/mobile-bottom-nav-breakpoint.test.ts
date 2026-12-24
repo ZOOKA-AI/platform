@@ -1,11 +1,18 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { parse } from "postcss";
-import { Children, createElement, Fragment, isValidElement, type ReactNode } from "react";
+import {
+  Children,
+  createElement,
+  Fragment,
+  isValidElement,
+  type ReactNode,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
+import { requireTestFixture } from "./require-test-fixture";
 
 const state = vi.hoisted(() => ({
   pathname: "/workspace/home",
@@ -21,8 +28,8 @@ vi.mock("@/components/ui/sidebar", () => ({
   useSidebar: () => ({ setOpenMobile: state.setOpenMobile }),
 }));
 
-import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { AdminBottomNav } from "@/components/admin/admin-bottom-nav";
+import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 
 let css: Awaited<ReturnType<typeof compile>>;
 
@@ -51,7 +58,9 @@ function hiddenAt(classNames: string, width: number) {
     .split(/\s+/)
     .filter((name) => /(^|:)hidden$/.test(name));
   return hiddenClasses.some((name) => {
-    if (name === "hidden") return true;
+    if (name === "hidden") {
+      return true;
+    }
     const selector = `.${name.replaceAll(":", "\\:")}`;
     const rule = parse(css.build([name])).nodes.find(
       (node) => node.type === "rule" && node.selector === selector
@@ -59,7 +68,9 @@ function hiddenAt(classNames: string, width: number) {
     const media = rule
       ?.toString()
       .match(/@media \(width >= ([\d.]+)(rem|px)\)/);
-    if (!media) throw new Error(`Unsupported responsive display rule: ${name}`);
+    if (!media) {
+      throw new Error(`Unsupported responsive display rule: ${name}`);
+    }
     const minWidth = Number(media[1]) * (media[2] === "rem" ? 16 : 1);
     return width >= minWidth;
   });
@@ -77,8 +88,12 @@ describe("workspace navigation below the docked-sidebar breakpoint", () => {
       expect(navClasses).toBeTruthy();
       expect(spacerClasses).toBeTruthy();
       const desktopSidebarVisible = width >= MOBILE_BREAKPOINT;
-      expect(hiddenAt(navClasses!, width)).toBe(desktopSidebarVisible);
-      expect(hiddenAt(spacerClasses!, width)).toBe(desktopSidebarVisible);
+      expect(hiddenAt(requireTestFixture(navClasses), width)).toBe(
+        desktopSidebarVisible
+      );
+      expect(hiddenAt(requireTestFixture(spacerClasses), width)).toBe(
+        desktopSidebarVisible
+      );
     }
   );
 
@@ -88,9 +103,12 @@ describe("workspace navigation below the docked-sidebar breakpoint", () => {
       Children.forEach(node, (child) => {
         if (
           !isValidElement<{ children?: ReactNode; onClick?: () => void }>(child)
-        )
+        ) {
           return;
-        if (child.type === "button") buttons.push(child.props);
+        }
+        if (child.type === "button") {
+          buttons.push(child.props);
+        }
         visit(child.props.children);
       });
     }
@@ -111,11 +129,20 @@ describe("workspace navigation below the docked-sidebar breakpoint", () => {
             Fragment,
             null,
             createElement(AdminBottomNav, { lang }),
-            createElement(MobileBottomNav, { isPlatformAdmin: true, role: "owner" })
+            createElement(MobileBottomNav, {
+              isPlatformAdmin: true,
+              role: "owner",
+            })
           )
         );
         expect(html.match(/<nav\b/g)).toHaveLength(1);
-        for (const href of ["/admin", "/admin/users", "/admin/agents", "/admin/integrations", "/admin/security"]) {
+        for (const href of [
+          "/admin",
+          "/admin/users",
+          "/admin/agents",
+          "/admin/integrations",
+          "/admin/security",
+        ]) {
           expect(html).toContain(`href="${href}"`);
         }
         expect(html).not.toContain('data-testid="mobile-tools-link"');
@@ -125,14 +152,17 @@ describe("workspace navigation below the docked-sidebar breakpoint", () => {
     }
   );
 
-  it.each(["/admin", "/admin/users"])("keeps an exit path for a member denied access to %s", (pathname) => {
-    state.pathname = pathname;
-    const html = markup();
-    expect(html.match(/<nav\b/g)).toHaveLength(1);
-    expect(html).toContain('href="/workspace/home"');
-    expect(html).toContain('data-testid="mobile-tools-link"');
-    expect(html).not.toContain('href="/admin/users"');
-  });
+  it.each(["/admin", "/admin/users"])(
+    "keeps an exit path for a member denied access to %s",
+    (pathname) => {
+      state.pathname = pathname;
+      const html = markup();
+      expect(html.match(/<nav\b/g)).toHaveLength(1);
+      expect(html).toContain('href="/workspace/home"');
+      expect(html).toContain('data-testid="mobile-tools-link"');
+      expect(html).not.toContain('href="/admin/users"');
+    }
+  );
 
   it.each([
     "/workspace",

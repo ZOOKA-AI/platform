@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { z } from "zod";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { updateWorkspaceName } from "@/lib/db/queries";
+import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { WORKSPACE_NAME_MAX, WORKSPACE_NAME_MIN } from "@/lib/workspace-name";
 
 const renameSchema = z.object({

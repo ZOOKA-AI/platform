@@ -43,21 +43,29 @@ describe("Live chat token authorization", () => {
     member("other");
     getChatById.mockResolvedValue({ userId: "owner", visibility: "private" });
     const response = await POST(request());
-    expect(getChatById).toHaveBeenCalledWith({ id: chatId, organizationId: "org-a" });
+    expect(getChatById).toHaveBeenCalledWith({
+      id: chatId,
+      organizationId: "org-a",
+    });
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "forbidden_chat" });
   });
 
   test("keeps an owner's room stable across devices and the first private save", async () => {
     getChatById.mockResolvedValueOnce(null);
-    getChatById.mockResolvedValueOnce({ userId: "owner", visibility: "private" });
+    getChatById.mockResolvedValueOnce({
+      userId: "owner",
+      visibility: "private",
+    });
     const beforeSave = await (await POST(request())).json();
     const afterSave = await (await POST(request())).json();
     expect(afterSave.room).toBe(beforeSave.room);
     const original = verifyAccessToken(beforeSave.token, secret);
     const persisted = verifyAccessToken(afterSave.token, secret);
     expect(persisted.sub).not.toBe(original.sub);
-    expect(persisted.video).toMatchObject({ room: `ws_org-a__${chatId}__user_owner` });
+    expect(persisted.video).toMatchObject({
+      room: `ws_org-a__${chatId}__user_owner`,
+    });
   });
 
   test("scopes a missing chat room to both workspace and user", async () => {
@@ -67,8 +75,13 @@ describe("Live chat token authorization", () => {
     const otherUser = await (await POST(request())).json();
     member("owner", "org-b");
     const otherWorkspace = await (await POST(request())).json();
-    expect(new Set([original.room, otherUser.room, otherWorkspace.room]).size).toBe(3);
-    expect(getChatById).toHaveBeenLastCalledWith({ id: chatId, organizationId: "org-b" });
+    expect(
+      new Set([original.room, otherUser.room, otherWorkspace.room]).size
+    ).toBe(3);
+    expect(getChatById).toHaveBeenLastCalledWith({
+      id: chatId,
+      organizationId: "org-b",
+    });
   });
 
   test("preserves shared chat rooms and named workspace rooms", async () => {

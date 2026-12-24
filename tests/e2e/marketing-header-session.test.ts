@@ -10,7 +10,11 @@ test.beforeEach(async ({ context, baseURL }) => {
     }
   });
   await context.addCookies([
-    { name: "zooka_lang", value: "ar", url: baseURL ?? "http://localhost:3000" },
+    {
+      name: "zooka_lang",
+      value: "ar",
+      url: baseURL ?? "http://localhost:3000",
+    },
   ]);
 });
 
@@ -42,19 +46,31 @@ for (const mobile of [false, true]) {
       const header = page.locator("header").first();
       const area = header.locator("div.grid").first();
       await expect(area).toBeVisible();
-      await expect(header.getByRole("link", { name: "تسجيل الدخول" })).toHaveCount(0);
+      await expect(
+        header.getByRole("link", { name: "تسجيل الدخول" })
+      ).toHaveCount(0);
       await page.evaluate(() => document.fonts.ready);
       const before = await area.boundingBox();
       releaseSession();
 
       if (signedIn) {
-        await expect(header.getByRole("link", { name: "مساحة عملك" })).toBeVisible();
-        await expect(header.getByRole("link", { name: "تسجيل الدخول" })).toHaveCount(0);
-        await expect(header.getByRole("link", { name: "أنشئ مساحة عملك" })).toHaveCount(0);
+        await expect(
+          header.getByRole("link", { name: "مساحة عملك" })
+        ).toBeVisible();
+        await expect(
+          header.getByRole("link", { name: "تسجيل الدخول" })
+        ).toHaveCount(0);
+        await expect(
+          header.getByRole("link", { name: "أنشئ مساحة عملك" })
+        ).toHaveCount(0);
       } else {
-        await expect(header.getByRole("link", { name: "أنشئ مساحة عملك" })).toBeVisible();
+        await expect(
+          header.getByRole("link", { name: "أنشئ مساحة عملك" })
+        ).toBeVisible();
         if (!mobile) {
-          await expect(header.getByRole("link", { name: "تسجيل الدخول" })).toBeVisible();
+          await expect(
+            header.getByRole("link", { name: "تسجيل الدخول" })
+          ).toBeVisible();
         }
       }
 
@@ -72,7 +88,9 @@ for (const mobile of [false, true]) {
           signedIn ? "/workspace" : "/login"
         );
         if (signedIn) {
-          await expect(menu.getByRole("link", { name: "تسجيل الدخول" })).toHaveCount(0);
+          await expect(
+            menu.getByRole("link", { name: "تسجيل الدخول" })
+          ).toHaveCount(0);
         }
       }
     });

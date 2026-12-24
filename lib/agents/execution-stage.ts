@@ -23,7 +23,12 @@ export type ExecutionStage =
   | "stalled";
 
 /** Terminal stages do not change on their own, so a polling surface must stop asking. */
-const TERMINAL: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "blocked"]);
+const TERMINAL: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "blocked",
+]);
 
 export function isTerminalStage(stage: ExecutionStage): boolean {
   return TERMINAL.has(stage);
@@ -34,8 +39,14 @@ export function isTerminalStage(stage: ExecutionStage): boolean {
  * person, and never while terminal. `stalled` is not terminal: the scheduler reclaims it.
  */
 export function pollDelayMs(stage: ExecutionStage): number | null {
-  if (isTerminalStage(stage)) return null;
-  if (stage === "running" || stage === "queued") return 4000;
-  if (stage === "stalled") return 8000;
-  return 15000;
+  if (isTerminalStage(stage)) {
+    return null;
+  }
+  if (stage === "running" || stage === "queued") {
+    return 4000;
+  }
+  if (stage === "stalled") {
+    return 8000;
+  }
+  return 15_000;
 }

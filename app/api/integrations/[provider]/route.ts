@@ -7,6 +7,7 @@ import { oauthConnection } from "@/lib/db/schema";
 import { runWithCommanderDb } from "@/lib/db/tenant-context";
 import {
   disconnectIntegration,
+  hasIntegrationAccessToken,
   listWorkspaceIntegrations,
 } from "@/lib/integrations/catalog";
 import {
@@ -54,14 +55,26 @@ async function GETImpl(
   const connection = isOAuth
     ? await getOAuthConnection(context.organizationId, provider)
     : null;
+  // Vercel can have a workspace key predating its OAuth integration. The
+  // provider probe and the directory use that key only without an OAuth grant.
+  const vercelKey = provider === "vercel" && !connection;
   const tokenState =
-    isToken && !connection
+    (isToken || vercelKey) && !connection
       ? await tokenProviderState(context.organizationId, provider)
       : null;
+  const workspaceConnected =
+    tokenState?.connected === true &&
+    (!vercelKey ||
+      (await hasIntegrationAccessToken(context.organizationId, provider).catch(
+        () => false
+      )));
   return NextResponse.json({
     provider,
     configured: !isOAuth || isOAuthProviderConfigured(provider),
-    connected: connection !== null || tokenState?.connected === true,
+    connected: connection !== null || workspaceConnected,
+    ...(vercelKey && workspaceConnected
+      ? { credentialSource: "workspace" }
+      : {}),
     accountName: connection?.accountName ?? tokenState?.accountName ?? null,
     avatarUrl: connection?.avatarUrl ?? null,
     connectedAt: connection?.connectedAt ?? tokenState?.connectedAt ?? null,
@@ -78,7 +91,7 @@ async function GETImpl(
 }
 
 async function DELETEImpl(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ provider: string }> }
 ) {
   const { provider } = await params;
@@ -94,7 +107,28 @@ async function DELETEImpl(
   if (!["owner", "admin"].includes(context.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
-  if (isOAuth && isToken) {
+  // An explicit disconnect of the displayed workspace key must never delete
+  // an OAuth grant that was saved in another tab in the meantime.
+  if (
+    provider === "vercel" &&
+    new URL(request.url).searchParams.get("credential") === "workspace"
+  ) {
+    const key = await tokenProviderState(context.organizationId, provider);
+    if (
+      !key.connected ||
+      (await getOAuthConnection(context.organizationId, provider))
+    ) {
+      return NextResponse.json(
+        { error: "connection_changed" },
+        { status: 409 }
+      );
+    }
+    await disconnectIntegration(
+      context.organizationId,
+      provider,
+      context.user.id
+    );
+  } else if (isOAuth && isToken) {
     try {
       await db.transaction((transaction) =>
         runWithCommanderDb(transaction, async () => {

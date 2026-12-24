@@ -86,7 +86,11 @@ describe("GET /api/files/[...pathname]", () => {
   });
 
   test("passes a 304 through without a body", async () => {
-    get.mockResolvedValue({ statusCode: 304, stream: stream(), blob: { etag: "e" } });
+    get.mockResolvedValue({
+      statusCode: 304,
+      stream: stream(),
+      blob: { etag: "e" },
+    });
     const response = await call(pieces(DOCX));
     expect(response.status).toBe(304);
   });
@@ -110,7 +114,10 @@ describe("GET /api/files with an encoded Arabic pathname", () => {
     expect(disposition).toContain(
       `filename*=UTF-8''${encodeURIComponent("1700000000000-خطة-تسويق.docx")}`
     );
-    expect(get).toHaveBeenCalledWith(ENCODED, expect.objectContaining({ access: "private" }));
+    expect(get).toHaveBeenCalledWith(
+      ENCODED,
+      expect.objectContaining({ access: "private" })
+    );
   });
 
   test("an encoded traversal is still a 404", async () => {

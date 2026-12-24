@@ -78,7 +78,11 @@ test("the migration applies, enables RLS and is idempotent", async () => {
   for (const row of policies.rows) {
     assert.match(row.qual, /organizationId/);
     assert.match(row.qual, /app\.organization_id/);
-    assert.match(row.qual, /app_is_org_member/, "membership guard must be present");
+    assert.match(
+      row.qual,
+      /app_is_org_member/,
+      "membership guard must be present"
+    );
   }
 
   const fks = await db.query<{ conname: string }>(
@@ -106,14 +110,17 @@ test("one workspace cannot read another workspace's TikTok row", async () => {
            ('${ORG_B}','${USER_A}','open-b','ciphertext-b');
   `);
 
-  await db.exec(`set role zooka_runtime;`);
+  await db.exec("set role zooka_runtime;");
 
   // Workspace A, member: only A's row.
   await db.exec(`select set_config('app.organization_id','${ORG_A}',false);`);
   const seenA = await db.query<{ openId: string }>(
     `select "openId" from "TikTokConnection"`
   );
-  assert.deepEqual(seenA.rows.map((row) => row.openId), ["open-a"]);
+  assert.deepEqual(
+    seenA.rows.map((row) => row.openId),
+    ["open-a"]
+  );
 
   // Workspace B matches on the column but the caller is not a member: zero rows.
   await db.exec(`select set_config('app.organization_id','${ORG_B}',false);`);
@@ -124,7 +131,7 @@ test("one workspace cannot read another workspace's TikTok row", async () => {
   await db.exec(`select set_config('app.organization_id','',false);`);
   const none = await db.query(`select "openId" from "TikTokConnection"`);
   assert.equal(none.rows.length, 0);
-  await db.exec(`reset role;`);
+  await db.exec("reset role;");
   await db.close();
 });
 

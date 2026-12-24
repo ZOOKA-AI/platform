@@ -19,10 +19,12 @@ vi.mock("postgres", () => ({
         return state.catalog.map((tablename) => ({ tablename }));
       }
       const match = /FROM "([^"]+)"/.exec(query);
-      if (match) state.selected.push(match[1]);
+      if (match) {
+        state.selected.push(match[1]);
+      }
       return [{ id: `${match?.[1]}-1` }];
     },
-    end: async () => {},
+    end: async () => undefined,
   }),
 }));
 
@@ -67,7 +69,10 @@ test("every table in the public schema is exported, not just the legacy list", a
   const body = (await res.json()) as { tables: Record<string, unknown[]> };
   for (const table of NEW_TABLES) {
     assert.ok(state.selected.includes(table), `${table} was not read`);
-    assert.ok(Array.isArray(body.tables[table]), `${table} missing from the dump`);
+    assert.ok(
+      Array.isArray(body.tables[table]),
+      `${table} missing from the dump`
+    );
   }
 });
 

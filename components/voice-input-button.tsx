@@ -2,18 +2,17 @@
 
 import { AlertTriangle, Loader2, Mic, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { stopSpeaking } from "@/hooks/use-voice-mode";
 
 type RecorderState = "idle" | "listening" | "recording" | "transcribing";
 
-type SpeechResultLike = {
+interface SpeechResultLike {
   isFinal: boolean;
   0: { transcript: string };
-};
+}
 
-type SpeechRecognitionLike = {
+interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -26,7 +25,7 @@ type SpeechRecognitionLike = {
   start: () => void;
   stop: () => void;
   abort: () => void;
-};
+}
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
@@ -87,7 +86,9 @@ export function VoiceInputButton({
   }, []);
 
   const releaseStream = useCallback(() => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    for (const track of streamRef.current?.getTracks() ?? []) {
+      track.stop();
+    }
     streamRef.current = null;
   }, []);
 
@@ -138,7 +139,9 @@ export function VoiceInputButton({
         discardRef.current = true;
         recorder.stop();
       }
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      for (const track of streamRef.current?.getTracks() ?? []) {
+        track.stop();
+      }
     },
     [clearWatchdog]
   );
@@ -173,7 +176,11 @@ export function VoiceInputButton({
             error?: string;
           } | null;
           setError("failed");
-          console.warn("transcription refused", payload?.error, response.status);
+          console.warn(
+            "transcription refused",
+            payload?.error,
+            response.status
+          );
           return;
         }
         const data = (await response.json()) as { text?: string };
@@ -232,7 +239,7 @@ export function VoiceInputButton({
           setError("no_speech");
           return;
         }
-        void transcribeServerSide(blob);
+        transcribeServerSide(blob);
       };
       recorderRef.current = recorder;
       recorder.start();
@@ -270,7 +277,7 @@ export function VoiceInputButton({
 
     const Recognition = getSpeechRecognition();
     if (!Recognition) {
-      void startRecorderFallback();
+      startRecorderFallback();
       return;
     }
     try {
@@ -319,7 +326,7 @@ export function VoiceInputButton({
         }
         // Network / audio-capture problems: try the recorder path instead.
         reset();
-        void startRecorderFallback();
+        startRecorderFallback();
       };
 
       recognition.onend = () => {
@@ -351,15 +358,9 @@ export function VoiceInputButton({
     } catch (err) {
       console.warn("speech recognition unavailable, using recorder", err);
       reset();
-      void startRecorderFallback();
+      startRecorderFallback();
     }
-  }, [
-    clearWatchdog,
-    finish,
-    lang,
-    reset,
-    startRecorderFallback,
-  ]);
+  }, [clearWatchdog, finish, lang, reset, startRecorderFallback]);
 
   const stopEverything = useCallback(() => {
     clearWatchdog();
@@ -389,7 +390,7 @@ export function VoiceInputButton({
   }, [clearWatchdog, reset]);
 
   const errorPanel = error ? (
-    <div className="fixed inset-x-2 bottom-24 z-50 mx-auto max-w-md rounded-xl border border-amber-500/40 bg-background p-3 shadow-xl">
+    <div className="bg-background fixed inset-x-2 bottom-24 z-50 mx-auto max-w-md rounded-xl border border-amber-500/40 p-3 shadow-xl">
       <div className="flex items-start gap-2">
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
         <div className="min-w-0 grow space-y-1.5">
@@ -410,7 +411,7 @@ export function VoiceInputButton({
                     ? "تعذّر تحويل الصوت إلى نص"
                     : "Could not transcribe the audio"}
           </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="text-muted-foreground text-xs leading-relaxed">
             {error === "permission"
               ? isArabic
                 ? "من نفس المتصفح: اضغط أيقونة القفل أو ⓘ جنب العنوان ← الأذونات ← الميكروفون ← السماح، ثم أعد تحميل الصفحة. وافتح zooka-ai.com في Chrome وليس داخل متصفح واتساب."
@@ -424,7 +425,7 @@ export function VoiceInputButton({
               className="h-8 text-xs"
               onClick={() => {
                 setError(null);
-                void startListening();
+                startListening();
               }}
               size="sm"
               type="button"
@@ -458,7 +459,7 @@ export function VoiceInputButton({
     return (
       <Button
         aria-label={isArabic ? "جارٍ تحويل الصوت" : "Transcribing"}
-        className="h-8 px-2 text-muted-foreground"
+        className="text-muted-foreground h-8 px-2"
         disabled
         size="sm"
         type="button"
@@ -481,9 +482,7 @@ export function VoiceInputButton({
             onClick={stopEverything}
             size="sm"
             title={
-              isArabic
-                ? "إيقاف وإرسال التسجيل"
-                : "Stop and send the recording"
+              isArabic ? "إيقاف وإرسال التسجيل" : "Stop and send the recording"
             }
             type="button"
             variant="ghost"
@@ -499,7 +498,7 @@ export function VoiceInputButton({
           </Button>
           <Button
             aria-label={isArabic ? "إلغاء" : "Cancel"}
-            className="h-8 px-2 text-muted-foreground text-xs"
+            className="text-muted-foreground h-8 px-2 text-xs"
             onClick={cancel}
             size="sm"
             type="button"
@@ -521,7 +520,7 @@ export function VoiceInputButton({
         data-testid="voice-record-button"
         disabled={disabled}
         onClick={() => {
-          void startListening();
+          startListening();
         }}
         size="sm"
         title={

@@ -1,1 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Automation"><title>Automation · أتمتة</title><g fill="none" stroke="#10D4FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="32" r="9"/><path d="M32 14v7M32 43v7M14 32h7M43 32h7"/><circle cx="44" cy="20" r="3"/></g></svg>
+<svg
+  aria-label="Automation"
+  height="64"
+  role="img"
+  viewBox="0 0 64 64"
+  width="64"
+  xmlns="http://www.w3.org/2000/svg"
+>
+  <title>Automation · أتمتة</title>
+  <g
+    fill="none"
+    stroke="#10D4FF"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="2.5"
+  >
+    <circle cx="32" cy="32" r="9" />
+    <path d="M32 14v7M32 43v7M14 32h7M43 32h7" />
+    <circle cx="44" cy="20" r="3" />
+  </g>
+</svg>

@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { beforeEach, describe, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, test, vi } from "vitest";
 
-import * as schema from "@/lib/db/schema";
+import { schema } from "./drizzle-fixture";
 
 /**
  * An approval is the only thing standing between a customer request and somebody's bill, so it is tested
@@ -16,7 +16,9 @@ import * as schema from "@/lib/db/schema";
  * test below fails against that implementation.
  */
 
-const holder = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof drizzle> }));
+const holder = vi.hoisted(() => ({
+  db: null as unknown as ReturnType<typeof drizzle>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
@@ -46,9 +48,16 @@ let pg: PGlite;
 
 beforeEach(async () => {
   pg = new PGlite();
-  const sql = readFileSync(join(process.cwd(), "lib/db/migrations/pending/0045_spend_approvals.sql"), "utf8");
+  const sql = readFileSync(
+    join(process.cwd(), "lib/db/migrations/pending/0045_spend_approvals.sql"),
+    "utf8"
+  );
   await pg.exec(sql);
   holder.db = drizzle(pg, { schema }) as unknown as ReturnType<typeof drizzle>;
+});
+
+afterEach(async () => {
+  await pg.close();
 });
 
 function base(overrides: Partial<Parameters<typeof requestApproval>[0]> = {}) {
@@ -66,9 +75,15 @@ function base(overrides: Partial<Parameters<typeof requestApproval>[0]> = {}) {
   };
 }
 
-async function approved(overrides: Partial<Parameters<typeof requestApproval>[0]> = {}) {
+async function approved(
+  overrides: Partial<Parameters<typeof requestApproval>[0]> = {}
+) {
   const row = await requestApproval(base(overrides));
-  return approveApproval({ organizationId: row.organizationId, id: row.id, approvedBy: "owner-1" });
+  return approveApproval({
+    organizationId: row.organizationId,
+    id: row.id,
+    approvedBy: "owner-1",
+  });
 }
 
 describe("the approval record", () => {
@@ -82,38 +97,63 @@ describe("the approval record", () => {
   });
 
   test("an unknown cost is refused rather than treated as zero", async () => {
-    await assert.rejects(() => requestApproval(base({ quotedCostUsd: 0 })), (error: unknown) => {
-      assert.ok(error instanceof ApprovalError);
-      assert.equal(error.code, "cost_unknown");
-      return true;
-    });
+    await assert.rejects(
+      () => requestApproval(base({ quotedCostUsd: 0 })),
+      (error: unknown) => {
+        assert.ok(error instanceof ApprovalError);
+        assert.equal(error.code, "cost_unknown");
+        return true;
+      }
+    );
     await assert.rejects(
       () => requestApproval(base({ quotedCostUsd: Number.NaN })),
-      (error: unknown) => error instanceof ApprovalError && error.code === "cost_unknown"
+      (error: unknown) =>
+        error instanceof ApprovalError && error.code === "cost_unknown"
     );
   });
 
   test("cost rounds up and an explicit ceiling rounds down to the database precision", async () => {
     await assert.rejects(
-      () => requestApproval(base({ quotedCostUsd: 0.000049 })),
-      (error: unknown) => error instanceof ApprovalError && error.code === "ceiling_below_quote"
+      () => requestApproval(base({ quotedCostUsd: 0.000_049 })),
+      (error: unknown) =>
+        error instanceof ApprovalError && error.code === "ceiling_below_quote"
     );
-    const row = await approved({ quotedCostUsd: 0.000049, maxCostUsd: 0.00019 });
+    const row = await approved({
+      quotedCostUsd: 0.000_049,
+      maxCostUsd: 0.000_19,
+    });
     assert.equal(Number(row.quotedCostUsd), 0.0001);
     assert.equal(Number(row.maxCostUsd), 0.0001);
-    assert.equal(approvalUsable(row, 0.000101).ok, false);
+    assert.equal(approvalUsable(row, 0.000_101).ok, false);
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "over-budget", costUsd: 0.000101 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "over-budget",
+          costUsd: 0.000_101,
+        }),
       /approval_above_ceiling/
     );
     assert.equal((await getApproval(ORG_A, row.id))?.status, "approved");
-    assert.equal((await consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "within-budget", costUsd: 0.000049 })).status, "consumed");
+    assert.equal(
+      (
+        await consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "within-budget",
+          costUsd: 0.000_049,
+        })
+      ).status,
+      "consumed"
+    );
   });
 
   test("a ceiling below the quote is refused", async () => {
     await assert.rejects(
       () => requestApproval(base({ maxCostUsd: 0.01 })),
-      (error: unknown) => error instanceof ApprovalError && error.code === "ceiling_below_quote"
+      (error: unknown) =>
+        error instanceof ApprovalError && error.code === "ceiling_below_quote"
     );
   });
 });
@@ -129,7 +169,12 @@ describe("approving", () => {
   test("another workspace cannot approve it", async () => {
     const row = await requestApproval(base());
     await assert.rejects(
-      () => approveApproval({ organizationId: ORG_B, id: row.id, approvedBy: "intruder" }),
+      () =>
+        approveApproval({
+          organizationId: ORG_B,
+          id: row.id,
+          approvedBy: "intruder",
+        }),
       /approval_not_in_workspace/
     );
     const still = await getApproval(ORG_A, row.id);
@@ -151,7 +196,12 @@ describe("approving", () => {
   test("it cannot be approved twice", async () => {
     const row = await approved();
     await assert.rejects(
-      () => approveApproval({ organizationId: ORG_A, id: row.id, approvedBy: "owner-2" }),
+      () =>
+        approveApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          approvedBy: "owner-2",
+        }),
       /approval_not_pending/
     );
   });
@@ -172,9 +222,20 @@ describe("spending it", () => {
 
   test("a replay is refused, which is the whole point", async () => {
     const row = await approved();
-    await consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-1", costUsd: 0.06 });
+    await consumeApproval({
+      organizationId: ORG_A,
+      id: row.id,
+      jobId: "job-1",
+      costUsd: 0.06,
+    });
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-2", costUsd: 0.06 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "job-2",
+          costUsd: 0.06,
+        }),
       /approval_already_consumed/
     );
   });
@@ -182,8 +243,18 @@ describe("spending it", () => {
   test("two simultaneous attempts produce exactly one job", async () => {
     const row = await approved();
     const attempts = await Promise.allSettled([
-      consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-a", costUsd: 0.06 }),
-      consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-b", costUsd: 0.06 }),
+      consumeApproval({
+        organizationId: ORG_A,
+        id: row.id,
+        jobId: "job-a",
+        costUsd: 0.06,
+      }),
+      consumeApproval({
+        organizationId: ORG_A,
+        id: row.id,
+        jobId: "job-b",
+        costUsd: 0.06,
+      }),
     ]);
     const wins = attempts.filter((entry) => entry.status === "fulfilled");
     const losses = attempts.filter((entry) => entry.status === "rejected");
@@ -198,7 +269,13 @@ describe("spending it", () => {
   test("another workspace cannot spend it", async () => {
     const row = await approved();
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_B, id: row.id, jobId: "job-x", costUsd: 0.06 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_B,
+          id: row.id,
+          jobId: "job-x",
+          costUsd: 0.06,
+        }),
       /approval_not_in_workspace/
     );
     const stored = await getApproval(ORG_A, row.id);
@@ -208,7 +285,13 @@ describe("spending it", () => {
   test("a cost above the ceiling is refused by name", async () => {
     const row = await approved();
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-1", costUsd: 0.5 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "job-1",
+          costUsd: 0.5,
+        }),
       /approval_above_ceiling/
     );
     const stored = await getApproval(ORG_A, row.id);
@@ -217,10 +300,22 @@ describe("spending it", () => {
 
   test("an expired approval cannot be spent", async () => {
     const row = await requestApproval(base({ ttlMinutes: 1 }));
-    await approveApproval({ organizationId: ORG_A, id: row.id, approvedBy: "owner-1" });
-    await pg.exec(`update "StudioSpendApproval" set "expiresAt" = now() - interval '1 minute'`);
+    await approveApproval({
+      organizationId: ORG_A,
+      id: row.id,
+      approvedBy: "owner-1",
+    });
+    await pg.exec(
+      `update "StudioSpendApproval" set "expiresAt" = now() - interval '1 minute'`
+    );
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-1", costUsd: 0.06 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "job-1",
+          costUsd: 0.06,
+        }),
       /approval_expired/
     );
   });
@@ -228,7 +323,13 @@ describe("spending it", () => {
   test("an unapproved request cannot be spent", async () => {
     const row = await requestApproval(base());
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-1", costUsd: 0.06 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "job-1",
+          costUsd: 0.06,
+        }),
       /approval_not_approved/
     );
   });
@@ -237,28 +338,63 @@ describe("spending it", () => {
 describe("withdrawal and uncertainty", () => {
   test("a revoked approval cannot be spent", async () => {
     const row = await approved();
-    await revokeApproval({ organizationId: ORG_A, id: row.id, note: "price changed" });
+    await revokeApproval({
+      organizationId: ORG_A,
+      id: row.id,
+      note: "price changed",
+    });
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-1", costUsd: 0.06 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "job-1",
+          costUsd: 0.06,
+        }),
       /approval_revoked/
     );
   });
 
   test("an uncertain outcome keeps the approval spent, so a retry cannot double bill", async () => {
     const row = await approved();
-    await consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-1", costUsd: 0.06 });
-    const uncertain = await markUncertain({ organizationId: ORG_A, id: row.id, jobId: "job-1", note: "timeout" });
+    await consumeApproval({
+      organizationId: ORG_A,
+      id: row.id,
+      jobId: "job-1",
+      costUsd: 0.06,
+    });
+    const uncertain = await markUncertain({
+      organizationId: ORG_A,
+      id: row.id,
+      jobId: "job-1",
+      note: "timeout",
+    });
     assert.equal(uncertain.status, "uncertain");
     await assert.rejects(
-      () => consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "job-2", costUsd: 0.06 }),
+      () =>
+        consumeApproval({
+          organizationId: ORG_A,
+          id: row.id,
+          jobId: "job-2",
+          costUsd: 0.06,
+        }),
       /approval_(already_consumed|outcome_uncertain)/
     );
   });
 
   test("the provider's own job id replaces the correlation id", async () => {
     const row = await approved();
-    await consumeApproval({ organizationId: ORG_A, id: row.id, jobId: "spend:abc", costUsd: 0.06 });
-    const bound = await bindProviderJob({ organizationId: ORG_A, id: row.id, jobId: "provider-42" });
+    await consumeApproval({
+      organizationId: ORG_A,
+      id: row.id,
+      jobId: "spend:abc",
+      costUsd: 0.06,
+    });
+    const bound = await bindProviderJob({
+      organizationId: ORG_A,
+      id: row.id,
+      jobId: "provider-42",
+    });
     assert.equal(bound.consumedByJobId, "provider-42");
   });
 });

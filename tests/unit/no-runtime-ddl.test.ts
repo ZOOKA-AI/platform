@@ -61,13 +61,15 @@ describe("runtime modules never create schema", () => {
       join(ROOT, "lib/db/migrations/pending/0056_runtime_own_tables.sql"),
       "utf8"
     );
-    const created = [...migration.matchAll(/CREATE TABLE IF NOT EXISTS "?([A-Za-z_]+)"?/g)].map(
-      (m) => m[1]
-    );
+    const created = [
+      ...migration.matchAll(/CREATE TABLE IF NOT EXISTS "?([A-Za-z_]+)"?/g),
+    ].map((m) => m[1]);
     expect(created.length).toBe(8);
     for (const table of created) {
       const enabled =
-        migration.includes(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`) ||
+        migration.includes(
+          `ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`
+        ) ||
         migration.includes(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
       expect(enabled, table).toBe(true);
     }

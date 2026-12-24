@@ -2,7 +2,10 @@ import { z } from "zod";
 
 import { json, resolveCaller, unauthorized } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { upcomingOccurrences, validateScheduleInput } from "@/lib/agents/schedule";
+import {
+  upcomingOccurrences,
+  validateScheduleInput,
+} from "@/lib/agents/schedule";
 import { validateQuery } from "@/lib/validation/api";
 
 /**
@@ -14,7 +17,9 @@ import { validateQuery } from "@/lib/validation/api";
  */
 async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
-  if (!caller) return unauthorized();
+  if (!caller) {
+    return unauthorized();
+  }
 
   const query = validateQuery(
     request,
@@ -26,11 +31,21 @@ async function GETHandler(request: Request) {
       })
       .strict()
   );
-  if (!query.ok) return json({ ok: false, error: "invalid_query", reason: query.reason }, 400);
+  if (!query.ok) {
+    return json(
+      { ok: false, error: "invalid_query", reason: query.reason },
+      400
+    );
+  }
 
   const timezone = query.data.timezone ?? "Asia/Dubai";
-  const check = validateScheduleInput({ cronExpression: query.data.cron, timezone });
-  if (!check.ok) return json({ ok: false, error: check.error });
+  const check = validateScheduleInput({
+    cronExpression: query.data.cron,
+    timezone,
+  });
+  if (!check.ok) {
+    return json({ ok: false, error: check.error });
+  }
 
   const upcoming = upcomingOccurrences(
     { cronExpression: query.data.cron, timezone },

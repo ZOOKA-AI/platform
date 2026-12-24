@@ -8,7 +8,9 @@ import {
 
 const now = new Date("2026-11-30T00:00:00.000Z");
 
-function input(overrides: Partial<Parameters<typeof buildAccountExport>[0]> = {}) {
+function input(
+  overrides: Partial<Parameters<typeof buildAccountExport>[0]> = {}
+) {
   return {
     user: {
       id: "u1",
@@ -18,12 +20,41 @@ function input(overrides: Partial<Parameters<typeof buildAccountExport>[0]> = {}
       createdAt: "2026-11-01",
     },
     memberships: [
-      { organizationId: "o1", organizationName: "WS", role: "owner", createdAt: "x", encryptedTokens: "secret" },
+      {
+        organizationId: "o1",
+        organizationName: "WS",
+        role: "owner",
+        createdAt: "x",
+        encryptedTokens: "secret",
+      },
     ],
-    chats: [{ id: "c1", title: "Mine", organizationId: "o1", userId: "u1", visibility: "private", createdAt: "x" }],
+    chats: [
+      {
+        id: "c1",
+        title: "Mine",
+        organizationId: "o1",
+        userId: "u1",
+        visibility: "private",
+        createdAt: "x",
+      },
+    ],
     messages: [
-      { id: "m1", chatId: "c1", role: "user", parts: [{ type: "text", text: "hi" }], attachments: [], createdAt: "x" },
-      { id: "m2", chatId: "someone-elses-chat", role: "user", parts: [], attachments: [], createdAt: "x" },
+      {
+        id: "m1",
+        chatId: "c1",
+        role: "user",
+        parts: [{ type: "text", text: "hi" }],
+        attachments: [],
+        createdAt: "x",
+      },
+      {
+        id: "m2",
+        chatId: "someone-elses-chat",
+        role: "user",
+        parts: [],
+        attachments: [],
+        createdAt: "x",
+      },
     ],
     documents: [],
     usageEvents: [],
@@ -44,7 +75,7 @@ test("the export never carries the password hash or unlisted columns", () => {
   });
   expect(text).not.toContain("$2b$10$hash");
   expect(text).not.toContain("encryptedTokens");
-  expect(text).not.toContain("\"secret\"");
+  expect(text).not.toContain('"secret"');
   expect(out.generatedAt).toBe("2026-11-30T00:00:00.000Z");
 });
 
@@ -55,11 +86,14 @@ test("a message outside the user's own chats is dropped", () => {
 });
 
 test("the extra row past a limit marks the section truncated", () => {
-  const chats = Array.from({ length: ACCOUNT_EXPORT_LIMITS.chats + 1 }, (_, i) => ({
-    id: `c${i}`,
-    title: "t",
-    createdAt: "x",
-  }));
+  const chats = Array.from(
+    { length: ACCOUNT_EXPORT_LIMITS.chats + 1 },
+    (_, i) => ({
+      id: `c${i}`,
+      title: "t",
+      createdAt: "x",
+    })
+  );
   const out = buildAccountExport(input({ chats, messages: [] }), now);
   expect(out.chats).toHaveLength(ACCOUNT_EXPORT_LIMITS.chats);
   expect(out.truncated.chats).toBe(true);
@@ -67,12 +101,17 @@ test("the extra row past a limit marks the section truncated", () => {
 });
 
 test("messages of a chat cut by the chat limit are not exported", () => {
-  const chats = Array.from({ length: ACCOUNT_EXPORT_LIMITS.chats + 1 }, (_, i) => ({ id: `c${i}` }));
+  const chats = Array.from(
+    { length: ACCOUNT_EXPORT_LIMITS.chats + 1 },
+    (_, i) => ({ id: `c${i}` })
+  );
   const messages = [{ id: "late", chatId: `c${ACCOUNT_EXPORT_LIMITS.chats}` }];
   const out = buildAccountExport(input({ chats, messages }), now);
   expect(out.messages).toEqual([]);
 });
 
 test("the download name is dated and safe for a header", () => {
-  expect(accountExportFilename(now)).toBe("zooka-account-export-2026-11-30.json");
+  expect(accountExportFilename(now)).toBe(
+    "zooka-account-export-2026-11-30.json"
+  );
 });

@@ -24,9 +24,12 @@ export type RewardKind =
 
 export type AwardResult =
   | { awarded: true; points: number; idempotentReplay: boolean }
-  | { awarded: false; reason: "disabled" | "duplicate" | "budget" | "self" | "error" };
+  | {
+      awarded: false;
+      reason: "disabled" | "duplicate" | "budget" | "self" | "error";
+    };
 
-export type GrowthSettings = {
+export interface GrowthSettings {
   programEnabled: boolean;
   pointsWelcome: number;
   pointsReferrerVerified: number;
@@ -36,7 +39,7 @@ export type GrowthSettings = {
   bonusAtTenReferrals: number;
   monthlyBudgetPoints: number;
   emailInvitesEnabled: boolean;
-};
+}
 
 const DEFAULTS: GrowthSettings = {
   programEnabled: true,
@@ -46,7 +49,7 @@ const DEFAULTS: GrowthSettings = {
   pointsFirstTask: 30,
   ambassadorThreshold: 5,
   bonusAtTenReferrals: 500,
-  monthlyBudgetPoints: 100000,
+  monthlyBudgetPoints: 100_000,
   emailInvitesEnabled: false,
 };
 
@@ -57,9 +60,11 @@ export async function readSettings(): Promise<GrowthSettings> {
              "pointsFirstTask","ambassadorThreshold","bonusAtTenReferrals","monthlyBudgetPoints",
              "emailInvitesEnabled"
       FROM "GrowthSettings" WHERE "id" = 'default' LIMIT 1
-    `)) as unknown as Array<Record<string, unknown>>;
+    `)) as unknown as Record<string, unknown>[];
     const row = rows?.[0];
-    if (!row) return DEFAULTS;
+    if (!row) {
+      return DEFAULTS;
+    }
     return {
       programEnabled: Boolean(row.programEnabled),
       pointsWelcome: Number(row.pointsWelcome),
@@ -104,9 +109,13 @@ export async function getOrCreateReferralCode(userId: string): Promise<string> {
   }
 }
 
-export async function resolveReferralCode(code: string): Promise<string | null> {
+export async function resolveReferralCode(
+  code: string
+): Promise<string | null> {
   const clean = code.trim().toLowerCase().slice(0, 24);
-  if (!/^[a-z0-9]{4,24}$/.test(clean)) return null;
+  if (!/^[a-z0-9]{4,24}$/.test(clean)) {
+    return null;
+  }
   try {
     const rows = (await adminDb().execute(sql`
       SELECT "userId"::text AS "userId" FROM "ReferralProfile" WHERE "code" = ${clean} LIMIT 1
@@ -142,8 +151,12 @@ export async function award(input: {
   note?: string;
 }): Promise<AwardResult> {
   const settings = await readSettings();
-  if (!settings.programEnabled) return { awarded: false, reason: "disabled" };
-  if (!Number.isFinite(input.points) || input.points <= 0) return { awarded: false, reason: "error" };
+  if (!settings.programEnabled) {
+    return { awarded: false, reason: "disabled" };
+  }
+  if (!Number.isFinite(input.points) || input.points <= 0) {
+    return { awarded: false, reason: "error" };
+  }
 
   try {
     if (!(await withinBudget(input.points, settings.monthlyBudgetPoints))) {
@@ -158,7 +171,9 @@ export async function award(input: {
       RETURNING "id"::text AS id
     `)) as unknown as Array<{ id: string }>;
 
-    if (inserted.length === 0) return { awarded: false, reason: "duplicate" };
+    if (inserted.length === 0) {
+      return { awarded: false, reason: "duplicate" };
+    }
     return { awarded: true, points: input.points, idempotentReplay: false };
   } catch {
     return { awarded: false, reason: "error" };
@@ -177,17 +192,25 @@ export async function releasePending(userId: string): Promise<void> {
   }
 }
 
-export type RewardsSummary = {
+export interface RewardsSummary {
   code: string;
   availablePoints: number;
   pendingPoints: number;
   revokedPoints: number;
   verifiedReferrals: number;
   ambassador: boolean;
-  history: Array<{ kind: string; points: number; status: string; createdAt: string }>;
-};
+  history: Array<{
+    id: string;
+    kind: string;
+    points: number;
+    status: string;
+    createdAt: string;
+  }>;
+}
 
-export async function getRewardsSummary(userId: string): Promise<RewardsSummary> {
+export async function getRewardsSummary(
+  userId: string
+): Promise<RewardsSummary> {
   const code = await getOrCreateReferralCode(userId);
   const empty: RewardsSummary = {
     code,
@@ -206,12 +229,18 @@ export async function getRewardsSummary(userId: string): Promise<RewardsSummary>
         COALESCE(SUM(CASE WHEN "status" = 'revoked' THEN "points" END),0)::int AS revoked,
         COUNT(DISTINCT "referredUserId")::int AS referrals
       FROM "RewardLedger" WHERE "userId" = ${userId}::uuid
-    `)) as unknown as Array<Record<string, number>>;
+    `)) as unknown as Record<string, number>[];
     const row = totals?.[0] ?? {};
     const history = (await adminDb().execute(sql`
-      SELECT "kind","points","status","createdAt" FROM "RewardLedger"
+      SELECT "id","kind","points","status","createdAt" FROM "RewardLedger"
       WHERE "userId" = ${userId}::uuid ORDER BY "createdAt" DESC LIMIT 25
-    `)) as unknown as Array<{ kind: string; points: number; status: string; createdAt: Date }>;
+    `)) as unknown as Array<{
+      id: string;
+      kind: string;
+      points: number;
+      status: string;
+      createdAt: Date;
+    }>;
 
     const settings = await readSettings();
     const referrals = Number(row.referrals ?? 0);
@@ -223,6 +252,7 @@ export async function getRewardsSummary(userId: string): Promise<RewardsSummary>
       verifiedReferrals: referrals,
       ambassador: referrals >= settings.ambassadorThreshold,
       history: (history ?? []).map((h) => ({
+        id: h.id,
         kind: h.kind,
         points: Number(h.points),
         status: String(h.status),
@@ -234,7 +264,10 @@ export async function getRewardsSummary(userId: string): Promise<RewardsSummary>
   }
 }
 
-export function referralLink(code: string, origin = "https://zooka-ai.com"): string {
+export function referralLink(
+  code: string,
+  origin = "https://zooka-ai.com"
+): string {
   return `${origin}/r/${code}`;
 }
 
@@ -248,7 +281,9 @@ export async function awardFirstTask(input: {
   organizationId: string;
 }): Promise<void> {
   const settings = await readSettings();
-  if (!settings.programEnabled) return;
+  if (!settings.programEnabled) {
+    return;
+  }
 
   await award({
     userId: input.userId,
@@ -265,9 +300,13 @@ export async function awardFirstTask(input: {
       ORDER BY "createdAt" ASC LIMIT 1
     `)) as unknown as Array<{ code: string }>;
     const code = rows?.[0]?.code;
-    if (!code) return;
+    if (!code) {
+      return;
+    }
     const referrerId = await resolveReferralCode(code);
-    if (!referrerId || referrerId === input.userId) return;
+    if (!referrerId || referrerId === input.userId) {
+      return;
+    }
     await award({
       userId: referrerId,
       organizationId: input.organizationId,
@@ -291,7 +330,9 @@ export async function awardFirstTask(input: {
  */
 export async function onInviteeVerified(inviteeUserId: string): Promise<void> {
   const settings = await readSettings();
-  if (!settings.programEnabled) return;
+  if (!settings.programEnabled) {
+    return;
+  }
 
   try {
     const released = (await adminDb().execute(sql`
@@ -303,7 +344,9 @@ export async function onInviteeVerified(inviteeUserId: string): Promise<void> {
     `)) as unknown as Array<{ userId: string }>;
 
     const referrerId = released?.[0]?.userId;
-    if (!referrerId) return;
+    if (!referrerId) {
+      return;
+    }
 
     const counted = (await adminDb().execute(sql`
       SELECT count(DISTINCT "referredUserId")::int AS n

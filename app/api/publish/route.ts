@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
-import { verifyMcpKey, touchMcpKey } from "@/lib/db/mcp-keys";
-import { enqueuePublish, listRecentPublishes, settlePublish } from "@/lib/db/publish-queue";
+import { touchMcpKey, verifyMcpKey } from "@/lib/db/mcp-keys";
+import {
+  enqueuePublish,
+  listRecentPublishes,
+  settlePublish,
+} from "@/lib/db/publish-queue";
 import { dispatchPublish } from "@/lib/publish/dispatch";
 
 /**
@@ -8,14 +12,23 @@ import { dispatchPublish } from "@/lib/publish/dispatch";
  * والتكرار محكوم بـ externalId، وفشل المزوّد يُحفظ لا يُخفى.
  */
 
-const CHANNELS = new Set(["facebook", "instagram", "tiktok", "x", "linkedin", "snapchat"]);
+const CHANNELS = new Set([
+  "facebook",
+  "instagram",
+  "tiktok",
+  "x",
+  "linkedin",
+  "snapchat",
+]);
 
 function unauthorized(message: string) {
   return NextResponse.json({ error: message }, { status: 401 });
 }
 
 export async function GET(request: Request) {
-  const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  const token = (request.headers.get("authorization") ?? "")
+    .replace(/^Bearer\s+/i, "")
+    .trim();
   const key = token ? await verifyMcpKey(token) : null;
   if (!key) {
     return unauthorized("invalid_api_key");
@@ -25,12 +38,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  const token = (request.headers.get("authorization") ?? "")
+    .replace(/^Bearer\s+/i, "")
+    .trim();
   const key = token ? await verifyMcpKey(token) : null;
   if (!key) {
     return unauthorized("invalid_api_key");
   }
-  void touchMcpKey(key.keyId);
+  touchMcpKey(key.keyId);
 
   let payload: {
     channel?: string;
@@ -77,7 +92,11 @@ export async function POST(request: Request) {
   });
 
   if (result.ok) {
-    await settlePublish({ id: row.id, providerId: result.providerId, status: "sent" });
+    await settlePublish({
+      id: row.id,
+      providerId: result.providerId,
+      status: "sent",
+    });
     return NextResponse.json({
       accepted: true,
       id: row.id,

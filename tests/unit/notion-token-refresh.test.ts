@@ -50,21 +50,21 @@ vi.mock("@/lib/studio/outbound-guard", () => ({
       : fetchReads(url, init),
 }));
 
-import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 import { connectorRead } from "@/lib/agents/worker-tools/connectors";
+import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 import {
   decryptTokens,
   encryptTokens,
   type IntegrationTokens,
 } from "@/lib/integrations/catalog";
 import {
-  notionOAuthMetadata,
-  readWithNotionRefresh,
-} from "@/lib/integrations/notion/token-refresh";
-import {
   runConnectorOperation,
   verifyConnectorConnection,
 } from "@/lib/integrations/connectors/execute";
+import {
+  notionOAuthMetadata,
+  readWithNotionRefresh,
+} from "@/lib/integrations/notion/token-refresh";
 import { checkIntegrationReadiness } from "@/lib/integrations/readiness";
 
 const workspace = "workspace-a";
@@ -237,7 +237,7 @@ test("refreshes a grant at its exact expiration without sending the expired toke
 });
 
 test("leaves successful undated, pasted and legacy grants alone, and never refreshes a 403", async () => {
-  const cases: Array<[IntegrationTokens, number]> = [
+  const cases: [IntegrationTokens, number][] = [
     [original, 200],
     [original, 403],
     [{ accessToken: "fixture-pasted" }, 401],
@@ -274,7 +274,9 @@ test("deduplicates parallel renewal and reuses a grant already rotated by anothe
 
 test("marks only a definitive invalid refresh grant as expired and stops repeat use", async () => {
   await seed(original);
-  await expect(checkIntegrationReadiness(workspace, "notion")).resolves.toMatchObject({
+  await expect(
+    checkIntegrationReadiness(workspace, "notion")
+  ).resolves.toMatchObject({
     connected: true,
     verified: false,
   });
@@ -288,7 +290,9 @@ test("marks only a definitive invalid refresh grant as expired and stops repeat 
   expect(row.status).toBe("expired");
   expect(row.tokens.notionRefreshRejected).toBe(true);
   expect(row.tokens.refreshToken).toBeUndefined();
-  await expect(checkIntegrationReadiness(workspace, "notion")).resolves.toMatchObject({
+  await expect(
+    checkIntegrationReadiness(workspace, "notion")
+  ).resolves.toMatchObject({
     connected: false,
     verified: false,
   });
@@ -497,15 +501,20 @@ test("connection lookup failure is a structured result with no provider call", a
   expect(fetchReads).not.toHaveBeenCalled();
 });
 
-test.each(["", "not-a-date"])("refreshes malformed explicit expiry before sending a read: %s", async (expiresAt) => {
-  const grant = { ...original, expiresAt };
-  await seed(grant);
-  guardedFetch.mockResolvedValueOnce(Response.json(rotated));
-  const send = vi.fn().mockResolvedValue({ status: 200 });
-  expect(await readWithNotionRefresh(connectionScope, grant, send)).toEqual({ status: 200 });
-  expect(send.mock.calls).toEqual([[rotated.access_token]]);
-  expect(guardedFetch).toHaveBeenCalledTimes(1);
-});
+test.each(["", "not-a-date"])(
+  "refreshes malformed explicit expiry before sending a read: %s",
+  async (expiresAt) => {
+    const grant = { ...original, expiresAt };
+    await seed(grant);
+    guardedFetch.mockResolvedValueOnce(Response.json(rotated));
+    const send = vi.fn().mockResolvedValue({ status: 200 });
+    expect(await readWithNotionRefresh(connectionScope, grant, send)).toEqual({
+      status: 200,
+    });
+    expect(send.mock.calls).toEqual([[rotated.access_token]]);
+    expect(guardedFetch).toHaveBeenCalledTimes(1);
+  }
+);
 
 test("malformed explicit expiry without a refresh grant requires reconnection before a read", async () => {
   const grant: IntegrationTokens = {
@@ -514,7 +523,9 @@ test("malformed explicit expiry without a refresh grant requires reconnection be
     expiresAt: "not-a-date",
   };
   const send = vi.fn();
-  await expect(readWithNotionRefresh(connectionScope, grant, send)).rejects.toMatchObject({ kind: "reconnect" });
+  await expect(
+    readWithNotionRefresh(connectionScope, grant, send)
+  ).rejects.toMatchObject({ kind: "reconnect" });
   expect(send).not.toHaveBeenCalled();
   expect(guardedFetch).not.toHaveBeenCalled();
 });

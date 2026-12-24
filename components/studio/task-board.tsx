@@ -16,8 +16,10 @@ import {
   taskStages,
 } from "@/lib/studio-tools";
 import styles from "./studio.module.css";
+import { useStudioConfirmation } from "./use-studio-confirmation";
 
 export function TaskBoard() {
+  const { confirmation, requestConfirmation } = useStudioConfirmation();
   const [tasks, setTasks] = useState<LocalTask[]>([]);
   const [ready, setReady] = useState(false);
   const [title, setTitle] = useState("");
@@ -74,8 +76,9 @@ export function TaskBoard() {
     }
   };
   const move = (id: string, stage: TaskStage) => {
-    if (save(tasks.map((t) => (t.id === id ? { ...t, stage } : t))))
+    if (save(tasks.map((t) => (t.id === id ? { ...t, stage } : t)))) {
       setMessage("حُدّثت حالة المهمة.");
+    }
   };
   const download = () => {
     const text = [
@@ -101,6 +104,7 @@ export function TaskBoard() {
   );
   return (
     <>
+      {confirmation}
       <header className={styles.pageHeading}>
         <span className={styles.eyebrow}>
           <ClipboardList size={16} /> من الفكرة إلى الإنجاز
@@ -180,9 +184,7 @@ export function TaskBoard() {
           <Download size={16} /> تنزيل المهام
         </button>
       </div>
-      {!ready ? (
-        <p>جارٍ قراءة المهام…</p>
-      ) : (
+      {ready ? (
         <div className={styles.taskBoard}>
           {taskStages.map((stage) => (
             <section
@@ -216,8 +218,12 @@ export function TaskBoard() {
                         aria-label={`حذف المهمة ${task.title}`}
                         className={styles.iconButton}
                         onClick={() => {
-                          if (window.confirm(`حذف المهمة «${task.title}»؟`))
-                            save(tasks.filter((t) => t.id !== task.id));
+                          requestConfirmation({
+                            message: `حذف المهمة «${task.title}»؟`,
+                            label: "حذف",
+                            accept: () =>
+                              save(tasks.filter((t) => t.id !== task.id)),
+                          });
                         }}
                         type="button"
                       >
@@ -260,6 +266,8 @@ export function TaskBoard() {
             </section>
           ))}
         </div>
+      ) : (
+        <p>جارٍ قراءة المهام…</p>
       )}
     </>
   );

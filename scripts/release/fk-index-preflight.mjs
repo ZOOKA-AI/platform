@@ -9,13 +9,22 @@ export function parseFkIndexes(text) {
   const keys = new Set();
   return text.split("--> statement-breakpoint").map((part) => {
     const statement = part.replace(/^\s*--[^\n]*$/gm, "").trim();
-    const match = /^CREATE INDEX CONCURRENTLY IF NOT EXISTS "(\w+)" ON public\."(\w+)" \(("\w+"(?:, "\w+")*)\);$/.exec(statement);
-    if (!match) throw new Error("Unexpected SQL in the concurrent FK index migration");
+    const match =
+      /^CREATE INDEX CONCURRENTLY IF NOT EXISTS "(\w+)" ON public\."(\w+)" \(("\w+"(?:, "\w+")*)\);$/.exec(
+        statement
+      );
+    if (!match) {
+      throw new Error("Unexpected SQL in the concurrent FK index migration");
+    }
     const [, name, table, list] = match;
     const columns = list.split(", ").map((column) => column.slice(1, -1));
     const key = `${table}:${[...columns].sort().join(",")}`;
-    if ([name, table, ...columns].some((id) => id.length > 63) ||
-        new Set(columns).size !== columns.length || names.has(name) || keys.has(key)) {
+    if (
+      [name, table, ...columns].some((id) => id.length > 63) ||
+      new Set(columns).size !== columns.length ||
+      names.has(name) ||
+      keys.has(key)
+    ) {
       throw new Error(`Invalid or duplicated FK index target: ${name}`);
     }
     names.add(name);
@@ -54,10 +63,21 @@ async function inspect(sql, { name, table, columns }) {
         AND relname = ${name}) AS taken,
       (SELECT name FROM indexes WHERE NOT valid AND (covers OR name = ${name}) ORDER BY name LIMIT 1) AS invalid,
       (SELECT name FROM indexes WHERE covers AND valid ORDER BY (name = ${name}) DESC, name LIMIT 1) AS covering`;
-  const status = !row.kind ? "missing_table" : row.kind !== "r" ? "unsupported_table"
-    : row.ncols !== columns.length ? "missing_column" : !row.fk ? "missing_foreign_key"
-    : row.invalid ? "invalid_index" : row.taken && row.covering !== name ? "name_conflict"
-    : row.covering ? "covered" : "create";
+  const status = row.kind
+    ? row.kind === "r"
+      ? row.ncols === columns.length
+        ? row.fk
+          ? row.invalid
+            ? "invalid_index"
+            : row.taken && row.covering !== name
+              ? "name_conflict"
+              : row.covering
+                ? "covered"
+                : "create"
+          : "missing_foreign_key"
+        : "missing_column"
+      : "unsupported_table"
+    : "missing_table";
   return { table, columns, name, status, index: row.invalid ?? row.covering };
 }
 
@@ -65,15 +85,21 @@ async function inspect(sql, { name, table, columns }) {
 export function preflightFkIndexes(sql, targets) {
   return sql.begin("isolation level repeatable read read only", async (tx) => {
     const rows = [];
-    for (const target of targets) rows.push(await inspect(tx, target));
+    for (const target of targets) {
+      rows.push(await inspect(tx, target));
+    }
     return rows;
   });
 }
 
 export function requireCompatible(rows) {
-  const blocked = rows.filter(({ status }) => status !== "covered" && status !== "create");
+  const blocked = rows.filter(
+    ({ status }) => status !== "covered" && status !== "create"
+  );
   if (blocked.length) {
-    throw new Error(`FK index preflight blocked: ${blocked.map((r) => `${r.name}:${r.status}${r.index ? ` (${r.index})` : ""}`).join(", ")}`);
+    throw new Error(
+      `FK index preflight blocked: ${blocked.map((r) => `${r.name}:${r.status}${r.index ? ` (${r.index})` : ""}`).join(", ")}`
+    );
   }
 }
 
@@ -90,7 +116,9 @@ export async function applyFkIndexes(sql, targets) {
     await sql.unsafe(target.statement); // CONCURRENTLY must be outside a transaction.
     const result = await inspect(sql, target);
     requireCompatible([result]);
-    if (result.status !== "covered") throw new Error(`No valid index after build: ${target.name}`);
+    if (result.status !== "covered") {
+      throw new Error(`No valid index after build: ${target.name}`);
+    }
   }
   return { covered, attempted: targets.length - covered };
 }

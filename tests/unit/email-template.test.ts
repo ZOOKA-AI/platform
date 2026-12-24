@@ -6,7 +6,9 @@ describe("mail shell", () => {
   const html = renderShell("عنوان", "<p>نص</p>", "ar", "https://zooka-ai.com");
 
   it("uses the 2x email logo on the canonical host, with a visible plate", () => {
-    expect(html).toContain('src="https://zooka-ai.com/images/zooka-email-logo.png"');
+    expect(html).toContain(
+      'src="https://zooka-ai.com/images/zooka-email-logo.png"'
+    );
     expect(html).toContain("display:block");
     expect(html).toContain("background:#16213a");
     // the old asset read as an empty dark tile inside the dark card

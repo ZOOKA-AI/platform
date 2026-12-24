@@ -11,6 +11,7 @@ export async function getSuggestions({ documentId }: { documentId: string }) {
   const suggestions = await getSuggestionsByDocumentId({
     documentId,
     organizationId: context.organizationId,
+    userId: context.user.id,
   });
   return suggestions ?? [];
 }

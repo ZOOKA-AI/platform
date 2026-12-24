@@ -3,21 +3,24 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { saveIntegrationConnection } from "@/lib/integrations/catalog";
+import { lovableTokenMetadata } from "@/lib/integrations/lovable/token-refresh";
+import { notionOAuthMetadata } from "@/lib/integrations/notion/token-refresh";
 import {
   APP_CONNECT,
   type AppConnectProviderId,
   appConnectStateKey,
-  oauthTokenMetadata,
   createPkceVerifier,
   getAppConnectClient,
   normalizeShopDomain,
+  oauthTokenMetadata,
   pkceChallengeFor,
   verifyShopifyHmac,
 } from "@/lib/integrations/oauth/app-connect";
-import { lovableTokenMetadata } from "@/lib/integrations/lovable/token-refresh";
 import { getOAuthStateSecret } from "@/lib/integrations/oauth/config";
-import { notionOAuthMetadata } from "@/lib/integrations/notion/token-refresh";
-import { applyReturnTo, rememberReturnTo } from "@/lib/integrations/oauth/return-to";
+import {
+  applyReturnTo,
+  rememberReturnTo,
+} from "@/lib/integrations/oauth/return-to";
 import {
   createOAuthState,
   oauthCookiePath,
@@ -46,11 +49,17 @@ function clearState(response: NextResponse, provider: string) {
 }
 
 /** Step 1: the Connect button. Sends the admin to the provider's consent screen. */
-export async function startAppConnect(request: Request, provider: AppConnectProviderId) {
+export async function startAppConnect(
+  request: Request,
+  provider: AppConnectProviderId
+) {
   const origin = new URL(request.url).origin;
   const context = await requireWorkspaceRole("admin");
   if (!context || context.user.type !== "regular") {
-    return NextResponse.json({ error: "Workspace admin access required." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Workspace admin access required." },
+      { status: 403 }
+    );
   }
   const entitlements = await getWorkspaceEntitlements(context.organizationId);
   if (!entitlements.canConnectIntegrations) {
@@ -68,7 +77,9 @@ export async function startAppConnect(request: Request, provider: AppConnectProv
   let shop: string | null = null;
   if (definition.needsShop) {
     shop = normalizeShopDomain(new URL(request.url).searchParams.get("shop"));
-    if (!shop) return settings(origin, provider, "shop_required");
+    if (!shop) {
+      return settings(origin, provider, "shop_required");
+    }
   }
 
   // The PKCE verifier rides inside the signed, httpOnly state cookie; only its hash leaves.
@@ -102,7 +113,9 @@ function readCookie(request: Request, name: string): string | undefined {
   const header = request.headers.get("cookie") ?? "";
   for (const part of header.split(";")) {
     const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
+    if (key === name) {
+      return decodeURIComponent(rest.join("="));
+    }
   }
   return undefined;
 }
@@ -114,27 +127,43 @@ function readCookie(request: Request, name: string): string | undefined {
  * token reads the account. Only then is it saved, encrypted, in the same shape
  * as a pasted token.
  */
-export async function finishAppConnect(request: Request, provider: AppConnectProviderId) {
+export async function finishAppConnect(
+  request: Request,
+  provider: AppConnectProviderId
+) {
   const url = new URL(request.url);
   const origin = url.origin;
   const fail = (outcome: string) =>
-    applyReturnTo(clearState(settings(origin, provider, outcome), provider), request, provider, false);
+    applyReturnTo(
+      clearState(settings(origin, provider, outcome), provider),
+      request,
+      provider,
+      false
+    );
 
   const definition = APP_CONNECT[provider];
   const client = getAppConnectClient(provider, origin);
   const secret = getOAuthStateSecret();
-  if (!client || !secret) return fail("unavailable");
+  if (!client || !secret) {
+    return fail("unavailable");
+  }
 
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
-  if (url.searchParams.get("error") || !code || !state) return fail("error");
+  if (url.searchParams.get("error") || !code || !state) {
+    return fail("error");
+  }
 
   let shop: string | null = null;
   if (definition.needsShop) {
     const raw = url.searchParams.get("shop");
     shop = normalizeShopDomain(raw);
-    if (!shop || shop !== raw) return fail("error");
-    if (!verifyShopifyHmac(url.searchParams, client.clientSecret)) return fail("error");
+    if (!shop || shop !== raw) {
+      return fail("error");
+    }
+    if (!verifyShopifyHmac(url.searchParams, client.clientSecret)) {
+      return fail("error");
+    }
   }
 
   const verified = readOAuthState(
@@ -143,8 +172,12 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
     state,
     secret
   );
-  if (!verified) return fail("error");
-  if (definition.pkce && !verified.codeVerifier) return fail("error");
+  if (!verified) {
+    return fail("error");
+  }
+  if (definition.pkce && !verified.codeVerifier) {
+    return fail("error");
+  }
 
   // The admin who started the flow must be the one finishing it, in the same workspace.
   const context = await requireWorkspaceRole("admin");
@@ -158,7 +191,11 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
 
   let credential: string | null = null;
   let tokenMetadata:
-    | { refreshToken?: string; expiresAt: string | null; oauthRedirectUri?: string }
+    | {
+        refreshToken?: string;
+        expiresAt: string | null;
+        oauthRedirectUri?: string;
+      }
     | undefined;
   try {
     const exchange = definition.tokenRequest({
@@ -172,17 +209,29 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
-    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    const payload = (await response.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
     credential = response.ok ? definition.credentialFrom(payload, shop) : null;
-    if (credential && provider === "notion") tokenMetadata = notionOAuthMetadata(payload);
-    if (credential && provider === "lovable") tokenMetadata = lovableTokenMetadata(payload);
+    if (credential && provider === "notion") {
+      tokenMetadata = notionOAuthMetadata(payload);
+    }
+    if (credential && provider === "lovable") {
+      tokenMetadata = lovableTokenMetadata(payload);
+    }
     if (credential && definition.refreshRequest) {
-      tokenMetadata = { ...oauthTokenMetadata(payload), oauthRedirectUri: client.redirectUri };
+      tokenMetadata = {
+        ...oauthTokenMetadata(payload),
+        oauthRedirectUri: client.redirectUri,
+      };
     }
   } catch {
     return fail("error");
   }
-  if (!credential) return fail("token_failed");
+  if (!credential) {
+    return fail("token_failed");
+  }
 
   // Prove the token works before calling it connected (readiness is computed, not declared).
   const tokenProvider = TOKEN_PROVIDERS[provider];
@@ -199,7 +248,13 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
         ...tokenProvider.auth(credential),
         Accept: "application/json",
         "User-Agent": "zooka-ai",
-        ...(isPost ? { "Content-Type": tokenProvider.validateContentType ?? "application/x-www-form-urlencoded" } : {}),
+        ...(isPost
+          ? {
+              "Content-Type":
+                tokenProvider.validateContentType ??
+                "application/x-www-form-urlencoded",
+            }
+          : {}),
       },
       ...(isPost && tokenProvider.validateBody
         ? { body: tokenProvider.validateBody(credential) }
@@ -207,8 +262,12 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) return fail("token_failed");
-    account = tokenProvider.describe((await response.json()) as Record<string, unknown>);
+    if (!response.ok) {
+      return fail("token_failed");
+    }
+    account = tokenProvider.describe(
+      (await response.json()) as Record<string, unknown>
+    );
   } catch {
     return fail("token_failed");
   }
@@ -217,15 +276,28 @@ export async function finishAppConnect(request: Request, provider: AppConnectPro
     await saveIntegrationConnection({
       workspaceId: verified.organizationId,
       providerId: provider,
-      tokens: { accessToken: credential, tokenType: "bearer", connectedVia: "oauth", ...account.extra, ...tokenMetadata },
+      tokens: {
+        accessToken: credential,
+        tokenType: "bearer",
+        connectedVia: "oauth",
+        ...account.extra,
+        ...tokenMetadata,
+      },
       scopes: definition.scopes,
       displayName: account.accountName,
       connectedBy: verified.userId,
-      expiresAt: tokenMetadata?.expiresAt ? new Date(tokenMetadata.expiresAt) : null,
+      expiresAt: tokenMetadata?.expiresAt
+        ? new Date(tokenMetadata.expiresAt)
+        : null,
     });
   } catch {
     return fail("storage_failed");
   }
 
-  return applyReturnTo(clearState(settings(origin, provider, "success"), provider), request, provider, true);
+  return applyReturnTo(
+    clearState(settings(origin, provider, "success"), provider),
+    request,
+    provider,
+    true
+  );
 }

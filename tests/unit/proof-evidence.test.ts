@@ -68,7 +68,7 @@ describe("ZOOKA Proof: a create or update must return something checkable", () =
 
 describe("ledger records proof without logging the reference", () => {
   it("adds proof to the entry and keeps the path out of the log line", async () => {
-    const lines: Array<Record<string, unknown>> = [];
+    const lines: Record<string, unknown>[] = [];
     const ledger = createExecutionLedger({ log: (line) => lines.push(line) });
     const tools = ledger.wrapTools({
       generateImage: {

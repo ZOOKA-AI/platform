@@ -1,12 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import {
-  AD_CATEGORIES,
-  activeAdvertisers,
-  matchesAdQuery,
-} from "@/lib/ads";
+import { AD_CATEGORIES, activeAdvertisers, matchesAdQuery } from "@/lib/ads";
 
 /**
  * Sponsor showcase: square 3D tiles that float in a slow, staggered rhythm
@@ -34,7 +31,7 @@ export function AdShowcase({ lang }: { lang: "ar" | "en" }) {
     >
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="font-bold text-lg">
+          <h2 className="text-lg font-bold">
             {ar ? "واجهة الشركاء والمعلنين" : "Partners & sponsors"}
           </h2>
           <p className="text-muted-foreground text-sm">
@@ -48,9 +45,11 @@ export function AdShowcase({ lang }: { lang: "ar" | "en" }) {
             {ar ? "ابحث عن خدمة أو شركة" : "Search a service or company"}
           </span>
           <input
-            className="w-full rounded-full border bg-background/80 px-4 py-2 text-sm outline-none transition-shadow zk-search"
+            className="bg-background/80 zk-search w-full rounded-full border px-4 py-2 text-sm transition-shadow outline-none"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={ar ? "ابحث: سيارات، عقارات…" : "Search: cars, real estate…"}
+            placeholder={
+              ar ? "ابحث: سيارات، عقارات…" : "Search: cars, real estate…"
+            }
             type="search"
             value={query}
           />
@@ -75,22 +74,24 @@ export function AdShowcase({ lang }: { lang: "ar" | "en" }) {
                 : {})}
             >
               {advertiser ? (
-                // biome-ignore lint/performance/noImgElement: sponsor logos are external, sized by CSS.
-                <img
+                <Image
                   alt={advertiser.name}
-                  className="max-h-16 max-w-[80%] object-contain"
+                  className="h-auto max-h-16 w-auto max-w-[80%] object-contain"
+                  height={64}
                   loading="lazy"
                   src={advertiser.logoUrl}
+                  unoptimized
+                  width={64}
                 />
               ) : (
                 <span aria-hidden className="text-3xl">
                   {category.icon}
                 </span>
               )}
-              <span className="font-semibold text-sm">
+              <span className="text-sm font-semibold">
                 {advertiser?.name ?? category.name[lang]}
               </span>
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-muted-foreground text-[11px]">
                 {advertiser
                   ? ar
                     ? "شريك معلن"
@@ -103,7 +104,7 @@ export function AdShowcase({ lang }: { lang: "ar" | "en" }) {
           </li>
         ))}
         {tiles.length === 0 && (
-          <li className="col-span-full py-6 text-center text-muted-foreground text-sm">
+          <li className="text-muted-foreground col-span-full py-6 text-center text-sm">
             {ar ? "لا توجد نتائج بعد." : "No results yet."}
           </li>
         )}

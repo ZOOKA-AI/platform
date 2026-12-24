@@ -1,55 +1,31 @@
 {
   "primary_unscoped": {
     "BlogPost": {
-      "privileges": [
-        "SELECT",
-        "INSERT",
-        "UPDATE"
-      ],
+      "privileges": ["SELECT", "INSERT", "UPDATE"],
       "source": "lib/blog/store.ts"
     },
     "Project": {
-      "privileges": [
-        "SELECT",
-        "INSERT",
-        "UPDATE"
-      ],
+      "privileges": ["SELECT", "INSERT", "UPDATE"],
       "source": "lib/db/projects.ts"
     },
     "token_wallets": {
-      "privileges": [
-        "SELECT",
-        "INSERT",
-        "UPDATE"
-      ],
+      "privileges": ["SELECT", "INSERT", "UPDATE"],
       "source": "lib/db/token-wallets.ts"
     },
     "token_grants": {
-      "privileges": [
-        "SELECT",
-        "INSERT"
-      ],
+      "privileges": ["SELECT", "INSERT"],
       "source": "lib/db/token-wallets.ts"
     },
     "CreditLedger": {
-      "privileges": [
-        "SELECT",
-        "INSERT"
-      ],
+      "privileges": ["SELECT", "INSERT"],
       "source": "lib/saas/credits.ts"
     },
     "AgentSchedule": {
-      "privileges": [
-        "SELECT",
-        "UPDATE"
-      ],
+      "privileges": ["SELECT", "UPDATE"],
       "source": "lib/agents/schedule.ts materialiseDueSchedules"
     },
     "AgentTask": {
-      "privileges": [
-        "SELECT",
-        "INSERT"
-      ],
+      "privileges": ["SELECT", "INSERT"],
       "source": "lib/agents/schedule.ts materialiseDueSchedules"
     }
   },
@@ -152,108 +128,34 @@
     "usage_counter"
   ],
   "service_mutations": {
-    "User": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "Organization": [
-      "INSERT"
-    ],
-    "OrganizationMember": [
-      "INSERT"
-    ],
-    "Subscription": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "PasswordResetToken": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "EmailVerificationToken": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "PhoneOtp": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "GuestUsage": [
-      "INSERT",
-      "UPDATE",
-      "DELETE"
-    ],
-    "EmailSuppression": [
-      "INSERT"
-    ],
-    "ReferralProfile": [
-      "INSERT"
-    ],
-    "ReferralInvite": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "RewardLedger": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "GrowthSettings": [
-      "UPDATE"
-    ],
-    "GrowthAudit": [
-      "INSERT"
-    ],
-    "LaunchTestingClaim": [
-      "INSERT"
-    ],
-    "MailAddress": [
-      "INSERT"
-    ],
-    "MailMessage": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "MailDraft": [
-      "INSERT"
-    ],
-    "MailAudit": [
-      "INSERT"
-    ],
-    "SupportConversation": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "SupportMessage": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "WebhookEvent": [
-      "INSERT",
-      "UPDATE",
-      "DELETE"
-    ],
-    "WebhookRateBucket": [
-      "INSERT",
-      "UPDATE",
-      "DELETE"
-    ],
-    "mcp_api_key": [
-      "UPDATE"
-    ],
-    "PlatformFlag": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "PlatformAuditLog": [
-      "INSERT"
-    ],
-    "usage_counter": [
-      "INSERT",
-      "UPDATE"
-    ],
-    "integration_audit": [
-      "INSERT"
-    ]
+    "User": ["INSERT", "UPDATE"],
+    "Organization": ["INSERT"],
+    "OrganizationMember": ["INSERT"],
+    "Subscription": ["INSERT", "UPDATE"],
+    "PasswordResetToken": ["INSERT", "UPDATE"],
+    "EmailVerificationToken": ["INSERT", "UPDATE"],
+    "PhoneOtp": ["INSERT", "UPDATE"],
+    "GuestUsage": ["INSERT", "UPDATE", "DELETE"],
+    "EmailSuppression": ["INSERT"],
+    "ReferralProfile": ["INSERT"],
+    "ReferralInvite": ["INSERT", "UPDATE"],
+    "RewardLedger": ["INSERT", "UPDATE"],
+    "GrowthSettings": ["UPDATE"],
+    "GrowthAudit": ["INSERT"],
+    "LaunchTestingClaim": ["INSERT"],
+    "MailAddress": ["INSERT"],
+    "MailMessage": ["INSERT", "UPDATE"],
+    "MailDraft": ["INSERT"],
+    "MailAudit": ["INSERT"],
+    "SupportConversation": ["INSERT", "UPDATE"],
+    "SupportMessage": ["INSERT", "UPDATE"],
+    "WebhookEvent": ["INSERT", "UPDATE", "DELETE"],
+    "WebhookRateBucket": ["INSERT", "UPDATE", "DELETE"],
+    "mcp_api_key": ["UPDATE"],
+    "PlatformFlag": ["INSERT", "UPDATE"],
+    "PlatformAuditLog": ["INSERT"],
+    "usage_counter": ["INSERT", "UPDATE"],
+    "integration_audit": ["INSERT"]
   },
   "service_select_reason": "Explicit application inventory for admin reporting and existing service backup endpoint. No legacy/future table default grants.",
   "known_limitations": [

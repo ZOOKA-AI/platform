@@ -18,7 +18,11 @@
  */
 import Stripe from "stripe";
 
-import { CREDITS_PER_USD, creditsForUsd, findPack } from "@/lib/saas/credit-packs";
+import {
+  CREDITS_PER_USD,
+  creditsForUsd,
+  findPack,
+} from "@/lib/saas/credit-packs";
 
 export const TOPUP_METADATA_KIND = "credit_topup";
 
@@ -45,11 +49,16 @@ export function topupTestConfigured() {
 export function topupConfigProblem(): string | null {
   const key = process.env.STRIPE_SECRET_KEY_TEST?.trim() ?? "";
   if (!testKey()) {
-    const prefix = /^(sk_test|rk_test|sk_live|rk_live|pk_test|pk_live|whsec)_/.exec(key)?.[1];
+    const prefix =
+      /^(sk_test|rk_test|sk_live|rk_live|pk_test|pk_live|whsec)_/.exec(
+        key
+      )?.[1];
     return `test_key_${prefix ?? (key ? "unrecognized" : "missing")}`;
   }
   if (!webhookSecret()) {
-    return (process.env.STRIPE_WEBHOOK_SECRET_TEST ?? "").trim() ? "webhook_secret_unrecognized" : "webhook_secret_missing";
+    return (process.env.STRIPE_WEBHOOK_SECRET_TEST ?? "").trim()
+      ? "webhook_secret_unrecognized"
+      : "webhook_secret_missing";
   }
   return null;
 }
@@ -57,7 +66,9 @@ export function topupConfigProblem(): string | null {
 /** The test-mode client. There is deliberately no fallback to the live key. */
 export function getTopupStripe() {
   const key = testKey();
-  if (!key) throw new Error("Stripe test credentials unavailable");
+  if (!key) {
+    throw new Error("Stripe test credentials unavailable");
+  }
   return new Stripe(key, { timeout: 45_000, maxNetworkRetries: 2 });
 }
 
@@ -66,13 +77,13 @@ export function topupLedgerKey(sessionId: string) {
   return `stripe:topup:${sessionId}`;
 }
 
-export type TopupPlan = {
+export interface TopupPlan {
   packId: string;
   usd: number;
   credits: number;
   /** Stripe amount in the currency's smallest unit. */
   amount: number;
-};
+}
 
 /** Resolves a pack id into what will be charged and what will be granted. */
 export function planTopup(packId: unknown): TopupPlan | null {
@@ -95,7 +106,7 @@ export function topupDescription(plan: TopupPlan) {
   return `${plan.credits.toLocaleString("en-US")} ZOOKA Credits (${CREDITS_PER_USD} credits per USD)`;
 }
 
-export type GrantedTopup = {
+export interface GrantedTopup {
   organizationId: string;
   credits: number;
   key: string;
@@ -103,7 +114,7 @@ export type GrantedTopup = {
   packId: string | null;
   amountTotal: number | null;
   currency: string | null;
-};
+}
 
 /**
  * Reads a completed checkout session into a grant, or null when the event is not a credit
@@ -119,19 +130,33 @@ export function topupFromSession(session: {
   amount_total?: number | null;
   currency?: string | null;
   /** Present when Adaptive Pricing let the buyer pay in a local currency (e.g. AED). */
-  currency_conversion?: { amount_total?: number | null; source_currency?: string | null } | null;
+  currency_conversion?: {
+    amount_total?: number | null;
+    source_currency?: string | null;
+  } | null;
 }): GrantedTopup | null {
   const metadata = session.metadata ?? {};
   if (metadata.kind !== TOPUP_METADATA_KIND) {
     return null;
   }
-  if (session.payment_status !== "paid" || session.mode !== "payment" || session.livemode !== false || !session.id) {
+  if (
+    session.payment_status !== "paid" ||
+    session.mode !== "payment" ||
+    session.livemode !== false ||
+    !session.id
+  ) {
     return null;
   }
   const organizationId = metadata.organizationId?.trim();
   const plan = planTopup(metadata.pack);
-  if (!organizationId || session.client_reference_id !== organizationId || metadata.testMode !== "true" ||
-      !plan || metadata.credits !== String(plan.credits) || !paidPlanAmount(session, plan.amount)) {
+  if (
+    !organizationId ||
+    session.client_reference_id !== organizationId ||
+    metadata.testMode !== "true" ||
+    !plan ||
+    metadata.credits !== String(plan.credits) ||
+    !paidPlanAmount(session, plan.amount)
+  ) {
     return null;
   }
   return {
@@ -153,7 +178,10 @@ function paidPlanAmount(
   session: {
     amount_total?: number | null;
     currency?: string | null;
-    currency_conversion?: { amount_total?: number | null; source_currency?: string | null } | null;
+    currency_conversion?: {
+      amount_total?: number | null;
+      source_currency?: string | null;
+    } | null;
   },
   amount: number
 ) {
@@ -161,7 +189,9 @@ function paidPlanAmount(
     return session.amount_total === amount;
   }
   const conversion = session.currency_conversion;
-  return conversion?.source_currency === "usd" && conversion.amount_total === amount;
+  return (
+    conversion?.source_currency === "usd" && conversion.amount_total === amount
+  );
 }
 
 const TEST_SESSION_ID = /^cs_test_[A-Za-z0-9]{10,200}$/;
@@ -178,37 +208,64 @@ export async function settleTopupSession(
   input: { sessionId: unknown; organizationId: string },
   deps: {
     retrieve?: (id: string) => Promise<Parameters<typeof topupFromSession>[0]>;
-    grant?: (grant: GrantedTopup) => Promise<{ ok: boolean; balance: number; duplicate?: boolean }>;
+    grant?: (
+      grant: GrantedTopup
+    ) => Promise<{ ok: boolean; balance: number; duplicate?: boolean }>;
   } = {}
 ): Promise<TopupSettlement> {
-  if (typeof input.sessionId !== "string" || !TEST_SESSION_ID.test(input.sessionId)) {
+  if (
+    typeof input.sessionId !== "string" ||
+    !TEST_SESSION_ID.test(input.sessionId)
+  ) {
     return { status: "invalid" };
   }
   let session: Parameters<typeof topupFromSession>[0];
   try {
     session = deps.retrieve
       ? await deps.retrieve(input.sessionId)
-      : ((await getTopupStripe().checkout.sessions.retrieve(input.sessionId)) as Parameters<typeof topupFromSession>[0]);
+      : ((await getTopupStripe().checkout.sessions.retrieve(
+          input.sessionId
+        )) as Parameters<typeof topupFromSession>[0]);
   } catch (error) {
-    const code = (error as { code?: unknown; type?: unknown })?.code ?? (error as { type?: unknown })?.type ?? "unknown";
-    console.info(JSON.stringify({ msg: "credits.topup.settle", reason: "retrieve_failed", code: String(code).slice(0, 60) }));
+    const code =
+      (error as { code?: unknown; type?: unknown })?.code ??
+      (error as { type?: unknown })?.type ??
+      "unknown";
+    console.info(
+      JSON.stringify({
+        msg: "credits.topup.settle",
+        reason: "retrieve_failed",
+        code: String(code).slice(0, 60),
+      })
+    );
     return { status: "unavailable" };
   }
   if (session.id !== input.sessionId) {
     return { status: "invalid" };
   }
   if (session.payment_status !== "paid") {
-    console.info(JSON.stringify({ msg: "credits.topup.settle", reason: "not_paid", paymentStatus: session.payment_status ?? null }));
+    console.info(
+      JSON.stringify({
+        msg: "credits.topup.settle",
+        reason: "not_paid",
+        paymentStatus: session.payment_status ?? null,
+      })
+    );
     return { status: "pending" };
   }
   const grant = topupFromSession(session);
-  if (!grant || grant.organizationId.toLowerCase() !== input.organizationId.toLowerCase()) {
-    console.info(JSON.stringify({
-      msg: "credits.topup.settle",
-      reason: grant ? "workspace_mismatch" : "not_a_matching_topup",
-      currency: session.currency ?? null,
-      conversionSource: session.currency_conversion?.source_currency ?? null,
-    }));
+  if (
+    !grant ||
+    grant.organizationId.toLowerCase() !== input.organizationId.toLowerCase()
+  ) {
+    console.info(
+      JSON.stringify({
+        msg: "credits.topup.settle",
+        reason: grant ? "workspace_mismatch" : "not_a_matching_topup",
+        currency: session.currency ?? null,
+        conversionSource: session.currency_conversion?.source_currency ?? null,
+      })
+    );
     return { status: "invalid" };
   }
   const grantFn =
@@ -220,12 +277,22 @@ export async function settleTopupSession(
         credits: g.credits,
         key: g.key,
         reference: g.reference,
-        metadata: { pack: g.packId, amount: g.amountTotal, currency: g.currency, mode: "test", via: "return" },
+        metadata: {
+          pack: g.packId,
+          amount: g.amountTotal,
+          currency: g.currency,
+          mode: "test",
+          via: "return",
+        },
       });
     });
   const result = await grantFn(grant).catch(() => null);
   if (!result?.ok) {
     return { status: "unavailable" };
   }
-  return { status: result.duplicate ? "duplicate" : "granted", credits: grant.credits, balance: result.balance };
+  return {
+    status: result.duplicate ? "duplicate" : "granted",
+    credits: grant.credits,
+    balance: result.balance,
+  };
 }

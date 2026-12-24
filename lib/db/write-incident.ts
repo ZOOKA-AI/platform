@@ -10,8 +10,12 @@ const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
  * come from the environment (ALERT_WEBHOOK_AUTH_HEADER / ALERT_WEBHOOK_AUTH_VALUE) and are never
  * logged. An invalid or half-configured pair sends no auth header rather than a malformed one.
  */
-export function alertWebhookHeaders(env: Record<string, string | undefined> = process.env): Record<string, string> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+export function alertWebhookHeaders(
+  env: Record<string, string | undefined> = process.env
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
   const name = env.ALERT_WEBHOOK_AUTH_HEADER?.trim();
   const value = env.ALERT_WEBHOOK_AUTH_VALUE?.trim();
   if (name && value && HEADER_NAME.test(name) && !/[\r\n]/.test(value)) {
@@ -24,7 +28,9 @@ export async function reportReadOnlyWrite(
   error: unknown,
   surface: "chat" | "google_drive"
 ): Promise<boolean> {
-  if (pgError(error).code !== "25006") return false;
+  if (pgError(error).code !== "25006") {
+    return false;
+  }
 
   const event = { event: "database_write_read_only", code: "25006", surface };
   console.error(event.event, event);
@@ -37,11 +43,18 @@ export async function reportReadOnlyWrite(
       const result = await fetch(url, {
         method: "POST",
         headers: alertWebhookHeaders(),
-        body: JSON.stringify({ ...event, text: "ZOOKA database rejected a write (25006)." }),
+        body: JSON.stringify({
+          ...event,
+          text: "ZOOKA database rejected a write (25006).",
+        }),
         redirect: "error",
-        signal: AbortSignal.timeout(2_000),
+        signal: AbortSignal.timeout(2000),
       });
-      if (!result.ok) console.error("Database incident alert rejected", { status: result.status });
+      if (!result.ok) {
+        console.error("Database incident alert rejected", {
+          status: result.status,
+        });
+      }
     } catch {
       console.error("Database incident alert could not be delivered");
     }

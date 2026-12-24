@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync, mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import JSZip from "jszip";
@@ -19,13 +19,18 @@ const doc: ExportDocument = {
     { type: "heading", text: "خطة تسويق أسبوعية", level: 1 },
     { type: "paragraph", text: "نمو الطلبات 15% في دبي خلال أسبوع واحد." },
     { type: "bullets", items: ["تحليل المنافسين", "حملة إنستغرام"] },
-    { type: "table", headers: ["البند", "التكلفة"], rows: [["إعلانات", "1200"]] },
+    {
+      type: "table",
+      headers: ["البند", "التكلفة"],
+      rows: [["إعلانات", "1200"]],
+    },
   ],
 };
 
 const bytesOf = (buffer: unknown) => Uint8Array.from(buffer as Uint8Array);
 
-const textOf = (xml: string) => xml.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const textOf = (xml: string) =>
+  xml.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 describe("generated files survive an independent reader", () => {
   test("Word: the document XML carries the Arabic headings, bullets and table", async () => {
@@ -34,7 +39,12 @@ describe("generated files survive an independent reader", () => {
     const xml = await zip.file("word/document.xml")?.async("string");
     expect(xml).toBeTruthy();
     const text = textOf(String(xml));
-    for (const expected of ["خطة تسويق أسبوعية", "تحليل المنافسين", "إعلانات", "1200"]) {
+    for (const expected of [
+      "خطة تسويق أسبوعية",
+      "تحليل المنافسين",
+      "إعلانات",
+      "1200",
+    ]) {
       expect(text).toContain(expected);
     }
     // Right-to-left is a document property, not just visual styling.
@@ -60,7 +70,9 @@ describe("generated files survive an independent reader", () => {
     const file = join(dir, "out.pdf");
     writeFileSync(file, Buffer.from(bytesOf(buffer)));
 
-    expect(Buffer.from(bytesOf(buffer)).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(Buffer.from(bytesOf(buffer)).subarray(0, 5).toString()).toBe(
+      "%PDF-"
+    );
 
     let extracted = "";
     try {
@@ -82,7 +94,11 @@ describe("generated files survive an independent reader", () => {
       .replace(/[\u200e\u200f\u202a-\u202e]/g, "")
       .replace(/\s+/g, " ")
       .trim();
-    for (const expected of ["تقرير الأداء الأسبوعي", "خطة تسويق أسبوعية", "تحليل المنافسين"]) {
+    for (const expected of [
+      "تقرير الأداء الأسبوعي",
+      "خطة تسويق أسبوعية",
+      "تحليل المنافسين",
+    ]) {
       expect(folded).toContain(expected);
     }
     // A mixed line is now placed run by run, so the sentence reads as written instead of coming
@@ -97,7 +113,9 @@ describe("generated files survive an independent reader", () => {
     const mixed: ExportDocument = {
       title: "تقرير",
       direction: "rtl",
-      blocks: [{ type: "paragraph", text: "منصة ZOOKA AI تخدم 1200 عميل في دبي" }],
+      blocks: [
+        { type: "paragraph", text: "منصة ZOOKA AI تخدم 1200 عميل في دبي" },
+      ],
     };
     const { buffer } = await renderExport("pdf", mixed);
     const dir = mkdtempSync(join(tmpdir(), "zooka-pdf-mixed-"));

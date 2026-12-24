@@ -1,4 +1,15 @@
-import * as React from "react";
+import {
+  type ChangeEvent as ReactChangeEvent,
+  type ComponentProps as ReactComponentProps,
+  createRef as ReactCreateRef,
+  type EffectCallback as ReactEffectCallback,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement as ReactReactElement,
+  type RefCallback as ReactRefCallback,
+  useEffect as ReactUseEffect,
+  useLayoutEffect as ReactUseLayoutEffect,
+  useRef as ReactUseRef,
+} from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptInputTextarea } from "@/components/elements/prompt-input";
 
@@ -13,9 +24,9 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-type FieldProps = React.ComponentProps<typeof PromptInputTextarea>;
-type FieldElement = React.ReactElement<React.ComponentProps<"textarea">>;
-let effects: React.EffectCallback[];
+type FieldProps = ReactComponentProps<typeof PromptInputTextarea>;
+type FieldElement = ReactReactElement<ReactComponentProps<"textarea">>;
+let effects: ReactEffectCallback[];
 let mounted: ReturnType<typeof fieldNode>;
 let widthObserver: (() => void) | undefined;
 let disconnect: ReturnType<typeof vi.fn>;
@@ -36,20 +47,30 @@ function fieldNode() {
     scrollHeight: 48,
     clientWidth: 300,
     style: { height: "" },
-    form: { querySelector: vi.fn<() => { disabled: boolean } | null>(() => ({ disabled: false })), requestSubmit: vi.fn() },
+    form: {
+      querySelector: vi.fn<() => { disabled: boolean } | null>(() => ({
+        disabled: false,
+      })),
+      requestSubmit: vi.fn(),
+    },
   };
 }
 
 function renderField(props: FieldProps = {}) {
   effects = [];
   const field = PromptInputTextarea(props) as FieldElement;
-  const ref = field.props.ref as React.RefCallback<HTMLTextAreaElement>;
+  const ref = field.props.ref as ReactRefCallback<HTMLTextAreaElement>;
   ref(mounted as unknown as HTMLTextAreaElement);
-  for (const effect of effects) effect();
+  for (const effect of effects) {
+    effect();
+  }
   return field;
 }
 
-function key(field: FieldElement, overrides: Partial<React.KeyboardEvent<HTMLTextAreaElement>> = {}) {
+function key(
+  field: FieldElement,
+  overrides: Partial<ReactKeyboardEvent<HTMLTextAreaElement>> = {}
+) {
   const event = {
     key: "Enter",
     shiftKey: false,
@@ -59,7 +80,9 @@ function key(field: FieldElement, overrides: Partial<React.KeyboardEvent<HTMLTex
     preventDefault: vi.fn(),
     ...overrides,
   };
-  field.props.onKeyDown?.(event as unknown as React.KeyboardEvent<HTMLTextAreaElement>);
+  field.props.onKeyDown?.(
+    event as unknown as ReactKeyboardEvent<HTMLTextAreaElement>
+  );
   return event;
 }
 
@@ -70,19 +93,28 @@ beforeEach(() => {
   disconnect = vi.fn();
   computed.minHeight = "52px";
   computed.maxHeight = "150px";
-  vi.mocked(React.useRef).mockReturnValue({ current: mounted });
-  vi.mocked(React.useLayoutEffect).mockImplementation((effect) => { effects.push(effect); });
-  vi.mocked(React.useEffect).mockImplementation((effect) => { effects.push(effect); });
+  vi.mocked(ReactUseRef).mockReturnValue({ current: mounted });
+  vi.mocked(ReactUseLayoutEffect).mockImplementation((effect) => {
+    effects.push(effect);
+  });
+  vi.mocked(ReactUseEffect).mockImplementation((effect) => {
+    effects.push(effect);
+  });
   vi.stubGlobal("window", {
     getComputedStyle: vi.fn(() => computed),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   });
-  vi.stubGlobal("ResizeObserver", class {
-    constructor(callback: () => void) { widthObserver = callback; }
-    observe = vi.fn();
-    disconnect = disconnect;
-  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        widthObserver = callback;
+      }
+      observe = vi.fn();
+      disconnect = disconnect;
+    }
+  );
 });
 
 afterEach(() => {
@@ -136,20 +168,27 @@ describe("bounded prompt field", () => {
     const onChange = vi.fn();
     const field = renderField({ resizeOnNewLinesOnly: true, onChange });
     expect(mounted.style.height).toBe("74px");
-    const event = { target: mounted } as unknown as React.ChangeEvent<HTMLTextAreaElement>;
+    const event = {
+      target: mounted,
+    } as unknown as ReactChangeEvent<HTMLTextAreaElement>;
     field.props.onChange?.(event);
     expect(onChange).toHaveBeenCalledWith(event);
   });
 
   it("forwards the ref and releases width/viewport listeners on unmount", () => {
-    const ref = React.createRef<HTMLTextAreaElement>();
+    const ref = ReactCreateRef<HTMLTextAreaElement>();
     renderField({ ref });
     expect(ref.current).toBe(mounted);
     const cleanup = effects.at(-1)?.();
     expect(typeof cleanup).toBe("function");
-    if (typeof cleanup === "function") cleanup();
+    if (typeof cleanup === "function") {
+      cleanup();
+    }
     expect(disconnect).toHaveBeenCalled();
-    expect(window.removeEventListener).toHaveBeenCalledWith("resize", expect.any(Function));
+    expect(window.removeEventListener).toHaveBeenCalledWith(
+      "resize",
+      expect.any(Function)
+    );
   });
 });
 
@@ -170,9 +209,13 @@ describe("prompt keyboard behavior", () => {
 
   it("preserves Shift+Enter and IME composition without accidental submission", () => {
     const field = renderField();
-    expect(key(field, { shiftKey: true }).preventDefault).not.toHaveBeenCalled();
+    expect(
+      key(field, { shiftKey: true }).preventDefault
+    ).not.toHaveBeenCalled();
     const composing = { isComposing: true } as KeyboardEvent;
-    expect(key(field, { nativeEvent: composing }).preventDefault).not.toHaveBeenCalled();
+    expect(
+      key(field, { nativeEvent: composing }).preventDefault
+    ).not.toHaveBeenCalled();
     expect(mounted.form.requestSubmit).not.toHaveBeenCalled();
   });
 

@@ -41,10 +41,12 @@ export function createOrRotateReadOnlyRole(
   password: string,
   exists: boolean
 ): string[] {
-  if (!validateReadOnlyRoleName(role))
+  if (!validateReadOnlyRoleName(role)) {
     throw new Error(`invalid role name: ${role}`);
-  if (!validateReadOnlyPassword(password))
+  }
+  if (!validateReadOnlyPassword(password)) {
     throw new Error("password must be 24-64 letters or digits");
+  }
 
   const statements = [
     exists
@@ -56,15 +58,16 @@ export function createOrRotateReadOnlyRole(
     `grant select on all sequences in schema public to ${role}`,
     `revoke create on schema public from ${role}`,
     `revoke insert, update, delete, truncate, references, trigger on all tables in schema public from ${role}`,
-    // Same sensitive-table rule as migration 0074 (owner decision 2026-11-30).
-    `do $$ declare t record; begin for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and (c.relname ~* '(secret|token|credential|oauth|otp|password|session|account|apikey|api_key|key$)' or c.relname ~* '^(user|message|message_v2|chat|document|suggestion|stream|vote|vote_v2|file|upload)$' or c.relname ~* '^(mail|support|memory|agentmemory|workspacefile|lead|affiliate|referral)') loop execute format('revoke all on public.%I from ${role}', t.relname); end loop; end $$`,
+    // Apply the exclusions from 0074 and 0075 on every role rotation.
+    `do $$ declare t record; begin for t in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and (c.relname ~* '(connection|memory|secret|token|credential|oauth|otp|password|session|account|apikey|api_key|key$)' or c.relname ~* '^(user|message|message_v2|chat|document|suggestion|stream|vote|vote_v2|file|upload)$' or c.relname ~* '^(mail|support|memory|agentmemory|workspacefile|lead|affiliate|referral)') loop execute format('revoke all on public.%I from ${role}', t.relname); end loop; end $$`,
   ];
   return statements;
 }
 
 export function revokeReadOnlyRole(role: string): string[] {
-  if (!validateReadOnlyRoleName(role))
+  if (!validateReadOnlyRoleName(role)) {
     throw new Error(`invalid role name: ${role}`);
+  }
   return [
     `revoke all on all tables in schema public from ${role}`,
     `revoke all on all sequences in schema public from ${role}`,
@@ -79,9 +82,12 @@ export function vercelTokenBody(
   name: string,
   expiresAtMs: number
 ): { name: string; expiresAt: number } {
-  if (!name.trim()) throw new Error("token name is required");
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now())
+  if (!name.trim()) {
+    throw new Error("token name is required");
+  }
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
     throw new Error("expiresAt must be in the future");
+  }
   return { name: name.trim().slice(0, 64), expiresAt: Math.floor(expiresAtMs) };
 }
 
@@ -98,7 +104,9 @@ export function deployKeyBody(args: {
   if (!/^ssh-(ed25519|rsa) AAAA[0-9A-Za-z+/]+=*\s*\S*$/.test(key)) {
     throw new Error("publicKey must be a single ssh-ed25519 or ssh-rsa line");
   }
-  if (!args.title.trim()) throw new Error("title is required");
+  if (!args.title.trim()) {
+    throw new Error("title is required");
+  }
   return {
     title: args.title.trim().slice(0, 80),
     key,

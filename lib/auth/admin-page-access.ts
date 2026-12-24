@@ -4,7 +4,8 @@ export function isAdminPagePath(pathname: string): boolean {
   return pathname === "/admin" || pathname.startsWith("/admin/");
 }
 
-const forbiddenPage = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>403 · ZOOKA</title></head><body><main><h1>هذه اللوحة لإدارة المنصة فقط.</h1><p lang="en" dir="ltr">This command center is for platform administrators only.</p><p>403</p><a href="/workspace/home">العودة إلى مساحة العمل / Workspace</a></main></body></html>';
+const forbiddenPage =
+  '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>403 · ZOOKA</title></head><body><main><h1>هذه اللوحة لإدارة المنصة فقط.</h1><p lang="en" dir="ltr">This command center is for platform administrators only.</p><p>403</p><a href="/workspace/home">العودة إلى مساحة العمل / Workspace</a></main></body></html>';
 
 /** A status-only front gate. The layout, pages and APIs must still authorize their own reads. */
 export async function adminPageDenial(

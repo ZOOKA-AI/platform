@@ -1,6 +1,6 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { SITE_URL } from "@/lib/site";
@@ -178,196 +178,196 @@ async function CompareChatGptContent() {
     <>
       <SiteHeader lang={lang} />
       <main
-      className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col gap-10 p-6 py-16"
-      dir={dirOf(lang)}
-      lang={lang}
-      style={{ fontFamily: fontOf(lang) }}
-    >
-      <script
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        type="application/ld+json"
-      />
+        className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col gap-10 p-6 py-16"
+        dir={dirOf(lang)}
+        lang={lang}
+        style={{ fontFamily: fontOf(lang) }}
+      >
+        <script
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: JSON-LD payload
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          type="application/ld+json"
+        />
 
-      <div className="flex items-center justify-between">
-        <Link className="text-muted-foreground text-sm hover:underline" href="/">
-          ZOOKA-AI
-        </Link>
-      </div>
-
-      <header className="flex flex-col gap-4">
-        <span className="w-fit rounded-full border px-3 py-1 text-xs">
-          {t("مقارنة صريحة", "An honest comparison")}
-        </span>
-        <h1 className="font-semibold text-3xl leading-tight">
-          {t(
-            "ZOOKA-AI مقابل ChatGPT: أيهما يناسب شغلك؟",
-            "ZOOKA-AI vs ChatGPT: which one fits your work?"
-          )}
-        </h1>
-        <p className="text-muted-foreground">
-          {t(
-            "الخلاصة من الأول: ChatGPT أقوى كمساعد ذكاء عام، وزوكا مش بديل له. زوكا وكيل تنفيذ على أدوات شركتك بالعربي. الاختيار بيعتمد على اللي محتاجه فعلًا.",
-            "The short answer first: ChatGPT is stronger as a general AI assistant, and Zooka is not its replacement. Zooka is an execution agent on your company tools, in Arabic. The choice depends on what you actually need."
-          )}
-        </p>
-      </header>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="font-semibold text-xl">
-          {t("المقارنة بالتفصيل", "The detail")}
-        </h2>
-        <div className="overflow-x-auto rounded-xl border">
-          <table className="w-full min-w-[640px] border-collapse text-sm">
-            <thead>
-              <tr className="border-b bg-muted/40 text-start">
-                <th className="p-3 text-start font-medium">
-                  {t("الجانب", "Aspect")}
-                </th>
-                <th className="p-3 text-start font-medium">ChatGPT</th>
-                <th className="p-3 text-start font-medium">ZOOKA-AI</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ROWS.map((row) => (
-                <tr className="border-b last:border-0" key={row.label.en}>
-                  <td className="p-3 font-medium">{row.label[lang]}</td>
-                  <td className="p-3 text-muted-foreground">
-                    {row.chatgpt[lang]}
-                  </td>
-                  <td className="p-3">{row.zooka[lang]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-xl border p-5">
-          <h2 className="mb-2 font-semibold text-lg">
-            {t("اختار زوكا لو…", "Choose Zooka if…")}
-          </h2>
-          <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
-            <li>
-              {t(
-                "محتاج وكيل يشتغل على بريدك وملفاتك وكودك وينفّذ المهمة للنهاية.",
-                "You need an agent to work on your email, files and code through to completion."
-              )}
-            </li>
-            <li>
-              {t(
-                "عندك فريق ومحتاج صلاحيات وسجل تدقيق وفاتورة رسمية.",
-                "You have a team and need roles, an audit trail and proper invoicing."
-              )}
-            </li>
-            <li>
-              {t(
-                "شغلك بالعربي وفي السوق المحلي (تنظيف، عيادات، عقارات، مطاعم).",
-                "Your work is in Arabic and in the local market (cleaning, clinics, real estate, restaurants)."
-              )}
-            </li>
-          </ul>
-        </div>
-        <div className="rounded-xl border p-5">
-          <h2 className="mb-2 font-semibold text-lg">
-            {t("اختار ChatGPT لو…", "Choose ChatGPT if…")}
-          </h2>
-          <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
-            <li>
-              {t(
-                "استخدامك الأساسي أسئلة وكتابة وبرمجة وتعلّم وتحليل عام.",
-                "Your main use is questions, writing, coding, learning and general analysis."
-              )}
-            </li>
-            <li>
-              {t(
-                "محتاج منتج ناضج جدًا وميزات زي Projects وCanvas.",
-                "You need a very mature product with features like Projects and Canvas."
-              )}
-            </li>
-            <li>
-              {t(
-                "مش محتاج ربط أدوات شركة ولا تنفيذ خطوات على بياناتك.",
-                "You don't need company tool connections or actions on your own data."
-              )}
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-6">
-        <h2 className="font-semibold text-lg">
-          {t("والتجربة المجانية؟", "And the free part?")}
-        </h2>
-        <p className="text-sm">
-          {t(
-            "فيه تجربة تعريفية مجانية، لكن الخدمة نفسها مش مجانية. ده التفصيل بالظبط:",
-            "There is a free preview, but the service itself is not free. Here is exactly how it works:"
-          )}
-        </p>
-        <ol className="flex list-inside list-decimal flex-col gap-2 text-muted-foreground text-sm">
-          <li>
-            {t(
-              "10 رسائل يوميًا بدون تسجيل وبدون بطاقة، والعداد يرجع كل يوم.",
-              "10 messages a day with no sign-up and no card; the count refreshes daily."
-            )}
-          </li>
-          <li>
-            {t(
-              "بعد التسجيل: باقة تجريبية 1,000 رسالة شهريًا بنماذج أساسية، بدون ربط تكاملات وبدون Agent Mode.",
-              "After sign-up: a trial plan with 1,000 messages a month on standard models, without tool connections or agent mode."
-            )}
-          </li>
-          <li>
-            {t(
-              "الاستخدام التجاري: ربط أدوات الشركة وتشغيل الوكيل وفِرَق وصلاحيات وفاتورة رسمية — من 19$ (احترافي) أو 49$ (الأعمال) شهريًا.",
-              "Commercial use: company tool connections, agent runs, teams, roles and invoicing — from $19 (Pro) or $49 (Business) per month."
-            )}
-          </li>
-        </ol>
-        <div className="flex flex-wrap gap-3 pt-1 text-sm">
+        <div className="flex items-center justify-between">
           <Link
-            className="zk-btn-primary px-4"
+            className="text-muted-foreground text-sm hover:underline"
             href="/"
           >
-            {t("جرّب زوكا الآن", "Try Zooka now")}
-          </Link>
-          <Link className="rounded-lg border px-4 py-2" href="/pricing">
-            {t("شوف الباقات", "See plans")}
-          </Link>
-          <Link className="rounded-lg border px-4 py-2" href="/contact">
-            {t("اطلب عرض سعر للشركات", "Request a business quote")}
+            ZOOKA-AI
           </Link>
         </div>
-      </section>
 
-      <section className="flex flex-col gap-4">
-        <h2 className="font-semibold text-xl">
-          {t("أسئلة متكررة", "Frequently asked")}
-        </h2>
-        <div className="flex flex-col gap-3">
-          {FAQ.map((item) => (
-            <details className="rounded-xl border p-4" key={item.q.en}>
-              <summary className="cursor-pointer font-medium">
-                {item.q[lang]}
-              </summary>
-              <p className="mt-2 text-muted-foreground text-sm">
-                {item.a[lang]}
-              </p>
-            </details>
-          ))}
-        </div>
-      </section>
+        <header className="flex flex-col gap-4">
+          <span className="w-fit rounded-full border px-3 py-1 text-xs">
+            {t("مقارنة صريحة", "An honest comparison")}
+          </span>
+          <h1 className="text-3xl leading-tight font-semibold">
+            {t(
+              "ZOOKA-AI مقابل ChatGPT: أيهما يناسب شغلك؟",
+              "ZOOKA-AI vs ChatGPT: which one fits your work?"
+            )}
+          </h1>
+          <p className="text-muted-foreground">
+            {t(
+              "الخلاصة من الأول: ChatGPT أقوى كمساعد ذكاء عام، وزوكا مش بديل له. زوكا وكيل تنفيذ على أدوات شركتك بالعربي. الاختيار بيعتمد على اللي محتاجه فعلًا.",
+              "The short answer first: ChatGPT is stronger as a general AI assistant, and Zooka is not its replacement. Zooka is an execution agent on your company tools, in Arabic. The choice depends on what you actually need."
+            )}
+          </p>
+        </header>
 
-      <nav className="flex flex-wrap gap-4 border-t pt-6 text-muted-foreground text-sm">
-        <Link href="/">ZOOKA-AI</Link>
-        <Link href="/pricing">{t("الأسعار", "Pricing")}</Link>
-        <Link href="/contact">{t("تواصل معنا", "Contact")}</Link>
-        <Link href="/privacy">{t("سياسة الخصوصية", "Privacy")}</Link>
-        <Link href="/terms">{t("شروط الخدمة", "Terms")}</Link>
-      </nav>
-    </main>
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xl font-semibold">
+            {t("المقارنة بالتفصيل", "The detail")}
+          </h2>
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full min-w-[640px] border-collapse text-sm">
+              <thead>
+                <tr className="bg-muted/40 border-b text-start">
+                  <th className="p-3 text-start font-medium">
+                    {t("الجانب", "Aspect")}
+                  </th>
+                  <th className="p-3 text-start font-medium">ChatGPT</th>
+                  <th className="p-3 text-start font-medium">ZOOKA-AI</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ROWS.map((row) => (
+                  <tr className="border-b last:border-0" key={row.label.en}>
+                    <td className="p-3 font-medium">{row.label[lang]}</td>
+                    <td className="text-muted-foreground p-3">
+                      {row.chatgpt[lang]}
+                    </td>
+                    <td className="p-3">{row.zooka[lang]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl border p-5">
+            <h2 className="mb-2 text-lg font-semibold">
+              {t("اختار زوكا لو…", "Choose Zooka if…")}
+            </h2>
+            <ul className="text-muted-foreground flex flex-col gap-2 text-sm">
+              <li>
+                {t(
+                  "محتاج وكيل يشتغل على بريدك وملفاتك وكودك وينفّذ المهمة للنهاية.",
+                  "You need an agent to work on your email, files and code through to completion."
+                )}
+              </li>
+              <li>
+                {t(
+                  "عندك فريق ومحتاج صلاحيات وسجل تدقيق وفاتورة رسمية.",
+                  "You have a team and need roles, an audit trail and proper invoicing."
+                )}
+              </li>
+              <li>
+                {t(
+                  "شغلك بالعربي وفي السوق المحلي (تنظيف، عيادات، عقارات، مطاعم).",
+                  "Your work is in Arabic and in the local market (cleaning, clinics, real estate, restaurants)."
+                )}
+              </li>
+            </ul>
+          </div>
+          <div className="rounded-xl border p-5">
+            <h2 className="mb-2 text-lg font-semibold">
+              {t("اختار ChatGPT لو…", "Choose ChatGPT if…")}
+            </h2>
+            <ul className="text-muted-foreground flex flex-col gap-2 text-sm">
+              <li>
+                {t(
+                  "استخدامك الأساسي أسئلة وكتابة وبرمجة وتعلّم وتحليل عام.",
+                  "Your main use is questions, writing, coding, learning and general analysis."
+                )}
+              </li>
+              <li>
+                {t(
+                  "محتاج منتج ناضج جدًا وميزات زي Projects وCanvas.",
+                  "You need a very mature product with features like Projects and Canvas."
+                )}
+              </li>
+              <li>
+                {t(
+                  "مش محتاج ربط أدوات شركة ولا تنفيذ خطوات على بياناتك.",
+                  "You don't need company tool connections or actions on your own data."
+                )}
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section className="bg-muted/30 flex flex-col gap-3 rounded-xl border p-6">
+          <h2 className="text-lg font-semibold">
+            {t("والتجربة المجانية؟", "And the free part?")}
+          </h2>
+          <p className="text-sm">
+            {t(
+              "فيه تجربة تعريفية مجانية، لكن الخدمة نفسها مش مجانية. ده التفصيل بالظبط:",
+              "There is a free preview, but the service itself is not free. Here is exactly how it works:"
+            )}
+          </p>
+          <ol className="text-muted-foreground flex list-inside list-decimal flex-col gap-2 text-sm">
+            <li>
+              {t(
+                "10 رسائل يوميًا بدون تسجيل وبدون بطاقة، والعداد يرجع كل يوم.",
+                "10 messages a day with no sign-up and no card; the count refreshes daily."
+              )}
+            </li>
+            <li>
+              {t(
+                "بعد التسجيل: باقة تجريبية 1,000 رسالة شهريًا بنماذج أساسية، بدون ربط تكاملات وبدون Agent Mode.",
+                "After sign-up: a trial plan with 1,000 messages a month on standard models, without tool connections or agent mode."
+              )}
+            </li>
+            <li>
+              {t(
+                "الاستخدام التجاري: ربط أدوات الشركة وتشغيل الوكيل وفِرَق وصلاحيات وفاتورة رسمية — من 19$ (احترافي) أو 49$ (الأعمال) شهريًا.",
+                "Commercial use: company tool connections, agent runs, teams, roles and invoicing — from $19 (Pro) or $49 (Business) per month."
+              )}
+            </li>
+          </ol>
+          <div className="flex flex-wrap gap-3 pt-1 text-sm">
+            <Link className="zk-btn-primary px-4" href="/">
+              {t("جرّب زوكا الآن", "Try Zooka now")}
+            </Link>
+            <Link className="rounded-lg border px-4 py-2" href="/pricing">
+              {t("شوف الباقات", "See plans")}
+            </Link>
+            <Link className="rounded-lg border px-4 py-2" href="/contact">
+              {t("اطلب عرض سعر للشركات", "Request a business quote")}
+            </Link>
+          </div>
+        </section>
+
+        <section className="flex flex-col gap-4">
+          <h2 className="text-xl font-semibold">
+            {t("أسئلة متكررة", "Frequently asked")}
+          </h2>
+          <div className="flex flex-col gap-3">
+            {FAQ.map((item) => (
+              <details className="rounded-xl border p-4" key={item.q.en}>
+                <summary className="cursor-pointer font-medium">
+                  {item.q[lang]}
+                </summary>
+                <p className="text-muted-foreground mt-2 text-sm">
+                  {item.a[lang]}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        <nav className="text-muted-foreground flex flex-wrap gap-4 border-t pt-6 text-sm">
+          <Link href="/">ZOOKA-AI</Link>
+          <Link href="/pricing">{t("الأسعار", "Pricing")}</Link>
+          <Link href="/contact">{t("تواصل معنا", "Contact")}</Link>
+          <Link href="/privacy">{t("سياسة الخصوصية", "Privacy")}</Link>
+          <Link href="/terms">{t("شروط الخدمة", "Terms")}</Link>
+        </nav>
+      </main>
     </>
   );
 }
