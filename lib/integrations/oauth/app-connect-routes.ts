@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 import { saveIntegrationConnection } from "@/lib/integrations/catalog";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { lovableTokenMetadata } from "@/lib/integrations/lovable/token-refresh";
 import { notionOAuthMetadata } from "@/lib/integrations/notion/token-refresh";
 import {
@@ -30,7 +31,6 @@ import {
 import { TOKEN_PROVIDERS } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
-import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 function settings(origin: string, provider: string, outcome: string) {
   return NextResponse.redirect(
@@ -62,8 +62,14 @@ export async function startAppConnect(
       { status: 403 }
     );
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
-  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
+  const entitlements = await getWorkspaceEntitlements(
+    context.organizationId,
+    runDb
+  );
   if (!entitlements.canConnectIntegrations) {
     return settings(origin, provider, "upgrade");
   }
@@ -184,13 +190,17 @@ export async function finishAppConnect(
   // The user who started the flow must be the one finishing it, in the same workspace.
   const context = await requireWorkspaceRole("member");
   if (
-    !context || context.user.type !== "regular" ||
+    !context ||
+    context.user.type !== "regular" ||
     context.organizationId !== verified.organizationId ||
     context.user.id !== verified.userId
   ) {
     return fail("error");
   }
-  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const runDb = integrationDbPhases({
+    organizationId: context.organizationId,
+    userId: context.user.id,
+  });
 
   let credential: string | null = null;
   let tokenMetadata:
@@ -276,24 +286,26 @@ export async function finishAppConnect(
   }
 
   try {
-    await runDb(() => saveIntegrationConnection({
-      workspaceId: context.organizationId,
-      userId: context.user.id,
-      providerId: provider,
-      tokens: {
-        accessToken: credential,
-        tokenType: "bearer",
-        connectedVia: "oauth",
-        ...account.extra,
-        ...tokenMetadata,
-      },
-      scopes: definition.scopes,
-      displayName: account.accountName,
-      connectedBy: verified.userId,
-      expiresAt: tokenMetadata?.expiresAt
-        ? new Date(tokenMetadata.expiresAt)
-        : null,
-    });
+    await runDb(() =>
+      saveIntegrationConnection({
+        workspaceId: context.organizationId,
+        userId: context.user.id,
+        providerId: provider,
+        tokens: {
+          accessToken: credential,
+          tokenType: "bearer",
+          connectedVia: "oauth",
+          ...account.extra,
+          ...tokenMetadata,
+        },
+        scopes: definition.scopes,
+        displayName: account.accountName,
+        connectedBy: verified.userId,
+        expiresAt: tokenMetadata?.expiresAt
+          ? new Date(tokenMetadata.expiresAt)
+          : null,
+      })
+    );
   } catch {
     return fail("storage_failed");
   }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 import { requireTestMethod } from "./require-test-fixture";
@@ -23,12 +24,16 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 
 import { createTask, getTask, listTasks } from "@/lib/agents/command-center";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
 import { runScheduler } from "@/lib/agents/scheduler";
 import { executionReport } from "@/lib/agents/worker";
 import { createCommanderTools } from "@/lib/ai/tools/commander";
 import { encryptTokens } from "@/lib/integrations/catalog";
-import { nativeTaskUser, seedNativeTaskActors, seedNativePersonalToken } from "../helpers/native-task-actors";
+import {
+  nativeTaskUser,
+  seedNativePersonalToken,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -105,7 +110,9 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
     // Only explicitly supplied credentials for this isolated actor are used.
     const github = process.env.LIVE_GITHUB_TOKEN;
     const vercel = process.env.LIVE_VERCEL_TOKEN;
-    assert.ok(github && vercel, "E2E_LIVE requires both personal test credentials");
+    if (!github || !vercel) {
+      throw new Error("E2E_LIVE requires both personal test credentials");
+    }
     await seedNativePersonalToken(admin, ORG_A, github);
     await admin`insert into personal_integration_connection
       (organization_id, user_id, provider_id, source, encrypted_tokens, status)
@@ -128,7 +135,11 @@ describe.skipIf(!ready)("real end-to-end chain", () => {
         instruction: "Read zooka-ai/chatbot metadata and package.json",
         createdBy: "owner",
         actorUserId: USER_A,
-        payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot", paths: ["package.json"] },
+        payload: {
+          tool: "github_repo_inspect",
+          repo: "zooka-ai/chatbot",
+          paths: ["package.json"],
+        },
       })
     );
     console.log("E2E_TASK", task.id, task.status);

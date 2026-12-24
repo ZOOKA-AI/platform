@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   agentAllowsTool,
-  permissionsForTool,
   permissionsRequiringApproval,
 } from "@/lib/agents/agent-tools";
 import {
@@ -17,10 +16,11 @@ import {
   settleWorkerFailure,
   settleWorkerSuccess,
   startExecution,
-  taskActorCanExecute,
 } from "@/lib/agents/command-center";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
+import { reserveTaskAgentUsage } from "@/lib/agents/task-admission";
+import { storedTaskActor } from "@/lib/agents/worker-actor";
 import {
   HEARTBEAT_MS,
   heartbeat,
@@ -37,26 +37,17 @@ import { projectDocumentCreate } from "@/lib/agents/worker-tools/project-documen
 import { studioAiGenerate } from "@/lib/agents/worker-tools/studio-ai-generate";
 import { studioPromoVideo } from "@/lib/agents/worker-tools/studio-promo";
 import { vercelDeploymentInspect } from "@/lib/agents/worker-tools/vercel-inspect";
-import { projectDocumentCreate } from "@/lib/agents/worker-tools/project-document";
-import { studioPromoVideo } from "@/lib/agents/worker-tools/studio-promo";
-import { studioAiGenerate } from "@/lib/agents/worker-tools/studio-ai-generate";
 import { workspaceReadinessInspect } from "@/lib/agents/worker-tools/workspace-readiness";
-import { loadSkill } from "@/lib/agents/worker-tools/load-skill";
-import { dailyEvolutionCycle } from "@/lib/agents/worker-tools/daily-evolution";
-import { isEmergencyStopped } from "@/lib/agents/emergency";
-import type { SkillSnapshot } from "@/lib/agents/skill-snapshot";
-import { HEARTBEAT_MS, heartbeat, idempotencyKey, leaseDeadline } from "@/lib/agents/worker-lease";
-import { INTERNAL_WRITE_TOOLS, PERSONAL_CREDENTIAL_TOOLS } from "@/lib/agents/worker-types";
 import type { WorkerTool } from "@/lib/agents/worker-types";
-import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
-import { toolPayloadFor } from "@/lib/agents/tool-payload";
+import {
+  INTERNAL_WRITE_TOOLS,
+  PERSONAL_CREDENTIAL_TOOLS,
+} from "@/lib/agents/worker-types";
 import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
 import { commanderActiveDb } from "@/lib/db/tenant-context";
-import { storedTaskActor } from "@/lib/agents/worker-actor";
-import { reserveTaskAgentUsage } from "@/lib/agents/task-admission";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { workspacePlans } from "@/lib/saas/plans";
-import { bindIntegrationActor, integrationDbPhases, type IntegrationDbPhase } from "@/lib/integrations/db-phase";
 
 /**
  * The first real execution worker.
@@ -305,8 +296,15 @@ export async function runTask(
   const tool = WORKER_TOOLS[input.tool];
   // The task is loaded through the authenticated agent's workspace. Personal
   // work switches to the stored person's short DB phases after this read.
-  let step = input.step ?? (<T>(work: () => Promise<T>) =>
-    commanderActiveDb() ? work() : runAfterResponseInTenant({ organizationId: agent.organizationId, userId: null }, work));
+  let step =
+    input.step ??
+    (<T>(work: () => Promise<T>) =>
+      commanderActiveDb()
+        ? work()
+        : runAfterResponseInTenant(
+            { organizationId: agent.organizationId, userId: null },
+            work
+          ));
 
   // Second gate. The route already refused a disallowed tool, but the route is not the only way work
   // arrives: a task row inserted straight into the queue reaches this function with no HTTP decision behind
@@ -341,25 +339,54 @@ export async function runTask(
   }
 
   const personal = PERSONAL_CREDENTIAL_TOOLS.has(tool.name);
-  let dispatch;
+  let dispatch: Awaited<ReturnType<typeof getTaskDispatchMetadata>>;
   try {
-    dispatch = await getTaskDispatchMetadata({ organizationId: agent.organizationId, taskId: input.taskId, agentId: agent.id });
+    dispatch = await getTaskDispatchMetadata({
+      organizationId: agent.organizationId,
+      taskId: input.taskId,
+      agentId: agent.id,
+    });
   } catch {
     return {
-      ok: false, taskId: input.taskId, executionId: null, status: "rejected", tool: tool.name,
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
       error: "task_dispatch_context_unavailable",
     };
   }
-  if (!dispatch) return {
-    ok: false, taskId: input.taskId, executionId: null, status: "rejected", tool: tool.name, error: "task_not_found",
-  };
+  if (!dispatch) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_not_found",
+    };
+  }
   const actor = storedTaskActor(dispatch);
-  if (personal && commanderActiveDb()) return {
-    ok: false, taskId: input.taskId, executionId: null, status: "rejected", tool: tool.name,
-    error: "task_requires_unscoped_execution",
-  };
-  if (actor && !commanderActiveDb()) step = integrationDbPhases(actor);
-  const task = await step(() => getTask({ organizationId: agent.organizationId, taskId: input.taskId }));
+  if (personal && commanderActiveDb()) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_requires_unscoped_execution",
+    };
+  }
+  if (actor && !commanderActiveDb()) {
+    step = integrationDbPhases(actor);
+  }
+  const entitlements =
+    personal && actor
+      ? await getWorkspaceEntitlements(actor.organizationId, step)
+      : null;
+  const task = await step(() =>
+    getTask({ organizationId: agent.organizationId, taskId: input.taskId })
+  );
   if (!task) {
     return {
       ok: false,
@@ -490,11 +517,15 @@ export async function runTask(
 
     if (personal && actor && entitlements) {
       const admission = await reserveTaskAgentUsage({
-        organizationId: actor.organizationId, userId: actor.userId,
-        taskId: input.taskId, agentId: agent.id,
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        taskId: input.taskId,
+        agentId: agent.id,
         limit: workspacePlans[entitlements.plan].monthlyAgentRuns,
       });
-      if (!admission.ok) throw new StartRejected(admission.error);
+      if (!admission.ok) {
+        throw new StartRejected(admission.error);
+      }
     }
 
     const started = await startExecution({
@@ -540,7 +571,6 @@ export async function runTask(
     };
   }
   const started = { execution: begun.execution };
-  executionAdmitted = true;
 
   const executionId = started.execution.id;
   const beganAt = Date.now();

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import postgres from "postgres";
-import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 
 /**
@@ -29,10 +30,15 @@ import {
   finishExecution,
   requestApproval,
 } from "@/lib/agents/command-center";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
 import { executionReport, runTask, WORKER_TOOLS } from "@/lib/agents/worker";
 import { reclaimExpiredLeases } from "@/lib/agents/worker-lease";
 import { encryptTokens } from "@/lib/integrations/catalog";
+import {
+  nativeTaskUser,
+  seedNativePersonalToken,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -41,7 +47,11 @@ const ready = Boolean(ADMIN && RUNTIME);
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
 function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
-  return realCommanderScope(organizationId, work, nativeTaskUser(organizationId));
+  return realCommanderScope(
+    organizationId,
+    work,
+    nativeTaskUser(organizationId)
+  );
 }
 
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -229,7 +239,10 @@ describe.skipIf(!ready)("execution worker", () => {
 
   test("an unauthorised tool is refused before the task is even claimed", async () => {
     const task = await newTask();
-    const outcome = await runTask(agentA, { taskId: task.id, tool: "sql_execute" });
+    const outcome = await runTask(agentA, {
+      taskId: task.id,
+      tool: "sql_execute",
+    });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "tool_not_authorized");
     const [row] =
@@ -278,13 +291,19 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("a successful run completes the task with the tool's own answer as evidence", async () => {
-    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "zooka-ai/platform", paths: ["package.json"] } });
-    const outcome = await runTask(agentA, {
-        taskId: task.id,
+    const task = await newTask(ORG_A, {
+      payload: {
         tool: "github_repo_inspect",
-        payload: { repo: "zooka-ai/platform", paths: ["package.json"] },
-        fetchImpl: fetchStub({ repository: "zooka-ai/platform" }),
-      });
+        repo: "zooka-ai/platform",
+        paths: ["package.json"],
+      },
+    });
+    const outcome = await runTask(agentA, {
+      taskId: task.id,
+      tool: "github_repo_inspect",
+      payload: { repo: "zooka-ai/platform", paths: ["package.json"] },
+      fetchImpl: fetchStub({ repository: "zooka-ai/platform" }),
+    });
 
     assert.equal(outcome.ok, true);
     assert.equal(outcome.status, "completed");
@@ -306,11 +325,11 @@ describe.skipIf(!ready)("execution worker", () => {
   test("a failing tool fails the task and records the error, never a completion", async () => {
     const task = await newTask();
     const outcome = await runTask(agentA, {
-        taskId: task.id,
-        tool: "github_repo_inspect",
-        payload: { repo: "zooka-ai/chatbot" },
-        fetchImpl: fetchStub({ repoStatus: 500 }),
-      });
+      taskId: task.id,
+      tool: "github_repo_inspect",
+      payload: { repo: "zooka-ai/chatbot" },
+      fetchImpl: fetchStub({ repoStatus: 500 }),
+    });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.status, "failed");
 
@@ -327,13 +346,18 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("a repository outside the authorised scope is refused", async () => {
-    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "someone-else/private-thing" } });
-    const outcome = await runTask(agentA, {
-        taskId: task.id,
+    const task = await newTask(ORG_A, {
+      payload: {
         tool: "github_repo_inspect",
-        payload: { repo: "someone-else/private-thing" },
-        fetchImpl: fetchStub(),
-      });
+        repo: "someone-else/private-thing",
+      },
+    });
+    const outcome = await runTask(agentA, {
+      taskId: task.id,
+      tool: "github_repo_inspect",
+      payload: { repo: "someone-else/private-thing" },
+      fetchImpl: fetchStub(),
+    });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "repo_not_authorized");
   });
@@ -344,11 +368,11 @@ describe.skipIf(!ready)("execution worker", () => {
                 values (${task.id}, ${ORG_A}, ${AGENT_A}, 'github_repo_inspect', 1, 'running')`;
 
     const outcome = await runTask(agentA, {
-        taskId: task.id,
-        tool: "github_repo_inspect",
-        payload: { repo: "zooka-ai/chatbot" },
-        fetchImpl: fetchStub(),
-      });
+      taskId: task.id,
+      tool: "github_repo_inspect",
+      payload: { repo: "zooka-ai/chatbot" },
+      fetchImpl: fetchStub(),
+    });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.error, "duplicate_execution");
 
@@ -380,11 +404,11 @@ describe.skipIf(!ready)("execution worker", () => {
 
     try {
       const outcome = await runTask(agentA, {
-          taskId: task.id,
-          tool: "github_repo_inspect",
-          payload: { repo: "zooka-ai/chatbot" },
-          fetchImpl: fetchStub(),
-        });
+        taskId: task.id,
+        tool: "github_repo_inspect",
+        payload: { repo: "zooka-ai/chatbot" },
+        fetchImpl: fetchStub(),
+      });
 
       assert.equal(outcome.ok, false);
       assert.equal(outcome.error, "cancelled_during_execution");
@@ -441,11 +465,11 @@ describe.skipIf(!ready)("execution worker", () => {
     try {
       const task = await newTask();
       const outcome = await runTask(agentA, {
-          taskId: task.id,
-          tool: "github_repo_inspect",
-          payload: { repo: "zooka-ai/chatbot" },
-          fetchImpl: hangingFetch,
-        });
+        taskId: task.id,
+        tool: "github_repo_inspect",
+        payload: { repo: "zooka-ai/chatbot" },
+        fetchImpl: hangingFetch,
+      });
       assert.equal(outcome.status, "timed_out");
       const [row] =
         await admin`select status from "AgentTask" where id = ${task.id}`;
@@ -468,7 +492,8 @@ describe.skipIf(!ready)("execution worker", () => {
         tool: "github_repo_inspect",
         payload: { repo: "zooka-ai/chatbot", paths: ["config.ts"] },
         fetchImpl: fetchStub({ fileBody: leaky }),
-      });
+      })
+    );
     assert.equal(outcome.ok, true);
 
     const [row] =
@@ -618,7 +643,8 @@ describe.skipIf(!ready)("execution worker", () => {
     // Installation tokens are scoped to an installation; membership is enforced.
     process.env.WORKER_GITHUB_TOKEN = `ghs_${"i".repeat(36)}`;
     const task = await newTask();
-    const outcome = await runTask(agentA, {
+    const outcome = await withCommanderScope(ORG_A, () =>
+      runTask(agentA, {
         taskId: task.id,
         tool: "github_repo_inspect",
         payload: { repo: "zooka-ai/chatbot" },
@@ -660,7 +686,13 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("per-step scope: the claim and the lease are committed and visible while the tool is still working (#464)", async () => {
-    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot", paths: ["package.json"] } });
+    const task = await newTask(ORG_A, {
+      payload: {
+        tool: "github_repo_inspect",
+        repo: "zooka-ai/chatbot",
+        paths: ["package.json"],
+      },
+    });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -774,7 +806,13 @@ describe.skipIf(!ready)("execution worker", () => {
   });
 
   test("a stale worker that resumes after recovery cannot fail the requeued task (#464 review)", async () => {
-    const task = await newTask(ORG_A, { payload: { tool: "github_repo_inspect", repo: "zooka-ai/chatbot", paths: ["package.json"] } });
+    const task = await newTask(ORG_A, {
+      payload: {
+        tool: "github_repo_inspect",
+        repo: "zooka-ai/chatbot",
+        paths: ["package.json"],
+      },
+    });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;

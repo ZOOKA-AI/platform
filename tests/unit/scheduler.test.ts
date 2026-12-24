@@ -33,10 +33,15 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 
 import { createTask } from "@/lib/agents/command-center";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
 import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
 import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
 import { WORKER_TOOLS } from "@/lib/agents/worker";
+import {
+  nativeTaskUser,
+  seedNativePersonalToken,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -45,7 +50,11 @@ const ready = Boolean(ADMIN && RUNTIME);
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
 function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
-  return realCommanderScope(organizationId, work, nativeTaskUser(organizationId));
+  return realCommanderScope(
+    organizationId,
+    work,
+    nativeTaskUser(organizationId)
+  );
 }
 
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -140,7 +149,10 @@ const okFetch = (async (url: string) => {
 async function queue(
   organizationId: string,
   count: number,
-  payload: Record<string, unknown> = { tool: "github_repo_inspect", repo: "zooka-ai/chatbot" },
+  payload: Record<string, unknown> = {
+    tool: "github_repo_inspect",
+    repo: "zooka-ai/chatbot",
+  }
 ) {
   const ids: string[] = [];
   for (let i = 0; i < count; i += 1) {
@@ -150,6 +162,7 @@ async function queue(
         title: `t${i}`,
         instruction: "inspect",
         createdBy: "owner",
+        payload,
       })
     );
     ids.push(task.id);
