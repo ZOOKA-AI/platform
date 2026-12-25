@@ -1,5 +1,5 @@
 name: QA automatic scheduler cycles
-run-name: "Automatic scheduler on pinned 3abdff14 (isolated run-ID evidence)"
+run-name: "Automatic scheduler on pinned b145d784 (isolated run-ID and approval age evidence)"
 
 on:
   push:
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 3abdff14b47760955f743d5742ccc41c889c61c5
+          ref: b145d7846d8990d187db499341eddb31aa41474c
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -51,7 +51,7 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 3abdff14b47760955f743d5742ccc41c889c61c5
+          test "$(git rev-parse HEAD)" = b145d7846d8990d187db499341eddb31aa41474c
           test "$DATABASE_URL" = postgresql://ci:ci@127.0.0.1:5432/ci
           pnpm exec tsx scripts/selfhost/migrate.ts
       - name: Execute two automatic passes, then prove idle and isolation
@@ -71,6 +71,10 @@ jobs:
           assert.equal(process.env.GITHUB_ACTIONS, "true");
           const url = "postgresql://ci:ci@127.0.0.1:5432/ci";
           const runtimeUrl = "postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci";
+          const reportingPassword=randomUUID().replaceAll("-","");
+          assert.match(reportingPassword,/^[0-9a-f]{32}$/);
+          console.log("::add-mask::"+reportingPassword);
+          const reportingUrl="postgresql://zooka_service:"+reportingPassword+"@127.0.0.1:5432/ci";
           assert.equal(process.env.DATABASE_URL, url);
           const db = postgres(url, { max: 1, onnotice: () => {} });
           let runtime, child;
@@ -90,6 +94,15 @@ jobs:
             const [empty] = await db`select (select count(*)::int from "AgentTask") as tasks, (select count(*)::int from "SchedulerRun") as runs`;
             assert.deepEqual({...empty},{tasks:0,runs:0});
             await db`ALTER ROLE zooka_runtime PASSWORD 'ci-runtime-password'`;
+            // This role and these policies exist for this disposable PostgreSQL service only.
+            const [freshRole]=await db`select not exists(select 1 from pg_roles where rolname='zooka_service') as fresh`;
+            assert.equal(freshRole.fresh,true);
+            await db.unsafe("CREATE ROLE zooka_service LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '" + reportingPassword + "'");
+            await db`GRANT USAGE ON SCHEMA public TO zooka_service`;
+            await db`GRANT SELECT (id,"taskId","organizationId",status,"createdAt") ON public."AgentApproval" TO zooka_service`;
+            await db`CREATE POLICY service_server_select ON public."AgentApproval" FOR SELECT TO zooka_service USING (true)`;
+            await db`GRANT SELECT (id,status,"startedAt",detail) ON public."SchedulerRun" TO zooka_service`;
+            await db`CREATE POLICY service_server_select ON public."SchedulerRun" FOR SELECT TO zooka_service USING (true)`;
             const [role] = await db`select rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole from pg_roles where rolname='zooka_runtime'`;
             assert.deepEqual({...role},{rolcanlogin:true,rolsuper:false,rolbypassrls:false,rolcreatedb:false,rolcreaterole:false});
             await db`insert into "User" (id,email) values (${owner},'synthetic-owner@zooka.test')`;
@@ -129,7 +142,7 @@ jobs:
             // connection is CI-only; this does not certify production platform-role privileges.
             child=spawn(process.execPath,["--require","./scripts/selfhost/preload.cjs","--import","tsx","scripts/selfhost/scheduler-loop.ts"],{
               env:{PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",
-                DATABASE_URL:url,POSTGRES_URL:url,DATABASE_URL_PLATFORM:url,DATABASE_URL_TENANT:runtimeUrl,
+                DATABASE_URL:url,POSTGRES_URL:url,DATABASE_URL_PLATFORM:url,DATABASE_URL_TENANT:runtimeUrl,DATABASE_URL_SERVICE:reportingUrl,
                 TENANT_RLS_ENABLED:"on",PAID_GENERATION_ENABLED:"false",AUTH_SECRET:"synthetic-disposable-ci-only",
                 SCHEDULER_INTERVAL_MS:"4000",SCHEDULER_BATCH_SIZE:"1",SCHEDULER_GLOBAL_LIMIT:"1",SCHEDULER_PER_WORKSPACE_LIMIT:"1",SCHEDULER_TOOL:"load_skill",
                 ALERT_WEBHOOK_URL:"",EVOLUTION_ORG_IDS:""},
@@ -141,7 +154,7 @@ jobs:
                 const value=JSON.parse(line);
                 if(value.service==="scheduler"&&value.event==="pass"){
                   passes.push(value);
-                  console.log("Scheduler pass",JSON.stringify({run_id:value.run_id,reason:value.reason,ran:value.ran,attempted:value.attempted,succeeded:value.succeeded,failed:value.failed,reclaimed:value.reclaimed}));
+                  console.log("Scheduler pass",JSON.stringify({run_id:value.run_id,reason:value.reason,ran:value.ran,attempted:value.attempted,succeeded:value.succeeded,failed:value.failed,reclaimed:value.reclaimed,approval_check:value.approval_check}));
                 }
                 if(value.service==="scheduler"&&value.event==="pass_failed"){
                   passFailure=true;
@@ -162,6 +175,7 @@ jobs:
               assert.equal(p.failed,0);
               assert.equal(p.attempted,i<2?1:0);
               assert.equal(p.succeeded,i<2?1:0);
+              assert.deepEqual(p.approval_check,i===0?{status:"logged",count:1}:{status:"skipped",count:null},"First pass detects old held approval; later polls honor interval without changing state");
             }
           
             // Stop before measuring persisted results; never issue manual scheduler calls.
@@ -213,11 +227,11 @@ jobs:
                 assert.equal(r.detail.reason,"no_runnable_work_held");
                 assert.equal(p.reason,"no_runnable_work_held");
               }
-              const item={run_id:r.id,workflow_run_id:process.env.GITHUB_RUN_ID,cycle:i+1,started_at:r.startedAt,finished_at:r.finishedAt,status:r.status,claimed:r.claimedCount,succeeded:r.succeededCount,failed:r.failedCount,skipped:r.skippedCount,reclaimed:r.reclaimedCount,scope:"synthetic_global",executed_workspace_ids:outcomes.map(x=>x.organizationId),executed_task_ids:outcomes.map(x=>x.taskId),queue:{runnable:r.detail.queue.runnable,waiting_approval:r.detail.queue.waitingApproval,stopped:r.detail.queue.stopped},idle_reason:i<2?null:"no_due_runnable_work_held; completed tasks excluded from pending selection; no dedup or lock rejection observed"};
+              const item={run_id:r.id,workflow_run_id:process.env.GITHUB_RUN_ID,cycle:i+1,started_at:r.startedAt,finished_at:r.finishedAt,status:r.status,claimed:r.claimedCount,succeeded:r.succeededCount,failed:r.failedCount,skipped:r.skippedCount,reclaimed:r.reclaimedCount,scope:"synthetic_global",approval_age_check:p.approval_check,executed_workspace_ids:outcomes.map(x=>x.organizationId),executed_task_ids:outcomes.map(x=>x.taskId),queue:{runnable:r.detail.queue.runnable,waiting_approval:r.detail.queue.waitingApproval,stopped:r.detail.queue.stopped},idle_reason:i<2?null:"no_due_runnable_work_held; completed tasks excluded from pending selection; no dedup or lock rejection observed"};
               evidence.push(item);
               console.log("PERSISTED_SCHEDULER_RUN",JSON.stringify(item));
             }
-            const report={product_commit:"3abdff14b47760955f743d5742ccc41c889c61c5",workflow_run_id:process.env.GITHUB_RUN_ID,synthetic_workspace_ids:orgs,approval_holds:approvals.map(a=>({approval_id:a.id,task_id:a.taskId,workspace_id:a.organizationId,status:a.status,created_at:a.createdAt,decided_at:a.decidedAt})),completed_task_ids:tasks,ledger_count:ledger.count,runs:evidence};
+            const report={product_commit:"b145d7846d8990d187db499341eddb31aa41474c",workflow_run_id:process.env.GITHUB_RUN_ID,synthetic_workspace_ids:orgs,approval_holds:approvals.map(a=>({approval_id:a.id,task_id:a.taskId,workspace_id:a.organizationId,status:a.status,created_at:a.createdAt,decided_at:a.decidedAt})),completed_task_ids:tasks,ledger_count:ledger.count,runs:evidence};
             console.log("SCHEDULER_ACCEPTANCE_EVIDENCE",JSON.stringify(report));
             if(process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,"## Synthetic scheduler evidence (no real accounts)\n\n```json\n"+JSON.stringify(report,null,2)+"\n```\n");
             console.log("PASS exact product scheduler process: 2 automatic execution cycles, 1 idle cycle, two distinct synthetic workspaces, no repeated execution, no cross-workspace evidence, pending approval preserved, ledger unchanged.");
