@@ -159,12 +159,16 @@ try {
 
     // 8. Project creation through the API the UI uses.
     let projectId = null;
+    const displayedOrganizationId = (
+      await (await context.request.get(`${BASE}/api/auth/session`)).json()
+    )?.user?.organizationId;
     const created = await context.request.post(
       `${BASE}/api/workspace/projects`,
       {
         data: {
           name: `RC project ${stamp}`,
           summary: "release candidate acceptance",
+          displayedOrganizationId,
         },
       }
     );

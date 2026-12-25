@@ -82,8 +82,11 @@ test.describe("workspace isolation (direct API)", prerequisites, () => {
     const tag = Date.now().toString(36);
 
     // --- A creates data in A's workspace.
+    const session = await (await a.request.get("/api/auth/session")).json();
+    const displayedOrganizationId = session?.user?.organizationId;
+    expect(displayedOrganizationId).toBeTruthy();
     const projectRes = await a.request.post("/api/workspace/projects", {
-      data: { name: `Isolation A ${tag}` },
+      data: { name: `Isolation A ${tag}`, displayedOrganizationId },
     });
     expect(projectRes.status(), await projectRes.text()).toBe(201);
     const projectId: string = (await projectRes.json()).project.id;

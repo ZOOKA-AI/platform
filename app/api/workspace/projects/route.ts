@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { z } from "zod";
 
 import {
@@ -23,6 +24,7 @@ import { validateJson, validateQuery } from "@/lib/validation/api";
 const createBody = z
   .object({
     name: z.string().min(2).max(200),
+    displayedOrganizationId: z.string().optional(),
     summary: z.string().max(2000).nullish(),
     brief: z.record(z.string(), z.unknown()).nullish(),
     siteProjectId: z.string().uuid().nullish(),
@@ -45,6 +47,17 @@ async function GETHandler(request: Request) {
     return json({ error: "invalid_query", reason: query.reason }, 400);
   }
 
+  const displayed = request.headers.get("x-zooka-workspace-id");
+  if (caller.kind === "owner" && displayed !== null) {
+    const selectedWorkspace = (await cookies()).get("active-workspace")?.value;
+    if (
+      displayed !== caller.organizationId ||
+      (selectedWorkspace !== undefined &&
+        selectedWorkspace !== caller.organizationId)
+    ) {
+      return json({ error: "workspace_selection_changed" }, 409);
+    }
+  }
   const projects = await listProjects(
     callerOrganizationId(caller),
     query.data.limit
@@ -66,6 +79,14 @@ async function POSTHandler(request: Request) {
     return json({ error: "invalid_body", reason: parsed.reason }, 400);
   }
 
+  const selectedWorkspace = (await cookies()).get("active-workspace")?.value;
+  if (
+    parsed.data.displayedOrganizationId !== caller.organizationId ||
+    (selectedWorkspace !== undefined &&
+      selectedWorkspace !== caller.organizationId)
+  ) {
+    return json({ error: "workspace_selection_changed" }, 409);
+  }
   const created = await createProject({
     organizationId: callerOrganizationId(caller),
     name: parsed.data.name,

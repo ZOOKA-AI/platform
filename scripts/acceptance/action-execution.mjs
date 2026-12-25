@@ -82,7 +82,11 @@ try {
   // ---- 3. a project, through the customer API
   const projectName = `Execution proof ${Date.now().toString().slice(-6)}`;
   const created = await context.request.post(`${BASE}/api/workspace/projects`, {
-    data: { name: projectName, summary: "Real execution acceptance" },
+    data: {
+      name: projectName,
+      summary: "Real execution acceptance",
+      displayedOrganizationId: orgId,
+    },
   });
   const projectBody = await created.json().catch(() => ({}));
   const projectId = projectBody?.project?.id;

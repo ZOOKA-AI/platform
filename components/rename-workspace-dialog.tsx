@@ -25,22 +25,31 @@ export function RenameWorkspaceDialog({
   onOpenChange: (open: boolean) => void;
   currentName: string;
 }) {
-  const { lang } = useBilling();
+  const { lang, organizationId } = useBilling();
   const t = copy[lang];
   const router = useRouter();
-  const [name, setName] = useState(currentName);
+  const [draft, setDraft] = useState({ name: currentName, organizationId });
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      setName(currentName);
+    if (!open) {
+      setDraft({ name: currentName, organizationId });
     }
-  }, [open, currentName]);
+  }, [open, currentName, organizationId]);
 
-  const trimmed = name.trim();
+  // A draft stays bound to the workspace it was opened for. A refresh or
+  // workspace change cannot silently retarget the user's pending edit.
+  const scopeMatches =
+    draft.organizationId !== null && draft.organizationId === organizationId;
+  const trimmed = draft.name.trim();
   const isValid =
+    scopeMatches &&
     trimmed.length >= WORKSPACE_NAME_MIN &&
     trimmed.length <= WORKSPACE_NAME_MAX;
+  const staleMessage =
+    lang === "ar"
+      ? "تغيرت مساحة العمل. أعد فتح نافذة التسمية للتأكيد."
+      : "The workspace changed. Reopen the rename dialog to confirm.";
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -52,8 +61,17 @@ export function RenameWorkspaceDialog({
       const response = await fetch("/api/workspace", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmed }),
+        body: JSON.stringify({
+          name: trimmed,
+          displayedOrganizationId: draft.organizationId,
+        }),
       });
+      if (response.status === 409) {
+        toast({ type: "error", description: staleMessage });
+        onOpenChange(false);
+        router.refresh();
+        return;
+      }
       if (!response.ok) {
         throw new Error(t.renameFailed);
       }
@@ -77,10 +95,17 @@ export function RenameWorkspaceDialog({
             aria-label={t.renamePlaceholder}
             autoFocus
             maxLength={WORKSPACE_NAME_MAX}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, name: event.target.value }))
+            }
             placeholder={t.renamePlaceholder}
-            value={name}
+            value={draft.name}
           />
+          {!scopeMatches && (
+            <p className="text-destructive text-sm" role="alert">
+              {staleMessage}
+            </p>
+          )}
           <DialogFooter>
             <Button
               onClick={() => onOpenChange(false)}

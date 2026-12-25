@@ -57,7 +57,12 @@ export default async function WorkspaceProjectsPage({
           }
         />
       ) : null}
-      <ProjectConsole canManage={canManage} key={scopeKey} lang={lang} />
+      <ProjectConsole
+        canManage={canManage}
+        displayedOrganizationId={context.organizationId}
+        key={scopeKey}
+        lang={lang}
+      />
     </main>
   );
 }
