@@ -96,11 +96,7 @@ test("one synthetic owner cannot accidentally rename or create a project in the 
       .getByRole("textbox", { name: "Project name", exact: true })
       .fill(wrongProject);
     await oldPage.goto("/workspace/home");
-    const renameButton = oldPage.getByTestId("rename-workspace");
-    if (!(await renameButton.isVisible())) {
-      await oldPage.getByTestId("sidebar-expand").click();
-    }
-    await renameButton.click();
+    // Responsive layouts can mount two copies, but only the accessible desktop\n    // control should be selected. Never choose a hidden duplicate by index.\n    const renameButton = oldPage\n      .getByRole("button", { name: "Rename", exact: true })\n      .filter({ visible: true });\n    if ((await renameButton.count()) === 0) {\n      await oldPage.getByTestId("sidebar-expand").filter({ visible: true }).click();\n    }\n    await expect(renameButton).toHaveCount(1);\n    await renameButton.click();
     const dialog = oldPage.getByRole("dialog", { name: "Rename workspace" });
     await expect(dialog).toBeVisible();
     await dialog
