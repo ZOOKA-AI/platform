@@ -48,6 +48,10 @@ async function main() {
         perOrganizationLimit: config.scheduler.perWorkspaceLimit,
         tool: process.env.SCHEDULER_TOOL || undefined,
       });
+      const { checkStaleApprovals } = await import(
+        "../../lib/ops/owner-alerts"
+      );
+      const approvalCheck = await checkStaleApprovals();
       // Logged as one line per pass so `docker compose logs` doubles as an audit trail.
       log("pass", {
         run_id: result.schedulerRunId ?? null,
@@ -57,6 +61,7 @@ async function main() {
         attempted: result.attempted,
         succeeded: result.succeeded,
         failed: result.failed,
+        approval_check: approvalCheck,
       });
     } catch {
       // Raw exceptions can contain tenant information or credentials. The

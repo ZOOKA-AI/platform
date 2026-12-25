@@ -16,7 +16,7 @@ import {
   evolutionWorkspaces,
   findPreviousPendingEvolution,
 } from "@/lib/evolution/daily-trigger";
-import { checkStuckTasks } from "@/lib/ops/owner-alerts";
+import { checkStaleApprovals, checkStuckTasks } from "@/lib/ops/owner-alerts";
 
 export const maxDuration = 300;
 
@@ -87,6 +87,10 @@ async function POSTHandler(request: Request) {
       .catch(() => {
         stuckCheck = "failed";
       });
+    // Approval-age monitoring is an observation, never a decision or a gate
+    // that can stop unrelated work. A failed/missing reporting connection is
+    // explicit, not a zero count.
+    const approvalCheck = await checkStaleApprovals(now, 0);
     let result: unknown;
     try {
       phase = "queue_pass";
@@ -115,6 +119,7 @@ async function POSTHandler(request: Request) {
       runs: projectRuns(evolutionRuns),
       platformPass: (result as { ran?: boolean } | null)?.ran !== false,
       stuckCheck,
+      approvalCheck,
       pass: passCounts(result),
     });
     return Response.json(

@@ -1,6 +1,11 @@
 import "server-only";
 
 /**
+ * Legacy isolated approval-lifecycle rehearsal; it is not the Commander
+ * request/decision or scheduler path. The current general Commander policy
+ * lives in command-center.ts and docs/runbooks/general-approval-age.md.
+ * Do not wire this unscoped executor into production monitoring.
+ *
  * Approval lifecycle for agent actions (AgentApproval, created by migration
  * 0027). The rules live here rather than in the route so they can be proven
  * against a real Postgres without a running Next server:
