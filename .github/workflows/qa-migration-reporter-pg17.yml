@@ -1,0 +1,130 @@
+name: QA migration and reporter PG17
+run-name: "PostgreSQL 17 disposable migration and reporting role review"
+
+on:
+  push:
+    branches: [codex/zooka-v6-ci-only-20261225]
+    paths:
+      - ".github/workflows/qa-migration-reporter-pg17.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-migration-reporter-pg17-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  migrations:
+    name: Real PG17 migration transaction and replay
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: settings_migrations_qa
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U ci -d settings_migrations_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      ZOOKA_SETTINGS_MIGRATIONS_DISPOSABLE: "1"
+      ZOOKA_SETTINGS_MIGRATIONS_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/settings_migrations_qa
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-harness
+          persist-credentials: false
+          sparse-checkout: scripts/qa/settings-migrations-pg17
+      - name: Rehearse exact migration sources with and without synthetic service role
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          node qa-harness/scripts/qa/settings-migrations-pg17/dry-run.mjs
+
+  reporter:
+    name: Real PG17 dedicated approval-reporting role fixture
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: approval_reporter_qa
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U ci -d approval_reporter_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      ZOOKA_APPROVAL_REPORTER_DISPOSABLE: "1"
+      ZOOKA_APPROVAL_REPORTER_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/approval_reporter_qa
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: qa-harness
+          persist-credentials: false
+          sparse-checkout: scripts/qa/approval-reporter
+      - name: Validate least privilege and rollback on isolated PG17 only
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          node qa-harness/scripts/qa/approval-reporter/dry-run-pg17.mjs
+
+  recovery:
+    name: Exact candidate synthetic PG17 encrypted Settings recovery
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Rehearse authenticated synthetic recovery only
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          node scripts/ci/settings-pg17-recovery.mjs
