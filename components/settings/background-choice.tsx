@@ -87,7 +87,7 @@ export function BackgroundChoice({ lang }: { lang: "ar" | "en" }) {
       <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border p-3">
         <input
           checked={stillOnly ?? false}
-          className="size-5 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+          className="accent-primary focus-visible:ring-ring size-5 shrink-0 focus-visible:ring-2"
           data-testid="bg-still-only"
           disabled={stillOnly === null}
           onChange={(event) => {

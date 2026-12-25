@@ -136,7 +136,7 @@ export function RealtimeVoiceControl({ lang }: { lang: "ar" | "en" }) {
 
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-1"
+      className="flex min-w-0 items-center gap-1"
       data-testid="realtime-voice-control"
       dir={lang === "ar" ? "rtl" : "ltr"}
     >
@@ -161,7 +161,7 @@ export function RealtimeVoiceControl({ lang }: { lang: "ar" | "en" }) {
       </Button>
       <span
         aria-live="polite"
-        className="text-muted-foreground break-words text-xs"
+        className="text-muted-foreground min-w-0 flex-1 text-xs break-words"
         id={statusId}
         role="status"
       >

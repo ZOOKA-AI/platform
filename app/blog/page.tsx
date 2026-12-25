@@ -136,7 +136,11 @@ async function BlogIndexContent() {
         </ul>
       )}
 
-      <PublicContentDirectory currentPath="/blog" ecosystemLinkReady lang={lang} />
+      <PublicContentDirectory
+        currentPath="/blog"
+        ecosystemLinkReady
+        lang={lang}
+      />
 
       <footer className="flex flex-wrap items-center gap-3 border-t pt-6 text-sm">
         <Link

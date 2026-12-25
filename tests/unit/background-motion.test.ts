@@ -15,7 +15,10 @@ test("the additional preference is opt-in and separate from the saved scene", ()
   assert.equal(parseStillOnlyPreference("0"), false);
   assert.equal(parseStillOnlyPreference("1"), true);
   assert.equal(parseStillOnlyPreference("true"), false);
-  assert.equal(readStillOnlyPreference(() => "1"), true);
+  assert.equal(
+    readStillOnlyPreference(() => "1"),
+    true
+  );
   assert.equal(
     readStillOnlyPreference(() => {
       throw new Error("storage blocked");
@@ -120,7 +123,15 @@ test("network and motion events read updated flags; user changes refresh the sam
   motion.dispatchEvent(new Event("change"));
   observer.refresh();
   assert.deepEqual(decisions, [
-    true, false, false, true, false, true, false, true, false,
+    true,
+    false,
+    false,
+    true,
+    false,
+    true,
+    false,
+    true,
+    false,
   ]);
 });
 
@@ -182,7 +193,10 @@ test("source uses the independent still-only checkbox and retains scene/video co
   assert.match(settings, /saved in this browser only/i);
   assert.match(settings, /saveScene\(scene.id\)/);
   assert.match(settings, /saveStillOnly\(next\)/);
-  assert.match(background, /window\.localStorage\.setItem\(BACKGROUND_SCENE_KEY, id\)/);
+  assert.match(
+    background,
+    /window\.localStorage\.setItem\(BACKGROUND_SCENE_KEY, id\)/
+  );
   assert.match(background, /BACKGROUND_STILL_ONLY_EVENT/);
   assert.match(background, /motionOk && media.mp4/);
   assert.match(background, /autoPlay/);

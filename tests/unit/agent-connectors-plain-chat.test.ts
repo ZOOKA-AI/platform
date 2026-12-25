@@ -16,6 +16,7 @@ import {
 } from "@/lib/ai/routing/gateway-credit";
 import {
   gatewayDeniedModelIds,
+  QWEN_GATEWAY_MODEL_ID,
   registryModel,
 } from "@/lib/ai/routing/registry";
 
@@ -134,6 +135,7 @@ describe("a model the gateway refuses is substituted once, up front", () => {
     // replacement as available just because a different gateway model answered.
     expect(gatewayDeniedModelIds()).not.toContain("anthropic/claude-haiku-5.5");
     expect(gatewayDeniedModelIds()).toEqual([
+      QWEN_GATEWAY_MODEL_ID,
       "openai/gpt-6-luna",
       "openai/gpt-6.1-terra",
       "openai/gpt-6.2-sol",

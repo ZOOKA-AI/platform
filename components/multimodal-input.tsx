@@ -839,7 +839,9 @@ function PureMultimodalInput({
             }
             ref={textareaRef}
             rows={1}
-            style={{ maxHeight: "min(360px, 40dvh)" }}
+            style={{
+              maxHeight: "min(360px, var(--composer-draft-cap, 40dvh))",
+            }}
             value={input}
           />
           {starter.hint}

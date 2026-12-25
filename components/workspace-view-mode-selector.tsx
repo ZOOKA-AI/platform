@@ -33,17 +33,17 @@ export function WorkspaceViewModeSelector({
       <legend className="text-foreground text-sm font-semibold">
         {ar ? "طريقة العرض" : "Workspace view"}
       </legend>
-      <p className="text-muted-foreground text-xs" id={`${groupId}-description`}>
+      <p
+        className="text-muted-foreground text-xs"
+        id={`${groupId}-description`}
+      >
         {ar
           ? "يغيّر العرض والاختصارات فقط؛ لا يشغّل الوكيل أو يغيّر الصلاحيات."
           : "Changes navigation and shortcuts only; does not run agents or change permissions."}
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         {choices.map((choice) => (
-          <label
-            className="relative min-w-0 cursor-pointer"
-            key={choice.id}
-          >
+          <label className="relative min-w-0 cursor-pointer" key={choice.id}>
             <input
               checked={value === choice.id}
               className="peer sr-only"

@@ -64,13 +64,22 @@ describe("Qwen gateway catalogue pending account verification", () => {
   test("a successful synthetic generic credit signal cannot admit Qwen", async () => {
     assert.equal(await refreshGatewayCredit(async () => undefined), "active");
     assert.ok(gatewayDeniedModelIds().includes(QWEN_GATEWAY_MODEL_ID));
-    for (const mode of ["auto", "fast", "balanced", "powerful", "economy"] as const) {
+    for (const mode of [
+      "auto",
+      "fast",
+      "balanced",
+      "powerful",
+      "economy",
+    ] as const) {
       const decision = routeModel({ ...input, mode });
       assert.notEqual(decision.modelId, QWEN_GATEWAY_MODEL_ID);
       assert.ok(!decision.candidates.includes(QWEN_GATEWAY_MODEL_ID));
-      assert.ok(decision.rejected.some(({ id, why }) =>
-        id === QWEN_GATEWAY_MODEL_ID && why === "model access unverified"
-      ));
+      assert.ok(
+        decision.rejected.some(
+          ({ id, why }) =>
+            id === QWEN_GATEWAY_MODEL_ID && why === "model access unverified"
+        )
+      );
     }
   });
 
@@ -78,14 +87,23 @@ describe("Qwen gateway catalogue pending account verification", () => {
     await refreshGatewayCredit(async () => undefined);
     for (const allowPaid of [false, true]) {
       assert.throws(
-        () => routeModel({ ...input, mode: "manual", manualModelId: QWEN_GATEWAY_MODEL_ID, allowPaid }),
+        () =>
+          routeModel({
+            ...input,
+            mode: "manual",
+            manualModelId: QWEN_GATEWAY_MODEL_ID,
+            allowPaid,
+          }),
         NoEligibleModelError
       );
     }
   });
 
   test("model factory guard refuses Qwen and leaves unrelated model behavior alone", () => {
-    assert.throws(() => assertQwenGatewayAccess(QWEN_GATEWAY_MODEL_ID), /unverified/);
+    assert.throws(
+      () => assertQwenGatewayAccess(QWEN_GATEWAY_MODEL_ID),
+      /unverified/
+    );
     assert.doesNotThrow(() => assertQwenGatewayAccess(DEFAULT_CHAT_MODEL));
     assert.doesNotThrow(() => assertQwenGatewayAccess("openai/gpt-6-luna"));
   });

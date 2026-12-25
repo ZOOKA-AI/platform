@@ -60,8 +60,15 @@ export function PureMessageActions({
     if (!textFromParts || shareInFlight.current) {
       return;
     }
-    if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
-      toast.error(ar ? "المشاركة غير متاحة على هذا الجهاز؛ استخدم النسخ." : "Sharing is unavailable here; use Copy.");
+    if (
+      typeof navigator === "undefined" ||
+      typeof navigator.share !== "function"
+    ) {
+      toast.error(
+        ar
+          ? "المشاركة غير متاحة على هذا الجهاز؛ استخدم النسخ."
+          : "Sharing is unavailable here; use Copy."
+      );
       return;
     }
     shareInFlight.current = true;
@@ -82,10 +89,14 @@ export function PureMessageActions({
     }
     try {
       if (!speakText(textFromParts, lang)) {
-        toast.error(ar ? "القراءة الصوتية غير متاحة." : "Read aloud is unavailable.");
+        toast.error(
+          ar ? "القراءة الصوتية غير متاحة." : "Read aloud is unavailable."
+        );
       }
     } catch {
-      toast.error(ar ? "تعذّرت القراءة الصوتية." : "Could not read the message aloud.");
+      toast.error(
+        ar ? "تعذّرت القراءة الصوتية." : "Could not read the message aloud."
+      );
     }
   };
 
@@ -142,7 +153,11 @@ export function PureMessageActions({
             className="min-h-11 min-w-11"
             data-testid="message-read-preview"
             onClick={handleRead}
-            tooltip={ar ? "قراءة مختصرة للنص دون الأكواد" : "Read text preview (excludes code blocks)"}
+            tooltip={
+              ar
+                ? "قراءة مختصرة للنص دون الأكواد"
+                : "Read text preview (excludes code blocks)"
+            }
           >
             <Volume2 aria-hidden="true" />
           </Action>

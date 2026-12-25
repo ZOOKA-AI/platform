@@ -1,11 +1,11 @@
 import { BookOpen, Building2, ExternalLink, Sparkles } from "lucide-react";
 import Link from "next/link";
 import {
+  type EcosystemId,
   ecosystemAccountLinks,
   ecosystemCopy,
   ecosystemDestinations,
   ecosystemDirection,
-  type EcosystemId,
 } from "@/lib/marketing/ecosystem";
 
 const visuals = {

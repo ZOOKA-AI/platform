@@ -1,4 +1,4 @@
-import { panelState, type ConnectorState } from "../agent/connector-status";
+import { type ConnectorState, panelState } from "../agent/connector-status";
 import type { ProviderStatus } from "./providers";
 
 /**
@@ -33,11 +33,7 @@ type ReadBadge =
   | "NOT_CONNECTED";
 
 type OperationBadge =
-  | "NO_PROOF"
-  | "PREVIOUS_SUCCESS"
-  | "PROVEN"
-  | "STALE"
-  | "UNAVAILABLE";
+  "NO_PROOF" | "PREVIOUS_SUCCESS" | "PROVEN" | "STALE" | "UNAVAILABLE";
 
 export interface IntegrationEvidence {
   support: "AVAILABLE" | "EXPERIMENTAL" | "UNAVAILABLE";
@@ -50,7 +46,11 @@ export interface IntegrationEvidence {
 }
 
 /** The API's checkedAt/executable timestamp is ISO text, not a boolean. */
-function proofTime(value: string | null | undefined, now: number, maxAge: number): ProofTime {
+function proofTime(
+  value: string | null | undefined,
+  now: number,
+  maxAge: number
+): ProofTime {
   if (value == null || value === "") {
     return "missing";
   }
@@ -64,26 +64,44 @@ function proofTime(value: string | null | undefined, now: number, maxAge: number
 export function integrationEvidence(input: {
   catalogStatus: ProviderStatus;
   stored: StoredState | "unavailable";
-  probe?: { state: ConnectorState; code?: string | null; checkedAt?: string | null } | null;
+  probe?: {
+    state: ConnectorState;
+    code?: string | null;
+    checkedAt?: string | null;
+  } | null;
   /** Only the actor's own current-workspace timestamp from executableProviders. */
   executedAt?: string | null;
   /** Explicit clock makes freshness deterministic for rendering and testing. */
   now: number;
 }): IntegrationEvidence {
   const support =
-    input.catalogStatus === "available" ? "AVAILABLE"
-      : input.catalogStatus === "beta" ? "EXPERIMENTAL"
+    input.catalogStatus === "available"
+      ? "AVAILABLE"
+      : input.catalogStatus === "beta"
+        ? "EXPERIMENTAL"
         : "UNAVAILABLE";
   const stored = input.stored;
   const probe = input.probe;
-  const readTime = proofTime(probe?.checkedAt, input.now, READ_PROOF_MAX_AGE_MS);
-  const operationTime = proofTime(input.executedAt, input.now, OPERATION_PROOF_MAX_AGE_MS);
+  const readTime = proofTime(
+    probe?.checkedAt,
+    input.now,
+    READ_PROOF_MAX_AGE_MS
+  );
+  const operationTime = proofTime(
+    input.executedAt,
+    input.now,
+    OPERATION_PROOF_MAX_AGE_MS
+  );
   const legacy = stored === "unavailable" ? null : panelState({ stored });
   let connection: ConnectionBadge =
-    legacy === null ? "UNAVAILABLE"
-      : legacy === "INVALID_CREDENTIAL" ? "INVALID_CREDENTIAL"
-        : legacy === "AUTH_EXPIRED" ? "RECONNECT_REQUIRED"
-          : legacy === "CONNECTED" ? "SAVED"
+    legacy === null
+      ? "UNAVAILABLE"
+      : legacy === "INVALID_CREDENTIAL"
+        ? "INVALID_CREDENTIAL"
+        : legacy === "AUTH_EXPIRED"
+          ? "RECONNECT_REQUIRED"
+          : legacy === "CONNECTED"
+            ? "SAVED"
             : "NOT_CONNECTED";
   let read: ReadBadge = "UNPROVEN";
 
@@ -91,9 +109,11 @@ export function integrationEvidence(input: {
     read = "NO_READ_PATH";
   } else if (stored === "unavailable") {
     read = "UNAVAILABLE";
-  } else if (connection === "RECONNECT_REQUIRED" ||
-             connection === "INVALID_CREDENTIAL" ||
-             connection === "NOT_CONNECTED") {
+  } else if (
+    connection === "RECONNECT_REQUIRED" ||
+    connection === "INVALID_CREDENTIAL" ||
+    connection === "NOT_CONNECTED"
+  ) {
     // Stored control state takes precedence until the card is refreshed.
     read = connection;
   } else if (probe?.code === "no_probe") {
@@ -101,8 +121,12 @@ export function integrationEvidence(input: {
   } else if (probe) {
     switch (probe.state) {
       case "VERIFIED":
-        read = readTime === "fresh" ? "VERIFIED"
-          : readTime === "stale" ? "STALE" : "UNPROVEN";
+        read =
+          readTime === "fresh"
+            ? "VERIFIED"
+            : readTime === "stale"
+              ? "STALE"
+              : "UNPROVEN";
         break;
       case "AUTH_EXPIRED":
         connection = "RECONNECT_REQUIRED";
@@ -131,18 +155,28 @@ export function integrationEvidence(input: {
   }
 
   const operation: OperationBadge =
-    support === "UNAVAILABLE" || stored === "unavailable" ? "UNAVAILABLE"
-      : operationTime === "stale" ? "STALE"
-        : operationTime !== "fresh" ? "NO_PROOF"
-          : read === "VERIFIED" ? "PROVEN"
-            : "PREVIOUS_SUCCESS";
+    support === "UNAVAILABLE" || stored === "unavailable"
+      ? "UNAVAILABLE"
+      : operationTime === "stale"
+        ? "STALE"
+        : operationTime === "fresh"
+          ? read === "VERIFIED"
+            ? "PROVEN"
+            : "PREVIOUS_SUCCESS"
+          : "NO_PROOF";
 
   return {
     support,
     connection,
     read,
     operation,
-    checkedAt: readTime === "fresh" || readTime === "stale" ? probe?.checkedAt ?? null : null,
-    operationAt: operationTime === "fresh" || operationTime === "stale" ? input.executedAt ?? null : null,
+    checkedAt:
+      readTime === "fresh" || readTime === "stale"
+        ? (probe?.checkedAt ?? null)
+        : null,
+    operationAt:
+      operationTime === "fresh" || operationTime === "stale"
+        ? (input.executedAt ?? null)
+        : null,
   };
 }

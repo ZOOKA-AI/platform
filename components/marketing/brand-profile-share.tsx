@@ -3,7 +3,10 @@
 import { Copy, Share2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Lang } from "@/lib/i18n";
-import { requestProfileLink, type ProfileShareResult } from "@/lib/marketing/brand-profile-share";
+import {
+  type ProfileShareResult,
+  requestProfileLink,
+} from "@/lib/marketing/brand-profile-share";
 import styles from "./brand-link-profile.module.css";
 
 const statusCopy = {
@@ -24,7 +27,9 @@ const statusCopy = {
 } as const;
 
 export function BrandProfileShare({
-  lang, title, url,
+  lang,
+  title,
+  url,
 }: {
   lang: Lang;
   title: string;
@@ -36,7 +41,9 @@ export function BrandProfileShare({
   const [result, setResult] = useState<ProfileShareResult | null>(null);
 
   async function run(action: "copy" | "share") {
-    if (running.current) return;
+    if (running.current) {
+      return;
+    }
     running.current = true;
     setBusy(true);
     setResult(null);

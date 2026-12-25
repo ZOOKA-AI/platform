@@ -69,11 +69,13 @@ const PureChatItem = ({
         <DropdownMenuTrigger asChild>
           <SidebarMenuAction
             aria-label={isArabic ? "خيارات المحادثة" : "Conversation options"}
-            className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground mr-0.5 top-1.5 size-8"
+            className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground top-1.5 mr-0.5 size-8"
             showOnHover={false}
           >
             <MoreHorizontalIcon />
-            <span className="sr-only">{isArabic ? "خيارات المحادثة" : "Conversation options"}</span>
+            <span className="sr-only">
+              {isArabic ? "خيارات المحادثة" : "Conversation options"}
+            </span>
           </SidebarMenuAction>
         </DropdownMenuTrigger>
 
@@ -81,7 +83,9 @@ const PureChatItem = ({
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="cursor-pointer">
               <ShareIcon />
-              <span>{isArabic ? "الخصوصية والمشاركة" : "Privacy and sharing"}</span>
+              <span>
+                {isArabic ? "الخصوصية والمشاركة" : "Privacy and sharing"}
+              </span>
             </DropdownMenuSubTrigger>
             <DropdownMenuPortal>
               <DropdownMenuSubContent>
@@ -107,7 +111,11 @@ const PureChatItem = ({
                 >
                   <div className="flex flex-row items-center gap-2">
                     <GlobeIcon />
-                    <span>{isArabic ? "عام لمن لديه الرابط" : "Public to anyone with link"}</span>
+                    <span>
+                      {isArabic
+                        ? "عام لمن لديه الرابط"
+                        : "Public to anyone with link"}
+                    </span>
                   </div>
                   {visibilityType === "public" ? <CheckCircleFillIcon /> : null}
                 </DropdownMenuItem>

@@ -3,11 +3,16 @@ import { Suspense } from "react";
 import { BrandLinkProfile } from "@/components/marketing/brand-link-profile";
 import { SocialHub } from "@/components/social-hub";
 import { getLang } from "@/lib/i18n";
-import { getBrandLinkProfile, profileCanonicalUrl } from "@/lib/marketing/brand-link-profiles";
+import {
+  getBrandLinkProfile,
+  profileCanonicalUrl,
+} from "@/lib/marketing/brand-link-profiles";
 import { OFFICIAL_SAME_AS } from "@/lib/social-accounts";
 
 const foundProfile = getBrandLinkProfile("zooka");
-if (!foundProfile) throw new Error("Missing ZOOKA link profile");
+if (!foundProfile) {
+  throw new Error("Missing ZOOKA link profile");
+}
 const profile = foundProfile;
 
 const SOCIAL_URL = profileCanonicalUrl(profile.slug);

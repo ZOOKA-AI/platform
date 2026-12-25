@@ -59,17 +59,20 @@ export const ecosystemCopy = {
     accountTitle: "إدارة التكاملات من حساب زوكا",
     accountBody:
       "سجّل الدخول إلى زوكا، ثم افتح إعدادات التكاملات لمعرفة خيارات الربط المتاحة لحسابك وصلاحياتها. قد تتطلب التطبيقات حسابًا مستقلًا أو تفويضًا منفصلًا؛ لا يُنشئ دخول زوكا جلسة دخول مشتركة معها.",
-    freeNote: "ذِكر والقرآن متاحان مجانًا مباشرةً، ولا يتطلب فتح موقعيهما حسابًا في زوكا.",
+    freeNote:
+      "ذِكر والقرآن متاحان مجانًا مباشرةً، ولا يتطلب فتح موقعيهما حسابًا في زوكا.",
     login: "تسجيل الدخول إلى زوكا",
     register: "إنشاء حساب زوكا",
   },
   en: {
     title: "The ZOOKA ecosystem",
-    subtitle: "Discover and open these independent apps and services in one place.",
+    subtitle:
+      "Discover and open these independent apps and services in one place.",
     accountTitle: "Manage integrations in your ZOOKA account",
     accountBody:
       "Sign in to ZOOKA, then open integration settings to see the connections and permissions available to your account. These apps may require a separate account or authorization; signing in to ZOOKA does not sign you in to them.",
-    freeNote: "ZEKR and its Quran service can be opened directly for free, without a ZOOKA account.",
+    freeNote:
+      "ZEKR and its Quran service can be opened directly for free, without a ZOOKA account.",
     login: "Sign in to ZOOKA",
     register: "Create a ZOOKA account",
   },

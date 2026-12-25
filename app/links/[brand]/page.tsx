@@ -15,7 +15,9 @@ export function generateStaticParams() {
 
 function secondaryProfile(brand: string) {
   const profile = getBrandLinkProfile(brand);
-  if (!profile || profile.slug === "zooka") notFound();
+  if (!profile || profile.slug === "zooka") {
+    notFound();
+  }
   return profile;
 }
 
@@ -36,7 +38,11 @@ export async function generateMetadata({
   };
 }
 
-export default function ProfilePage({ params }: { params: Promise<{ brand: string }> }) {
+export default function ProfilePage({
+  params,
+}: {
+  params: Promise<{ brand: string }>;
+}) {
   return (
     <Suspense fallback={<div className="min-h-dvh" />}>
       <ProfileContent params={params} />
@@ -44,7 +50,11 @@ export default function ProfilePage({ params }: { params: Promise<{ brand: strin
   );
 }
 
-async function ProfileContent({ params }: { params: Promise<{ brand: string }> }) {
+async function ProfileContent({
+  params,
+}: {
+  params: Promise<{ brand: string }>;
+}) {
   const profile = secondaryProfile((await params).brand);
   return <BrandLinkProfile lang={await getLang()} profile={profile} />;
 }

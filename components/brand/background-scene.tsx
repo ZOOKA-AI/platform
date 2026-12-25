@@ -108,7 +108,10 @@ export function BackgroundScene() {
 
     return () => {
       window.removeEventListener(BACKGROUND_SCENE_EVENT, onChange);
-      window.removeEventListener(BACKGROUND_STILL_ONLY_EVENT, onStillOnlyChange);
+      window.removeEventListener(
+        BACKGROUND_STILL_ONLY_EVENT,
+        onStillOnlyChange
+      );
       window.removeEventListener("storage", onStorage);
       observer.stop();
     };

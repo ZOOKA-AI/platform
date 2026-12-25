@@ -16,9 +16,7 @@ const allowed = [
 ];
 
 const publicLinks = ecosystemDestinations.flatMap((app) =>
-  "secondaryLink" in app
-    ? [app.href, app.secondaryLink.href]
-    : [app.href]
+  "secondaryLink" in app ? [app.href, app.secondaryLink.href] : [app.href]
 );
 
 test("ecosystem opens only four owner-specified URLs in three app cards", () => {
@@ -29,10 +27,7 @@ test("ecosystem opens only four owner-specified URLs in three app cards", () => 
   assert.ok(
     ecosystemDestinations.slice(1).every((app) => !("secondaryLink" in app))
   );
-  assert.equal(
-    new Set(ecosystemDestinations.map((app) => app.id)).size,
-    3
-  );
+  assert.equal(new Set(ecosystemDestinations.map((app) => app.id)).size, 3);
 });
 
 test("public app targets are HTTPS roots with no tokens, parameters or fragments", () => {
@@ -53,7 +48,10 @@ test("optional ZOOKA account actions are internal existing routes, not external 
     register: "/register",
   });
   assert.match(ecosystemCopy.en.accountBody, /does not sign you in to them/);
-  assert.match(ecosystemCopy.ar.accountBody, /لا يُنشئ دخول زوكا جلسة دخول مشتركة/);
+  assert.match(
+    ecosystemCopy.ar.accountBody,
+    /لا يُنشئ دخول زوكا جلسة دخول مشتركة/
+  );
 });
 
 test("ZEKR free direct access and original attribution remain explicit", () => {
@@ -64,7 +62,10 @@ test("ZEKR free direct access and original attribution remain explicit", () => {
   assert.match(app.secondaryLink.action.ar, /مجانًا/);
   assert.match(app.secondaryLink.action.en, /free/);
   assert.match(app.description.en, /source attributions/);
-  assert.match(ecosystemCopy.ar.freeNote, /لا يتطلب فتح موقعيهما حسابًا في زوكا/);
+  assert.match(
+    ecosystemCopy.ar.freeNote,
+    /لا يتطلب فتح موقعيهما حسابًا في زوكا/
+  );
   assert.match(ecosystemCopy.en.freeNote, /without a ZOOKA account/);
 });
 
@@ -105,12 +106,12 @@ test("source uses direct external anchors without referrer, embeds or tracking",
   const tsx = source();
   assert.ok(tsx.includes("href={app.href}"));
   assert.ok(tsx.includes("href={app.secondaryLink.href}"));
-  assert.equal(
-    [...tsx.matchAll(/referrerPolicy="no-referrer"/g)].length,
-    2
-  );
+  assert.equal([...tsx.matchAll(/referrerPolicy="no-referrer"/g)].length, 2);
   assert.equal([...tsx.matchAll(/rel="noreferrer"/g)].length, 2);
   assert.ok(tsx.includes("href={ecosystemAccountLinks.login}"));
   assert.ok(tsx.includes("href={ecosystemAccountLinks.register}"));
-  assert.doesNotMatch(tsx, /<iframe|<script|<img|dangerouslySetInnerHTML|fetch\s*\(/);
+  assert.doesNotMatch(
+    tsx,
+    /<iframe|<script|<img|dangerouslySetInnerHTML|fetch\s*\(/
+  );
 });

@@ -90,7 +90,9 @@ export const workspaceViewModes = [
 
 export type WorkspaceViewMode = (typeof workspaceViewModes)[number]["id"];
 export type WorkspaceViewPreference = WorkspaceViewMode | "auto";
-type NavigationEntry = { id: string };
+interface NavigationEntry {
+  id: string;
+}
 
 /** Parse only a local display preference, never a permission from storage. */
 export function parseWorkspaceViewPreference(

@@ -314,10 +314,7 @@ export function SidebarHistory({
                 </Button>
               )}
             </div>
-            <p
-              className="text-sidebar-foreground/70 text-xs"
-              id={searchHintId}
-            >
+            <p className="text-sidebar-foreground/70 text-xs" id={searchHintId}>
               {isArabic
                 ? "يبحث في عناوين المحادثات التي تم تحميلها فقط."
                 : "Searches only the titles of currently loaded conversations."}

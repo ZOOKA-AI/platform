@@ -85,14 +85,14 @@ interface ObservedGatewayModel {
   readonly tags: readonly string[];
 }
 
-type ReferencePrice = {
+interface ReferencePrice {
   readonly usd: string;
   readonly size: "1K";
   readonly basis: "image-output-only";
   readonly observedDate: "2026-12-25";
   readonly source: "vercel-public-model-catalog";
   readonly isExecutableQuote: false;
-};
+}
 
 type ImageModelSelection =
   | {

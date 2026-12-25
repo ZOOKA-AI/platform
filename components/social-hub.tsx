@@ -86,9 +86,11 @@ function CopyButton({
   return (
     <button
       aria-label={label}
-      className={compact
-        ? "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border px-2 text-xs text-inherit focus-visible:outline-2 focus-visible:outline-offset-2"
-        : "text-foreground/80 hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 min-w-16 shrink-0 items-center justify-center rounded-lg border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"}
+      className={
+        compact
+          ? "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border px-2 text-xs text-inherit focus-visible:outline-2 focus-visible:outline-offset-2"
+          : "text-foreground/80 hover:bg-muted hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 min-w-16 shrink-0 items-center justify-center rounded-lg border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+      }
       onClick={copy}
       type="button"
     >
@@ -138,19 +140,27 @@ function ShareButton({ lang }: { lang: Lang }) {
   );
 }
 
-export function SocialHub({ lang = "ar", compact = false }: { lang?: Lang; compact?: boolean }) {
+export function SocialHub({
+  lang = "ar",
+  compact = false,
+}: {
+  lang?: Lang;
+  compact?: boolean;
+}) {
   const t = T[lang];
   return (
     <div className={compact ? "flex flex-col gap-3" : "flex flex-col gap-10"}>
-      {!compact && <div className="flex flex-wrap items-center justify-center gap-3">
-        <ShareButton lang={lang} />
-        <a
-          className="hover:bg-muted inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm transition-colors"
-          href="https://zooka-ai.com"
-        >
-          {t.site}
-        </a>
-      </div>}
+      {!compact && (
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <ShareButton lang={lang} />
+          <a
+            className="hover:bg-muted inline-flex min-h-11 items-center rounded-lg border px-4 py-2 text-sm transition-colors"
+            href="https://zooka-ai.com"
+          >
+            {t.site}
+          </a>
+        </div>
+      )}
 
       {CATEGORIES.map((category) => {
         const items = HUB_ACCOUNTS.filter((a) => a.category === category.id);
@@ -159,29 +169,56 @@ export function SocialHub({ lang = "ar", compact = false }: { lang?: Lang; compa
         }
 
         return (
-          <section className={compact ? "flex flex-col gap-2" : "flex flex-col gap-4"} key={category.id}>
+          <section
+            className={compact ? "flex flex-col gap-2" : "flex flex-col gap-4"}
+            key={category.id}
+          >
             <div className="flex items-baseline justify-between gap-3 border-b pb-2">
-              <h2 className={compact ? "text-sm font-semibold" : "text-lg font-semibold"}>
+              <h2
+                className={
+                  compact ? "text-sm font-semibold" : "text-lg font-semibold"
+                }
+              >
                 {lang === "ar" ? category.ar : category.en}
               </h2>
               <span
-                className={compact ? "text-xs opacity-80" : "text-muted-foreground text-xs"}
+                className={
+                  compact
+                    ? "text-xs opacity-80"
+                    : "text-muted-foreground text-xs"
+                }
                 lang={lang === "ar" ? "en" : "ar"}
               >
                 {lang === "ar" ? category.en : category.ar}
               </span>
             </div>
 
-            <ul className={compact ? "flex flex-col divide-y" : "grid grid-cols-1 gap-3 md:grid-cols-2"}>
+            <ul
+              className={
+                compact
+                  ? "flex flex-col divide-y"
+                  : "grid grid-cols-1 gap-3 md:grid-cols-2"
+              }
+            >
               {items.map((account) => {
                 const live = account.status === "live" && account.href;
                 return (
                   <li
-                    className={compact ? "flex min-w-0 items-center justify-between gap-2 py-2" : "flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 sm:p-4"}
+                    className={
+                      compact
+                        ? "flex min-w-0 items-center justify-between gap-2 py-2"
+                        : "flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 sm:p-4"
+                    }
                     key={account.id}
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className={compact ? "shrink-0 opacity-80" : "text-muted-foreground shrink-0"}>
+                      <span
+                        className={
+                          compact
+                            ? "shrink-0 opacity-80"
+                            : "text-muted-foreground shrink-0"
+                        }
+                      >
                         <PlatformIcon path={account.path} />
                       </span>
                       <div className="min-w-0">
@@ -201,7 +238,13 @@ export function SocialHub({ lang = "ar", compact = false }: { lang?: Lang; compa
                           )}
                         </p>
                         {/* Handles are Latin: isolate them LTR so "@zooka_ai" never renders as "zooka_ai@" inside RTL. */}
-                        <p className={compact ? "text-xs break-all opacity-80" : "text-muted-foreground text-xs break-all"}>
+                        <p
+                          className={
+                            compact
+                              ? "text-xs break-all opacity-80"
+                              : "text-muted-foreground text-xs break-all"
+                          }
+                        >
                           <bdi dir="ltr">{account.handle}</bdi>
                         </p>
                         {(
@@ -209,7 +252,13 @@ export function SocialHub({ lang = "ar", compact = false }: { lang?: Lang; compa
                             ? account.note
                             : (account.noteEn ?? account.note)
                         ) ? (
-                          <p className={compact ? "mt-1 text-xs leading-relaxed opacity-90" : "mt-1 text-xs leading-relaxed text-amber-700 dark:text-amber-400"}>
+                          <p
+                            className={
+                              compact
+                                ? "mt-1 text-xs leading-relaxed opacity-90"
+                                : "mt-1 text-xs leading-relaxed text-amber-700 dark:text-amber-400"
+                            }
+                          >
                             {lang === "ar"
                               ? account.note
                               : (account.noteEn ?? account.note)}
@@ -226,7 +275,13 @@ export function SocialHub({ lang = "ar", compact = false }: { lang?: Lang; compa
                         value={account.href as string}
                       />
                     ) : (
-                      <span className={compact ? "shrink-0 rounded-full border px-2 py-1 text-xs" : "shrink-0 rounded-full border border-amber-600/50 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400"}>
+                      <span
+                        className={
+                          compact
+                            ? "shrink-0 rounded-full border px-2 py-1 text-xs"
+                            : "shrink-0 rounded-full border border-amber-600/50 px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400"
+                        }
+                      >
                         {t.pending}
                       </span>
                     )}

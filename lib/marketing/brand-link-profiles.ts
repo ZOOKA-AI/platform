@@ -5,9 +5,17 @@ import { SITE_URL } from "@/lib/site";
 import { SOCIAL_ACCOUNTS } from "@/lib/social-accounts";
 
 type Text = Record<Lang, string>;
-export type BrandLinkIcon = "website" | "book" | "message" | "phone" | "social" | "developer" | "video" | "work";
+export type BrandLinkIcon =
+  | "website"
+  | "book"
+  | "message"
+  | "phone"
+  | "social"
+  | "developer"
+  | "video"
+  | "work";
 
-export type BrandProfileLink = {
+export interface BrandProfileLink {
   id: string;
   href: string;
   label: Text;
@@ -15,7 +23,7 @@ export type BrandProfileLink = {
   icon: BrandLinkIcon;
   iconPath?: string;
   tone: "blue" | "green" | "rose" | "gold" | "violet" | "slate";
-};
+}
 
 /** ZOOKA retains its existing canonical social page; four siblings get new link pages. */
 export const BRAND_PROFILE_PATHS = {
@@ -27,10 +35,21 @@ export const BRAND_PROFILE_PATHS = {
 } as const;
 
 export type BrandSlug = keyof typeof BRAND_PROFILE_PATHS;
-export const BRAND_PROFILE_SLUGS: readonly BrandSlug[] = ["zooka", "royal", "abrar", "quran", "zekr"];
-export const SECONDARY_PROFILE_SLUGS = ["royal", "abrar", "quran", "zekr"] as const;
+export const BRAND_PROFILE_SLUGS: readonly BrandSlug[] = [
+  "zooka",
+  "royal",
+  "abrar",
+  "quran",
+  "zekr",
+];
+export const SECONDARY_PROFILE_SLUGS = [
+  "royal",
+  "abrar",
+  "quran",
+  "zekr",
+] as const;
 
-export type BrandLinkProfileData = {
+export interface BrandLinkProfileData {
   slug: BrandSlug;
   title: Text;
   monogram: string;
@@ -38,11 +57,13 @@ export type BrandLinkProfileData = {
   note?: Text;
   officialSite: string;
   links: readonly BrandProfileLink[];
-};
+}
 
 function destination(id: "royal" | "abrar" | "zekr") {
   const app = ecosystemDestinations.find((item) => item.id === id);
-  if (!app) throw new Error("Missing ecosystem destination");
+  if (!app) {
+    throw new Error("Missing ecosystem destination");
+  }
   return app;
 }
 const royal = destination("royal");
@@ -58,17 +79,34 @@ function socialIcon(id: string) {
   return path ? { iconPath: path } : {};
 }
 const socialTones: Record<string, BrandProfileLink["tone"]> = {
-  youtube: "rose", instagram: "rose", facebook: "blue", linkedin: "blue",
-  x: "slate", tiktok: "slate", telegram: "blue", github: "violet",
+  youtube: "rose",
+  instagram: "rose",
+  facebook: "blue",
+  linkedin: "blue",
+  x: "slate",
+  tiktok: "slate",
+  telegram: "blue",
+  github: "violet",
 };
 
 /** Read the existing account registry, never turn a pending account into an official link. */
 export function zookaProfileSocialLinks(): BrandProfileLink[] {
-  return ["youtube", "instagram", "linkedin", "facebook", "x", "tiktok", "telegram", "github"]
-    .flatMap((id) => {
-      const account = SOCIAL_ACCOUNTS.find((item) => item.id === id);
-      if (!account || account.status !== "live" || !account.href) return [];
-      return [{
+  return [
+    "youtube",
+    "instagram",
+    "linkedin",
+    "facebook",
+    "x",
+    "tiktok",
+    "telegram",
+    "github",
+  ].flatMap((id) => {
+    const account = SOCIAL_ACCOUNTS.find((item) => item.id === id);
+    if (!account || account.status !== "live" || !account.href) {
+      return [];
+    }
+    return [
+      {
         id: account.id,
         href: account.href,
         label: { ar: account.label, en: account.label },
@@ -76,8 +114,9 @@ export function zookaProfileSocialLinks(): BrandProfileLink[] {
         icon: "social" as const,
         iconPath: account.path,
         tone: socialTones[id] ?? "slate",
-      }];
-    });
+      },
+    ];
+  });
 }
 
 const developerReference = publicDeveloperReferences.find(
@@ -86,17 +125,22 @@ const developerReference = publicDeveloperReferences.find(
 
 function developerReferenceLinks(): BrandProfileLink[] {
   return developerReference
-    ? [{
-        id: "gdev-reference",
-        href: developerReference.href,
-        label: { ar: "مرجع المطوّر على Google", en: "Google developer reference" },
-        detail: {
-          ar: "رابط خارجي حدده المالك؛ قد يتطلب تسجيل الدخول إلى Google.",
-          en: "Owner-supplied external reference; Google sign-in may be required.",
+    ? [
+        {
+          id: "gdev-reference",
+          href: developerReference.href,
+          label: {
+            ar: "مرجع المطوّر على Google",
+            en: "Google developer reference",
+          },
+          detail: {
+            ar: "رابط خارجي حدده المالك؛ قد يتطلب تسجيل الدخول إلى Google.",
+            en: "Owner-supplied external reference; Google sign-in may be required.",
+          },
+          icon: "developer",
+          tone: "gold",
         },
-        icon: "developer",
-        tone: "gold",
-      }]
+      ]
     : [];
 }
 
@@ -107,7 +151,14 @@ const official = (
   detail?: Text,
   icon: BrandLinkIcon = "website",
   tone: BrandProfileLink["tone"] = "blue"
-): BrandProfileLink => ({ id, href, label, ...(detail ? { detail } : {}), icon, tone });
+): BrandProfileLink => ({
+  id,
+  href,
+  label,
+  ...(detail ? { detail } : {}),
+  icon,
+  tone,
+});
 
 const PROFILES: Record<BrandSlug, BrandLinkProfileData> = {
   zooka: {
@@ -124,11 +175,44 @@ const PROFILES: Record<BrandSlug, BrandLinkProfileData> = {
     },
     officialSite: SITE_URL,
     links: [
-      official("website", SITE_URL, { ar: "الموقع الرسمي", en: "Official website" }, { ar: "zooka-ai.com", en: "zooka-ai.com" }),
-      official("explore", "/explore", { ar: "اكتشف المنظومة", en: "Explore the ecosystem" }, undefined, "website", "green"),
-      official("blog", "/blog", { ar: "المقالات والأدلة", en: "Articles and guides" }, undefined, "book", "violet"),
-      official("tv", "/tv", { ar: "زوكا TV", en: "ZOOKA TV" }, undefined, "video", "rose"),
-      official("workspace", "/login", { ar: "تسجيل الدخول إلى مساحة العمل", en: "Sign in to your workspace" }, { ar: "يتطلب حساب زوكا", en: "ZOOKA account required" }, "work", "slate"),
+      official(
+        "website",
+        SITE_URL,
+        { ar: "الموقع الرسمي", en: "Official website" },
+        { ar: "zooka-ai.com", en: "zooka-ai.com" }
+      ),
+      official(
+        "explore",
+        "/explore",
+        { ar: "اكتشف المنظومة", en: "Explore the ecosystem" },
+        undefined,
+        "website",
+        "green"
+      ),
+      official(
+        "blog",
+        "/blog",
+        { ar: "المقالات والأدلة", en: "Articles and guides" },
+        undefined,
+        "book",
+        "violet"
+      ),
+      official(
+        "tv",
+        "/tv",
+        { ar: "زوكا TV", en: "ZOOKA TV" },
+        undefined,
+        "video",
+        "rose"
+      ),
+      official(
+        "workspace",
+        "/login",
+        { ar: "تسجيل الدخول إلى مساحة العمل", en: "Sign in to your workspace" },
+        { ar: "يتطلب حساب زوكا", en: "ZOOKA account required" },
+        "work",
+        "slate"
+      ),
       ...zookaProfileSocialLinks(),
       ...developerReferenceLinks(),
     ],
@@ -137,26 +221,91 @@ const PROFILES: Record<BrandSlug, BrandLinkProfileData> = {
     slug: "royal",
     title: { ar: "رويال هارون", en: "Royal Haroon" },
     monogram: "R",
-    bio: { ar: "خدمات التنظيف والتواصل للاستفسار عن الخدمة والمواعيد.", en: "Cleaning services and direct service inquiries." },
+    bio: {
+      ar: "خدمات التنظيف والتواصل للاستفسار عن الخدمة والمواعيد.",
+      en: "Cleaning services and direct service inquiries.",
+    },
     officialSite: royal.href,
     links: [
-      official("website", royal.href, { ar: "موقع رويال هارون", en: "Royal Haroon website" }),
-      official("whatsapp", "https://wa.me/971563177803", { ar: "واتساب رويال", en: "Royal WhatsApp" }, { ar: "+971 56 317 7803", en: "+971 56 317 7803" }, "message", "green"),
-      official("phone", "tel:+971563177803", { ar: "اتصال برويال", en: "Call Royal" }, { ar: "+971 56 317 7803", en: "+971 56 317 7803" }, "phone"),
-      { ...official("instagram", "https://www.instagram.com/royal_cleaning_uae/", { ar: "Instagram", en: "Instagram" }, { ar: "@royal_cleaning_uae", en: "@royal_cleaning_uae" }, "social", "rose"), ...socialIcon("instagram") },
+      official("website", royal.href, {
+        ar: "موقع رويال هارون",
+        en: "Royal Haroon website",
+      }),
+      official(
+        "whatsapp",
+        "https://wa.me/971563177803",
+        { ar: "واتساب رويال", en: "Royal WhatsApp" },
+        { ar: "+971 56 317 7803", en: "+971 56 317 7803" },
+        "message",
+        "green"
+      ),
+      official(
+        "phone",
+        "tel:+971563177803",
+        { ar: "اتصال برويال", en: "Call Royal" },
+        { ar: "+971 56 317 7803", en: "+971 56 317 7803" },
+        "phone"
+      ),
+      {
+        ...official(
+          "instagram",
+          "https://www.instagram.com/royal_cleaning_uae/",
+          { ar: "Instagram", en: "Instagram" },
+          { ar: "@royal_cleaning_uae", en: "@royal_cleaning_uae" },
+          "social",
+          "rose"
+        ),
+        ...socialIcon("instagram"),
+      },
     ],
   },
   abrar: {
     slug: "abrar",
     title: { ar: "أبرار العقارية", en: "Abrar Homes" },
     monogram: "A",
-    bio: { ar: "أبرار للتسويق العقاري وطلبات المعاينة في مصر.", en: "Real estate marketing and viewing inquiries in Egypt." },
+    bio: {
+      ar: "أبرار للتسويق العقاري وطلبات المعاينة في مصر.",
+      en: "Real estate marketing and viewing inquiries in Egypt.",
+    },
     officialSite: abrar.href,
     links: [
-      official("website", abrar.href, { ar: "موقع أبرار العقارية", en: "Abrar Homes website" }, undefined, "website", "green"),
-      official("whatsapp", "https://wa.me/201019635556", { ar: "واتساب أبرار", en: "Abrar WhatsApp" }, { ar: "+20 10 1963 5556", en: "+20 10 1963 5556" }, "message", "green"),
-      official("phone", "tel:+201019635556", { ar: "اتصال بأبرار", en: "Call Abrar" }, { ar: "+20 10 1963 5556", en: "+20 10 1963 5556" }, "phone"),
-      { ...official("facebook", "https://www.facebook.com/profile.php?id=61574052772390", { ar: "صفحة Facebook", en: "Facebook page" }, { ar: "الرابط المذكور في مصدر موقع أبرار", en: "Page listed by Abrar's website source" }, "social", "blue"), ...socialIcon("facebook") },
+      official(
+        "website",
+        abrar.href,
+        { ar: "موقع أبرار العقارية", en: "Abrar Homes website" },
+        undefined,
+        "website",
+        "green"
+      ),
+      official(
+        "whatsapp",
+        "https://wa.me/201019635556",
+        { ar: "واتساب أبرار", en: "Abrar WhatsApp" },
+        { ar: "+20 10 1963 5556", en: "+20 10 1963 5556" },
+        "message",
+        "green"
+      ),
+      official(
+        "phone",
+        "tel:+201019635556",
+        { ar: "اتصال بأبرار", en: "Call Abrar" },
+        { ar: "+20 10 1963 5556", en: "+20 10 1963 5556" },
+        "phone"
+      ),
+      {
+        ...official(
+          "facebook",
+          "https://www.facebook.com/profile.php?id=61574052772390",
+          { ar: "صفحة Facebook", en: "Facebook page" },
+          {
+            ar: "الرابط المذكور في مصدر موقع أبرار",
+            en: "Page listed by Abrar's website source",
+          },
+          "social",
+          "blue"
+        ),
+        ...socialIcon("facebook"),
+      },
     ],
   },
   quran: {
@@ -173,8 +322,22 @@ const PROFILES: Record<BrandSlug, BrandLinkProfileData> = {
     },
     officialSite: quran,
     links: [
-      official("quran", quran, { ar: "افتح القرآن الكريم مجانًا", en: "Open the Quran for free" }, undefined, "book", "gold"),
-      official("zekr", zekr.href, { ar: "منصة ذِكر", en: "ZEKR platform" }, undefined, "website", "green"),
+      official(
+        "quran",
+        quran,
+        { ar: "افتح القرآن الكريم مجانًا", en: "Open the Quran for free" },
+        undefined,
+        "book",
+        "gold"
+      ),
+      official(
+        "zekr",
+        zekr.href,
+        { ar: "منصة ذِكر", en: "ZEKR platform" },
+        undefined,
+        "website",
+        "green"
+      ),
     ],
   },
   zekr: {
@@ -187,14 +350,32 @@ const PROFILES: Record<BrandSlug, BrandLinkProfileData> = {
     },
     officialSite: zekr.href,
     links: [
-      official("zekr", zekr.href, { ar: "افتح منصة ذِكر مجانًا", en: "Open ZEKR for free" }, undefined, "website", "green"),
-      official("quran", quran, { ar: "القرآن الكريم مجانًا", en: "Open the Quran for free" }, undefined, "book", "gold"),
+      official(
+        "zekr",
+        zekr.href,
+        { ar: "افتح منصة ذِكر مجانًا", en: "Open ZEKR for free" },
+        undefined,
+        "website",
+        "green"
+      ),
+      official(
+        "quran",
+        quran,
+        { ar: "القرآن الكريم مجانًا", en: "Open the Quran for free" },
+        undefined,
+        "book",
+        "gold"
+      ),
     ],
   },
 };
 
-export function getBrandLinkProfile(slug: string): BrandLinkProfileData | undefined {
-  return Object.hasOwn(PROFILES, slug) ? PROFILES[slug as BrandSlug] : undefined;
+export function getBrandLinkProfile(
+  slug: string
+): BrandLinkProfileData | undefined {
+  return Object.hasOwn(PROFILES, slug)
+    ? PROFILES[slug as BrandSlug]
+    : undefined;
 }
 
 export function profileCanonicalUrl(slug: BrandSlug): string {

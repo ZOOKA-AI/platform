@@ -16,10 +16,10 @@ export function readStillOnlyPreference(read: () => string | null): boolean {
 
 type ChangeListener = () => void;
 
-type ChangeSource = {
+interface ChangeSource {
   addEventListener?: (type: "change", listener: ChangeListener) => void;
   removeEventListener?: (type: "change", listener: ChangeListener) => void;
-};
+}
 
 export type BackgroundMotionSource = ChangeSource & {
   matches: boolean;

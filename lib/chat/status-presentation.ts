@@ -2,19 +2,15 @@ import type { ExecutionStage } from "@/lib/agents/execution-stage";
 
 export type StatusLanguage = "ar" | "en";
 export type VoiceAvailability =
-  | "checking"
-  | "unsupported"
-  | "unavailable"
-  | "unverified"
-  | "ready";
+  "checking" | "unsupported" | "unavailable" | "unverified" | "ready";
 export type VoiceSessionState = "idle" | "connecting" | "active" | "error";
 
-type VoiceControlPresentation = {
+interface VoiceControlPresentation {
   action: string;
   status: string;
   canStart: boolean;
   inSession: boolean;
-};
+}
 
 const voiceText = {
   ar: {

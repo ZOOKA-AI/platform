@@ -37,7 +37,9 @@ export function PublicContentDirectory({
           {ar ? "إليك ما يمكنك استكشافه" : "Explore more"}
         </h2>
         <p className="text-muted-foreground text-sm">
-          {ar ? "صفحات عامة ومعاينات وروابط واضحة لمساحة العمل." : "Public pages, previews and clearly marked workspace access."}
+          {ar
+            ? "صفحات عامة ومعاينات وروابط واضحة لمساحة العمل."
+            : "Public pages, previews and clearly marked workspace access."}
         </p>
       </header>
       <nav aria-label={ar ? "روابط الاستكشاف" : "Explore links"}>
@@ -49,7 +51,7 @@ export function PublicContentDirectory({
                 {group.links.map((link) => (
                   <li key={link.href}>
                     <Link
-                      className="flex min-h-11 min-w-0 items-start gap-3 rounded-xl border p-3 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2"
+                      className="hover:bg-muted flex min-h-11 min-w-0 items-start gap-3 rounded-xl border p-3 focus-visible:outline-2 focus-visible:outline-offset-2"
                       href={link.href}
                       prefetch={false}
                     >
@@ -66,13 +68,20 @@ export function PublicContentDirectory({
                         />
                       )}
                       <div className="min-w-0 flex-1 space-y-1">
-                        <p className="break-words text-sm font-medium">{link.title[lang]}</p>
-                        <p className="text-muted-foreground break-words text-xs">{link.detail[lang]}</p>
+                        <p className="text-sm font-medium break-words">
+                          {link.title[lang]}
+                        </p>
+                        <p className="text-muted-foreground text-xs break-words">
+                          {link.detail[lang]}
+                        </p>
                         <span className="text-muted-foreground inline-flex rounded-full border px-2 py-0.5 text-xs">
                           {kinds[link.kind][lang]}
                         </span>
                       </div>
-                      <span className="text-muted-foreground shrink-0" aria-hidden="true">
+                      <span
+                        aria-hidden="true"
+                        className="text-muted-foreground shrink-0"
+                      >
                         {ar ? "←" : "→"}
                       </span>
                     </Link>
@@ -90,23 +99,28 @@ export function PublicContentDirectory({
             {publicDeveloperReferences.map((reference) => (
               <li key={reference.href}>
                 <a
-                  className="flex min-h-11 min-w-0 items-start gap-3 rounded-xl border p-3 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2"
+                  className="hover:bg-muted flex min-h-11 min-w-0 items-start gap-3 rounded-xl border p-3 focus-visible:outline-2 focus-visible:outline-offset-2"
                   href={reference.href}
                   rel="noopener noreferrer"
                   target="_blank"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
-                    <p className="break-words text-sm font-medium">
+                    <p className="text-sm font-medium break-words">
                       {reference.title[lang]}
                     </p>
-                    <p className="text-muted-foreground break-words text-xs">
+                    <p className="text-muted-foreground text-xs break-words">
                       {reference.detail[lang]}
                     </p>
                     <span className="text-muted-foreground inline-flex rounded-full border px-2 py-0.5 text-xs">
                       {ar ? "رابط خارجي" : "External link"}
                     </span>
                   </div>
-                  <span aria-hidden="true" className="text-muted-foreground shrink-0">↗</span>
+                  <span
+                    aria-hidden="true"
+                    className="text-muted-foreground shrink-0"
+                  >
+                    ↗
+                  </span>
                 </a>
               </li>
             ))}
