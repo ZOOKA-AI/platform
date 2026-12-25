@@ -47,6 +47,16 @@ async function POSTImpl(request: Request) {
     );
   }
 
+  if (
+    request.headers.get("x-displayed-organization-id") !==
+    context.organizationId
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409 }
+    );
+  }
+
   let body: {
     provider?: unknown;
     externalId?: unknown;
@@ -55,6 +65,9 @@ async function POSTImpl(request: Request) {
   };
   try {
     body = (await request.json()) as typeof body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    }
   } catch {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }

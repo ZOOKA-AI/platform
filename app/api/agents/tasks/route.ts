@@ -111,6 +111,7 @@ async function POSTHandler(request: Request) {
     request,
     z
       .object({
+        displayedOrganizationId: z.string().min(1).max(200).optional(),
         title: fields.shortText,
         instruction: fields.body,
         ownerAgentId: fields.id.nullish(),
@@ -126,6 +127,15 @@ async function POSTHandler(request: Request) {
   );
   if (!parsed.ok) {
     return badRequest(parsed.reason);
+  }
+  if (parsed.data.displayedOrganizationId !== callerOrganizationId(caller)) {
+    return json(
+      {
+        error: "workspace_selection_changed",
+        reason: "workspace_selection_changed",
+      },
+      409
+    );
   }
   const task = await createTask({
     organizationId: callerOrganizationId(caller),

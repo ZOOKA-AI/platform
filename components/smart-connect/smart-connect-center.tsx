@@ -65,6 +65,7 @@ interface Plan {
   } | null;
 }
 interface Payload {
+  displayedOrganizationId: string;
   canTest: boolean;
   stored: {
     connected: string[];
@@ -243,7 +244,8 @@ export function SmartConnectCenter({
     };
   }, []);
 
-  const canManage = Boolean(data?.canTest) && !isGuest;
+  const canManage =
+    Boolean(data?.canTest && data?.displayedOrganizationId) && !isGuest;
   const allowedByPlan = canConnectIntegrations ?? hasAgentPlan;
 
   const returnTo = chatId ? `/chat/${chatId}` : null;
@@ -457,6 +459,8 @@ export function SmartConnectCenter({
         allowTokenReplacement
         canConnect={allowedByPlan}
         canManage={canManage}
+        displayedOrganizationId={data?.displayedOrganizationId ?? ""}
+        key={JSON.stringify([data?.displayedOrganizationId, plan.providerId])}
         label={displayName(plan)}
         lang={lang}
         onConnectionChange={(connected) =>

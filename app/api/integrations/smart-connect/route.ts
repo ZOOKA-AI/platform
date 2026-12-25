@@ -136,6 +136,7 @@ async function GETImpl(request: Request) {
   );
   return NextResponse.json(
     {
+      displayedOrganizationId: context.organizationId,
       canTest: context.role === "owner" || context.role === "admin",
       stored: {
         connected: [...status.connected],

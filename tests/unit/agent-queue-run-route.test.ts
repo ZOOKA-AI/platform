@@ -53,7 +53,10 @@ test.each(["batchSize", "perOrganizationLimit", "globalLimit"])(
   "the requested batch never raises the server's %s",
   async (key) => {
     mocks.schedulerConfig.mockReturnValue({ ...limits, [key]: 1 });
-    const response = await run({ limit: 3 });
+    const response = await run({
+      limit: 3,
+      displayedOrganizationId: owner.organizationId,
+    });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       organizationId: owner.organizationId,
@@ -72,7 +75,7 @@ test.each(["batchSize", "perOrganizationLimit", "globalLimit"])(
 
 test("a small batch keeps the configured admission limits and shorter deadline", async () => {
   mocks.schedulerConfig.mockReturnValue({ ...limits, dispatchTimeoutMs: 500 });
-  await run({});
+  await run({ displayedOrganizationId: owner.organizationId });
   expect(mocks.runScheduler).toHaveBeenCalledWith(
     {
       organizationId: owner.organizationId,
@@ -87,7 +90,7 @@ test.each([270_000, 0, -1, Number.NaN])(
   "dispatch timeout %s leaves time to report before route expiry",
   async (dispatchTimeoutMs) => {
     mocks.schedulerConfig.mockReturnValue({ ...limits, dispatchTimeoutMs });
-    await run({ limit: 3 });
+    await run({ limit: 3, displayedOrganizationId: owner.organizationId });
     const [options] = mocks.runScheduler.mock.calls[0];
     expect(options.dispatchTimeoutMs).toBeGreaterThan(0);
     expect(options.dispatchTimeoutMs).toBeLessThan(maxDuration * 1000);
@@ -96,7 +99,10 @@ test.each([270_000, 0, -1, Number.NaN])(
 
 test("a disabled workspace cannot start a manual pass", async () => {
   mocks.schedulerConfig.mockReturnValue({ ...limits, perOrganizationLimit: 0 });
-  expect((await run({ limit: 3 })).status).toBe(503);
+  expect(
+    (await run({ limit: 3, displayedOrganizationId: owner.organizationId }))
+      .status
+  ).toBe(503);
   expect(mocks.runScheduler).not.toHaveBeenCalled();
 });
 
@@ -107,12 +113,32 @@ test("the request cannot override the authenticated workspace", async () => {
 
 test("a missing workspace never becomes a global run", async () => {
   mocks.workspace.mockResolvedValue({ ...owner, organizationId: "" });
-  expect((await run({})).status).toBe(403);
+  expect(
+    (await run({ displayedOrganizationId: owner.organizationId })).status
+  ).toBe(403);
   expect(mocks.runScheduler).not.toHaveBeenCalled();
 });
 
 test("a member cannot start a manual pass", async () => {
   mocks.workspace.mockResolvedValue({ ...owner, role: "member" });
-  expect((await run({})).status).toBe(403);
+  expect(
+    (await run({ displayedOrganizationId: owner.organizationId })).status
+  ).toBe(403);
+  expect(mocks.runScheduler).not.toHaveBeenCalled();
+});
+
+test("a manual run refuses missing or outdated workspace selection before scheduling", async () => {
+  mocks.workspace.mockResolvedValue({
+    ...owner,
+    organizationId: "workspace-b",
+  });
+  for (const displayedOrganizationId of [undefined, owner.organizationId]) {
+    const response = await run({ limit: 1, displayedOrganizationId });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      reason: "workspace_selection_changed",
+    });
+  }
+  expect(mocks.schedulerConfig).not.toHaveBeenCalled();
   expect(mocks.runScheduler).not.toHaveBeenCalled();
 });

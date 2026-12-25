@@ -83,11 +83,16 @@ const AGENT = {
   },
 };
 
-function decideRequest(body: unknown, id = APPROVAL) {
+function decideRequest(body: Record<string, unknown>, id = APPROVAL) {
   return new Request(`http://localhost/api/agents/approvals/${id}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      displayedOrganizationId: (
+        mocks.caller as { organizationId?: string } | null
+      )?.organizationId,
+      ...body,
+    }),
   });
 }
 
@@ -302,4 +307,27 @@ describe("PRIORITY 4: the history route rejects a cursor it did not issue", () =
     }
     assert.equal(mocks.listTaskPage.mock.calls.length, 0);
   });
+});
+
+test("a displayed workspace must match the current owner workspace before any approval or refusal", async () => {
+  const { POST } = await import("@/app/api/agents/approvals/[id]/route");
+  mocks.caller = { ...OWNER, organizationId: ORG_B };
+  for (const decision of ["approved", "rejected"]) {
+    for (const displayedOrganizationId of [undefined, ORG_A]) {
+      const response = await POST(
+        decideRequest({
+          decision,
+          reason: "Not for this workspace",
+          displayedOrganizationId,
+        }),
+        ctx()
+      );
+      assert.equal(response.status, 409);
+      assert.equal(
+        (await response.json()).reason,
+        "workspace_selection_changed"
+      );
+    }
+  }
+  assert.equal(mocks.decideApproval.mock.calls.length, 0);
 });

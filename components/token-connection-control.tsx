@@ -23,6 +23,7 @@ export function TokenConnectionControl({
   allowTokenReplacement = false,
   canConnect = true,
   provider,
+  displayedOrganizationId,
   label,
   tokenHint,
   canManage,
@@ -33,6 +34,7 @@ export function TokenConnectionControl({
   allowTokenReplacement?: boolean;
   canConnect?: boolean;
   provider: string;
+  displayedOrganizationId: string;
   label: string;
   tokenHint: string;
   canManage: boolean;
@@ -85,7 +87,10 @@ export function TokenConnectionControl({
     try {
       const response = await fetch(`/api/integrations/${provider}/token`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-displayed-organization-id": displayedOrganizationId,
+        },
         body: JSON.stringify({ token }),
       });
       const payload = (await response.json().catch(() => ({}))) as Record<
@@ -99,6 +104,9 @@ export function TokenConnectionControl({
       ) {
         const code = typeof payload.error === "string" ? payload.error : "";
         const map: Record<string, string> = {
+          workspace_selection_changed: isArabic
+            ? "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة."
+            : "Workspace changed. Refresh before continuing.",
           invalid_token: isArabic
             ? "التوكن قصير جدًا."
             : "That token is too short.",
@@ -147,10 +155,20 @@ export function TokenConnectionControl({
     try {
       const response = await fetch(`/api/integrations/${provider}`, {
         method: "DELETE",
+        headers: { "x-displayed-organization-id": displayedOrganizationId },
       });
       if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
         setError(
-          isArabic ? "تعذّر فصل الحساب." : "Could not disconnect the account."
+          payload.error === "workspace_selection_changed"
+            ? isArabic
+              ? "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة."
+              : "Workspace changed. Refresh before continuing."
+            : isArabic
+              ? "تعذّر فصل الحساب."
+              : "Could not disconnect the account."
         );
         return;
       }

@@ -59,6 +59,7 @@ export interface Copy {
     rejectBody: string;
     reasonLabel: string;
     reasonPlaceholder: string;
+    rejectionReasonRequired: string;
   };
   approval: {
     requestedBy: string;
@@ -154,6 +155,8 @@ const en: Copy = {
       "The action will not be allowed to run. The agent will be refused.",
     reasonLabel: "Reason",
     reasonPlaceholder: "Why?",
+    rejectionReasonRequired:
+      "Enter a reason of at least four characters to reject.",
   },
   approval: {
     requestedBy: "Requested by",
@@ -169,6 +172,8 @@ const en: Copy = {
     org: "Organisation",
   },
   errors: {
+    workspace_selection_changed:
+      "Workspace changed. Refresh before continuing.",
     unauthorized: "Your session ended. Sign in again.",
     forbidden: "Your role does not allow this action.",
     owner_or_admin_required: "Only an owner or admin can do this.",
@@ -261,6 +266,7 @@ const ar: Copy = {
     rejectBody: "لن يُسمح بتنفيذ الإجراء، وسيُرفض الوكيل.",
     reasonLabel: "السبب",
     reasonPlaceholder: "لماذا؟",
+    rejectionReasonRequired: "اكتب سبب الرفض من أربعة أحرف على الأقل.",
   },
   approval: {
     requestedBy: "طُلب بواسطة",
@@ -276,6 +282,7 @@ const ar: Copy = {
     org: "المساحة",
   },
   errors: {
+    workspace_selection_changed: "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة.",
     unauthorized: "انتهت الجلسة. سجّل الدخول من جديد.",
     forbidden: "صلاحيتك لا تسمح بهذا الإجراء.",
     owner_or_admin_required: "هذا الإجراء للمالك أو المشرف فقط.",

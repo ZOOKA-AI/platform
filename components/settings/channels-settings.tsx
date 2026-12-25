@@ -33,10 +33,12 @@ const SENDER_HINTS: Record<ChannelProvider, { ar: string; en: string }> = {
 
 export function ChannelsSettings({
   initialChannels,
+  displayedOrganizationId,
   secretNames,
   isArabic,
 }: {
   initialChannels: ChannelRow[];
+  displayedOrganizationId: string;
   secretNames: string[];
   isArabic: boolean;
 }) {
@@ -58,7 +60,10 @@ export function ChannelsSettings({
     try {
       const response = await fetch("/api/agent-channels", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "x-displayed-organization-id": displayedOrganizationId,
+        },
         body: JSON.stringify({ provider, externalId, displayName, secretName }),
       });
       const payload = (await response.json().catch(() => ({}))) as {
@@ -66,7 +71,14 @@ export function ChannelsSettings({
         error?: string;
       };
       if (!response.ok || !payload.channel) {
-        setError(payload.error ?? t("تعذّر الربط", "Could not link"));
+        setError(
+          payload.error === "workspace_selection_changed"
+            ? t(
+                "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة.",
+                "Workspace changed. Refresh before continuing."
+              )
+            : (payload.error ?? t("تعذّر الربط", "Could not link"))
+        );
         return;
       }
       const linked = payload.channel;
@@ -83,6 +95,13 @@ export function ChannelsSettings({
       setExternalId("");
       setDisplayName("");
       setMessage(t("تم ربط المرسل", "Sender linked"));
+    } catch {
+      setError(
+        t(
+          "تعذر الاتصال. حدّث الصفحة وتحقق من حالة الربط قبل إعادة المحاولة.",
+          "Connection failed. Refresh and check the link before retrying."
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -94,12 +113,30 @@ export function ChannelsSettings({
     try {
       const response = await fetch(`/api/agent-channels/${id}`, {
         method: "DELETE",
+        headers: { "x-displayed-organization-id": displayedOrganizationId },
       });
       if (response.ok) {
         setChannels((current) => current.filter((row) => row.id !== id));
       } else {
-        setError(t("تعذّر إلغاء الربط", "Could not unlink"));
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        setError(
+          payload.error === "workspace_selection_changed"
+            ? t(
+                "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة.",
+                "Workspace changed. Refresh before continuing."
+              )
+            : t("تعذّر إلغاء الربط", "Could not unlink")
+        );
       }
+    } catch {
+      setError(
+        t(
+          "تعذر الاتصال. حدّث الصفحة وتحقق من حالة الربط قبل إعادة المحاولة.",
+          "Connection failed. Refresh and check the link before retrying."
+        )
+      );
     } finally {
       setBusy(false);
     }

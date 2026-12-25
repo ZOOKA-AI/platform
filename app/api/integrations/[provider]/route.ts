@@ -107,6 +107,15 @@ async function DELETEImpl(
   if (!["owner", "admin"].includes(context.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
+  if (
+    request.headers.get("x-displayed-organization-id") !==
+    context.organizationId
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409 }
+    );
+  }
   // An explicit disconnect of the displayed workspace key must never delete
   // an OAuth grant that was saved in another tab in the meantime.
   if (

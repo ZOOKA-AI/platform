@@ -37,7 +37,10 @@ function connect(token: string) {
   return POST(
     new Request("https://zooka.example.test/api/integrations/shopify/token", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "x-displayed-organization-id": "org-a",
+      },
       body: JSON.stringify({ token }),
     }),
     { params: Promise.resolve({ provider: "shopify" }) }

@@ -72,7 +72,10 @@ const tokenRequest = (provider: string, token: string) =>
   connect(
     new Request(`https://preview.example/api/integrations/${provider}/token`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "x-displayed-organization-id": "workspace-a",
+      },
       body: JSON.stringify({ token }),
     }),
     { params: Promise.resolve({ provider }) }
@@ -353,4 +356,43 @@ describe("Shopify bare store names", () => {
       "Invalid Shopify store domain"
     );
   });
+});
+
+it("wrong or missing displayed workspace refuses credential save before any provider request or persistence", async () => {
+  for (const displayed of [undefined, "workspace-b"]) {
+    const headers = new Headers({ "content-type": "application/json" });
+    if (displayed) {
+      headers.set("x-displayed-organization-id", displayed);
+    }
+    const result = await connect(
+      new Request(
+        "https://preview.example/api/integrations/telegram_bot/token",
+        { method: "POST", headers, body: JSON.stringify({ token: botToken }) }
+      ),
+      { params: Promise.resolve({ provider: "telegram_bot" }) }
+    );
+    expect(result.status).toBe(409);
+    expect(await result.json()).toEqual({
+      error: "workspace_selection_changed",
+    });
+  }
+  expect(m.transport).not.toHaveBeenCalled();
+  expect(m.save).not.toHaveBeenCalled();
+});
+
+it("non-string credential values refuse without calling or saving a provider credential", async () => {
+  const response = await connect(
+    new Request("https://preview.example/api/integrations/telegram_bot/token", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-displayed-organization-id": "workspace-a",
+      },
+      body: JSON.stringify({ token: 123 }),
+    }),
+    { params: Promise.resolve({ provider: "telegram_bot" }) }
+  );
+  expect(response.status).toBe(400);
+  expect(m.transport).not.toHaveBeenCalled();
+  expect(m.save).not.toHaveBeenCalled();
 });

@@ -47,6 +47,7 @@ async function POSTHandler(
     request,
     z
       .object({
+        displayedOrganizationId: z.string().min(1).max(200).optional(),
         decision: z.enum(["approved", "rejected"]),
         note: z.string().max(2000).optional(),
         reason: z.string().max(2000).optional(),
@@ -55,6 +56,16 @@ async function POSTHandler(
   );
   if (!parsed.ok) {
     return badRequest(parsed.reason);
+  }
+
+  if (parsed.data.displayedOrganizationId !== callerOrganizationId(caller)) {
+    return json(
+      {
+        error: "workspace_selection_changed",
+        reason: "workspace_selection_changed",
+      },
+      409
+    );
   }
 
   const rawReason = (parsed.data.reason ?? parsed.data.note ?? "").trim();

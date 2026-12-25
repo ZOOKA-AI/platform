@@ -98,7 +98,10 @@ async function click(expect: ExpectStatic, status: number, body: unknown) {
   expect(mocks.fetch).toHaveBeenCalledExactlyOnceWith("/api/billing/checkout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ plan: "business" }),
+    body: JSON.stringify({
+      plan: "business",
+      displayedOrganizationId: mocks.billing.organizationId,
+    }),
   });
   return renderToStaticMarkup(render());
 }
@@ -117,6 +120,21 @@ describe("pricing checkout recovery", () => {
       expect.anything()
     );
   });
+
+  it.each(["ar", "en"] as const)(
+    "shows a workspace confirmation message without redirecting to payment (%s)",
+    async (lang) => {
+      mocks.billing.lang = lang;
+      const html = await click(expect, 409, {
+        error: "workspace_selection_changed",
+      });
+      expect(mocks.assign).not.toHaveBeenCalled();
+      expect(html).toContain(
+        lang === "ar" ? "تغيّرت مساحة العمل" : "Your workspace changed"
+      );
+      expect(html).toContain('href="/workspace"');
+    }
+  );
 
   it("does not treat an unrelated conflict as an existing subscription", async () => {
     const html = await click(expect, 409, {

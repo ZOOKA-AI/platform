@@ -15,7 +15,9 @@ export function CreditPackForm({
   ledgerUnavailableMessage: string;
 }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"checkout" | "ledger" | null>(null);
+  const [error, setError] = useState<
+    "checkout" | "ledger" | "workspace" | null
+  >(null);
   const submitting = useRef(false);
   const attempts = useRef(new Map<string, string>());
 
@@ -67,9 +69,18 @@ export function CreditPackForm({
           "Content-Type": "application/json",
           "Idempotency-Key": attemptId,
         },
-        body: JSON.stringify({ pack }),
+        body: JSON.stringify({ pack, displayedOrganizationId: organizationId }),
       });
       if (!response.ok) {
+        if (
+          response.status === 409 &&
+          (await response.json()).error === "workspace_selection_changed"
+        ) {
+          submitting.current = false;
+          setBusy(false);
+          setError("workspace");
+          return;
+        }
         if (
           response.status === 503 &&
           (await response.json()).error === "credits_ledger_unavailable"
@@ -127,7 +138,14 @@ export function CreditPackForm({
       >
         {ar ? "متابعة إلى الدفع التجريبي" : "Continue to test checkout"}
       </button>
-      {error && (
+      {error === "workspace" && (
+        <p role="alert">
+          {ar
+            ? "تغيّرت مساحة العمل. افتح المساحة الصحيحة ثم أعد المحاولة."
+            : "Your workspace changed. Open the correct workspace and try again."}
+        </p>
+      )}
+      {error === "checkout" && (
         <p role="alert">
           {ar
             ? "تعذر فتح الدفع التجريبي. أعد المحاولة لاحقًا."

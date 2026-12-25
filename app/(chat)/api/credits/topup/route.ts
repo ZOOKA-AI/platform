@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -17,6 +18,7 @@ import { creditBalance } from "@/lib/saas/credits";
 
 const schema = z.object({
   pack: z.enum(CREDIT_PACKS.map((pack) => pack.id) as [string, ...string[]]),
+  displayedOrganizationId: z.string().optional(),
 });
 
 function origin(request: Request) {
@@ -76,12 +78,24 @@ async function POSTImpl(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid pack" }, { status: 400 });
   }
+  const selectedWorkspace = (await cookies()).get("active-workspace")?.value;
+  if (
+    parsed.data.displayedOrganizationId !== context.organizationId ||
+    (selectedWorkspace !== undefined &&
+      selectedWorkspace !== context.organizationId)
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const plan = planTopup(parsed.data.pack);
   if (!plan) {
     return NextResponse.json({ error: "Invalid pack" }, { status: 400 });
   }
 
-  // Pack-only JSON clients start a new purchase. Clients retrying a purchase send the same UUID.
+  // Clients without an idempotency key start a new purchase. Clients retrying a purchase send the same UUID.
   const attempt = z
     .uuid()
     .safeParse(request.headers.get("Idempotency-Key") ?? randomUUID());

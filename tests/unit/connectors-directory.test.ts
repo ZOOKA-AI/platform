@@ -118,6 +118,7 @@ describe("connectors directory", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.canTest).toBe(false);
+    expect(body.displayedOrganizationId).toBe("org-b");
     expect(body.upcoming).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ providerId: "google_business" }),

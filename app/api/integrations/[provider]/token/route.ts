@@ -47,15 +47,24 @@ async function POSTImpl(
   if (!["owner", "admin"].includes(context.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
+  if (
+    request.headers.get("x-displayed-organization-id") !==
+    context.organizationId
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409 }
+    );
+  }
   const entitlements = await getWorkspaceEntitlements(context.organizationId);
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.json({ error: "upgrade_required" }, { status: 402 });
   }
 
   const body = (await request.json().catch(() => null)) as {
-    token?: string;
+    token?: unknown;
   } | null;
-  const token = (body?.token ?? "").trim();
+  const token = typeof body?.token === "string" ? body.token.trim() : "";
   if (token.length < 20) {
     return NextResponse.json({ error: "invalid_token" }, { status: 400 });
   }

@@ -26,8 +26,28 @@ const invitationSchema = z.object({
   role: z.enum(["admin", "member"]),
 });
 
-async function renameWorkspaceImpl(formData: FormData) {
+// The form records the workspace rendered to the user. Membership and role still
+// come from the authenticated server context; the form can only confirm, never
+// select, the target of a mutation. A stale explicit cookie must not fall back.
+async function requireDisplayedAdminWorkspace(formData: FormData) {
   const context = await requireWorkspaceRole("admin");
+  if (!context) {
+    return null;
+  }
+  const displayed = formData.getAll("displayedOrganizationId");
+  const selected = (await cookies()).get("active-workspace")?.value;
+  if (
+    displayed.length !== 1 ||
+    displayed[0] !== context.organizationId ||
+    (selected !== undefined && selected !== context.organizationId)
+  ) {
+    redirect("/workspace?workspaceAction=selection-changed");
+  }
+  return context;
+}
+
+async function renameWorkspaceImpl(formData: FormData) {
+  const context = await requireDisplayedAdminWorkspace(formData);
   const name = workspaceNameSchema.safeParse(formData.get("name"));
 
   if (!context || !name.success) {
@@ -42,7 +62,7 @@ async function renameWorkspaceImpl(formData: FormData) {
 }
 
 async function inviteWorkspaceMemberImpl(formData: FormData) {
-  const context = await requireWorkspaceRole("admin");
+  const context = await requireDisplayedAdminWorkspace(formData);
   const invitation = invitationSchema.safeParse({
     email: formData.get("email"),
     role: formData.get("role"),
@@ -94,7 +114,7 @@ async function switchWorkspaceImpl(formData: FormData) {
 }
 
 async function changeWorkspaceMemberRoleImpl(formData: FormData) {
-  const context = await requireWorkspaceRole("admin");
+  const context = await requireDisplayedAdminWorkspace(formData);
   const userId = formData.get("userId");
   const role = formData.get("role");
 

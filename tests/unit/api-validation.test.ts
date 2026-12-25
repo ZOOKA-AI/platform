@@ -262,6 +262,7 @@ describe("POST /api/agents/tasks", () => {
     const { POST } = await import("@/app/api/agents/tasks/route");
     const response = await POST(
       post("/api/agents/tasks", {
+        displayedOrganizationId: "org-alpha",
         title: "rotate the key",
         instruction: "step one ... step two",
         priority: "high",

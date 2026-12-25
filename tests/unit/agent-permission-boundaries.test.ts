@@ -116,7 +116,10 @@ describe("deciding an approval", () => {
     mocks.caller = AGENT;
     const { POST } = await import("@/app/api/agents/approvals/[id]/route");
     const response = await POST(
-      post(`/api/agents/approvals/${APPROVAL_ID}`, { decision: "approved" }),
+      post(`/api/agents/approvals/${APPROVAL_ID}`, {
+        decision: "approved",
+        displayedOrganizationId: ORG_ALPHA,
+      }),
       params(APPROVAL_ID)
     );
 
@@ -129,7 +132,10 @@ describe("deciding an approval", () => {
     mocks.caller = MEMBER;
     const { POST } = await import("@/app/api/agents/approvals/[id]/route");
     const response = await POST(
-      post(`/api/agents/approvals/${APPROVAL_ID}`, { decision: "approved" }),
+      post(`/api/agents/approvals/${APPROVAL_ID}`, {
+        decision: "approved",
+        displayedOrganizationId: ORG_ALPHA,
+      }),
       params(APPROVAL_ID)
     );
     assert.equal(response.status, 403);
@@ -156,7 +162,10 @@ describe("deciding an approval", () => {
   test("a valid decision carries the caller's organisation and the decider's id", async () => {
     const { POST } = await import("@/app/api/agents/approvals/[id]/route");
     const response = await POST(
-      post(`/api/agents/approvals/${APPROVAL_ID}`, { decision: "approved" }),
+      post(`/api/agents/approvals/${APPROVAL_ID}`, {
+        decision: "approved",
+        displayedOrganizationId: ORG_ALPHA,
+      }),
       params(APPROVAL_ID)
     );
 
@@ -172,7 +181,10 @@ describe("deciding an approval", () => {
     mocks.decideApproval.mockResolvedValue(null);
     const { POST } = await import("@/app/api/agents/approvals/[id]/route");
     const response = await POST(
-      post(`/api/agents/approvals/${APPROVAL_ID}`, { decision: "approved" }),
+      post(`/api/agents/approvals/${APPROVAL_ID}`, {
+        decision: "approved",
+        displayedOrganizationId: ORG_ALPHA,
+      }),
       params(APPROVAL_ID)
     );
     assert.equal(response.status, 404);

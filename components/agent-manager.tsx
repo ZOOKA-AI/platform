@@ -65,9 +65,11 @@ const STATUS_AR: Record<string, string> = {
  */
 export function AgentManager({
   canManage,
+  displayedOrganizationId,
   lang,
 }: {
   canManage: boolean;
+  displayedOrganizationId: string;
   lang: Lang;
 }) {
   const ar = lang === "ar";
@@ -205,6 +207,7 @@ export function AgentManager({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          displayedOrganizationId,
           title: runTaskTitle(agent, tool),
           instruction:
             agent.instructions?.trim() ||
@@ -216,23 +219,36 @@ export function AgentManager({
         const body = await created.json().catch(() => ({}));
         note(
           agent.id,
-          body?.error === "emergency_stop_active"
+          body?.error === "workspace_selection_changed"
             ? t(
-                "الإيقاف الطارئ مفعّل، مفيش حاجة بتشتغل.",
-                "Emergency stop is on; nothing runs."
+                "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة.",
+                "Workspace changed. Refresh before continuing."
               )
-            : t("تعذر إنشاء المهمة.", "Could not create the task.")
+            : body?.reason === "emergency_stop_active"
+              ? t(
+                  "الإيقاف الطارئ مفعّل، مفيش حاجة بتشتغل.",
+                  "Emergency stop is on; nothing runs."
+                )
+              : t("تعذر إنشاء المهمة.", "Could not create the task.")
         );
         return;
       }
       const ran = await fetch("/api/agents/queue/run", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ limit: 1 }),
+        body: JSON.stringify({ limit: 1, displayedOrganizationId }),
       });
       const body = await ran.json().catch(() => ({}));
       const result = body.result ?? {};
-      if (!ran.ok) {
+      if (body?.error === "workspace_selection_changed") {
+        note(
+          agent.id,
+          t(
+            "تم حفظ المهمة في المساحة الأصلية. تغيرت مساحة العمل؛ حدّث الصفحة.",
+            "Task queued in its original workspace. Workspace changed; refresh."
+          )
+        );
+      } else if (!ran.ok) {
         note(
           agent.id,
           t(

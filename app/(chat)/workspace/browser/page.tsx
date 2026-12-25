@@ -31,5 +31,12 @@ export default async function BrowserPage({
   const { url } = await searchParams;
   // The panel can hand over a page it could not frame; the address is re-checked server-side by the
   // session route, and here it only prefills the field, so an invalid value is dropped, not followed.
-  return <BrowserConsole initialUrl={safeUrl(url)} />;
+  return (
+    <BrowserConsole
+      canManage={["owner", "admin"].includes(String(context.role))}
+      displayedOrganizationId={context.organizationId}
+      initialUrl={safeUrl(url)}
+      key={JSON.stringify([context.user.id, context.organizationId])}
+    />
+  );
 }

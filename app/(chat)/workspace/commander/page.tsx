@@ -47,10 +47,12 @@ export default async function CommanderPage() {
         agents={agents}
         canManage={canManage}
         currentUserId={context.user.id}
+        displayedOrganizationId={context.organizationId}
         initialApprovals={approvals}
         initialDecisions={decisions}
         initialNextCursor={historyPage.nextCursor}
         initialTasks={historyPage.tasks}
+        key={JSON.stringify([context.user.id, context.organizationId])}
         lang={lang}
       />
     </main>

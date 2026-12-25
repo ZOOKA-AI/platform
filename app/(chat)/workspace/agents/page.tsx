@@ -27,7 +27,12 @@ export default async function WorkspaceAgentsPage() {
         </p>
       </header>
       <WorkspaceQrCenter key={scopeKey} lang={lang} />
-      <AgentManager canManage={canManage} key={scopeKey} lang={lang} />
+      <AgentManager
+        canManage={canManage}
+        displayedOrganizationId={context.organizationId}
+        key={scopeKey}
+        lang={lang}
+      />
     </main>
   );
 }

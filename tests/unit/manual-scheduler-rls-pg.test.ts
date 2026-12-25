@@ -58,7 +58,7 @@ test("a manual run commits the owner's due task before scanning the queue", {
       const response = await POST(
         new Request("http://localhost/api/agents/queue/run", {
           method: "POST",
-          body: JSON.stringify({ limit: 1 }),
+          body: JSON.stringify({ limit: 1, displayedOrganizationId: org }),
         })
       );
       expect(response.status).toBe(200);

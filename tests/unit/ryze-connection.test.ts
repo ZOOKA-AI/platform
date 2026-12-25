@@ -79,7 +79,10 @@ function connect(provider = "ryze") {
   return POST(
     new Request(`https://app.example.test/api/integrations/${provider}/token`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "x-displayed-organization-id": workspaceId,
+      },
       body: JSON.stringify({
         token: original,
         workspaceId: "untrusted-other-workspace",

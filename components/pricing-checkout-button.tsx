@@ -30,7 +30,7 @@ export function PricingCheckoutButton({
       const response = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan, displayedOrganizationId: organizationId }),
       });
       const result = (await response.json()) as {
         url?: string;
@@ -42,6 +42,18 @@ export function PricingCheckoutButton({
         result.error === "This workspace already has a paid subscription"
       ) {
         window.location.assign("/workspace/billing");
+        return;
+      }
+      if (
+        response.status === 409 &&
+        result.error === "workspace_selection_changed"
+      ) {
+        setNeedsWorkspace(true);
+        setError(
+          lang === "ar"
+            ? "تغيّرت مساحة العمل. افتح المساحة الصحيحة ثم أعد اختيار الباقة."
+            : "Your workspace changed. Open the correct workspace and select the plan again."
+        );
         return;
       }
       if (response.status === 403 && result.error === "launch_allowlist_only") {

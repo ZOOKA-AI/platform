@@ -32,6 +32,7 @@ const dispatchBudgetMs = maxDuration * 1000 - 10_000;
 
 const bodySchema = z
   .object({
+    displayedOrganizationId: z.string().min(1).max(200).optional(),
     limit: z.number().int().min(1).max(3).optional(),
   })
   .strict();
@@ -53,6 +54,16 @@ async function POSTHandler(request: Request) {
   const organizationId = callerOrganizationId(caller);
   if (!organizationId?.trim()) {
     return forbidden("workspace_required");
+  }
+
+  if (parsed.data.displayedOrganizationId !== organizationId) {
+    return json(
+      {
+        error: "workspace_selection_changed",
+        reason: "workspace_selection_changed",
+      },
+      409
+    );
   }
 
   // A manual request may shrink one batch. Admission still uses the server's

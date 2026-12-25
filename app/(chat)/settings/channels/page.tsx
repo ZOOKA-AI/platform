@@ -39,6 +39,7 @@ export default async function ChannelsSettingsPage() {
         </p>
       </header>
       <ChannelsSettings
+        displayedOrganizationId={context.organizationId}
         initialChannels={channels.map((channel) => ({
           id: channel.id,
           provider: channel.provider,

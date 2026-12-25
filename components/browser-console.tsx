@@ -257,7 +257,15 @@ function LiveFrame({
   );
 }
 
-export function BrowserConsole({ initialUrl = "" }: { initialUrl?: string }) {
+export function BrowserConsole({
+  initialUrl = "",
+  canManage,
+  displayedOrganizationId,
+}: {
+  initialUrl?: string;
+  canManage: boolean;
+  displayedOrganizationId: string;
+}) {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loadedDetail, setDetail] = useState<{
@@ -269,6 +277,10 @@ export function BrowserConsole({ initialUrl = "" }: { initialUrl?: string }) {
   // Never show a frame or offer input for one session while targeting another.
   const detail = loadedDetail?.session.id === activeId ? loadedDetail : null;
   const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
+  const [rejectionReasons, setRejectionReasons] = useState<
+    Record<string, string>
+  >({});
+  const [decisionBusy, setDecisionBusy] = useState(false);
   const [typed, setTyped] = useState("");
   const [startUrl, setStartUrl] = useState(initialUrl);
   const [notice, setNotice] = useState<string | null>(null);
@@ -428,25 +440,56 @@ export function BrowserConsole({ initialUrl = "" }: { initialUrl?: string }) {
     await loadDetail(activeId);
   };
 
-  const decide = async (approvalId: string, decision: "approve" | "reject") => {
-    const { ok, data } = await call<{ error?: string }>(
-      `/api/agents/approvals/${approvalId}`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          decision,
-          reason: decision === "reject" ? "مرفوض من لوحة المتصفح" : undefined,
-        }),
+  const decide = async (
+    approvalId: string,
+    decision: "approved" | "rejected"
+  ) => {
+    if (!canManage || decisionBusy) {
+      return;
+    }
+    const reason = (rejectionReasons[approvalId] ?? "").trim();
+    if (
+      decision === "rejected" &&
+      (reason.length < 4 || reason.length > 1000)
+    ) {
+      setNotice("اكتب سبب الرفض من أربعة أحرف على الأقل.");
+      return;
+    }
+    setDecisionBusy(true);
+    try {
+      const { ok, data } = await call<{ error?: string }>(
+        `/api/agents/approvals/${approvalId}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision,
+            displayedOrganizationId,
+            reason: decision === "rejected" ? reason : undefined,
+          }),
+        }
+      );
+      setNotice(
+        ok
+          ? decision === "approved"
+            ? "تمت الموافقة."
+            : "تم الرفض."
+          : data.error === "workspace_selection_changed"
+            ? "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة."
+            : `تعذّر القرار: ${data.error ?? "غير مسموح"}`
+      );
+      if (ok) {
+        setRejectionReasons((current) => {
+          const next = { ...current };
+          delete next[approvalId];
+          return next;
+        });
+        await loadApprovals();
       }
-    );
-    setNotice(
-      ok
-        ? decision === "approve"
-          ? "تمت الموافقة."
-          : "تم الرفض."
-        : `تعذّر القرار: ${data.error ?? "غير مسموح"}`
-    );
-    await loadApprovals();
+    } catch {
+      setNotice("تعذر الاتصال. تحقق من سجل الموافقات قبل إعادة المحاولة.");
+    } finally {
+      setDecisionBusy(false);
+    }
   };
 
   const session =
@@ -704,10 +747,27 @@ export function BrowserConsole({ initialUrl = "" }: { initialUrl?: string }) {
                         key={row.id}
                       >
                         <p className="mb-1">{row.reason}</p>
+                        {canManage ? (
+                          <label className="mb-2 flex flex-col gap-1">
+                            سبب الرفض (أربعة أحرف على الأقل)
+                            <input
+                              className="rounded border border-white/25 bg-transparent px-2 py-1"
+                              maxLength={1000}
+                              onChange={(event) =>
+                                setRejectionReasons((current) => ({
+                                  ...current,
+                                  [row.id]: event.target.value,
+                                }))
+                              }
+                              value={rejectionReasons[row.id] ?? ""}
+                            />
+                          </label>
+                        ) : null}
                         <div className="flex gap-2">
                           <button
                             className="rounded px-2 py-1"
-                            onClick={() => decide(row.id, "approve")}
+                            disabled={!canManage || decisionBusy}
+                            onClick={() => decide(row.id, "approved")}
                             style={{ background: "#2E86AB" }}
                             type="button"
                           >
@@ -715,7 +775,12 @@ export function BrowserConsole({ initialUrl = "" }: { initialUrl?: string }) {
                           </button>
                           <button
                             className="rounded border border-white/25 px-2 py-1"
-                            onClick={() => decide(row.id, "reject")}
+                            disabled={
+                              !canManage ||
+                              decisionBusy ||
+                              (rejectionReasons[row.id] ?? "").trim().length < 4
+                            }
+                            onClick={() => decide(row.id, "rejected")}
                             type="button"
                           >
                             رفض

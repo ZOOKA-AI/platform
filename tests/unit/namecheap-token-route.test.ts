@@ -34,6 +34,7 @@ function connect() {
   return POST(
     new Request("https://example.test/api/integrations/namecheap/token", {
       method: "POST",
+      headers: { "x-displayed-organization-id": "workspace-a" },
       body: JSON.stringify({ token }),
     }),
     { params: Promise.resolve({ provider: "namecheap" }) }

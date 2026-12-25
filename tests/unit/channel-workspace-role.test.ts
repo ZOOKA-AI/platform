@@ -40,13 +40,22 @@ const input = {
 const request = () =>
   new Request(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      "x-displayed-organization-id": context.organizationId,
+    },
     body: JSON.stringify(input),
   });
 const unlink = () =>
-  DELETE(new Request(`${url}/channel`, { method: "DELETE" }), {
-    params: Promise.resolve({ id: "channel" }),
-  });
+  DELETE(
+    new Request(`${url}/channel`, {
+      method: "DELETE",
+      headers: { "x-displayed-organization-id": context.organizationId },
+    }),
+    {
+      params: Promise.resolve({ id: "channel" }),
+    }
+  );
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -101,4 +110,47 @@ describe("channel management", () => {
       expect.objectContaining({ organizationId: "workspace-a" })
     );
   });
+});
+
+test("missing or stale displayed workspace refuses channel changes before credential lookup or mutation", async () => {
+  h.context.mockResolvedValue({ ...context, organizationId: "workspace-b" });
+  for (const displayed of [undefined, context.organizationId]) {
+    const headers = new Headers({ "content-type": "application/json" });
+    if (displayed) {
+      headers.set("x-displayed-organization-id", displayed);
+    }
+    const response = await POST(
+      new Request(url, { method: "POST", headers, body: JSON.stringify(input) })
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "workspace_selection_changed",
+    });
+    const removed = await DELETE(
+      new Request(`${url}/channel`, { method: "DELETE", headers }),
+      { params: Promise.resolve({ id: "channel" }) }
+    );
+    expect(removed.status).toBe(409);
+    expect(await removed.json()).toEqual({
+      error: "workspace_selection_changed",
+    });
+  }
+  expect(h.metadata).not.toHaveBeenCalled();
+  expect(h.link).not.toHaveBeenCalled();
+  expect(h.unlink).not.toHaveBeenCalled();
+});
+
+test("malformed channel body refuses before credential lookup", async () => {
+  const headers = {
+    "content-type": "application/json",
+    "x-displayed-organization-id": context.organizationId,
+  };
+  for (const body of ["null", "[]", "42", "{not-json"]) {
+    const response = await POST(
+      new Request(url, { method: "POST", headers, body })
+    );
+    expect(response.status).toBe(400);
+  }
+  expect(h.metadata).not.toHaveBeenCalled();
+  expect(h.link).not.toHaveBeenCalled();
 });

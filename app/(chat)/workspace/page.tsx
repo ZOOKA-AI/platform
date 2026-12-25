@@ -16,7 +16,11 @@ import { withTenantPage } from "@/lib/db/request-tenant";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { displayWorkspaceName } from "@/lib/workspace-name";
 
-async function WorkspacePageImpl() {
+async function WorkspacePageImpl({
+  searchParams,
+}: {
+  searchParams: Promise<{ workspaceAction?: string }>;
+}) {
   const context = await getWorkspaceContext();
   if (!context) {
     redirect("/login");
@@ -27,6 +31,8 @@ async function WorkspacePageImpl() {
     getWorkspaceInvitations(context.organizationId),
     getWorkspacesForUser(context.user.id),
   ]);
+  const staleSelection =
+    (await searchParams).workspaceAction === "selection-changed";
   const lang = await getLang();
   const workspaceName = displayWorkspaceName(context.workspace.name, lang);
   const canManage = context.role === "owner" || context.role === "admin";
@@ -64,10 +70,21 @@ async function WorkspacePageImpl() {
         </nav>
       </header>
 
-      {workspaces.length > 1 && (
+      {staleSelection && (
+        <p className="rounded-lg border p-3 text-sm" role="alert">
+          {t(
+            "لم يُحفظ التغيير. تأكد من مساحة العمل الحالية ثم أعد المحاولة.",
+            "Change not saved. Confirm the current workspace and try again."
+          )}
+        </p>
+      )}
+
+      {(workspaces.length > 1 || staleSelection) && (
         <form action={switchWorkspace} className="flex items-center gap-3">
           <label className="text-sm" htmlFor="organizationId">
-            {t("تبديل مساحة العمل", "Switch workspace")}
+            {staleSelection
+              ? t("تأكيد مساحة العمل", "Confirm workspace")
+              : t("تبديل مساحة العمل", "Switch workspace")}
           </label>
           <select
             className="bg-background rounded-md border px-3 py-2 text-sm"
@@ -82,7 +99,7 @@ async function WorkspacePageImpl() {
             ))}
           </select>
           <button className={buttonClass} type="submit">
-            {t("تبديل", "Switch")}
+            {staleSelection ? t("تأكيد", "Confirm") : t("تبديل", "Switch")}
           </button>
         </form>
       )}
@@ -93,6 +110,11 @@ async function WorkspacePageImpl() {
         </h2>
         {canManage ? (
           <form action={renameWorkspace} className="flex flex-col gap-3">
+            <input
+              name="displayedOrganizationId"
+              type="hidden"
+              value={context.organizationId}
+            />
             <label className="flex flex-col gap-1 text-sm" htmlFor="name">
               {t("اسم مساحة العمل", "Workspace name")}
               <input
@@ -127,6 +149,11 @@ async function WorkspacePageImpl() {
               <span>{member.email}</span>
               {canManage && member.role !== "owner" ? (
                 <form action={changeWorkspaceMemberRole} className="flex gap-2">
+                  <input
+                    name="displayedOrganizationId"
+                    type="hidden"
+                    value={context.organizationId}
+                  />
                   <input name="userId" type="hidden" value={member.userId} />
                   <select
                     aria-label={`${t("دور", "Role for")} ${member.email}`}
@@ -160,6 +187,11 @@ async function WorkspacePageImpl() {
             {t("دعوة عضو", "Invite a member")}
           </h2>
           <form action={inviteWorkspaceMember} className="flex flex-wrap gap-3">
+            <input
+              name="displayedOrganizationId"
+              type="hidden"
+              value={context.organizationId}
+            />
             <input
               className="bg-background min-w-52 flex-1 rounded-md border px-3 py-2 text-sm"
               name="email"

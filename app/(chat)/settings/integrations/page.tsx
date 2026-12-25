@@ -259,6 +259,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
+            displayedOrganizationId={context.organizationId}
+            key={JSON.stringify([context.user.id, context.organizationId])}
             label="GitHub"
             lang={lang}
             provider="github"
@@ -269,6 +271,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
+            displayedOrganizationId={context.organizationId}
+            key={JSON.stringify([context.user.id, context.organizationId])}
             label="Vercel"
             lang={lang}
             provider="vercel"
@@ -286,6 +290,8 @@ async function IntegrationsPage({
             </p>
             <OAuthConnectionControl
               canManage={canManage}
+              displayedOrganizationId={context.organizationId}
+              key={JSON.stringify([context.user.id, context.organizationId])}
               label={isArabic ? "ميتا وإنستغرام" : "Meta & Instagram"}
               lang={lang}
               provider="meta"
@@ -297,6 +303,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
+            displayedOrganizationId={context.organizationId}
+            key={JSON.stringify([context.user.id, context.organizationId])}
             label="LinkedIn"
             lang={lang}
             provider="linkedin"
@@ -700,6 +708,13 @@ async function IntegrationsPage({
                                 <OAuthConnectionControl
                                   allowToken={canManage}
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="X"
                                   lang={lang}
                                   provider="x"
@@ -725,6 +740,13 @@ async function IntegrationsPage({
                                           entitlements.canConnectIntegrations
                                         }
                                         canManage={canManage}
+                                        displayedOrganizationId={
+                                          context.organizationId
+                                        }
+                                        key={JSON.stringify([
+                                          context.user.id,
+                                          context.organizationId,
+                                        ])}
                                         label={spec.label}
                                         lang={lang}
                                         provider={provider.id}
@@ -743,6 +765,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Instagram"
                                   lang={lang}
                                   provider="instagram"
@@ -759,6 +788,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label={
                                     isArabic ? "صفحة فيسبوك" : "Facebook page"
                                   }
@@ -777,6 +813,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Telegram Bot"
                                   lang={lang}
                                   provider="telegram_bot"
@@ -793,6 +836,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Stripe"
                                   lang={lang}
                                   provider="stripe"
@@ -809,6 +859,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Supabase"
                                   lang={lang}
                                   provider="supabase"
@@ -825,6 +882,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="ImprovMX"
                                   lang={lang}
                                   provider="improvmx"
@@ -841,6 +905,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Google Ads"
                                   lang={lang}
                                   provider="ryze"
@@ -857,6 +928,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Telegram Ads"
                                   lang={lang}
                                   provider="telegram_ads"
@@ -873,6 +951,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="Snapchat"
                                   lang={lang}
                                   provider="snapchat"
@@ -889,6 +974,13 @@ async function IntegrationsPage({
                                     entitlements.canConnectIntegrations
                                   }
                                   canManage={canManage}
+                                  displayedOrganizationId={
+                                    context.organizationId
+                                  }
+                                  key={JSON.stringify([
+                                    context.user.id,
+                                    context.organizationId,
+                                  ])}
                                   label="LinkedIn"
                                   lang={lang}
                                   provider="linkedin"

@@ -82,6 +82,7 @@ interface Props {
   lang: Lang;
   canManage: boolean;
   currentUserId: string;
+  displayedOrganizationId: string;
   initialTasks: CommanderTask[];
   initialNextCursor: string | null;
   initialApprovals: CommanderApproval[];
@@ -136,6 +137,7 @@ export function CommanderConsole({
   lang,
   canManage,
   currentUserId,
+  displayedOrganizationId,
   initialTasks,
   initialNextCursor,
   initialApprovals,
@@ -291,6 +293,14 @@ export function CommanderConsole({
     if (!pending) {
       return;
     }
+    if (
+      pending.kind === "reject" &&
+      (reason.trim().length < 4 || reason.trim().length > 1000)
+    ) {
+      setFailure(copy.confirm.rejectionReasonRequired);
+      return;
+    }
+    const decisionReason = reason.trim();
     const why =
       reason.trim() ||
       (pending.kind === "cancel"
@@ -326,7 +336,11 @@ export function CommanderConsole({
     await run(`${decision}:${target.approval.id}`, async () => {
       await callApi(`/api/agents/approvals/${target.approval.id}`, {
         method: "POST",
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({
+          decision,
+          reason: decisionReason,
+          displayedOrganizationId,
+        }),
       });
       return decision === "approved"
         ? copy.resultOk.approved
@@ -340,6 +354,7 @@ export function CommanderConsole({
       await callApi("/api/agents/tasks", {
         method: "POST",
         body: JSON.stringify({
+          displayedOrganizationId,
           title: form.title.trim(),
           instruction: form.instruction.trim(),
           priority: form.priority,
@@ -781,7 +796,12 @@ export function CommanderConsole({
       ) : null}
 
       <AlertDialog
-        onOpenChange={(open) => !open && setPending(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPending(null);
+            setReason("");
+          }
+        }}
         open={pending !== null}
       >
         <AlertDialogContent>
@@ -791,16 +811,32 @@ export function CommanderConsole({
           </AlertDialogHeader>
           <div className="flex flex-col gap-1">
             <Label htmlFor="cmdr-reason">{copy.confirm.reasonLabel}</Label>
+            {pending?.kind === "reject" ? (
+              <p className="text-muted-foreground text-xs">
+                {copy.confirm.rejectionReasonRequired}
+              </p>
+            ) : null}
             <Input
               id="cmdr-reason"
+              maxLength={1000}
               onChange={(e) => setReason(e.target.value)}
-              placeholder={copy.confirm.reasonPlaceholder}
+              placeholder={
+                pending?.kind === "reject"
+                  ? copy.confirm.rejectionReasonRequired
+                  : copy.confirm.reasonPlaceholder
+              }
               value={reason}
             />
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel>{copy.actions.close}</AlertDialogCancel>
-            <AlertDialogAction disabled={busy !== null} onClick={confirm}>
+            <AlertDialogAction
+              disabled={
+                busy !== null ||
+                (pending?.kind === "reject" && reason.trim().length < 4)
+              }
+              onClick={confirm}
+            >
               {busy ? copy.saving : copy.actions.confirm}
             </AlertDialogAction>
           </AlertDialogFooter>
