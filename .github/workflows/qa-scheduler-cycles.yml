@@ -1,0 +1,182 @@
+name: QA automatic scheduler cycles
+run-name: "Automatic scheduler on pinned f5efaf8b (isolated, not release Gate)"
+
+on:
+  push:
+    branches: [codex/zooka-v6-ci-only-20261225]
+    paths:
+      - ".github/workflows/qa-scheduler-cycles.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-scheduler-cycles-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  automatic_cycles:
+    name: Synthetic PostgreSQL 17 and actual scheduler process
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Apply migrations to disposable PostgreSQL only
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          test "$DATABASE_URL" = postgresql://ci:ci@127.0.0.1:5432/ci
+          pnpm exec tsx scripts/selfhost/migrate.ts
+      - name: Execute two automatic passes, then prove idle and isolation
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { randomUUID } from "node:crypto";
+          import { spawn } from "node:child_process";
+          import { once } from "node:events";
+          import { setTimeout as wait } from "node:timers/promises";
+          import { createInterface } from "node:readline";
+          import postgres from "postgres";
+          
+          assert.equal(process.env.GITHUB_ACTIONS, "true");
+          const url = "postgresql://ci:ci@127.0.0.1:5432/ci";
+          const runtimeUrl = "postgresql://zooka_runtime:ci-runtime-password@127.0.0.1:5432/ci";
+          assert.equal(process.env.DATABASE_URL, url);
+          const db = postgres(url, { max: 1, onnotice: () => {} });
+          let runtime, child;
+          const orgs = [randomUUID(), randomUUID()];
+          const owner = randomUUID();
+          const agents = [randomUUID(), randomUUID()];
+          const tasks = [randomUUID(), randomUUID()];
+          const held = randomUUID();
+          const marker = ["synthetic-Abrar-only", "synthetic-Royal-only"];
+          
+          try {
+            const [meta] = await db`select current_database() as db, current_user as role, current_setting('server_version_num')::int / 10000 as major, inet_server_addr()::text as address`;
+            assert.equal(meta.db,"ci"); assert.equal(meta.role,"ci"); assert.equal(meta.major,17);
+            assert.ok(meta.address, "Disposable service must use its dedicated loopback port");
+            const [empty] = await db`select (select count(*)::int from "AgentTask") as tasks, (select count(*)::int from "SchedulerRun") as runs`;
+            assert.deepEqual({...empty},{tasks:0,runs:0});
+            await db`ALTER ROLE zooka_runtime PASSWORD 'ci-runtime-password'`;
+            const [role] = await db`select rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole from pg_roles where rolname='zooka_runtime'`;
+            assert.deepEqual({...role},{rolcanlogin:true,rolsuper:false,rolbypassrls:false,rolcreatedb:false,rolcreaterole:false});
+            await db`insert into "User" (id,email) values (${owner},'synthetic-owner@zooka.test')`;
+            for(let i=0;i<2;i++){
+              await db`insert into "Organization" (id,name) values (${orgs[i]},${"Synthetic QA workspace "+i})`;
+              await db`insert into "OrganizationMember" ("organizationId","userId",role) values (${orgs[i]},${owner},'owner')`;
+              await db`insert into "WorkspaceSkill" ("organizationId",name,description,instructions) values (${orgs[i]},'qa-scope','Synthetic',${marker[i]})`;
+              await db`insert into "AgentIdentity" (id,"organizationId",slug,"displayName",role,"keyHash","allowedTools",scopes) values (${agents[i]},${orgs[i]},${"qa-scheduler-"+i},'Synthetic agent','worker',${randomUUID()},'["load_skill"]','["task:claim","task:report"]')`;
+              await db`insert into "AgentTask" (id,"organizationId","ownerAgentId",title,instruction,status,"approvalRequired",payload,"createdAt") values (${tasks[i]},${orgs[i]},${agents[i]},'Synthetic scoped read','Read the fixture','pending',false,'{"tool":"load_skill","name":"qa-scope"}',now()-make_interval(mins=>${2-i}))`;
+            }
+            await db`insert into "AgentTask" (id,"organizationId","ownerAgentId",title,instruction,status,"approvalRequired",payload) values (${held},${orgs[0]},${agents[0]},'Synthetic held read','Read after approval','pending',true,'{"tool":"load_skill","name":"qa-scope"}')`;
+            await db`insert into "AgentApproval" ("taskId","organizationId",reason,status) values (${held},${orgs[0]},'Synthetic approval hold','pending')`;
+          
+            runtime = postgres(runtimeUrl,{max:1,onnotice:()=>{}});
+            for(let i=0;i<2;i++){
+              await runtime.begin(async tx=>{
+                await tx`select set_config('app.organization_id',${orgs[i]},true), set_config('app.user_id',${owner},true)`;
+                const rows = await tx`select id from "AgentTask" where id=${tasks[1-i]}`;
+                assert.equal(rows.length,0,"Runtime role cannot see the other workspace's task");
+              });
+            }
+            console.log("Restricted runtime and two-workspace read isolation PASS");
+          
+            // Start the actual long-running scheduler, not calls to runScheduler from this harness.
+            // No provider keys, remote addresses, live account credentials or alert destinations
+            // are inherited. Only the disposable CI database is present. The platform/admin
+            // connection is CI-only; this does not certify production platform-role privileges.
+            child=spawn(process.execPath,["--conditions=react-server","--import","tsx","scripts/selfhost/scheduler-loop.ts"],{
+              env:{PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:"test",NEXT_TELEMETRY_DISABLED:"1",
+                DATABASE_URL:url,POSTGRES_URL:url,DATABASE_URL_PLATFORM:url,DATABASE_URL_TENANT:runtimeUrl,
+                TENANT_RLS_ENABLED:"on",PAID_GENERATION_ENABLED:"false",AUTH_SECRET:"synthetic-disposable-ci-only",
+                SCHEDULER_INTERVAL_MS:"2000",SCHEDULER_BATCH_SIZE:"1",SCHEDULER_GLOBAL_LIMIT:"1",SCHEDULER_PER_WORKSPACE_LIMIT:"1",SCHEDULER_TOOL:"load_skill",
+                ALERT_WEBHOOK_URL:"",EVOLUTION_ORG_IDS:""},
+              stdio:["ignore","pipe","pipe"]
+            });
+            const passes=[]; let passFailure=false;
+            createInterface({input:child.stdout}).on("line", line=>{
+              try{
+                const value=JSON.parse(line);
+                if(value.service==="scheduler"&&value.event==="pass"){
+                  passes.push(value);
+                  console.log("Scheduler pass",JSON.stringify({ran:value.ran,attempted:value.attempted,succeeded:value.succeeded,failed:value.failed,reclaimed:value.reclaimed}));
+                }
+                if(value.service==="scheduler"&&value.event==="pass_failed"){
+                  passFailure=true;
+                  console.log("Scheduler pass failed (synthetic database only)");
+                }
+              }catch{}
+            });
+            let stderrLines=0; createInterface({input:child.stderr}).on("line",()=>{stderrLines++});
+            const deadline=Date.now()+60_000;
+            while(passes.length<3 && !passFailure && child.exitCode===null && Date.now()<deadline) await wait(200);
+            assert.equal(passFailure,false,"Automatic loop reported a pass failure");
+            assert.ok(passes.length>=3,"Three automatic passes required; stderr lines: "+stderrLines);
+            for(const [i,p] of passes.slice(0,3).entries()){
+              assert.equal(p.ran,true);
+              assert.equal(p.failed,0);
+              assert.equal(p.attempted,i<2?1:0);
+              assert.equal(p.succeeded,i<2?1:0);
+            }
+          
+            // Stop before measuring persisted results; never issue manual scheduler calls.
+            child.kill("SIGTERM");
+            await Promise.race([once(child,"exit"),wait(5000)]);
+            if(child.exitCode===null) child.kill("SIGKILL");
+            const rows=await db`select id,"organizationId",status,evidence from "AgentTask"`;
+            for(let i=0;i<2;i++){
+              const row=rows.find(x=>x.id===tasks[i]);
+              assert.equal(row?.organizationId,orgs[i]); assert.equal(row.status,"completed");
+              assert.ok(row.evidence.includes(marker[i])); assert.ok(!row.evidence.includes(marker[1-i]));
+            }
+            assert.ok(["pending","awaiting_approval"].includes(rows.find(x=>x.id===held).status));
+            const [approval]=await db`select status from "AgentApproval" where "taskId"=${held}`;
+            assert.equal(approval.status,"pending");
+            const executions=await db`select "taskId","organizationId",tool,attempt,status from "AgentExecution"`;
+            assert.equal(executions.length,2);
+            for(let i=0;i<2;i++){
+              const row=executions.find(x=>x.taskId===tasks[i]);
+              assert.deepEqual({...row},{"taskId":tasks[i],"organizationId":orgs[i],tool:"load_skill",attempt:1,status:"succeeded"});
+            }
+            const [ledger]=await db`select count(*)::int as count from "CreditLedger" where "organizationId" in (${orgs[0]},${orgs[1]})`;
+            assert.equal(ledger.count,0,"No synthetic or real credit debit was required");
+            const records=await db`select status,detail from "SchedulerRun" order by "startedAt"`;
+            assert.ok(records.length>=3);
+            assert.ok(records.every(row=>row.status==="finished" || row.status==="idle"));
+            assert.ok(records.every(row=>!row.detail?.materialiseError));
+            console.log("PASS exact product scheduler process: 2 automatic execution cycles, 1 idle cycle, two distinct synthetic workspaces, no repeated execution, no cross-workspace evidence, pending approval preserved, ledger unchanged.");
+          } finally {
+            if(child&&child.exitCode===null&&child.signalCode===null) child.kill("SIGKILL");
+            await runtime?.end({timeout:3});
+            await db.end({timeout:3});
+          }
+          JS
