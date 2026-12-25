@@ -104,6 +104,9 @@ jobs:
             for(let i=0;i<2;i++){
               await runtime.begin(async tx=>{
                 await tx`select set_config('app.organization_id',${orgs[i]},true), set_config('app.user_id',${owner},true)`;
+                await tx`select set_config('request.jwt.claim.sub',${owner},true)`;
+                const own=await tx`select id from "AgentTask" where id=${tasks[i]}`;
+                assert.equal(own.length,1,"Runtime role must also see its own workspace task");
                 const rows = await tx`select id from "AgentTask" where id=${tasks[1-i]}`;
                 assert.equal(rows.length,0,"Runtime role cannot see the other workspace's task");
               });
@@ -132,13 +135,15 @@ jobs:
                 }
                 if(value.service==="scheduler"&&value.event==="pass_failed"){
                   passFailure=true;
-                  console.log("Scheduler pass failed (synthetic database only)");
+                  const message = String(value.error ?? "unknown").split("\n")[0].replace(/postgres(?:ql)?:\/\/[^\s]+/g,"[disposable-db]").slice(0,260);
+                  console.log("Scheduler pass failed (synthetic database only)", message);
                 }
               }catch{}
             });
-            let stderrLines=0; createInterface({input:child.stderr}).on("line",()=>{stderrLines++});
+            let stderrLines=0; createInterface({input:child.stderr}).on("line", line=>{stderrLines++; if(stderrLines<=6) console.log("Synthetic child stderr",line.replace(/postgres(?:ql)?:\/\/[^\s]+/g,"[disposable-db]").slice(0,240));});
             const deadline=Date.now()+60_000;
             while(passes.length<3 && !passFailure && child.exitCode===null && Date.now()<deadline) await wait(200);
+            if(passFailure){ const diagnostic=await db`select status,error,"claimedCount","succeededCount","failedCount" from "SchedulerRun" order by "startedAt" desc limit 3`; console.log("Synthetic persisted run state",JSON.stringify(diagnostic)); }
             assert.equal(passFailure,false,"Automatic loop reported a pass failure");
             assert.ok(passes.length>=3,"Three automatic passes required; stderr lines: "+stderrLines);
             for(const [i,p] of passes.slice(0,3).entries()){
