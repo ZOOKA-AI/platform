@@ -4,7 +4,8 @@
     "deploymentEnabled": {
       "codex/queue-integration-ci-only": false,
       "codex/settings-six-controls": false,
-      "codex/zooka-cleanup-v5-ci-only": false
+      "codex/zooka-cleanup-v5-ci-only": false,
+      "ZOOKA-AI-patch-4": false
     }
   },
   "crons": [
