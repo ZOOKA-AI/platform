@@ -1,0 +1,42 @@
+name: QA Settings PG17 recovery
+run-name: "PG17 recovery rehearsal - pinned candidate f5efaf8b (not release Gate)"
+
+# This is intentionally separate from the release Gate. Only a change to this
+# workflow on the CI-only branch can trigger this temporary, synthetic drill.
+on:
+  push:
+    branches: [codex/zooka-v6-ci-only-20261225]
+    paths:
+      - ".github/workflows/qa-settings-recovery.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-settings-pg17-recovery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    name: Isolated PG17 synthetic restore (not release Gate)
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Rehearse encrypted recovery on the exact accepted product source
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          node scripts/ci/settings-pg17-recovery.mjs
