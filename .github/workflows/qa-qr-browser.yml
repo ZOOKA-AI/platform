@@ -1,0 +1,191 @@
+name: QA QR browser capture
+run-name: "QR camera and generation on pinned f5efaf8b (synthetic browser fixture)"
+
+on:
+  push:
+    branches: [codex/zooka-v6-ci-only-20261225]
+    paths:
+      - ".github/workflows/qa-qr-browser.yml"
+
+permissions:
+  contents: read
+concurrency:
+  group: qa-qr-browser-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  browser_fixture:
+    name: First-party QR scanner and local generation
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Render exact components with real Chromium and synthetic camera frames
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          fixture="$(mktemp -d "${RUNNER_TEMP}/zooka-qr.XXXXXX")"
+          for f in next.config.ts components/qr/workspace-qr-center.tsx components/qr/qr-link.tsx lib/qr/capture.ts lib/qr/workspace-links.ts components/workspace-view-home-panel.tsx components/workspace-view-mode-selector.tsx lib/navigation.ts lib/navigation/workspace-modes.ts lib/navigation/workspace-view-preference.ts lib/i18n.ts; do
+            mkdir -p "$fixture/$(dirname "$f")"
+            cp "$f" "$fixture/$f"
+          done
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$fixture/node_modules"
+          cd "$fixture"
+          mkdir -p app/workspace/agents app/workspace/home app/embed
+          cat > package.json <<'JSON'
+          {"name":"zooka-qr-fixture","private":true,"version":"1.0.0","dependencies":{"next":"16.4.5","react":"19.0.1","react-dom":"19.0.1"}}
+          JSON
+          cat > tsconfig.json <<'JSON'
+          {"compilerOptions":{"baseUrl":".","paths":{"@/*":["./*"]},"jsx":"react-jsx","target":"ES2017","lib":["dom","dom.iterable","esnext"],"allowJs":true,"skipLibCheck":true,"noEmit":true,"esModuleInterop":true,"moduleResolution":"bundler","module":"esnext","isolatedModules":true},"include":["**/*.ts","**/*.tsx"],"exclude":["node_modules"]}
+          JSON
+          cat > app/layout.tsx <<'TS'
+          import type { ReactNode } from "react";
+          export default function Layout({children}:{children:ReactNode}) {return <html lang="en"><body>{children}</body></html>;}
+          TS
+          cat > app/page.tsx <<'TS'
+          export default function Page(){return <main>Home</main>;}
+          TS
+          cat > app/embed/page.tsx <<'TS'
+          export default function Page(){return <main>Embed fixture</main>;}
+          TS
+          cat > app/workspace/agents/page.tsx <<'TS'
+          import { WorkspaceQrCenter } from "@/components/qr/workspace-qr-center";
+          export default function Page(){return <WorkspaceQrCenter lang="en"/>;}
+          TS
+          cat > app/workspace/home/page.tsx <<'TS'
+          import { WorkspaceViewHomePanel } from "@/components/workspace-view-home-panel";
+          export default function Page(){return <WorkspaceViewHomePanel canUseAgentMode={true} isGuest={false} lang="en" userId="synthetic-user" organizationId="synthetic-workspace" role="owner"/>;}
+          TS
+          cat > generator.cjs <<'JS'
+          const fs = require("node:fs");
+          const QR = require("qrcode");
+          const target = "https://zooka-ai.com/social";
+          (async () => {
+            await QR.toFile("qr-synthetic.png",target,{errorCorrectionLevel:"M",margin:4,width:400});
+            const m = QR.create(target,{errorCorrectionLevel:"M"}).modules;
+            const w=640,h=480,scale=Math.floor(400/(m.size+8)), x0=(w-m.size*scale)>>1, y0=(h-m.size*scale)>>1;
+            const y=Buffer.alloc(w*h,235), uv=Buffer.alloc(w*h/2,128);
+            for(let i=0;i<m.size;i++) for(let j=0;j<m.size;j++) if(m.get(i,j)){
+              for(let yy=0;yy<scale;yy++) y.fill(16,(y0+i*scale+yy)*w+x0+j*scale,(y0+i*scale+yy)*w+x0+(j+1)*scale);
+            }
+            const frame=Buffer.concat([Buffer.from("FRAME\n"),y,uv]);
+            fs.writeFileSync("qr-synthetic.y4m",Buffer.concat([Buffer.from("YUV4MPEG2 W640 H480 F15:1 Ip A1:1 C420jpeg\n"),...Array(15).fill(frame)]));
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          cat > verify.cjs <<'JS'
+          const { chromium } = require("@playwright/test");
+          const assert = require("node:assert/strict");
+          const path = require("node:path");
+          const origin = "http://127.0.0.1:3219";
+          (async () => {
+            const browser = await chromium.launch({
+              headless: true,
+              args: [
+                "--use-fake-device-for-media-stream",
+                "--use-fake-ui-for-media-stream",
+                "--use-file-for-fake-video-capture=" + path.resolve("qr-synthetic.y4m"),
+              ],
+            });
+            try {
+              const ctx = await browser.newContext({
+                viewport: { width: 390, height: 844 },
+                isMobile: true,
+                hasTouch: true,
+                permissions: ["camera"],
+              });
+              let outside = 0;
+              await ctx.route("**/*", route => {
+                if (new URL(route.request().url()).origin !== origin) {
+                  outside += 1;
+                  return route.abort();
+                }
+                return route.continue();
+              });
+              const page = await ctx.newPage();
+              await page.addInitScript(() => {
+                const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = async constraints => {
+                  const stream = await original(constraints);
+                  window.__qaStream = stream;
+                  window.__qaConstraints = constraints;
+                  return stream;
+                };
+              });
+              const allowed = () => page.evaluate(() =>
+                (document.permissionsPolicy || document.featurePolicy).allowsFeature("camera")
+              );
+              for (const route of ["/workspace/home", "/embed"]) {
+                const response = await page.goto(origin + route);
+                assert.equal(response.status(), 200);
+                assert.match(response.headers()["permissions-policy"], /camera=\(\)/);
+                assert.equal(await allowed(), false);
+              }
+              console.log("PASS default camera denied, home and embed");
+              let response = await page.goto(origin + "/workspace/agents#qr-center");
+              assert.equal(response.status(), 200);
+              assert.match(response.headers()["permissions-policy"], /camera=\(self\)/);
+              assert.equal(await allowed(), true);
+              const scan = page.getByRole("button", { name: "Scan with camera", exact: true });
+              await scan.click();
+              const reviewed = page.getByRole("link", { name: "Open reviewed link", exact: true });
+              await reviewed.waitFor({ timeout: 20000 });
+              assert.equal(await reviewed.getAttribute("href"), "/social");
+              assert.equal(await page.evaluate(() => location.pathname), "/workspace/agents");
+              assert.equal(await page.evaluate(() => window.__qaConstraints.audio), false);
+              await page.waitForFunction(() => window.__qaStream.getTracks().every(track => track.readyState === "ended"));
+              console.log("PASS actual Chromium synthetic camera scan, reviewed destination only, no microphone, tracks ended");
+              await reviewed.locator("..").getByRole("button", {name:"Show QR", exact:true}).click();
+              const img = page.getByRole("img", {name:"QR code for the displayed link",exact:true});
+              await img.waitFor({timeout:15000});
+              assert.match(await img.getAttribute("src"), /^data:image\/png;base64,/);
+              console.log("PASS QR generation is local");
+          
+              await page.goto(origin + "/workspace/home#workspace-view");
+              const navigation = page.waitForNavigation();
+              await page.getByRole("link", { name: "Agent and QR center", exact: true }).click();
+              response = await navigation;
+              assert.match(response.headers()["permissions-policy"], /camera=\(self\)/);
+              assert.equal(await allowed(), true);
+              await scan.waitFor();
+              console.log("PASS actual Home panel shortcut loads camera policy in a new document");
+          
+              await page.evaluate(() => {
+                navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Denied", "NotAllowedError"));
+              });
+              await scan.click();
+              await page.getByRole("status").filter({ hasText: "permission was not granted" }).waitFor();
+              await page.locator('input[type=file]').setInputFiles(path.resolve("qr-synthetic.png"));
+              await reviewed.waitFor({timeout:15000});
+              assert.equal(await reviewed.getAttribute("href"), "/social");
+              assert.equal(await page.evaluate(() => location.pathname), "/workspace/agents");
+              assert.equal(outside,0,"Synthetic browser should not request external destinations");
+              console.log("PASS rejected camera permission, local image fallback and no external request");
+              await ctx.close();
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+          node generator.cjs
+          node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3219 > server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 3 'http://127.0.0.1:3219/workspace/home' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 5 'http://127.0.0.1:3219/workspace/home' >/dev/null
+          if ! node verify.cjs; then tail -25 server.log; exit 1; fi
