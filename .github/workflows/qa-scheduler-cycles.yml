@@ -117,8 +117,8 @@ jobs:
             // No provider keys, remote addresses, live account credentials or alert destinations
             // are inherited. Only the disposable CI database is present. The platform/admin
             // connection is CI-only; this does not certify production platform-role privileges.
-            child=spawn(process.execPath,["--conditions=react-server","--import","tsx","scripts/selfhost/scheduler-loop.ts"],{
-              env:{PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:"test",NEXT_TELEMETRY_DISABLED:"1",
+            child=spawn(process.execPath,["--require","./scripts/selfhost/preload.cjs","--import","tsx","scripts/selfhost/scheduler-loop.ts"],{
+              env:{PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",
                 DATABASE_URL:url,POSTGRES_URL:url,DATABASE_URL_PLATFORM:url,DATABASE_URL_TENANT:runtimeUrl,
                 TENANT_RLS_ENABLED:"on",PAID_GENERATION_ENABLED:"false",AUTH_SECRET:"synthetic-disposable-ci-only",
                 SCHEDULER_INTERVAL_MS:"2000",SCHEDULER_BATCH_SIZE:"1",SCHEDULER_GLOBAL_LIMIT:"1",SCHEDULER_PER_WORKSPACE_LIMIT:"1",SCHEDULER_TOOL:"load_skill",
