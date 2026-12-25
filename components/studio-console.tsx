@@ -1040,6 +1040,9 @@ const PROVIDER_LABELS: Record<string, string> = {
 const GENERATE_ERRORS: Record<string, string> = {
   daily_image_limit:
     "وصلت مساحة العمل إلى حد الصور اليومي. يتجدد منتصف الليل بتوقيت UTC.",
+  brand_palette_unavailable:
+    "لا توجد ألوان HEX صالحة محفوظة لهوية مساحة العمل. حدّث هوية العلامة أو ألغِ الخيار.",
+  brand_prompt_too_long: "اختصر وصف الصورة لإتاحة مساحة لألوان الهوية.",
   no_provider_ready: "لا يوجد مزوّد توليد مُفعّل الآن.",
   no_engine_for_generation: "لا يوجد مزوّد توليد مُفعّل الآن.",
   free_allowance_exhausted:
@@ -1068,6 +1071,7 @@ function EngineMissingNotice({ detail }: { detail: string | null }) {
 function AiImagePanel({ onCreated }: { onCreated: () => Promise<void> }) {
   const [providers, setProviders] = useState<ProviderRow[] | null>(null);
   const [prompt, setPrompt] = useState("");
+  const [useBrandPalette, setUseBrandPalette] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
@@ -1105,7 +1109,12 @@ function AiImagePanel({ onCreated }: { onCreated: () => Promise<void> }) {
       provider?: string;
       seconds?: number;
       error?: string;
-    }>("/api/studio/generate", { prompt, capability: "image" });
+      brandPaletteApplied?: boolean;
+    }>("/api/studio/generate", {
+      prompt,
+      capability: "image",
+      useBrandPalette,
+    });
     setBusy(false);
     if (!ok) {
       setNotice(
@@ -1123,7 +1132,7 @@ function AiImagePanel({ onCreated }: { onCreated: () => Promise<void> }) {
         : null
     );
     setNotice(
-      `وُلّدت الصورة عبر ${PROVIDER_LABELS[data.provider ?? ""] ?? data.provider} في ${data.seconds ?? "?"} ث، وحُفظت في المكتبة.`
+      `وُلّدت الصورة عبر ${PROVIDER_LABELS[data.provider ?? ""] ?? data.provider} في ${data.seconds ?? "?"} ث، وحُفظت في المكتبة.${data.brandPaletteApplied ? " تم تمرير ألوان الهوية في الوصف." : ""}`
     );
     await onCreated();
   };
@@ -1163,6 +1172,18 @@ function AiImagePanel({ onCreated }: { onCreated: () => Promise<void> }) {
             placeholder="صف الصورة: الموضوع، الأسلوب، الألوان. الوصف بالإنجليزية يعطي نتيجة أدق."
             value={prompt}
           />
+          <label className="flex min-h-10 items-center gap-2">
+            <input
+              checked={useBrandPalette}
+              disabled={busy}
+              onChange={(event) => setUseBrandPalette(event.target.checked)}
+              type="checkbox"
+            />
+            <span>
+              استخدم ألوان هوية مساحة العمل المحفوظة في وصف الصورة (HEX فقط، دون
+              إرسال بقية بيانات الهوية)
+            </span>
+          </label>
           <button
             className="self-start rounded bg-white/10 px-3 py-1 disabled:opacity-40"
             disabled={busy || prompt.trim().length < 4}

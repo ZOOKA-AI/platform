@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDestructiveAction } from "@/components/confirm-destructive-action";
+import { QrLink } from "@/components/qr/qr-link";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,6 +14,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  resolveWorkspaceQrId,
+  workspaceQrId,
+  workspaceQrLink,
+} from "@/lib/qr/workspace-links";
 
 /**
  * Projects: create one, attach agents, and read back the work it produced.
@@ -103,6 +109,7 @@ export function ProjectConsole({
   const [busy, setBusy] = useState(false);
   const removingRef = useRef(false);
   const [loading, setLoading] = useState(true);
+  const [qrHash, setQrHash] = useState("");
 
   const loadProjects = useCallback(async () => {
     const result = await call<{ projects: Project[] }>(
@@ -136,6 +143,21 @@ export function ProjectConsole({
       loadDetail(selected);
     }
   }, [selected, loadDetail]);
+  useEffect(() => {
+    const read = () => setQrHash(window.location.hash);
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const qrProjectId = resolveWorkspaceQrId(qrHash, "project", projects);
+  useEffect(() => {
+    if (!loading && qrProjectId) {
+      setSelected(qrProjectId);
+      document
+        .getElementById(`project-${qrProjectId}`)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }, [loading, qrProjectId]);
 
   const create = async () => {
     setBusy(true);
@@ -339,6 +361,14 @@ export function ProjectConsole({
           المشاريع / Projects ({projects.length})
         </h2>
         {loading ? <p className="text-xs opacity-60">…</p> : null}
+        {!loading && workspaceQrId(qrHash, "project") && !qrProjectId ? (
+          <p className="text-sm" role="status">
+            {lang === "ar"
+              ? "المشروع غير متاح في مساحة العمل الحالية."
+              : "This project is not available in the current workspace."}
+          </p>
+        ) : null}
+
         {!loading && projects.length === 0 ? (
           <p className="text-xs opacity-60">
             لا توجد مشاريع بعد / No projects yet.
@@ -348,6 +378,7 @@ export function ProjectConsole({
           {projects.map((project) => (
             <li
               className="flex flex-col gap-2 rounded-md border border-black/10 p-2 dark:border-white/10"
+              id={`project-${project.id}`}
               key={project.id}
             >
               <button
@@ -363,6 +394,12 @@ export function ProjectConsole({
                   {project.summary ? ` · ${project.summary}` : ""}
                 </span>
               </button>
+              {workspaceQrLink("project", project.id) ? (
+                <QrLink
+                  href={workspaceQrLink("project", project.id) ?? ""}
+                  lang={lang}
+                />
+              ) : null}
               {canManage ? (
                 <div className="flex flex-col gap-2">
                   <div className="flex flex-wrap gap-3 text-xs">

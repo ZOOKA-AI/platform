@@ -1,8 +1,10 @@
-import equal from "fast-deep-equal";
-import { memo } from "react";
+import { Share2, Square, Volume2 } from "lucide-react";
+import { memo, useRef } from "react";
 import { toast } from "sonner";
 import { useSWRConfig } from "swr";
 import { useCopyToClipboard } from "usehooks-ts";
+import { useBilling } from "@/components/billing-provider";
+import { speakText, stopSpeaking } from "@/hooks/use-voice-mode";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { Action, Actions } from "./elements/actions";
@@ -22,7 +24,11 @@ export function PureMessageActions({
   setMode?: (mode: "view" | "edit") => void;
 }) {
   const { mutate } = useSWRConfig();
+  const { lang } = useBilling();
+  const ar = lang === "ar";
+  const copyLabel = ar ? "نسخ" : "Copy";
   const [_, copyToClipboard] = useCopyToClipboard();
+  const shareInFlight = useRef(false);
 
   if (isLoading) {
     return null;
@@ -36,44 +42,123 @@ export function PureMessageActions({
 
   const handleCopy = async () => {
     if (!textFromParts) {
-      toast.error("There's no text to copy!");
+      toast.error(ar ? "لا يوجد نص لنسخه." : "There is no text to copy.");
       return;
     }
 
-    await copyToClipboard(textFromParts);
-    toast.success("Copied to clipboard!");
+    const copied = await copyToClipboard(textFromParts);
+    if (copied) {
+      toast.success(ar ? "تم النسخ." : "Copied to clipboard!");
+    } else {
+      toast.error(ar ? "تعذّر النسخ." : "Could not copy to clipboard.");
+    }
   };
 
-  // User messages get edit (on hover) and copy actions
+  // Share only the selected message text through the user's native chooser.
+  // Do not create a public link or include other messages, attachments or metadata.
+  const handleShare = async () => {
+    if (!textFromParts || shareInFlight.current) {
+      return;
+    }
+    if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
+      toast.error(ar ? "المشاركة غير متاحة على هذا الجهاز؛ استخدم النسخ." : "Sharing is unavailable here; use Copy.");
+      return;
+    }
+    shareInFlight.current = true;
+    try {
+      await navigator.share({ text: textFromParts });
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "AbortError")) {
+        toast.error(ar ? "تعذّرت المشاركة." : "Could not share the message.");
+      }
+    } finally {
+      shareInFlight.current = false;
+    }
+  };
+
+  const handleRead = () => {
+    if (!textFromParts) {
+      return;
+    }
+    try {
+      if (!speakText(textFromParts, lang)) {
+        toast.error(ar ? "القراءة الصوتية غير متاحة." : "Read aloud is unavailable.");
+      }
+    } catch {
+      toast.error(ar ? "تعذّرت القراءة الصوتية." : "Could not read the message aloud.");
+    }
+  };
+
+  const shareAction = textFromParts && (
+    <Action
+      className="min-h-11 min-w-11"
+      data-testid="message-share-text"
+      onClick={handleShare}
+      tooltip={ar ? "مشاركة نص الرسالة فقط" : "Share message text only"}
+    >
+      <Share2 aria-hidden="true" />
+    </Action>
+  );
+
+  // Keep editing reachable by touch and keyboard, not just hover.
   if (message.role === "user") {
     return (
-      <Actions className="-mr-0.5 justify-end">
-        <div className="relative">
-          {setMode && (
-            <Action
-              className="absolute top-0 -left-10 opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100"
-              data-testid="message-edit-button"
-              onClick={() => setMode("edit")}
-              tooltip="Edit"
-            >
-              <PencilEditIcon />
-            </Action>
-          )}
-          <Action onClick={handleCopy} tooltip="Copy">
-            <CopyIcon />
+      <Actions className="flex-wrap justify-end">
+        {setMode && (
+          <Action
+            className="min-h-11 min-w-11"
+            data-testid="message-edit-button"
+            onClick={() => setMode("edit")}
+            tooltip={ar ? "تعديل" : "Edit"}
+          >
+            <PencilEditIcon />
           </Action>
-        </div>
+        )}
+        <Action
+          className="min-h-11 min-w-11"
+          onClick={handleCopy}
+          tooltip={copyLabel}
+        >
+          <CopyIcon />
+        </Action>
+        {shareAction}
       </Actions>
     );
   }
 
   return (
-    <Actions className="-ml-0.5">
-      <Action onClick={handleCopy} tooltip="Copy">
+    <Actions className="-ml-0.5 flex-wrap">
+      <Action
+        className="min-h-11 min-w-11"
+        onClick={handleCopy}
+        tooltip={copyLabel}
+      >
         <CopyIcon />
       </Action>
+      {shareAction}
+      {textFromParts && (
+        <>
+          <Action
+            className="min-h-11 min-w-11"
+            data-testid="message-read-preview"
+            onClick={handleRead}
+            tooltip={ar ? "قراءة مختصرة للنص دون الأكواد" : "Read text preview (excludes code blocks)"}
+          >
+            <Volume2 aria-hidden="true" />
+          </Action>
+          <Action
+            className="min-h-11 min-w-11"
+            data-testid="message-stop-reading"
+            onClick={stopSpeaking}
+            tooltip={ar ? "إيقاف القراءة" : "Stop reading"}
+          >
+            <Square aria-hidden="true" />
+          </Action>
+        </>
+      )}
 
       <Action
+        className="min-h-11 min-w-11"
         data-testid="message-upvote"
         disabled={vote?.isUpvoted}
         onClick={() => {
@@ -84,10 +169,15 @@ export function PureMessageActions({
               messageId: message.id,
               type: "up",
             }),
+          }).then((response) => {
+            if (!response.ok) {
+              throw new Error("Vote request failed");
+            }
+            return response;
           });
 
           toast.promise(upvote, {
-            loading: "Upvoting Response...",
+            loading: ar ? "جارٍ حفظ تقييمك…" : "Saving feedback…",
             success: () => {
               mutate<Vote[]>(
                 `/api/vote?chatId=${chatId}`,
@@ -112,17 +202,18 @@ export function PureMessageActions({
                 { revalidate: false }
               );
 
-              return "Upvoted Response!";
+              return ar ? "تم حفظ تقييمك." : "Feedback saved.";
             },
-            error: "Failed to upvote response.",
+            error: ar ? "تعذّر حفظ تقييمك." : "Could not save feedback.",
           });
         }}
-        tooltip="Upvote Response"
+        tooltip={ar ? "إجابة مفيدة" : "Upvote Response"}
       >
         <ThumbUpIcon />
       </Action>
 
       <Action
+        className="min-h-11 min-w-11"
         data-testid="message-downvote"
         disabled={vote && !vote.isUpvoted}
         onClick={() => {
@@ -133,10 +224,15 @@ export function PureMessageActions({
               messageId: message.id,
               type: "down",
             }),
+          }).then((response) => {
+            if (!response.ok) {
+              throw new Error("Vote request failed");
+            }
+            return response;
           });
 
           toast.promise(downvote, {
-            loading: "Downvoting Response...",
+            loading: ar ? "جارٍ حفظ تقييمك…" : "Saving feedback…",
             success: () => {
               mutate<Vote[]>(
                 `/api/vote?chatId=${chatId}`,
@@ -161,12 +257,12 @@ export function PureMessageActions({
                 { revalidate: false }
               );
 
-              return "Downvoted Response!";
+              return ar ? "تم حفظ تقييمك." : "Feedback saved.";
             },
-            error: "Failed to downvote response.",
+            error: ar ? "تعذّر حفظ تقييمك." : "Could not save feedback.",
           });
         }}
-        tooltip="Downvote Response"
+        tooltip={ar ? "إجابة غير مفيدة" : "Downvote Response"}
       >
         <ThumbDownIcon />
       </Action>
@@ -174,16 +270,4 @@ export function PureMessageActions({
   );
 }
 
-export const MessageActions = memo(
-  PureMessageActions,
-  (prevProps, nextProps) => {
-    if (!equal(prevProps.vote, nextProps.vote)) {
-      return false;
-    }
-    if (prevProps.isLoading !== nextProps.isLoading) {
-      return false;
-    }
-
-    return true;
-  }
-);
+export const MessageActions = memo(PureMessageActions);

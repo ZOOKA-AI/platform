@@ -11,6 +11,12 @@ async function DELETEImpl(
   if (!context) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (context.role !== "owner" && context.role !== "admin") {
+    return NextResponse.json(
+      { error: "owner_or_admin_required" },
+      { status: 403 }
+    );
+  }
   const { id } = await ctx.params;
   const removed = await unlinkAgentChannel(context.organizationId, id);
   if (!removed) {

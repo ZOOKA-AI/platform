@@ -22,7 +22,7 @@ const run = promisify(execFile);
 /**
  * Arabic speech, on the customer's own machine.
  *
- * The engine is Piper (MIT): a neural text-to-speech runtime that runs on the CPU and needs no API key,
+ * The engine is Piper: a neural text-to-speech runtime that runs on the CPU and needs no API key,
  * no account and no per-character billing. The voice is a separate file, because the voice is what
  * carries the licence: `ar_JO-kareem-medium` from the rhasspy/piper-voices collection is the Jordanian
  * Arabic voice used here, and its model card must be checked before commercial distribution. We never
@@ -55,7 +55,7 @@ async function piperInstalled(): Promise<{ ok: boolean; detail: string }> {
       timeout: 5000,
       maxBuffer: 1024 * 1024,
     });
-    return { ok: true, detail: "piper (MIT)" };
+    return { ok: true, detail: "Piper runtime responds to --help" };
   } catch {
     return {
       ok: false,
@@ -108,7 +108,7 @@ export async function ttsStatus(): Promise<TtsStatus> {
     engine: "piper",
     voice: path.split("/").pop() ?? path,
     license:
-      "engine MIT; voice licence is on the model card (verify before commercial use)",
+      "engine and voice licences unverified; verify the installed runtime version and voice model card before commercial use",
     detail: "offline neural TTS, CPU only",
   };
 }
@@ -234,7 +234,8 @@ async function synthesizeArabicImpl(input: {
       operation: {
         op: "tts_arabic",
         engine: "piper",
-        engineLicense: "MIT",
+        engineLicense: "unverified",
+        voiceLicense: "unverified",
         voice: status.voice.split("/").pop(),
         characters: script.length,
       },

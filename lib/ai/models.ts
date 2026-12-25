@@ -1,6 +1,6 @@
 // Curated list of top models from Vercel AI Gateway
 import { normalizeModelId } from "./model-aliases";
-import { registryModel } from "./routing/registry";
+import { QWEN_GATEWAY_MODEL_ID, registryModel } from "./routing/registry";
 
 export const DEFAULT_CHAT_MODEL = "openai/gpt-4.1-mini";
 
@@ -70,6 +70,13 @@ export const chatModels: ChatModel[] = [
     provider: "groq",
     description: "Smaller open model for short answers",
   },
+  // Alibaba (catalog entry only; the picker uses the registry's access gate).
+  {
+    id: QWEN_GATEWAY_MODEL_ID,
+    name: "Qwen 3.8 27B",
+    provider: "alibaba",
+    description: "Gateway model; account access not yet verified",
+  },
   // xAI
   {
     id: "spacexai/grok-4.20-non-reasoning",
@@ -109,6 +116,7 @@ export function modelSupportsTools(modelId: string) {
 // Group models by provider for UI
 export const allowedModelIds = new Set(chatModels.map((m) => m.id));
 export const paidModelIds = new Set([
+  QWEN_GATEWAY_MODEL_ID,
   "openai/gpt-6-luna",
   "openai/gpt-6.1-terra",
   "openai/gpt-6.2-sol",

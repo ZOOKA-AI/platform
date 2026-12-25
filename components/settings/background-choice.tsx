@@ -4,13 +4,40 @@ import { Check } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 
-import { readSavedScene, saveScene } from "@/components/brand/background-scene";
+import {
+  readSavedScene,
+  readSavedStillOnly,
+  saveScene,
+  saveStillOnly,
+} from "@/components/brand/background-scene";
+import {
+  BACKGROUND_STILL_ONLY_EVENT,
+  BACKGROUND_STILL_ONLY_KEY,
+  parseStillOnlyPreference,
+} from "@/lib/brand/background-motion";
 import { BACKGROUND_SCENES, sceneMedia } from "@/lib/brand/background-scenes";
 
 /** Settings → Appearance: pick the workspace background. Saved in this browser only. */
 export function BackgroundChoice({ lang }: { lang: "ar" | "en" }) {
   const [current, setCurrent] = useState<string | null>(null);
-  useEffect(() => setCurrent(readSavedScene()), []);
+  const [stillOnly, setStillOnly] = useState<boolean | null>(null);
+  useEffect(() => {
+    setCurrent(readSavedScene());
+    setStillOnly(readSavedStillOnly());
+    const onChange = (event: Event) =>
+      setStillOnly((event as CustomEvent<boolean>).detail === true);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === BACKGROUND_STILL_ONLY_KEY) {
+        setStillOnly(parseStillOnlyPreference(event.newValue));
+      }
+    };
+    window.addEventListener(BACKGROUND_STILL_ONLY_EVENT, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(BACKGROUND_STILL_ONLY_EVENT, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
   const ar = lang === "ar";
 
   return (
@@ -57,10 +84,34 @@ export function BackgroundChoice({ lang }: { lang: "ar" | "en" }) {
           );
         })}
       </div>
+      <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border p-3">
+        <input
+          checked={stillOnly ?? false}
+          className="size-5 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+          data-testid="bg-still-only"
+          disabled={stillOnly === null}
+          onChange={(event) => {
+            const next = event.target.checked;
+            saveStillOnly(next);
+            setStillOnly(next);
+          }}
+          type="checkbox"
+        />
+        <span className="space-y-1">
+          <span className="block text-sm font-medium">
+            {ar ? "صور ثابتة فقط" : "Still images only"}
+          </span>
+          <span className="text-muted-foreground block text-xs">
+            {ar
+              ? "اعرض الصورة الثابتة بدل مقاطع الخلفية، دون تغيير اختيارك."
+              : "Show a still image instead of background clips, without changing your chosen scene."}
+          </span>
+        </span>
+      </label>
       <p className="text-muted-foreground mt-2 text-xs">
         {ar
-          ? "تُحفظ في هذا المتصفح فقط. الفيديو لا يعمل عند تفعيل تقليل الحركة أو توفير البيانات، وتظهر صورة ثابتة بدلًا منه."
-          : "Saved in this browser only. Clips do not play with reduced motion or data saver on; a still image shows instead."}
+          ? "تُحفظ الخلفية وهذا الخيار في هذا المتصفح فقط، أو مؤقتًا إذا منع التخزين. يُوقَف الفيديو أيضًا عند تقليل الحركة أو توفير البيانات أو الاتصال المحدود أو البطيء إذا أبلغ المتصفح عنها."
+          : "The scene and this option are saved in this browser only, or temporarily if storage is blocked. Clips also stay off when the browser reports reduced motion, data saving or a metered/slow connection."}
       </p>
     </fieldset>
   );

@@ -20,6 +20,7 @@ export default async function WorkspaceProjectsPage({
 
   // The page decides what to show; the API decides what is allowed.
   const canManage = ["owner", "admin"].includes(String(context.role));
+  const scopeKey = JSON.stringify([context.user.id, context.organizationId]);
   const lang = await getLang();
   const preset = registrationDefaults(await searchParams);
   const writes = domainWriteAccess();
@@ -56,7 +57,7 @@ export default async function WorkspaceProjectsPage({
           }
         />
       ) : null}
-      <ProjectConsole canManage={canManage} lang={lang} />
+      <ProjectConsole canManage={canManage} key={scopeKey} lang={lang} />
     </main>
   );
 }

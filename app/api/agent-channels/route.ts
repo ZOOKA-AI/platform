@@ -14,6 +14,12 @@ async function GETImpl() {
   if (!context) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (context.role !== "owner" && context.role !== "admin") {
+    return NextResponse.json(
+      { error: "owner_or_admin_required" },
+      { status: 403 }
+    );
+  }
   const channels = await listAgentChannels(context.organizationId);
   return NextResponse.json({
     channels: channels.map((channel) => ({
@@ -33,6 +39,12 @@ async function POSTImpl(request: Request) {
   const context = await getWorkspaceContext();
   if (!context) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (context.role !== "owner" && context.role !== "admin") {
+    return NextResponse.json(
+      { error: "owner_or_admin_required" },
+      { status: 403 }
+    );
   }
 
   let body: {

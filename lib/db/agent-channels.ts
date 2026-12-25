@@ -101,7 +101,7 @@ export async function findAgentChannelBySender(
   if (!(await tableExists())) {
     return null;
   }
-  const [row] = await db
+  const rows = await db
     .select()
     .from(agentChannel)
     .where(
@@ -111,8 +111,10 @@ export async function findAgentChannelBySender(
         eq(agentChannel.enabled, true)
       )
     )
-    .limit(1);
-  return row ?? null;
+    .limit(2);
+  // The provider sender alone cannot distinguish multiple workspace bindings.
+  // Refuse ambiguous delivery rather than selecting whichever row happens to be first.
+  return rows.length === 1 ? rows[0] : null;
 }
 
 export async function recordAgentChannelMessage(id: string): Promise<void> {

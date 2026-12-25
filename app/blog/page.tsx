@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { PublicContentDirectory } from "@/components/marketing/public-content-directory";
 import { listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { jsonLd } from "@/lib/seo/json-ld";
@@ -134,6 +135,8 @@ async function BlogIndexContent() {
           ))}
         </ul>
       )}
+
+      <PublicContentDirectory currentPath="/blog" ecosystemLinkReady lang={lang} />
 
       <footer className="flex flex-wrap items-center gap-3 border-t pt-6 text-sm">
         <Link

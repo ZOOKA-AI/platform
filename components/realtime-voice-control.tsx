@@ -1,46 +1,66 @@
 "use client";
 
-import { Mic, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Mic, MicOff, Square } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  type VoiceAvailability,
+  type VoiceSessionState,
+  voiceControlPresentation,
+} from "@/lib/chat/status-presentation";
 import { connectRealtimeMedia } from "@/lib/live/realtime-media";
 
 const endpoint = "/api/live/realtime";
 
 export function RealtimeVoiceControl({ lang }: { lang: "ar" | "en" }) {
-  const arabic = lang === "ar";
   const active = useRef<AbortController | null>(null);
-  const [available, setAvailable] = useState(false);
-  const [state, setState] = useState<
-    "idle" | "connecting" | "active" | "error"
-  >("idle");
+  const statusId = useId();
+  const [availability, setAvailability] =
+    useState<VoiceAvailability>("checking");
+  const [state, setState] = useState<VoiceSessionState>("idle");
 
   useEffect(() => {
     const probe = new AbortController();
     if (
-      typeof window.RTCPeerConnection === "function" &&
-      typeof navigator.mediaDevices?.getUserMedia === "function"
+      typeof window.RTCPeerConnection !== "function" ||
+      typeof navigator.mediaDevices?.getUserMedia !== "function" ||
+      typeof window.crypto?.randomUUID !== "function"
     ) {
+      setAvailability("unsupported");
+    } else {
+      setAvailability("checking");
       fetch(endpoint, { cache: "no-store", signal: probe.signal })
-        .then(
-          async (response) =>
-            response.ok && (await response.json()).available === true
-        )
-        .then((ready) => {
+        .then(async (response): Promise<VoiceAvailability> => {
+          if (!response.ok) {
+            return "unverified";
+          }
+          const body = await response.json();
+          if (body?.available === true) {
+            return "ready";
+          }
+          return body?.available === false ? "unavailable" : "unverified";
+        })
+        .then((result) => {
           if (!probe.signal.aborted) {
-            setAvailable(ready);
+            setAvailability(result);
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!probe.signal.aborted) {
+            setAvailability("unverified");
+          }
+        });
     }
     return () => {
       probe.abort();
-      active.current?.abort();
+      const controller = active.current;
+      active.current = null;
+      controller?.abort();
     };
   }, []);
 
   async function start() {
-    if (active.current) {
+    if (availability !== "ready" || active.current) {
       return;
     }
     const controller = new AbortController();
@@ -91,7 +111,7 @@ export function RealtimeVoiceControl({ lang }: { lang: "ar" | "en" }) {
           return response.text();
         },
       });
-      if (!controller.signal.aborted) {
+      if (active.current === controller && !controller.signal.aborted) {
         setState("active");
       }
     } catch {
@@ -111,38 +131,42 @@ export function RealtimeVoiceControl({ lang }: { lang: "ar" | "en" }) {
     setState("idle");
   }
 
-  if (!available) {
-    return null;
-  }
-
-  const inCall = state === "active" || state === "connecting";
-  const label = inCall
-    ? arabic
-      ? "إنهاء المكالمة"
-      : "End call"
-    : arabic
-      ? "تحدث مباشرة مع زوكا"
-      : "Talk live with ZOOKA";
+  const presentation = voiceControlPresentation(availability, state, lang);
+  const disabled = !presentation.inSession && !presentation.canStart;
 
   return (
-    <>
+    <div
+      className="flex min-w-0 flex-wrap items-center gap-1"
+      data-testid="realtime-voice-control"
+      dir={lang === "ar" ? "rtl" : "ltr"}
+    >
       <Button
-        aria-label={label}
-        onClick={inCall ? stop : start}
+        aria-describedby={statusId}
+        aria-label={presentation.action}
+        className="size-11 shrink-0 rounded-full p-0"
+        disabled={disabled}
+        onClick={presentation.inSession ? stop : start}
         size="icon"
-        title={label}
+        title={presentation.action}
         type="button"
-        variant="ghost"
+        variant={presentation.inSession ? "destructive" : "ghost"}
       >
-        {inCall ? <Square className="size-4" /> : <Mic className="size-4" />}
+        {presentation.inSession ? (
+          <Square aria-hidden="true" className="size-4" />
+        ) : disabled ? (
+          <MicOff aria-hidden="true" className="size-4" />
+        ) : (
+          <Mic aria-hidden="true" className="size-4" />
+        )}
       </Button>
-      {state === "error" && (
-        <span className="sr-only" role="alert">
-          {arabic
-            ? "تعذر بدء المكالمة المباشرة"
-            : "Unable to start the live call"}
-        </span>
-      )}
-    </>
+      <span
+        aria-live="polite"
+        className="text-muted-foreground break-words text-xs"
+        id={statusId}
+        role="status"
+      >
+        {presentation.status}
+      </span>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { memo } from "react";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
+import { requestConversationVisibility } from "@/lib/chat-visibility-ui";
 import type { Chat } from "@/lib/db/schema";
 import {
   CheckCircleFillIcon,
@@ -44,9 +45,21 @@ const PureChatItem = ({
     initialVisibilityType: chat.visibility,
   });
 
+  const requestVisibility = (next: "private" | "public") =>
+    requestConversationVisibility({
+      next,
+      isArabic,
+      confirmPublic: (warning) => window.confirm(warning),
+      request: setVisibilityType,
+    });
+
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={isActive}>
+      <SidebarMenuButton
+        asChild
+        className="min-h-11 text-start group-has-[[data-sidebar=menu-action]]/menu-item:pr-12"
+        isActive={isActive}
+      >
         <Link href={`/chat/${chat.id}`} onClick={() => setOpenMobile(false)}>
           <span>{chat.title}</span>
         </Link>
@@ -55,11 +68,12 @@ const PureChatItem = ({
       <DropdownMenu modal={true}>
         <DropdownMenuTrigger asChild>
           <SidebarMenuAction
-            className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground mr-0.5"
-            showOnHover={!isActive}
+            aria-label={isArabic ? "خيارات المحادثة" : "Conversation options"}
+            className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground mr-0.5 top-1.5 size-8"
+            showOnHover={false}
           >
             <MoreHorizontalIcon />
-            <span className="sr-only">{isArabic ? "المزيد" : "More"}</span>
+            <span className="sr-only">{isArabic ? "خيارات المحادثة" : "Conversation options"}</span>
           </SidebarMenuAction>
         </DropdownMenuTrigger>
 
@@ -67,14 +81,14 @@ const PureChatItem = ({
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="cursor-pointer">
               <ShareIcon />
-              <span>{isArabic ? "مشاركة" : "Share"}</span>
+              <span>{isArabic ? "الخصوصية والمشاركة" : "Privacy and sharing"}</span>
             </DropdownMenuSubTrigger>
             <DropdownMenuPortal>
               <DropdownMenuSubContent>
                 <DropdownMenuItem
                   className="cursor-pointer flex-row justify-between"
                   onClick={() => {
-                    setVisibilityType("private");
+                    requestVisibility("private");
                   }}
                 >
                   <div className="flex flex-row items-center gap-2">
@@ -88,12 +102,12 @@ const PureChatItem = ({
                 <DropdownMenuItem
                   className="cursor-pointer flex-row justify-between"
                   onClick={() => {
-                    setVisibilityType("public");
+                    requestVisibility("public");
                   }}
                 >
                   <div className="flex flex-row items-center gap-2">
                     <GlobeIcon />
-                    <span>{isArabic ? "عام" : "Public"}</span>
+                    <span>{isArabic ? "عام لمن لديه الرابط" : "Public to anyone with link"}</span>
                   </div>
                   {visibilityType === "public" ? <CheckCircleFillIcon /> : null}
                 </DropdownMenuItem>
@@ -115,8 +129,13 @@ const PureChatItem = ({
 };
 
 export const ChatItem = memo(PureChatItem, (prevProps, nextProps) => {
-  if (prevProps.isActive !== nextProps.isActive) {
-    return false;
-  }
-  return prevProps.isArabic === nextProps.isArabic;
+  return (
+    prevProps.chat.id === nextProps.chat.id &&
+    prevProps.chat.title === nextProps.chat.title &&
+    prevProps.chat.visibility === nextProps.chat.visibility &&
+    prevProps.isActive === nextProps.isActive &&
+    prevProps.isArabic === nextProps.isArabic &&
+    prevProps.onDelete === nextProps.onDelete &&
+    prevProps.setOpenMobile === nextProps.setOpenMobile
+  );
 });

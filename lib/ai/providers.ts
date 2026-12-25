@@ -20,6 +20,7 @@ import {
   CREDIT_PROBE_MODEL,
   type GatewayCreditProbe,
 } from "./routing/gateway-credit";
+import { assertQwenGatewayAccess } from "./routing/registry";
 
 const THINKING_SUFFIX_REGEX = /-thinking$/;
 
@@ -595,6 +596,7 @@ export function getLanguageModel(
   modelId: string,
   hooks: LanguageModelHooks = {}
 ) {
+  assertQwenGatewayAccess(modelId);
   if (
     hooks.admittedModels &&
     !(hooks.admittedModels.includes(modelId) && canServeExactModel(modelId))

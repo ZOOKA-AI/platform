@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { AgentManager } from "@/components/agent-manager";
+import { WorkspaceQrCenter } from "@/components/qr/workspace-qr-center";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { getLang } from "@/lib/i18n";
 
@@ -11,6 +12,7 @@ export default async function WorkspaceAgentsPage() {
   }
 
   const canManage = ["owner", "admin"].includes(String(context.role));
+  const scopeKey = JSON.stringify([context.user.id, context.organizationId]);
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
@@ -24,7 +26,8 @@ export default async function WorkspaceAgentsPage() {
             : "Each agent uses only the tools you give it. Deletes, messages in your name and spending wait for your approval."}
         </p>
       </header>
-      <AgentManager canManage={canManage} lang={lang} />
+      <WorkspaceQrCenter key={scopeKey} lang={lang} />
+      <AgentManager canManage={canManage} key={scopeKey} lang={lang} />
     </main>
   );
 }

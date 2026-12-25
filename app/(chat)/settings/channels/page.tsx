@@ -13,6 +13,16 @@ export default async function ChannelsSettingsPage() {
     redirect("/login");
   }
 
+  if (context.role !== "owner" && context.role !== "admin") {
+    return (
+      <main className="mx-auto w-full max-w-3xl p-6">
+        <h1 className="text-xl font-semibold">القنوات</h1>
+        <p className="mt-2 text-sm">
+          إدارة ربط القنوات وإلغاء ربطها لمالك مساحة العمل أو مديرها فقط.
+        </p>
+      </main>
+    );
+  }
   const [channels, secrets] = await Promise.all([
     listAgentChannels(context.organizationId),
     listWorkspaceSecrets(context.organizationId),
@@ -42,6 +52,7 @@ export default async function ChannelsSettingsPage() {
           secretName: channel.secretName,
         }))}
         isArabic
+        key={JSON.stringify([context.user.id, context.organizationId])}
         secretNames={secrets.map((secret) => secret.name)}
       />
     </main>

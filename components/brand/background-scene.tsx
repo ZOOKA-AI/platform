@@ -4,6 +4,14 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 
 import {
+  BACKGROUND_STILL_ONLY_EVENT,
+  BACKGROUND_STILL_ONLY_KEY,
+  type BackgroundConnection,
+  parseStillOnlyPreference,
+  readStillOnlyPreference,
+  watchBackgroundMotion,
+} from "@/lib/brand/background-motion";
+import {
   BACKGROUND_SCENE_EVENT,
   BACKGROUND_SCENE_KEY,
   sceneById,
@@ -28,13 +36,35 @@ export function saveScene(id: string) {
   window.dispatchEvent(new CustomEvent(BACKGROUND_SCENE_EVENT, { detail: id }));
 }
 
+/** Browser-local motion preference; blocked storage falls back to the default. */
+export function readSavedStillOnly(): boolean {
+  return readStillOnlyPreference(() =>
+    window.localStorage.getItem(BACKGROUND_STILL_ONLY_KEY)
+  );
+}
+
+export function saveStillOnly(stillOnly: boolean) {
+  try {
+    window.localStorage.setItem(
+      BACKGROUND_STILL_ONLY_KEY,
+      stillOnly ? "1" : "0"
+    );
+  } catch {
+    // Blocked storage: retain the preference in this page only.
+  }
+  window.dispatchEvent(
+    new CustomEvent(BACKGROUND_STILL_ONLY_EVENT, { detail: stillOnly })
+  );
+}
+
 /**
  * The workspace background the user picked in Settings → Appearance.
  *
  * Sits behind the content (the parent is an isolated stacking context), under a
  * dark veil so text keeps its contrast. A clip only plays when the browser allows
- * motion and the connection is not save-data or 2G/3G; otherwise the still frame
- * is the background. Nothing renders for "none", the default.
+ * motion, the user has not selected stills only, and the connection is not
+ * save-data, slow or explicitly metered; otherwise the still frame is used.
+ * Nothing renders for "none", the default.
  */
 export function BackgroundScene() {
   const [sceneId, setSceneId] = useState("none");
@@ -42,32 +72,45 @@ export function BackgroundScene() {
 
   useEffect(() => {
     setSceneId(readSavedScene());
+    let stillOnly = readSavedStillOnly();
+    const motion =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : undefined;
+    const connection = (
+      navigator as Navigator & { connection?: BackgroundConnection }
+    ).connection;
+    const observer = watchBackgroundMotion({
+      motion,
+      connection,
+      stillOnly: () => stillOnly,
+      onDecision: setMotionOk,
+    });
+
     const onChange = (event: Event) =>
       setSceneId((event as CustomEvent<string>).detail);
+    const onStillOnlyChange = (event: Event) => {
+      stillOnly = (event as CustomEvent<boolean>).detail === true;
+      observer.refresh();
+    };
     const onStorage = (event: StorageEvent) => {
       if (event.key === BACKGROUND_SCENE_KEY) {
         setSceneId(event.newValue ?? "none");
       }
+      if (event.key === BACKGROUND_STILL_ONLY_KEY) {
+        stillOnly = parseStillOnlyPreference(event.newValue);
+        observer.refresh();
+      }
     };
     window.addEventListener(BACKGROUND_SCENE_EVENT, onChange);
+    window.addEventListener(BACKGROUND_STILL_ONLY_EVENT, onStillOnlyChange);
     window.addEventListener("storage", onStorage);
 
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const connection = (
-      navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
-      }
-    ).connection;
-    const metered =
-      connection?.saveData === true ||
-      ["slow-2g", "2g", "3g"].includes(connection?.effectiveType ?? "");
-    const decide = () => setMotionOk(!motion.matches && !metered);
-    decide();
-    motion.addEventListener("change", decide);
     return () => {
       window.removeEventListener(BACKGROUND_SCENE_EVENT, onChange);
+      window.removeEventListener(BACKGROUND_STILL_ONLY_EVENT, onStillOnlyChange);
       window.removeEventListener("storage", onStorage);
-      motion.removeEventListener("change", decide);
+      observer.stop();
     };
   }, []);
 

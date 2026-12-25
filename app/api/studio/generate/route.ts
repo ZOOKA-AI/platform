@@ -10,6 +10,7 @@ import { finishMediaJob, reserveFreeImage } from "@/lib/db/queries";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
 import { dailyImageLimit } from "@/lib/media/free-image";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { composeBrandPalettePrompt } from "@/lib/studio/brand-palette-prompt";
 import { selectEngine } from "@/lib/studio/engine-policy";
 import { assertQuota, StudioError, store } from "@/lib/studio/media";
 import { providerRegistry, providerStatuses } from "@/lib/studio/providers";
@@ -27,6 +28,7 @@ const Body = z.object({
   capability: z.enum(["image", "video", "audio"]).default("image"),
   width: z.number().int().min(64).max(2048).optional(),
   height: z.number().int().min(64).max(2048).optional(),
+  useBrandPalette: z.boolean().default(false),
 });
 
 async function POSTHandler(request: Request) {
@@ -63,12 +65,29 @@ async function POSTHandler(request: Request) {
     );
   }
 
+  let effectivePrompt = parsed.data.prompt;
+  if (parsed.data.useBrandPalette) {
+    if (parsed.data.capability !== "image") {
+      return json({ error: "brand_palette_image_only" }, 400);
+    }
+    const { readBrandDna } = await import("@/lib/brand/dna");
+    const dna = await phase(() => readBrandDna(organizationId));
+    const branded = composeBrandPalettePrompt(effectivePrompt, dna);
+    if (!branded.ok) {
+      return json({ error: branded.error }, 409);
+    }
+    effectivePrompt = branded.prompt;
+  }
+
   const statuses = await providerStatuses();
   // "Ready" is not enough: the local provider is ready and cannot generate. Only a generative
   // provider that answered its health check may be chosen, otherwise the answer is the blocker list.
   const ready = providerRegistry().find(
     (provider) =>
       provider.generative &&
+      (!parsed.data.useBrandPalette ||
+        provider.kind === "free_api" ||
+        provider.kind === "self_hosted") &&
       statuses.some(
         (status) => status.provider === provider.id && status.ready
       ) &&
@@ -96,7 +115,7 @@ async function POSTHandler(request: Request) {
     const reservation = await phase(() =>
       reserveFreeImage({
         organizationId,
-        prompt: parsed.data.prompt,
+        prompt: effectivePrompt,
         dailyLimit: limit,
       })
     );
@@ -111,7 +130,7 @@ async function POSTHandler(request: Request) {
 
   const result = await ready.generate({
     organizationId,
-    prompt: parsed.data.prompt,
+    prompt: effectivePrompt,
     capability: parsed.data.capability,
     size:
       parsed.data.width && parsed.data.height
@@ -171,6 +190,7 @@ async function POSTHandler(request: Request) {
         seconds: result.seconds,
         meta: result.meta,
         preview,
+        brandPaletteApplied: parsed.data.useBrandPalette,
       },
       201
     );

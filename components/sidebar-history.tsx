@@ -3,9 +3,10 @@
 import { isToday, isYesterday, subMonths, subWeeks } from "date-fns";
 import { usePathname, useRouter } from "next/navigation";
 import type { User } from "next-auth";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import useSWRInfinite from "swr/infinite";
+import { useBilling } from "@/components/billing-provider";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -76,6 +78,22 @@ const groupChatsByDate = (chats: Chat[]): GroupedChats => {
   );
 };
 
+/** A local-only title filter: no server search, body search, or access expansion. */
+export function filterLoadedChatTitles(
+  chats: Chat[],
+  query: string,
+  lang: "ar" | "en"
+): Chat[] {
+  const needle = query.trim().normalize("NFC").toLocaleLowerCase(lang);
+  if (!needle) {
+    return chats;
+  }
+
+  return chats.filter((chat) =>
+    chat.title.normalize("NFC").toLocaleLowerCase(lang).includes(needle)
+  );
+}
+
 export function getChatHistoryPaginationKey(
   pageIndex: number,
   previousPageData: ChatHistory
@@ -105,6 +123,7 @@ export function SidebarHistory({
   isArabic: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
+  const { organizationId } = useBilling();
   const pathname = usePathname();
   const id = pathname?.startsWith("/chat/") ? pathname.split("/")[2] : null;
 
@@ -123,6 +142,21 @@ export function SidebarHistory({
   const router = useRouter();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const searchScope = `${user?.id ?? "guest"}:${organizationId ?? ""}`;
+  const [search, setSearch] = useState({ scope: searchScope, value: "" });
+  const searchInputId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchHintId = `${searchInputId}-hint`;
+
+  // Don't carry an old account/workspace's search text into another context.
+  const searchQuery = search.scope === searchScope ? search.value : "";
+  useEffect(() => {
+    setSearch((current) =>
+      current.scope === searchScope
+        ? current
+        : { scope: searchScope, value: "" }
+    );
+  }, [searchScope]);
 
   const hasReachedEnd = paginatedChatHistories
     ? paginatedChatHistories.some((page) => page.hasMore === false)
@@ -131,11 +165,15 @@ export function SidebarHistory({
   const hasEmptyChatHistory = paginatedChatHistories
     ? paginatedChatHistories.every((page) => page.chats.length === 0)
     : false;
-  const displayedChatCount =
-    paginatedChatHistories?.reduce(
-      (count, page) => count + page.chats.length,
-      0
-    ) ?? 0;
+  const loadedChats =
+    paginatedChatHistories?.flatMap((page) => page.chats) ?? [];
+  const displayedChatCount = loadedChats.length;
+  const isFiltering = searchQuery.trim().length > 0;
+  const matchingChats = filterLoadedChatTitles(
+    loadedChats,
+    searchQuery,
+    isArabic ? "ar" : "en"
+  );
 
   const handleDelete = () => {
     const chatToDelete = deleteId;
@@ -239,14 +277,75 @@ export function SidebarHistory({
           </span>
         </SidebarGroupLabel>
         <SidebarGroupContent>
+          <div className="flex flex-col gap-2 px-2 pb-3">
+            <label className="text-sm font-medium" htmlFor={searchInputId}>
+              {isArabic
+                ? "بحث في المحادثات المحمّلة"
+                : "Search loaded conversations"}
+            </label>
+            <div className="flex items-center gap-1">
+              <Input
+                aria-describedby={searchHintId}
+                autoComplete="off"
+                className="min-w-0"
+                dir="auto"
+                id={searchInputId}
+                maxLength={160}
+                onChange={(event) =>
+                  setSearch({ scope: searchScope, value: event.target.value })
+                }
+                placeholder={isArabic ? "عنوان المحادثة" : "Conversation title"}
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+              />
+              {searchQuery.length > 0 && (
+                <Button
+                  className="min-h-11 shrink-0 px-2"
+                  onClick={() => {
+                    setSearch({ scope: searchScope, value: "" });
+                    searchInputRef.current?.focus();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {isArabic ? "مسح البحث" : "Clear search"}
+                </Button>
+              )}
+            </div>
+            <p
+              className="text-sidebar-foreground/70 text-xs"
+              id={searchHintId}
+            >
+              {isArabic
+                ? "يبحث في عناوين المحادثات التي تم تحميلها فقط."
+                : "Searches only the titles of currently loaded conversations."}
+            </p>
+            {isFiltering && (
+              <p className="text-sidebar-foreground/70 text-sm" role="status">
+                {matchingChats.length > 0
+                  ? isArabic
+                    ? `${matchingChats.length.toLocaleString("ar")} نتيجة من ${displayedChatCount.toLocaleString("ar")} محادثة محمّلة`
+                    : `${matchingChats.length.toLocaleString("en")} matches in ${displayedChatCount.toLocaleString("en")} loaded conversations`
+                  : isArabic
+                    ? "لا توجد نتائج بين المحادثات المحمّلة."
+                    : "No matches among loaded conversations."}
+                {matchingChats.length === 0 && !hasReachedEnd && (
+                  <span className="block">
+                    {isArabic
+                      ? "حمّل محادثات أقدم لتوسيع البحث."
+                      : "Load older conversations to extend the search."}
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+
           <SidebarMenu>
             {paginatedChatHistories &&
               (() => {
-                const chatsFromHistory = paginatedChatHistories.flatMap(
-                  (paginatedChatHistory) => paginatedChatHistory.chats
-                );
-
-                const groupedChats = groupChatsByDate(chatsFromHistory);
+                const groupedChats = groupChatsByDate(matchingChats);
 
                 return (
                   <div className="flex flex-col gap-6">

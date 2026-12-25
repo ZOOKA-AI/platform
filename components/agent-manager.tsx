@@ -1,9 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AgentRequestPanel } from "@/components/agent/agent-request-panel";
+import { QrLink } from "@/components/qr/qr-link";
 import { runTaskTitle, runToolFor, templateOf } from "@/lib/agents/agent-run";
 import type { AgentTemplate } from "@/lib/agents/agent-templates";
 import type { Lang } from "@/lib/i18n";
+import {
+  resolveWorkspaceQrId,
+  workspaceQrId,
+  workspaceQrLink,
+} from "@/lib/qr/workspace-links";
 
 interface Agent {
   id: string;
@@ -76,6 +83,7 @@ export function AgentManager({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showSystem, setShowSystem] = useState(false);
+  const [qrHash, setQrHash] = useState("");
 
   const [editing, setEditing] = useState<string | null>(null);
   const [history, setHistory] = useState<Record<string, HistoryRow[]>>({});
@@ -129,6 +137,24 @@ export function AgentManager({
     [agents, showSystem]
   );
   const systemCount = agents.filter((agent) => agent.system).length;
+  useEffect(() => {
+    const read = () => setQrHash(window.location.hash);
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const qrAgentId = resolveWorkspaceQrId(
+    qrHash,
+    "agent",
+    visible.filter((agent) => !agent.system)
+  );
+  useEffect(() => {
+    if (qrAgentId) {
+      document
+        .getElementById(`agent-${qrAgentId}`)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }, [qrAgentId]);
 
   const note = (agentId: string, text: string) =>
     setNotes((current) => ({ ...current, [agentId]: text }));
@@ -499,6 +525,14 @@ export function AgentManager({
         {loading ? (
           <p className="text-sm">{t("جاري التحميل…", "Loading…")}</p>
         ) : null}
+        {!loading && !error && workspaceQrId(qrHash, "agent") && !qrAgentId ? (
+          <p className="text-sm" role="status">
+            {t(
+              "الوكيل غير متاح داخل مساحة العمل الحالية.",
+              "This agent is not available in the current workspace."
+            )}
+          </p>
+        ) : null}
         {!loading && visible.length === 0 ? (
           <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-center text-sm">
             {t(
@@ -516,8 +550,15 @@ export function AgentManager({
               ? agent.allowedTools.length
               : null;
             const active = agent.status === "active";
+            const qrHref = agent.system
+              ? null
+              : workspaceQrLink("agent", agent.id);
             return (
-              <li className="rounded-xl border p-3" key={agent.id}>
+              <li
+                className={`rounded-xl border p-3 ${qrAgentId === agent.id ? "ring-ring ring-2" : ""}`}
+                id={`agent-${agent.id}`}
+                key={agent.id}
+              >
                 <div className="flex items-start gap-3">
                   <span aria-hidden className="text-2xl leading-none">
                     {template?.icon ?? "🤖"}
@@ -654,6 +695,20 @@ export function AgentManager({
                   </div>
                 </div>
 
+                {canManage && active && !agent.system && runToolFor(agent) ? (
+                  <div className="mt-2">
+                    <AgentRequestPanel
+                      agentId={agent.id}
+                      key={agent.id}
+                      lang={lang}
+                    />
+                  </div>
+                ) : null}
+                {qrHref ? (
+                  <div className="mt-2">
+                    <QrLink href={qrHref} lang={lang} />
+                  </div>
+                ) : null}
                 {templateLinks[agent.id] ? (
                   <p className="mt-2 border-t pt-2 text-xs break-all" dir="ltr">
                     <a className="underline" href={templateLinks[agent.id]}>
