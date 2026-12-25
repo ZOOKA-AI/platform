@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
+import { useBilling } from "@/components/billing-provider";
 import { useChatVisibility } from "@/hooks/use-chat-visibility";
 import { requestConversationVisibility } from "@/lib/chat-visibility-ui";
 import type { Chat } from "@/lib/db/schema";
@@ -11,6 +12,16 @@ import {
   ShareIcon,
   TrashIcon,
 } from "./icons";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "./ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,13 +56,38 @@ const PureChatItem = ({
     initialVisibilityType: chat.visibility,
   });
 
-  const requestVisibility = (next: "private" | "public") =>
+  const { organizationId } = useBilling();
+  const [pendingPublic, setPendingPublic] = useState<{
+    chatId: string;
+    organizationId: typeof organizationId;
+    warning: string;
+  } | null>(null);
+  const pendingMatches =
+    pendingPublic !== null &&
+    pendingPublic.chatId === chat.id &&
+    pendingPublic.organizationId === organizationId;
+
+  useEffect(() => {
+    setPendingPublic((current) =>
+      current?.chatId === chat.id && current.organizationId === organizationId
+        ? current
+        : null
+    );
+  }, [chat.id, organizationId]);
+
+  const requestVisibility = (next: "private" | "public") => {
+    setPendingPublic(null);
     requestConversationVisibility({
       next,
       isArabic,
-      confirmPublic: (warning) => window.confirm(warning),
+      confirmPublic: (warning) => {
+        setPendingPublic({ chatId: chat.id, organizationId, warning });
+        // Selection is not consent. Only the dialog action may dispatch public.
+        return false;
+      },
       request: setVisibilityType,
     });
+  };
 
   return (
     <SidebarMenuItem>
@@ -91,7 +127,7 @@ const PureChatItem = ({
               <DropdownMenuSubContent>
                 <DropdownMenuItem
                   className="cursor-pointer flex-row justify-between"
-                  onClick={() => {
+                  onSelect={() => {
                     requestVisibility("private");
                   }}
                 >
@@ -105,7 +141,7 @@ const PureChatItem = ({
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   className="cursor-pointer flex-row justify-between"
-                  onClick={() => {
+                  onSelect={() => {
                     requestVisibility("public");
                   }}
                 >
@@ -132,6 +168,49 @@ const PureChatItem = ({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingPublic(null);
+          }
+        }}
+        open={pendingMatches}
+      >
+        <AlertDialogContent dir={isArabic ? "rtl" : "ltr"}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {isArabic
+                ? "تأكيد مشاركة المحادثة"
+                : "Confirm conversation sharing"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingPublic?.warning}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              {isArabic ? "إلغاء" : "Cancel"}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!pendingMatches) {
+                  return;
+                }
+                requestConversationVisibility({
+                  next: "public",
+                  isArabic,
+                  confirmPublic: () => true,
+                  request: setVisibilityType,
+                });
+                setPendingPublic(null);
+              }}
+            >
+              {isArabic ? "تأكيد المشاركة" : "Confirm sharing"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SidebarMenuItem>
   );
 };

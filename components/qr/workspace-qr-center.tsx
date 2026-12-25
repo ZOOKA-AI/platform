@@ -158,8 +158,8 @@ export function WorkspaceQrCenter({ lang }: { lang: "ar" | "en" }) {
         stop();
         setNotice(
           t(
-            "تعذر تشغيل الكاميرا أو لم تأذن بها.",
-            "Camera could not start or permission was not granted."
+            "تعذر تشغيل الكاميرا أو لم تأذن بها. أعد تحميل الصفحة إذا فتحتها من قسم آخر، أو استخدم صورة أو رابطًا.",
+            "Camera could not start or permission was not granted. Reload this page if you opened it from another section, or use an image or a link."
           )
         );
       }

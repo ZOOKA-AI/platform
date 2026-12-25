@@ -141,13 +141,14 @@ function ScopedWorkspaceViewHomePanel({
             </li>
           ))}
         </ul>
-        <Link
+        {/* A document navigation loads the QR page camera policy even when
+            this workspace page was served with camera disabled. */}
+        <a
           className="inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-xs focus-visible:ring-2 focus-visible:outline-none"
           href="/workspace/agents#qr-center"
-          prefetch={false}
         >
           {ar ? "مركز رموز QR والوكلاء" : "Agent and QR center"}
-        </Link>
+        </a>
         <p className="text-muted-foreground text-xs">
           {ar
             ? "كل الصفحات الأخرى متاحة في قائمة أدوات مساحة العمل."

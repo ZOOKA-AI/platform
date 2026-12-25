@@ -63,7 +63,11 @@ async function TermsContent() {
           {SUPPORT_PHONE_E164 && SUPPORT_PHONE_DISPLAY ? (
             <p className="text-muted-foreground">
               {ar ? "الهاتف: " : "Phone: "}
-              <a className="underline" dir="ltr" href={`tel:${SUPPORT_PHONE_E164}`}>
+              <a
+                className="underline"
+                dir="ltr"
+                href={`tel:${SUPPORT_PHONE_E164}`}
+              >
                 {SUPPORT_PHONE_DISPLAY}
               </a>
             </p>

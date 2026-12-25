@@ -64,6 +64,14 @@ describe("chat-first workspace view entry", () => {
     );
   });
 
+  it("opens the QR scanner by document navigation to load its camera policy", () => {
+    const panel = readFileSync(
+      "components/workspace-view-home-panel.tsx",
+      "utf8"
+    );
+    assert.match(panel, /<a\s+[^>]*href="\/workspace\/agents#qr-center"[^>]*>/);
+  });
+
   it("matches the anchor with native details and cleans up the hash listener", () => {
     const panel = readFileSync(
       "components/workspace-view-home-panel.tsx",
