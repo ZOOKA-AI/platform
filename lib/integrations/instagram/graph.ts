@@ -1,7 +1,8 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
+  type PersonalCredentialVersion,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 import {
@@ -21,7 +22,8 @@ interface Credentials {
 }
 
 export async function getInstagramCredentials(
-  workspaceId: string
+  workspaceId: string,
+  userId: string | null
 ): Promise<Credentials | null> {
   const tokens = await getIntegrationTokens(workspaceId, "instagram");
   const token =
@@ -30,11 +32,12 @@ export async function getInstagramCredentials(
     typeof tokens?.igUserId === "string" && tokens.igUserId !== ""
       ? tokens.igUserId
       : null;
-  if (!token || !igUserId) {
+  if (!bundle || !token || !igUserId) {
     return null;
   }
   return {
     token,
+    connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens,
     igUserId,
     handle: typeof tokens?.handle === "string" ? tokens.handle : null,
   };
@@ -122,7 +125,7 @@ export async function listInstagramMedia(
   limit = 10,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }
@@ -171,7 +174,7 @@ export async function publishInstagramMedia(
   },
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await runDb(() => getInstagramCredentials(workspaceId));
+  const credentials = await runDb(() => getInstagramCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: INSTAGRAM_NOT_CONNECTED };
   }

@@ -5,6 +5,7 @@ import {
   integrationDbPhases,
 } from "@/lib/integrations/db-phase";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
+import { GOOGLE_DRIVE_SCOPE } from "@/lib/integrations/google-drive/token-response";
 
 const searchInputSchema = z.object({
   // Optional: without a name to search for, the most recently modified files are listed

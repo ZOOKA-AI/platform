@@ -9,16 +9,9 @@ import { decryptTokens } from "@/lib/integrations/catalog";
 import { secretName } from "@/lib/workspace/secrets/validation";
 
 /**
- * Credentials for a worker run come from the workspace that owns the task.
- *
- * A single shared token would mean every tenant executes as the platform: one
- * credential, one blast radius, and no way to tell whose access was used. So the
- * lookup is per organisation and the shared environment token is only reachable
- * when a deployment explicitly declares itself single-tenant.
- *
- * A malformed stored value is refused, never repaired. Silently rewriting a secret
- * would mean the platform quietly changing what an owner stored, and it would hide
- * the very defect that made the value unusable.
+ * Every credential is bound to the task's persisted person AND workspace.
+ * Neither an old workspace row nor a platform environment token is an account
+ * owned by that person. Missing, expired and unreadable credentials fail closed.
  */
 
 export interface ResolvedCredential {
@@ -34,7 +27,8 @@ export interface CredentialRefusal {
     | "credential_missing"
     | "credential_malformed"
     | "credential_unreadable"
-    | "platform_credential_not_enabled";
+    | "actor_required"
+    | "credential_expired";
   detail: string;
 }
 
@@ -86,8 +80,12 @@ const OAUTH_STORE_PROVIDERS = new Set([
 /** Explicit secret references never fall back to another credential. */
 export async function resolveNamedWorkspaceCredential(
   organizationId: string,
-  name: unknown
+  name: unknown,
+  userId: string
 ): Promise<ResolvedCredential | CredentialRefusal> {
+  if (!isUuid(userId)) {
+    return { ok: false, error: "actor_required", detail: "Recreate this task from your signed-in account." };
+  }
   if (!secretName.safeParse(name).success) {
     return {
       ok: false,
@@ -105,7 +103,7 @@ export async function resolveNamedWorkspaceCredential(
       };
     }
     const problem = inspect(raw);
-    return problem ?? { ok: true, token: raw, source: "workspace" };
+    return problem ?? { ok: true, token: raw, source: "personal" };
   } catch {
     return {
       ok: false,
@@ -150,6 +148,7 @@ async function fromOAuthStore(
 export async function resolveWorkspaceCredential(
   organizationId: string,
   providerId: string,
+  userId: string,
   now: number = Date.now()
 ): Promise<ResolvedCredential | CredentialRefusal> {
   const fresh = await fromOAuthStore(organizationId, providerId, now);

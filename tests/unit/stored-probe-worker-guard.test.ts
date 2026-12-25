@@ -24,7 +24,9 @@ vi.mock("@/lib/agents/emergency", () => ({
   isEmergencyStopped: async () => false,
 }));
 vi.mock("@/lib/agents/command-center", () => ({
-  getTask: async () => ({ payload: state.payload, status: "pending" }),
+  getTask: async () => ({ payload: state.payload, status: "pending", actorUserId: "aaaaaaaa-1111-4111-8111-111111111111" }),
+  getTaskDispatchMetadata: async () => ({ organizationId: "11111111-1111-4111-8111-111111111111", actorUserId: "aaaaaaaa-1111-4111-8111-111111111111" }),
+  taskActorCanExecute: async () => true,
   countExecutions: async () => 0,
   countCrashRecoveries: async () => 0,
   claimTask: async () => {
@@ -110,7 +112,14 @@ vi.mock("@/lib/agents/worker-tools/studio-media", () => ({
 import { POST } from "@/app/api/agents/worker/route";
 import { runTask } from "@/lib/agents/worker";
 
-const agent = { id: "agent-1", organizationId: "org-a", allowedTools: null };
+vi.mock("@/lib/db/tenant-client", () => ({
+  runInTenantPhase: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+  runAfterResponseInTenant: async (_actor: unknown, work: () => Promise<unknown>) => work(),
+}));
+vi.mock("@/lib/saas/entitlements", () => ({ getWorkspaceEntitlements: async () => ({ isPaid: true, plan: "pro" }) }));
+vi.mock("@/lib/agents/task-admission", () => ({ reserveTaskAgentUsage: async () => ({ ok: true, reservationId: "synthetic", reused: true }) }));
+
+const agent = { id: "agent-1", organizationId: "11111111-1111-4111-8111-111111111111", allowedTools: null };
 const taskId = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {
   state.claimed = 0;

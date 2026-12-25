@@ -93,6 +93,7 @@ async function POSTHandler(request: Request) {
   const created = await createSchedule({
     organizationId: callerOrganizationId(caller),
     ...parsed.data,
+    actorUserId: caller.userId,
     createdBy: `owner:${caller.userId.slice(0, 8)}`,
   });
 

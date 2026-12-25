@@ -186,11 +186,15 @@ export function createConnectorTools(
       inputSchema: z.object({}),
       execute: async () => {
         const rows = buildIntegrationMatrix();
+        const status = await getLiveIntegrationStatus(organizationId, { runDb });
         return {
           totals: matrixTotals(rows),
           note: "authenticationVerified and readOperationsVerified stay false here on purpose; run testConnectorConnection for a real proof.",
           rows: rows.map((row) => ({
             providerId: row.providerId,
+            connected: status.connected.has(row.providerId),
+            needsReconnect: status.needsReconnect.has(row.providerId),
+            connectUrl: reauthorizationUrl(row.providerId, returnTo),
             name: row.name,
             nameAr: row.nameAr,
             catalogStatus: row.catalogStatus,
@@ -325,7 +329,7 @@ export function createConnectorTools(
             ? "testConnectorConnection"
             : null,
         };
-        const connectUrl = connectorSettingsHref(resolved);
+        const connectUrl = connectorSettingsHref(resolved, returnTo);
 
         if (spec) {
           return {

@@ -1,0 +1,1181 @@
+{
+  "ok": true,
+  "engine": "postgres (PostgreSQL) 17.12",
+  "projectRef": "bylfizytgayoefuyliix",
+  "freshClusters": 2,
+  "applicationsPerCluster": 2,
+  "checks": [
+    {
+      "round": 1,
+      "name": "fresh PG17.12 server; loopback-only SCRAM authentication",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "18-table catalog slice has the observed policies",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "first apply preserves every old row value and policy definition",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "legacy identity and reservation columns stay unassigned",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "second apply preserves populated old columns and original policies",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "second apply keeps all new policy definitions unchanged",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "second apply preserves synthetic personal connections",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: AgentTask owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: AgentSchedule owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: AgentExecution owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: AgentApproval owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: AgentDecision owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: BrowserSession owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: BrowserEvent owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: BrowserEvidence owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 1: personal tokens belong only to caller",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: AgentTask owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: AgentSchedule owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: AgentExecution owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: AgentApproval owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: AgentDecision owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: BrowserSession owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: BrowserEvent owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: BrowserEvidence owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 2: personal tokens belong only to caller",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: AgentTask owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: AgentSchedule owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: AgentExecution owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: AgentApproval owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: AgentDecision owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: BrowserSession owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: BrowserEvent owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: BrowserEvidence owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime user 3: personal tokens belong only to caller",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on AgentTask",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on AgentSchedule",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on AgentExecution",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on AgentApproval",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on AgentDecision",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on BrowserSession",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on BrowserEvent",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary retains actor isolation on BrowserEvidence",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary has no new personal credential grant",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary without organization cannot read actorless internal tasks or schedules",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: AgentTask respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: AgentSchedule respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: AgentExecution respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: AgentApproval respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: AgentDecision respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: BrowserSession respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: BrowserEvent respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary dual-member active org: BrowserEvidence respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: AgentTask respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: AgentSchedule respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: AgentExecution respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: AgentApproval respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: AgentDecision respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: BrowserSession respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: BrowserEvent respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary missing org with actor: BrowserEvidence respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary org without actor sees internal allowlist only",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary cannot insert into another active-user organization",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary cannot move own schedule to another organization",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary cannot insert internal task without organization context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary foreign schedule update is invisible",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary own schedule update remains usable",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary own task insert with authenticated context remains usable",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "actorless internal task remains allowed; personal and ambiguous external tasks fail closed",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "actorless internal schedule remains allowed; ambiguous external schedule fails closed",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "missing actor exposes no browser session or personal token",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "missing tenant context exposes no tasks",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "forged foreign organization is denied",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "JWT service role field cannot impersonate the DB service role",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "workspace owner cannot adopt a legacy browser session",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "same-org private task cannot be updated by another user",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "task INSERT cannot impersonate same-org user B",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "task UPDATE cannot reassign persisted actor to user B",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "personal connection INSERT cannot impersonate user B",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "browser owner cannot attach a session to another user task",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "browser owner cannot rewrite own ownerId to user B",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "service dispatch can resolve all persisted actor metadata without user context",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "documented service browser reporting remains readable",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "service has no new personal token access",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "service cannot mutate task queue",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform expired-lease JOIN reads actor metadata",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform due-schedule metadata includes actors and internal null actor only",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform pending queue selects eligible actor identities",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform running capacity query remains usable",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform advisory lock and release use one session",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform SchedulerRun insert and outcome update retain column scope",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access membership table",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access personal tokens",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access workspace secrets",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access execution results",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access schedule instruction",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access browser evidence",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access task queue writes",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "platform cannot access schedule writes",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime LOGIN cannot SET ROLE zooka_service",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "runtime LOGIN cannot SET ROLE zooka_platform",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary LOGIN cannot SET ROLE zooka_service",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "primary LOGIN cannot SET ROLE zooka_platform",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "all four application LOGIN roles remain nonprivileged with no memberships",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on AgentTask",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on AgentSchedule",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on AgentExecution",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on AgentApproval",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on AgentDecision",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on BrowserSession",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on BrowserEvent",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected granted reader remains denied on BrowserEvidence",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "unexpected table ACL drift makes preflight reject reapplication",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "original-policy drift independently makes preflight reject reapplication",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "removed same-org member loses tasks/browser/tokens immediately",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "removed member personal connection cascades, other connections remain",
+      "ok": true
+    },
+    {
+      "round": 1,
+      "name": "final API revocations and platform privilege boundaries hold",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "fresh PG17.12 server; loopback-only SCRAM authentication",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "18-table catalog slice has the observed policies",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "first apply preserves every old row value and policy definition",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "legacy identity and reservation columns stay unassigned",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "second apply preserves populated old columns and original policies",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "second apply keeps all new policy definitions unchanged",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "second apply preserves synthetic personal connections",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: AgentTask owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: AgentSchedule owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: AgentExecution owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: AgentApproval owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: AgentDecision owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: BrowserSession owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: BrowserEvent owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: BrowserEvidence owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 1: personal tokens belong only to caller",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: AgentTask owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: AgentSchedule owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: AgentExecution owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: AgentApproval owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: AgentDecision owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: BrowserSession owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: BrowserEvent owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: BrowserEvidence owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 2: personal tokens belong only to caller",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: AgentTask owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: AgentSchedule owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: AgentExecution owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: AgentApproval owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: AgentDecision owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: BrowserSession owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: BrowserEvent owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: BrowserEvidence owns exactly one personal row",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime user 3: personal tokens belong only to caller",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on AgentTask",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on AgentSchedule",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on AgentExecution",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on AgentApproval",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on AgentDecision",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on BrowserSession",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on BrowserEvent",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary retains actor isolation on BrowserEvidence",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary has no new personal credential grant",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary without organization cannot read actorless internal tasks or schedules",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: AgentTask respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: AgentSchedule respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: AgentExecution respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: AgentApproval respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: AgentDecision respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: BrowserSession respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: BrowserEvent respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary dual-member active org: BrowserEvidence respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: AgentTask respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: AgentSchedule respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: AgentExecution respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: AgentApproval respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: AgentDecision respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: BrowserSession respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: BrowserEvent respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary missing org with actor: BrowserEvidence respects tenant context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary org without actor sees internal allowlist only",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary cannot insert into another active-user organization",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary cannot move own schedule to another organization",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary cannot insert internal task without organization context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary foreign schedule update is invisible",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary own schedule update remains usable",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary own task insert with authenticated context remains usable",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "actorless internal task remains allowed; personal and ambiguous external tasks fail closed",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "actorless internal schedule remains allowed; ambiguous external schedule fails closed",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "missing actor exposes no browser session or personal token",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "missing tenant context exposes no tasks",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "forged foreign organization is denied",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "JWT service role field cannot impersonate the DB service role",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "workspace owner cannot adopt a legacy browser session",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "same-org private task cannot be updated by another user",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "task INSERT cannot impersonate same-org user B",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "task UPDATE cannot reassign persisted actor to user B",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "personal connection INSERT cannot impersonate user B",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "browser owner cannot attach a session to another user task",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "browser owner cannot rewrite own ownerId to user B",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "service dispatch can resolve all persisted actor metadata without user context",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "documented service browser reporting remains readable",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "service has no new personal token access",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "service cannot mutate task queue",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform expired-lease JOIN reads actor metadata",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform due-schedule metadata includes actors and internal null actor only",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform pending queue selects eligible actor identities",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform running capacity query remains usable",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform advisory lock and release use one session",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform SchedulerRun insert and outcome update retain column scope",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access membership table",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access personal tokens",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access workspace secrets",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access execution results",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access schedule instruction",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access browser evidence",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access task queue writes",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "platform cannot access schedule writes",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime LOGIN cannot SET ROLE zooka_service",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "runtime LOGIN cannot SET ROLE zooka_platform",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary LOGIN cannot SET ROLE zooka_service",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "primary LOGIN cannot SET ROLE zooka_platform",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "all four application LOGIN roles remain nonprivileged with no memberships",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on AgentTask",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on AgentSchedule",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on AgentExecution",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on AgentApproval",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on AgentDecision",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on BrowserSession",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on BrowserEvent",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected granted reader remains denied on BrowserEvidence",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "unexpected table ACL drift makes preflight reject reapplication",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "original-policy drift independently makes preflight reject reapplication",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "removed same-org member loses tasks/browser/tokens immediately",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "removed member personal connection cascades, other connections remain",
+      "ok": true
+    },
+    {
+      "round": 2,
+      "name": "final API revocations and platform privilege boundaries hold",
+      "ok": true
+    }
+  ],
+  "sqlSha256": "3e0265d27328ce3da578a2d558363b67b6a0fb23163fd17cef014a83142b215a",
+  "catalogSha256": "22726aaa5008dcc2cca6fa84ca59198bc14ddb83ac1610cd433ad7f0ba293e0e",
+  "limitations": [
+    "18-table catalog slice, not the entire 133-table EU database or extension baseline.",
+    "Synthetic auth.uid/auth.jwt and the UUID wrapper model local policy dependencies; no Supabase authentication or pooler proof.",
+    "Real separate local role LOGINs; loopback-only TCP with generated temporary SCRAM passwords, no external connections.",
+    "Existing service read scope and legacy platform task payload/title/instruction grants are preserved; service is not metadata-only.",
+    "postgres/service_role retain existing BYPASSRLS behavior; this does not revoke a leaked server credential.",
+    "Authenticated user GUCs must be populated by trusted server code; arbitrary holders of runtime credentials can set custom GUCs.",
+    "Synthetic encrypted_tokens strings are inert fixtures, not a test of encryption or a live provider.",
+    "No Supabase DDL, production access, customer rows, credential changes or network provider requests."
+  ]
+}

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { connectorActorPhase } from "../support/connector-actor";
 
 // Every token-backed provider is put through the same five outcomes with the network stubbed:
 // no credential, provider 401, provider 403, provider 5xx and an unreachable host. The point is

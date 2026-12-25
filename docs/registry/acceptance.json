@@ -3521,6 +3521,23 @@
       "evidence": [
         "https://github.com/ZOOKA-AI/platform/issues/344#issuecomment-7430913357"
       ]
+    },
+    {
+      "id": "CHK-STABLE-PREVIEW-RELEASE",
+      "owner": "هندسة المنصة والمراجعة المستقلة",
+      "status": "TESTED",
+      "detail": "دُمج #536 بعد مراجعة مستقلة ونجاح Gate وCodeQL ومعاينة Vercel. تطابقت شجرة الدمج مع الشجرة المختبرة، ثم نجحت فحوص main ونُشر الالتزام 71805f5 على النطاقات الثلاثة. ظهر عنوان مقال أسباب فشل مشاريع الأتمتة في الاستجابة العامة، ولم تظهر أخطاء في نطاق سجلات النشر المفحوص. الترقية التلقائية للنطاقات معطلة.",
+      "next": "أكمل قبول الإصدارات التالية على المعاينة المعزولة، خصوصًا عزل الموصلات لكل مستخدم واختبار الواجهة المستضافة؛ لا يثبت هذا الفحص قبول المزودين المدفوعين أو جميع الأجهزة.",
+      "evidence": [
+        "https://github.com/ZOOKA-AI/platform/pull/536",
+        "https://github.com/ZOOKA-AI/platform/actions/runs/48009161734",
+        "https://github.com/ZOOKA-AI/platform/actions/runs/48009161304",
+        "https://vercel.com/zooka-ai1/chatbot/923ZGMnHMo8bi5Z4gU59RzzFYQ2E",
+        "https://zooka-ai.com/blog/automation-failure-reasons"
+      ],
+      "requirementIds": ["ADD-STABLE-PREVIEW-DELIVERY", "ADD-RELEASE-QUALIFY"],
+      "sha": "71805f5d37e39fdb15debd52edd2b109a80c13ec",
+      "change": 536
     }
   ],
   "nationalPlan": {

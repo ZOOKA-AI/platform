@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createGoogleDriveOAuthState, verifyGoogleDriveOAuthState } from "@/lib/integrations/google-drive/oauth-state";
 
 vi.mock("server-only", () => ({}));
 

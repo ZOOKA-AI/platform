@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ db: null as unknown, context: vi.fn() }));
@@ -20,6 +21,8 @@ import { DELETE } from "@/app/api/integrations/n8n/route";
 
 const workspace = "10000000-0000-4000-8000-000000000001";
 const other = "10000000-0000-4000-8000-000000000002";
+const alice = "20000000-0000-4000-8000-000000000001";
+const bob = "20000000-0000-4000-8000-000000000002";
 let pg: PGlite;
 
 beforeAll(async () => {
@@ -53,13 +56,31 @@ async function remainingWorkspaces() {
   );
   return result.rows.map((row) => row.id);
 }
+const allActors = [
+  { org: workspace, user: alice },
+  { org: workspace, user: bob },
+  { org: other, user: alice },
+];
 
-test("deletes only the caller's connection and tolerates a retry", async () => {
+test("a member revokes only their personal n8n connection, leaves legacy storage untouched and may retry", async () => {
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await DELETE();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ connected: false });
-    expect(await remainingWorkspaces()).toEqual([other]);
+    expect(await remainingActors()).toEqual(allActors.slice(1));
+    expect(
+      (
+        await pg.query(
+          "SELECT encrypted_tokens, status, revoked_at FROM personal_integration_connection WHERE organization_id=$1 AND user_id=$2",
+          [workspace, alice]
+        )
+      ).rows
+    ).toEqual([
+      { encrypted_tokens: "", status: "revoked", revoked_at: expect.any(Date) },
+    ]);
+    expect((await pg.query('SELECT * FROM "N8nConnection"')).rows).toEqual([
+      { organizationId: workspace },
+    ]);
   }
 });
 
@@ -86,7 +107,7 @@ test("reports a failed disconnect when the database rejects the delete", async (
       'ALTER TABLE "UnavailableConnection" RENAME TO "N8nConnection"'
     );
   }
-  expect(await remainingWorkspaces()).toEqual([workspace, other]);
+  expect(await remainingActors()).toEqual(allActors);
 });
 
 test("reports a failed disconnect when the row remains after a delete", async () => {
@@ -97,8 +118,10 @@ test("reports a failed disconnect when the row remains after a delete", async ()
     const response = await DELETE();
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "disconnect_failed" });
-    expect(await remainingWorkspaces()).toEqual([workspace, other]);
+    expect(await remainingActors()).toEqual(allActors);
   } finally {
-    await pg.exec('DROP RULE retain_connection ON "N8nConnection"');
+    await pg.exec(
+      "DROP RULE retain_connection ON personal_integration_connection"
+    );
   }
 });

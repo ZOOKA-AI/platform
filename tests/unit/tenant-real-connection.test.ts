@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 /**
@@ -94,8 +94,9 @@ async function seed() {
   await admin`delete from "AgentIdentity"`;
   await admin`insert into "AgentIdentity" (slug, "displayName", role, "keyHash", "organizationId")
               values ('a-agent','A','worker','ha',${ORG_A}), ('b-agent','B','worker','hb',${ORG_B})`;
-  await admin`insert into "AgentTask" (title, instruction, "organizationId")
-              values ('a task','x',${ORG_A}), ('b task','y',${ORG_B})`;
+  await admin`insert into "AgentTask" (title, instruction, "organizationId", payload)
+              values ('a task','x',${ORG_A},'{"tool":"workspace_readiness_inspect"}'),
+                ('b task','y',${ORG_B},'{"tool":"workspace_readiness_inspect"}')`;
 }
 
 describe.skipIf(!ready)(

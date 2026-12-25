@@ -50,6 +50,7 @@ async function GETHandler(request: Request, context: Params) {
 
   const { id } = await context.params;
   const organizationId = callerOrganizationId(caller);
+  const viewerUserId = caller.kind === "owner" ? caller.userId : null;
 
   const schedule = await getSchedule({ organizationId, scheduleId: id });
   if (!schedule) {
@@ -82,6 +83,7 @@ async function PATCHHandler(request: Request, context: Params) {
 
   const { id } = await context.params;
   const organizationId = callerOrganizationId(caller);
+  const viewerUserId = caller.kind === "owner" ? caller.userId : null;
 
   const parsed = await validateJson(request, patchBody);
   if (!parsed.ok) {

@@ -33,10 +33,15 @@ vi.mock("@/lib/db/queries", () => ({
 }));
 
 import { createTask } from "@/lib/agents/command-center";
-import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { withCommanderScope as realCommanderScope } from "@/lib/agents/commander-scope";
 import { argumentsFromText, runScheduler } from "@/lib/agents/scheduler";
 import { declaredTaskPayload, toolPayloadFor } from "@/lib/agents/tool-payload";
 import { WORKER_TOOLS } from "@/lib/agents/worker";
+import {
+  nativeTaskUser,
+  seedNativePersonalToken,
+  seedNativeTaskActors,
+} from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -44,6 +49,14 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
+function withCommanderScope<T>(organizationId: string, work: () => Promise<T>) {
+  return realCommanderScope(
+    organizationId,
+    work,
+    nativeTaskUser(organizationId)
+  );
+}
+
 const AGENT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const AGENT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const LOCK_KEY = 8_135_713;
@@ -133,7 +146,14 @@ const okFetch = (async (url: string) => {
   return new Response("{}", { status: 404 });
 }) as unknown as typeof fetch;
 
-async function queue(organizationId: string, count: number) {
+async function queue(
+  organizationId: string,
+  count: number,
+  payload: Record<string, unknown> = {
+    tool: "github_repo_inspect",
+    repo: "zooka-ai/chatbot",
+  }
+) {
   const ids: string[] = [];
   for (let i = 0; i < count; i += 1) {
     const task = await withCommanderScope(organizationId, () =>
@@ -142,6 +162,7 @@ async function queue(organizationId: string, count: number) {
         title: `t${i}`,
         instruction: "inspect",
         createdBy: "owner",
+        payload,
       })
     );
     ids.push(task.id);
@@ -153,6 +174,7 @@ describe.skipIf(!ready)("scheduler", () => {
   beforeAll(async () => {
     process.env.TENANT_RLS_ENABLED = "on";
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
     // Local development server only; the guard in platform-client refuses
     // production hosts outright.
     process.env.DATABASE_URL_PLATFORM = ADMIN as string;
@@ -161,7 +183,7 @@ describe.skipIf(!ready)("scheduler", () => {
     process.env.WORKER_GITHUB_ALLOWED_REPOS = "zooka-ai/chatbot";
     process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
-    admin = postgres(ADMIN as string, { max: 2 });
+    admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
 
     for (const name of [
@@ -206,6 +228,11 @@ describe.skipIf(!ready)("scheduler", () => {
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentTask"`;
     await admin`delete from "AgentIdentity"`;
+    await seedNativeTaskActors(admin, [ORG_A, ORG_B]);
+    await admin`delete from personal_integration_connection where organization_id in (${ORG_A}, ${ORG_B})`;
+    await seedNativePersonalToken(admin, ORG_A);
+    await seedNativePersonalToken(admin, ORG_B);
+
     await admin`insert into "AgentIdentity" (id, slug, "displayName", role, "keyHash", "organizationId")
                 values (${AGENT_A},'a-agent','A','worker','ha',${ORG_A}),
                        (${AGENT_B},'b-agent','B','worker','hb',${ORG_B})`;

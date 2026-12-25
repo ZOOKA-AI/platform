@@ -19,10 +19,11 @@ import {
   TOKEN_PROVIDERS,
 } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { guardedFetch } from "@/lib/studio/outbound-guard";
 
 /**
- * BYOK connect: the workspace admin pastes a long-lived access token instead of
+ * BYOK connect: the signed-in user pastes their own access token instead of
  * completing an OAuth dance. Two families are supported:
  * - OAuth providers whose app is not configured yet (GitHub, Vercel, X)
  * - token providers whose account is a business/page token (Instagram)
@@ -30,7 +31,7 @@ import { guardedFetch } from "@/lib/studio/outbound-guard";
  * ciphertext, and read back once to prove the round trip before we report
  * success.
  */
-async function POSTImpl(
+export async function POST(
   request: Request,
   { params }: { params: Promise<{ provider: string }> }
 ) {
@@ -40,22 +41,20 @@ async function POSTImpl(
   if (!isOAuth && !isToken) {
     return NextResponse.json({ error: "unknown_provider" }, { status: 404 });
   }
-  const context = await getWorkspaceContext();
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  if (!["owner", "admin"].includes(context.role)) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.json({ error: "upgrade_required" }, { status: 402 });
   }
 
   const body = (await request.json().catch(() => null)) as {
-    token?: string;
+    token?: unknown;
   } | null;
-  const token = (body?.token ?? "").trim();
+  const token = typeof body?.token === "string" ? body.token.trim() : "";
   if (token.length < 20) {
     return NextResponse.json({ error: "invalid_token" }, { status: 400 });
   }
@@ -146,18 +145,23 @@ async function POSTImpl(
 
     let encryptedRoundTrip: boolean;
     try {
-      await saveIntegrationConnection({
-        workspaceId: context.organizationId,
-        providerId: provider,
-        tokens: {
-          accessToken: validatedToken,
-          tokenType: "bearer",
-          ...account.extra,
-        },
-        scopes: definition.scopes,
-        displayName: account.accountName,
-        connectedBy: context.user.id,
-        expiresAt: null,
+      encryptedRoundTrip = await runDb(async () => {
+        await saveIntegrationConnection({
+          workspaceId: context.organizationId,
+          userId: context.user.id,
+          providerId: provider,
+          tokens: {
+            accessToken: validatedToken,
+            tokenType: "bearer",
+            ...account.extra,
+          },
+          scopes: definition.scopes,
+          displayName: account.accountName,
+          connectedBy: context.user.id,
+          expiresAt: null,
+        });
+        const readBack = await getIntegrationTokens(context.organizationId, provider, context.user.id);
+        return readBack?.accessToken === validatedToken;
       });
       const readBack = await getIntegrationTokens(
         context.organizationId,
@@ -167,10 +171,7 @@ async function POSTImpl(
     } catch (error) {
       // The provider can invalidate the submitted token when it rotates. Never
       // claim a durable connection, or expose storage errors, if retention fails.
-      if (provider === "ryze") {
-        return NextResponse.json({ error: "storage_failed" }, { status: 500 });
-      }
-      throw error;
+      return NextResponse.json({ error: "storage_failed" }, { status: 500 });
     }
     if (
       (provider === "ryze" || provider === "namecheap") &&
@@ -226,24 +227,29 @@ async function POSTImpl(
     );
   }
 
-  const stored = await saveOAuthConnection({
-    organizationId: context.organizationId,
-    provider: provider as keyof typeof OAUTH_PROVIDERS,
-    tokens: { accessToken: token, tokenType: "bearer" },
-    accountId: account.accountId,
-    accountName: account.accountName,
-    avatarUrl: account.avatarUrl,
-    scopes: definition.scopes.join(" "),
-    tokenExpiresAt: null,
-  });
-  if (!stored) {
+  const encryptedRoundTrip = await runDb(async () => {
+    const stored = await saveOAuthConnection({
+      organizationId: context.organizationId,
+      userId: context.user.id,
+      provider: provider as keyof typeof OAUTH_PROVIDERS,
+      tokens: { accessToken: token, tokenType: "bearer" },
+      accountId: account.accountId,
+      accountName: account.accountName,
+      avatarUrl: account.avatarUrl,
+      scopes: definition.scopes.join(" "),
+      tokenExpiresAt: null,
+    });
+    if (!stored) return false;
+    const readBack = await getOAuthAccessToken(
+      context.organizationId,
+      provider as keyof typeof OAUTH_PROVIDERS,
+      context.user.id
+    );
+    return readBack === token;
+  }).catch(() => false);
+  if (!encryptedRoundTrip) {
     return NextResponse.json({ error: "storage_failed" }, { status: 500 });
   }
-
-  const readBack = await getOAuthAccessToken(
-    context.organizationId,
-    provider as keyof typeof OAUTH_PROVIDERS
-  );
   return NextResponse.json({
     provider,
     connected: true,
@@ -251,10 +257,6 @@ async function POSTImpl(
     oauthAvailable: isOAuthProviderConfigured(
       provider as keyof typeof OAUTH_PROVIDERS
     ),
-    encryptedRoundTrip: readBack === token,
+    encryptedRoundTrip,
   });
 }
-
-// Tenant-scoped exports: every query runs inside the caller's tenant
-// transaction, so row level security is evaluated for this workspace.
-export const POST = withRequestTenantHandler(POSTImpl);

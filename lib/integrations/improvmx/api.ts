@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 import {
@@ -35,7 +35,7 @@ async function imapGet(
   );
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!token) {
+  if (!bundle || !token) {
     return { ok: false as const, error: IMPROVMX_NOT_CONNECTED };
   }
   try {
@@ -50,7 +50,7 @@ async function imapGet(
     });
     if (response.status === 401 || response.status === 403) {
       const message = "ImprovMX rejected the API key";
-      await runDb(() => markConnectionError(workspaceId, "improvmx", message));
+      await runDb(() => markConnectionError(workspaceId, "improvmx", message, integrationActor(runDb, workspaceId)?.userId ?? null, bundle));
       return { ok: false as const, error: message };
     }
     if (!response.ok) {

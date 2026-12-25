@@ -83,7 +83,8 @@ describe("Smart Connect picks the way to connect from what the platform implemen
 
   it("n8n is a webhook connection, Ryze is MCP, key providers are API keys", () => {
     expect(connectPlanFor("n8n").method).toBe("webhook");
-    expect(connectPlanFor("n8n").connectUrl).toBe("/settings/integrations#n8n");
+    expect(connectPlanFor("n8n").connectUrl).toBe("/settings/integrations?advanced=n8n#connector-settings");
+    expect(connectPlanFor("n8n", "/chat/abc-123").connectUrl).toBe("/settings/integrations?advanced=n8n&returnTo=%2Fchat%2Fabc-123#connector-settings");
     expect(connectPlanFor("ryze").method).toBe("mcp");
     expect(connectPlanFor("cloudflare").method).toBe("api_key");
     expect(connectPlanFor("cloudflare").needsPastedSecret).toBe(true);
@@ -194,8 +195,18 @@ describe("the request in progress survives the consent screen", () => {
     );
   });
 
+  it("matches a combined Google grant to its pending product, and preserves a task outside a single grant", () => {
+    fakeWindow();
+    pending.rememberLastUserMessage("calendar-chat", "read my calendar");
+    pending.savePendingTask("calendar-chat", "google_calendar", 1000);
+    expect(pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail"])).toBeNull();
+    expect(pending.takePendingTask("calendar-chat", "google_drive", 2000, ["google_drive"])).toBeNull();
+    expect(pending.takePendingTask("calendar-chat", "gmail", 2000, ["gmail", "google_calendar"])?.requestedProvider).toBe("google_calendar");
+  });
+
   it("expires after 30 minutes, and can be put back after a failed check", () => {
     fakeWindow();
+    const now = Date.now();
     pending.rememberLastUserMessage("chat-3", "list repos");
     const task = pending.savePendingTask("chat-3", "github", 0);
     expect(
@@ -260,7 +271,7 @@ describe("Smart Connect never shows a stored credential as working", () => {
     expect(center).toMatch(/consent\.readOnlyConnectUrl &&/);
   });
 
-  it("offers only needed permissions when one or more Google services require reconnect", () => {
+  it("explains the actual Calendar grant and offers read-only when it covers the task", () => {
     const settings = read("app/(chat)/settings/integrations/page.tsx");
     expect(settings).toContain(
       "One or more Google services need to reconnect."

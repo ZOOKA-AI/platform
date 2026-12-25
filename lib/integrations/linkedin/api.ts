@@ -1,7 +1,8 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
+  type PersonalCredentialVersion,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 import {
@@ -19,7 +20,8 @@ interface Credentials {
 }
 
 export async function getLinkedInCredentials(
-  workspaceId: string
+  workspaceId: string,
+  userId: string | null
 ): Promise<Credentials | null> {
   const tokens = await getIntegrationTokens(workspaceId, "linkedin");
   const token =
@@ -27,7 +29,7 @@ export async function getLinkedInCredentials(
   if (!token) {
     return null;
   }
-  return { token };
+  return { token, connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens };
 }
 
 type ApiResult =
@@ -118,7 +120,7 @@ export async function publishLinkedInPost(
   input: { text: string },
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ) {
-  const credentials = await runDb(() => getLinkedInCredentials(workspaceId));
+  const credentials = await runDb(() => getLinkedInCredentials(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
   if (!credentials) {
     return { ok: false as const, error: LINKEDIN_NOT_CONNECTED };
   }

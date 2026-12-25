@@ -1,9 +1,9 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
-  saveIntegrationConnection,
+  updateIntegrationTokensIfUnchanged,
 } from "@/lib/integrations/catalog";
 import {
   type IntegrationDbPhase,
@@ -35,7 +35,7 @@ async function ryzeSession(
   const tokens = await runDb(() => getIntegrationTokens(workspaceId, "ryze"));
   const refresh =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!refresh) {
+  if (!refresh || !bundle) {
     return { ok: false, error: RYZE_NOT_CONNECTED };
   }
   const clientId = process.env.RYZE_CLIENT_ID ?? "";
@@ -63,7 +63,7 @@ async function ryzeSession(
     });
     if (response.status === 400 || response.status === 401) {
       const message = "Ryze rejected the refresh token";
-      await runDb(() => markConnectionError(workspaceId, "ryze", message));
+      await runDb(() => markConnectionError(workspaceId, "ryze", message, actor.userId, bundle));
       return { ok: false, error: message };
     }
     if (!response.ok) {

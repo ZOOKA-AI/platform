@@ -94,7 +94,7 @@ export default async function SystemMapPage() {
     return <AdminDenied />;
   }
   const lang = admin.lang;
-  const overview = await getCommandOverview(admin.organizationId);
+  const overview = await getCommandOverview(admin.organizationId, admin.userId);
 
   const stateOf = (
     metricKey: string

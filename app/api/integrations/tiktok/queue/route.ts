@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 import { checkMediaUrl } from "@/lib/integrations/tiktok/media";
 import { enqueueJob, listJobs } from "@/lib/integrations/tiktok/queue";
 
@@ -12,7 +14,7 @@ import { enqueueJob, listJobs } from "@/lib/integrations/tiktok/queue";
  * by anyone else. Queueing does not upload, so a wrong entry can be corrected
  * before any bytes leave the server.
  */
-async function POSTImpl(request: Request) {
+export async function POST(request: Request) {
   const context = await getWorkspaceContext();
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -29,7 +31,8 @@ async function POSTImpl(request: Request) {
   if (!body || typeof body.mediaUrl !== "string") {
     return NextResponse.json({ error: "mediaUrl_required" }, { status: 400 });
   }
-  const media = checkMediaUrl(body.mediaUrl);
+  const mediaUrl = body.mediaUrl;
+  const media = checkMediaUrl(mediaUrl);
   if (!media.ok) {
     return NextResponse.json(
       { error: media.problem ?? "invalid_media_url" },
@@ -45,13 +48,13 @@ async function POSTImpl(request: Request) {
 
   let job: Awaited<ReturnType<typeof enqueueJob>>;
   try {
-    job = await enqueueJob({
+    job = await runDb(() => enqueueJob({
       organizationId: context.organizationId,
       userId: context.user.id,
       jobKey,
-      mediaUrl: body.mediaUrl,
+      mediaUrl,
       caption,
-    });
+    }));
   } catch {
     // Same refusal the n8n drain route gives. A queue that is not there (tables
     // not migrated, database unreachable) used to escape as an empty 500, which
@@ -90,5 +93,4 @@ async function GETImpl() {
   }
 }
 
-export const POST = withRequestTenantHandler(POSTImpl);
 export const GET = withRequestTenantHandler(GETImpl);

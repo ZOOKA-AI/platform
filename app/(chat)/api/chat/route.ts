@@ -15,7 +15,6 @@ import { agentModeLevel, enforceApprovals } from "@/lib/agent/permissions";
 import { progressGuard } from "@/lib/ai/agent/progress-guard";
 import { recoverUnknownTool } from "@/lib/ai/agent/unknown-tool-recovery";
 import {
-  hasApprovedGoogleDriveCall,
   hasPendingToolApproval,
   isAgentAccessAuthorized,
 } from "@/lib/ai/agent-access";
@@ -437,9 +436,6 @@ async function POSTImpl(
      * `/api/chat` is session-only. Anonymous visitors use `/api/demo-chat`,
      * a narrow preview that cannot read another user's chatId or write rows.
      */
-    if (!agentMode && hasApprovedGoogleDriveCall(messages)) {
-      return new ChatbotError("forbidden:chat").toResponse();
-    }
     const { session } = workspaceContext;
     const isToolApprovalFlow = Boolean(messages?.length);
 
@@ -1258,6 +1254,8 @@ async function POSTImpl(
           ...createCommanderTools({
             organizationId: workspaceContext.organizationId,
             userId: session.user.id,
+            agentAccessAuthorized,
+            agentUsageReservationId: agentAccessAuthorized && agentReservation?.allowed ? agentReservation.reservationId : null,
             canManage: ["owner", "admin"].includes(
               String(workspaceContext.role)
             ),
@@ -1346,24 +1344,8 @@ async function POSTImpl(
                 ),
               }
             : {}),
-          ...googleDriveTools,
-          ...gmailTools,
-          ...calendarTools,
-          ...n8nTools,
-          ...githubTools,
-          ...xTools,
-          ...instagramTools,
-          ...facebookTools,
-          ...linkedInTools,
-          ...snapchatTools,
-          ...telegramAdsTools,
-          ...telegramBotTools,
-          ...emailRoutingTools,
-          ...googleAdsTools,
-          ...integrationSetupTools,
           ...connectorTools,
           ...taskPlanTools,
-          ...connectorStatusTools,
           ...platformTools,
           ...browserTools,
         });

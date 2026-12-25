@@ -18,7 +18,7 @@ vi.mock("react", async (importOriginal) => ({
   useState: vi.fn(),
 }));
 vi.mock("@/components/billing-provider", () => ({
-  useBilling: () => ({ hasAgentPlan: true, isGuest: false, lang: "en" }),
+  useBilling: () => ({ canConnectIntegrations: true, hasAgentPlan: true, isGuest: false, lang: "en" }),
 }));
 vi.mock("next/link", () => ({
   default: ({

@@ -82,6 +82,7 @@ async function POSTHandler(
   let approval: Awaited<ReturnType<typeof decideApproval>>;
   try {
     approval = await decideApproval({
+      viewerUserId: caller.userId,
       organizationId: callerOrganizationId(caller),
       approvalId: parsedId.data,
       decision: parsed.data.decision,

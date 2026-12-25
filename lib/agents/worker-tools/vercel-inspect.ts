@@ -36,10 +36,13 @@ export const vercelDeploymentInspect: WorkerTool = {
   maxAttempts: 3,
   description:
     "Lists the workspace's Vercel projects and the recent deployments of one of them. Read-only.",
-  async run({ organizationId, payload, signal, fetchImpl }) {
-    const resolved =
-      (await resolveWorkspaceCredential(organizationId, "vercel")) ??
-      resolvePlatformCredential("vercel", "WORKER_VERCEL_TOKEN");
+  async run(context) {
+    const { organizationId, payload, signal, fetchImpl, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
+    }
+    const resolved = await runDb(() => resolveWorkspaceCredential(organizationId, "vercel", actor.userId));
     if (!resolved.ok) {
       return { ok: false, summary: resolved.detail, error: resolved.error };
     }

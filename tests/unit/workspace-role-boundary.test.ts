@@ -14,6 +14,7 @@ vi.mock("next/headers", () => ({
 
 // Exercise the real authorization helper. Only identity and membership storage
 // are isolated; a route-level mock of requireWorkspaceRole would hide this bug.
+import { POST as probeRoute } from "@/app/api/integrations/[provider]/probe/route";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
 
 const malformedRoles: unknown[] = [
@@ -106,5 +107,29 @@ describe("actual workspace role boundary", () => {
   it("preserves denial when the authenticated user has no workspace", async () => {
     mocks.workspace.mockResolvedValue(null);
     expect(await requireWorkspaceRole("member")).toBeNull();
+  });
+});
+
+describe("personal probe endpoint with actual workspace authorization", () => {
+  const request = () => new Request("https://preview.example/api/integrations/google_drive/probe", { method: "POST" });
+  const params = () => ({ params: Promise.resolve({ provider: "google_drive" }) });
+
+  it.each(malformedRoles)("denies malformed membership before probing: %s", async (role) => {
+    mocks.workspace.mockResolvedValue({ id: "qa-workspace", role });
+    expect((await probeRoute(request(), params())).status).toBe(401);
+    expect(mocks.probe).not.toHaveBeenCalled();
+  });
+
+  it("binds live-read phases to the signed-in workspace member", async () => {
+    const organizationId = "11111111-1111-4111-8111-111111111111";
+    const userId = "22222222-2222-4222-8222-222222222222";
+    mocks.auth.mockResolvedValue({ user: { id: userId, type: "regular" } });
+    mocks.workspace.mockResolvedValue({ id: organizationId, role: "member" });
+    mocks.probe.mockResolvedValue({ ok: true, code: "ok" });
+    expect((await probeRoute(request(), params())).status).toBe(200);
+    expect(mocks.probe).toHaveBeenCalledWith({
+      providerId: "google_drive", workspaceId: organizationId, userId,
+      runDb: expect.objectContaining({ actor: { organizationId, userId } }),
+    });
   });
 });

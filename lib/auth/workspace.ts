@@ -27,14 +27,14 @@ export async function getWorkspaceContext() {
     (selectedWorkspaceId
       ? await getWorkspaceForUser(session.user.id, selectedWorkspaceId)
       : null) ?? (await getWorkspaceForUser(session.user.id));
-  if (!workspace) {
+  if (!workspace || !isOrganizationRole(workspace.role)) {
     return null;
   }
 
   const user = {
     ...session.user,
     organizationId: workspace.id,
-    organizationRole: workspace.role as OrganizationRole,
+    organizationRole: workspace.role,
   };
   const scopedSession = { ...session, user };
 
@@ -43,7 +43,7 @@ export async function getWorkspaceContext() {
     user,
     workspace,
     organizationId: workspace.id,
-    role: workspace.role as OrganizationRole,
+    role: workspace.role,
   };
 }
 

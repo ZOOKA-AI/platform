@@ -5,13 +5,14 @@ import {
   agentIdentityForTask,
   firstAgentIdentityWithTool,
   getTask,
+  getTaskDispatchMetadata,
   settleRefusedTask,
 } from "@/lib/agents/command-center";
 import { toolPayloadFor } from "@/lib/agents/tool-payload";
 import { runTask, WORKER_TOOLS, type WorkerOutcome } from "@/lib/agents/worker";
 
 /**
- * Runs one known task of one workspace, always within that workspace's tenant scope.
+ * Runs one known task using short database phases in its own workspace.
  *
  * The cross-tenant scheduler deliberately refuses the production database (its platform connection
  * must never point at it), so production work that a workspace owner starts, or that the daily cron
@@ -114,15 +115,16 @@ export const FINAL_REFUSALS = new Set([
 export async function taskStatusAfterRun(
   organizationId: string,
   taskId: string,
-  ranNow: unknown
+  ranNow: unknown,
+  viewerUserId: string | null = null
 ): Promise<string | null> {
   return admittedStep(organizationId)(async () => {
     const outcome = (ranNow ?? {}) as { ok?: unknown; error?: unknown };
     const reason = typeof outcome.error === "string" ? outcome.error : null;
     if (outcome.ok !== true && reason && FINAL_REFUSALS.has(reason)) {
-      return settleRefusedTask({ organizationId, taskId, reason });
+      return settleRefusedTask({ organizationId, taskId, reason, viewerUserId });
     }
-    const task = await getTask({ organizationId, taskId });
+    const task = await getTask({ organizationId, taskId, viewerUserId });
     return task?.status ?? null;
-  });
+  }, viewerUserId);
 }

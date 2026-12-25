@@ -3,7 +3,7 @@ import "server-only";
 import { isUuid } from "@/lib/db/tenant";
 import {
   appendAudit,
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   getIntegrationUsage,
   type IntegrationTokens,
   markConnectionError,
@@ -143,8 +143,6 @@ function summarize(
 }
 
 async function fetchOperation(
-  // Every provider now goes through the outbound guard (#538), so the id no longer picks the client.
-  _providerId: string,
   url: string,
   init: RequestInit
 ): Promise<{ status: number; ok: boolean; body: string; contentType: string }> {
@@ -175,11 +173,11 @@ interface ConnectorScope {
 }
 
 async function loadConnectorTokens(
-  input: ConnectorScope,
+  scope: { workspaceId: string; userId: string },
   providerId: string,
   runDb: IntegrationDbPhase
 ) {
-  const read = () => getIntegrationTokens(input.workspaceId, providerId);
+  const read = () => getIntegrationTokenBundle(scope.workspaceId, providerId, scope.userId);
   // Other providers keep main's contract: a DB phase that fails to commit propagates.
   if (providerId !== "notion") {
     return { tokens: await runDb(read) };
@@ -197,14 +195,15 @@ async function loadConnectorTokens(
         );
     return { tokens };
   } catch {
-    return { error: "Could not load the workspace connection" };
+    return { error: "Could not load the connection" };
   }
 }
 
 async function recordConnectorError(
-  input: ConnectorScope,
+  scope: { workspaceId: string; userId: string },
   providerId: string,
   message: string,
+  version: PersonalCredentialVersion,
   runDb: IntegrationDbPhase
 ) {
   const write = () =>
@@ -259,7 +258,7 @@ async function fetchConnectorRead(
     }
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${accessToken}`);
-    return fetchOperation(providerId, url, { ...init, headers });
+    return fetchOperation(url, { ...init, headers });
   });
 }
 
@@ -269,6 +268,7 @@ export async function runConnectorOperation(input: {
   operationId: string;
   userId?: string | null;
   runDb?: IntegrationDbPhase;
+  signal?: AbortSignal;
 }): Promise<ConnectorRunResult> {
   const spec = getConnectorSpec(input.providerId);
   if (!spec) {
@@ -303,7 +303,13 @@ export async function runConnectorOperation(input: {
   }
 
   const runDb = input.runDb ?? inCurrentIntegrationScope;
-  const connection = await loadConnectorTokens(input, spec.providerId, runDb);
+  const actor = integrationActor(runDb, input.workspaceId);
+  if (!actor || (input.userId && input.userId !== actor.userId)) {
+    return { ok: false, providerId: spec.providerId, operationId: operation.id,
+      code: "not_connected", error: "No personal connection for the authenticated user." };
+  }
+  const scope = { workspaceId: input.workspaceId, userId: actor.userId };
+  const connection = await loadConnectorTokens(scope, spec.providerId, runDb);
   if (connection.error) {
     return {
       ok: false,
@@ -313,9 +319,10 @@ export async function runConnectorOperation(input: {
       code: "network_error",
     };
   }
-  const { tokens } = connection;
+  const bundle = connection.bundle;
+  const tokens = bundle?.tokens;
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
-  if (!tokens || !raw) {
+  if (!bundle || !tokens || !raw) {
     return {
       ok: false,
       providerId: spec.providerId,
@@ -408,7 +415,7 @@ export async function runConnectorOperation(input: {
         workspaceId: input.workspaceId,
         providerId: spec.providerId,
         action: `read:${operation.id}`,
-        userId: input.userId ?? null,
+        userId: actor.userId,
         detail: { status: result.status, ok: failure === null },
       });
     });
@@ -458,7 +465,7 @@ export async function runConnectorOperation(input: {
         workspaceId: input.workspaceId,
         providerId: spec.providerId,
         action: `read_failed:${operation.id}`,
-        userId: input.userId ?? null,
+        userId: actor.userId,
         detail: { error: message },
       })
     );
@@ -494,7 +501,13 @@ export async function verifyConnectorConnection(input: {
     };
   }
   const runDb = input.runDb ?? inCurrentIntegrationScope;
-  const connection = await loadConnectorTokens(input, spec.providerId, runDb);
+  const actor = integrationActor(runDb, input.workspaceId);
+  if (!actor || (input.userId && input.userId !== actor.userId)) {
+    return { ok: false, providerId: spec.providerId, operationId: null,
+      code: "not_connected", error: "No personal connection for the authenticated user." };
+  }
+  const scope = { workspaceId: input.workspaceId, userId: actor.userId };
+  const connection = await loadConnectorTokens(scope, spec.providerId, runDb);
   if (connection.error) {
     return {
       ok: false,
@@ -504,9 +517,10 @@ export async function verifyConnectorConnection(input: {
       code: "network_error",
     };
   }
-  const { tokens } = connection;
+  const bundle = connection.bundle;
+  const tokens = bundle?.tokens;
   const raw = typeof tokens?.accessToken === "string" ? tokens.accessToken : "";
-  if (!tokens || !raw) {
+  if (!bundle || !tokens || !raw) {
     return {
       ok: false,
       providerId: spec.providerId,
@@ -548,9 +562,10 @@ export async function verifyConnectorConnection(input: {
     if (!result.ok) {
       if (spec.providerId !== "notion" || result.status === 401) {
         await recordConnectorError(
-          input,
+          scope,
           spec.providerId,
           `provider returned ${result.status}`,
+          bundle,
           runDb
         );
       }
@@ -572,7 +587,7 @@ export async function verifyConnectorConnection(input: {
         workspaceId: input.workspaceId,
         providerId: spec.providerId,
         action: "verified",
-        userId: input.userId ?? null,
+        userId: actor.userId,
         detail: { status: result.status },
       })
     );

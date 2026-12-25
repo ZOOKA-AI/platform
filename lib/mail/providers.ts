@@ -157,6 +157,7 @@ export type GmailReadResult =
  */
 export async function readGmailMessages(input: {
   workspaceId: string;
+  userId: string;
   folder?: MailFolder;
   limit?: number;
 }): Promise<GmailReadResult> {

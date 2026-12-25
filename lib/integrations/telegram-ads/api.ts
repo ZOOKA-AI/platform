@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 import {
@@ -28,7 +28,7 @@ async function telegramGet(
   );
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
-  if (!token) {
+  if (!bundle || !token) {
     return { ok: false, error: TELEGRAM_ADS_NOT_CONNECTED };
   }
   try {

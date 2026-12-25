@@ -22,9 +22,9 @@ vi.mock("@/lib/agents/commander-scope", () => ({
   ) => work(),
 }));
 vi.mock("@/lib/agents/auth", () => ({
-  resolveCaller: async () => ({ kind: "user", userId: "user-1" }),
+  resolveCaller: async () => ({ kind: "owner", userId: "aaaaaaaa-1111-4111-8111-111111111111" }),
   canManage: () => true,
-  callerOrganizationId: () => "org-a",
+  callerOrganizationId: () => "11111111-1111-4111-8111-111111111111",
   badRequest: (error: string) => Response.json({ error }, { status: 400 }),
   unauthorized: () => Response.json({ error: "unauthorized" }, { status: 401 }),
   json: (body: unknown, status = 200) => Response.json(body, { status }),

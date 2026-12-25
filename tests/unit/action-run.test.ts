@@ -22,6 +22,7 @@ const holder = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/agents/commander-scope", () => ({ withCommanderScope: async (_org: string, work: () => Promise<unknown>) => work() }));
 vi.mock("@/lib/db/queries", () => ({
   getWorkspaceBilling: async () => holder.billing,
 }));
@@ -65,6 +66,7 @@ beforeEach(() => {
 const run = (overrides: Record<string, unknown> = {}) =>
   runAction({
     organizationId: "org-a",
+    actorUserId: "aaaaaaaa-1111-4111-8111-111111111111",
     actionId: "repo_health_report",
     projectId: project.id,
     inputs: { repo: "ZOOKA-AI/chatbot" },
@@ -177,6 +179,7 @@ describe("a duplicate submission is the same task", () => {
     holder.tasks = [
       {
         id: "existing-task",
+        actorUserId: "aaaaaaaa-1111-4111-8111-111111111111",
         status: "pending",
         approvalRequired: false,
         createdAt: new Date().toISOString(),
@@ -197,6 +200,7 @@ describe("a duplicate submission is the same task", () => {
     holder.tasks = [
       {
         id: "existing-task",
+        actorUserId: "aaaaaaaa-1111-4111-8111-111111111111",
         status: "pending",
         approvalRequired: false,
         createdAt: new Date().toISOString(),
@@ -215,6 +219,7 @@ describe("a duplicate submission is the same task", () => {
     holder.tasks = [
       {
         id: "old-task",
+        actorUserId: "aaaaaaaa-1111-4111-8111-111111111111",
         status: "pending",
         approvalRequired: false,
         createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
@@ -233,6 +238,7 @@ describe("a duplicate submission is the same task", () => {
     holder.tasks = [
       {
         id: "done-task",
+        actorUserId: "aaaaaaaa-1111-4111-8111-111111111111",
         status: "completed",
         approvalRequired: false,
         createdAt: new Date().toISOString(),

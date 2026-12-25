@@ -56,6 +56,7 @@ beforeEach(async () => {
   ]) {
     await apply(file);
   }
+  await applyTaskActorFixture(pg);
 });
 
 afterEach(async () => {

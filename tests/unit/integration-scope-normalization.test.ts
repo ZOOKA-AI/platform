@@ -92,6 +92,7 @@ describe("saveIntegrationConnection", () => {
 
     await saveIntegrationConnection({
       workspaceId: "ws_1",
+      userId: "synthetic-user",
       providerId: "x",
       tokens: { accessToken: "token" },
       scopes: "read:user read:org",
@@ -113,6 +114,7 @@ describe("saveIntegrationConnection", () => {
 
     await saveIntegrationConnection({
       workspaceId: "ws_1",
+      userId: "synthetic-user",
       providerId: "slack",
       tokens: { accessToken: "token" },
       scopes: ["channels:read", "chat:write"],
@@ -128,7 +130,7 @@ describe("getConnectorDetails", () => {
   it("never hands the page a string, even for a row written before this fix", async () => {
     execute.mockResolvedValue([
       {
-        provider: "legacy_provider",
+        provider_id: "legacy_provider",
         display_name: "Legacy",
         account_email: null,
         scopes: "read:user read:org",
@@ -139,7 +141,7 @@ describe("getConnectorDetails", () => {
       },
     ]);
 
-    const details = await getConnectorDetails("ws_1");
+    const details = await getConnectorDetails("ws_1", "synthetic-user");
     const legacy = details.get("legacy_provider");
 
     expect(legacy).toBeDefined();
@@ -151,7 +153,7 @@ describe("getConnectorDetails", () => {
   it("normalizes a provider row whose stored scopes are already an array", async () => {
     execute.mockResolvedValue([
       {
-        provider: "legacy_provider",
+        provider_id: "legacy_provider",
         display_name: null,
         account_email: null,
         scopes: ["read"],
@@ -162,7 +164,7 @@ describe("getConnectorDetails", () => {
       },
     ]);
 
-    const details = await getConnectorDetails("ws_1");
+    const details = await getConnectorDetails("ws_1", "synthetic-user");
     expect(details.get("legacy_provider")?.scopes).toEqual(["read"]);
   });
 });

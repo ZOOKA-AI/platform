@@ -25,6 +25,7 @@ export interface WorkspaceEntitlements {
   /** Why the workspace has this plan. Screens show it so the plan name never contradicts billing. */
   grant: EntitlementGrant;
   isPaid: boolean;
+  /** Connection setup only; never authorizes external actions or changes a workspace role. */
   canConnectIntegrations: boolean;
   canUseAgentMode: boolean;
   agentRunsRemaining: number;
@@ -38,7 +39,7 @@ const freeEntitlements: WorkspaceEntitlements = {
   plan: "free",
   grant: "none",
   isPaid: false,
-  canConnectIntegrations: false,
+  canConnectIntegrations: true,
   canUseAgentMode: false,
   agentRunsRemaining: 0,
   messagesLimit: workspacePlans.free.monthlyMessages,
@@ -54,7 +55,9 @@ export async function getWorkspaceEntitlements(
   runDb: EntitlementDbPhase = (work) => work()
 ): Promise<WorkspaceEntitlements> {
   if (!organizationId) {
-    return freeEntitlements;
+    // A plan capability is not authentication. Missing workspaces cannot connect;
+    // every connection entry point also verifies the session and admin role.
+    return { ...freeEntitlements, canConnectIntegrations: false };
   }
 
   // Launch testing program (first twenty accounts) and owner testing access

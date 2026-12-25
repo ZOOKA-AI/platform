@@ -33,8 +33,8 @@ async function GETHandler(
   }
 
   const [events, evidence] = await Promise.all([
-    listEvents(organizationId, id, 100),
-    listEvidence(organizationId, id, 20),
+    listEvents(organizationId, id, caller.userId, 100),
+    listEvidence(organizationId, id, caller.userId, 20),
   ]);
 
   const health = browserRuntime().health(id, organizationId);

@@ -256,6 +256,7 @@ export async function runAction(
 
   const task = await createTask({
     organizationId: input.organizationId,
+    actorUserId: input.actorUserId ?? null,
     title: `${template.title.en}: ${project.name}`.slice(0, 200),
     instruction: [
       `Action ${template.id} v${template.version} (catalog v${ACTION_CATALOG_VERSION}).`,

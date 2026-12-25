@@ -185,18 +185,19 @@ function pick(
   return null;
 }
 
-/** Google: the health check already refreshes the token, which is the real test. */
 /** One least-privilege read per Google product: proves the token works for that product now. */
 const GOOGLE_LIVE_READ: Record<
   string,
   { url: string; account: (body: Record<string, unknown>) => string | null }
 > = {
   gmail: {
+    scope: GOOGLE_GMAIL_SCOPE,
     url: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
     account: (body) =>
       typeof body.emailAddress === "string" ? body.emailAddress : null,
   },
   google_drive: {
+    scope: GOOGLE_DRIVE_SCOPE,
     url: "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
     account: (body) => {
       const user = body.user as { emailAddress?: unknown } | undefined;
@@ -204,6 +205,7 @@ const GOOGLE_LIVE_READ: Record<
     },
   },
   google_calendar: {
+    scope: GOOGLE_CALENDAR_SCOPE,
     // The app is granted calendar.events only, which does not cover calendarList (that answered 403
     // "scope not granted" even with the scope granted). Read what the calendar tool itself reads.
     url: "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=1&fields=summary",
@@ -271,6 +273,7 @@ async function probeGoogle(
       return null;
     }
     const response = await fetch(live.url, {
+      redirect: "error",
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
       signal,
@@ -325,7 +328,7 @@ async function probeGoogle(
   let account = live.account(body);
   if (!account) {
     try {
-      const rows = await runDb(() => listWorkspaceIntegrations(workspaceId));
+      const rows = await runDb(() => listWorkspaceIntegrations(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
       const row = rows.find((item) => item.providerId === providerId);
       account = row?.accountEmail ?? row?.displayName ?? null;
     } catch {
@@ -777,6 +780,7 @@ async function probeGoogleAds(
 async function probeStripePlatform(providerId: string): Promise<ProbeResult> {
   const outcome = await timed(async (signal) => {
     const response = await fetch("https://api.stripe.com/v1/account", {
+      redirect: "error",
       headers: {
         authorization: `Bearer ${process.env.STRIPE_SECRET_KEY ?? ""}`,
         "user-agent": "zooka-ai",
@@ -840,6 +844,23 @@ export async function probeIntegration(input: {
   const runDb = input.runDb ?? inCurrentIntegrationScope;
   // "GitHub", "Google Drive", "google-ads": every spelling reaches the same stored id.
   const providerId = resolveProviderId(input.providerId);
+  const actor = integrationActor(runDb, workspaceId);
+  if (!actor || (input.userId && input.userId !== actor.userId)) {
+    if (input.allowPlatform && providerId === "stripe") return probeStripePlatform(providerId);
+    return failure(providerId, "not_connected", "No personal connection for the authenticated user.", 0);
+  }
+
+  if (providerId === "tiktok") {
+    const connection = await runDb(() => getTiktokConnectionView(workspaceId, actor.userId));
+    if (connection.connected) {
+      const access = await getTiktokAccess(workspaceId, actor.userId, runDb);
+      if (!access) return failure(providerId, "unauthorized", "Reconnect your TikTok account.", 0);
+      const outcome = await timed(async () => fetchTiktokAccount(access.accessToken));
+      if ("error" in outcome) return failure(providerId, outcome.timedOut ? "timeout" : "network_error", outcome.error, outcome.latencyMs);
+      if (!outcome.value.ok) return failure(providerId, "provider_error", outcome.value.error, outcome.latencyMs);
+      return verified({ providerId, account: outcome.value.value.displayName, detail: { accountId: outcome.value.value.openId }, latencyMs: outcome.latencyMs, checkedAt: nowIso(), httpStatus: 200 });
+    }
+  }
 
   // X has both an OAuth grant and a metered connector for pasted keys. Test
   // the OAuth grant when present, as its account is the one the card shows.

@@ -50,7 +50,7 @@ export function createBrowserTools({
    * what turns a stored row into a real Chromium page.
    */
   async function ensureSession() {
-    const recent = await runDb(() => listSessions(organizationId, 5));
+    const recent = await runDb(() => listSessions(organizationId, userId, 5));
     // A live tab may belong to another process: every tool call in production lands on a different
     // function instance. Adopting it keeps the agent in one page instead of opening a second
     // browser and losing what it just did.
@@ -287,7 +287,7 @@ export function createBrowserTools({
         "Reports whether a browser is open for this workspace and which page it is on.",
       inputSchema: z.object({}),
       execute: async () => {
-        const recent = await runDb(() => listSessions(organizationId, 5));
+        const recent = await runDb(() => listSessions(organizationId, userId, 5));
         const live = recent.find(
           (row) =>
             row.ownerId === userId &&

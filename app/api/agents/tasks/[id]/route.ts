@@ -36,7 +36,7 @@ async function GETHandler(
   }
 
   const organizationId = callerOrganizationId(caller);
-  const task = await getTask({ organizationId, taskId: parsedId.data });
+  const task = await getTask({ organizationId, taskId: parsedId.data, viewerUserId: caller.kind === "owner" ? caller.userId : null });
   if (!task) {
     // Same answer whether it does not exist or belongs to another workspace.
     return json({ error: "not_found" }, 404);
@@ -100,6 +100,7 @@ async function POSTHandler(
   }
 
   const task = await cancelTask({
+      viewerUserId: caller.userId,
     organizationId: callerOrganizationId(caller),
     taskId: parsedId.data,
     reason: parsed.data.reason,

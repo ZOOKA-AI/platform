@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 
@@ -36,6 +34,8 @@ import {
   settleRefusedTask,
 } from "@/lib/agents/command-center";
 import { withCommanderScope } from "@/lib/agents/commander-scope";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
+import { nativeTaskUser, seedNativeTaskActors } from "../helpers/native-task-actors";
 
 const ADMIN = process.env.ZOOKA_TEST_PG_ADMIN;
 const RUNTIME = process.env.ZOOKA_TEST_PG_RUNTIME;
@@ -47,49 +47,6 @@ const EXISTING = "5aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 let admin: ReturnType<typeof postgres>;
 
-async function applyMigrations() {
-  const files = [
-    "0027_agent_command_center.sql",
-    "pending/0028_agent_tenant_scope.sql",
-    "pending/0030_agent_rls_policies.sql",
-    "pending/0031_tenant_runtime_role.sql",
-    "pending/0033_decision_audit_uniqueness.sql",
-    "pending/0038_schedule_and_agent_model.sql",
-    "pending/0039_launch_plan.sql",
-    "pending/0040_agent_tools_and_instructions.sql",
-    "pending/0041_workspace_projects.sql",
-    "pending/0034_agent_execution.sql",
-    "pending/0070_agent_permissions.sql",
-    "pending/0058_runtime_grants_repair.sql",
-  ];
-  for (const name of files) {
-    const body = readFileSync(
-      join(process.cwd(), "lib/db/migrations", name),
-      "utf8"
-    );
-    for (const part of body.split("--> statement-breakpoint")) {
-      const statement = part.trim();
-      if (!statement) {
-        continue;
-      }
-      if (
-        /REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public/i.test(
-          statement
-        )
-      ) {
-        continue;
-      }
-      try {
-        await admin.unsafe(statement);
-      } catch (error) {
-        if (!/already exists|does not exist/i.test((error as Error).message)) {
-          throw error;
-        }
-      }
-    }
-  }
-}
-
 const inspectorRows = async (org: string) =>
   admin`select id, status, "allowedTools" from "AgentIdentity" where "organizationId" = ${org} and slug = ${inspectorSlug(org)}`;
 
@@ -99,7 +56,7 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
     process.env.DATABASE_URL_TENANT = RUNTIME as string;
     admin = postgres(ADMIN as string, { max: 1 });
     await admin.unsafe("select pg_advisory_lock(727272)");
-    await applyMigrations();
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentTask" where "organizationId" in (${ORG_A}, ${ORG_B})`;
     await admin`delete from "AgentIdentity" where "organizationId" in (${ORG_A}, ${ORG_B})`;
     // An existing, older agent with a different tool: it must stay exactly as it is.
@@ -188,6 +145,7 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
         title: "check",
         instruction: "x",
         createdBy: "owner",
+        payload: { tool: INSPECTOR_TOOL },
       })
     );
     const status = await withCommanderScope(ORG_A, () =>
@@ -241,6 +199,7 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
         instruction: "x",
         createdBy: "owner",
         ownerAgentId: inspectorId,
+        payload: { tool: INSPECTOR_TOOL },
       })
     );
     const other = await withCommanderScope(ORG_D, () =>
@@ -250,6 +209,7 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
         instruction: "x",
         createdBy: "owner",
         ownerAgentId: worker.id,
+        payload: { tool: "daily_evolution_cycle" },
       })
     );
     await admin`update "AgentTask" set status = 'failed' where id in (${check.id}, ${other.id})`;
@@ -320,48 +280,53 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
 
   test("a new run copies the work, keeps the old task and its history, and stays with the inspector", async () => {
     const ORG_F = "56666666-6666-4666-8666-666666666666";
+    await seedNativeTaskActors(admin, [ORG_F]);
+    const actorUserId = nativeTaskUser(ORG_F);
+    const asActor = <T>(work: () => Promise<T>) => withCommanderScope(ORG_F, work, actorUserId);
     await admin`delete from "AgentDecision" where "organizationId" = ${ORG_F}`;
     await admin`delete from "AgentTask" where "organizationId" = ${ORG_F}`;
     await admin`delete from "AgentIdentity" where "organizationId" = ${ORG_F}`;
-    const inspector = await withCommanderScope(ORG_F, () =>
+    const inspector = await asActor(() =>
       ensureInspectorAgent(ORG_F)
     );
     const inspectorId = inspector.ok ? inspector.agentId : "";
-    const old = await withCommanderScope(ORG_F, () =>
+    const old = await asActor(() =>
       createTask({
         organizationId: ORG_F,
         title: "Platform readiness inspection",
         instruction: "inspect",
         createdBy: "owner",
         ownerAgentId: inspectorId,
+        actorUserId,
         payload: { tool: INSPECTOR_TOOL, label: "Owner platform check" },
       })
     );
     await admin`update "AgentTask" set status = 'failed', evidence = 'first run failed' where id = ${old.id}`;
 
-    const pendingRefused = await withCommanderScope(ORG_F, () =>
+    const pendingRefused = await asActor(() =>
       createTask({
         organizationId: ORG_F,
         title: "open",
         instruction: "x",
         createdBy: "owner",
+        payload: { tool: INSPECTOR_TOOL },
       })
     );
-    const refused = await withCommanderScope(ORG_F, () =>
+    const refused = await asActor(() =>
       restartTask({
         organizationId: ORG_F,
         taskId: pendingRefused.id,
-        by: "owner",
+        by: actorUserId,
         reason: "again",
       })
     );
     assert.deepEqual(refused, { ok: false, error: "not_restartable" });
 
-    const result = await withCommanderScope(ORG_F, () =>
+    const result = await asActor(() =>
       restartTask({
         organizationId: ORG_F,
         taskId: old.id,
-        by: "owner",
+        by: actorUserId,
         reason: "again",
       })
     );
@@ -370,16 +335,18 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
     assert.notEqual(fresh?.id, old.id);
     assert.equal(fresh?.status, "pending");
     assert.equal(fresh?.ownerAgentId, inspectorId);
+    assert.equal(fresh?.actorUserId, actorUserId);
+    assert.equal(fresh?.agentUsageReservationId, null);
     assert.deepEqual(fresh?.payload, {
       tool: INSPECTOR_TOOL,
       label: "Owner platform check",
     });
 
-    const repeated = await withCommanderScope(ORG_F, () =>
+    const repeated = await asActor(() =>
       restartTask({
         organizationId: ORG_F,
         taskId: old.id,
-        by: "owner",
+        by: actorUserId,
         reason: "response lost",
       })
     );
@@ -404,7 +371,7 @@ describe.skipIf(!ready)("internal inspector agent on real PostgreSQL", () => {
       restartTask({
         organizationId: ORG_B,
         taskId: row.id,
-        by: "intruder",
+        by: "50000000-0000-4000-8000-000000000003",
         reason: "x",
       })
     );

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
 
+vi.mock("@/lib/auth/workspace", () => ({
+  requireWorkspaceRole: async () => ({
+    organizationId: "organization",
+    role: "member",
+    user: { id: "user-a", type: "regular" },
+  }),
+}));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => ({ value: "signed-state" }) }),
 }));
@@ -8,6 +16,7 @@ vi.mock("@/lib/integrations/oauth/state", () => ({
   oauthStateCookieName: () => "oauth_state_x",
   readOAuthState: () => ({
     organizationId: "organization",
+    userId: "user-a",
     codeVerifier: "verifier",
   }),
 }));

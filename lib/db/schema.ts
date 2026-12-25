@@ -1104,6 +1104,10 @@ export const agentTask = pgTable(
     claimedAt: timestamp("claimedAt"),
     reportedAt: timestamp("reportedAt"),
     createdBy: varchar("createdBy", { length: 64 }).notNull().default("owner"),
+    // Authorization identity, distinct from the display/audit label above. Never infer it from payload.
+    actorUserId: uuid("actorUserId"),
+    agentUsageReservationId: uuid("agentUsageReservationId"),
+    agentUsageReleaseRequested: boolean("agentUsageReleaseRequested").notNull().default(false),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => ({

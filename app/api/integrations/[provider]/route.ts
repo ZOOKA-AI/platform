@@ -1,10 +1,6 @@
-import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { db } from "@/lib/db/queries";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
-import { oauthConnection } from "@/lib/db/schema";
-import { runWithCommanderDb } from "@/lib/db/tenant-context";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import {
   disconnectIntegration,
   hasIntegrationAccessToken,
@@ -26,8 +22,8 @@ import {
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
-async function tokenProviderState(workspaceId: string, provider: string) {
-  const connections = await listWorkspaceIntegrations(workspaceId);
+async function tokenProviderState(workspaceId: string, provider: string, userId: string) {
+  const connections = await listWorkspaceIntegrations(workspaceId, userId);
   const row = connections.find((item) => item.providerId === provider);
   return {
     connected: row?.status === "connected",
@@ -37,7 +33,7 @@ async function tokenProviderState(workspaceId: string, provider: string) {
   };
 }
 
-async function GETImpl(
+export async function GET(
   _request: Request,
   { params }: { params: Promise<{ provider: string }> }
 ) {
@@ -47,8 +43,8 @@ async function GETImpl(
   if (!isOAuth && !isToken) {
     return NextResponse.json({ error: "unknown_provider" }, { status: 404 });
   }
-  const context = await getWorkspaceContext();
-  if (!context) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   // Match the connection used by the provider probe when both stores have a grant.
@@ -87,7 +83,7 @@ async function GETImpl(
               : null,
         }
       : {}),
-  });
+  }, { headers: { "cache-control": "no-store" } });
 }
 
 async function DELETEImpl(
@@ -100,7 +96,7 @@ async function DELETEImpl(
   if (!isOAuth && !isToken) {
     return NextResponse.json({ error: "unknown_provider" }, { status: 404 });
   }
-  const context = await getWorkspaceContext();
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
@@ -176,7 +172,7 @@ async function DELETEImpl(
   return NextResponse.json({ provider, connected: false });
 }
 
-async function POSTImpl(
+export async function POST(
   _request: Request,
   { params }: { params: Promise<{ provider: string }> }
 ) {
@@ -184,11 +180,12 @@ async function POSTImpl(
   if (!isOAuthProviderId(provider)) {
     return NextResponse.json({ error: "unknown_provider" }, { status: 404 });
   }
-  const context = await getWorkspaceContext();
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.canConnectIntegrations) {
     return NextResponse.json({ error: "upgrade_required" }, { status: 402 });
   }
@@ -197,9 +194,3 @@ async function POSTImpl(
   }
   return NextResponse.json({ provider, ready: true });
 }
-
-// Tenant-scoped exports: every query runs inside the caller's tenant
-// transaction, so row level security is evaluated for this workspace.
-export const GET = withRequestTenantHandler(GETImpl);
-export const POST = withRequestTenantHandler(POSTImpl);
-export const DELETE = withRequestTenantHandler(DELETEImpl);

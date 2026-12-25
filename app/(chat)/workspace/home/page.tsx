@@ -31,7 +31,6 @@ import {
   summarizeSchedules,
 } from "@/lib/dashboard/sections";
 import { getChatsByOrganizationId } from "@/lib/db/queries";
-import { withTenantPage } from "@/lib/db/request-tenant";
 import {
   ensureWalletForCurrentPeriod,
   readWallet,
@@ -152,6 +151,9 @@ async function DashboardDetails({
   const ar = lang === "ar";
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const org = context.organizationId;
+  // Suspense children render after their parent has resolved. Scope the reads
+  // here, rather than a transaction around the shell that has already ended.
+  const runDb = integrationDbPhases({ organizationId: org, userId: context.user.id });
 
   const [agents, projects, chats, schedules, integrations, plan, wallet] =
     await Promise.all([
@@ -655,4 +657,4 @@ function DashboardSkeleton() {
   );
 }
 
-export default withTenantPage(Page);
+export default Page;

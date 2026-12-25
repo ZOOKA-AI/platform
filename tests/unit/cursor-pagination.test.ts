@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 import { requireTestFixture } from "./require-test-fixture";
@@ -113,6 +112,7 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
           title: `task ${String(i).padStart(3, "0")}`,
           instruction: "x",
           createdBy: "owner-a",
+          payload: { tool: "workspace_readiness_inspect" },
         });
       }
     });
@@ -123,6 +123,7 @@ describe.skipIf(!ready)("execution history paging on real PostgreSQL", () => {
           title: `b task ${i}`,
           instruction: "x",
           createdBy: "owner-b",
+          payload: { tool: "workspace_readiness_inspect" },
         });
       }
     });

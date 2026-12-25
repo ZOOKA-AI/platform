@@ -1,3 +1,4 @@
+import { connectorActorPhase } from "../support/connector-actor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getConnectorSpec = vi.fn();

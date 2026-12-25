@@ -9,6 +9,7 @@ import {
   countExecutions,
   finishExecution,
   getTask,
+  getTaskDispatchMetadata,
   latestExecution,
   reportTask,
   requestTaskApproval,
@@ -18,6 +19,8 @@ import {
 } from "@/lib/agents/command-center";
 import { isEmergencyStopped } from "@/lib/agents/emergency";
 import { namedGithubProbePayload } from "@/lib/agents/named-github-probe";
+import { reserveTaskAgentUsage } from "@/lib/agents/task-admission";
+import { storedTaskActor } from "@/lib/agents/worker-actor";
 import {
   HEARTBEAT_MS,
   heartbeat,
@@ -36,7 +39,15 @@ import { studioPromoVideo } from "@/lib/agents/worker-tools/studio-promo";
 import { vercelDeploymentInspect } from "@/lib/agents/worker-tools/vercel-inspect";
 import { workspaceReadinessInspect } from "@/lib/agents/worker-tools/workspace-readiness";
 import type { WorkerTool } from "@/lib/agents/worker-types";
-import { INTERNAL_WRITE_TOOLS } from "@/lib/agents/worker-types";
+import {
+  INTERNAL_WRITE_TOOLS,
+  PERSONAL_CREDENTIAL_TOOLS,
+} from "@/lib/agents/worker-types";
+import { runAfterResponseInTenant } from "@/lib/db/tenant-client";
+import { commanderActiveDb } from "@/lib/db/tenant-context";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
+import { workspacePlans } from "@/lib/saas/plans";
 
 /**
  * The first real execution worker.
@@ -283,7 +294,17 @@ export async function runTask(
   }
 ): Promise<WorkerOutcome> {
   const tool = WORKER_TOOLS[input.tool];
-  const step = input.step ?? (<T>(work: () => Promise<T>) => work());
+  // The task is loaded through the authenticated agent's workspace. Personal
+  // work switches to the stored person's short DB phases after this read.
+  let step =
+    input.step ??
+    (<T>(work: () => Promise<T>) =>
+      commanderActiveDb()
+        ? work()
+        : runAfterResponseInTenant(
+            { organizationId: agent.organizationId, userId: null },
+            work
+          ));
 
   // Second gate. The route already refused a disallowed tool, but the route is not the only way work
   // arrives: a task row inserted straight into the queue reaches this function with no HTTP decision behind
@@ -317,6 +338,52 @@ export async function runTask(
     };
   }
 
+  const personal = PERSONAL_CREDENTIAL_TOOLS.has(tool.name);
+  let dispatch: Awaited<ReturnType<typeof getTaskDispatchMetadata>>;
+  try {
+    dispatch = await getTaskDispatchMetadata({
+      organizationId: agent.organizationId,
+      taskId: input.taskId,
+      agentId: agent.id,
+    });
+  } catch {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_dispatch_context_unavailable",
+    };
+  }
+  if (!dispatch) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_not_found",
+    };
+  }
+  const actor = storedTaskActor(dispatch);
+  if (personal && commanderActiveDb()) {
+    return {
+      ok: false,
+      taskId: input.taskId,
+      executionId: null,
+      status: "rejected",
+      tool: tool.name,
+      error: "task_requires_unscoped_execution",
+    };
+  }
+  if (actor && !commanderActiveDb()) {
+    step = integrationDbPhases(actor);
+  }
+  const entitlements =
+    personal && actor
+      ? await getWorkspaceEntitlements(actor.organizationId, step)
+      : null;
   const task = await step(() =>
     getTask({ organizationId: agent.organizationId, taskId: input.taskId })
   );
@@ -446,6 +513,19 @@ export async function runTask(
         evidence: `Retry limit reached: ${attempts} attempt(s) for ${tool.name}. Escalated instead of retried.`,
       });
       return { kind: "blocked" as const };
+    }
+
+    if (personal && actor && entitlements) {
+      const admission = await reserveTaskAgentUsage({
+        organizationId: actor.organizationId,
+        userId: actor.userId,
+        taskId: input.taskId,
+        agentId: agent.id,
+        limit: workspacePlans[entitlements.plan].monthlyAgentRuns,
+      });
+      if (!admission.ok) {
+        throw new StartRejected(admission.error);
+      }
     }
 
     const started = await startExecution({

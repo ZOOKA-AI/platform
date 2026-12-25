@@ -1,4 +1,8 @@
 import { z } from "zod";
+import type { GoogleConsentProfile } from "./consent-profile";
+
+export { requestedGoogleConsent } from "./consent-profile";
+export type { GoogleConsentProfile } from "./consent-profile";
 
 export const GOOGLE_DRIVE_SCOPE =
   "https://www.googleapis.com/auth/drive.readonly";
@@ -114,7 +118,7 @@ export function googleProvidersForScopes(scope: string): string[] {
   if (scopes.has(GOOGLE_DRIVE_SCOPE)) {
     providers.push("google_drive");
   }
-  if (scopes.has(GOOGLE_GMAIL_SCOPE) && scopes.has(GOOGLE_GMAIL_SEND_SCOPE)) {
+  if (scopes.has(GOOGLE_GMAIL_SCOPE)) {
     providers.push("gmail");
   }
   if (scopes.has(GOOGLE_CALENDAR_SCOPE)) {

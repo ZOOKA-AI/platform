@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 import { requireTestMethod } from "./require-test-fixture";
 
@@ -43,6 +43,7 @@ const ready = Boolean(ADMIN && RUNTIME);
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
+const OWNER_A = "90000000-0000-4000-8000-000000000001";
 
 let admin: ReturnType<typeof postgres>;
 
@@ -129,6 +130,10 @@ describe.skipIf(!ready)("chat bridge and scheduler endpoint", () => {
     await admin`delete from "SchedulerRun"`;
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
+    await admin`insert into "Organization" (id, name) values (${ORG_A}, 'Acceptance A'), (${ORG_B}, 'Acceptance B') on conflict do nothing`;
+    await admin`insert into "User" (id, email) values (${OWNER_A}, 'acceptance-owner@example.invalid') on conflict do nothing`;
+    await admin`insert into "OrganizationMember" ("organizationId", "userId", role)
+      values (${ORG_A}, ${OWNER_A}, 'owner') on conflict do nothing`;
   }, 120_000);
 
   afterAll(async () => {

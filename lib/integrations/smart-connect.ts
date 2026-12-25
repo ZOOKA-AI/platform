@@ -3,6 +3,7 @@ import {
   safeReturnPath,
 } from "@/lib/agent/connector-status";
 import {
+  GOOGLE_CONSENT_SCOPES,
   GOOGLE_CALENDAR_SCOPE,
   GOOGLE_DRIVE_SCOPE,
   GOOGLE_GMAIL_SCOPE,
@@ -18,6 +19,7 @@ import {
   OAUTH_PROVIDERS,
 } from "@/lib/integrations/oauth/config";
 import { isTokenProviderId } from "@/lib/integrations/token-providers";
+import { connectorSettingsHref } from "@/lib/integrations/settings-link";
 
 /**
  * Smart Connect: one Connect button per provider, the way to connect chosen from what the platform

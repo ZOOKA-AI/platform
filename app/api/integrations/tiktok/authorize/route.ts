@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getWorkspaceContext } from "@/lib/auth/workspace";
-import { withRequestTenantHandler } from "@/lib/db/request-tenant";
+import { requireWorkspaceRole } from "@/lib/auth/workspace";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
+import { rememberReturnTo } from "@/lib/integrations/oauth/return-to";
 import {
   isTiktokConfigured,
   TIKTOK_AUTHORIZE_URL,
@@ -34,15 +35,13 @@ function backToPage(request: Request, params: Record<string, string>) {
  * httpOnly cookie signed with our secret, so the callback can prove the person
  * who returns is the person who started.
  */
-async function GETImpl(request: Request) {
-  const context = await getWorkspaceContext();
+export async function GET(request: Request) {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.redirect(new URL("/login", request.url));
   }
-  if (!["owner", "admin"].includes(String(context.role))) {
-    return backToPage(request, { error: "forbidden" });
-  }
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
+  const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.canConnectIntegrations) {
     return backToPage(request, { error: "upgrade_required" });
   }
@@ -78,7 +77,5 @@ async function GETImpl(request: Request) {
     path: TIKTOK_STATE_COOKIE_PATH,
     maxAge: TIKTOK_STATE_TTL_SECONDS,
   });
-  return response;
+  return rememberReturnTo(response, request);
 }
-
-export const GET = withRequestTenantHandler(GETImpl);

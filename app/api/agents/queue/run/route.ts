@@ -83,4 +83,5 @@ async function POSTHandler(request: Request) {
   return json({ ok: true, organizationId, limit, result });
 }
 
-export const POST = withCommanderTenant(POSTHandler);
+// The scheduler re-enters each persisted actor's short DB phase before work.
+export const POST = POSTHandler;

@@ -4,6 +4,8 @@ import { and, asc, desc, eq, lte } from "drizzle-orm";
 
 import { db } from "@/lib/db/queries";
 import { agentSchedule, agentTask } from "@/lib/db/schema";
+import { isUuid } from "@/lib/db/tenant";
+import { scheduleViewerPredicate, taskViewerPredicate } from "./task-visibility";
 
 import { isValidCron, isValidTimezone, nextRunAfter } from "./cron";
 
@@ -73,6 +75,8 @@ export async function materialiseDueSchedules(input: {
   now?: Date;
   limit?: number;
   organizationId?: string;
+  scheduleId?: string;
+  viewerUserId?: string | null;
 }): Promise<MaterialiseResult> {
   const now = input.now ?? new Date();
   const limit = input.limit ?? 50;
@@ -126,6 +130,7 @@ export async function materialiseDueSchedules(input: {
         status: "pending",
         approvalRequired: false,
         createdBy: schedule.createdBy ?? "scheduler",
+        actorUserId: schedule.actorUserId ?? null,
         scheduleId: schedule.id,
         scheduledFor: slot,
         payload: { tool: schedule.tool },
@@ -187,6 +192,7 @@ export async function materialiseDueSchedules(input: {
 /** Pausing keeps the expression and the history; it only stops materialisation. */
 export async function setScheduleEnabled(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   scheduleId: string;
   enabled: boolean;
   now?: Date;
@@ -325,6 +331,7 @@ export async function createSchedule(
       missedRunPolicy: input.missedRunPolicy ?? "skip",
       nextRunAt: next,
       createdBy: input.createdBy ?? "owner",
+      actorUserId: input.actorUserId ?? null,
     })
     .returning();
 
@@ -338,7 +345,7 @@ export async function listSchedules(
   const rows = await db
     .select()
     .from(agentSchedule)
-    .where(eq(agentSchedule.organizationId, organizationId))
+    .where(and(eq(agentSchedule.organizationId, organizationId), scheduleViewerPredicate(viewerUserId)))
     .orderBy(asc(agentSchedule.nextRunAt))
     .limit(Math.min(Math.max(limit, 1), 100));
   return rows as unknown as ScheduleRecord[];
@@ -370,6 +377,7 @@ export async function getSchedule(input: {
  */
 export async function updateSchedule(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   scheduleId: string;
   patch: Partial<
     Pick<
@@ -460,6 +468,7 @@ export async function deleteSchedule(input: {
 /** The tasks a schedule produced, newest first. Real rows, including the ones that failed. */
 export async function scheduleHistory(input: {
   organizationId: string;
+  viewerUserId?: string | null;
   scheduleId: string;
   limit?: number;
 }): Promise<

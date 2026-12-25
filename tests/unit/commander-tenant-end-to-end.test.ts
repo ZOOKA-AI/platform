@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 /**
@@ -121,7 +121,7 @@ describe.skipIf(!ready)("Commander runs on the tenant connection", () => {
     // Vitest runs files in parallel and these suites share one database, so they
     // take turns instead of truncating each other's fixtures mid-run.
     await admin.unsafe("select pg_advisory_lock(727272)");
-    await applyMigrations();
+    await assertNativeFixtureIntegrity(admin);
     await admin`delete from "AgentTask"`;
     await admin`delete from "AgentApproval"`;
     await admin`delete from "AgentIdentity"`;

@@ -209,7 +209,7 @@ describe.skipIf(!ready)(
       REVOKE ALL ON FUNCTION fixture_authorized_org() FROM PUBLIC;
       GRANT USAGE ON SCHEMA public TO "${role}";
       GRANT EXECUTE ON FUNCTION fixture_authorized_org() TO "${role}";
-      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "Base44AgentSession" TO "${role}";
+      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "Base44AgentSession", "AgentTask", "AgentExecution" TO "${role}";
       CREATE FUNCTION reject_fixture_settlement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
         IF NEW.prompt LIKE '%rollback-settlement%' THEN RAISE EXCEPTION 'synthetic settlement rollback'; END IF;
         RETURN NEW;

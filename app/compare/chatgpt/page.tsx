@@ -82,8 +82,8 @@ const ROWS = [
       en: "A limited free tier plus paid plans.",
     },
     zooka: {
-      ar: "تجربة تعريفية مجانية، والاستخدام التجاري 19$ أو 49$ شهريًا.",
-      en: "A free preview; commercial use from $19 or $49 per month.",
+      ar: "محادثة وربط خدمات مجانًا بعد التسجيل؛ تنفيذ الوكيل من 19$ أو 49$ شهريًا.",
+      en: "Free Chat and service connections after sign-up; Agent actions from $19 or $49 per month.",
     },
   },
 ] as const;
@@ -102,8 +102,8 @@ const FAQ = [
   {
     q: { ar: "هل ZOOKA-AI مجاني؟", en: "Is ZOOKA-AI free?" },
     a: {
-      ar: "فيه تجربة مجانية للتعريف: 10 رسائل يوميًا بدون حساب، أو 1,000 رسالة شهريًا بحساب مجاني. لكن الخدمة نفسها مش مجانية: ربط تكاملات شركتك وتشغيل الوكيل يحتاج باقة مدفوعة تبدأ من 19$ شهريًا.",
-      en: "There is a free preview: 10 messages a day without an account, or 1,000 messages a month with a free account. The service itself is not free: connecting your company tools and running the agent needs a paid plan from $19 per month.",
+      ar: "نعم، التجربة بدون حساب تشمل 10 رسائل يوميًا. الحساب المجاني يشمل 1,000 رسالة شهريًا وربط الخدمات المتاحة وقراءة بياناتها في المحادثة. المحادثة للقراءة فقط في كل الخطط؛ تنفيذ الإجراءات على الموصلات يحتاج وضع الوكيل بخطة مدفوعة تبدأ من 19$ شهريًا.",
+      en: "Yes. The preview without an account includes 10 messages a day. A free account includes 1,000 messages a month, available service connections and data reading in Chat. Chat stays read-only on every plan; connector actions require Agent mode on a paid plan from $19 per month.",
     },
   },
   {

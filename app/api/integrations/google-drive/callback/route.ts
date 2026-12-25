@@ -17,6 +17,7 @@ import {
   parseGoogleDriveTokens,
 } from "@/lib/integrations/google-drive/token-response";
 import { applyReturnTo } from "@/lib/integrations/oauth/return-to";
+import { integrationDbPhases } from "@/lib/integrations/db-phase";
 
 function finish(result: string, stage?: string) {
   const config = getGoogleDriveOAuthConfig();
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
       result === "connected"
     );
   const requestUrl = new URL(request.url);
-  const context = await requireWorkspaceRole("admin");
+  const context = await requireWorkspaceRole("member");
   const config = getGoogleDriveOAuthConfig();
   const state = requestUrl.searchParams.get("state");
   const code = requestUrl.searchParams.get("code");
@@ -105,6 +106,7 @@ export async function GET(request: Request) {
   ) {
     return done("error", "state_binding");
   }
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
 
   try {
     const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -150,7 +152,16 @@ export async function GET(request: Request) {
       });
       return done("error", "save");
     }
-    return done("connected");
+    const granted = googleProvidersForScopes(tokens.scope);
+    // Gmail send-only has no read badge. The return screen still verifies the
+    // requested product before a pending chat can resume.
+    const result = done("connected", undefined, granted[0] ?? "gmail");
+    const target = new URL(result.headers.get("location")!);
+    if (target.searchParams.has("connected")) {
+      target.searchParams.set("googleProducts", granted.join(","));
+      result.headers.set("location", target.toString());
+    }
+    return result;
   } catch (error) {
     console.error("Google Drive OAuth callback failed", {
       reason: error instanceof Error ? error.name : "unknown",

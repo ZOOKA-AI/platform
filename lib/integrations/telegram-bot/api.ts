@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  getIntegrationTokens,
+  getIntegrationTokenBundle,
   markConnectionError,
 } from "@/lib/integrations/catalog";
 import {
@@ -18,15 +18,16 @@ export const TELEGRAM_BOT_NOT_CONNECTED =
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-async function botToken(workspaceId: string) {
-  const tokens = await getIntegrationTokens(workspaceId, "telegram_bot");
+async function botToken(workspaceId: string, userId: string | null) {
+  const bundle = await getIntegrationTokenBundle(workspaceId, "telegram_bot", userId);
+  const tokens = bundle?.tokens;
   const token =
     tokens && typeof tokens.accessToken === "string" ? tokens.accessToken : "";
   if (!token) {
     return null;
   }
   try {
-    return parseTelegramBotToken(token);
+    return { token: parseTelegramBotToken(token), connectionId: bundle.connectionId, encryptedTokens: bundle.encryptedTokens };
   } catch {
     return null;
   }
@@ -39,12 +40,12 @@ async function call<T>(
   body?: Record<string, unknown>,
   runDb: IntegrationDbPhase = inCurrentIntegrationScope
 ): Promise<Result<T>> {
-  const token = await runDb(() => botToken(workspaceId));
-  if (!token) {
+  const credential = await runDb(() => botToken(workspaceId, integrationActor(runDb, workspaceId)?.userId ?? null));
+  if (!credential) {
     return { ok: false, error: TELEGRAM_BOT_NOT_CONNECTED };
   }
   try {
-    const url = new URL(`${BASE}/bot${token}/${method}`);
+    const url = new URL(`${BASE}/bot${credential.token}/${method}`);
     if (!body) {
       for (const [key, value] of Object.entries(params)) {
         url.searchParams.set(key, value);

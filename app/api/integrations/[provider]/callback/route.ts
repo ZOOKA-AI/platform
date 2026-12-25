@@ -49,7 +49,7 @@ export async function GET(
 ) {
   const { provider } = await params;
   if (isAppConnectProviderId(provider)) {
-    return finishAppConnectInTenant(request, { provider });
+    return finishAppConnect(request, provider);
   }
   // Back to the chat that asked for this connection, when one did.
   const back = (response: NextResponse, succeeded: boolean) =>
@@ -79,6 +79,16 @@ export async function GET(
   if (!verified) {
     return back(bounce(origin, provider, "error"), false);
   }
+
+  const context = await requireWorkspaceRole("member");
+  if (
+    !context || context.user.type !== "regular" ||
+    context.organizationId !== verified.organizationId ||
+    context.user.id !== verified.userId
+  ) {
+    return back(bounce(origin, provider, "error"), false);
+  }
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
 
   const definition = OAUTH_PROVIDERS[provider];
   // A JSON body is right for GitHub, Vercel and X. Meta and LinkedIn are plain
@@ -127,6 +137,7 @@ export async function GET(
   if (!tokens.access_token || tokens.error) {
     return back(bounce(origin, provider, "token_failed"), false);
   }
+  const accessToken = tokens.access_token;
 
   let account: {
     accountId: string | null;
@@ -136,7 +147,7 @@ export async function GET(
   try {
     const userResponse = await fetch(definition.userUrl, {
       headers: {
-        Authorization: `Bearer ${tokens.access_token}`,
+        Authorization: `Bearer ${accessToken}`,
         Accept: "application/json",
       },
       cache: "no-store",
@@ -150,11 +161,12 @@ export async function GET(
     // A profile lookup failure must not discard a valid token grant.
   }
 
-  const stored = await saveOAuthConnection({
-    organizationId: verified.organizationId,
+  const stored = await runDb(() => saveOAuthConnection({
+    organizationId: context.organizationId,
+    userId: context.user.id,
     provider,
     tokens: {
-      accessToken: tokens.access_token,
+      accessToken,
       refreshToken: tokens.refresh_token,
       tokenType: tokens.token_type,
       scope: tokens.scope ?? definition.scopes.join(" "),
@@ -167,7 +179,7 @@ export async function GET(
       typeof tokens.expires_in === "number"
         ? new Date(Date.now() + tokens.expires_in * 1000)
         : null,
-  });
+  })).catch(() => false);
   if (!stored) {
     return back(bounce(origin, provider, "storage_failed"), false);
   }

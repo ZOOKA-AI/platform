@@ -29,6 +29,10 @@ export function createCommanderTools(input: {
   organizationId: string;
   userId: string;
   canManage: boolean;
+  /** Validated Agent mode for this conversation turn, supplied only by the server. */
+  agentAccessAuthorized?: boolean;
+  /** Already-reserved authenticated Agent turn, supplied only by the server. */
+  agentUsageReservationId?: string | null;
 }) {
   const createdBy = `user:${input.userId.slice(0, 8)}`;
 
@@ -139,6 +143,8 @@ export function createCommanderTools(input: {
         const task = await scoped(() =>
           createTask({
             organizationId: input.organizationId,
+            actorUserId: input.userId,
+            agentUsageReservationId: input.agentUsageReservationId ?? null,
             title,
             instruction,
             priority: priority ?? "normal",

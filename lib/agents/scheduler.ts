@@ -4,6 +4,7 @@ import {
   agentIdentityForTask,
   failPendingTask,
   firstAgentIdentityWithTool,
+  getTask,
 } from "@/lib/agents/command-center";
 import { workspaceQueue } from "@/lib/agents/queue-candidates";
 import { runTask, WORKER_TOOLS } from "@/lib/agents/worker";
@@ -41,6 +42,8 @@ export interface SchedulerConfig {
    * so an owner pressing "run" cannot execute another tenant's work.
    */
   organizationId?: string;
+  /** A human queue trigger is limited to its own persisted tasks and schedules. */
+  viewerUserId?: string;
   /** Injected in tests so a scheduling pass never reaches the network. */
   fetchImpl?: typeof fetch;
   /** Most workspaces one pass reads before it stops and resumes there next time. */
@@ -414,6 +417,9 @@ const PERMANENT_PRE_CLAIM_REFUSALS = new Set([
   "tool_not_assigned",
   "tool_not_authorized",
   "stored_probe_mismatch",
+  "task_actor_required",
+  "task_actor_not_authorized",
+  "stored_task_mismatch",
   "approval_rejected",
 ]);
 
@@ -439,7 +445,7 @@ async function failPreClaimRejection(
       organizationId: task.organizationId,
       taskId: task.id,
       reason: `Rejected before claim: ${error ?? "unknown_error"}`,
-    })
+    }), task.actorUserId ?? null
   );
 }
 
@@ -677,7 +683,8 @@ export async function runScheduler(
         const agent = await admittedStep(task.organizationId)(() =>
           task.ownerAgentId
             ? agentIdentityForTask(task.organizationId, task.ownerAgentId)
-            : firstAgentIdentityWithTool(task.organizationId, tool)
+            : firstAgentIdentityWithTool(task.organizationId, tool),
+          task.actorUserId
         );
         if (
           dispatchDeadline !== undefined &&

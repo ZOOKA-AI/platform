@@ -108,6 +108,7 @@ beforeAll(async () => {
     INSERT INTO "Organization" VALUES ('${ORG_A}'), ('${ORG_B}');
     INSERT INTO "User" VALUES ('${USER}')`);
   await pg.exec(migration);
+  await pg.exec('ALTER TABLE "WorkspaceSecret" ADD COLUMN "lastModifiedBy" uuid');
   state.db = drizzle(pg);
 });
 beforeEach(async () => {

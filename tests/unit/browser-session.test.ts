@@ -113,10 +113,10 @@ import {
   recoverSession,
 } from "@/lib/browser/sessions";
 
-const ORG_A = "org-alpha";
-const ORG_B = "org-beta";
-const OWNER = "owner-1";
-const STRANGER = "owner-2";
+const ORG_A = "10000000-1111-4111-8111-111111111111";
+const ORG_B = "10000000-2222-4222-8222-222222222222";
+const OWNER = "aaaaaaaa-1111-4111-8111-111111111111";
+const STRANGER = "bbbbbbbb-2222-4222-8222-222222222222";
 const PROJECT_A = "11111111-1111-4111-8111-111111111111";
 const PROJECT_B = "22222222-2222-4222-8222-222222222222";
 
@@ -157,10 +157,12 @@ beforeEach(async () => {
       }
     }
   }
+  await pg.exec('create table "OrganizationMember" ("organizationId" uuid not null, "userId" uuid not null, role text); alter table "AgentTask" add column "actorUserId" uuid;');
+  await pg.query(`insert into "OrganizationMember" values ($1,$2,'owner'),($1,$3,'member'),($4,$5,'owner')`, [ORG_A, OWNER, STRANGER, ORG_B, ownerB.userId]);
   holder.db = drizzle(pg, { schema });
   await pg.query(
-    `insert into "AgentProject"(id,"organizationId",name) values ($1,'org-alpha','A'), ($2,'org-beta','B')`,
-    [PROJECT_A, PROJECT_B]
+    `insert into "AgentProject"(id,"organizationId",name) values ($1,$3,'A'), ($2,$4,'B')`,
+    [PROJECT_A, PROJECT_B, ORG_A, ORG_B]
   );
 });
 
@@ -362,7 +364,7 @@ describe("who may control a session", () => {
     );
   });
 
-  test("ownership is the session owner, or an owner/admin of the workspace", () => {
+  test("ownership never grants a workspace owner or admin another person's session", () => {
     assert.equal(canControl({ ownerId: OWNER }, ownerA), true);
     assert.equal(canControl({ ownerId: OWNER }, strangerA), false);
     assert.equal(
@@ -511,7 +513,7 @@ describe("who may control a session", () => {
     );
     // Trying to drive it already expired it, which is the stronger guarantee: the refusal does not
     // leave an expired session looking alive.
-    const after = await getSession(ORG_A, session.id);
+    const after = await getSession(ORG_A, session.id, OWNER);
     assert.equal(after?.status, "expired");
 
     // The sweep is what catches a session nobody tried to touch.
@@ -526,7 +528,7 @@ describe("who may control a session", () => {
     );
     const swept = await expireDueSessions(ORG_A);
     assert.equal(swept, 1);
-    assert.equal((await getSession(ORG_A, idle.id))?.status, "expired");
+    assert.equal((await getSession(ORG_A, idle.id, OWNER))?.status, "expired");
   });
 
   test("a person can only touch the page while holding control", async () => {
@@ -607,7 +609,7 @@ describe("who may control a session", () => {
     });
     fakeRuntime.live = false;
     fakeRuntime.crashed = "page_crashed";
-    const broken = await findBroken(ORG_A);
+    const broken = await findBroken(ORG_A, OWNER);
     assert.equal(broken.length, 1);
     assert.equal(broken[0].reason, "page_crashed");
     // A person cannot drive a session whose browser is gone.
@@ -647,7 +649,7 @@ describe("who may control a session", () => {
       sessionId: session.id,
     });
     assert.equal(recovered.session.status, "ready");
-    const events = await listEvents(ORG_A, session.id, 30);
+    const events = await listEvents(ORG_A, session.id, OWNER, 30);
     assert.ok(events.some((event) => event.kind === "session_recovered"));
 
     // A launch that fails leaves the record failed with a reason, never "recovered".
@@ -795,6 +797,6 @@ test("a failed browser settlement commit returns no success and rolls back both 
   } finally {
     holder.requireScope = false;
   }
-  assert.equal((await getSession(ORG_A, session.id))?.status, "created");
-  assert.deepEqual(await listEvents(ORG_A, session.id), []);
+  assert.equal((await getSession(ORG_A, session.id, OWNER))?.status, "created");
+  assert.deepEqual(await listEvents(ORG_A, session.id, OWNER), []);
 });

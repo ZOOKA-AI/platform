@@ -36,8 +36,9 @@ let center: typeof import("@/lib/agents/command-center");
 let runTask: typeof import("@/lib/agents/worker").runTask;
 let pg: PGlite;
 
-const ORG_A = "org-alpha";
-const ORG_B = "org-beta";
+const ORG_A = "10000000-0000-4000-8000-000000000001";
+const ORG_B = "10000000-0000-4000-8000-000000000002";
+const USER_A = "20000000-0000-4000-8000-000000000001";
 
 function sqlFile(name: string) {
   return readFileSync(join(process.cwd(), "lib/db/migrations", name), "utf8");
@@ -62,6 +63,7 @@ beforeAll(async () => {
   await apply(sqlFile("pending/0040_agent_tools_and_instructions.sql"));
   await apply(sqlFile("pending/0041_workspace_projects.sql"));
   await apply(sqlFile("pending/0070_agent_permissions.sql"));
+  await applyTaskActorFixture(pg);
   holder.db = drizzle(pg, { schema });
   center = (await import(
     CENTER
@@ -74,6 +76,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await pg.query('insert into "Organization" (id) values ($1), ($2) on conflict do nothing', [ORG_A, ORG_B]);
+  await pg.query('insert into "User" (id) values ($1) on conflict do nothing', [USER_A]);
+  await pg.query('insert into "OrganizationMember" ("organizationId", "userId", role) values ($1, $2, \'owner\') on conflict do nothing', [ORG_A, USER_A]);
   for (const table of [
     "AgentApproval",
     "AgentDecision",
@@ -412,6 +417,14 @@ test("approval is not reusable after the worker payload changes", async () => {
     taskId: task.id,
     tool: "browser_task_run",
   });
+  const firstApproval = (await pg.query<{ id: string }>(
+    'select id from "AgentApproval" where "taskId" = $1', [task.id]
+  )).rows[0];
+  assert.ok(firstApproval);
+  await center.decideApproval({
+    organizationId: ORG_A, approvalId: firstApproval.id, decision: "approved",
+    decidedBy: USER_A, viewerUserId: USER_A,
+  });
   const changed = await runTask(agent, {
     taskId: task.id,
     tool: "browser_task_run",
@@ -422,7 +435,15 @@ test("approval is not reusable after the worker payload changes", async () => {
   });
 
   assert.equal(first.status, "awaiting_approval");
-  assert.equal(changed.status, "awaiting_approval");
+  assert.equal(changed.status, "rejected");
+  assert.equal(changed.error, "stored_task_mismatch", "a dispatcher cannot alter an approved stored command");
+  // Even a trusted edit of the stored command cannot reuse the previous approval.
+  await pg.query('update "AgentTask" set payload = $1 where id = $2', [
+    JSON.stringify({ tool: "browser_task_run", startUrl: "https://example.com", steps: [{ action: "click", selector: "#second" }] }),
+    task.id,
+  ]);
+  const edited = await runTask(agent, { taskId: task.id, tool: "browser_task_run" });
+  assert.equal(edited.status, "awaiting_approval");
   const approvals = await pg.query(
     `select reason from "AgentApproval" where "taskId" = $1 order by "createdAt"`,
     [task.id]

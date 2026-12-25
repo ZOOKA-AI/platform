@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getConnectorSpec: vi.fn(),
   getIntegrationTokens: vi.fn(),
   saveIntegrationConnection: vi.fn(),
+  updateIntegrationTokensIfUnchanged: vi.fn(),
   getWorkspaceContext: vi.fn(),
   getWorkspaceEntitlements: vi.fn(),
   renewProviderToken: vi.fn(),
@@ -16,8 +17,14 @@ vi.mock("@/lib/integrations/connectors/registry", async (importOriginal) => ({
   >()),
   getConnectorSpec: mocks.getConnectorSpec,
 }));
+vi.mock("@/lib/studio/outbound-guard", () => ({ guardedFetch: (url: string, init?: RequestInit) => fetch(url, init) }));
 vi.mock("@/lib/integrations/catalog", () => ({
   getIntegrationTokens: mocks.getIntegrationTokens,
+  getIntegrationTokenBundle: async (...args: unknown[]) => {
+    const tokens = await mocks.getIntegrationTokens(...args);
+    return tokens ? { tokens, connectionId: "synthetic-connection", encryptedTokens: "synthetic-ciphertext" } : null;
+  },
+  updateIntegrationTokensIfUnchanged: mocks.updateIntegrationTokensIfUnchanged,
   saveIntegrationConnection: mocks.saveIntegrationConnection,
   listWorkspaceIntegrations: vi.fn(async () => []),
 }));
@@ -114,6 +121,10 @@ beforeEach(() => {
     canConnectIntegrations: true,
   });
   mocks.renewProviderToken.mockResolvedValue(null);
+  mocks.updateIntegrationTokensIfUnchanged.mockImplementation(async (input) => {
+    mocks.getIntegrationTokens.mockResolvedValue(input.tokens);
+    return true;
+  });
   mocks.saveIntegrationConnection.mockImplementation(async (input) => {
     mocks.getIntegrationTokens.mockResolvedValue(input.tokens);
   });
@@ -294,7 +305,7 @@ describe("Ryze connection checks", () => {
     expect(init?.method).toBe("GET");
     expect(init?.body).toBeUndefined();
     expect(new Headers(init?.headers).has("content-type")).toBe(false);
-    expect(mocks.saveIntegrationConnection).not.toHaveBeenCalled();
+    expect(mocks.updateIntegrationTokensIfUnchanged).not.toHaveBeenCalled();
   });
 });
 

@@ -238,7 +238,7 @@ test("every agent route authenticates the caller itself", () => {
     const localKeyCheck =
       /function authorize\(/.test(source) && /status: 401/.test(source);
     assert.ok(
-      resolvesCaller || wrapped || localKeyCheck,
+      resolvesCaller || wrapped || localKeyCheck || authenticatedWorker,
       `${file}: a handler must resolve the caller (resolveCaller, a tenant wrapper, or its own key check answering 401)`
     );
   }

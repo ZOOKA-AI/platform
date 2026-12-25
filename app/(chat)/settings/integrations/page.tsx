@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConnectorLogo } from "@/components/connector-logo";
+import { ConnectorAccessNotice } from "@/components/connector-access-notice";
+import { ConnectorReturnToChat } from "@/components/connector-return-to-chat";
 import { ConnectorProbeButton } from "@/components/connector-probe-button";
 import { GoogleDriveConnectionControl } from "@/components/google-drive-connection-control";
 import { GoogleWorkspaceConsentNotice } from "@/components/google-workspace-consent-notice";
@@ -32,7 +34,7 @@ export const metadata: Metadata = {
   title: "Integrations",
 };
 
-async function IntegrationsPage({
+export default async function IntegrationsPage({
   searchParams,
 }: {
   searchParams: Promise<{
@@ -46,10 +48,11 @@ async function IntegrationsPage({
     slack?: string;
     notion?: string;
     advanced?: string;
+    returnTo?: string;
   }>;
 }) {
-  const context = await getWorkspaceContext();
-  if (!context) {
+  const context = await requireWorkspaceRole("member");
+  if (!context || context.user.type !== "regular") {
     redirect("/login");
   }
 
@@ -114,8 +117,8 @@ async function IntegrationsPage({
         en: `The ${label} authorization step completed. Check the service card for the connection test result.`,
       },
       upgrade: {
-        ar: `ربط ${label} متاح في الباقات المدفوعة.`,
-        en: `Connecting ${label} requires a paid plan.`,
+        ar: `تعذّر بدء ربط ${label}. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل.`,
+        en: `Could not start the ${label} connection. Refresh the page and check your workspace permissions.`,
       },
       unavailable: {
         ar: `الربط بضغطة واحدة مع ${label} غير متاح.`,
@@ -163,9 +166,7 @@ async function IntegrationsPage({
     return accumulator;
   }, {});
 
-  const canManage =
-    context.user.type === "regular" &&
-    ["owner", "admin"].includes(context.role);
+  const canManage = true;
 
   // A shared grant has one control in the full list. A focused link can
   // manage that same grant without exposing unrelated provider settings.
@@ -335,6 +336,10 @@ async function IntegrationsPage({
           </h1>
         </header>
       )}
+
+      {focusedProvider && <ConnectorAccessNotice lang={lang} showUpgrade={!entitlements.isPaid && context.user.type === "regular"} />}
+
+      {focusedId && returnTo && <ConnectorReturnToChat returnTo={returnTo} providerId={advanced === "ryze" ? "ryze" : focusedId} lang={lang} />}
 
       {feedback && (
         <p
@@ -941,7 +946,3 @@ async function IntegrationsPage({
     </main>
   );
 }
-
-// The page reads this workspace's connections, so it renders inside the
-// caller's tenant transaction.
-export default withTenantPage(IntegrationsPage);

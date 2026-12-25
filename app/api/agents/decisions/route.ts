@@ -30,7 +30,8 @@ async function GETHandler(request: Request) {
   return json({
     decisions: await listDecisions(
       callerOrganizationId(caller),
-      query.data.limit ?? 50
+      query.data.limit ?? 50,
+      caller.kind === "owner" ? caller.userId : null
     ),
   });
 }

@@ -42,7 +42,7 @@ export async function GET(request: Request) {
       path: TIKTOK_STATE_COOKIE_PATH,
       maxAge: 0,
     });
-    return response;
+    return applyReturnTo(response, request, "tiktok", false);
   };
 
   if (providerError) {
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
   // The ticket proves who started the flow; the session proves who is finishing
   // it. A link pasted into another browser must not attach a TikTok account to
   // the account that minted it.
-  const context = await getWorkspaceContext();
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return fail("session_required");
   }
@@ -73,6 +73,7 @@ export async function GET(request: Request) {
   ) {
     return fail("session_mismatch");
   }
+  const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
 
   const exchanged = await exchangeAuthorizationCode(
     code,
@@ -92,12 +93,12 @@ export async function GET(request: Request) {
         avatarUrl: null,
       };
 
-  const saved = await saveTiktokConnection({
-    organizationId: verified.organizationId,
-    userId: verified.userId,
+  const saved = await runDb(() => saveTiktokConnection({
+    organizationId: context.organizationId,
+    userId: context.user.id,
     tokens: exchanged.value,
     account: resolved,
-  });
+  }));
   if (!saved) {
     return fail("storage_failed");
   }
@@ -114,5 +115,5 @@ export async function GET(request: Request) {
     path: TIKTOK_STATE_COOKIE_PATH,
     maxAge: 0,
   });
-  return response;
+  return applyReturnTo(response, request, "tiktok", true);
 }

@@ -15,8 +15,8 @@ import {
  * Read-only view of the caller's own TikTok connection.
  * Tokens never appear in a response: only the account they belong to.
  */
-async function GETImpl() {
-  const context = await getWorkspaceContext();
+export async function GET() {
+  const context = await requireWorkspaceRole("member");
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
@@ -35,7 +35,5 @@ async function GETImpl() {
     connection: view,
     uploads,
     scope: "user",
-  });
+  }, { headers: { "cache-control": "no-store" } });
 }
-
-export const GET = withRequestTenantHandler(GETImpl);

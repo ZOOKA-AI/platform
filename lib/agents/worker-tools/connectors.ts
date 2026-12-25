@@ -1,3 +1,4 @@
+import { personalWorkerActor } from "../worker-actor";
 // Connector skills for the worker.
 //
 // The chat surface could already inspect and call connectors; a queued task
@@ -87,7 +88,7 @@ export const connectorCatalog: WorkerTool = {
           readOperations: row.readOperations,
           blockers: row.blockers,
         })),
-        note: "Run connector_status for what this workspace has connected, and connector_read to call one operation.",
+        note: "Run connector_status for what this person has connected, and connector_read to call one operation.",
       },
     };
   },
@@ -99,8 +100,11 @@ export const connectorStatus: WorkerTool = {
   timeoutMs: 15_000,
   maxAttempts: 1,
   description:
-    "Reports which providers this workspace has connected, with the account name and any last error. Read-only: it lists stored connections and contacts no provider.",
-  async run({ organizationId, signal }) {
+    "Reports which providers this person has connected, with the account name and any last error. Read-only: it lists stored connections and contacts no provider.",
+  async run(context) {
+    const { organizationId, signal, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
     if (signal.aborted) {
       return {
         ok: false,
@@ -108,13 +112,13 @@ export const connectorStatus: WorkerTool = {
         error: "aborted",
       };
     }
-    const connections = await listWorkspaceIntegrations(organizationId);
+    const connections = await runDb(() => listWorkspaceIntegrations(organizationId, actor.userId));
     const connected = connections.filter((row) => row.status === "connected");
     return {
       ok: true,
       summary: connected.length
         ? `${connected.length} provider(s) connected: ${connected.map((row) => row.providerId).join(", ")}.`
-        : "No provider is connected for this workspace yet.",
+        : "No provider is connected for your account yet.",
       evidence: {
         connected: connected.map((row) => ({
           providerId: row.providerId,
@@ -185,10 +189,15 @@ export const connectorRead: WorkerTool = {
         error: "aborted",
       };
     }
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
     const result = await runConnectorOperation({
       workspaceId: organizationId,
       providerId,
       operationId,
+      userId: actor.userId,
+      runDb,
+      signal,
     });
     if (!result.ok) {
       return {

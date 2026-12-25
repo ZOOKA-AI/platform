@@ -149,6 +149,9 @@ beforeEach(() => {
   state.buttons.clear();
   state.form = null;
   state.lang = "ar";
+  state.canUseAgentMode = true;
+  state.hasAgentPlan = true;
+  state.isGuest = false;
   state.unavailable = new Set();
   state.coolingDown = new Set();
   state.needsCredit = new Set();

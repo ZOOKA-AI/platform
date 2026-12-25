@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   entitlements: vi.fn(),
   platformRole: vi.fn(),
   appSidebar: vi.fn(),
-  billingProvider: vi.fn(({ children }: { children: ReactNode }) => children),
+  billingProvider: vi.fn(({ children }: { children: ReactNode; value: Record<string, unknown> }) => children),
   navContext: null as ReturnType<typeof useSidebar> | null,
   pageContext: null as ReturnType<typeof useSidebar> | null,
 }));
@@ -120,6 +120,7 @@ beforeEach(() => {
   mocks.billing.mockResolvedValue(null);
   mocks.entitlements.mockResolvedValue({
     isPaid: false,
+    canConnectIntegrations: true,
     canUseAgentMode: false,
     agentRunsRemaining: 0,
   });
@@ -127,6 +128,31 @@ beforeEach(() => {
 });
 
 describe("chat layout sidebar context", () => {
+  it("passes Free connector access separately from paid Agent access", async () => {
+    mocks.workspace.mockResolvedValue(workspace());
+    await renderLayoutChild(createElement(SidebarConsumer));
+
+    const value = mocks.billingProvider.mock.calls[0]?.[0].value;
+    expect(value).toMatchObject({
+      isGuest: false,
+      canConnectIntegrations: true,
+      hasAgentPlan: false,
+      canUseAgentMode: false,
+    });
+  });
+
+  it("does not pass connector access to a guest workspace", async () => {
+    const guestWorkspace = workspace();
+    guestWorkspace.user.type = "guest";
+    mocks.workspace.mockResolvedValue(guestWorkspace);
+    await renderLayoutChild(createElement(SidebarConsumer));
+
+    expect(mocks.billingProvider.mock.calls[0]?.[0].value).toMatchObject({
+      isGuest: true,
+      canConnectIntegrations: false,
+    });
+  });
+
   it("keeps a sidebar consumer renderable when workspace context is absent", async () => {
     const html = await renderLayoutChild(
       expect,

@@ -143,5 +143,6 @@ test("public preview is readable, but only a workspace owner or admin can copy",
   assert.deepEqual(h.copyAgentTemplate.mock.calls[0], [
     "A".repeat(43),
     "org-1",
+    "owner-1",
   ]);
 });

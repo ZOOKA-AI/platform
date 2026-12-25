@@ -199,6 +199,16 @@ const TONE: Record<PanelState, string> = {
  * Before a consent screen the user sees the scopes it asks for, and a read-only option when the
  * provider has one. From a chat, the request in progress is kept and resumed on return.
  */
+const googleConsentPlan = (plan: Plan, url: string) =>
+  plan.action === "consent" &&
+  (["google_drive", "gmail", "google_calendar"].includes(plan.providerId) ||
+    isGoogleWorkspaceHandoff(url));
+
+const invalidGoogleConsent = (plan: Plan, url: string) =>
+  !googleWorkspaceAccess(url) ||
+  googleWorkspaceProvider(url) !== plan.providerId ||
+  (url === plan.readOnlyConnectUrl && googleWorkspaceAccess(url) !== "read");
+
 export function SmartConnectCenter({
   canConnectIntegrations,
   chatId,
@@ -211,7 +221,7 @@ export function SmartConnectCenter({
   /** On the settings page the directory is the page itself, so its title is the page heading. */
   pageTitle?: string;
 }) {
-  const { hasAgentPlan, isGuest, lang: billingLang } = useBilling();
+  const { canConnectIntegrations: billingCanConnect, hasAgentPlan, isGuest, lang: billingLang } = useBilling();
   // The page passes the language it rendered in, so the directory never mixes Arabic and English.
   const lang = pageLang ?? billingLang;
   const ar = lang === "ar";
@@ -244,7 +254,7 @@ export function SmartConnectCenter({
   }, []);
 
   const canManage = Boolean(data?.canTest) && !isGuest;
-  const allowedByPlan = canConnectIntegrations ?? hasAgentPlan;
+  const canConnect = !isGuest && (canConnectIntegrations ?? billingCanConnect);
 
   const returnTo = chatId ? `/chat/${chatId}` : null;
 
@@ -353,7 +363,11 @@ export function SmartConnectCenter({
 
   const connect = useCallback(
     (plan: Plan, opener: HTMLButtonElement) => {
-      if (plan.action === "consent" && googleWorkspaceAccess(plan.connectUrl)) {
+      if (googleConsentPlan(plan, plan.connectUrl)) {
+        if (invalidGoogleConsent(plan, plan.connectUrl)) {
+          toast({ type: "error", description: ar ? "اختيار صلاحيات Google غير صالح." : "Invalid Google permission selection." });
+          return;
+        }
         setConsent(plan);
         return;
       }
@@ -371,7 +385,7 @@ export function SmartConnectCenter({
         return;
       }
       if (plan.action === "advanced") {
-        go(plan, connectorSettingsHref(plan.providerId));
+        go(plan, connectorSettingsHref(plan.providerId, returnTo));
         return;
       }
       if (plan.method === "oauth") {

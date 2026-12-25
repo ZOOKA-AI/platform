@@ -176,5 +176,3 @@ async function GETImpl(request: Request) {
     { headers: { "cache-control": "no-store" } }
   );
 }
-
-export const GET = withRequestTenantHandler(GETImpl);

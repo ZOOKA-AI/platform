@@ -1,3 +1,4 @@
+import { connectorActorPhase } from "../support/connector-actor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireTestFixture } from "./require-test-fixture";
 
@@ -15,6 +16,7 @@ const bundle = (
 ) => ({
   tokens: { accessToken, refreshToken },
   encryptedTokens: `enc-${accessToken}`,
+  connectionId: "synthetic-connection",
   tokenExpiresAt: new Date(Date.now() + expiresInMs),
 });
 
@@ -187,12 +189,12 @@ describe("getFreshGitHubOAuthToken", () => {
       "@/lib/integrations/github/token-refresh"
     );
     store.getStoredOAuthTokenBundle.mockResolvedValue(null);
-    expect(await getFreshGitHubOAuthToken("org")).toBeNull();
+    expect(await getFreshGitHubOAuthToken("org", connectorActorPhase("org"))).toBeNull();
     vi.stubEnv("GITHUB_CLIENT_SECRET", "");
     store.getStoredOAuthTokenBundle.mockResolvedValue(bundle(-60_000 * 10));
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    expect(await getFreshGitHubOAuthToken("org")).toBeNull();
+    expect(await getFreshGitHubOAuthToken("org", connectorActorPhase("org"))).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

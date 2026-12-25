@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -29,8 +30,16 @@ const rt = enabled
   : null;
 
 afterAll(async () => {
-  await svc?.end({ timeout: 5 });
-  await rt?.end({ timeout: 5 });
+  try {
+    if (svc) {
+      await svc`delete from "EmailVerificationToken" where "userId" = ${fixtureUserId}`;
+      await svc`delete from "PasswordResetToken" where "userId" = ${fixtureUserId}`;
+      await svc`delete from "User" where id = ${fixtureUserId}`;
+    }
+  } finally {
+    await svc?.end({ timeout: 5 });
+    await rt?.end({ timeout: 5 });
+  }
 });
 
 describe.skipIf(!enabled)("bootstrap-only tables after 0052", () => {

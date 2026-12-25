@@ -44,7 +44,12 @@ export const githubRepoInspect: WorkerTool = {
   maxAttempts: 3,
   description:
     "Reads a repository's metadata and the first lines of selected files. Never writes anything.",
-  async run({ organizationId, payload, signal, fetchImpl }) {
+  async run(context) {
+    const { organizationId, payload, signal, fetchImpl, runDb } = context;
+    const actor = personalWorkerActor(context);
+    if (!actor || !runDb) {
+      return { ok: false, error: "task_actor_required", summary: "Recreate this task from your signed-in account." };
+    }
     const repo = String(payload.repo ?? "").toLowerCase();
     if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repo)) {
       return {

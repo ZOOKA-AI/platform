@@ -13,6 +13,7 @@ import {
   listEvents,
   recordEvidence,
 } from "@/lib/browser/sessions";
+import { personalWorkerActor } from "../worker-actor";
 import type { WorkerTool } from "../worker-types";
 import { redact } from "../worker-types";
 
@@ -98,6 +99,15 @@ export const browserTaskRun: WorkerTool = {
   timeoutMs: 120_000,
   maxAttempts: 1,
   async run(context) {
+    const actor = personalWorkerActor(context);
+    const runDb = context.runDb;
+    if (!actor || !runDb) {
+      return {
+        ok: false,
+        error: "task_actor_required",
+        summary: "Recreate this task from your signed-in account.",
+      };
+    }
     const steps = parseSteps(context.payload.steps);
     if (!steps) {
       return {
@@ -183,18 +193,20 @@ export const browserTaskRun: WorkerTool = {
     }
 
     const caller: Caller = {
-      userId: "worker",
+      userId: actor.userId,
       organizationId: context.organizationId,
       role: "agent",
     };
 
-    const session = await createSession({
-      organizationId: context.organizationId,
-      ownerId: context.agentId,
-      taskId: context.taskId ?? null,
-      startUrl,
-      ttlMinutes: 15,
-    });
+    const session = await runDb(() =>
+      createSession({
+        organizationId: context.organizationId,
+        ownerId: actor.userId,
+        taskId: context.taskId ?? null,
+        startUrl,
+        ttlMinutes: 15,
+      })
+    );
 
     const lines: string[] = [];
     let failed: string | null = null;
@@ -206,12 +218,16 @@ export const browserTaskRun: WorkerTool = {
     }).catch((error: unknown) => error);
     if (started instanceof Error) {
       const code = (started as { code?: string }).code ?? "start_failed";
+      await browserRuntime()
+        .close(session.id)
+        .catch(() => undefined);
       return { ok: false, error: code, summary: `refused: ${code}` };
     }
     lines.push(`session ${session.id.slice(0, 8)} opened`);
 
     try {
       for (const [index, step] of steps.entries()) {
+        context.signal.throwIfAborted();
         const position = index + 1;
         // A pause, a take-over or an expiry stops the run here rather than after the next click.
         const current = await getSession(context.organizationId, session.id);
@@ -237,6 +253,7 @@ export const browserTaskRun: WorkerTool = {
             );
             await appendEvent({
               organizationId: context.organizationId,
+              ownerId: actor.userId,
               sessionId: session.id,
               kind: "navigate",
               detail: { url: result.url, title: result.title.slice(0, 120) },
@@ -280,15 +297,18 @@ export const browserTaskRun: WorkerTool = {
             lines.push(`${position}. type into ${step.selector}`);
             // The value is redacted before it reaches the timeline: a typed password must not be
             // readable later from the session record.
-            await appendEvent({
-              organizationId: context.organizationId,
-              sessionId: session.id,
-              kind: "type",
-              detail: {
-                selector: step.selector,
-                characters: (step.text ?? "").length,
-              },
-            });
+            await runDb(() =>
+              appendEvent({
+                organizationId: context.organizationId,
+                ownerId: actor.userId,
+                sessionId: session.id,
+                kind: "type",
+                detail: {
+                  selector: step.selector,
+                  characters: (step.text ?? "").length,
+                },
+              })
+            );
           } else {
             failed = "code" in result ? result.code : "type_failed";
             lines.push(`${position}. type failed: ${failed}`);
@@ -341,6 +361,7 @@ export const browserTaskRun: WorkerTool = {
             );
             await appendEvent({
               organizationId: context.organizationId,
+              ownerId: actor.userId,
               sessionId: session.id,
               kind: "read",
               detail: { url: result.url, characters: result.text.length },
@@ -358,12 +379,15 @@ export const browserTaskRun: WorkerTool = {
             step.selector ?? "form"
           );
           if ("ok" in result && result.ok) {
-            await appendEvent({
-              organizationId: context.organizationId,
-              sessionId: session.id,
-              kind: "submit_approved",
-              detail: { selector: step.selector, label: step.label ?? null },
-            });
+            await runDb(() =>
+              appendEvent({
+                organizationId: context.organizationId,
+                ownerId: actor.userId,
+                sessionId: session.id,
+                kind: "submit_approved",
+                detail: { selector: step.selector, label: step.label ?? null },
+              })
+            );
             lines.push(
               `${position}. submitted ${step.label ?? step.selector} on an approved decision`
             );
@@ -381,15 +405,18 @@ export const browserTaskRun: WorkerTool = {
             step.label ?? `step-${position}`
           );
           if ("ok" in result && result.ok) {
-            await recordEvidence({
-              organizationId: context.organizationId,
-              sessionId: session.id,
-              label: step.label ?? `step-${position}`,
-              url: result.url,
-              title: result.title.slice(0, 200),
-              path: result.path,
-              bytes: result.bytes,
-            });
+            await runDb(() =>
+              recordEvidence({
+                organizationId: context.organizationId,
+                ownerId: actor.userId,
+                sessionId: session.id,
+                label: step.label ?? `step-${position}`,
+                url: result.url,
+                title: result.title.slice(0, 200),
+                path: result.path,
+                bytes: result.bytes,
+              })
+            );
             lines.push(`${position}. screenshot saved (${result.bytes} bytes)`);
           } else {
             failed = "code" in result ? result.code : "screenshot_failed";

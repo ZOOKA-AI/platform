@@ -109,8 +109,8 @@ export function TokenConnectionControl({
             ? "تعذّر الوصول إلى المزوّد."
             : "Could not reach the provider.",
           upgrade_required: isArabic
-            ? "الخطة الحالية لا تسمح بربط التكاملات."
-            : "Your plan does not allow integrations.",
+            ? "تعذّر بدء الربط. حدّث الصفحة وتحقق من صلاحياتك في مساحة العمل."
+            : "Could not start the connection. Refresh the page and check your workspace permissions.",
         };
         setError(
           map[code] ??
@@ -172,8 +172,8 @@ export function TokenConnectionControl({
     return (
       <p className="text-muted-foreground text-xs">
         {isArabic
-          ? "مالك المساحة أو المسؤول فقط يمكنه الربط."
-          : "Only a workspace owner or admin can connect."}
+          ? "سجّل الدخول لربط حساباتك الشخصية وإدارتها."
+          : "Sign in to connect and manage your own accounts."}
       </p>
     );
   }
@@ -212,8 +212,8 @@ export function TokenConnectionControl({
               confirmLabel={isArabic ? "فصل" : "Disconnect"}
               description={
                 isArabic
-                  ? `سيُزال اتصال ${label} من مساحة العمل.`
-                  : `The ${label} connection will be removed from this workspace.`
+                  ? `سيُفصل حساب ${label} الخاص بك.`
+                  : `Your own ${label} account will be disconnected.`
               }
               disabled={busy}
               lang={lang}

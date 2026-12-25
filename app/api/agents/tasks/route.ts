@@ -70,6 +70,7 @@ async function GETHandler(request: Request) {
     }
     const page = await listTaskPage({
       organizationId: callerOrganizationId(caller),
+      viewerUserId: caller.kind === "owner" ? caller.userId : null,
       status: query.data.status,
       limit: query.data.limit ?? 25,
       cursor,
@@ -130,6 +131,7 @@ async function POSTHandler(request: Request) {
   const task = await createTask({
     organizationId: callerOrganizationId(caller),
     title: parsed.data.title,
+    actorUserId: caller.userId,
     instruction: parsed.data.instruction,
     ownerAgentId: parsed.data.ownerAgentId ?? null,
     priority: parsed.data.priority ?? "normal",

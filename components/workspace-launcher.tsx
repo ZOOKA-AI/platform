@@ -8,6 +8,7 @@ import type { Lang } from "@/lib/i18n";
 import {
   normalizeWorkspacePins,
   type WorkspaceNavigationRole,
+  normalizeWorkspaceNavigationIds,
   workspaceNavigationFor,
 } from "@/lib/navigation";
 import { cn } from "@/lib/utils";

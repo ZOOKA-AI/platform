@@ -126,7 +126,7 @@ export async function reclaimExpiredLeases(
           )
         );
       repaired.push(row.taskId);
-    });
+    }, row.actorUserId ?? null);
   }
   return repaired;
 }

@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Three defects seen live on 2026-11-21 (tasks 235f9f97 and 30966ef8):
- *  1. reconnecting GitHub wrote OAuthConnection, the worker read only the older
- *     integration_connection row, so every task kept failing with github_401;
+ *  1. credentials now belong to the full task actor; no workspace-only store
+ *     or expired OAuth fallback may silently supply another person's grant;
  *  2. a task whose form sent no tool ran github_repo_inspect even when its text asked
  *     for workspace_readiness_inspect;
  *  3. the assigned agent was ignored: the scheduler took whichever agent came first.
@@ -27,7 +27,6 @@ vi.mock("@/lib/agents/command-center", () => ({
     }
     return store.oauth;
   },
-  getWorkspaceConnection: async () => store.legacy,
   agentIdentityForTask: async () => null,
 }));
 
@@ -49,10 +48,11 @@ import { resolveWorkspaceCredential } from "@/lib/agents/worker-credentials";
 const ORG = "11111111-1111-4111-8111-111111111111";
 const NOW = Date.parse("2026-11-21T16:00:00Z");
 
+const USER = "aaaaaaaa-1111-4111-8111-111111111111";
 beforeEach(() => {
-  store.oauth = null;
-  store.legacy = null;
-  store.oauthThrows = false;
+  store.personal = null;
+  store.unreadable = false;
+  store.reads = [];
 });
 
 describe("worker credentials read both stores, OAuth first", () => {

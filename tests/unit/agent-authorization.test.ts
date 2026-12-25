@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+
 import postgres from "postgres";
+import { assertNativeFixtureIntegrity } from "../helpers/native-fixture-integrity";
 import { afterAll, beforeAll, describe, test, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -70,7 +70,8 @@ describe.skipIf(!ready)("agent authorization", () => {
       process.env.TOKEN_ENCRYPTION_KEY ??
       Buffer.alloc(32, 7).toString("base64");
 
-    admin = postgres(ADMIN as string, { max: 2 });
+    admin = postgres(ADMIN as string, { max: 1 });
+    process.env.DATABASE_URL_SERVICE = ADMIN as string;
     await admin.unsafe("select pg_advisory_lock(737373)");
 
     const files = [
@@ -196,6 +197,7 @@ describe.skipIf(!ready)("agent authorization", () => {
         title: "queued behind the route's back",
         instruction: "Read repository metadata",
         createdBy: "owner",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
 
@@ -243,6 +245,7 @@ describe.skipIf(!ready)("agent authorization", () => {
         title: "owned by A",
         instruction: "Read repository metadata",
         createdBy: "owner",
+        payload: { tool: "workspace_readiness_inspect" },
       })
     );
     const other = await authenticateAgent(bearer(KEY_OTHER));

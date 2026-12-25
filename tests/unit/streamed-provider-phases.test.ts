@@ -293,7 +293,7 @@ describe.skipIf(!ready)(
       REVOKE ALL ON FUNCTION fixture_authorized_org() FROM PUBLIC;
       GRANT USAGE ON SCHEMA public TO zooka_runtime, zooka_app;
       GRANT EXECUTE ON FUNCTION fixture_authorized_org() TO zooka_runtime;
-      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "StudioAsset", "Subscription", "Base44AgentSession" TO zooka_runtime;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON "MediaJob", "UsageEvent", "AgentMessage", "StudioAsset", "Subscription", "Base44AgentSession", "AgentTask", "AgentExecution" TO zooka_runtime;
       CREATE FUNCTION reject_fixture_settlement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
         IF NEW.prompt LIKE '%rollback-settlement%' THEN RAISE EXCEPTION 'synthetic settlement rollback'; END IF;
         RETURN NEW;

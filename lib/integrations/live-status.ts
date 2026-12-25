@@ -22,6 +22,7 @@ const GOOGLE_PROVIDERS = ["google_drive", "gmail", "google_calendar"];
 export interface LiveIntegrationStatus {
   /** Providers whose stored credential is present and usable right now. */
   connected: Set<string>;
+  hasGoogleGrant: boolean;
   /** Providers that were connected once but must be re-authorised. */
   needsReconnect: Set<string>;
   /** A format error has a different remedy from an expired grant. */
@@ -50,13 +51,20 @@ export async function getLiveIntegrationStatus(
   const needsReconnect = new Set<string>();
   const invalidCredentials = new Set<string>();
 
-  if (await runDb(() => isN8nConnected(organizationId)).catch(() => false)) {
+  const tiktok = await runDb(() => getTiktokConnectionView(organizationId, actor.userId));
+  if (tiktok.connected) {
+    const access = await getTiktokAccess(organizationId, actor.userId, runDb).catch(() => null);
+    (access ? connected : needsReconnect).add("tiktok");
+  }
+
+  if (await runDb(() => isN8nConnected(organizationId, actor.userId)).catch(() => false)) {
     connected.add("n8n");
   }
 
   if (options.googleConfigured !== false) {
     try {
       const google = await getGoogleConnectionHealth(organizationId, runDb);
+      hasGoogleGrant = google.hasGrant;
       for (const provider of google.providers) {
         (google.usable ? connected : needsReconnect).add(provider);
       }
@@ -67,7 +75,7 @@ export async function getLiveIntegrationStatus(
 
   let stored: Awaited<ReturnType<typeof listWorkspaceIntegrations>> = [];
   try {
-    stored = await runDb(() => listWorkspaceIntegrations(organizationId));
+    stored = await runDb(() => listWorkspaceIntegrations(organizationId, integrationActor(runDb, organizationId)?.userId ?? null));
   } catch {
     stored = [];
   }
@@ -78,14 +86,17 @@ export async function getLiveIntegrationStatus(
         if (GOOGLE_PROVIDERS.includes(item.providerId)) {
           return;
         }
-        if (item.providerId === "n8n" && connected.has("n8n")) {
+        if (item.providerId === "n8n") {
+          if (!connected.has("n8n")) needsReconnect.add("n8n");
           return;
         }
+        if (item.providerId === "tiktok" && tiktok.connected) return;
         if (isOAuthProviderId(item.providerId)) {
           // The catalog row alone is not proof: confirm the live OAuth record.
           const connection = await getOAuthConnection(
             organizationId,
-            item.providerId
+            item.providerId,
+            actor.userId
           );
           if (connection) {
             connected.add(item.providerId);
@@ -100,7 +111,8 @@ export async function getLiveIntegrationStatus(
           // next to a "reconnect needed" badge.
           const hasWorkspaceToken = await hasIntegrationAccessToken(
             organizationId,
-            item.providerId
+            item.providerId,
+            actor.userId
           ).catch(() => false);
           (hasWorkspaceToken ? connected : needsReconnect).add(item.providerId);
           return;
@@ -130,7 +142,7 @@ export async function getLiveIntegrationStatus(
       if (connected.has(provider) || needsReconnect.has(provider)) {
         continue;
       }
-      if (await getOAuthConnection(organizationId, provider)) {
+      if (await getOAuthConnection(organizationId, provider, actor.userId)) {
         connected.add(provider);
       }
     }

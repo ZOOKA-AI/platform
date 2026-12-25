@@ -41,6 +41,17 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/db/tenant-client", () => ({ runInTenantPhase: mocks.phase }));
 vi.mock("@/lib/db/queries", () => mocks.google);
 vi.mock("@/lib/integrations/catalog", () => mocks.catalog);
+vi.mock("@/lib/integrations/tiktok/store", () => ({ getTiktokConnectionView: async () => ({ connected: false }) }));
+vi.mock("@/lib/integrations/personal-store", () => ({
+  getPersonalIntegrationConnection: async (actor: { organizationId: string; userId: string }) => {
+    const row = await mocks.google.getGoogleDriveConnection(actor.organizationId);
+    return row ? { ...row, source: "oauth" } : null;
+  },
+  replacePersonalIntegrationTokens: ({ actor, ...input }: { actor: { organizationId: string; userId: string } }) =>
+    mocks.google.updateGoogleDriveConnectionIfUnchanged({ ...input, organizationId: actor.organizationId, userId: actor.userId }),
+  revokePersonalIntegrationConnection: (actor: { organizationId: string; userId: string }, _provider: string, connectionId: string, previousEncryptedTokens: string) =>
+    mocks.google.deleteGoogleDriveConnectionIfUnchanged({ organizationId: actor.organizationId, userId: actor.userId, connectionId, previousEncryptedTokens }),
+}));
 vi.mock("@/lib/integrations/oauth/store", () => mocks.oauth);
 vi.mock("@/lib/agents/worker-credentials", () => ({
   resolveWorkspaceCredential: mocks.resolveCredential,
@@ -75,6 +86,11 @@ import { createTelegramBotTools } from "@/lib/ai/tools/telegram-bot";
 import { createXTools } from "@/lib/ai/tools/x";
 import { integrationDbPhases } from "@/lib/integrations/db-phase";
 import { getFreshGitHubOAuthToken } from "@/lib/integrations/github/token-refresh";
+import {
+  GOOGLE_CALENDAR_SCOPE,
+  GOOGLE_DRIVE_SCOPE,
+  GOOGLE_GMAIL_SCOPE,
+} from "@/lib/integrations/google-drive/token-response";
 import { getGoogleDriveAccessToken } from "@/lib/integrations/google-drive/server";
 
 // These tests keep the real async-context lifecycle and real tool/provider code.
