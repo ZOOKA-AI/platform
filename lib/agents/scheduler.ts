@@ -780,17 +780,30 @@ export async function runScheduler(
           o.status === "error"
       ).length;
       const skipped = chosen.length - succeeded - failed;
+      // A held or incomplete scan is not an empty queue, and a finished task
+      // is excluded by queue selection rather than counted as a dedup attempt.
+      const reason =
+        chosen.length > 0
+          ? undefined
+          : materialiseError || queueSummary.resumeAfter
+            ? "queue_scan_incomplete"
+            : queueSummary.runnable > 0
+              ? "runnable_work_not_selected"
+              : queueSummary.waitingApproval > 0 || queueSummary.stopped > 0
+                ? "no_runnable_work_held"
+                : "no_due_runnable_work";
 
       await sql`update "SchedulerRun" set status='finished', "finishedAt"=now(),
                 "claimedCount"=${chosen.length}, "succeededCount"=${succeeded},
                 "failedCount"=${failed}, "skippedCount"=${skipped},
                 "reclaimedCount"=${repaired.length},
-                detail=${sql.json({ config: { ...config }, queue: queueSummary, outcomes, repaired, materialised, materialiseError })}
+                detail=${sql.json({ config: { ...config }, queue: queueSummary, reason, outcomes, repaired, materialised, materialiseError })}
                 where id = ${runId}`;
 
       return {
         ran: true,
         schedulerRunId: runId,
+        reason,
         reclaimed: repaired.length,
         attempted: chosen.length,
         succeeded,

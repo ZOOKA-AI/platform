@@ -850,6 +850,23 @@ describe.skipIf(!ready)("scheduler", () => {
     assert.ok(["finished", "idle"].includes(row.status));
     assert.equal(row.claimedCount, 1);
     assert.ok(row.detail);
+    assert.equal(result.succeeded, 1);
+    const idle = await runScheduler({
+      batchSize: 1,
+      globalLimit: 2,
+      perOrganizationLimit: 1,
+      fetchImpl: okFetch,
+    });
+    assert.equal(idle.ran, true);
+    assert.equal(idle.reason, "no_due_runnable_work");
+    assert.equal(idle.attempted, 0);
+    assert.notEqual(idle.schedulerRunId, result.schedulerRunId);
+    const [idleRow] =
+      await admin`select status, "claimedCount", "failedCount", detail from "SchedulerRun" where id = ${String(idle.schedulerRunId)}`;
+    assert.equal(idleRow.status, "finished");
+    assert.equal(idleRow.claimedCount, 0);
+    assert.equal(idleRow.failedCount, 0);
+    assert.equal(idleRow.detail.reason, "no_due_runnable_work");
   });
 
   test("an unauthorised tool is refused for every task and the pass still finishes", async () => {
