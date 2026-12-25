@@ -96,9 +96,22 @@ test("one synthetic owner cannot accidentally rename or create a project in the 
       .getByRole("textbox", { name: "Project name", exact: true })
       .fill(wrongProject);
     await oldPage.goto("/workspace/home");
-    // Responsive layouts can mount two copies, but only the accessible desktop\n    // control should be selected. Never choose a hidden duplicate by index.\n    const renameButton = oldPage\n      .getByRole("button", { name: "Rename", exact: true })\n      .filter({ visible: true });\n    if ((await renameButton.count()) === 0) {\n      await oldPage.getByTestId("sidebar-expand").filter({ visible: true }).click();\n    }\n    await expect(renameButton).toHaveCount(1);\n    await renameButton.click();
+    // Responsive layouts can mount two copies, but only the accessible desktop
+    // control should be selected. Never choose a hidden duplicate by index.
+    const renameButton = oldPage
+      .getByRole("button", { name: "Rename", exact: true })
+      .filter({ visible: true });
+    if ((await renameButton.count()) === 0) {
+      await oldPage
+        .getByTestId("sidebar-expand")
+        .filter({ visible: true })
+        .click();
+    }
+    await expect(renameButton).toHaveCount(1, { timeout: 10_000 });
+    await renameButton.click();
     const dialog = oldPage.getByRole("dialog", { name: "Rename workspace" });
-    await expect(dialog).toBeVisible();
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    console.log("QA visible rename dialog opened");
     await dialog
       .getByRole("textbox", { name: "Workspace name" })
       .fill(wrongName);
@@ -113,17 +126,21 @@ test("one synthetic owner cannot accidentally rename or create a project in the 
       switchPage.getByRole("heading", { name: nameB, exact: true })
     ).toBeVisible({ timeout: 30_000 });
 
+    console.log("QA workspace B selected");
     const renameResponse = oldPage.waitForResponse(
       (r) =>
         new URL(r.url()).pathname === "/api/workspace" &&
-        r.request().method() === "PATCH"
+        r.request().method() === "PATCH",
+      { timeout: 15_000 }
     );
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     expect((await renameResponse).status()).toBe(409);
+    console.log("QA stale rename rejected");
     const createResponse = projectPage.waitForResponse(
       (r) =>
         new URL(r.url()).pathname === "/api/workspace/projects" &&
-        r.request().method() === "POST"
+        r.request().method() === "POST",
+      { timeout: 15_000 }
     );
     await projectPage
       .getByRole("button", { name: "إنشاء / Create", exact: true })
@@ -190,7 +207,6 @@ test("one synthetic owner cannot accidentally rename or create a project in the 
       "PASS same owner, two workspaces, actual UI switch, stale rename/create rejected, persisted names and projects isolated"
     );
   } finally {
-    await context.close();
-    await sql.end({ timeout: 3 });
+    await Promise.allSettled([context.close(), sql.end({ timeout: 3 })]);
   }
 });
