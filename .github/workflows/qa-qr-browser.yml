@@ -154,9 +154,10 @@ jobs:
               console.log("PASS QR generation is local");
           
               await page.goto(origin + "/workspace/home#workspace-view");
-              const navigation = page.waitForNavigation();
+              const navigation = page.waitForResponse(res => new URL(res.url()).pathname === "/workspace/agents" && res.request().isNavigationRequest(), {timeout:15000});
               await page.getByRole("link", { name: "Agent and QR center", exact: true }).click();
               response = await navigation;
+              await page.waitForURL(url => url.pathname === "/workspace/agents");
               assert.match(response.headers()["permissions-policy"], /camera=\(self\)/);
               assert.equal(await allowed(), true);
               await scan.waitFor();
