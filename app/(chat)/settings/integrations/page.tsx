@@ -52,6 +52,11 @@ async function IntegrationsPage({
   if (!context) {
     redirect("/login");
   }
+  const displayedOrganizationId = context.organizationId;
+  const displayedWorkspaceKey = JSON.stringify([
+    context.user.id,
+    displayedOrganizationId,
+  ]);
 
   const [lang, params] = await Promise.all([getLang(), searchParams]);
   const isArabic = lang === "ar";
@@ -259,8 +264,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
-            displayedOrganizationId={context.organizationId}
-            key={JSON.stringify([context.user.id, context.organizationId])}
+            displayedOrganizationId={displayedOrganizationId}
+            key={displayedWorkspaceKey}
             label="GitHub"
             lang={lang}
             provider="github"
@@ -271,8 +276,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
-            displayedOrganizationId={context.organizationId}
-            key={JSON.stringify([context.user.id, context.organizationId])}
+            displayedOrganizationId={displayedOrganizationId}
+            key={displayedWorkspaceKey}
             label="Vercel"
             lang={lang}
             provider="vercel"
@@ -290,8 +295,8 @@ async function IntegrationsPage({
             </p>
             <OAuthConnectionControl
               canManage={canManage}
-              displayedOrganizationId={context.organizationId}
-              key={JSON.stringify([context.user.id, context.organizationId])}
+              displayedOrganizationId={displayedOrganizationId}
+              key={displayedWorkspaceKey}
               label={isArabic ? "ميتا وإنستغرام" : "Meta & Instagram"}
               lang={lang}
               provider="meta"
@@ -303,8 +308,8 @@ async function IntegrationsPage({
         return (
           <OAuthConnectionControl
             canManage={canManage}
-            displayedOrganizationId={context.organizationId}
-            key={JSON.stringify([context.user.id, context.organizationId])}
+            displayedOrganizationId={displayedOrganizationId}
+            key={displayedWorkspaceKey}
             label="LinkedIn"
             lang={lang}
             provider="linkedin"
