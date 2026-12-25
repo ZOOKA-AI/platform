@@ -116,7 +116,7 @@ This section is deliberately narrow, because it is the part most easily overstat
 
 - No on-device or in-browser inference. There is no WebLLM, transformers.js or WASM model in the
   repository.
-- The interactive chat route, `app/(chat)/api/chat/route.ts`, resolves models through
+- The interactive chat route, `app/api/chat/route.ts`, resolves models through
   `lib/ai/providers.ts` (gateway, Groq, Google). A self-hosted Ollama endpoint is reachable from
   the platform and agent configuration path, **not yet from the chat UI**. This is the single
   largest gap between the current product and a fully local deployment.
@@ -177,6 +177,8 @@ pnpm test:e2e     # 25 Playwright specs, needs the app and a database running
 Self-hosted install instead of local development: [docs/selfhosting/INSTALL.md](docs/selfhosting/INSTALL.md).
 
 ## Repository layout
+
+The shared tool registry, scoped Zekr bridge and instructions for adding a tool are in the [scoped agent guide](docs/scoped-agent.md).
 
 | Path | Contents |
 |---|---|

@@ -1,7 +1,7 @@
 import type { ToolExecutionOptions, ToolSet } from "ai";
-
 import { providerForTool } from "@/lib/agent/connector-status";
 import { actionForTool } from "@/lib/agent/permissions";
+import type { createRouteToolBudget } from "@/lib/ai/agent/route-scope";
 import {
   classifyToolOutput,
   type ExecutionLogEntry,
@@ -124,6 +124,13 @@ export function createExecutionLedger(
     context?: Record<string, string>;
     /** Enforce the server-created SDK step context before each chat tool callback. */
     enforceStepToolScope?: boolean;
+    /** One request-wide budget across all registered tools, including approval prompts and retries. */
+    toolCallBudget?: ReturnType<typeof createRouteToolBudget>;
+    /** Revalidate the signed principal and workspace before each dispatch, including read retries. */
+    authorizeExecution?: (
+      toolName: string
+    ) => Promise<boolean | "private_chat_required">;
+    language?: "ar" | "en";
     log?: Logger;
     /** Called after a call that succeeded, with its entry (never the payload). Must not throw. */
     onSuccess?: (entry: ExecutionLogEntry) => void;
@@ -141,6 +148,9 @@ export function createExecutionLedger(
 ) {
   const entries: ExecutionLogEntry[] = [];
   const log = options.log ?? defaultLogger;
+  const budget = options.toolCallBudget;
+  const takeCall = () => budget?.take() ?? true;
+  const reservedApprovalCalls = new Set<string>();
 
   function record(entry: ExecutionLogEntry) {
     entries.push(entry);
@@ -188,15 +198,38 @@ export function createExecutionLedger(
       const approval = definition.needsApproval;
       wrapped[name] = {
         ...definition,
-        ...((options.enforceStepToolScope || excluded) && approval
+        ...((options.enforceStepToolScope || excluded || budget) && approval
           ? {
               // An off-list call must return a refusal, never a prompt that could resume later.
-              needsApproval: (input: unknown, opts: ToolExecutionOptions) =>
-                allowed(opts.experimental_context) &&
-                !excluded?.(name, input) &&
-                (typeof approval === "function"
-                  ? approval(input, opts)
-                  : approval),
+              needsApproval: async (
+                input: unknown,
+                opts: ToolExecutionOptions
+              ) => {
+                if (
+                  !allowed(opts.experimental_context) ||
+                  excluded?.(name, input)
+                ) {
+                  return false;
+                }
+                const requiresApproval =
+                  typeof approval === "function"
+                    ? await approval(input, opts)
+                    : approval;
+                if (!requiresApproval) {
+                  return false;
+                }
+                if (budget) {
+                  const callId = String(opts.toolCallId);
+                  if (reservedApprovalCalls.has(callId)) {
+                    return true;
+                  }
+                  if (!takeCall()) {
+                    return false;
+                  }
+                  reservedApprovalCalls.add(callId);
+                }
+                return true;
+              },
             }
           : {}),
         execute: async (
@@ -207,9 +240,13 @@ export function createExecutionLedger(
           const userExcluded = excluded?.(name, input);
           const permitted =
             !userExcluded && allowed(callOptions?.experimental_context);
+          const callId = String(
+            callOptions?.toolCallId ?? `${name}-${started}`
+          );
+          const reserved = reservedApprovalCalls.delete(callId);
           const base = {
             executionId: executionId(started),
-            toolCallId: String(callOptions?.toolCallId ?? `${name}-${started}`),
+            toolCallId: callId,
             tool: name,
             startedAt: new Date(started).toISOString(),
             // Only the providerId field of the input is read, to name the provider.
@@ -218,19 +255,52 @@ export function createExecutionLedger(
             // Reaching execute for a gated tool means the SDK received the user's approval.
             approved: permitted && approval === true,
           };
-          if (!permitted) {
+          const stepAllowed = permitted;
+          const callAllowed = reserved || (stepAllowed && takeCall());
+          if (!stepAllowed || !callAllowed) {
             const output = {
               ok: false,
               state: "PERMISSION_DENIED",
               code: userExcluded
                 ? "tool_excluded_by_user"
-                : "step_tool_not_allowed",
+                : stepAllowed
+                  ? "tool_call_limit"
+                  : "step_tool_not_allowed",
               error: userExcluded
                 ? "The user excluded this tool or provider. Do not retry or substitute an external service."
-                : "This tool is unavailable on the current step.",
+                : stepAllowed
+                  ? "The request tool-call limit has been reached."
+                  : "This tool is unavailable on the current step.",
             };
             record({
               ...base,
+              approved: false,
+              ...describeOutput(output),
+              ...classifyToolOutput(output),
+              attempts: 0,
+              durationMs: Date.now() - started,
+            });
+            return withExecutionId(output, base.executionId);
+          }
+          const authorization = options.authorizeExecution
+            ? await options.authorizeExecution(name)
+            : true;
+          if (authorization !== true) {
+            const output = {
+              ok: false,
+              state: "PERMISSION_DENIED",
+              code:
+                authorization === "private_chat_required"
+                  ? "private_chat_required"
+                  : "tool_access_denied",
+              error:
+                authorization === "private_chat_required"
+                  ? "This tool requires a private chat."
+                  : "This tool is no longer authorized.",
+            };
+            record({
+              ...base,
+              approved: false,
               ...describeOutput(output),
               ...classifyToolOutput(output),
               attempts: 0,
@@ -245,6 +315,14 @@ export function createExecutionLedger(
             Boolean(
               (callOptions?.abortSignal as AbortSignal | undefined)?.aborted
             );
+          const allowRetry = async () => {
+            if (!takeCall()) {
+              return false;
+            }
+            return options.authorizeExecution
+              ? (await options.authorizeExecution(name)) === true
+              : true;
+          };
           let attempts = 1;
           const run = () =>
             (execute as (i: unknown, o: unknown) => unknown)(
@@ -263,7 +341,8 @@ export function createExecutionLedger(
               if (
                 !retryable ||
                 aborted() ||
-                !isTransientFailure({ error: message })
+                !isTransientFailure({ error: message }) ||
+                !(await allowRetry())
               ) {
                 throw firstError;
               }
@@ -287,7 +366,11 @@ export function createExecutionLedger(
                 ...describeOutput(output),
                 ...classifyToolOutput(output),
               };
-              if (first.status === "FAILED" && isTransientFailure(first)) {
+              if (
+                first.status === "FAILED" &&
+                isTransientFailure(first) &&
+                (await allowRetry())
+              ) {
                 await new Promise((resolve) =>
                   setTimeout(resolve, RETRY_DELAY_MS)
                 );
@@ -361,7 +444,7 @@ export function createExecutionLedger(
               connectorState: null,
               ...outcomeForError(message),
             });
-            throw error;
+            throw new Error(message);
           }
         },
       };

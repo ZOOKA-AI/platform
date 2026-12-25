@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { getPlatformOrphansBinding } from "@/lib/orphans/bridge-binding";
 
 const mediaPermissions = {
   key: "Permissions-Policy",
@@ -53,7 +54,7 @@ const nextConfig: NextConfig = {
           // Clickjacking protection: only this site may frame its own pages.
           // A full script/style CSP is deliberately not enforced here (GA,
           // Stripe and Vercel Analytics need an audited allowlist first).
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+
           {
             key: "Content-Security-Policy",
             value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
@@ -63,6 +64,19 @@ const nextConfig: NextConfig = {
             value: "strict-origin-when-cross-origin",
           },
           mediaPermissions,
+        ],
+      },
+      {
+        source: "/:path((?!orphansservice/assistant/?$).*)",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
+      },
+      {
+        source: "/orphansservice/assistant",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors ${getPlatformOrphansBinding()?.portalOrigin ?? "'none'"}; base-uri 'self'; object-src 'none'; form-action 'none'`,
+          },
         ],
       },
       // Next.js uses the last matching header value. Only chat pages with

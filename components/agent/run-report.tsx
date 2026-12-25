@@ -1,6 +1,7 @@
 "use client";
 
 import { type RunReport, STATUS_LABELS } from "@/lib/ai/execution-status";
+import { isPlatformToolName, platformToolLabels } from "@/lib/ai/platform-cards";
 import { unprovenCount } from "@/lib/proof/evidence";
 import { ExecutionStatusBadge } from "./tool-execution-card";
 
@@ -11,9 +12,11 @@ import { ExecutionStatusBadge } from "./tool-execution-card";
  */
 export function RunReportPanel({
   report,
+  lang = "ar",
   onRetryDraft,
 }: {
   report: RunReport;
+  lang?: "ar" | "en";
   onRetryDraft?: (draft: string) => void;
 }) {
   const failedTools = report.executions.filter(

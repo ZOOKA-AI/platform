@@ -7,12 +7,18 @@ import {
   stepCountIs,
   type TextStreamPart,
   type ToolSet,
+  type UIMessageStreamWriter,
 } from "ai";
 import { after } from "next/server";
 import { createResumableStreamContext } from "resumable-stream";
 import type { UserType } from "@/app/(auth)/auth";
+import {
+  type PostRequestBody,
+  postRequestBodySchema,
+} from "@/app/(chat)/api/chat/schema";
 import { agentModeLevel, enforceApprovals } from "@/lib/agent/permissions";
 import { progressGuard } from "@/lib/ai/agent/progress-guard";
+import { createRouteToolBudget } from "@/lib/ai/agent/route-scope";
 import { recoverUnknownTool } from "@/lib/ai/agent/unknown-tool-recovery";
 import {
   hasApprovedGoogleDriveCall,
@@ -86,6 +92,11 @@ import { createDocumentOutcome } from "@/lib/ai/stream/document-outcome";
 import { documentReceiptFilter } from "@/lib/ai/stream/document-receipt";
 import { holdToolStepText } from "@/lib/ai/stream/hold-tool-step-text";
 import { repairToolCallInput } from "@/lib/ai/tool-call-repair";
+import {
+  hasValidSupabaseIdentity,
+  matchesToolSession,
+} from "@/lib/ai/tool-session";
+import { createSharedAgentTools as createWorkspaceAgentTools } from "@/lib/ai/tools";
 import { createBrowserTools } from "@/lib/ai/tools/browser";
 import { createCommanderTools } from "@/lib/ai/tools/commander";
 import { createConnectorTools } from "@/lib/ai/tools/connectors";
@@ -159,6 +170,11 @@ import { isProductionEnvironment, isTestEnvironment } from "@/lib/constants";
 import { listAgentMemories } from "@/lib/db/agent-memory";
 import { pgError } from "@/lib/db/errors";
 import {
+  containsPrivateFile,
+  isPublicChatTool,
+  lockChatForPrivateSources,
+} from "@/lib/db/private-chat";
+import {
   claimToolApproval,
   createStreamId,
   deleteChatById,
@@ -206,7 +222,6 @@ import { classifyTurn } from "@/lib/saas/turn-usage";
 import type { ChatMessage } from "@/lib/types";
 import { convertToUIMessages, generateUUID } from "@/lib/utils";
 import { uuidSchema as idSchema } from "@/lib/validation/chat";
-import { type PostRequestBody, postRequestBodySchema } from "./schema";
 
 /**
  * Hard ceiling for one assistant turn.
@@ -284,8 +299,15 @@ async function POSTImpl(
   // and must get 401 rather than a 400 that describes our validation rules.
   // `/api/chat` is session-only; anonymous visitors use `/api/demo-chat`.
   const workspaceContext = await getWorkspaceContext();
-  if (!workspaceContext) {
+  if (
+    !workspaceContext ||
+    !(await hasValidSupabaseIdentity(request, workspaceContext.session.user.id))
+  ) {
     return new ChatbotError("unauthorized:chat").toResponse();
+  }
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) {
+    return new ChatbotError("forbidden:chat").toResponse();
   }
 
   try {
@@ -316,6 +338,10 @@ async function POSTImpl(
 
   try {
     const lang = await getLang();
+    const { id, selectedVisibilityType, agentMode } = requestBody;
+    const { session } = workspaceContext;
+    let { message, messages, history } = requestBody;
+
     const missingProviderMessage = getMissingModelProviderMessage(lang, {
       aiGatewayApiKey: process.env.AI_GATEWAY_API_KEY,
       geminiApiKey: process.env.GEMINI_API_KEY,
@@ -329,12 +355,10 @@ async function POSTImpl(
         missingProviderMessage
       ).toResponse();
     }
-    const { id, selectedVisibilityType, agentMode } = requestBody;
     let { selectedChatModel } = requestBody;
     const requestedSelection = selectedChatModel;
     selectedChatModel = normalizeModelId(selectedChatModel);
     const retiredSelection = isRetiredOpenAISelection(requestedSelection);
-    let { message, messages, history } = requestBody;
 
     // Routing: "route:<mode>" asks the router to pick; a concrete id is the user's manual choice
     // and is kept as is. Automatic admission uses the workspace's actual entitlement below.
@@ -440,7 +464,6 @@ async function POSTImpl(
     if (!agentMode && hasApprovedGoogleDriveCall(messages)) {
       return new ChatbotError("forbidden:chat").toResponse();
     }
-    const { session } = workspaceContext;
     const isToolApprovalFlow = Boolean(messages?.length);
 
     const userType: UserType = session.user.type;
@@ -519,6 +542,7 @@ async function POSTImpl(
       messagesFromDb = await getMessagesByChatId({
         id,
         organizationId: workspaceContext.organizationId,
+        viewerId: session.user.id,
       });
     }
 
@@ -901,6 +925,33 @@ async function POSTImpl(
         })
       : {};
     // The visible plan of a multi-step task (no side effects), offered with the Agent tools.
+    const privateOwnerChat =
+      (chat?.visibility ?? selectedVisibilityType) === "private" &&
+      (!chat || chat.userId === session.user.id);
+    const markPrivateSources = () =>
+      lockChatForPrivateSources(
+        id,
+        workspaceContext.organizationId,
+        session.user.id
+      );
+    if (
+      uiMessages.some(
+        (turn) =>
+          Array.isArray(turn.parts) && turn.parts.some(containsPrivateFile)
+      ) &&
+      (!privateOwnerChat || !(await markPrivateSources()))
+    ) {
+      return new ChatbotError("forbidden:chat").toResponse();
+    }
+    const workspaceAgentTools =
+      agentAccessAuthorized && privateOwnerChat && userType !== "guest"
+        ? createWorkspaceAgentTools({
+            routeScope: "/",
+            organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
+            chatId: id,
+          })
+        : {};
     const taskPlanTools = agentAccessAuthorized ? createTaskPlanTools() : {};
     const connectorTools = agentAccessAuthorized
       ? createConnectorTools(workspaceContext.organizationId, session.user.id, {
@@ -985,15 +1036,154 @@ async function POSTImpl(
       )
     );
 
+    // Artifact tools capture the writer when they are registered. It is
+    // attached after the request transaction commits, before tools can execute.
+    let committedWriter: UIMessageStreamWriter<ChatMessage>;
+    const dataStream: UIMessageStreamWriter<ChatMessage> = {
+      write: (chunk) => committedWriter.write(chunk),
+      merge: (stream) => committedWriter.merge(stream),
+      get onError() {
+        return committedWriter?.onError;
+      },
+    };
+    // Every tool that acts outside ZOOKA (mail, posts, messages, invites, workflow runs,
+    // commits) waits for the user's approval of that one call; a model-supplied
+    // `approved: true` is not an approval.
+    const approvalGate = enforceApprovals({
+      // Real work, not narration: these can queue a task and read its true
+      // state, and they give the model no way to declare anything finished.
+      ...createCommanderTools({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+        canManage: ["owner", "admin"].includes(String(workspaceContext.role)),
+      }),
+      // Creating and reading launch plans. No tool here advances a step, so the
+      // model cannot claim a business was launched when a plan was merely written.
+      ...createLaunchTools({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+        canManage: ["owner", "admin"].includes(String(workspaceContext.role)),
+      }),
+      getWeather,
+      // Produces a real .docx/.pdf/.xlsx from finished work and stores it under the
+      // workspace prefix; the URL it returns is the only proof a file exists.
+      // ZOOKA Computer: offered only while the owner has switched it on (usage-billed).
+      // Gated like the other billed agent tools: the workspace must be entitled to agent runs
+      // this turn (agent_run reservation), not only have the feature switched on.
+      ...(computerEnabled() && agentAccessAuthorized
+        ? {
+            runCode: createRunCode({
+              organizationId: workspaceContext.organizationId,
+              userId: session.user.id,
+            }),
+          }
+        : {}),
+      exportDocument: createExportDocument({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      ...createDocumentTools({
+        session,
+        dataStream,
+        requestSignal: request.signal,
+        requestText: routingText,
+      }),
+      requestSuggestions: requestSuggestions({ session, dataStream }),
+      searchWeb: createWebSearch({
+        userId: session.user.id,
+        organizationId: workspaceContext.organizationId,
+      }),
+      readUrl: createReadUrl({
+        userId: session.user.id,
+        organizationId: workspaceContext.organizationId,
+      }),
+      generateImage: createGenerateImage({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      generateVideo: createGenerateVideo({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      getVideoGenerationStatus: createGetVideoGenerationStatus({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      getImageGenerationStatus: createGetImageGenerationStatus({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      cancelVideoGeneration: createCancelVideoGeneration({
+        organizationId: workspaceContext.organizationId,
+        userId: session.user.id,
+      }),
+      saveMemory: createSaveMemory({
+        userId: session.user.id,
+        organizationId: workspaceContext.organizationId,
+      }),
+      ...(supportsTools
+        ? {
+            load_skill: createLoadSkill(
+              workspaceContext.organizationId,
+              session.user.id
+            ),
+          }
+        : {}),
+      ...googleDriveTools,
+      ...gmailTools,
+      ...calendarTools,
+      ...n8nTools,
+      ...githubTools,
+      ...xTools,
+      ...instagramTools,
+      ...facebookTools,
+      ...linkedInTools,
+      ...snapchatTools,
+      ...telegramAdsTools,
+      ...telegramBotTools,
+      ...emailRoutingTools,
+      ...googleAdsTools,
+      ...integrationSetupTools,
+      ...connectorTools,
+      ...taskPlanTools,
+      ...connectorStatusTools,
+      ...platformTools,
+      ...workspaceAgentTools,
+      ...browserTools,
+    });
+    if (approvalGate.tightened.length > 0) {
+      console.info(
+        JSON.stringify({
+          event: "agent_approval_gate",
+          chatId: id,
+          tools: approvalGate.tightened,
+        })
+      );
+    }
+    // A message naming several connector families gets only those families plus the
+    // multi-step core. With every family exposed at once a small model answered a
+    // three-connector request with a fill-in-the-blank template and zero tool calls
+    // (production 2026-11-29); single-family and general requests keep the full set.
     // Workspace memory loads once per request; a failure returns [] and the
     // reply still streams normally.
-    const agentMemory = await listAgentMemories({
-      limit: 10,
-      organizationId: workspaceContext.organizationId,
-    });
-    const skillsPrompt = supportsTools
-      ? await workspaceSkillsPrompt(workspaceContext.organizationId)
-      : "";
+    let agentMemory = privateOwnerChat
+      ? await listAgentMemories({
+          limit: 10,
+          organizationId: workspaceContext.organizationId,
+        })
+      : [];
+    let skillsPrompt =
+      privateOwnerChat && supportsTools
+        ? await workspaceSkillsPrompt(workspaceContext.organizationId)
+        : "";
+
+    if (
+      (agentMemory.length > 0 || skillsPrompt) &&
+      !(await markPrivateSources())
+    ) {
+      agentMemory = [];
+      skillsPrompt = "";
+    }
 
     // Set by onError, read by onFinish: a turn whose model failed before producing
     // any output must not be billed as a chat message (see lib/saas/turn-usage.ts).
@@ -1174,12 +1364,13 @@ async function POSTImpl(
     let replySaveFailed = false;
     const stream = createUIMessageStream({
       originalMessages: isToolApprovalFlow ? uiMessages : undefined,
-      execute: async ({ writer: dataStream }) => {
+      execute: async ({ writer }) => {
         // The SDK starts execute eagerly. Wait for the request transaction's
         // actual COMMIT before starting either the reply model or title model.
         if (!(await admissionCommitted)) {
           return;
         }
+        committedWriter = writer;
         const titlePromise = titleMessage
           ? generateChatTitle(titleMessage).catch(() => {
               console.error("Failed to generate chat title");
@@ -1195,8 +1386,32 @@ async function POSTImpl(
         }
         // Every exposed tool is wrapped once: each call is logged and recorded, and the record
         // is what the chat shows - not the model's account of what it did.
+        const toolCallBudget = createRouteToolBudget("/");
         const ledger = createExecutionLedger({
+          toolCallBudget,
           enforceStepToolScope: true,
+          authorizeExecution: async (toolName) => {
+            const current = await getWorkspaceContext();
+            if (
+              !matchesToolSession(workspaceContext, current) ||
+              !(await hasValidSupabaseIdentity(request, session.user.id))
+            ) {
+              return false;
+            }
+            if (isPublicChatTool(toolName)) {
+              return true;
+            }
+            const locked =
+              privateOwnerChat &&
+              (await runInTenantPhase(
+                {
+                  organizationId: workspaceContext.organizationId,
+                  userId: session.user.id,
+                },
+                markPrivateSources
+              ));
+            return locked ? true : "private_chat_required";
+          },
           context: {
             chatId: id,
             userId: session.user.id,
@@ -1365,6 +1580,7 @@ async function POSTImpl(
           ...taskPlanTools,
           ...connectorStatusTools,
           ...platformTools,
+          ...workspaceAgentTools,
           ...browserTools,
         });
         if (approvalGate.tightened.length > 0) {
@@ -1376,13 +1592,20 @@ async function POSTImpl(
             })
           );
         }
+        const exposedTools: ToolSet = privateOwnerChat
+          ? approvalGate.tools
+          : Object.fromEntries(
+              Object.entries(approvalGate.tools).filter(([name]) =>
+                isPublicChatTool(name)
+              )
+            );
         const exclusions = toolExclusions(
           exclusionText,
-          Object.keys(approvalGate.tools),
+          Object.keys(exposedTools),
           turnText !== exclusionText
         );
         const tools: ToolSet = ledger.wrapTools(
-          approvalGate.tools,
+          exposedTools,
           exclusions.excluded
         );
 

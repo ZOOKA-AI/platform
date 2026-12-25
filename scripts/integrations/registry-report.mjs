@@ -89,11 +89,78 @@ export function readToolCoverage() {
   const coverage = new Map();
   for (const file of files) {
     const source = readFileSync(join(dir, file), "utf8");
-    const tools = (source.match(/tool\(\{/g) ?? []).length;
+    const tools = (source.match(/\btool\s*\(\s*\{/g) ?? []).length;
     const name = file.replace(/\.ts$/, "");
     coverage.set(name, tools);
   }
   return coverage;
+}
+
+const TOOL_HELPERS = new Map([
+  ["exclusions", "Selects request tools and excludes unavailable actions."],
+  ["focus", "Selects the tool families available to a turn."],
+  [
+    "orphans-workflow-authority",
+    "Binds workflow authority to the isolated route.",
+  ],
+  [
+    "scoped-contracts",
+    "Defines the validated contracts for scoped service tools.",
+  ],
+  [
+    "verified-partner-source",
+    "Validates source material for partner workflows.",
+  ],
+  [
+    "workflow-notification",
+    "Validates enrolled workflow delivery and cost evidence.",
+  ],
+]);
+
+// These registrations are shared by the two route factories, except for each
+// route's document source. The integration test checks both live factories.
+const SCOPED_TOOLS = [
+  { name: "query_supabase_records", file: "account-records" },
+  { name: "create_or_update_booking", file: "account-records" },
+  {
+    name: "search_knowledge_base",
+    file: "knowledge-base-search",
+    routes: ["/"],
+  },
+  {
+    name: "retrieve_verified_sources",
+    file: "verified-sources",
+    routes: ["/orphansservice"],
+  },
+  { name: "present_structured_summary", file: "index" },
+  {
+    name: "list_approved_n8n_workflows",
+    file: "workflow-automation",
+    provider: "n8n",
+  },
+  {
+    name: "trigger_n8n_workflow",
+    file: "workflow-automation",
+    provider: "n8n",
+  },
+  { name: "mcp_client", file: "workflow-automation" },
+];
+
+function readScopedTools() {
+  const permissionSource = read("lib/agent/permissions.ts");
+  return SCOPED_TOOLS.map((registration) => {
+    const value = permissionSource.match(
+      new RegExp(`^\\s+${registration.name}:\\s*"([A-Z]+)",`, "m")
+    )?.[1];
+    if (!value) {
+      throw new Error(`Missing explicit permission for ${registration.name}`);
+    }
+    return {
+      ...registration,
+      routes: registration.routes ?? ["/", "/orphansservice"],
+      action: value,
+    };
+  });
 }
 
 const TOOL_TO_PROVIDER = {
@@ -120,7 +187,19 @@ export function buildRegistry() {
   const adConnectors = readAdConnectorIds();
   const tokenProviders = readTokenProviderIds();
   const oauth = readOAuthIds();
-  const tools = readToolCoverage();
+  const coverage = readToolCoverage();
+  for (const name of TOOL_HELPERS.keys()) {
+    if (coverage.get(name) !== 0) {
+      throw new Error(`Tool helper declaration is stale: ${name}`);
+    }
+  }
+  for (const [name, count] of coverage) {
+    if (count === 0 && !TOOL_HELPERS.has(name)) {
+      throw new Error(`Classify tool module ${name} as a helper`);
+    }
+  }
+  const tools = new Map([...coverage].filter(([, count]) => count > 0));
+  const scopedTools = readScopedTools();
 
   const rows = providers.map((provider) => {
     const paths = [];
@@ -148,11 +227,28 @@ export function buildRegistry() {
       (total, name) => total + tools.get(name),
       0
     );
+    const scopedToolFiles = scopedTools
+      .filter((tool) => tool.provider === provider.id)
+      .map((tool) => tool.file);
 
-    return { ...provider, paths, tools: toolCount, toolFiles };
+    return {
+      ...provider,
+      paths,
+      tools: toolCount,
+      toolFiles: [...new Set([...toolFiles, ...scopedToolFiles])],
+    };
   });
 
-  return { rows, connectors, adConnectors, tokenProviders, oauth, tools };
+  return {
+    rows,
+    connectors,
+    adConnectors,
+    tokenProviders,
+    oauth,
+    tools,
+    helpers: TOOL_HELPERS,
+    scopedTools,
+  };
 }
 
 export function renderMarkdown(registry) {

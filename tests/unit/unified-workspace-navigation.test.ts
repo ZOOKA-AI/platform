@@ -15,6 +15,7 @@ import {
   workspaceNavigation,
   workspaceNavigationFor,
 } from "@/lib/navigation";
+import { ORPHANS_WIDGET_PATH } from "@/lib/orphans/widget-route";
 
 describe("unified workspace navigation", () => {
   it("uses the same ordered source for the sidebar and the mobile bar", () => {
@@ -206,6 +207,10 @@ describe("unified workspace navigation", () => {
     expect(isWorkspaceNavigationPath("/workspace/projects")).toBe(true);
     expect(isWorkspaceNavigationPath("/pricing")).toBe(false);
     expect(isWorkspaceNavigationPath("/about")).toBe(false);
+    expect(isWorkspaceNavigationPath(ORPHANS_WIDGET_PATH)).toBe(false);
+    expect(
+      workspaceNavigation.some(({ href }) => href === ORPHANS_WIDGET_PATH)
+    ).toBe(false);
   });
 
   it("links the public status page through the bilingual site footer", () => {
@@ -253,7 +258,7 @@ describe("unified workspace navigation", () => {
 });
 
 describe("no orphaned app pages", () => {
-  it("every non-marketing static app page is reachable from the unified navigation", () => {
+  it("every static workspace page is reachable from the unified navigation", () => {
     const appDirectory = resolve(process.cwd(), "app");
     const pageFiles = (directory: string): string[] =>
       readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -264,6 +269,8 @@ describe("no orphaned app pages", () => {
             ? [path]
             : [];
       });
+    // These dedicated iframe entry points are delivered by their embedding sites.
+    const embeddedRoutes = new Set(["/embed", ORPHANS_WIDGET_PATH]);
     const marketingRoutes = [
       "/about",
       "/ar",
@@ -272,7 +279,6 @@ describe("no orphaned app pages", () => {
       "/contact",
       "/cookies",
       "/developer",
-      "/embed",
       "/lp",
       "/partners",
       "/pricing",
@@ -298,6 +304,7 @@ describe("no orphaned app pages", () => {
       .filter(
         ({ file, route }) =>
           !file.split("/").includes("(auth)") &&
+          !embeddedRoutes.has(route) &&
           !route.split("/").some((segment) => segment.includes("[")) &&
           !marketingRoutes.some(
             (prefix) => route === prefix || route.startsWith(`${prefix}/`)

@@ -3,10 +3,15 @@ import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ToolUIPart } from "ai";
 import { useState } from "react";
 import { mergeRunReports, type RunReport } from "@/lib/ai/execution-status";
+import { platformToolFromPart } from "@/lib/ai/platform-cards";
 import { formatCompletedAssistantText } from "@/lib/assistant-response-text";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
+import {
+  ExpiredToolApproval,
+  PlatformToolPart,
+} from "./agent/platform-tool-part";
 import { RunReportPanel } from "./agent/run-report";
 import { TaskProgressCard } from "./agent/task-progress-card";
 import { ToolExecutionCard } from "./agent/tool-execution-card";
@@ -47,6 +52,8 @@ const PurePreviewMessage = ({
   regenerate,
   isReadonly,
   onRetryDraft,
+  lang,
+  isLatest,
   requiresScrollPadding: _requiresScrollPadding,
 }: {
   addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
@@ -57,6 +64,8 @@ const PurePreviewMessage = ({
   setMessages: UseChatHelpers<ChatMessage>["setMessages"];
   regenerate: UseChatHelpers<ChatMessage>["regenerate"];
   isReadonly: boolean;
+  lang: "ar" | "en";
+  isLatest: boolean;
   onRetryDraft?: (draft: string) => void;
   requiresScrollPadding: boolean;
 }) => {
@@ -78,6 +87,7 @@ const PurePreviewMessage = ({
   );
 
   useDataStream();
+  const canRespondToApproval = isLatest && !isReadonly && !isLoading;
 
   return (
     <div
@@ -132,6 +142,32 @@ const PurePreviewMessage = ({
           {message.parts?.map((part, index) => {
             const { type } = part;
             const key = `message-${message.id}-part-${index}`;
+
+            const platformTool = platformToolFromPart(part);
+            if (platformTool) {
+              return message.role === "assistant" ? (
+                <PlatformToolPart
+                  approvalExpired={!isLatest}
+                  isLoading={isLoading}
+                  isReadonly={!canRespondToApproval}
+                  key={key}
+                  lang={lang}
+                  name={platformTool}
+                  part={part as Parameters<typeof PlatformToolPart>[0]["part"]}
+                  respond={addToolApprovalResponse}
+                />
+              ) : null;
+            }
+
+            if (
+              message.role === "assistant" &&
+              !isLatest &&
+              (type.startsWith("tool-") || type === "dynamic-tool") &&
+              "state" in part &&
+              part.state === "approval-requested"
+            ) {
+              return <ExpiredToolApproval key={key} lang={lang} />;
+            }
 
             if (type === "reasoning") {
               const hasContent = part.text?.trim().length > 0;
@@ -515,6 +551,7 @@ const PurePreviewMessage = ({
                         <ToolInput input={githubPart.input as never} />
                       )}
                       {githubPart.state === "approval-requested" &&
+                        canRespondToApproval &&
                         approvalId && (
                           <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
                             <button
@@ -653,35 +690,37 @@ const PurePreviewMessage = ({
                         state === "approval-requested") && (
                         <ToolInput input={part.input} />
                       )}
-                      {state === "approval-requested" && approvalId && (
-                        <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
-                          <button
-                            className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md px-3 py-1.5 text-sm transition-colors"
-                            onClick={() => {
-                              addToolApprovalResponse({
-                                id: approvalId,
-                                approved: false,
-                                reason: "User denied weather lookup",
-                              });
-                            }}
-                            type="button"
-                          >
-                            Deny
-                          </button>
-                          <button
-                            className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-sm transition-colors"
-                            onClick={() => {
-                              addToolApprovalResponse({
-                                id: approvalId,
-                                approved: true,
-                              });
-                            }}
-                            type="button"
-                          >
-                            Allow
-                          </button>
-                        </div>
-                      )}
+                      {state === "approval-requested" &&
+                        canRespondToApproval &&
+                        approvalId && (
+                          <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
+                            <button
+                              className="text-muted-foreground hover:bg-muted hover:text-foreground rounded-md px-3 py-1.5 text-sm transition-colors"
+                              onClick={() => {
+                                addToolApprovalResponse({
+                                  id: approvalId,
+                                  approved: false,
+                                  reason: "User denied weather lookup",
+                                });
+                              }}
+                              type="button"
+                            >
+                              Deny
+                            </button>
+                            <button
+                              className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-sm transition-colors"
+                              onClick={() => {
+                                addToolApprovalResponse({
+                                  id: approvalId,
+                                  approved: true,
+                                });
+                              }}
+                              type="button"
+                            >
+                              Allow
+                            </button>
+                          </div>
+                        )}
                     </ToolContent>
                   </Tool>
                 </div>

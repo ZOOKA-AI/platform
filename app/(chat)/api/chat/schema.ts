@@ -21,7 +21,7 @@ const partSchema = z.discriminatedUnion("type", [
   filePartSchema,
 ]);
 
-const userMessageSchema = z.object({
+export const userMessageSchema = z.object({
   id: z.string().uuid(),
   role: z.enum(["user"]),
   parts: z.array(partSchema).max(8),
@@ -30,11 +30,25 @@ const userMessageSchema = z.object({
 // For tool approval flows, we accept all messages (more permissive schema).
 // Permissive is not unbounded: every field below carries a ceiling, because this
 // payload is forwarded to a paid model call.
-const messageSchema = z.object({
-  id: z.string().max(64),
-  role: z.enum(["user", "assistant", "system", "tool", "data"]),
-  parts: z.array(z.any()).max(20),
-});
+const messageSchema = z
+  .object({
+    id: z.string().max(64),
+    role: z.enum(["user", "assistant", "system", "tool", "data"]),
+    parts: z.array(z.any()).max(20),
+  })
+  .superRefine((message, ctx) => {
+    // Only a real user turn can be appended to the server's rebuilt approval history.
+    if (
+      message.role === "user" &&
+      !userMessageSchema.safeParse(message).success
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["parts"],
+        message: "Invalid user message",
+      });
+    }
+  });
 
 /**
  * A ceiling on everything that can reach the model in one request.
@@ -83,6 +97,14 @@ export const postRequestBodySchema = z
     agentMode: z.boolean().default(false),
   })
   .superRefine((body, ctx) => {
+    if (!body.message && !body.messages?.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["message"],
+        message: "a new message or approval history is required",
+      });
+    }
+
     const total =
       textOf(body.message?.parts) +
       (body.messages ?? []).reduce(

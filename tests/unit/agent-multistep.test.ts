@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const ROUTE = readFileSync(
-  join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+  join(process.cwd(), "app/api/chat/route.ts"),
   "utf8"
 );
 

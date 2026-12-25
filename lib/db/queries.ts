@@ -33,6 +33,10 @@ import {
 import type { Attribution } from "@/lib/growth/attribution";
 import { ChatbotError } from "../errors";
 import { defaultWorkspaceNameForEmail } from "../workspace-name";
+import {
+  type ChatApprovalTransition,
+  chatApprovalTransition,
+} from "./chat-approval-transition";
 import { primaryDatabaseUrl } from "./connection-policy";
 import { accountDatabaseError } from "./diagnostics";
 import { pgError } from "./errors";
@@ -1191,7 +1195,10 @@ export async function getChatsByOrganizationId({
   try {
     const extendedLimit = limit + 1;
     const visibleToUser = and(
-      or(eq(chat.userId, userId), eq(chat.visibility, "public")),
+      or(
+        eq(chat.userId, userId),
+        and(eq(chat.visibility, "public"), sql`not "Chat"."privateSources"`)
+      ),
       isNull(chat.deletedAt)
     );
 
@@ -1487,13 +1494,22 @@ export async function updateMessage({
   }
 }
 
+export async function replaceChatApprovalPart(args: ChatApprovalTransition) {
+  const [row] = await db.execute<{ parts: unknown[] }>(
+    chatApprovalTransition(args)
+  );
+  return row?.parts ?? null;
+}
+
 export async function getMessagesByChatId({
   id,
   organizationId,
+  viewerId,
   latestOnly = false,
 }: {
   id: string;
   organizationId: string;
+  viewerId: string;
   latestOnly?: boolean;
 }) {
   try {
@@ -1512,7 +1528,15 @@ export async function getMessagesByChatId({
       .from(message)
       .innerJoin(chat, eq(message.chatId, chat.id))
       .where(
-        and(eq(message.chatId, id), eq(chat.organizationId, organizationId))
+        and(
+          eq(message.chatId, id),
+          eq(chat.organizationId, organizationId),
+          isNull(chat.deletedAt),
+          or(
+            eq(chat.userId, viewerId),
+            and(eq(chat.visibility, "public"), sql`not "Chat"."privateSources"`)
+          )
+        )
       )
       .orderBy(latestOnly ? desc(message.createdAt) : asc(message.createdAt));
     return await (latestOnly ? query.limit(1) : query);
@@ -1987,16 +2011,28 @@ export async function updateChatVisibilityById({
   chatId,
   visibility,
   organizationId,
+  userId,
 }: {
   chatId: string;
   visibility: "private" | "public";
   organizationId: string;
+  userId: string;
 }) {
   try {
-    return await db
+    const rows = await db
       .update(chat)
       .set({ visibility })
-      .where(and(eq(chat.id, chatId), eq(chat.organizationId, organizationId)));
+      .where(
+        and(
+          eq(chat.id, chatId),
+          eq(chat.organizationId, organizationId),
+          eq(chat.userId, userId),
+          isNull(chat.deletedAt),
+          visibility === "public" ? sql`not "Chat"."privateSources"` : undefined
+        )
+      )
+      .returning({ id: chat.id });
+    return rows.length > 0;
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",

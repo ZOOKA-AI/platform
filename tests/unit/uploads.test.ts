@@ -56,3 +56,16 @@ describe("uploadErrorMessage", () => {
     expect(uploadErrorMessage("too_large", en)).toContain("MB");
   });
 });
+
+it.each(["ar", "en"])(
+  "chat upload errors do not promise text attachments (%s)",
+  (lang) => {
+    const request = new Request("https://fixture.test", {
+      headers: { cookie: `zooka_lang=${lang}` },
+    });
+    const message = uploadErrorMessage("unsupported_type", request);
+    expect(message).toContain("PNG");
+    expect(message).toContain("JPEG");
+    expect(message).not.toMatch(/TXT|Markdown/);
+  }
+);

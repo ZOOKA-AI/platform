@@ -12,12 +12,15 @@ import { uuidSchema } from "@/lib/validation/chat";
 
 const mocks = vi.hoisted(() => ({
   enabled: vi.fn(),
+  missingProvider: vi.fn(),
+  modelSupportsTools: vi.fn(),
   create: vi.fn(),
   saveChat: vi.fn(),
   saveMessages: vi.fn(),
   createStreamId: vi.fn(),
   startStream: vi.fn(),
   updateMessage: vi.fn(),
+  transition: vi.fn(),
   title: vi.fn(),
   model: vi.fn(),
   language: vi.fn(),
@@ -66,6 +69,19 @@ vi.mock("@/lib/auth/workspace", () => ({
     session: { user: { id: "user-1", type: "regular" } },
   }),
 }));
+vi.mock("@/lib/ai/tool-session", () => ({
+  hasValidSupabaseIdentity: async () => true,
+  matchesToolSession: () => true,
+}));
+vi.mock("@/lib/db/private-chat", () => ({
+  containsPrivateFile: (part: { type?: string }) =>
+    ["file", "image", "source-document"].includes(part.type ?? ""),
+  isPublicChatTool: (name: string) =>
+    ["getWeather", "searchWeb", "readUrl", "listConnectorMatrix"].includes(
+      name
+    ),
+  lockChatForPrivateSources: async () => true,
+}));
 vi.mock("@/lib/notifications/push-server", () => ({
   notifyReply: mocks.notify,
 }));
@@ -85,6 +101,7 @@ vi.mock("@/lib/db/queries", () => ({
   saveChat: mocks.saveChat,
   saveMessages: mocks.saveMessages,
   updateMessage: mocks.updateMessage,
+  replaceChatApprovalPart: mocks.transition,
   updateChatTitleById: vi.fn(),
   createStreamId: mocks.createStreamId,
   deleteChatById: vi.fn(),
@@ -114,7 +131,7 @@ vi.mock("@/lib/ai/models", () => ({
   ]),
   chatModels: [{ id: "chat-model" }],
   paidModelIds: new Set(["openai/gpt-6-luna"]),
-  modelSupportsTools: () => mocks.metered,
+  modelSupportsTools: mocks.modelSupportsTools,
   normalizeModelId: (id: string) =>
     id === "openai/gpt-5-mini" ? "openai/gpt-6-luna" : id,
   DEFAULT_CHAT_MODEL: "openai/gpt-4.1-mini",
@@ -123,7 +140,7 @@ vi.mock("@/lib/ai/model-availability", () => ({
   unavailableModelIds: () => [],
 }));
 vi.mock("@/lib/ai/provider-diagnostics", () => ({
-  getMissingModelProviderMessage: () => null,
+  getMissingModelProviderMessage: mocks.missingProvider,
   describeModelProviderFailure: () => "error",
   logModelProviderFailure: vi.fn(),
 }));
@@ -235,6 +252,8 @@ const post = (body: object) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.modelSupportsTools.mockReset().mockImplementation(() => mocks.metered);
+  mocks.missingProvider.mockReset().mockReturnValue(undefined);
   mocks.saveMessages.mockReset();
   mocks.settle.mockReset();
   mocks.serveExact.mockReset().mockReturnValue(false);
@@ -267,8 +286,45 @@ beforeEach(() => {
   });
 });
 
+it.each(["private", "public"] as const)(
+  "exposes only permitted tools to the model in a %s chat",
+  async (visibility) => {
+    const { POST } = await import("@/app/api/chat/route");
+    mocks.metered = true;
+    mocks.tenantOn = true;
+    mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility });
+    const response = await POST(post({ agentMode: true, message: message() }));
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(mocks.model).toHaveBeenCalledOnce();
+    const tools = mocks.model.mock.calls[0][0].tools;
+    expect(tools).toHaveProperty("getWeather");
+    if (visibility === "private") {
+      expect(tools).toHaveProperty("search_knowledge_base");
+      expect(tools).toHaveProperty("query_supabase_records");
+    } else {
+      expect(Object.keys(tools)).toEqual(
+        expect.not.arrayContaining([
+          "search_knowledge_base",
+          "query_supabase_records",
+        ])
+      );
+      expect(
+        Object.keys(tools).every((name) =>
+          [
+            "getWeather",
+            "searchWeb",
+            "readUrl",
+            "listConnectorMatrix",
+          ].includes(name)
+        )
+      ).toBe(true);
+    }
+  }
+);
+
 it("refuses an automatic turn before quota, title or model execution if no selectable model qualifies", async () => {
-  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const { POST } = await import("@/app/api/chat/route");
   const response = await POST(
     post({ selectedChatModel: "route:auto", message: message() })
   );
@@ -283,7 +339,7 @@ it("refuses an automatic turn before quota, title or model execution if no selec
 it.each(["tool-calls", "stop"])(
   "sends reply push only for a completed private reply (finish=%s)",
   async (finishReason) => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.model.mockReturnValue({
       toUIMessageStream: () =>
         (async function* () {
@@ -326,7 +382,7 @@ it.each(["tool-calls", "stop"])(
 it("uses the same valid UUID for the Stream row and the resumable Redis stream", async () => {
   vi.stubEnv("REDIS_URL", "redis://example.invalid");
   try {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     const response = await POST(post({ message: message() }));
     expect(response.status).toBe(200);
     const body = await response.text();
@@ -349,7 +405,7 @@ it("uses the same valid UUID for the Stream row and the resumable Redis stream",
 });
 
 it("reserves and settles the admitted model for a saved Mini chat", async () => {
-  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const { POST } = await import("@/app/api/chat/route");
   const selected = "google/gemini-2.5-flash-lite";
   const requested = "openai/gpt-5-mini";
   mocks.serveExact.mockImplementation((name: string) => name === selected);
@@ -393,7 +449,7 @@ it("reserves and settles the admitted model for a saved Mini chat", async () => 
 it.each(["openai/gpt-5-mini", "openai/gpt-6-luna"])(
   "refuses %s before reserving when no eligible model is available",
   async (selectedChatModel) => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     const response = await POST(
       post({ selectedChatModel, message: message() })
     );
@@ -406,7 +462,7 @@ it.each(["openai/gpt-5-mini", "openai/gpt-6-luna"])(
 );
 
 it("reports recorded usage at catalog price without claiming a settled charge", async () => {
-  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const { POST } = await import("@/app/api/chat/route");
   const response = await POST(
     post({ selectedChatModel: "openai/gpt-4.1-mini", message: message() })
   );
@@ -428,7 +484,7 @@ it("reports recorded usage at catalog price without claiming a settled charge", 
 it.each([true, false])(
   "two simultaneous approval requests dispatch and meter at most once (approved=%s)",
   async (approved) => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.metered = true;
     mocks.tenantOn = true;
     mocks.chat.mockResolvedValue({
@@ -604,7 +660,7 @@ it.each([true, false])(
 );
 
 it("keeps a prior approval in the UI but out of the SDK when a new call is denied", async () => {
-  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const { POST } = await import("@/app/api/chat/route");
   mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
   const old = {
     type: "tool-counter",
@@ -657,7 +713,7 @@ it("keeps a prior approval in the UI but out of the SDK when a new call is denie
 });
 
 it("commits a prior plain denial without resuming it or waiving the subsequent user charge", async () => {
-  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const { POST } = await import("@/app/api/chat/route");
   const pending = {
     type: "tool-counter",
     toolCallId: "first",
@@ -692,7 +748,7 @@ it("commits a prior plain denial without resuming it or waiving the subsequent u
 });
 
 it("voids the Agent run when a new turn after a saved denial fails before output", async () => {
-  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const { POST } = await import("@/app/api/chat/route");
   mocks.metered = true;
   mocks.tenantOn = true;
   mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
@@ -742,7 +798,7 @@ it("voids the Agent run when a new turn after a saved denial fails before output
 it("charges a new user message sent with the full approval history (no quota bypass)", async () => {
   // Before this, any request carrying `messages` skipped the reservation, so a new turn sent in
   // that shape got a full reply at zero units (independent review of #560, finding 1).
-  const { POST } = await import("@/app/(chat)/api/chat/route");
+  const { POST } = await import("@/app/api/chat/route");
   mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "private" });
   mocks.prior.mockResolvedValue([
     {
@@ -788,7 +844,7 @@ it("charges a new user message sent with the full approval history (no quota byp
 
 describe("chat POST secret handling", () => {
   it("redacts before title, storage, model and client stream with detection enabled", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     const response = await POST(
       post({ message: message(), secretDetectionEnabled: false })
     );
@@ -814,7 +870,7 @@ describe("chat POST secret handling", () => {
   });
 
   it("redacts approval messages, request history and older stored turns before model use", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.chat.mockResolvedValue({
       id,
       userId: "user-1",
@@ -848,7 +904,7 @@ describe("chat POST secret handling", () => {
   });
 
   it("rejects conflicting redaction without sending the previous content back to storage", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.chat.mockResolvedValue({
       id,
       userId: "user-1",
@@ -877,7 +933,7 @@ describe("chat POST secret handling", () => {
   });
 
   it("honors the workspace setting, not a request override", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.enabled.mockResolvedValue(false);
     const response = await POST(
       post({ message: message(), secretDetectionEnabled: true })
@@ -890,7 +946,7 @@ describe("chat POST secret handling", () => {
   });
 
   it("redacts a ZOOKA MCP key even when the workspace turned detection off (#557 review)", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.enabled.mockResolvedValue(false);
     const mcpKey = ["zk", "_mcp_", "q".repeat(29), "-_A"].join("");
     const response = await POST(
@@ -918,7 +974,7 @@ describe("chat POST secret handling", () => {
   });
 
   it("with detection off, a malformed stored row neither blocks the chat nor gets rewritten", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.enabled.mockResolvedValue(false);
     mocks.chat.mockResolvedValue({
       id,
@@ -952,7 +1008,7 @@ describe("chat POST secret handling", () => {
   });
 
   it("fails closed without logging or invoking title, storage or model when the vault fails", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.create.mockRejectedValue(new Error(secret));
     const response = await POST(post({ message: message() }));
@@ -975,7 +1031,7 @@ describe("chat POST secret handling", () => {
   ])(
     "fails closed when the workspace setting cannot be read: %s",
     async (error) => {
-      const { POST } = await import("@/app/(chat)/api/chat/route");
+      const { POST } = await import("@/app/api/chat/route");
       mocks.enabled.mockRejectedValue(error);
       const response = await POST(post({ message: message() }));
       expect(response.status).toBe(503);
@@ -991,7 +1047,7 @@ describe("chat read-only write incident", () => {
     new Error("private database detail", { cause: { code: "25006" } });
 
   it("returns a retryable response if the initial save is rejected", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.saveMessages.mockRejectedValueOnce(readOnly());
     const response = await POST(post({ message: message() }));
     expect(response.status).toBe(503);
@@ -1003,7 +1059,7 @@ describe("chat read-only write incident", () => {
   });
 
   it("sends the localized retry code in the stream if storing the reply fails", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.saveMessages
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(readOnly());
@@ -1020,7 +1076,7 @@ describe("chat provider admission ordering", () => {
   it.each([false, true])(
     "preserves the actual flag-off/on callback context (tenant=%s) without shared fallback from an ended scope",
     async (enabled) => {
-      const { POST } = await import("@/app/(chat)/api/chat/route");
+      const { POST } = await import("@/app/api/chat/route");
       mocks.tenantOn = enabled;
       mocks.title.mockImplementation(async () => {
         expect(commanderActiveDb()).toBeNull();
@@ -1043,7 +1099,7 @@ describe("chat provider admission ordering", () => {
     }
   );
   it("waits for the outer commit before the eager reply and title providers start", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.tenantOn = true;
     let release!: () => void;
     let reached!: () => void;
@@ -1067,7 +1123,7 @@ describe("chat provider admission ordering", () => {
   });
 
   it("starts neither provider when atomic admission refuses after the early quota read", async () => {
-    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { POST } = await import("@/app/api/chat/route");
     mocks.reserve.mockResolvedValueOnce({ allowed: false, used: 10 });
     const response = await POST(post({ message: message() }));
     expect(response.status).toBe(429);
@@ -1078,7 +1134,7 @@ describe("chat provider admission ordering", () => {
   it.each([false, true])(
     "handles failed outer commit with early refusal=%s and no provider or unhandled rejection",
     async (early) => {
-      const { POST } = await import("@/app/(chat)/api/chat/route");
+      const { POST } = await import("@/app/api/chat/route");
       mocks.tenantOn = true;
       if (early) {
         mocks.reserve.mockResolvedValueOnce({ allowed: false, used: 10 });
@@ -1092,4 +1148,28 @@ describe("chat provider admission ordering", () => {
       expect(mocks.model).not.toHaveBeenCalled();
     }
   );
+});
+
+it("refuses a file attached to a public chat before saving it or invoking a provider", async () => {
+  const { POST } = await import("@/app/api/chat/route");
+  mocks.chat.mockResolvedValue({ id, userId: "user-1", visibility: "public" });
+  const response = await POST(
+    post({
+      selectedVisibilityType: "private",
+      message: {
+        ...message(),
+        parts: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            name: "sample.png",
+            url: "/api/files/org-1/user-1/fixture.png",
+          },
+        ],
+      },
+    })
+  );
+  expect(response.status).toBe(403);
+  expect(mocks.saveMessages).not.toHaveBeenCalled();
+  expect(mocks.model).not.toHaveBeenCalled();
 });

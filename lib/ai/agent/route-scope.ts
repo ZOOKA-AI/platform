@@ -3,9 +3,26 @@ import { z } from "zod";
 export const routeScopeSchema = z.enum(["/", "/orphansservice"]);
 export type RouteScope = z.infer<typeof routeScopeSchema>;
 export const scopeProfiles = {
-  "/": { maxSteps: 5, protectedSources: false },
-  "/orphansservice": { maxSteps: 5, protectedSources: true },
+  "/": { maxSteps: 16, maxToolCalls: 5, protectedSources: false },
+  "/orphansservice": { maxSteps: 5, maxToolCalls: 5, protectedSources: true },
 } as const;
+
+export function createRouteToolBudget(scope: RouteScope) {
+  const { maxToolCalls } = scopeProfiles[scope];
+  let calls = 0;
+  return {
+    get exhausted() {
+      return calls >= maxToolCalls;
+    },
+    take() {
+      if (calls >= maxToolCalls) {
+        return false;
+      }
+      calls++;
+      return true;
+    },
+  };
+}
 
 export const bindingSchema = z
   .object({

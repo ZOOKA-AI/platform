@@ -115,7 +115,7 @@ describe("working notes never reach the chat", () => {
 
   it("is applied on the server for Agent runs, and the prompt no longer asks for a plan first", () => {
     const route = readFileSync(
-      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      join(process.cwd(), "app/api/chat/route.ts"),
       "utf8"
     );
     expect(route).toMatch(
@@ -166,7 +166,7 @@ describe("tool routing names only real tools", () => {
       }
     }
     const route = readFileSync(
-      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      join(process.cwd(), "app/api/chat/route.ts"),
       "utf8"
     );
     const routing = route.slice(

@@ -8,6 +8,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { isPlatformToolName } from "@/lib/ai/platform-cards";
 import type { ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -109,6 +110,8 @@ function collectSteps(
       part.name ??
       part.toolName ??
       (part.type === "dynamic-tool" ? "tool" : part.type.replace("tool-", ""));
+    // These actions render their own localized state and approval details inline.
+    if (isPlatformToolName(toolName)) continue;
     const labels = TOOL_LABELS[toolName];
     const label = labels
       ? labels[lang]

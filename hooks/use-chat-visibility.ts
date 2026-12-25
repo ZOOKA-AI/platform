@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useMemo } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
@@ -39,14 +40,18 @@ export function useChatVisibility({
     return chat.visibility;
   }, [history, chatId, localVisibility]);
 
-  const setVisibilityType = (updatedVisibilityType: VisibilityType) => {
-    setLocalVisibility(updatedVisibilityType);
-    mutate(unstable_serialize(getChatHistoryPaginationKey));
-
-    updateChatVisibility({
-      chatId,
-      visibility: updatedVisibilityType,
-    });
+  const setVisibilityType = async (updatedVisibilityType: VisibilityType) => {
+    try {
+      const result = await updateChatVisibility({ chatId, visibility: updatedVisibilityType });
+      if (result === "denied") {
+        toast.error("تعذّرت مشاركة هذه المحادثة الخاصة. / This private conversation cannot be shared.");
+        return;
+      }
+      await setLocalVisibility(updatedVisibilityType);
+      await mutate(unstable_serialize(getChatHistoryPaginationKey));
+    } catch {
+      toast.error("تعذّر تحديث المشاركة. / Could not update sharing.");
+    }
   };
 
   return { visibilityType, setVisibilityType };

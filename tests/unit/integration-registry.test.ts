@@ -10,6 +10,7 @@ import {
   readOAuthIds,
   readProviders,
   readTokenProviderIds,
+  readToolCoverage,
   renderMarkdown,
   STAGED_TOOL_FILES,
 } from "../../scripts/integrations/registry-report.mjs";
@@ -66,21 +67,34 @@ describe("integration registry", () => {
   });
 
   test("every agent tool file is accounted for", () => {
-    const tools = registry.tools;
-    expect(tools.size).toBeGreaterThan(0);
+    const { tools, helpers } = registry;
+    const scanned = readToolCoverage();
+    expect([...tools.keys(), ...helpers.keys()].sort()).toEqual(
+      [...scanned.keys()].sort()
+    );
+    expect([...helpers.keys()]).toEqual([
+      "exclusions",
+      "focus",
+      "orphans-workflow-authority",
+      "scoped-contracts",
+      "verified-partner-source",
+      "workflow-notification",
+    ]);
+    expect([...helpers.keys()].every((name) => scanned.get(name) === 0)).toBe(
+      true
+    );
     const total = [...tools.values()].reduce((sum, count) => sum + count, 0);
-    // GitHub now has five additional read tools and one approved batch-write tool.
     expect(tools.get("github")).toBe(13);
     expect(tools.get("scoped-services")).toBe(7);
-    expect(total).toBe(105);
+    expect(total).toBe(112);
     const staged = [...tools.entries()]
       .filter(([name]) => STAGED_TOOL_FILES.has(name))
       .reduce((sum, [, count]) => sum + count, 0);
     expect(staged).toBe(7);
-    expect(total - staged).toBe(98);
+    expect(total - staged).toBe(105);
     // Do not silently advertise the staged scope as active in the existing chat handler.
     const route = readFileSync(
-      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      join(process.cwd(), "app/api/chat/route.ts"),
       "utf8"
     );
     expect(route).not.toContain("createScopedServiceTools");

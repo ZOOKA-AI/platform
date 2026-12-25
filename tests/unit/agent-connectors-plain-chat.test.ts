@@ -20,7 +20,7 @@ import {
 } from "@/lib/ai/routing/registry";
 
 const ROUTE = readFileSync(
-  join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+  join(process.cwd(), "app/api/chat/route.ts"),
   "utf8"
 );
 const AVAILABILITY = readFileSync(

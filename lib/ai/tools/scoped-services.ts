@@ -153,7 +153,7 @@ export function createScopedServiceTools(ctx: ScopedContext) {
       work: (v: T, b: AgentBinding) => Promise<Card>
     ) =>
     async (raw: unknown) => {
-      if (calls >= profile.maxSteps || pending || running) {
+      if (calls >= profile.maxToolCalls || pending || running) {
         return {
           status: "stopped",
           message: "أكمل التأكيد أو ابدأ طلبًا جديدًا.",
