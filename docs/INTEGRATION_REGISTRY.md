@@ -8,9 +8,9 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 - Ad-network connector specs: **10**
 - Pasted-token connect paths: **10**
 - OAuth clients configured: **5**
-- Chat tool definitions: **113** in **40** files
+- Chat tool definitions: **112** in **40** files
 - Staged tool definitions (not registered in the chat route): **7**
-- Non-staged tool definitions: **106** (availability remains subject to auth and entitlements)
+- Non-staged tool definitions: **105** (availability remains subject to auth and entitlements)
 
 ## Providers
 
@@ -26,7 +26,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `telegram_ads` | Telegram Ads | ads | available | token | 2 |
 | `tiktok_ads` | TikTok Ads | ads | available | ads connector | 0 |
 | `x_ads` | X Ads | ads | available | ads connector | 0 |
-| `n8n` | n8n Automation | automation | available | — | 2 |
+| `n8n` | n8n Automation | automation | available | — | 1 |
 | `shopify` | Shopify | commerce | available | connector | 0 |
 | `agora` | Agora / Daily | communication | coming_soon | — | 0 |
 | `gmail` | Gmail | communication | available | platform-managed | 4 |
@@ -98,7 +98,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `launch` | 2 | non-staged |
 | `linkedin` | 2 | non-staged |
 | `load-skill` | 1 | non-staged |
-| `n8n` | 2 | non-staged |
+| `n8n` | 1 | non-staged |
 | `platform` | 13 | non-staged |
 | `read-url` | 1 | non-staged |
 | `request-suggestions` | 1 | non-staged |

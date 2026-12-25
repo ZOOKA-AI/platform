@@ -86,12 +86,12 @@ describe("integration registry", () => {
     const total = [...tools.values()].reduce((sum, count) => sum + count, 0);
     expect(tools.get("github")).toBe(13);
     expect(tools.get("scoped-services")).toBe(7);
-    expect(total).toBe(113);
+    expect(total).toBe(112);
     const staged = [...tools.entries()]
       .filter(([name]) => STAGED_TOOL_FILES.has(name))
       .reduce((sum, [, count]) => sum + count, 0);
     expect(staged).toBe(7);
-    expect(total - staged).toBe(106);
+    expect(total - staged).toBe(105);
     // Do not silently advertise the staged scope as active in the existing chat handler.
     const route = readFileSync(
       join(process.cwd(), "app/api/chat/route.ts"),
