@@ -1,5 +1,5 @@
 name: QA automatic scheduler cycles
-run-name: "Automatic scheduler on pinned f5efaf8b (isolated, not release Gate)"
+run-name: "Automatic scheduler on pinned 3abdff14 (isolated run-ID evidence)"
 
 on:
   push:
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          ref: 3abdff14b47760955f743d5742ccc41c889c61c5
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -51,7 +51,7 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          test "$(git rev-parse HEAD)" = 3abdff14b47760955f743d5742ccc41c889c61c5
           test "$DATABASE_URL" = postgresql://ci:ci@127.0.0.1:5432/ci
           pnpm exec tsx scripts/selfhost/migrate.ts
       - name: Execute two automatic passes, then prove idle and isolation
@@ -62,6 +62,7 @@ jobs:
           import assert from "node:assert/strict";
           import { randomUUID } from "node:crypto";
           import { spawn } from "node:child_process";
+          import { appendFileSync } from "node:fs";
           import { once } from "node:events";
           import { setTimeout as wait } from "node:timers/promises";
           import { createInterface } from "node:readline";
@@ -78,6 +79,8 @@ jobs:
           const agents = [randomUUID(), randomUUID()];
           const tasks = [randomUUID(), randomUUID()];
           const held = randomUUID();
+          const heldPaid = randomUUID();
+          const heldExternal = randomUUID();
           const marker = ["synthetic-Abrar-only", "synthetic-Royal-only"];
           
           try {
@@ -94,11 +97,18 @@ jobs:
               await db`insert into "Organization" (id,name) values (${orgs[i]},${"Synthetic QA workspace "+i})`;
               await db`insert into "OrganizationMember" ("organizationId","userId",role) values (${orgs[i]},${owner},'owner')`;
               await db`insert into "WorkspaceSkill" ("organizationId",name,description,instructions) values (${orgs[i]},'qa-scope','Synthetic',${marker[i]})`;
-              await db`insert into "AgentIdentity" (id,"organizationId",slug,"displayName",role,"keyHash","allowedTools",scopes) values (${agents[i]},${orgs[i]},${"qa-scheduler-"+i},'Synthetic agent','worker',${randomUUID()},'["load_skill"]','["task:claim","task:report"]')`;
+              await db`insert into "AgentIdentity" (id,"organizationId",slug,"displayName",role,"keyHash","allowedTools",scopes) values (${agents[i]},${orgs[i]},${"qa-scheduler-"+i},'Synthetic agent','worker',${randomUUID()},'["load_skill","studio_ai_generate","browser_task_run"]','["task:claim","task:report"]')`;
               await db`insert into "AgentTask" (id,"organizationId","ownerAgentId",title,instruction,status,"approvalRequired",payload,"createdAt") values (${tasks[i]},${orgs[i]},${agents[i]},'Synthetic scoped read','Read the fixture','pending',false,'{"tool":"load_skill","name":"qa-scope"}',now()-make_interval(mins=>${2-i}))`;
             }
             await db`insert into "AgentTask" (id,"organizationId","ownerAgentId",title,instruction,status,"approvalRequired",payload) values (${held},${orgs[0]},${agents[0]},'Synthetic held read','Read after approval','pending',true,'{"tool":"load_skill","name":"qa-scope"}')`;
-            await db`insert into "AgentApproval" ("taskId","organizationId",reason,status) values (${held},${orgs[0]},'Synthetic approval hold','pending')`;
+            await db`insert into "AgentApproval" ("taskId","organizationId",reason,status,"createdAt") values (${held},${orgs[0]},'Synthetic approval hold','pending',now()-interval '25 hours')`;
+            await db`insert into "AgentTask" (id,"organizationId","ownerAgentId",title,instruction,status,"approvalRequired",payload) values
+              (${heldPaid},${orgs[0]},${agents[0]},'Synthetic held paid action','Never dispatch without approval','pending',true,'{"tool":"studio_ai_generate"}'),
+              (${heldExternal},${orgs[1]},${agents[1]},'Synthetic held external action','Never dispatch without approval','pending',true,'{"tool":"browser_task_run"}')`;
+            await db`insert into "AgentApproval" ("taskId","organizationId",reason,status) values
+              (${heldPaid},${orgs[0]},'Synthetic paid hold','pending'),(${heldExternal},${orgs[1]},'Synthetic external hold','pending')`;
+            const holdIds=[held,heldPaid,heldExternal];
+            const initialApprovals=await db`select id,"taskId","organizationId",status,"createdAt","decidedAt" from "AgentApproval" where "taskId" in ${db(holdIds)} order by id`;
           
             runtime = postgres(runtimeUrl,{max:1,onnotice:()=>{}});
             for(let i=0;i<2;i++){
@@ -121,7 +131,7 @@ jobs:
               env:{PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",
                 DATABASE_URL:url,POSTGRES_URL:url,DATABASE_URL_PLATFORM:url,DATABASE_URL_TENANT:runtimeUrl,
                 TENANT_RLS_ENABLED:"on",PAID_GENERATION_ENABLED:"false",AUTH_SECRET:"synthetic-disposable-ci-only",
-                SCHEDULER_INTERVAL_MS:"2000",SCHEDULER_BATCH_SIZE:"1",SCHEDULER_GLOBAL_LIMIT:"1",SCHEDULER_PER_WORKSPACE_LIMIT:"1",SCHEDULER_TOOL:"load_skill",
+                SCHEDULER_INTERVAL_MS:"4000",SCHEDULER_BATCH_SIZE:"1",SCHEDULER_GLOBAL_LIMIT:"1",SCHEDULER_PER_WORKSPACE_LIMIT:"1",SCHEDULER_TOOL:"load_skill",
                 ALERT_WEBHOOK_URL:"",EVOLUTION_ORG_IDS:""},
               stdio:["ignore","pipe","pipe"]
             });
@@ -131,7 +141,7 @@ jobs:
                 const value=JSON.parse(line);
                 if(value.service==="scheduler"&&value.event==="pass"){
                   passes.push(value);
-                  console.log("Scheduler pass",JSON.stringify({ran:value.ran,attempted:value.attempted,succeeded:value.succeeded,failed:value.failed,reclaimed:value.reclaimed}));
+                  console.log("Scheduler pass",JSON.stringify({run_id:value.run_id,reason:value.reason,ran:value.ran,attempted:value.attempted,succeeded:value.succeeded,failed:value.failed,reclaimed:value.reclaimed}));
                 }
                 if(value.service==="scheduler"&&value.event==="pass_failed"){
                   passFailure=true;
@@ -147,6 +157,7 @@ jobs:
             assert.equal(passFailure,false,"Automatic loop reported a pass failure");
             assert.ok(passes.length>=3,"Three automatic passes required; stderr lines: "+stderrLines);
             for(const [i,p] of passes.slice(0,3).entries()){
+              assert.match(p.run_id,/^[0-9a-f-]{36}$/i);
               assert.equal(p.ran,true);
               assert.equal(p.failed,0);
               assert.equal(p.attempted,i<2?1:0);
@@ -163,9 +174,10 @@ jobs:
               assert.equal(row?.organizationId,orgs[i]); assert.equal(row.status,"completed");
               assert.ok(row.evidence.includes(marker[i])); assert.ok(!row.evidence.includes(marker[1-i]));
             }
-            assert.ok(["pending","awaiting_approval"].includes(rows.find(x=>x.id===held).status));
-            const [approval]=await db`select status from "AgentApproval" where "taskId"=${held}`;
-            assert.equal(approval.status,"pending");
+            for(const taskId of holdIds) assert.ok(["pending","awaiting_approval"].includes(rows.find(x=>x.id===taskId).status));
+            const approvals=await db`select id,"taskId","organizationId",status,"createdAt","decidedAt" from "AgentApproval" where "taskId" in ${db(holdIds)} order by id`;
+            assert.deepEqual(approvals,initialApprovals,"No held approval may change or disappear");
+            assert.equal(approvals.every(a=>a.status==="pending" && a.decidedAt===null),true);
             const executions=await db`select "taskId","organizationId",tool,attempt,status from "AgentExecution"`;
             assert.equal(executions.length,2);
             for(let i=0;i<2;i++){
@@ -174,10 +186,40 @@ jobs:
             }
             const [ledger]=await db`select count(*)::int as count from "CreditLedger" where "organizationId" in (${orgs[0]},${orgs[1]})`;
             assert.equal(ledger.count,0,"No synthetic or real credit debit was required");
-            const records=await db`select status,detail from "SchedulerRun" order by "startedAt"`;
-            assert.ok(records.length>=3);
-            assert.ok(records.every(row=>row.status==="finished" || row.status==="idle"));
-            assert.ok(records.every(row=>!row.detail?.materialiseError));
+            const records=await db`select id,"startedAt","finishedAt",status,"claimedCount","succeededCount","failedCount","skippedCount","reclaimedCount",detail from "SchedulerRun" order by "startedAt",id`;
+            assert.equal(records.length,passes.length,"Every process pass has a persisted row");
+            assert.equal(new Set(records.map(r=>r.id)).size,records.length);
+            const evidence=[];
+            for(const [i,p] of passes.entries()){
+              const r=records.find(row=>row.id===p.run_id);
+              assert.ok(r,"Logged run UUID must correspond to persisted SchedulerRun");
+              assert.equal(r.status,"finished");
+              assert.ok(r.finishedAt && r.startedAt);
+              assert.equal(r.claimedCount,p.attempted);
+              assert.equal(r.succeededCount,p.succeeded);
+              assert.equal(r.failedCount,0);
+              assert.ok(!r.detail?.materialiseError);
+              const outcomes=r.detail?.outcomes??[];
+              if(i<2){
+                assert.equal(outcomes.length,1);
+                assert.equal(outcomes[0].taskId,tasks[i]);
+                assert.equal(outcomes[0].organizationId,orgs[i]);
+                assert.equal(outcomes[0].status,"completed");
+              }else{
+                assert.equal(r.claimedCount,0);
+                assert.equal(outcomes.length,0);
+                assert.equal(r.detail.queue.runnable,0);
+                assert.ok(r.detail.queue.waitingApproval>=1);
+                assert.equal(r.detail.reason,"no_runnable_work_held");
+                assert.equal(p.reason,"no_runnable_work_held");
+              }
+              const item={run_id:r.id,workflow_run_id:process.env.GITHUB_RUN_ID,cycle:i+1,started_at:r.startedAt,finished_at:r.finishedAt,status:r.status,claimed:r.claimedCount,succeeded:r.succeededCount,failed:r.failedCount,skipped:r.skippedCount,reclaimed:r.reclaimedCount,scope:"synthetic_global",executed_workspace_ids:outcomes.map(x=>x.organizationId),executed_task_ids:outcomes.map(x=>x.taskId),queue:{runnable:r.detail.queue.runnable,waiting_approval:r.detail.queue.waitingApproval,stopped:r.detail.queue.stopped},idle_reason:i<2?null:"no_due_runnable_work_held; completed tasks excluded from pending selection; no dedup or lock rejection observed"};
+              evidence.push(item);
+              console.log("PERSISTED_SCHEDULER_RUN",JSON.stringify(item));
+            }
+            const report={product_commit:"3abdff14b47760955f743d5742ccc41c889c61c5",workflow_run_id:process.env.GITHUB_RUN_ID,synthetic_workspace_ids:orgs,approval_holds:approvals.map(a=>({approval_id:a.id,task_id:a.taskId,workspace_id:a.organizationId,status:a.status,created_at:a.createdAt,decided_at:a.decidedAt})),completed_task_ids:tasks,ledger_count:ledger.count,runs:evidence};
+            console.log("SCHEDULER_ACCEPTANCE_EVIDENCE",JSON.stringify(report));
+            if(process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,"## Synthetic scheduler evidence (no real accounts)\n\n```json\n"+JSON.stringify(report,null,2)+"\n```\n");
             console.log("PASS exact product scheduler process: 2 automatic execution cycles, 1 idle cycle, two distinct synthetic workspaces, no repeated execution, no cross-workspace evidence, pending approval preserved, ledger unchanged.");
           } finally {
             if(child&&child.exitCode===null&&child.signalCode===null) child.kill("SIGKILL");
