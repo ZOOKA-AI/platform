@@ -260,6 +260,21 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
         status: "failed",
         count: null,
       });
+      resetOwnerAlertsForTest();
+      expect(
+        await checkStaleApprovals(new Date("2026-12-25T12:00:00Z"), 0)
+      ).toEqual({
+        status: "failed",
+        count: null,
+      });
+      vi.stubEnv(
+        "DATABASE_URL_PLATFORM",
+        `${PLATFORM}?statement_timeout=0&lock_timeout=0`
+      );
+      expect(await checkStaleApprovals(NOW, 0)).toEqual({
+        status: "failed",
+        count: null,
+      });
       vi.stubEnv("DATABASE_URL_PLATFORM", PLATFORM);
       await pg`GRANT SELECT (reason) ON public."AgentApproval" TO zooka_approval_reporter`;
       try {
@@ -304,6 +319,17 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
         );
       } finally {
         await pg`REVOKE SELECT (next_attempt_at) ON public.approval_alert_delivery FROM zooka_runtime`;
+      }
+    });
+
+    test("migration replay refuses a delivery ledger without its primary key", async () => {
+      await pg`ALTER TABLE public.approval_alert_delivery DROP CONSTRAINT approval_alert_delivery_pkey`;
+      try {
+        await expect(applyMonitor(pg)).rejects.toThrow(
+          "approval_alert_delivery_unverified_schema"
+        );
+      } finally {
+        await pg`ALTER TABLE public.approval_alert_delivery ADD PRIMARY KEY (alert_key)`;
       }
     });
   }

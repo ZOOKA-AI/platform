@@ -2,6 +2,7 @@ import postgres from "postgres";
 import {
   assertDatabaseBinding,
   DatabaseBindingError,
+  hasDatabaseTimeoutOptions,
   primaryDatabaseUrl,
 } from "./connection-policy";
 import { postgresTlsOptions } from "./tls-options.mjs";
@@ -76,6 +77,9 @@ export async function withPlatformClient<T>(
   const url = platformDatabaseUrl();
   if (!url) {
     throw new PlatformUnavailable("platform_connection_required");
+  }
+  if (timeouts && hasDatabaseTimeoutOptions(url)) {
+    throw new PlatformUnavailable("platform_timeout_options_not_allowed");
   }
   const client = postgres(url, {
     max: 1,

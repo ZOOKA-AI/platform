@@ -35,7 +35,7 @@ owner alert channel. When a channel is configured, the scheduler claims one
 30-minute delivery window in PostgreSQL before attempting the webhook. The
 database clock and unique alert key prevent duplicate attempts across instances
 and restarts. A rejected or ambiguous attempt keeps the same window. The next
-window can retry if overdue approvals remain.
+scheduled pass after that window can retry if overdue approvals remain.
 The event is still logged when no webhook is configured. `sent` means the
 configured endpoint accepted the HTTP call; delivery to the human owner must
 be verified separately. An unavailable or unverified reporting scope emits
@@ -48,11 +48,13 @@ Apply the migration through the separate, approved schema release after reviewin
 effective grants on the target. It creates a passwordless `NOLOGIN` reporter.
 Provision its dedicated login through the protected database operator workflow,
 and bind `DATABASE_URL_APPROVAL_REPORTER` to that login on the same environment's
-approved database. Use the restricted `zooka_platform` login for
+approved database. Use the same hostname and database name for both connections
+on self-hosted installations. The monitor sets its connection and query timeouts
+in code. Use the restricted `zooka_platform` login for
 `DATABASE_URL_PLATFORM`. It gets access to the delivery window and no report data
 through this migration. If the platform role was created later, reapply the ACL
 after reviewing the existing role. The optional monitor uses these same explicit
-bindings on a self-hosted installation. The normal self-host migration runner
+bindings on a self-hosted installation, including Coolify. The normal self-host migration runner
 leaves this ACL to the database operator.
 
 An unavailable or unverified binding reports failure. The reporter reads just

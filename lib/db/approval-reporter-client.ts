@@ -1,7 +1,12 @@
 import "server-only";
 
 import postgres from "postgres";
-import { assertDatabaseBinding } from "@/lib/db/connection-policy";
+import {
+  assertDatabaseBinding,
+  hasDatabaseTimeoutOptions,
+  sameDatabaseTarget,
+} from "@/lib/db/connection-policy";
+import { platformDatabaseUrl } from "@/lib/db/platform-client";
 import { postgresTlsOptions } from "@/lib/db/tls-options.mjs";
 
 export async function withApprovalReporterClient(
@@ -12,6 +17,14 @@ export async function withApprovalReporterClient(
     return null;
   }
   const url = assertDatabaseBinding(configured, "approval_reporter");
+  const scheduler = platformDatabaseUrl();
+  if (
+    !scheduler ||
+    !sameDatabaseTarget(url, scheduler) ||
+    hasDatabaseTimeoutOptions(url)
+  ) {
+    return null;
+  }
   const sql = postgres(url, {
     max: 1,
     prepare: false,

@@ -36,6 +36,19 @@ const IDENTITY_OPTIONS = new Set([
   "options",
 ]);
 
+const TIMEOUT_OPTIONS = new Set([
+  "connect_timeout",
+  "statement_timeout",
+  "lock_timeout",
+]);
+
+/** Use after validating the binding. URL options take precedence in postgres.js. */
+export function hasDatabaseTimeoutOptions(url: string): boolean {
+  return [...new URL(url).searchParams.keys()].some((key) =>
+    TIMEOUT_OPTIONS.has(key.toLowerCase())
+  );
+}
+
 function connectionIdentity(url: string, channel: DatabaseChannel) {
   try {
     // postgres.js splits the authority at the FIRST raw @, while WHATWG URL

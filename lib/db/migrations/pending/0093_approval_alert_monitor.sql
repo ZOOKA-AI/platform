@@ -137,6 +137,20 @@ REVOKE ALL ON public.approval_alert_delivery FROM PUBLIC;
 
 DO $delivery$
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
+    WHERE c.oid = 'public.approval_alert_delivery'::regclass
+      AND c.relkind = 'r' AND c.relpersistence = 'p'
+      AND i.indisprimary AND i.indisvalid AND i.indisready AND i.indnkeyatts = 1
+      AND a.attname = 'alert_key' AND a.atttypid = 'text'::regtype
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.approval_alert_delivery'::regclass
+      AND a.attname = 'next_attempt_at' AND a.atttypid = 'timestamptz'::regtype
+      AND a.attnotnull AND NOT a.attisdropped
+  ) THEN
+    RAISE EXCEPTION 'approval_alert_delivery_unverified_schema';
+  END IF;
   IF to_regrole('anon') IS NOT NULL THEN
     REVOKE ALL ON public.approval_alert_delivery FROM anon;
   END IF;
