@@ -97,10 +97,13 @@ describe("chargeAllowanceThenCredits", () => {
     const result = await chargeAllowanceThenCredits({
       organizationId: "org",
       weighted: 10_000,
-      key: "k1",
     });
     expect(mocks.spendCredits).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationId: "org", credits: 5, key: "k1" })
+      expect.objectContaining({
+        organizationId: "org",
+        credits: 5,
+        key: expect.stringMatching(/^usage:/),
+      })
     );
     expect(result).toEqual({
       ok: true,

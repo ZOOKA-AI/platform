@@ -20,6 +20,7 @@ const READ_COST = 1;
 const WRITE_COST = 5;
 
 interface ToolContext {
+  usageKey?: string;
   organizationId: string;
   userId: string | null;
 }
@@ -55,12 +56,23 @@ async function charge(
 ): Promise<
   { ok: true; remaining: number | null } | { ok: false; message: string }
 > {
-  await ensureWallet(context);
-  // Allowance first, then purchased credits (owner order 2026-12-03).
+  // Read entitlements before the charge takes a connection from the same
+  // pool. Only the separate monthly grant client may run inside the callback.
+  const { plan } = await getWorkspaceEntitlements(context.organizationId);
   const result = await chargeAllowanceThenCredits({
+    key: context.usageKey,
+    prepareAllowance: () =>
+      ensureWalletForCurrentPeriod(context.organizationId, plan),
     organizationId: context.organizationId,
     weighted,
   });
+  if (result.ok && result.duplicate) {
+    return {
+      ok: false,
+      message:
+        "سبق تسجيل تكلفة هذا الطلب. راجع نتيجة الطلب الأصلي قبل إعادة المحاولة.",
+    };
+  }
   if (result.ok) {
     return {
       ok: true,
