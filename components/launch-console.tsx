@@ -49,7 +49,16 @@ const STATE_STYLE: Record<Step["state"], string> = {
  * from a customer: completion comes from work that actually ran. The dashboard's job is to
  * show which steps are ready, which need an approval, and which need the customer.
  */
-export function LaunchConsole({ canManage }: { canManage: boolean }) {
+export function LaunchConsole({
+  canManage,
+  displayedOrganizationId,
+  lang = "en",
+}: {
+  canManage: boolean;
+  displayedOrganizationId?: string;
+  lang?: "ar" | "en";
+}) {
+  const ar = lang === "ar";
   const [plans, setPlans] = useState<Plan[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +74,12 @@ export function LaunchConsole({ canManage }: { canManage: boolean }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetch("/api/agents/launch", { cache: "no-store" });
+      const response = await fetch("/api/agents/launch", {
+        cache: "no-store",
+        headers: displayedOrganizationId
+          ? { "x-displayed-workspace": displayedOrganizationId }
+          : {},
+      });
       if (!response.ok) {
         throw new Error(`list failed (${response.status})`);
       }
@@ -77,7 +91,7 @@ export function LaunchConsole({ canManage }: { canManage: boolean }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [displayedOrganizationId]);
 
   useEffect(() => {
     load();
@@ -95,9 +109,9 @@ export function LaunchConsole({ canManage }: { canManage: boolean }) {
             industry,
             city,
             country,
-            languages: ["en"],
+            languages: [lang],
             services: services
-              .split(",")
+              .split(/[,،]/)
               .map((entry) => entry.trim())
               .filter(Boolean),
           },
@@ -111,6 +125,12 @@ export function LaunchConsole({ canManage }: { canManage: boolean }) {
       setOpenId(body.plan.id);
       setError(null);
       await load();
+    } catch {
+      setError(
+        ar
+          ? "تعذر التحقق من حفظ الخطة. حدّث القائمة قبل المحاولة مجددًا."
+          : "Could not confirm the save. Refresh the list before retrying."
+      );
     } finally {
       setBusy(false);
     }
@@ -122,38 +142,57 @@ export function LaunchConsole({ canManage }: { canManage: boolean }) {
     <div className="flex flex-col gap-6">
       {canManage ? (
         <section className="rounded-lg border p-4">
-          <h2 className="mb-3 text-sm font-semibold">New launch plan</h2>
+          <h2 className="mb-3 text-sm font-semibold">
+            {ar ? "خطة إطلاق جديدة" : "New launch plan"}
+          </h2>
           <div className="flex flex-col gap-2">
             <input
+              aria-label={ar ? "اسم النشاط" : "Business name"}
               className="rounded border px-3 py-2 text-sm"
               onChange={(event) => setBusinessName(event.target.value)}
-              placeholder="Business name"
+              placeholder={ar ? "اسم النشاط" : "Business name"}
               value={businessName}
             />
             <input
+              aria-label={
+                ar
+                  ? "المجال مثل خدمات التنظيف"
+                  : "Industry, e.g. cleaning services"
+              }
               className="rounded border px-3 py-2 text-sm"
               onChange={(event) => setIndustry(event.target.value)}
-              placeholder="Industry, e.g. cleaning services"
+              placeholder={
+                ar
+                  ? "المجال مثل خدمات التنظيف"
+                  : "Industry, e.g. cleaning services"
+              }
               value={industry}
             />
             <div className="flex gap-2">
               <input
+                aria-label={ar ? "المدينة" : "City"}
                 className="w-32 rounded border px-3 py-2 text-sm"
                 onChange={(event) => setCity(event.target.value)}
-                placeholder="City"
+                placeholder={ar ? "المدينة" : "City"}
                 value={city}
               />
               <input
+                aria-label={ar ? "الدولة" : "Country"}
                 className="w-24 rounded border px-3 py-2 text-sm"
                 onChange={(event) => setCountry(event.target.value)}
-                placeholder="Country"
+                placeholder={ar ? "الدولة" : "Country"}
                 value={country}
               />
             </div>
             <input
+              aria-label={
+                ar ? "افصل الخدمات بفاصلة" : "Services, comma separated"
+              }
               className="rounded border px-3 py-2 text-sm"
               onChange={(event) => setServices(event.target.value)}
-              placeholder="Services, comma separated"
+              placeholder={
+                ar ? "افصل الخدمات بفاصلة" : "Services, comma separated"
+              }
               value={services}
             />
             <button
@@ -162,12 +201,12 @@ export function LaunchConsole({ canManage }: { canManage: boolean }) {
               onClick={create}
               type="button"
             >
-              Create plan
+              {ar ? "إنشاء خطة" : "Create plan"}
             </button>
             <p className="text-xs opacity-70">
-              Creating a plan does not launch anything. It lists what the
-              platform will do, what needs your approval, and what only you can
-              do.
+              {ar
+                ? "إنشاء الخطة يوضّح الخطوات وما يحتاج إلى موافقتك. التنفيذ منفصل."
+                : "Creating a plan does not launch anything. It lists what the platform will do, what needs your approval, and what only you can do."}
             </p>
           </div>
         </section>
@@ -177,17 +216,22 @@ export function LaunchConsole({ canManage }: { canManage: boolean }) {
 
       <section>
         <h2 className="mb-2 text-sm font-semibold">
-          Launch plans ({plans.length})
+          {ar ? "خطط الإطلاق (" : "Launch plans ("}
+          {plans.length})
         </h2>
-        {loading ? <p className="text-sm">Loading…</p> : null}
-        {!loading && plans.length === 0 ? (
-          <p className="text-sm">No launch plans yet.</p>
+        {loading ? (
+          <p className="text-sm">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
+        ) : null}
+        {!loading && !error && plans.length === 0 ? (
+          <p className="text-sm">
+            {ar ? "لا توجد خطط إطلاق بعد." : "No launch plans yet."}
+          </p>
         ) : null}
         <ul className="flex flex-col gap-2">
           {plans.map((plan) => (
             <li className="rounded border p-3 text-sm" key={plan.id}>
               <button
-                className="text-left"
+                className="text-start"
                 onClick={() => setOpenId(openId === plan.id ? null : plan.id)}
                 type="button"
               >

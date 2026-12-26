@@ -18,7 +18,8 @@ import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 
 const PROJECT = "bylfizytgayoefuyliix";
 const POOLER = "aws-1-eu-west-1.pooler.supabase.com";
-const channels = [
+const v6Ref = "codex/zooka-v6-qa";
+const baseChannels = [
   { key: "DATABASE_URL", role: "zooka_primary", port: "6543" },
   { key: "DATABASE_URL_TENANT", role: "zooka_runtime", port: "6543" },
   { key: "DATABASE_URL_SERVICE", role: "zooka_service", port: "6543" },
@@ -68,7 +69,8 @@ function validatedUrl(channel) {
   requireCondition(
     url.protocol === "postgresql:" &&
       url.hostname === POOLER &&
-      url.port === channel.port &&
+      (url.port === channel.port ||
+        (channel.role === "zooka_approval_reporter" && url.port === "5432")) &&
       url.username === `${channel.role}.${PROJECT}` &&
       Boolean(url.password) &&
       url.pathname === "/postgres" &&
@@ -124,7 +126,13 @@ function expectedTables(stage) {
   if (stage === "--pre-settings") {
     return tables;
   }
-  requireCondition(stage === "--post-settings", "invalid_schema_stage");
+  requireCondition(
+    stage === "--post-settings" || stage === "--v6",
+    "invalid_schema_stage"
+  );
+  if (stage === "--v6") {
+    tables.add("approval_alert_delivery");
+  }
   tables.add("account_password_factor");
   tables.add("account_profile");
   return tables;
@@ -197,7 +205,15 @@ async function runProbe() {
   let stage = process.argv[2] ?? "--post-settings";
   try {
     requireCondition(process.argv.length <= 3, "invalid_schema_stage");
-    if (stage === "--release-build") {
+    if (
+      stage === "--release-build" &&
+      process.env.VERCEL_ENV === "preview" &&
+      process.env.VERCEL_GIT_COMMIT_REF === v6Ref
+    ) {
+      // V6 cannot inherit an older stage selection. Validate every connection
+      // before opening the first one, including the independent read-only role.
+      stage = "--v6";
+    } else if (stage === "--release-build") {
       if (
         process.env.VERCEL_ENV !== "preview" ||
         process.env.VERCEL_GIT_COMMIT_REF !== "codex/zooka-cleanup-v5-ci-only"
@@ -231,6 +247,17 @@ async function runProbe() {
       "primary_alias_mismatch"
     );
     // Validate every destination before any client is created.
+    const channels =
+      stage === "--v6"
+        ? [
+            ...baseChannels,
+            {
+              key: "DATABASE_URL_APPROVAL_REPORTER",
+              role: "zooka_approval_reporter",
+              port: "6543",
+            },
+          ]
+        : baseChannels;
     const urls = channels.map(validatedUrl);
     for (let i = 0; i < channels.length; i++) {
       clients.push(clientFor(urls[i], channels[i].role));
@@ -269,6 +296,28 @@ async function runProbe() {
           !identity.member_of_role,
         "unsafe_application_role"
       );
+      if (channels[i].role === "zooka_approval_reporter") {
+        const [acl] = await bounded(clients[i]`
+          SELECT current_user=session_user
+            AND row_security_active('public."AgentApproval"'::regclass)
+            AND (SELECT relforcerowsecurity FROM pg_class WHERE oid='public."AgentApproval"'::regclass)
+            AND (SELECT relforcerowsecurity FROM pg_class WHERE oid='public.approval_alert_delivery'::regclass)
+            AND NOT has_table_privilege(current_user,'public."AgentApproval"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            AND NOT has_any_column_privilege(current_user,'public."AgentApproval"','INSERT,UPDATE,REFERENCES')
+            AND (SELECT array_agg(attname::text ORDER BY attname::text COLLATE "C")
+              FROM pg_attribute WHERE attrelid='public."AgentApproval"'::regclass
+                AND attnum>0 AND NOT attisdropped AND has_column_privilege(current_user,attrelid,attnum,'SELECT'))
+              = ARRAY['createdAt','id','organizationId','status','taskId']
+            AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+              AND tablename='AgentApproval' AND policyname='approval_reporter_select'
+              AND cmd='SELECT' AND roles=ARRAY['zooka_approval_reporter']::name[] AND qual='true')
+            AS reporter_ok
+        `);
+        requireCondition(
+          acl?.reporter_ok === true,
+          "unexpected_preview_reporter"
+        );
+      }
       roleResults.push({
         role: identity.role,
         authenticated: true,

@@ -6,7 +6,7 @@ import { db } from "@/lib/db/queries";
 import { withRequestTenantHandler } from "@/lib/db/request-tenant";
 import { studioProject } from "@/lib/db/schema";
 
-async function GETImpl() {
+async function GETImpl(request: Request) {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -16,12 +16,23 @@ async function GETImpl() {
     return NextResponse.json({ projects: [] });
   }
 
+  const displayed = request.headers.get("x-displayed-workspace");
+  if (
+    displayed !== null &&
+    (context.user.type !== "regular" || displayed !== context.organizationId)
+  ) {
+    return NextResponse.json({ error: "workspace_changed" }, { status: 409 });
+  }
+
   const projects = await db
     .select()
     .from(studioProject)
     .where(eq(studioProject.organizationId, context.organizationId))
     .orderBy(studioProject.updatedAt);
-  return NextResponse.json({ projects });
+  return NextResponse.json(
+    { projects },
+    { headers: { "cache-control": "no-store" } }
+  );
 }
 
 async function POSTImpl(request: Request) {
@@ -34,7 +45,18 @@ async function POSTImpl(request: Request) {
     return NextResponse.json({ error: "No workspace" }, { status: 400 });
   }
 
-  const body = await request.json();
+  const displayed = request.headers.get("x-displayed-workspace");
+  if (
+    displayed !== null &&
+    (context.user.type !== "regular" || displayed !== context.organizationId)
+  ) {
+    return NextResponse.json({ error: "workspace_changed" }, { status: 409 });
+  }
+
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body.name !== "string" || typeof body.html !== "string") {
+    return NextResponse.json({ error: "invalid_project" }, { status: 400 });
+  }
   const { name, html } = body;
   if (!name || !html) {
     return NextResponse.json(
@@ -57,12 +79,29 @@ async function POSTImpl(request: Request) {
     )
     .limit(1);
 
+  // The workspace editor sends the exact revision loaded for this name.
+  // An old tab or a new template must never replace a different draft.
+  if (displayed !== null && (existing?.id ?? null) !== body.baseId) {
+    return NextResponse.json({ error: "project_changed" }, { status: 409 });
+  }
   if (existing) {
+    if (displayed !== null && typeof body.baseHtml !== "string") {
+      return NextResponse.json({ error: "missing_revision" }, { status: 409 });
+    }
     const [updated] = await db
       .update(studioProject)
       .set({ html: String(html), updatedAt: new Date() })
-      .where(eq(studioProject.id, existing.id))
+      .where(
+        and(
+          eq(studioProject.id, existing.id),
+          eq(studioProject.organizationId, context.organizationId),
+          displayed === null ? undefined : eq(studioProject.html, body.baseHtml)
+        )
+      )
       .returning();
+    if (!updated) {
+      return NextResponse.json({ error: "project_changed" }, { status: 409 });
+    }
     return NextResponse.json({ project: updated });
   }
 

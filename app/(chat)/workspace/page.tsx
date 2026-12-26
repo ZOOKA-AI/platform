@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import {
+  acceptWorkspaceInvitation,
   changeWorkspaceMemberRole,
   inviteWorkspaceMember,
   renameWorkspace,
+  sendWorkspaceInvitation,
   switchWorkspace,
 } from "@/app/(chat)/workspace/actions";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
@@ -14,28 +17,43 @@ import {
 } from "@/lib/db/queries";
 import { withTenantPage } from "@/lib/db/request-tenant";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
+import {
+  invitationConsentRequired,
+  invitationMailEnabled,
+  reviewInvitation,
+} from "@/lib/workspace/invitation-mail";
 import { displayWorkspaceName } from "@/lib/workspace-name";
 
 async function WorkspacePageImpl({
   searchParams,
 }: {
-  searchParams: Promise<{ workspaceAction?: string }>;
+  searchParams: Promise<{ workspaceAction?: string; invite?: string }>;
 }) {
+  const params = await searchParams;
+  const receipt = z.string().uuid().safeParse(params.invite);
   const context = await getWorkspaceContext();
   if (!context) {
-    redirect("/login");
+    redirect(
+      receipt.success
+        ? `/login?callbackUrl=${encodeURIComponent(`/workspace?invite=${receipt.data}`)}`
+        : "/login"
+    );
   }
 
+  const canManage = context.role === "owner" || context.role === "admin";
+  const enabled = context.user.type === "regular" && invitationMailEnabled();
+  const incoming =
+    enabled && receipt.success
+      ? await reviewInvitation(context.user.id, receipt.data).catch(() => null)
+      : null;
   const [members, invitations, workspaces] = await Promise.all([
     getWorkspaceMembers(context.organizationId),
-    getWorkspaceInvitations(context.organizationId),
+    canManage ? getWorkspaceInvitations(context.organizationId) : [],
     getWorkspacesForUser(context.user.id),
   ]);
-  const staleSelection =
-    (await searchParams).workspaceAction === "selection-changed";
+  const staleSelection = params.workspaceAction === "selection-changed";
   const lang = await getLang();
   const workspaceName = displayWorkspaceName(context.workspace.name, lang);
-  const canManage = context.role === "owner" || context.role === "admin";
   const ar = lang === "ar";
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const roleLabel = (role: string) =>
@@ -70,6 +88,59 @@ async function WorkspacePageImpl({
         </nav>
       </header>
 
+      {incoming && receipt.success ? (
+        <section className="rounded-xl border p-4">
+          <h2>{t("دعوة إلى مساحة عمل", "Workspace invitation")}</h2>
+          <p className="my-3">
+            <bdi>{incoming.name}</bdi> · {roleLabel(incoming.role)}
+          </p>
+          <form action={acceptWorkspaceInvitation}>
+            <input name="receipt" type="hidden" value={receipt.data} />
+            <button className={buttonClass} type="submit">
+              {t("قبول الدعوة والانضمام", "Accept and join")}
+            </button>
+          </form>
+        </section>
+      ) : receipt.success || params.workspaceAction === "unavailable" ? (
+        <p role="alert">
+          {t(
+            "الدعوة غير متاحة. تأكد من تسجيل الدخول بالبريد المدعو وتأكيده ومن صلاحية الدعوة.",
+            "Invitation unavailable. Sign in with the verified invited address and check the expiry."
+          )}
+        </p>
+      ) : null}
+      {params.workspaceAction === "submitted" && (
+        <p role="status">
+          {t(
+            "قبلت خدمة البريد طلب الإرسال. يتطلب وصول الرسالة تأكيد المستلم.",
+            "The mail relay accepted the request. Delivery requires recipient confirmation."
+          )}
+        </p>
+      )}
+      {params.workspaceAction === "joined" && (
+        <p role="status">
+          {t(
+            "يمكنك الآن اختيار المساحة من القائمة.",
+            "You can now select the workspace."
+          )}
+        </p>
+      )}
+      {params.workspaceAction === "unchanged" && (
+        <p role="status">
+          {t(
+            "لم يُرسل طلب جديد. راجع صلاحية الدعوة وسجل الإرسال السابق.",
+            "No new send. Check invitation validity and prior dispatch."
+          )}
+        </p>
+      )}
+      {params.workspaceAction === "unconfirmed" && (
+        <p role="alert">
+          {t(
+            "تعذر تأكيد الإرسال. راجع سجل البريد قبل أي دعوة جديدة.",
+            "Send unconfirmed. Review the mail log before creating another invitation."
+          )}
+        </p>
+      )}
       {staleSelection && (
         <p className="rounded-lg border p-3 text-sm" role="alert">
           {t(
@@ -213,19 +284,60 @@ async function WorkspacePageImpl({
             </button>
           </form>
           <p className="text-muted-foreground text-xs">
-            {t(
-              "تُحفظ الدعوات لمدة سبعة أيام. إرسال الدعوة بالبريد وقبولها ذاتيًا غير مفعّلين بعد.",
-              "Invitations are recorded for seven days. Email delivery and self-service acceptance are not enabled yet."
-            )}
+            {enabled
+              ? t(
+                  "تُحفظ الدعوة سبعة أيام. يراجع المالك الدور والبريد قبل الإرسال، ويؤكّد المستلم الانضمام بنفسه.",
+                  "Invitations last seven days. The owner reviews the address and role before sending. Recipients confirm membership themselves."
+                )
+              : invitationConsentRequired()
+                ? t(
+                    "تُسجَّل الدعوة للمراجعة فقط. خدمة إرسال الدعوات غير متاحة هنا.",
+                    "Invitations are saved for review. Delivery is unavailable here."
+                  )
+                : t(
+                    "يُضاف صاحب الحساب الموجود مباشرة. تُسجّل دعوة للعنوان الجديد سبعة أيام. الإرسال والقبول بالبريد غير مفعّلين في هذه البيئة.",
+                    "Existing accounts are added directly. New addresses are recorded for seven days. Email delivery and acceptance are disabled in this environment."
+                  )}
           </p>
           {invitations.length > 0 && (
             <ul className="flex flex-col divide-y text-sm">
               {invitations.map((invitation) => (
                 <li
-                  className="flex justify-between gap-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-3 py-2"
                   key={invitation.id}
                 >
-                  <span>{invitation.email}</span>
+                  <bdi className="break-all">{invitation.email}</bdi>
+                  {enabled &&
+                    context.role === "owner" &&
+                    !invitation.acceptedAt &&
+                    invitation.expiresAt > new Date() && (
+                      <form action={sendWorkspaceInvitation}>
+                        <input
+                          name="displayedOrganizationId"
+                          type="hidden"
+                          value={context.organizationId}
+                        />
+                        <input
+                          name="invitationId"
+                          type="hidden"
+                          value={invitation.id}
+                        />
+                        <input
+                          name="role"
+                          type="hidden"
+                          value={invitation.role}
+                        />
+                        <input
+                          name="expiresAt"
+                          type="hidden"
+                          value={invitation.expiresAt.toISOString()}
+                        />
+                        <button className={buttonClass} type="submit">
+                          {t("اعتماد وإرسال بالبريد", "Approve and email")} ·{" "}
+                          {roleLabel(invitation.role)}
+                        </button>
+                      </form>
+                    )}
                   <span className="text-muted-foreground">
                     {invitation.acceptedAt
                       ? t("مقبولة", "Accepted")

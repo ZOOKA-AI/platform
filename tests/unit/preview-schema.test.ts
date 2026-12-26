@@ -55,6 +55,43 @@ it.each([
   }
 );
 
+it("requires the V6 checks on the QA branch, without accepting the older stage", () => {
+  const result = buildProbe({
+    VERCEL_ENV: "preview",
+    VERCEL_GIT_COMMIT_REF: "codex/zooka-v6-qa",
+    ZOOKA_PREVIEW_SCHEMA_STAGE: "baseline",
+    TENANT_RLS_ENABLED: "on",
+    PAID_GENERATION_ENABLED: "false",
+  });
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr)).toMatchObject({
+    phase: "configuration",
+    code: "missing_preview_binding",
+  });
+});
+
+it("requires the dedicated reporter binding before any network access", () => {
+  const value = (role: string, port: number) =>
+    `postgresql://${role}.bylfizytgayoefuyliix:example@aws-1-eu-west-1.pooler.supabase.com:${port}/postgres?sslmode=verify-full`;
+  const primary = value("zooka_primary", 6543);
+  const result = buildProbe({
+    VERCEL_ENV: "preview",
+    VERCEL_GIT_COMMIT_REF: "codex/zooka-v6-qa",
+    TENANT_RLS_ENABLED: "on",
+    PAID_GENERATION_ENABLED: "false",
+    DATABASE_URL: primary,
+    POSTGRES_URL: primary,
+    DATABASE_URL_TENANT: value("zooka_runtime", 6543),
+    DATABASE_URL_SERVICE: value("zooka_service", 6543),
+    DATABASE_URL_PLATFORM: value("zooka_platform", 5432),
+  });
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr)).toMatchObject({
+    phase: "configuration",
+    code: "missing_preview_binding",
+  });
+});
+
 beforeAll(async () => {
   const names = [
     ...plan.new_tables,
@@ -118,6 +155,14 @@ it("requires each reviewed EU schema by name and refuses partial settings", asyn
   expect(await audit(133, "--baseline")).toBe(133);
   expect(await audit(134, "--pre-settings")).toBe(134);
   expect(await audit(136)).toBe(136);
+  await expect(audit(136, "--v6")).rejects.toThrow("unexpected_preview_schema");
+  expect(
+    await audit(
+      136,
+      "--v6",
+      "CREATE TABLE public.approval_alert_delivery (alert_key text); ALTER TABLE public.approval_alert_delivery ENABLE ROW LEVEL SECURITY;"
+    )
+  ).toBe(137);
   for (const count of [133, 134, 135] as const) {
     await expect(audit(count)).rejects.toThrow("unexpected_preview_schema");
   }

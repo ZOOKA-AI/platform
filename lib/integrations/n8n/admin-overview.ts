@@ -8,6 +8,7 @@ import {
 import { guardedFetch, OutboundBlocked } from "@/lib/studio/outbound-guard";
 import { isInScope, workflowScope } from "./scope";
 import { getN8nCredentials, type N8nCredentials } from "./store";
+import { type WorkflowGraph, workflowGraph } from "./workflow-graph";
 
 /**
  * Admin-only, read-only view of a workspace's own n8n instance.
@@ -44,6 +45,7 @@ export interface N8nWorkflowSummary {
   updatedAt: string | null;
   /** n8n's own UI route for the workflow. Opening it is a normal browser navigation, not an API call. */
   deepLink: string;
+  graph?: WorkflowGraph | null;
 }
 
 export interface N8nExecutionSummary {
@@ -66,6 +68,7 @@ export interface N8nAdminOverview {
   activeWorkflowCount: number;
   workflows: N8nWorkflowSummary[];
   executions: N8nExecutionSummary[];
+  executionsAvailable?: boolean;
   errors: N8nExecutionSummary[];
   lastSuccessAt: string | null;
   probedAt: string;
@@ -195,7 +198,8 @@ function normaliseStatus(row: Record<string, unknown>): string {
 export async function buildN8nAdminOverview(
   organizationId: string,
   now: Date = new Date(),
-  runDb: IntegrationDbPhase = inCurrentIntegrationScope
+  runDb: IntegrationDbPhase = inCurrentIntegrationScope,
+  includeGraph = false
 ): Promise<N8nAdminOverview> {
   const probedAt = now.toISOString();
   const credentials: N8nCredentials | null = await runDb(() =>
@@ -242,9 +246,9 @@ export async function buildN8nAdminOverview(
   const scope = workflowScope();
 
   const workflows: N8nWorkflowSummary[] = asArray(workflowsOutcome.payload)
-    .map((row) => {
+    .map((row): N8nWorkflowSummary | null => {
       const id = text(row, "id");
-      if (!id) {
+      if (!id || !isInScope(id, scope)) {
         return null;
       }
       return {
@@ -252,11 +256,11 @@ export async function buildN8nAdminOverview(
         name: text(row, "name") ?? "(unnamed workflow)",
         active: row.active === true,
         updatedAt: text(row, "updatedAt"),
+        ...(includeGraph ? { graph: workflowGraph(row) } : {}),
         deepLink: `${credentials.baseUrl}/workflow/${encodeURIComponent(id)}`,
       } satisfies N8nWorkflowSummary;
     })
     .filter((row): row is N8nWorkflowSummary => row !== null)
-    .filter((row) => isInScope(row.id, scope))
     .sort(
       (a, b) =>
         Number(b.active) - Number(a.active) || a.name.localeCompare(b.name)
@@ -333,6 +337,7 @@ export async function buildN8nAdminOverview(
     activeWorkflowCount: workflows.filter((workflow) => workflow.active).length,
     workflows,
     executions,
+    ...(includeGraph ? { executionsAvailable: executionsOutcome.ok } : {}),
     errors,
     lastSuccessAt,
     probeError: null,

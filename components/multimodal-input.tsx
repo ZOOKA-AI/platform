@@ -1303,6 +1303,13 @@ function PureModelSelectorCompact({
   onModelChange?: (modelId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    // This shortcut opens only the chooser. Selection and availability checks
+    // remain with the composer. Never submit a message from the URL.
+    if (new URLSearchParams(window.location.search).get("panel") === "models") {
+      setOpen(true);
+    }
+  }, []);
   const { unitsByPlan, ready } = availability;
   const { plan } = useBilling();
   const units = unitsByPlan[plan] ?? unitsByPlan.pro ?? {};

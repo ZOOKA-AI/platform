@@ -13,6 +13,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { AgentHub } from "@/components/workspace/agent-hub";
 import { WorkspaceLauncher } from "@/components/workspace-launcher";
 import { WorkspaceStart } from "@/components/workspace-start";
 import { listAgents } from "@/lib/agents/command-center";
@@ -83,6 +84,13 @@ async function Dashboard() {
       lang={lang}
       style={{ fontFamily: fontOf(lang) }}
     >
+      {context.user.type !== "guest" && (
+        <AgentHub
+          canManage={context.role === "owner" || context.role === "admin"}
+          key={storageKey}
+          lang={lang}
+        />
+      )}
       <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-indigo-400/30 bg-[linear-gradient(125deg,#101835_0%,#1d1944_56%,#132951_100%)] p-4 text-white shadow-lg shadow-indigo-950/15 sm:p-6 md:p-8">
         <div
           aria-hidden="true"

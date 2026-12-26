@@ -11,6 +11,7 @@ import { ManageAccountButton } from "@/components/manage-account-button";
 import { SidebarToggle } from "@/components/sidebar-toggle";
 import { Button } from "@/components/ui/button";
 import { UpgradeButton } from "@/components/upgrade-button";
+import { NotificationCenter } from "@/components/workspace/notification-center";
 import { WORKSPACE_VIEW_HOME_HREF } from "@/lib/navigation/workspace-modes";
 import { PlusIcon } from "./icons";
 import { useSidebar } from "./ui/sidebar";
@@ -83,6 +84,7 @@ function PureChatHeader({
 
       <div className="order-3 ms-auto flex min-w-0 items-center gap-1 sm:gap-2">
         {!isReadonly && !isGuest && <ConnectorStatusPanel chatId={chatId} />}
+        {!isGuest && <NotificationCenter />}
         <ManageAccountButton />
         <UpgradeButton />
       </div>

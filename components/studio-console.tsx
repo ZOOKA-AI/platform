@@ -102,8 +102,12 @@ async function post<T>(
   return { ok: response.ok, data };
 }
 
-export function StudioConsole() {
-  const [tab, setTab] = useState<Tab>("library");
+export function StudioConsole({
+  initialTab = "library",
+}: {
+  initialTab?: Tab;
+} = {}) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [usage, setUsage] = useState<{ assets: number; bytes: number }>({
     assets: 0,
@@ -447,7 +451,7 @@ export function StudioConsole() {
 
   return (
     <div
-      className="flex flex-col gap-4 p-4 text-sm"
+      className="flex min-w-0 flex-col gap-4 rounded-2xl bg-[#0e192d] p-4 text-sm"
       dir="rtl"
       style={{ color: "#F8F9FA" }}
     >

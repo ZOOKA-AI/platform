@@ -24,6 +24,7 @@ import { History } from "@/components/settings/history";
 import { Preference, ProfileEditor } from "@/components/settings/personal";
 import { ReplyPush } from "@/components/settings/reply-push";
 import { ThemeChoice } from "@/components/settings/theme-choice";
+import { NotificationCenter } from "@/components/workspace/notification-center";
 import { factorState } from "@/lib/auth/password-factor";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
@@ -339,6 +340,7 @@ export default async function SettingsHubPage() {
               )}
               {section.id === "notifications" && (
                 <>
+                  <NotificationCenter expanded />
                   <Preference ar={ar} id={context.user.id} />
                   <ReplyPush
                     ar={ar}

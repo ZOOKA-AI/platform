@@ -51,6 +51,14 @@ async function POSTHandler(request: Request) {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
 
+  // A tab can outlive a workspace switch. Do not join the new workspace's room.
+  if (
+    /^ws-[a-f0-9-]{36}$/.test(parsed.data.slug) &&
+    (context.user.type !== "regular" ||
+      parsed.data.slug !== `ws-${context.organizationId}`)
+  ) {
+    return Response.json({ error: "workspace_changed" }, { status: 409 });
+  }
   const config = readLiveConfig();
   if (!config.configured) {
     return Response.json(

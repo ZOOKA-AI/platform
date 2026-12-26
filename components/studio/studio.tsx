@@ -53,6 +53,7 @@ import {
   starterTemplates,
   studioSections,
 } from "@/lib/studio";
+import { isolatedHtml } from "@/lib/studio/isolated-html";
 import { studioExtensionSlots } from "@/lib/studio-extensions";
 import { AgentBrief } from "./agent-brief";
 import { CommandMenu } from "./command-menu";
@@ -1738,9 +1739,4 @@ function TemplateGrid({
       ))}
     </div>
   );
-}
-
-/** Sandbox denies scripts/forms/popups; CSP additionally prevents network exfiltration. */
-function isolatedHtml(html: string) {
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">${html.replace(/<!doctype[^>]*>/gi, "")}`;
 }

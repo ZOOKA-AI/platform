@@ -14,6 +14,13 @@ import {
   updateWorkspaceName,
 } from "@/lib/db/queries";
 import { withRequestTenantAction } from "@/lib/db/request-tenant";
+import { getLang } from "@/lib/i18n";
+import {
+  acceptInvitation,
+  dispatchInvitation,
+  invitationConsentRequired,
+  invitationMailEnabled,
+} from "@/lib/workspace/invitation-mail";
 import { WORKSPACE_NAME_MAX, WORKSPACE_NAME_MIN } from "@/lib/workspace-name";
 
 const workspaceNameSchema = z
@@ -72,7 +79,9 @@ async function inviteWorkspaceMemberImpl(formData: FormData) {
     return;
   }
 
-  const [existingUser] = await getUser(invitation.data.email);
+  const [existingUser] = invitationConsentRequired()
+    ? []
+    : await getUser(invitation.data.email);
   if (existingUser) {
     await addWorkspaceMember({
       organizationId: context.organizationId,
@@ -143,3 +152,57 @@ export const switchWorkspace = withRequestTenantAction(switchWorkspaceImpl);
 export const changeWorkspaceMemberRole = withRequestTenantAction(
   changeWorkspaceMemberRoleImpl
 );
+
+// The database claim commits before the external mail operation.
+export async function sendWorkspaceInvitation(formData: FormData) {
+  const context = await requireDisplayedAdminWorkspace(formData);
+  if (
+    context?.role !== "owner" ||
+    context.user.type !== "regular" ||
+    !invitationMailEnabled()
+  ) {
+    return;
+  }
+  const revision = z
+    .object({
+      invitationId: z.string().uuid(),
+      role: z.enum(["admin", "member"]),
+      expiresAt: z.string().datetime(),
+    })
+    .safeParse({
+      invitationId: formData.get("invitationId"),
+      role: formData.get("role"),
+      expiresAt: formData.get("expiresAt"),
+    });
+  if (!revision.success) {
+    return;
+  }
+  const result = await dispatchInvitation({
+    ...revision.data,
+    organizationId: context.organizationId,
+    userId: context.user.id,
+    lang: await getLang(),
+  }).catch(() => "unconfirmed");
+  redirect(`/workspace?workspaceAction=${result}`);
+}
+
+export async function acceptWorkspaceInvitation(formData: FormData) {
+  const context = await requireWorkspaceRole("member");
+  const receipt = z.string().uuid().safeParse(formData.get("receipt"));
+  if (
+    context?.user.type !== "regular" ||
+    !receipt.success ||
+    !invitationMailEnabled()
+  ) {
+    return;
+  }
+  const accepted = await acceptInvitation(context.user.id, receipt.data).catch(
+    () => false
+  );
+  revalidatePath("/workspace");
+  redirect(
+    accepted
+      ? "/workspace?workspaceAction=joined"
+      : "/workspace?workspaceAction=unavailable"
+  );
+}

@@ -14,6 +14,7 @@ export interface BillingState {
   lang: Lang;
   isGuest: boolean;
   organizationId: string | null;
+  userId?: string;
   workspaceRole?: WorkspaceNavigationRole;
   isSubscribed: boolean;
   /** The workspace's plan key, for showing what a message costs on it. */
