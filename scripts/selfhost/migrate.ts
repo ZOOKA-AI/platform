@@ -36,11 +36,11 @@ async function collect(): Promise<{ name: string; sql: string }[]> {
         }
         // The audited production targets are not guaranteed on self-hosted schemas.
         // The explicitly approved release runner alone builds these indexes in autocommit.
-        // The approval monitor ACL also requires an explicit role and grant review.
-        if (
-          file === "0090_fk_indexes.sql" ||
-          file === "0093_approval_alert_monitor.sql"
-        ) {
+        if (file === "0090_fk_indexes.sql") {
+          continue;
+        }
+        // The approval monitor ACL requires an explicit role and grant review.
+        if (file === "0093_approval_alert_monitor.sql") {
           continue;
         }
         out.push({

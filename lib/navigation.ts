@@ -473,6 +473,15 @@ export const workspaceNavigation: NavigationItem[] = [
     section: "settings",
   },
   {
+    id: "changelog",
+    href: "/changelog",
+    icon: FileText,
+    labelAr: "ما الجديد",
+    labelEn: "What's new",
+    workspaceOnly: true,
+    section: "settings",
+  },
+  {
     id: "tv",
     href: "/tv",
     icon: Tv,
