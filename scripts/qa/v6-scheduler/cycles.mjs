@@ -112,6 +112,16 @@ export function verifyRunWindow(run, executions, { launchedAt, observedAt }) {
       "Execution start, claim, report and finish must be ordered within their run"
     );
   }
+  // An expired attempt predates the restart. The lease worker closes it
+  // before reporting the failed task, in the opposite order to success.
+  for (const taskId of run.repaired_task_ids) {
+    const repair = executions.find((e) => e.taskId === taskId);
+    ok(repair, "Run must reference a verified repair");
+    ok(
+      orderedDates(start, repair.finishedAt, repair.reportedAt, finish),
+      "Repair finish and task report must be ordered within their restart run"
+    );
+  }
 }
 
 export async function verifyRuns(

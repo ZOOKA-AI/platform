@@ -1,9 +1,14 @@
 // Rehearse the release with synthetic data only. No URL, file or key from a
 // deployment is accepted. Three independent PG17 instances use private sockets
 // and cannot reach the network. Never upload the archive or retain the key.
-import assert from "node:assert/strict";
+import { throws } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -187,11 +192,8 @@ function restore(id, saved, stage) {
   const context = archiveContext(stage);
   const damaged = Buffer.from(saved.tag);
   damaged[0] ^= 1;
-  assert.throws(
-    () => open({ ...saved, tag: damaged }, context),
-    /authenticate/
-  );
-  assert.throws(
+  throws(() => open({ ...saved, tag: damaged }, context), /authenticate/);
+  throws(
     () => open(saved, archiveContext(stage, "0".repeat(40))),
     /authenticate/
   );
@@ -282,6 +284,10 @@ async function seedMembership(sql) {
   );
 }
 
+function connectorPayload(actor) {
+  return `synthetic-connector-${actor}`;
+}
+
 async function verifyPersonalConnections(sql) {
   const elevated = await sql`SELECT rolname FROM pg_roles
     WHERE rolname IN ('anon', 'authenticated', 'engineer_ro', 'service_role')
@@ -290,8 +296,18 @@ async function verifyPersonalConnections(sql) {
   requireMatch(elevated.length, 0);
   const [total] =
     await sql`SELECT count(*)::int AS n FROM personal_integration_connection`;
-  requireMatch(total.n, 2);
+  requireMatch(total.n, actors.length);
   for (const actor of actors) {
+    // Derive the expected digest from the original fixture, never from restored rows.
+    const expected = {
+      organization_id: workspace,
+      user_id: actor,
+      provider_id: "fixture",
+      source: "oauth",
+      payload_sha256: createHash("sha256")
+        .update(connectorPayload(actor))
+        .digest("hex"),
+    };
     await sql.begin(async (tx) => {
       await tx`SET LOCAL ROLE zooka_runtime`;
       await tx`SELECT set_config('app.organization_id', ${workspace}, true),
@@ -300,10 +316,12 @@ async function verifyPersonalConnections(sql) {
       for (const subject of ["", ...actors]) {
         await tx`SELECT set_config('request.jwt.claim.sub', ${subject}, true)`;
         const visible =
-          await tx`SELECT user_id FROM personal_integration_connection`;
+          await tx`SELECT organization_id, user_id, provider_id, source,
+          encode(sha256(convert_to(encrypted_tokens, 'UTF8')), 'hex') AS payload_sha256
+          FROM personal_integration_connection`;
         requireMatch(
-          Array.from(visible, (row) => row.user_id),
-          actor === subject ? [actor] : []
+          Array.from(visible, (row) => ({ ...row })),
+          actor === subject ? [expected] : []
         );
       }
     });
@@ -346,7 +364,7 @@ const after = await cluster(async ({ id, sql }) => {
   for (const actor of actors) {
     await sql`INSERT INTO personal_integration_connection
       (organization_id, user_id, provider_id, source, encrypted_tokens)
-      VALUES (${workspace}, ${actor}, 'fixture', 'oauth', 'synthetic')`;
+      VALUES (${workspace}, ${actor}, 'fixture', 'oauth', ${connectorPayload(actor)})`;
   }
   await verifyPersonalConnections(sql);
   await sql`GRANT ALL ON TABLE public.personal_integration_connection TO service_role`;
@@ -377,6 +395,6 @@ console.log(
     engine: "PostgreSQL 17 disposable",
     restoreMs,
     verified:
-      "authenticated restores, tamper and cross-SHA rejection, settings and personal connector replay, grants and actor isolation",
+      "authenticated restores, tamper and cross-SHA rejection, settings and personal connector replay, per-actor payload digests, grants and actor isolation",
   })
 );

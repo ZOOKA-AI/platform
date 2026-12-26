@@ -58,6 +58,7 @@ interface AnyPage {
   frames(): import("playwright-core").Frame[];
   isClosed(): boolean;
   on(event: string, handler: (...args: unknown[]) => void): void;
+  off(event: string, handler: (...args: unknown[]) => void): void;
   mouse: { click(x: number, y: number, options?: unknown): Promise<void> };
   keyboard: {
     type(text: string, options?: unknown): Promise<void>;
@@ -66,6 +67,14 @@ interface AnyPage {
   textContent(selector: string): Promise<string | null>;
   close(): Promise<void>;
 }
+
+const SENSITIVE_INPUTS =
+  'input[type=password i],input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete*="cc-" i]';
+const DOCUMENT_EVENTS = [
+  "frameattached",
+  "framedetached",
+  "framenavigated",
+] as const;
 
 interface AnyContext {
   newPage(): Promise<AnyPage>;
@@ -852,21 +861,45 @@ class BrowserRuntime {
     }
   }
 
-  // Apply one capture policy to live frames and persisted evidence.
-  private capture(page: AnyPage) {
-    return page.screenshot({
-      type: "png",
-      fullPage: false,
-      scale: "css",
-      timeout: 5000,
-      mask: page
-        .frames()
-        .map((frame) =>
-          frame.locator(
-            'input[type=password], input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete*="cc-" i]'
-          )
-        ),
-    });
+  // Masks belong to the documents present when the screenshot starts.
+  // Never stream or save bytes from a changed frame tree, even if the
+  // same iframe navigated back or was removed before capture completed.
+  private async capture(page: AnyPage) {
+    const deadline = Date.now() + 5000;
+    let generation = 0;
+    const invalidate = () => {
+      generation += 1;
+    };
+    for (const event of DOCUMENT_EVENTS) {
+      page.on(event, invalidate);
+    }
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const timeout = deadline - Date.now();
+        if (timeout <= 0) {
+          break;
+        }
+        const before = generation;
+        const frames = page.frames();
+        const data = await page.screenshot({
+          type: "png",
+          fullPage: false,
+          scale: "css",
+          timeout,
+          // Also hide controls inserted after Playwright resolves its masks.
+          style: `${SENSITIVE_INPUTS} { opacity: 0 !important; }`,
+          mask: frames.map((frame) => frame.locator(SENSITIVE_INPUTS)),
+        });
+        if (before === generation && !page.isClosed()) {
+          return data;
+        }
+      }
+      throw new Error("unstable_browser_frame");
+    } finally {
+      for (const event of DOCUMENT_EVENTS) {
+        page.off(event, invalidate);
+      }
+    }
   }
 
   // Live frames stay in memory. Only explicit evidence requests write files.

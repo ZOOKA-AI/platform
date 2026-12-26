@@ -97,6 +97,7 @@ test("task timestamps must fall inside the matching run and UTC runner window", 
     started_at: at(1),
     finished_at: at(6),
     executed_task_ids: ["task"],
+    repaired_task_ids: [],
   };
   const execution = {
     taskId: "task",
@@ -131,4 +132,34 @@ test("task timestamps must fall inside the matching run and UTC runner window", 
     () => verifyRunWindow({ ...idle, finished_at: at(8) }, [], runner),
     /observation window/
   );
+});
+
+test("lease repair closes the attempt then reports the task in the matching restart run", () => {
+  const at = (ms) => new Date(Date.UTC(2026, 0, 1, 0, 0, 0, ms));
+  const runner = { launchedAt: at(0), observedAt: at(7) };
+  const run = {
+    started_at: at(1),
+    finished_at: at(6),
+    executed_task_ids: [],
+    repaired_task_ids: ["expired"],
+  };
+  const repair = { taskId: "expired", finishedAt: at(2), reportedAt: at(3) };
+  const check = (patch) =>
+    verifyRunWindow(run, [{ ...repair, ...patch }], runner);
+  check({});
+  check({ finishedAt: at(1), reportedAt: at(6) });
+  check({ finishedAt: at(3), reportedAt: at(3) });
+  for (const patch of [
+    { finishedAt: null },
+    { reportedAt: null },
+    { finishedAt: new Date(Number.NaN) },
+    { reportedAt: "invalid" },
+    { finishedAt: at(0) },
+    { reportedAt: at(7) },
+    { finishedAt: at(4) },
+  ]) {
+    throws(() => check(patch), /ordered within their restart run/);
+  }
+  throws(() => check({ taskId: "other" }), /verified repair/);
+  throws(() => verifyRunWindow(run, [], runner), /verified repair/);
 });

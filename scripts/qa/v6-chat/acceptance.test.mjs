@@ -342,13 +342,37 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
       document.body.append(child);
     });
   });
+  // Add another frame after Playwright's mask list was assembled. Neither
+  // the streamed nor the recorded image may use the now-incomplete list.
+  const screenshot = sample.screenshot.bind(sample);
+  const addFrame = async (options) => {
+    await sample.evaluate(async () => {
+      const child = document.createElement("iframe");
+      child.style.cssText =
+        "position:fixed;top:380px;left:20px;width:150px;height:50px;z-index:9999;border:0";
+      child.srcdoc =
+        '<style>body{margin:0}input{width:100px;height:45px;background:green}</style><input autocomplete="one-time-code">';
+      await new Promise((resolve) => {
+        child.onload = () => resolve();
+        document.body.append(child);
+      });
+    });
+    return screenshot(options);
+  };
+  const listeners = sample.listenerCount("frameattached");
+  const capture = vi
+    .spyOn(sample, "screenshot")
+    .mockImplementationOnce(addFrame);
   const live = await evidenceRuntime.frame(second.sessionId, organizationId);
+  expect(capture).toHaveBeenCalledTimes(2);
+  capture.mockImplementationOnce(addFrame);
   const saved = await evidenceRuntime.screenshot(
     second.sessionId,
     organizationId,
     "masked"
   );
   expect(live.ok && saved.ok).toBe(true);
+  expect(capture).toHaveBeenCalledTimes(4);
   for (const png of [live.data, await readFile(saved.path)]) {
     const masked = await page.evaluate(async (data) => {
       const image = await createImageBitmap(
@@ -361,13 +385,28 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
       const context = canvas.getContext("2d");
       context.drawImage(image, 0, 0);
       image.close();
-      return [130, 170, 210, 260, 300, 340].every(
+      return [130, 170, 210, 260, 300, 340, 390].every(
         (y) =>
           context.getImageData(30, y, 1, 1).data.join(",") === "255,0,255,255"
       );
     }, png.toString("base64"));
     expect(masked).toBe(true);
   }
+  // Continued churn must not leak the last attempt or write a second file.
+  capture.mockImplementation(addFrame);
+  expect(await evidenceRuntime.frame(second.sessionId, organizationId)).toEqual(
+    { ok: false, code: "frame_unavailable" }
+  );
+  expect(
+    await evidenceRuntime.screenshot(
+      second.sessionId,
+      organizationId,
+      "unstable"
+    )
+  ).toMatchObject({ ok: false, code: "screenshot_failed" });
+  expect(await readdir(join(temp, "evidence", organizationId))).toHaveLength(1);
+  expect(sample.listenerCount("frameattached")).toBe(listeners);
+  capture.mockRestore();
   const alternate = new runtime.constructor();
   onTestFinished(() => alternate.closeAll());
   const lookup = () => sessionTarget(organizationId, id);

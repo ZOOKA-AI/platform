@@ -49,7 +49,7 @@ try {
     [...passes, ...restart],
     fixture,
     debit.task_id,
-    executions
+    [...executions, debit.recovered_attempt]
   );
   deepStrictEqual(
     await approvals(),

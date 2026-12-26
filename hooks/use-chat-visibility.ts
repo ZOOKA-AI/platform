@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect } from "react";
 import { toast } from "sonner";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
@@ -88,4 +89,30 @@ export function useChatVisibility({
     setVisibilityType,
     refreshChatHistory,
   };
+}
+
+// Only the active saved conversation has an authoritative page snapshot.
+// Sidebar items can have older data and a draft has no server state yet.
+export function useActiveChatVisibility({
+  chatId,
+  initialVisibilityType,
+  saved,
+}: {
+  chatId: string;
+  initialVisibilityType: VisibilityType;
+  saved: boolean;
+}) {
+  const result = useChatVisibility({ chatId, initialVisibilityType });
+  const { organizationId } = useBilling();
+  const { mutate } = useSWRConfig();
+  useLayoutEffect(() => {
+    if (saved) {
+      mutate(
+        [organizationId, chatId, "visibility"],
+        initialVisibilityType,
+        false
+      );
+    }
+  }, [saved, organizationId, chatId, initialVisibilityType, mutate]);
+  return result;
 }

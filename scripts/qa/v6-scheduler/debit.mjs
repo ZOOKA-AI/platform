@@ -58,22 +58,21 @@ export async function verifyDebit(db, principals, connections) {
   deepStrictEqual(retries, [duplicate, duplicate, duplicate]);
   const passes = await automaticPasses(connections, 2);
   const attempts =
-    await db`select e.id, e.attempt, e.status, e.error, e."leaseExpiresAt", t.status as task_status
+    await db`select e.id, e."taskId", e.attempt, e.status, e.error, e."leaseExpiresAt",
+      e."finishedAt", t."reportedAt", t.status as task_status
     from "AgentExecution" e join "AgentTask" t on t.id = e."taskId"
     where t.id = ${taskId} and t."organizationId" = ${organizationId} and e."organizationId" = ${organizationId}`;
-  deepStrictEqual(
-    [...attempts],
-    [
-      {
-        id: executionId,
-        attempt: 1,
-        status: "timed_out",
-        error: "lease_expired",
-        leaseExpiresAt: null,
-        task_status: "failed",
-      },
-    ]
-  );
+  strictEqual(attempts.length, 1);
+  const { finishedAt, reportedAt, ...attempt } = attempts[0];
+  deepStrictEqual(attempt, {
+    id: executionId,
+    taskId,
+    attempt: 1,
+    status: "timed_out",
+    error: "lease_expired",
+    leaseExpiresAt: null,
+    task_status: "failed",
+  });
   const [total] = await db`select count(*)::int as count from "AgentExecution"`;
   strictEqual(total.count, principals.length + 1);
   const replay = await credits.spendCredits(debit);
@@ -122,7 +121,7 @@ export async function verifyDebit(db, principals, connections) {
     passes,
     evidence: {
       task_id: taskId,
-      recovered_attempt: attempts[0],
+      recovered_attempt: { ...attempt, finishedAt, reportedAt },
       synthetic_workspace_id: organizationId,
       key: debit.key,
       initial_credits: grant.credits,
