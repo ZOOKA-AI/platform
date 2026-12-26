@@ -183,41 +183,57 @@ export async function verifyTasks(
   recoveryTaskId = null
 ) {
   const tasks =
-    await db`select id,"organizationId",status,evidence,"claimedAt","approvalRequired",payload from "AgentTask"
+    await db`select id,"organizationId",status,evidence,"claimedAt","reportedAt","approvalRequired",payload from "AgentTask"
       where id is distinct from ${recoveryTaskId}::uuid`;
   strictEqual(tasks.length, principals.length + holds.length);
   const executions =
-    await db`select "taskId","organizationId","agentId",tool,attempt,status,"idempotencyKey" from "AgentExecution"
+    await db`select "taskId","organizationId","agentId",tool,attempt,status,"idempotencyKey","startedAt","finishedAt" from "AgentExecution"
       where "taskId" is distinct from ${recoveryTaskId}::uuid order by "taskId"`;
   strictEqual(executions.length, principals.length);
-  for (const [i, own] of principals.entries()) {
+  const evidence = principals.map((own, i) => {
     const task = tasks.find((t) => t.id === own.task);
     strictEqual(task?.organizationId, own.org);
     strictEqual(task.status, "completed");
     ok(task.evidence.includes(own.marker));
     ok(!task.evidence.includes(principals[1 - i].marker));
     const execution = executions.find((e) => e.taskId === own.task);
-    deepStrictEqual(
-      { ...execution },
-      {
-        taskId: own.task,
-        organizationId: own.org,
-        agentId: own.agent,
-        tool: "load_skill",
-        attempt: 1,
-        status: "succeeded",
-        idempotencyKey: `${own.task}:load_skill:1`,
-      }
+    ok(execution, "Completed task must have a persisted execution");
+    const { startedAt, finishedAt, ...attempt } = execution;
+    deepStrictEqual(attempt, {
+      taskId: own.task,
+      organizationId: own.org,
+      agentId: own.agent,
+      tool: "load_skill",
+      attempt: 1,
+      status: "succeeded",
+      idempotencyKey: `${own.task}:load_skill:1`,
+    });
+    // startedAt defaults to the claim transaction's now(). Success retains
+    // claimedAt and writes reportedAt before closing the execution.
+    const { claimedAt, reportedAt } = task;
+    ok(
+      [startedAt, claimedAt, reportedAt, finishedAt].every(
+        (at) => at instanceof Date && Number.isFinite(at.getTime())
+      ),
+      "Completed task must have valid task and execution timestamps"
     );
-  }
+    ok(
+      startedAt <= claimedAt &&
+        claimedAt <= reportedAt &&
+        reportedAt <= finishedAt,
+      "Expected execution start, claim, report and finish in order"
+    );
+    return { ...execution, claimedAt, reportedAt };
+  });
   for (const { id, org, tool } of holds) {
     const task = tasks.find((t) => t.id === id);
     strictEqual(task?.organizationId, org);
     strictEqual(task.status, "pending");
     strictEqual(task.approvalRequired, true);
     strictEqual(task.claimedAt, null);
+    strictEqual(task.reportedAt, null);
     strictEqual(task.evidence, null);
     strictEqual(task.payload.tool, tool);
   }
-  return executions;
+  return evidence;
 }

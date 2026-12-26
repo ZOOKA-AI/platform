@@ -178,13 +178,13 @@ export function createBrowserTools({
         };
       }
     }
-    let result: Awaited<ReturnType<typeof run>>;
+    let result: Awaited<ReturnType<typeof run>> | undefined;
     try {
       result = await run(session.id);
     } finally {
       await runDb(async () => {
         if (chat) {
-          await finishBrowserStep(organizationId, session.id);
+          await finishBrowserStep(organizationId, session.id, result);
         }
         await appendEvent({
           organizationId,

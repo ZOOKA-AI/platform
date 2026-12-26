@@ -133,9 +133,29 @@ export async function reserveBrowserStep(caller: Caller, sessionId: string) {
 
 export async function finishBrowserStep(
   organizationId: string,
-  sessionId: string
+  sessionId: string,
+  result?: unknown
 ) {
-  await lockSession(organizationId, sessionId);
+  const row = await lockSession(organizationId, sessionId);
+  const page = result as
+    | { ok?: unknown; url?: unknown; title?: unknown }
+    | undefined;
+  if (
+    page?.ok === true &&
+    typeof page.url === "string" &&
+    ["ready", "running"].includes(row.status)
+  ) {
+    await update(
+      organizationId,
+      sessionId,
+      {
+        currentUrl: page.url,
+        currentTitle:
+          typeof page.title === "string" ? page.title.slice(0, 300) : null,
+      },
+      row.status
+    );
+  }
   await appendEvent({ organizationId, sessionId, kind: "agent_settled" });
 }
 
@@ -675,6 +695,7 @@ export type InputCommand =
 export async function applyInput(input: {
   caller: Caller;
   sessionId: string;
+  generation: string;
   command: InputCommand;
 }): Promise<{
   session: typeof schemaBrowserSession.$inferSelect;
@@ -716,7 +737,13 @@ export async function applyInput(input: {
       input.caller.organizationId,
       input.sessionId
     );
+    const generation = await sessionTarget(
+      input.caller.organizationId,
+      input.sessionId
+    );
     if (
+      !generation ||
+      generation !== input.generation ||
       !canControl(current, input.caller) ||
       current.status !== "taken_over" ||
       current.controlHolder !== "human" ||
@@ -724,7 +751,7 @@ export async function applyInput(input: {
       !browserRuntime().has(
         input.sessionId,
         input.caller.organizationId,
-        await sessionTarget(input.caller.organizationId, input.sessionId)
+        generation
       )
     ) {
       throw new BrowserControlError("session_changed");
@@ -915,13 +942,21 @@ export async function recoverSession(input: {
     throw new BrowserControlError("recovery_in_progress");
   }
 
+  const previous = await sessionTarget(
+    input.caller.organizationId,
+    input.sessionId
+  );
   const prior = await ensureLiveBrowser({
     sessionId: input.sessionId,
     organizationId: input.caller.organizationId,
     lookupBinding: () =>
       sessionTarget(input.caller.organizationId, input.sessionId),
   });
-  if (prior.ok && !(await browserRuntime().close(input.sessionId))) {
+  if (
+    !prior.ok ||
+    !previous ||
+    !(await browserRuntime().close(input.sessionId))
+  ) {
     await update(
       input.caller.organizationId,
       input.sessionId,
@@ -932,8 +967,27 @@ export async function recoverSession(input: {
   }
   const opened = await browserRuntime().open(
     input.sessionId,
-    input.caller.organizationId
+    input.caller.organizationId,
+    true
   );
+  if (
+    opened.ok &&
+    (!opened.targetBinding ||
+      opened.targetBinding === previous ||
+      !browserRuntime().has(
+        input.sessionId,
+        input.caller.organizationId,
+        opened.targetBinding
+      ))
+  ) {
+    await update(
+      input.caller.organizationId,
+      input.sessionId,
+      { status: "stopping", lastError: "termination_unconfirmed" },
+      "starting"
+    );
+    throw new BrowserControlError("termination_unconfirmed");
+  }
   if (opened.ok === false) {
     await update(input.caller.organizationId, input.sessionId, {
       status: "failed",
@@ -950,49 +1004,63 @@ export async function recoverSession(input: {
   }
 
   let navigatedTo: string | null = null;
-  if (session.currentUrl) {
+  if (claimed.currentUrl) {
     const navigated = await browserRuntime().navigate(
       input.sessionId,
       input.caller.organizationId,
-      session.currentUrl
+      claimed.currentUrl
     );
     if (navigated.ok === false) {
-      await update(input.caller.organizationId, input.sessionId, {
-        status: "failed",
-        lastError: navigated.code,
+      const closed = await browserRuntime().close(input.sessionId);
+      await update(
+        input.caller.organizationId,
+        input.sessionId,
+        {
+          status: closed ? "failed" : "stopping",
+          lastError: closed ? navigated.code : "termination_unconfirmed",
+        },
+        "starting"
+      );
+      await appendEvent({
+        organizationId: input.caller.organizationId,
+        sessionId: input.sessionId,
+        kind: "navigation_refused",
+        actor: "system",
+        detail: { targetBinding: closed ? undefined : opened.targetBinding },
       });
       throw new BrowserControlError("recovery_navigation_failed");
     }
     navigatedTo = navigated.url;
   }
 
-  const recovered = await update(
-    input.caller.organizationId,
-    input.sessionId,
-    {
-      status:
-        session.controlHolder === "human"
-          ? "taken_over"
-          : expected === "paused"
+  return currentDbPhase(async () => {
+    const recovered = await update(
+      input.caller.organizationId,
+      input.sessionId,
+      {
+        status:
+          claimed.controlHolder === "human" || expected === "paused"
             ? "paused"
             : "ready",
-      lastError: null,
-      lastSeenAt: new Date(),
-    },
-    "starting"
-  );
-  await appendEvent({
-    organizationId: input.caller.organizationId,
-    sessionId: input.sessionId,
-    kind: "session_recovered",
-    actor: "human",
-    detail: {
-      from: expected,
-      navigatedTo,
-      targetBinding: opened.targetBinding,
-    },
+        controlHolder: "agent",
+        lastError: null,
+        lastSeenAt: new Date(),
+      },
+      "starting"
+    );
+    await appendEvent({
+      organizationId: input.caller.organizationId,
+      sessionId: input.sessionId,
+      kind: "session_recovered",
+      actor: "human",
+      detail: {
+        from: expected,
+        navigatedTo,
+        targetBinding: opened.targetBinding,
+      },
+    });
+    return { session: recovered ?? claimed, navigatedTo };
   });
-  return { session: recovered ?? claimed, navigatedTo };
 }
 
 /** Mark a session failed when its browser is gone, so the row never claims to be alive. */

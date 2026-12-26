@@ -5,6 +5,7 @@ import { detectMediaSupport, supportNotice } from "@/lib/live/media-support";
 import {
   ANDROID_APP_URL,
   createNativeScreenBridge,
+  createNativeScreenSession,
   getNativePort,
   type NativePort,
   parseNativeMessage,
@@ -138,6 +139,116 @@ describe("driving the app's screen capture", () => {
     assert.equal(onMessage.mock.calls.length, 1);
     bridge.dispose();
     assert.equal(port.onmessage, null);
+  });
+});
+
+describe("native screen share lifecycle", () => {
+  const target = { url: "wss://room.example.test", token: "fixture" };
+
+  test("only starts once across token lookup, permission and connection", async () => {
+    const port = fakePort();
+    const state = vi.fn();
+    const session = createNativeScreenSession(port, vi.fn(), state);
+    const pending = Promise.withResolvers<typeof target>();
+    const load = vi.fn(() => pending.promise);
+    const first = session.start(load);
+    await session.start(load);
+    assert.deepEqual(state.mock.calls, [["starting"]]);
+    pending.resolve(target);
+    await first;
+    await session.start(load);
+    assert.equal(load.mock.calls.length, 1);
+    assert.deepEqual(
+      port.sent.map((raw) => JSON.parse(raw)),
+      [{ type: "screen:start", ...target }]
+    );
+  });
+
+  test("a late start error cannot turn off active capture or disable stop", async () => {
+    const port = fakePort();
+    const state = vi.fn();
+    const session = createNativeScreenSession(port, vi.fn(), state);
+    const load = vi.fn(async () => target);
+    await session.start(load);
+    port.emit({ type: "screen", state: "started" });
+    port.emit({
+      type: "screen",
+      state: "error",
+      message: "screen_unavailable",
+    });
+    await session.start(load);
+    session.stop();
+    assert.equal(load.mock.calls.length, 1);
+    assert.equal(port.sent.at(-1), '{"type":"screen:stop"}');
+    assert.deepEqual(state.mock.calls, [["starting"], ["active"]]);
+    port.emit({ type: "screen", state: "stopped", reason: "requested" });
+    assert.deepEqual(state.mock.calls.at(-1), ["idle"]);
+  });
+
+  test("stop invalidates a delayed token even after a new share starts", async () => {
+    const port = fakePort();
+    const state = vi.fn();
+    const session = createNativeScreenSession(port, vi.fn(), state);
+    const pending = Promise.withResolvers<typeof target>();
+    const first = session.start(() => pending.promise);
+    session.stop();
+    port.emit({ type: "screen", state: "stopped" });
+    await session.start(async () => target);
+    port.emit({ type: "screen", state: "started" });
+    pending.resolve({ ...target, token: "stale" });
+    await first;
+    assert.deepEqual(
+      port.sent.map((raw) => JSON.parse(raw)),
+      [{ type: "screen:stop" }, { type: "screen:start", ...target }]
+    );
+    assert.deepEqual(state.mock.calls.at(-1), ["active"]);
+  });
+
+  test("cancelling before Android replies prevents a late start", async () => {
+    const port = fakePort();
+    const session = createNativeScreenSession(port, vi.fn(), vi.fn());
+    const pending = Promise.withResolvers<typeof target>();
+    const request = session.start(() => pending.promise);
+    session.stop();
+    pending.resolve(target);
+    await request;
+    assert.deepEqual(port.sent, ['{"type":"screen:stop"}']);
+  });
+
+  test("failed starts and denied permissions allow retry", async () => {
+    const port = fakePort();
+    const state = vi.fn();
+    const session = createNativeScreenSession(port, vi.fn(), state);
+    await assert.rejects(
+      session.start(async () => {
+        throw new Error("unavailable");
+      }),
+      /unavailable/
+    );
+    await session.start(async () => target);
+    port.emit({
+      type: "screen",
+      state: "error",
+      message: "screen_unavailable",
+    });
+    await session.start(async () => target);
+    port.emit({ type: "screen", state: "stopped", reason: "denied" });
+    assert.equal(port.sent.length, 2);
+    assert.deepEqual(state.mock.calls.at(-1), ["idle"]);
+  });
+
+  test("disposal drops stale token failures and late native events", async () => {
+    const port = fakePort();
+    const state = vi.fn();
+    const session = createNativeScreenSession(port, vi.fn(), state);
+    const pending = Promise.withResolvers<typeof target>();
+    const last = session.start(() => pending.promise);
+    session.dispose();
+    port.emit({ type: "screen", state: "started" });
+    pending.reject(new Error("stale"));
+    await last;
+    assert.deepEqual(port.sent, []);
+    assert.deepEqual(state.mock.calls, [["starting"]]);
   });
 });
 

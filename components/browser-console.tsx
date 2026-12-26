@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FRAME_HEIGHT, FRAME_WIDTH, LiveFrame } from "./agent/browser-frame";
 
 /**
@@ -13,6 +13,8 @@ import { FRAME_HEIGHT, FRAME_WIDTH, LiveFrame } from "./agent/browser-frame";
  */
 
 interface Session {
+  workerManaged?: boolean;
+  taskId?: string;
   id: string;
   status: string;
   controlHolder: string;
@@ -123,8 +125,19 @@ export function BrowserConsole({
   const [startUrl, setStartUrl] = useState(initialUrl);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const frameKey = useRef(0);
-  const [frameTick, setFrameTick] = useState(0);
+  const [frame, setFrame] = useState<{
+    src: string;
+    generation: string;
+    id: string;
+    holder: string;
+  } | null>(null);
+  const showLive = Boolean(detail?.runtime.live && !detail.runtime.broken);
+  const currentFrame =
+    showLive &&
+    frame?.id === activeId &&
+    frame?.holder === detail?.session.controlHolder
+      ? frame
+      : null;
 
   const loadSessions = useCallback(async () => {
     const { ok, data } = await call<{ sessions: Session[] }>(
@@ -172,20 +185,80 @@ export function BrowserConsole({
     // Session state refreshes every 2s. The frame does NOT: a remote screenshot
     // (Browserless) can take longer than 2s, and re-keying the <img> on a timer
     // cancelled every request before it finished, so the live view stayed blank.
-    // The next frame is requested only after the current one loads or fails.
+    // Poll frame responses serially and keep their generation with the image.
     const timer = setInterval(() => {
       loadDetail(activeId);
     }, 2000);
     return () => clearInterval(timer);
   }, [activeId, loadDetail]);
 
-  const nextFrame = useCallback((delayMs: number) => {
-    const id = window.setTimeout(() => {
-      frameKey.current += 1;
-      setFrameTick(frameKey.current);
-    }, delayMs);
-    return () => window.clearTimeout(id);
-  }, []);
+  useEffect(() => {
+    setFrame(null);
+    setTyped("");
+    if (!activeId || !showLive) {
+      return;
+    }
+    const id = activeId;
+    let timer: ReturnType<typeof setTimeout>;
+    const controller = new AbortController();
+    async function poll() {
+      let delay = 1000;
+      try {
+        const response = await fetch(
+          `/api/workspace/browser/sessions/${id}/frame`,
+          {
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(10_000),
+            ]),
+          }
+        );
+        const generation = response.headers.get("x-browser-generation");
+        const holder = response.headers.get("x-browser-holder");
+        if (
+          !generation ||
+          !holder ||
+          !response.ok ||
+          response.headers.get("content-type") !== "image/png"
+        ) {
+          throw new Error("no_frame");
+        }
+        const blob = await response.blob();
+        if (!controller.signal.aborted) {
+          setFrame({ src: URL.createObjectURL(blob), generation, id, holder });
+        }
+      } catch {
+        delay = 3000;
+        if (!controller.signal.aborted) {
+          setFrame(null);
+        }
+      }
+      if (!controller.signal.aborted) {
+        timer = setTimeout(poll, delay);
+      }
+    }
+    poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [activeId, showLive]);
+  useEffect(
+    () => () => {
+      if (frame) {
+        URL.revokeObjectURL(frame.src);
+      }
+    },
+    [frame]
+  );
+  const generation = currentFrame?.generation;
+  useEffect(() => {
+    if (!generation) {
+      setTyped("");
+    }
+  }, [generation]);
 
   const createSession = async () => {
     setBusy(true);
@@ -234,6 +307,7 @@ export function BrowserConsole({
   const sendInput = async (command: Record<string, unknown>) => {
     if (
       !activeId ||
+      !currentFrame ||
       !detail?.runtime.live ||
       detail.runtime.broken ||
       detail.session.controlHolder !== "human"
@@ -244,6 +318,7 @@ export function BrowserConsole({
       `/api/workspace/browser/sessions/${activeId}/input`,
       {
         method: "POST",
+        headers: { "x-browser-generation": currentFrame.generation },
         body: JSON.stringify(command),
       }
     );
@@ -332,8 +407,13 @@ export function BrowserConsole({
 
   const session =
     detail?.session ?? sessions.find((row) => row.id === activeId) ?? null;
-  const available = session ? (ACTIONABLE[session.status] ?? []) : [];
-  const live = Boolean(detail?.runtime.live);
+  const available = session
+    ? (ACTIONABLE[session.status] ?? []).filter(
+        (action) =>
+          !session.workerManaged || action === "pause" || action === "stop"
+      )
+    : [];
+  const live = showLive;
 
   return (
     <div
@@ -415,7 +495,9 @@ export function BrowserConsole({
                 {STATUS_LABELS[row.status] ?? row.status}
               </span>
               <span className="block opacity-60" dir="ltr">
-                {row.currentUrl ?? row.startUrl ?? "بلا عنوان"}
+                {row.workerManaged
+                  ? `مهمة الوكيل · ${row.taskId?.slice(0, 8)}`
+                  : (row.currentUrl ?? row.startUrl ?? "بلا عنوان")}
               </span>
             </button>
           ))}
@@ -481,7 +563,12 @@ export function BrowserConsole({
               </div>
 
               <div className="rounded border border-white/10 p-2">
-                {detail?.runtime.broken ? (
+                {session.workerManaged ? (
+                  <p className="text-xs">
+                    يمكن لمدير المساحة مراجعة لقطات هذه المهمة وإيقافها. التحكم
+                    المباشر غير متاح.
+                  </p>
+                ) : detail?.runtime.broken ? (
                   <div className="flex flex-col gap-2">
                     <p className="text-xs" style={{ color: "#ffb4b4" }}>
                       انقطعت جلسة المتصفح (
@@ -498,11 +585,11 @@ export function BrowserConsole({
                       استعادة الجلسة
                     </button>
                   </div>
-                ) : live ? (
+                ) : live && currentFrame ? (
                   <>
                     <LiveFrame
                       controlled={session.controlHolder === "human"}
-                      key={session.id}
+                      key={currentFrame.generation}
                       onClickPoint={(point) => {
                         if (session.id !== activeId) {
                           return;
@@ -515,9 +602,9 @@ export function BrowserConsole({
                         }
                         sendInput({ kind: "click", ...point });
                       }}
-                      onError={() => nextFrame(3000)}
-                      onLoad={() => nextFrame(1000)}
-                      src={`/api/workspace/browser/sessions/${session.id}/frame?t=${frameTick}`}
+                      onError={() => setFrame(null)}
+                      onLoad={() => undefined}
+                      src={currentFrame.src}
                     />
                     {session.controlHolder === "human" ? (
                       <div className="mt-2 flex flex-wrap items-center gap-2">

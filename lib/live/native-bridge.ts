@@ -124,3 +124,65 @@ export function createNativeScreenBridge(
     },
   };
 }
+
+export type NativeScreenState = "idle" | "starting" | "active";
+
+/** One capture request, from token lookup through Android's final reply. */
+export function createNativeScreenSession(
+  port: NativePort,
+  onMessage: (message: NativeMessage) => void,
+  onState: (state: NativeScreenState) => void
+) {
+  let state: NativeScreenState = "idle";
+  let generation = 0;
+
+  function transition(next: NativeScreenState) {
+    generation++;
+    state = next;
+    onState(next);
+  }
+
+  const bridge = createNativeScreenBridge(port, (message) => {
+    if (message.type === "screen") {
+      if (message.state === "started") {
+        transition("active");
+      } else if (message.state === "stopped" || state !== "active") {
+        // An error can reject a duplicate start while capture continues.
+        transition("idle");
+      }
+    }
+    onMessage(message);
+  });
+
+  return {
+    hello: bridge.hello,
+    async start(load: () => Promise<{ url: string; token: string }>) {
+      if (state !== "idle") {
+        return;
+      }
+      transition("starting");
+      const request = generation;
+      try {
+        const target = await load();
+        if (generation === request) {
+          bridge.start(target.url, target.token);
+        }
+      } catch (error) {
+        if (generation === request) {
+          transition("idle");
+          throw error;
+        }
+      }
+    },
+    stop() {
+      // Invalidate both late successes and failures. Keep the stop control
+      // available until Android confirms capture has actually ended.
+      generation++;
+      bridge.stop();
+    },
+    dispose() {
+      generation++;
+      bridge.dispose();
+    },
+  };
+}

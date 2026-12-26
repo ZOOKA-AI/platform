@@ -38,7 +38,13 @@ export async function ensureLiveBrowser(
     }
     // Another instance recovered this row. An old tab can never supply
     // input, screenshots or a closure receipt for the new generation.
-    await runtime.close(input.sessionId);
+    if (!(await runtime.close(input.sessionId))) {
+      return {
+        ok: false,
+        code: "termination_unconfirmed",
+        message: "Prior browser cleanup not confirmed",
+      };
+    }
     return {
       ok: false,
       code: "session_changed",

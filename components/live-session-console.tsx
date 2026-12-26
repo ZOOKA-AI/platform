@@ -44,9 +44,9 @@ import {
 } from "@/lib/live/media-support";
 import {
   ANDROID_APP_URL,
-  createNativeScreenBridge,
+  createNativeScreenSession,
   getNativePort,
-  type NativeScreenBridge,
+  type NativeScreenState,
 } from "@/lib/live/native-bridge";
 import { cn } from "@/lib/utils";
 
@@ -275,28 +275,29 @@ export function LiveSessionConsole({
     setSupport(detectMediaSupport(navigator, window.isSecureContext));
   }, []);
   // Inside the ZOOKA-AI Android app, the app captures the screen natively for this room.
-  const nativeBridgeRef = useRef<NativeScreenBridge | null>(null);
+  const nativeBridgeRef = useRef<ReturnType<
+    typeof createNativeScreenSession
+  > | null>(null);
   const [nativeScreen, setNativeScreen] = useState(false);
-  const [nativeScreenEnabled, setNativeScreenEnabled] = useState(false);
+  const [nativeScreenState, setNativeScreenState] =
+    useState<NativeScreenState>("idle");
+  const nativeScreenEnabled = nativeScreenState === "active";
   useEffect(() => {
     const port = getNativePort(window as unknown as { ZookaNative?: unknown });
     if (!port) {
       return;
     }
-    const bridge = createNativeScreenBridge(port, (message) => {
-      if (message.type === "hello") {
-        setNativeScreen(message.screen);
-        return;
-      }
-      if (message.state === "started") {
-        setNativeScreenEnabled(true);
-        return;
-      }
-      setNativeScreenEnabled(false);
-      if (message.state === "error") {
-        setActionError(message.message ?? "screen_share_failed");
-      }
-    });
+    const bridge = createNativeScreenSession(
+      port,
+      (message) => {
+        if (message.type === "hello") {
+          setNativeScreen(message.screen);
+        } else if (message.state === "error") {
+          setActionError(message.message ?? "screen_share_failed");
+        }
+      },
+      setNativeScreenState
+    );
     nativeBridgeRef.current = bridge;
     bridge.hello();
     return () => {
@@ -641,30 +642,26 @@ export function LiveSessionConsole({
     if (!bridge) {
       return;
     }
-    if (nativeScreenEnabled) {
-      bridge.stop();
-      return;
-    }
-    const epoch = captureEpoch.current;
     try {
-      // A fresh token for the app's own participant; the page's connection keeps its own.
-      const response = await fetchLiveToken(slug);
-      if (captureEpoch.current !== epoch) {
+      if (nativeScreenState !== "idle") {
+        bridge.stop();
         return;
       }
-      if (!response.configured) {
-        setActionError(
-          isArabic
-            ? "الجلسة المباشرة غير مهيأة حاليًا."
-            : "Live sessions are not configured right now."
-        );
-        return;
-      }
-      bridge.start(response.url, response.token);
+      await bridge.start(async () => {
+        const response = await fetchLiveToken(slug);
+        if (!response.configured) {
+          throw new Error(
+            isArabic
+              ? "الجلسة المباشرة غير مهيأة حاليًا."
+              : "Live sessions are not configured right now."
+          );
+        }
+        return response;
+      });
     } catch (error) {
       setActionError(errorMessage(error));
     }
-  }, [isArabic, nativeScreenEnabled, slug]);
+  }, [isArabic, nativeScreenState, slug]);
 
   const toggleScreenShare = useCallback(async () => {
     setActionError(null);
@@ -931,7 +928,10 @@ export function LiveSessionConsole({
                   useNativeScreen ? nativeScreenEnabled : screenEnabled
                 }
                 data-testid="live-screen-button"
-                disabled={connecting || screenUnavailable}
+                disabled={
+                  screenUnavailable ||
+                  (connecting && nativeScreenState === "idle")
+                }
                 onClick={
                   useNativeScreen ? toggleNativeScreenShare : toggleScreenShare
                 }
@@ -944,7 +944,17 @@ export function LiveSessionConsole({
                 }
               >
                 <MonitorUp className="size-4" />
-                {isArabic ? "شاشة" : "Screen"}
+                {useNativeScreen && nativeScreenState === "starting"
+                  ? isArabic
+                    ? "إلغاء طلب المشاركة"
+                    : "Cancel sharing request"
+                  : useNativeScreen && nativeScreenEnabled
+                    ? isArabic
+                      ? "إيقاف المشاركة"
+                      : "Stop sharing"
+                    : isArabic
+                      ? "شاشة"
+                      : "Screen"}
               </Button>
             </div>
 

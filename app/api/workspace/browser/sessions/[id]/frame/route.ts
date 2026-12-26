@@ -51,6 +51,10 @@ async function GETHandler(
     return json({ error: "no_live_browser", reason: resumed.code }, 409);
   }
 
+  const generation = await sessionTarget(organizationId, id);
+  if (!generation || !browserRuntime().has(id, organizationId, generation)) {
+    return json({ error: "session_changed" }, 409);
+  }
   const frame = await browserRuntime().frame(id, organizationId);
   if (frame.ok === false) {
     return json({ error: "frame_unavailable", reason: frame.code }, 409);
@@ -62,11 +66,8 @@ async function GETHandler(
     latest.status !== session.status ||
     latest.controlHolder !== session.controlHolder ||
     new Date(latest.expiresAt).getTime() <= Date.now() ||
-    !browserRuntime().has(
-      id,
-      organizationId,
-      await sessionTarget(organizationId, id)
-    )
+    generation !== (await sessionTarget(organizationId, id)) ||
+    !browserRuntime().has(id, organizationId, generation)
   ) {
     return json({ error: "session_changed" }, 409);
   }
@@ -76,6 +77,7 @@ async function GETHandler(
       "content-type": "image/png",
       "cache-control": "private, no-store",
       "cross-origin-resource-policy": "same-origin",
+      "x-browser-generation": generation,
       "x-browser-status": session.status,
       "x-browser-holder": session.controlHolder,
     },

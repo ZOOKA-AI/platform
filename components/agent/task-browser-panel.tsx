@@ -45,9 +45,13 @@ export function TaskBrowserPanel({
 }) {
   const ar = lang === "ar";
   const [expanded, setExpanded] = useState(streaming);
-  const [frame, setFrame] = useState<string | null>(null);
+  const [frame, setFrame] = useState<{
+    src: string;
+    generation: string;
+  } | null>(null);
   const [state, setState] = useState<State>("loading");
   const [busy, setBusy] = useState(false);
+  const [reservedHeight, setReservedHeight] = useState<number>();
   const [error, setError] = useState(false);
   const [text, setText] = useState("");
   const [retry, setRetry] = useState(0);
@@ -110,10 +114,12 @@ export function TaskBrowserPanel({
           setFrame(null);
           return;
         }
+        const generation = response.headers.get("x-browser-generation");
         const status = response.headers.get("x-browser-status");
         const holder = response.headers.get("x-browser-holder");
         if (
           !response.ok ||
+          !generation ||
           response.headers.get("content-type") !== "image/png" ||
           (status !== "taken_over" &&
             status !== "ready" &&
@@ -127,7 +133,7 @@ export function TaskBrowserPanel({
         if (controller.signal.aborted) {
           return;
         }
-        setFrame(URL.createObjectURL(blob));
+        setFrame({ src: URL.createObjectURL(blob), generation });
         setState(status);
         timer = setTimeout(poll, status === "paused" ? 5000 : 1800);
       } catch {
@@ -146,20 +152,31 @@ export function TaskBrowserPanel({
   useEffect(
     () => () => {
       if (frame) {
-        URL.revokeObjectURL(frame);
+        URL.revokeObjectURL(frame.src);
       }
     },
     [frame]
   );
 
+  const displayedGeneration = useRef<string | null>(null);
+  useEffect(() => {
+    if (frame && displayedGeneration.current !== frame.generation) {
+      setText("");
+      displayedGeneration.current = frame.generation;
+    }
+  }, [frame]);
   async function send(command: Action | Command) {
     if (
       pending.current ||
       ended ||
-      (typeof command !== "string" && (!human || !frame))
+      (typeof command !== "string" &&
+        (!human || !frame || frame.generation !== displayedGeneration.current))
     ) {
       return;
     }
+    // Avoid moving the chat while waiting for the updated frame, especially
+    // when the portrait viewport is taller than the message above it.
+    setReservedHeight(panel.current?.offsetHeight);
     pending.current = true;
     setBusy(true);
     setError(false);
@@ -168,7 +185,12 @@ export function TaskBrowserPanel({
       const response = await fetch(`${base}/${control ? "control" : "input"}`, {
         method: "POST",
         redirect: "error",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          ...(!control && frame
+            ? { "x-browser-generation": frame.generation }
+            : {}),
+        },
         body: JSON.stringify(control ? { action: command } : command),
         signal: AbortSignal.timeout(15_000),
       });
@@ -222,6 +244,12 @@ export function TaskBrowserPanel({
       data-testid="task-browser"
       dir={ar ? "rtl" : "ltr"}
       ref={panel}
+      style={{
+        minHeight:
+          expanded && !ended && (busy || state === "loading")
+            ? reservedHeight
+            : undefined,
+      }}
     >
       <button
         aria-expanded={expanded}
@@ -247,6 +275,7 @@ export function TaskBrowserPanel({
             >
               <LiveFrame
                 controlled={human}
+                key={frame.generation}
                 lang={lang}
                 onClickPoint={(point) => send({ kind: "click", ...point })}
                 onError={() => {
@@ -259,7 +288,7 @@ export function TaskBrowserPanel({
                     setPhone(img.naturalHeight > img.naturalWidth);
                   }
                 }}
-                src={frame}
+                src={frame.src}
               />
             </div>
           ) : (

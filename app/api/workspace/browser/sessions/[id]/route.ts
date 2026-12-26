@@ -5,6 +5,10 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import {
+  mayManageWorkerSession,
+  workerSessionView,
+} from "@/lib/browser/evidence-access";
 import { browserRuntime } from "@/lib/browser/runtime";
 import { getSession, listEvents, listEvidence } from "@/lib/browser/sessions";
 
@@ -28,8 +32,25 @@ async function GETHandler(
   const { id } = await context.params;
 
   const session = await getSession(organizationId, id);
-  if (!session || session.ownerId !== caller.userId) {
+  if (!session) {
     return json({ error: "not_found" }, 404);
+  }
+  if (session.ownerId !== caller.userId) {
+    if (!(await mayManageWorkerSession(caller, session))) {
+      return json({ error: "not_found" }, 404);
+    }
+    const evidence = await listEvidence(organizationId, id, 100);
+    return json({
+      session: workerSessionView(session),
+      evidence: evidence.map(({ id, label, bytes, createdAt }) => ({
+        id,
+        label,
+        bytes,
+        createdAt,
+      })),
+      events: [],
+      runtime: { live: false, broken: false, engine: null },
+    });
   }
 
   const [events, evidence] = await Promise.all([

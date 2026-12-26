@@ -87,6 +87,7 @@ interface SessionHandle {
   // Closing the context in that case could terminate somebody else's tab.
   adopted?: boolean;
   targetBinding?: string;
+  peer?: import("playwright-core").Browser;
   steps: number;
   /** Set when Chromium reports a crash or the connection drops. Never cleared by guessing. */
   crashed: string | null;
@@ -131,6 +132,42 @@ async function loadChromium(): Promise<ChromiumLauncher> {
   return chromiumPromise;
 }
 
+function targetKey(
+  organizationId: string,
+  sessionId: string,
+  targetId: string
+) {
+  return createHash("sha256")
+    .update(JSON.stringify([organizationId, sessionId, targetId]))
+    .digest("hex");
+}
+
+// A dropped CDP connection closes every local Page object, even while its
+// remote target can still be running. Require a reply from the original peer.
+async function peerConfirmsAbsent(
+  peer: import("playwright-core").Browser,
+  organizationId: string,
+  sessionId: string,
+  binding: string
+) {
+  if (!peer.isConnected()) {
+    return false;
+  }
+  const cdp = await peer.newBrowserCDPSession();
+  try {
+    const { targetInfos } = await cdp.send("Target.getTargets");
+    return (
+      peer.isConnected() &&
+      targetInfos.every(
+        ({ targetId }) =>
+          targetKey(organizationId, sessionId, targetId) !== binding
+      )
+    );
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
+}
+
 async function targetBinding(
   page: import("playwright-core").Page,
   organizationId: string,
@@ -142,9 +179,7 @@ async function targetBinding(
     if (!targetInfo.targetId || targetInfo.type !== "page") {
       throw new Error("missing_browser_target");
     }
-    return createHash("sha256")
-      .update(JSON.stringify([organizationId, sessionId, targetInfo.targetId]))
-      .digest("hex");
+    return targetKey(organizationId, sessionId, targetInfo.targetId);
   } finally {
     await cdp.detach().catch(() => undefined);
   }
@@ -210,7 +245,8 @@ class BrowserRuntime {
 
   async open(
     sessionId: string,
-    organizationId: string
+    organizationId: string,
+    requireFresh = false
   ): Promise<{ ok: true; targetBinding?: string } | BrowserFailure> {
     const existing = this.sessions.get(sessionId);
     if (existing) {
@@ -221,6 +257,13 @@ class BrowserRuntime {
           ok: false,
           code: "session_owned_by_another_workspace",
           message: "refused",
+        };
+      }
+      if (requireFresh) {
+        return {
+          ok: false,
+          code: "session_changed",
+          message: "Browser already exists",
         };
       }
       return { ok: true, targetBinding: existing.targetBinding };
@@ -237,18 +280,22 @@ class BrowserRuntime {
       });
       pending = context;
       const page = await context.newPage();
-      const binding =
-        this.engineName === "remote_cdp"
-          ? await targetBinding(
-              page as import("playwright-core").Page,
-              organizationId,
-              sessionId
-            )
-          : randomUUID();
+      const peer =
+        this.engineName === "local_chromium"
+          ? undefined
+          : (browser as import("playwright-core").Browser);
+      const binding = peer
+        ? await targetBinding(
+            page as import("playwright-core").Page,
+            organizationId,
+            sessionId
+          )
+        : randomUUID();
       const handle: SessionHandle = {
         organizationId,
         context,
         targetBinding: binding,
+        peer,
         page,
         steps: 0,
         crashed: null,
@@ -263,6 +310,14 @@ class BrowserRuntime {
           handle.crashed = "page_closed";
         }
       });
+      if (this.sessions.has(sessionId)) {
+        await context.close();
+        return {
+          ok: false,
+          code: "session_changed",
+          message: "Browser changed during launch",
+        };
+      }
       this.sessions.set(sessionId, handle);
       return { ok: true, targetBinding: binding };
     } catch (error) {
@@ -281,12 +336,27 @@ class BrowserRuntime {
       return false;
     }
     try {
+      if (handle.peer && !handle.peer.isConnected()) {
+        return false;
+      }
       if (handle.adopted) {
-        await handle.page.close();
+        if (!handle.page.isClosed()) {
+          await handle.page.close();
+        }
       } else {
         await handle.context.close();
       }
-      if (!handle.page.isClosed()) {
+      if (
+        !handle.page.isClosed() ||
+        (handle.peer &&
+          (!handle.targetBinding ||
+            !(await peerConfirmsAbsent(
+              handle.peer,
+              handle.organizationId,
+              sessionId,
+              handle.targetBinding
+            ))))
+      ) {
         return false;
       }
       if (this.sessions.get(sessionId) === handle) {
@@ -389,6 +459,7 @@ class BrowserRuntime {
         context: livePage.context(),
         page: livePage,
         adopted: true,
+        peer: browser,
         targetBinding: binding ?? undefined,
         steps: 0,
         crashed: null,
@@ -401,6 +472,13 @@ class BrowserRuntime {
           handle.crashed = "page_closed";
         }
       });
+      if (this.sessions.has(sessionId)) {
+        return {
+          ok: false,
+          code: "session_changed",
+          message: "Browser changed during attachment",
+        };
+      }
       this.sessions.set(sessionId, handle);
       return { ok: true, adopted: "existing_tab" };
     } catch (error) {

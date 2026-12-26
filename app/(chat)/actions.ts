@@ -46,9 +46,9 @@ async function updateChatVisibilityImpl({
 }) {
   const context = await getWorkspaceContext();
   if (!context || (visibility !== "private" && visibility !== "public")) {
-    return;
+    return null;
   }
-  await updateChatVisibilityById({
+  return updateChatVisibilityById({
     chatId,
     visibility,
     userId: context.user.id,

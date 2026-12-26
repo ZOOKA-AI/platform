@@ -66,7 +66,12 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val target = pendingScreen
             val data = result.data
-            if (result.resultCode != Activity.RESULT_OK || data == null || target == null ||
+            if (target == null) {
+                // Stop already acknowledged this request. Discard the late permission result.
+                screenRequestPending = false
+                return@registerForActivityResult
+            }
+            if (result.resultCode != Activity.RESULT_OK || data == null ||
                 deviceDialog?.isShowing == true) {
                 pendingScreen = null
                 screenRequestPending = false
@@ -239,8 +244,15 @@ class MainActivity : AppCompatActivity() {
     // No device information is returned to JavaScript or sent to the model.
     // The only Intent is fixed to this app. The user controls changes in Android.
     private fun showDeviceCheck(ar: Boolean) {
-        if (screenBusy || deviceDialog?.isShowing == true) return
         fun label(arabic: String, english: String) = if (ar) arabic else english
+        if (screenBusy) {
+            android.widget.Toast.makeText(this,
+                label("أوقف مشاركة الشاشة أو ألغِ طلبها أولاً لفحص الهاتف.",
+                    "Stop screen sharing or cancel the request before checking this phone."),
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (deviceDialog?.isShowing == true) return
         fun permission(key: String) = if (hasPermission(key)) label("مسموح", "Allowed")
             else label("غير مسموح", "Not allowed")
         deviceDialog = AlertDialog.Builder(this)
@@ -280,7 +292,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startScreen(url: String, token: String) {
-        if (screenBusy || deviceDialog?.isShowing == true) {
+        // A room exists while connecting, before capture is enabled. Let the original
+        // request report its result, and never replace it with a duplicate's target.
+        if (screenRequestPending && pendingScreen != null) return
+        if (screenSession.isActive) {
+            send("screen", "state" to "started")
+            return
+        }
+        if (screenRequestPending || deviceDialog?.isShowing == true) {
             send("screen", "state" to "error", "message" to "screen_unavailable")
             return
         }

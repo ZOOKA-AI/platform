@@ -180,6 +180,10 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
   await page.route("**/api/workspace/browser/sessions/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
+    const requested = path.match(
+      /^\/api\/workspace\/browser\/sessions\/([^/]+)\/(frame|input|control)$/
+    );
+    expect(requested?.[1]).toBe(id);
     const handler = path.endsWith("/frame")
       ? GET
       : path.endsWith("/control")
@@ -191,10 +195,13 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
         headers: req.headers(),
         body: req.postData(),
       }),
-      ctx
+      { params: Promise.resolve({ id: requested[1] }) }
     );
     const bytes = Buffer.from(await response.arrayBuffer());
     if (handler === GET && response.ok) {
+      expect(response.headers.get("x-browser-generation")).toBe(
+        await sessionTarget(organizationId, id)
+      );
       frames.push([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]);
     }
     await route.fulfill({
@@ -237,6 +244,21 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     reason: "human_has_control",
   });
   expect(runtime.activeSessions()).toBe(2);
+  const oldFrame = await GET(new Request(origin), ctx);
+  expect(oldFrame.ok).toBe(true);
+  const stale = await input(
+    new Request(origin, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-browser-generation": "previous-tab",
+      },
+      body: JSON.stringify({ kind: "click", x: 20, y: 10 }),
+    }),
+    ctx
+  );
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ error: "session_changed" });
   await button("عرض الهاتف").tap();
   await next("عرض الكمبيوتر");
   expect(frames.at(-1)).toEqual([390, 844]);
@@ -300,9 +322,28 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     )
   ).toMatchObject({ ok: true, adopted: "existing_tab" });
   expect((await alternate.read(id, organizationId)).url).toBe(`${url}second`);
+  // Playwright closes local Page objects when CDP disconnects. That
+  // is insufficient for a receipt because Chromium can still serve the tab.
+  const disconnected = new runtime.constructor();
+  expect(
+    await disconnected.reattach(
+      id,
+      organizationId,
+      process.env.BROWSER_CDP_URL,
+      lookup
+    )
+  ).toMatchObject({ ok: true });
+  await disconnected.browser.close();
+  expect(await disconnected.close(id)).toBe(false);
+  expect((await runtime.read(id, organizationId)).url).toBe(`${url}second`);
   const { recoverSession } = await import("@/lib/browser/sessions");
   const { ensureLiveBrowser } = await import("@/lib/browser/resume");
   const beforeRecovery = await lookup();
+  const secondPage = await recoverSession({
+    caller: owner,
+    sessionId: second.sessionId,
+  });
+  expect(secondPage.navigatedTo).toBe(url);
   await recoverSession({ caller: owner, sessionId: id });
   expect(await lookup()).not.toEqual(beforeRecovery);
   expect(

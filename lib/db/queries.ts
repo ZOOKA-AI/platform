@@ -1180,6 +1180,16 @@ export async function deleteAllChatsByOrganizationId({
 // A binding can precede the first saved tool result. Conversely, saved calls
 // (including pending approvals) can outlive the browser session and its events.
 // Never expose even the title or a pagination cursor for such a chat.
+function hasPrivateToolPart() {
+  return sql<boolean>`exists (
+    select 1 from json_array_elements(${message.parts}) as part
+    where part->>'type' like 'tool-browser%'
+       or part->>'toolName' like 'browser%'
+       or part->>'type' = 'tool-runCode'
+       or part->>'toolName' = 'runCode'
+  )`;
+}
+
 function shareableChat() {
   return sql`not exists (
     select 1 from ${browserEvent}
@@ -1189,16 +1199,23 @@ function shareableChat() {
   ) and not exists (
     select 1 from ${message}
     where ${message.chatId} = ${chat.id}
-      and exists (
-        select 1 from json_array_elements(${message.parts}) as part
-        where part->>'type' like 'tool-browser%'
-           or part->>'toolName' like 'browser%'
-      )
+      and ${hasPrivateToolPart()}
   )`;
 }
 
 function publicChat() {
   return and(eq(chat.visibility, "public"), shareableChat());
+}
+
+// Legacy public rows may contain private tool data. Show the same effective
+// visibility to the owner in the sidebar and on the chat page.
+function visibleChatColumns() {
+  return {
+    ...getTableColumns(chat),
+    visibility: sql<
+      Chat["visibility"]
+    >`case when ${publicChat()} then 'public' else 'private' end`,
+  };
 }
 
 export async function getChatsByOrganizationId({
@@ -1223,7 +1240,7 @@ export async function getChatsByOrganizationId({
 
     const query = (whereCondition?: SQL<any>) =>
       db
-        .select()
+        .select(visibleChatColumns())
         .from(chat)
         .where(
           whereCondition
@@ -1324,13 +1341,7 @@ export async function getChatById({
 }) {
   try {
     const [selectedChat] = await db
-      .select({
-        ...getTableColumns(chat),
-        // Also protect existing public rows for all readers of this chat.
-        visibility: sql<
-          Chat["visibility"]
-        >`case when ${publicChat()} then 'public' else 'private' end`,
-      })
+      .select(visibleChatColumns())
       .from(chat)
       .where(and(eq(chat.id, id), eq(chat.organizationId, organizationId)));
     if (!selectedChat) {
@@ -1535,6 +1546,8 @@ export async function getMessagesByChatId({
         chatId: message.chatId,
         role: message.role,
         parts: message.parts,
+        chatOwnerId: chat.userId,
+        privateTool: hasPrivateToolPart(),
         // A short-lived concurrency token for redaction, so the original
         // unredacted text is never passed back as a query parameter.
         rowVersion: sql<string>`${message}.xmin::text`,
@@ -1547,7 +1560,22 @@ export async function getMessagesByChatId({
         and(eq(message.chatId, id), eq(chat.organizationId, organizationId))
       )
       .orderBy(latestOnly ? desc(message.createdAt) : asc(message.createdAt));
-    return await (latestOnly ? query.limit(1) : query);
+    const rows = await (latestOnly ? query.limit(1) : query);
+    // A tool result can arrive after a public metadata read and disappear
+    // before the next one. Authorize the actual snapshot before returning it.
+    if (rows.some((row) => row.privateTool)) {
+      const { getWorkspaceContext } = await import("@/lib/auth/workspace");
+      const viewer = await getWorkspaceContext();
+      if (
+        viewer?.organizationId !== organizationId ||
+        viewer.user.id !== rows[0].chatOwnerId
+      ) {
+        return [];
+      }
+    }
+    return rows.map(
+      ({ chatOwnerId: _owner, privateTool: _private, ...row }) => row
+    );
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",
@@ -2034,7 +2062,12 @@ export async function updateChatVisibilityById({
   );
   try {
     if (visibility === "private") {
-      return await db.update(chat).set({ visibility }).where(owned);
+      const [updated] = await db
+        .update(chat)
+        .set({ visibility })
+        .where(owned)
+        .returning({ visibility: chat.visibility });
+      return updated?.visibility ?? null;
     }
     // Serialize with chatBrowserSession. Check in a second statement so a
     // binding committed while waiting for the row lock is visible.
@@ -2045,12 +2078,16 @@ export async function updateChatVisibilityById({
         .where(owned)
         .for("update");
       if (!row) {
-        return;
+        return null;
       }
-      await tx
+      const [updated] = await tx
         .update(chat)
-        .set({ visibility })
-        .where(and(owned, shareableChat()));
+        .set({
+          visibility: sql`case when ${shareableChat()} then 'public' else 'private' end`,
+        })
+        .where(owned)
+        .returning({ visibility: chat.visibility });
+      return updated?.visibility ?? null;
     });
   } catch (_error) {
     throw new ChatbotError(

@@ -6,6 +6,10 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import {
+  mayManageWorkerSession,
+  workerSessionView,
+} from "@/lib/browser/evidence-access";
 import { acceptsBrowserAction } from "@/lib/browser/session-request";
 import {
   BrowserControlError,
@@ -55,7 +59,15 @@ async function POSTHandler(
 
   const { id } = await context.params;
   const session = await getSession(callerOrganizationId(caller), id);
-  if (!session || session.ownerId !== caller.userId) {
+  if (!session) {
+    return json({ error: "not_found" }, 404);
+  }
+  const workerManaged = session.ownerId !== caller.userId;
+  if (
+    workerManaged &&
+    ((parsed.data.action !== "pause" && parsed.data.action !== "stop") ||
+      !(await mayManageWorkerSession(caller, session)))
+  ) {
     return json({ error: "not_found" }, 404);
   }
   const scoped: Caller = {
@@ -70,6 +82,9 @@ async function POSTHandler(
       sessionId: id,
       action: parsed.data.action as ControlAction,
     });
+    if (workerManaged) {
+      return json({ session: workerSessionView(result.session), events: [] });
+    }
     return json({ session: result.session, events: result.events });
   } catch (error) {
     if (error instanceof BrowserControlError) {

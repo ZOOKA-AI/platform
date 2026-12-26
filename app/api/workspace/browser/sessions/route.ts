@@ -7,6 +7,7 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { listManagedWorkerSessions } from "@/lib/browser/evidence-access";
 import {
   createSession,
   expireDueSessions,
@@ -39,7 +40,9 @@ async function GETHandler(request: Request) {
     20,
     caller.userId
   );
-  return json({ sessions });
+  // Keep the owner's recent sessions available even on a busy worker queue.
+  const workers = await listManagedWorkerSessions(caller);
+  return json({ sessions: [...sessions, ...workers] });
 }
 
 async function POSTHandler(request: Request) {

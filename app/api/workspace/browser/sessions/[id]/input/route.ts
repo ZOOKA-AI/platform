@@ -71,7 +71,12 @@ async function POSTHandler(
   };
 
   try {
+    const generation = request.headers.get("x-browser-generation");
+    if (!generation || generation.length > 80) {
+      return json({ error: "frame_required" }, 409);
+    }
     const result = await applyInput({
+      generation,
       caller: scoped,
       sessionId: id,
       command: parsed.data as Parameters<typeof applyInput>[0]["command"],
