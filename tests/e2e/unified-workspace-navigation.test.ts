@@ -687,6 +687,11 @@ test.describe("workspace navigation browser coverage", () => {
       );
       const input = page.getByTestId("multimodal-input");
       const send = page.getByTestId("send-button");
+      // While the signed-in page streams in, a hidden composer can briefly
+      // coexist with its replacement. Wait for the visible field, then require
+      // the old copy to be gone before making any strict, single-element calls.
+      await expect(input.filter({ visible: true })).toHaveCount(1);
+      await expect(input).toHaveCount(1);
       await expect(input).toBeVisible();
 
       const agentToggle = page.getByTestId("agent-mode-toggle");
