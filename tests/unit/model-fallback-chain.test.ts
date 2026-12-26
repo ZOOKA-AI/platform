@@ -1,3 +1,6 @@
+import { APICallError } from "@ai-sdk/provider";
+import { generateText, wrapLanguageModel } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 import {
   GATEWAY_FALLBACK_MODEL,
@@ -264,4 +267,123 @@ describe("model failures recover instead of stopping the reply", () => {
     ).rejects.toBe(wrapped);
     expect(groq).not.toHaveBeenCalled();
   });
+});
+
+describe.each(["stream", "generate"] as const)(
+  "billing stops %s provider attempts",
+  (mode) => {
+    const quota = Object.assign(new Error("quota_for_entity_exceeded"), {
+      statusCode: 402,
+      isRetryable: true,
+    });
+    const rateLimit = Object.assign(new Error("rate limit exceeded"), {
+      statusCode: 429,
+    });
+    const wrapped = Object.assign(new Error("unavailable", { cause: quota }), {
+      statusCode: 503,
+      isRetryable: true,
+    });
+    it.each([
+      { label: "initial HTTP 402", first: quota, next: null, retry: 0 },
+      {
+        label: "history retry rejected by billing",
+        first: invalidToolName,
+        next: null,
+        retry: 1,
+      },
+      {
+        label: "nested fallback HTTP 402 after a 429",
+        first: rateLimit,
+        next: wrapped,
+        retry: 0,
+      },
+      {
+        label: "gateway quota code in an error response",
+        first: rateLimit,
+        next: { data: { error: { code: "quota_for_entity_exceeded" } } },
+        retry: 0,
+      },
+      {
+        label: "initial 429 with a quota denial in the response body",
+        first: {
+          status: 429,
+          responseBody: '{"error":{"type":"quota_for_entity_exceeded"}}',
+        },
+        next: null,
+        retry: 0,
+      },
+    ])("stops on $label", async ({ first, next, retry }) => {
+      const requested = vi.fn().mockRejectedValue(first);
+      const cleaned = vi.fn().mockRejectedValue(wrapped);
+      const fallback = vi.fn().mockRejectedValue(next);
+      const direct = vi.fn().mockResolvedValue({ stream: "unexpected" });
+      const onFallback = vi.fn();
+      const middleware = restrictedModelFallbackMiddleware(
+        "google/gemini-2.5-flash-lite",
+        { onFallback },
+        () => ({ doStream: fallback, doGenerate: fallback }) as never,
+        () => [
+          {
+            id: "groq/gpt-oss-120b",
+            model: () => ({ doStream: direct, doGenerate: direct }) as never,
+          },
+        ]
+      );
+      const options = {
+        doStream: requested,
+        doGenerate: requested,
+        model: { doStream: cleaned, doGenerate: cleaned },
+        params: { prompt: [] },
+      } as never;
+      const run =
+        mode === "stream"
+          ? requireTestMethod(middleware, "wrapStream")(options)
+          : requireTestMethod(middleware, "wrapGenerate")(options);
+      const result = await Promise.resolve(run).catch(
+        (error: unknown) => error
+      );
+      expect(direct).not.toHaveBeenCalled();
+      expect(requested).toHaveBeenCalledOnce();
+      expect(cleaned).toHaveBeenCalledTimes(retry);
+      expect(fallback).toHaveBeenCalledTimes(next ? 1 : 0);
+      expect(onFallback).toHaveBeenCalledTimes(next ? 1 : 0);
+      expect(result).toMatchObject({ statusCode: 402, isRetryable: false });
+    });
+  }
+);
+
+it("a wrapped gateway billing denial does not restart the SDK retry loop", async () => {
+  const requested = new MockLanguageModelV3({
+    doGenerate: async () => {
+      throw Object.assign(new Error("rate limit"), { statusCode: 429 });
+    },
+  });
+  const fallback = new MockLanguageModelV3({
+    doGenerate: async () => {
+      throw new APICallError({
+        url: "https://gateway.invalid/fixture",
+        requestBodyValues: {},
+        statusCode: 503,
+        isRetryable: true,
+        message: "Upstream unavailable",
+        cause: { status: 402, code: "quota_for_entity_exceeded" },
+      });
+    },
+  });
+  const direct = vi.fn();
+  const model = wrapLanguageModel({
+    model: requested,
+    middleware: restrictedModelFallbackMiddleware(
+      "google/gemini-2.5-flash-lite",
+      {},
+      () => fallback,
+      () => [{ id: "groq/gpt-oss-120b", model: direct }]
+    ),
+  });
+  await expect(
+    generateText({ model, prompt: "Synthetic test", maxRetries: 2 })
+  ).rejects.toMatchObject({ statusCode: 402, isRetryable: false });
+  expect(requested.doGenerateCalls).toHaveLength(1);
+  expect(fallback.doGenerateCalls).toHaveLength(1);
+  expect(direct).not.toHaveBeenCalled();
 });

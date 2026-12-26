@@ -59,6 +59,7 @@ const MIME: Record<string, { kind: AssetKind; ext: string }> = {
   "image/jpeg": { kind: "image", ext: ".jpg" },
   "image/webp": { kind: "image", ext: ".webp" },
   "video/mp4": { kind: "video", ext: ".mp4" },
+  "video/webm": { kind: "video", ext: ".webm" },
   "video/quicktime": { kind: "video", ext: ".mov" },
   "audio/mpeg": { kind: "audio", ext: ".mp3" },
   "audio/wav": { kind: "audio", ext: ".wav" },
@@ -182,7 +183,11 @@ export async function store(input: {
     return withScratch(async (directory) => {
       const path = join(directory, `probe${accepted.ext}`);
       await writeFile(path, input.bytes);
-      return inspect(path);
+      const measured = await inspect(path);
+      if (accepted.kind === "video" && !(measured.width && measured.height)) {
+        throw new StudioError("unreadable_media");
+      }
+      return measured;
     });
   };
   const { width, height, durationSeconds, status, jobId } = await measure()

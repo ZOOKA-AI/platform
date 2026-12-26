@@ -1,7 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { connectRealtimeMedia } from "@/lib/live/realtime-media";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function setup() {
   const track = { kind: "audio", stop: vi.fn() };
@@ -101,4 +104,45 @@ test("releases the microphone and signals teardown when the peer fails", async (
   expect(onConnectionEnded).toHaveBeenCalledOnce();
   expect(peer.close).toHaveBeenCalledOnce();
   expect(speaker.srcObject).toBeNull();
+});
+
+test("signaling alone does not establish a voice call and a stalled connection releases the mic", async () => {
+  vi.useFakeTimers();
+  const { peer, track } = setup();
+  const onConnectivityChange = vi.fn();
+  const onConnectionEnded = vi.fn();
+  await connectRealtimeMedia({
+    speaker: { srcObject: null } as HTMLAudioElement,
+    signal: new AbortController().signal,
+    exchangeOffer: async () => "answer",
+    onConnectivityChange,
+    onConnectionEnded,
+  });
+  expect(peer.setRemoteDescription).toHaveBeenCalledOnce();
+  expect(onConnectivityChange).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(20_000);
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(onConnectionEnded).toHaveBeenCalledOnce();
+});
+
+test("a recovered voice connection cancels pending teardown", async () => {
+  vi.useFakeTimers();
+  const { peer, track } = setup();
+  const onConnectivityChange = vi.fn();
+  const session = await connectRealtimeMedia({
+    speaker: { srcObject: null } as HTMLAudioElement,
+    signal: new AbortController().signal,
+    exchangeOffer: async () => "answer",
+    onConnectivityChange,
+  });
+  for (const state of ["connected", "disconnected", "connected"]) {
+    peer.connectionState = state;
+    peer.onconnectionstatechange?.();
+    vi.advanceTimersByTime(15_000);
+  }
+  vi.advanceTimersByTime(30_000);
+  expect(onConnectivityChange.mock.calls).toEqual([[true], [false], [true]]);
+  expect(track.stop).not.toHaveBeenCalled();
+  session.close();
+  expect(track.stop).toHaveBeenCalledOnce();
 });

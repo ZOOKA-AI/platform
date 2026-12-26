@@ -325,6 +325,52 @@ export function isHistoryShapeError(error: unknown): boolean {
   return false;
 }
 
+/** Gateway and SDK wrappers can put a billing refusal below a retryable 429/5xx. */
+function isBillingRefusal(error: unknown): boolean {
+  const pending = [error];
+  const seen = new Set<unknown>();
+  while (pending.length) {
+    const value = pending.pop();
+    if (typeof value === "string") {
+      if (
+        /\b(?:quota_for_entity_exceeded|insufficient_quota|insufficient_credits|payment_required)\b/i.test(
+          value
+        )
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if (!value || typeof value !== "object" || seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    const record = value as Record<string, unknown>;
+    if (
+      [record.statusCode, record.status].some((v) => v === 402 || v === "402")
+    ) {
+      return true;
+    }
+    pending.push(
+      record.cause,
+      record.lastError,
+      record.error,
+      record.data,
+      record.response,
+      record.code,
+      record.type,
+      record.message,
+      record.responseBody
+    );
+    if (Array.isArray(record.errors)) {
+      for (const item of record.errors) {
+        pending.push(item);
+      }
+    }
+  }
+  return false;
+}
+
 /** True for an abort or timeout anywhere in the error's cause chain. */
 export function isAbortError(error: unknown): boolean {
   const seen = new Set<unknown>();
@@ -400,17 +446,28 @@ export function restrictedModelFallbackMiddleware(
     const signal = params.abortSignal as AbortSignal | undefined;
     // A cancelled or timed-out request never starts another model: the deadline and the cost
     // limit both depend on the chain stopping the moment the caller gave up.
-    const stopped = (error: unknown) =>
-      Boolean(signal?.aborted) || isAbortError(error);
+    const stopIfTerminal = (error: unknown) => {
+      if (signal?.aborted || isAbortError(error)) {
+        throw error;
+      }
+      if (isBillingRefusal(error)) {
+        // Do not pass a retryable SDK wrapper or provider response to the caller.
+        throw Object.assign(
+          new Error("Provider billing refused the request."),
+          {
+            statusCode: 402,
+            isRetryable: false,
+          }
+        );
+      }
+    };
     let error: unknown;
     try {
       return await first();
     } catch (caught) {
       error = caught;
     }
-    if (stopped(error)) {
-      throw error;
-    }
+    stopIfTerminal(error);
     const prompt = params.prompt as Parameters<typeof dropAllReasoning>[0];
     if (isHistoryShapeError(error) && Array.isArray(prompt)) {
       // One retry on the same model with a history every provider accepts.
@@ -426,9 +483,7 @@ export function restrictedModelFallbackMiddleware(
       } catch (caught) {
         error = caught;
       }
-      if (stopped(error)) {
-        throw error;
-      }
+      stopIfTerminal(error);
     }
     if (!switchable(error)) {
       throw error;
@@ -460,18 +515,13 @@ export function restrictedModelFallbackMiddleware(
           ),
         } as never);
       } catch (caught) {
-        // Keep going down the chain; a provider that is not configured here fails on its own.
+        stopIfTerminal(caught);
         console.warn("Fallback model also failed", {
           model: next.id,
           mode,
           reason: fallbackReason(caught),
         });
         last = caught;
-        // A cancellation stops the chain. Any other failure moves on: a rejected request
-        // costs nothing, and the next provider may accept what this one refused.
-        if (stopped(caught)) {
-          throw caught;
-        }
       }
     }
     throw last;

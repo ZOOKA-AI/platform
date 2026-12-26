@@ -18,6 +18,7 @@ interface RealtimeMediaOptions {
     turnDetection: typeof REALTIME_TURN_DETECTION
   ) => Promise<string>;
   signal: AbortSignal;
+  onConnectivityChange?: (connected: boolean) => void;
   onConnectionEnded?: () => void;
 }
 
@@ -26,17 +27,20 @@ export async function connectRealtimeMedia({
   speaker,
   exchangeOffer,
   signal,
+  onConnectivityChange,
   onConnectionEnded,
 }: RealtimeMediaOptions): Promise<RealtimeMediaSession> {
   signal.throwIfAborted();
   const peer = new RTCPeerConnection();
   let microphone: MediaStream | undefined;
   let closed = false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   const close = () => {
     if (closed) {
       return;
     }
     closed = true;
+    clearTimeout(deadline);
     signal.removeEventListener("abort", close);
     peer.onconnectionstatechange = null;
     for (const track of microphone?.getTracks() ?? []) {
@@ -46,15 +50,30 @@ export async function connectRealtimeMedia({
     speaker.srcObject = null;
   };
   signal.addEventListener("abort", close, { once: true });
-  peer.onconnectionstatechange = () => {
-    if (
-      peer.connectionState !== "failed" &&
-      peer.connectionState !== "closed"
-    ) {
+  const fail = () => {
+    if (closed) {
       return;
     }
     close();
     onConnectionEnded?.();
+  };
+  const waitForConnection = () => {
+    deadline ??= setTimeout(fail, 20_000);
+  };
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === "connected") {
+      clearTimeout(deadline);
+      deadline = undefined;
+      onConnectivityChange?.(true);
+    } else if (peer.connectionState === "disconnected") {
+      waitForConnection();
+      onConnectivityChange?.(false);
+    } else if (
+      peer.connectionState === "failed" ||
+      peer.connectionState === "closed"
+    ) {
+      fail();
+    }
   };
 
   try {
@@ -76,6 +95,8 @@ export async function connectRealtimeMedia({
         speaker.srcObject = streams[0] ?? new MediaStream([track]);
       }
     };
+    // Only start timing once the user has granted microphone permission.
+    waitForConnection();
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
     if (!offer.sdp) {

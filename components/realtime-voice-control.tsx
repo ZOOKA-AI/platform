@@ -89,6 +89,11 @@ export function RealtimeVoiceControl({ lang }: { lang: "ar" | "en" }) {
       await connectRealtimeMedia({
         speaker,
         signal: controller.signal,
+        onConnectivityChange(connected) {
+          if (active.current === controller && !controller.signal.aborted) {
+            setState(connected ? "active" : "connecting");
+          }
+        },
         onConnectionEnded() {
           if (active.current !== controller) {
             return;
@@ -111,9 +116,6 @@ export function RealtimeVoiceControl({ lang }: { lang: "ar" | "en" }) {
           return response.text();
         },
       });
-      if (active.current === controller && !controller.signal.aborted) {
-        setState("active");
-      }
     } catch {
       if (active.current !== controller) {
         return;

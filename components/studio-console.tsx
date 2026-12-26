@@ -10,9 +10,8 @@ import { uploadStudioFile } from "@/lib/studio/upload-file";
 /**
  * The creative studio, Arabic first.
  *
- * Every button here calls a real endpoint that produces a real file: uploads land on disk, edits run
- * through ffmpeg, and a render comes back as an MP4 with a duration ffprobe measured. AI generation is
- * in its own tab and says plainly that it needs a connected provider, because it does.
+ * Uploaded assets use tenant-scoped storage. Local edits and MP4 renders require
+ * the server media engine. AI generation requires a connected provider.
  */
 
 interface Asset {
@@ -106,7 +105,7 @@ export function StudioConsole({
   initialTab = "library",
 }: {
   initialTab?: Tab;
-} = {}) {
+}) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [usage, setUsage] = useState<{ assets: number; bytes: number }>({
@@ -119,6 +118,7 @@ export function StudioConsole({
   const [logoId, setLogoId] = useState<string | null>(null);
   const [caption, setCaption] = useState("تقنية بإيمان، تقدم بأخلاق");
   const [aspect, setAspect] = useState<"9:16" | "1:1" | "16:9">("9:16");
+  const [sceneIds, setSceneIds] = useState<string[] | null>(null);
   const [sceneSeconds, setSceneSeconds] = useState(2);
   const [narration, setNarration] = useState("");
   const [track, setTrack] = useState<Asset | null>(null);
@@ -213,9 +213,21 @@ export function StudioConsole({
     [assets]
   );
   const videos = useMemo(
-    () => assets.filter((asset) => asset.kind === "video"),
+    () =>
+      assets.filter(
+        (asset) => asset.kind === "video" && asset.status === "ready"
+      ),
     [assets]
   );
+  const visuals = assets.filter(
+    (asset) =>
+      asset.status === "ready" &&
+      (asset.kind === "image" || asset.kind === "video")
+  );
+  const selectedScenes =
+    sceneIds === null
+      ? (images.length ? images : visuals).slice(0, 6).map((asset) => asset.id)
+      : sceneIds.filter((id) => visuals.some((asset) => asset.id === id));
   const audios = assets.filter((asset) => asset.kind === "audio");
   if (track && !audios.some((asset) => asset.id === track.id)) {
     audios.unshift(track);
@@ -415,8 +427,8 @@ export function StudioConsole({
   };
 
   const render = async () => {
-    if (images.length === 0) {
-      setNotice("ارفع صورة واحدة على الأقل لتبني الفيديو.");
+    if (selectedScenes.length === 0) {
+      setNotice("اختر صورة أو مقطع فيديو واحدًا على الأقل.");
       return;
     }
     setBusy(true);
@@ -429,9 +441,10 @@ export function StudioConsole({
       }>("/api/studio/render", {
         aspect,
         audioAssetId: track?.id ?? null,
-        scenes: images
-          .slice(0, 6)
-          .map((asset) => ({ assetId: asset.id, seconds: sceneSeconds })),
+        scenes: selectedScenes.map((assetId) => ({
+          assetId,
+          seconds: sceneSeconds,
+        })),
       });
       if (!ok || data.asset?.status !== "ready") {
         setNotice(`تعذّر الإنتاج: ${data.error ?? "لم يصل ملف فيديو جاهز"}`);
@@ -510,7 +523,7 @@ export function StudioConsole({
             accept={
               tab === "audio"
                 ? AUDIO_ACCEPT
-                : `image/png,image/jpeg,image/webp,video/mp4,video/quicktime,${AUDIO_ACCEPT}`
+                : `image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,${AUDIO_ACCEPT}`
             }
             className="text-xs"
             disabled={busy}
@@ -525,8 +538,8 @@ export function StudioConsole({
           />
         </label>
         <span className="text-xs opacity-60">
-          {tab !== "audio" && "صور · فيديو MP4/MOV · "}صوت MP3/WAV/M4A حتى 40
-          ميبيبايت
+          {tab !== "audio" && "صور · فيديو MP4/MOV/WebM · "}صوت MP3/WAV/M4A حتى
+          40 ميبيبايت
         </span>
       </section>
 
@@ -702,7 +715,7 @@ export function StudioConsole({
       {tab === "video" && (
         <section className="flex flex-col gap-2 rounded border border-white/10 p-3">
           <h2 className="text-xs font-semibold opacity-70">
-            إنتاج فيديو MP4 من صورك (ffmpeg)
+            إنتاج فيديو MP4 من الصور والمقاطع
           </h2>
           {localEngine?.ready === false ? (
             <EngineMissingNotice detail={localEngine.detail} />
@@ -759,18 +772,92 @@ export function StudioConsole({
             </label>
             <button
               className="rounded px-3 py-1.5 text-xs"
-              disabled={busy || localBlocked}
+              disabled={
+                busy ||
+                localBlocked ||
+                selectedScenes.length === 0 ||
+                sceneSeconds < 1 ||
+                sceneSeconds > 10
+              }
               onClick={render}
               style={{ background: "#2E86AB" }}
               type="button"
             >
-              أنتج الفيديو ({Math.min(images.length, 6)} مشاهد)
+              أنتج الفيديو ({selectedScenes.length})
             </button>
           </div>
-          <p className="text-[11px] opacity-60">
-            يستخدم أول {Math.min(images.length, 6)} صورة من مكتبتك بالترتيب.
-            الإنتاج حتمي ويستغرق ثوانٍ.
-          </p>
+          <fieldset
+            className="rounded border border-white/10 p-2 text-xs"
+            disabled={busy}
+          >
+            <legend>ترتيب المشاهد</legend>
+            {visuals.length ? (
+              <>
+                <p className="mb-2 opacity-80">
+                  اختر حتى 12 مشهدًا بترتيب عرضها. يُستخدم مسار الصوت المختار فقط.
+                </p>
+                <div className="grid max-h-56 gap-1 overflow-y-auto sm:grid-cols-2">
+                  {visuals.map((asset) => {
+                    const index = selectedScenes.indexOf(asset.id);
+                    const video = asset.kind === "video";
+                    return (
+                      <label
+                        className="flex min-w-0 items-center gap-2 rounded border border-white/10 p-2"
+                        key={asset.id}
+                      >
+                        <input
+                          checked={index !== -1}
+                          disabled={index === -1 && selectedScenes.length >= 12}
+                          onChange={(event) =>
+                            setSceneIds(
+                              event.target.checked
+                                ? [...selectedScenes, asset.id]
+                                : selectedScenes.filter((id) => id !== asset.id)
+                            )
+                          }
+                          type="checkbox"
+                        />
+                        {video ? (
+                          <span className="grid h-10 w-14 shrink-0 place-items-center rounded bg-white/5 text-[11px]">
+                            {asset.mimeType === "video/webm"
+                              ? "WebM"
+                              : asset.mimeType === "video/mp4"
+                                ? "MP4"
+                                : "MOV"}
+                          </span>
+                        ) : (
+                          <Image
+                            alt=""
+                            className="h-10 w-14 rounded object-contain"
+                            height={40}
+                            src={`/api/studio/assets/${asset.id}/file`}
+                            unoptimized
+                            width={56}
+                          />
+                        )}
+                        <span className="min-w-0 flex-1 truncate">
+                          {asset.label || (video ? "مقطع فيديو" : "صورة")} ·{" "}
+                          {humanBytes(asset.bytes)}
+                        </span>
+                        {index !== -1 && (
+                          <strong className="text-cyan-300">{index + 1}</strong>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+                <button
+                  className="mt-2 underline"
+                  onClick={() => setSceneIds([])}
+                  type="button"
+                >
+                  إلغاء التحديد
+                </button>
+              </>
+            ) : (
+              <p>ارفع صورة أو مقطع فيديو لاختيار المشاهد.</p>
+            )}
+          </fieldset>
           {track && <AudioPreview asset={track} key={track.id} />}
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -809,14 +896,20 @@ export function StudioConsole({
                 />
                 <span className="text-[11px] opacity-80">
                   {asset.width}×{asset.height} ·{" "}
-                  {Number(asset.durationSeconds ?? 0).toFixed(1)}s ·{" "}
+                  {asset.durationSeconds &&
+                    `${Number(asset.durationSeconds).toFixed(1)}s · `}
                   {humanBytes(asset.bytes)}
                 </span>
                 <a
                   className="text-[11px] underline"
                   href={`/api/studio/assets/${asset.id}/file?download=1`}
                 >
-                  تنزيل MP4
+                  تنزيل{" "}
+                  {asset.mimeType === "video/mp4"
+                    ? "MP4"
+                    : asset.mimeType === "video/webm"
+                      ? "WebM"
+                      : "الفيديو"}
                 </a>
               </div>
             ))}
