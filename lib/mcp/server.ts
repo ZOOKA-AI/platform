@@ -3,12 +3,10 @@ import { z } from "zod";
 import { generateBrandDna, readBrandDna } from "@/lib/brand/dna";
 import { listAgentMemories, saveAgentMemory } from "@/lib/db/agent-memory";
 import { listLeads, updateLeadStatus } from "@/lib/db/leads";
-import {
-  ensureWalletForCurrentPeriod,
-  readWallet,
-} from "@/lib/db/token-wallets";
+import { ensureWalletForCurrentPeriod } from "@/lib/db/token-wallets";
 import { chargeAllowanceThenCredits } from "@/lib/db/wallet-charge";
 import { LEAD_STATUSES } from "@/lib/leads/status";
+import { withMcpWorkspace } from "@/lib/mcp/workspace";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 /**
@@ -41,24 +39,29 @@ function textResult(payload: unknown) {
  * برنامج الإطلاق لها خطة تمنح توكنز، لكن المنحة كانت تُنشأ من فاتورة Stripe
  * وحدها، فبقيت مساحات كثيرة بلا محفظة فتعطّلت أدوات MCP المدفوعة.
  */
-async function ensureWallet(context: ToolContext) {
-  const entitlements = await getWorkspaceEntitlements(context.organizationId);
-  return await ensureWalletForCurrentPeriod(
+async function getPlan(context: ToolContext) {
+  // Stripe reconciliation may follow the DB reads. Release the connection
+  // first, then recheck membership in the operation transaction.
+  const { plan } = await getWorkspaceEntitlements(
     context.organizationId,
-    entitlements.plan
+    (work) => withMcpWorkspace(context, work)
   );
+  return plan;
+}
+
+async function ensureWallet(context: ToolContext) {
+  const plan = await getPlan(context);
+  return await ensureWalletForCurrentPeriod(context.organizationId, plan);
 }
 
 async function charge(
   context: ToolContext,
   weighted: number,
-  tool: string
+  tool: string,
+  plan: string
 ): Promise<
   { ok: true; remaining: number | null } | { ok: false; message: string }
 > {
-  // Read entitlements before the charge takes a connection from the same
-  // pool. Only the separate monthly grant client may run inside the callback.
-  const { plan } = await getWorkspaceEntitlements(context.organizationId);
   const result = await chargeAllowanceThenCredits({
     key: context.usageKey,
     prepareAllowance: () =>
@@ -88,6 +91,51 @@ async function charge(
   };
 }
 
+function failure(text: string) {
+  return { content: [{ text, type: "text" as const }], isError: true as const };
+}
+
+class ToolRefusal extends Error {}
+
+// Only in-database operations belong inside this transaction. A failed
+// statement or semantic refusal rolls back the debit and its receipt.
+async function runLocalTool(
+  context: ToolContext,
+  weighted: number,
+  tool: string,
+  work: () => Promise<ReturnType<typeof textResult>>
+) {
+  try {
+    const plan = await getPlan(context);
+    return await withMcpWorkspace(
+      context,
+      async () => {
+        // Even without a client retry id, use the transactional wallet path.
+        // A distinct key preserves independent calls from legacy clients.
+        const usageKey =
+          context.usageKey ?? `usage:mcp:single:${crypto.randomUUID()}`;
+        const paid = await charge(
+          { ...context, usageKey },
+          weighted,
+          tool,
+          plan
+        );
+        if (!paid.ok) {
+          throw new ToolRefusal(paid.message);
+        }
+        return await work();
+      },
+      { requireAdmin: tool === "update_lead_status" }
+    );
+  } catch (error) {
+    return failure(
+      error instanceof ToolRefusal
+        ? error.message
+        : "تعذّر إتمام العملية في مساحة العمل. راجع صلاحيات الأداة وسجل الاستخدام."
+    );
+  }
+}
+
 export function buildZookaMcpServer(context: ToolContext): McpServer {
   const server = new McpServer({
     name: "zooka-ai",
@@ -105,15 +153,10 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       title: "قائمة الليدز",
     },
     async ({ limit }) => {
-      const paid = await charge(context, READ_COST, "list_leads");
-      if (!paid.ok) {
-        return {
-          content: [{ text: paid.message, type: "text" }],
-          isError: true,
-        };
-      }
-      const leads = await listLeads(context.organizationId, limit ?? 25);
-      return textResult({ count: leads.length, leads });
+      return await runLocalTool(context, READ_COST, "list_leads", async () => {
+        const leads = await listLeads(context.organizationId, limit ?? 25);
+        return textResult({ count: leads.length, leads });
+      });
     }
   );
 
@@ -128,27 +171,22 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       title: "تحديث حالة ليد",
     },
     async ({ leadId, status }) => {
-      const paid = await charge(context, WRITE_COST, "update_lead_status");
-      if (!paid.ok) {
-        return {
-          content: [{ text: paid.message, type: "text" }],
-          isError: true,
-        };
-      }
-      const updated = await updateLeadStatus(
-        context.organizationId,
-        leadId,
-        status
+      return await runLocalTool(
+        context,
+        WRITE_COST,
+        "update_lead_status",
+        async () => {
+          const updated = await updateLeadStatus(
+            context.organizationId,
+            leadId,
+            status
+          );
+          if (!updated) {
+            throw new ToolRefusal("لم يُعثر على الليد داخل هذه المساحة.");
+          }
+          return textResult({ leadId, status, updated: true });
+        }
       );
-      if (!updated) {
-        return {
-          content: [
-            { text: "لم يُعثر على الليد داخل هذه المساحة.", type: "text" },
-          ],
-          isError: true,
-        };
-      }
-      return textResult({ leadId, status, updated: true });
     }
   );
 
@@ -175,20 +213,16 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
           isError: true,
         };
       }
-      const paid = await charge(context, WRITE_COST, "remember");
-      if (!paid.ok) {
-        return {
-          content: [{ text: paid.message, type: "text" }],
-          isError: true,
-        };
-      }
-      const saved = await saveAgentMemory({
-        key,
-        organizationId: context.organizationId,
-        userId: context.userId,
-        value,
+      const userId = context.userId;
+      return await runLocalTool(context, WRITE_COST, "remember", async () => {
+        const saved = await saveAgentMemory({
+          key,
+          organizationId: context.organizationId,
+          userId,
+          value,
+        });
+        return textResult({ key: saved.key, saved: true });
       });
-      return textResult({ key: saved.key, saved: true });
     }
   );
 
@@ -202,18 +236,13 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       title: "استرجاع الذاكرة",
     },
     async ({ limit }) => {
-      const paid = await charge(context, READ_COST, "recall");
-      if (!paid.ok) {
-        return {
-          content: [{ text: paid.message, type: "text" }],
-          isError: true,
-        };
-      }
-      const memories = await listAgentMemories({
-        limit: limit ?? 10,
-        organizationId: context.organizationId,
+      return await runLocalTool(context, READ_COST, "recall", async () => {
+        const memories = await listAgentMemories({
+          limit: limit ?? 10,
+          organizationId: context.organizationId,
+        });
+        return textResult({ count: memories.length, memories });
       });
-      return textResult({ count: memories.length, memories });
     }
   );
 
@@ -226,18 +255,18 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       title: "هوية العلامة",
     },
     async () => {
-      const paid = await charge(context, READ_COST, "get_brand_dna");
-      if (!paid.ok) {
-        return {
-          content: [{ text: paid.message, type: "text" }],
-          isError: true,
-        };
-      }
-      const dna = await readBrandDna(context.organizationId);
-      if (!dna) {
-        return textResult({ dna: null, hint: "لم تُنشأ هوية بعد." });
-      }
-      return textResult({ dna });
+      return await runLocalTool(
+        context,
+        READ_COST,
+        "get_brand_dna",
+        async () => {
+          const dna = await readBrandDna(context.organizationId);
+          if (!dna) {
+            return textResult({ dna: null, hint: "لم تُنشأ هوية بعد." });
+          }
+          return textResult({ dna });
+        }
+      );
     }
   );
 
@@ -252,36 +281,28 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       title: "توليد هوية العلامة",
     },
     async ({ url }) => {
-      const paid = await charge(context, WRITE_COST * 5, "generate_brand_dna");
-      if (!paid.ok) {
-        return {
-          content: [{ text: paid.message, type: "text" }],
-          isError: true,
-        };
-      }
       if (!context.userId) {
-        return {
-          content: [{ text: "المفتاح غير مرتبط بمستخدم.", type: "text" }],
-          isError: true,
-        };
+        return failure("المفتاح غير مرتبط بمستخدم.");
       }
       try {
+        const plan = await getPlan(context);
+        const paid = await withMcpWorkspace(context, () =>
+          charge(context, WRITE_COST * 5, "generate_brand_dna", plan)
+        );
+        if (!paid.ok) {
+          return failure(paid.message);
+        }
         const dna = await generateBrandDna({
+          runDb: (work) => withMcpWorkspace(context, work),
           organizationId: context.organizationId,
           url,
           userId: context.userId,
         });
         return textResult({ dna, saved: true });
-      } catch (error) {
-        return {
-          content: [
-            {
-              text: error instanceof Error ? error.message : "failed",
-              type: "text",
-            },
-          ],
-          isError: true,
-        };
+      } catch {
+        return failure(
+          "تعذّر إنشاء هوية العلامة. راجع سجل الاستخدام قبل إعادة المحاولة."
+        );
       }
     }
   );
@@ -294,9 +315,7 @@ export function buildZookaMcpServer(context: ToolContext): McpServer {
       title: "رصيد المحفظة",
     },
     async () => {
-      const wallet = await ensureWallet(context).catch(() =>
-        readWallet(context.organizationId)
-      );
+      const wallet = await ensureWallet(context).catch(() => null);
       if (!wallet) {
         return textResult({ plan: null, wallet: null });
       }

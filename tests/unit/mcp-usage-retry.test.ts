@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   verify: vi.fn(),
 }));
+vi.mock("@/lib/mcp/workspace", () => ({
+  withMcpWorkspace: (_ctx: unknown, work: () => Promise<unknown>) => work(),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/mcp-keys", () => ({
   verifyMcpKey: mocks.verify,
@@ -110,9 +113,10 @@ test("a JSON-RPC id alone does not conflate unrelated requests", async () => {
   await call();
   await call();
   expect(mocks.list).toHaveBeenCalledTimes(2);
-  expect(
-    mocks.charge.mock.calls.every(([input]) => input.key === undefined)
-  ).toBe(true);
+  const keys = mocks.charge.mock.calls.map(([input]) => input.key);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toMatch(/^usage:mcp:single:/);
+  expect(keys[1]).not.toBe(keys[0]);
 });
 
 test("a keyed batch is refused before any tool dispatch, even for distinct operations", async () => {
@@ -136,7 +140,10 @@ test("a keyed batch is refused before any tool dispatch, even for distinct opera
 
 test("the wallet initializer only runs after the receipt check admits a fresh request", async () => {
   mocks.charge.mockImplementationOnce(async ({ prepareAllowance }) => {
-    expect(mocks.entitlements).toHaveBeenCalledExactlyOnceWith("one");
+    expect(mocks.entitlements).toHaveBeenCalledExactlyOnceWith(
+      "one",
+      expect.any(Function)
+    );
     expect(mocks.ensure).not.toHaveBeenCalled();
     await prepareAllowance();
     expect(mocks.entitlements).toHaveBeenCalledTimes(1);
