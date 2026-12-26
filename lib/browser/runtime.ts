@@ -881,15 +881,25 @@ class BrowserRuntime {
         }
         const before = generation;
         const frames = page.frames();
-        const data = await page.screenshot({
-          type: "png",
-          fullPage: false,
-          scale: "css",
-          timeout,
-          // Also hide controls inserted after Playwright resolves its masks.
-          style: `${SENSITIVE_INPUTS} { opacity: 0 !important; }`,
-          mask: frames.map((frame) => frame.locator(SENSITIVE_INPUTS)),
-        });
+        let data: Buffer;
+        try {
+          data = await page.screenshot({
+            type: "png",
+            fullPage: false,
+            scale: "css",
+            timeout,
+            // Also hide controls inserted after Playwright resolves its masks.
+            style: `${SENSITIVE_INPUTS} { opacity: 0 !important; }`,
+            mask: frames.map((frame) => frame.locator(SENSITIVE_INPUTS)),
+          });
+        } catch (error) {
+          // A detached mask locator can reject before Chromium returns bytes.
+          // Only retry a known document change, within the same time budget.
+          if (before === generation || page.isClosed()) {
+            throw error;
+          }
+          continue;
+        }
         if (before === generation && !page.isClosed()) {
           return data;
         }

@@ -405,6 +405,38 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     )
   ).toMatchObject({ ok: false, code: "screenshot_failed" });
   expect(await readdir(join(temp, "evidence", organizationId))).toHaveLength(1);
+  // Remove a real frame after its mask has been resolved. Simulate a
+  // rejected screenshot on that attempt to exercise both transport outcomes
+  // consistently across Chromium releases.
+  const detachFrame = async () => {
+    const detached = sample.waitForEvent("framedetached");
+    await sample.evaluate(() =>
+      document.querySelector("iframe:last-of-type").remove()
+    );
+    await detached;
+    throw new Error("Frame was detached");
+  };
+  capture
+    .mockClear()
+    .mockImplementation(screenshot)
+    .mockImplementationOnce(detachFrame);
+  const retried = await evidenceRuntime.frame(second.sessionId, organizationId);
+  expect(retried.ok).toBe(true);
+  expect(capture).toHaveBeenCalledTimes(2);
+  capture.mockImplementationOnce(detachFrame);
+  const recorded = await evidenceRuntime.screenshot(
+    second.sessionId,
+    organizationId,
+    "detached"
+  );
+  expect(recorded.ok).toBe(true);
+  expect(capture).toHaveBeenCalledTimes(4);
+  expect(await readdir(join(temp, "evidence", organizationId))).toHaveLength(2);
+  capture.mockRejectedValueOnce(new Error("unrelated failure"));
+  expect(await evidenceRuntime.frame(second.sessionId, organizationId)).toEqual(
+    { ok: false, code: "frame_unavailable" }
+  );
+  expect(capture).toHaveBeenCalledTimes(5);
   expect(sample.listenerCount("frameattached")).toBe(listeners);
   capture.mockRestore();
   const alternate = new runtime.constructor();
