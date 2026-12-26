@@ -1,5 +1,5 @@
 name: QA Settings PG17 recovery
-run-name: "PG17 recovery rehearsal - pinned candidate f5efaf8b (not release Gate)"
+run-name: "PG17 recovery rehearsal - ${{ github.sha }} (not release Gate)"
 
 # This is intentionally separate from the release Gate. Only a change to this
 # workflow on the CI-only branch can trigger this temporary, synthetic drill.
@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -38,5 +38,5 @@ jobs:
         timeout-minutes: 6
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node scripts/ci/settings-pg17-recovery.mjs

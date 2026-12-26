@@ -4,9 +4,12 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-const expectedBase='6c7d1db41c1bd221987a6b689dce300ebb2dc8ed';
+import { candidateSha, git } from './settings-migrations-pg17/candidate.mjs';
+const release = candidateSha('backup');
+// Preserve the reviewed V6 ancestry boundary independently of archive identity.
+const requiredAncestor='6c7d1db41c1bd221987a6b689dce300ebb2dc8ed';
 const E=process.env;
-if(E.GITHUB_ACTIONS!=='true'||E.GITHUB_REPOSITORY?.toLowerCase()!=='zooka-ai/platform'||E.GITHUB_WORKFLOW!=='QA authenticated full backup PG17'||E.GITHUB_JOB!=='backup'||E.RUNNER_ENVIRONMENT!=='github-hosted'||!/^\d+$/.test(E.GITHUB_RUN_ID||'')||E.ZOOKA_BACKUP_DISPOSABLE!=='1'||E.GITHUB_REF!=='refs/heads/codex/zooka-v6-ci-only-20261225'||E.DOCKER_HOST||E.DOCKER_CONTEXT||E.DOCKER_TLS_VERIFY||E.DOCKER_CERT_PATH)throw Error('CI fixture guard');
+if(E.ZOOKA_BACKUP_DISPOSABLE!=='1'||E.DOCKER_HOST||E.DOCKER_CONTEXT||E.DOCKER_TLS_VERIFY||E.DOCKER_CERT_PATH)throw Error('CI fixture guard');
 const max=16*1024*1024;
 function command(bin,args,input){
   const r=spawnSync(bin,args,{input,maxBuffer:max,timeout:120000,env:{PATH:E.PATH,HOME:E.HOME,LANG:'C.UTF-8'}});
@@ -14,10 +17,10 @@ function command(bin,args,input){
   return r.stdout;
 }
 function docker(args,input){return command('docker',['--context','default',...args],input);}
-command('git',['merge-base','--is-ancestor',expectedBase,'HEAD']);
+git('merge-base', '--is-ancestor', requiredAncestor, release);
 assert.equal(docker(['context','inspect','default','--format','{{.Endpoints.docker.Host}}']).toString().trim(),'unix:///var/run/docker.sock');
 const run=randomUUID(),container='zooka-backup-qa-'+run,root=mkdtempSync(join(tmpdir(),'zooka-backup-qa-'));
-const key=randomBytes(32),meta={version:2,source:'CI synthetic PG17',release:expectedBase,workflowRun:E.GITHUB_RUN_ID,run};
+const key=randomBytes(32),meta={version:2,source:'CI synthetic PG17',release,workflowRun:E.GITHUB_RUN_ID,run};
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const aad=(purpose,m=meta)=>Buffer.from(JSON.stringify([m.version,m.source,m.release,m.workflowRun,m.run,purpose]));
 function seal(data,purpose,m=meta){
@@ -88,12 +91,32 @@ try{
     passed('missing '+n+' no target access',()=>{const copy={...valid};delete copy[n];reject(copy);});
     passed('truncated '+n+' no target access',()=>reject({...valid,[n]:valid[n].subarray(0,-1)}));
   }
-  passed('cross release no target access',()=>reject(pack(data,{...meta,release:'wrong-release'})));
+  passed('cross release no target access',()=>reject(pack(data,{...meta,release:requiredAncestor})));
+  passed('authenticated invalid dump rejected before target access', () => {
+    reject(pack({...data, database: Buffer.from('invalid PG archive')}));
+  });
+  passed('authenticated storage checksum mismatch rejected before target access', () => {
+    const objects = {...storage, 'alpha.txt': {...storage['alpha.txt'], sha: storage['beta.bin'].sha}};
+    reject(pack({...data, storage: Buffer.from(JSON.stringify(objects))}));
+  });
   passed('cross run no target access',()=>reject(pack(data,{...meta,run:randomUUID()})));
   passed('extra artifact no target access',()=>reject({...valid,extra:Buffer.from('synthetic')}));
   passed('FORCE no target access',()=>reject(valid,{force:true}));
   passed('nonempty storage target no writes',()=>{writeFileSync(join(dest,'keep'),'keep');assert.throws(()=>restore(valid));assert.equal(restores,0);assert.equal(readFileSync(join(dest,'keep'),'utf8'),'keep');rmSync(join(dest,'keep'));});
   passed('nonempty DB target no writes',()=>{sql(tgt,'CREATE TABLE public.keep(id int);INSERT INTO public.keep VALUES (3)');assert.throws(()=>restore(valid));assert.equal(restores,0);assert.equal(sql(tgt,'SELECT id FROM public.keep'),'3');sql(tgt,'DROP TABLE public.keep');});
-  passed('valid encrypted separate archive pair actual PG17 and local objects',()=>{restore(valid);assert.equal(sql(tgt,"SELECT string_agg(id||':'||tenant,',' ORDER BY id) FROM public.fixture"),sql(src,"SELECT string_agg(id||':'||tenant,',' ORDER BY id) FROM public.fixture"));assert.deepEqual(readdirSync(dest).sort(),fixtureKeys);for(const n of fixtureKeys)assert.equal(hash(readFileSync(join(dest,n))),storage[n].sha);});
-  console.log(JSON.stringify({status:'PASS',run,githubRun:E.GITHUB_RUN_ID,base:expectedBase,pgVersion,tests:evidence,passed:evidence.length,failed:0,dbRows:2,storageObjects:2,restores,productionReads:0,productionWrites:0,network:'none'}));
+  const start = performance.now();
+  passed('valid encrypted separate archive pair actual PG17 and local objects', () => {
+    restore(valid);
+    const rows = "SELECT string_agg(id||':'||tenant,',' ORDER BY id) FROM public.fixture";
+    assert.equal(sql(src, rows), '1:synthetic-a,2:synthetic-b');
+    assert.equal(sql(tgt, rows), sql(src, rows));
+    assert.deepEqual(readdirSync(dest).sort(), fixtureKeys);
+    for (const n of fixtureKeys) assert.equal(hash(readFileSync(join(dest,n))), storage[n].sha);
+  });
+  console.log(JSON.stringify({
+    status: 'PASS', run, githubRun: E.GITHUB_RUN_ID, release, pgVersion,
+    tests: evidence, passed: evidence.length, failed: 0, restores,
+    restoreAndVerifyMs: Math.round(performance.now() - start),
+    dbRows: 2, storageObjects: fixtureKeys.length, scope: meta.source, network: 'none',
+  }));
 }finally{if(started)docker(['rm','-f',container]);rmSync(root,{recursive:true,force:true});}

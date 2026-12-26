@@ -1,0 +1,47 @@
+name: V6 isolated CodeQL
+run-name: "CodeQL on ${{ github.sha }}"
+on:
+  push:
+    branches: [codex/zooka-v6-ci-only-20261225]
+permissions:
+  contents: read
+jobs:
+  analyze:
+    if: github.repository == 'ZOOKA-AI/platform' && github.event.repository.visibility == 'public' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      # Preserve the repository's default setup and alert dispositions.
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          output: ${{ runner.temp }}/local-sarif
+          upload: never
+          upload-database: false
+      - name: Require completed analysis without findings
+        run: |
+          set -euo pipefail
+          node <<'JS'
+          const fs = require("node:fs");
+          const dir = process.env.RUNNER_TEMP + "/local-sarif";
+          const reports = fs.readdirSync(dir).filter(f=>f.endsWith(".sarif"));
+          const runs = reports.flatMap(f=>JSON.parse(fs.readFileSync(dir+"/"+f)).runs);
+          if (!runs.length || runs.some(r=>!Array.isArray(r.results) ||
+              !r.tool?.driver?.name?.includes("CodeQL") ||
+              r.invocations?.some(i=>i.executionSuccessful === false))) throw Error("Incomplete analysis");
+          const findings = runs.flatMap(r=>r.results);
+          console.log("Candidate", process.env.GITHUB_SHA, "CodeQL findings", findings.length);
+          if (findings.length) throw Error("Independent security triage required");
+          JS

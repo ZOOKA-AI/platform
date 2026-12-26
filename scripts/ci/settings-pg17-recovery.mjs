@@ -1,6 +1,7 @@
 // Rehearse the release with synthetic data only. No URL, file or key from a
 // deployment is accepted. Three independent PG17 instances use private sockets
 // and cannot reach the network. Never upload the archive or retain the key.
+import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from "node:fs";
@@ -9,7 +10,16 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import postgres from "postgres";
+import { candidateSha } from "../qa/settings-migrations-pg17/candidate.mjs";
 import { applySettingsMigration } from "../release/settings-migration.mjs";
+
+const release = candidateSha(
+  process.env.GITHUB_WORKFLOW === "QA migration and reporter PG17"
+    ? "recovery"
+    : undefined
+);
+const restoreMs = {};
+const dockerEnv = { PATH: process.env.PATH, HOME: process.env.HOME };
 
 // docker-library/repo-info, postgres:17-bookworm
 const image =
@@ -26,8 +36,8 @@ function requireMatch(actual, expected) {
   }
 }
 
-function docker(args, input, env = process.env) {
-  return execFileSync("docker", args, {
+function docker(args, input, env = dockerEnv) {
+  return execFileSync("docker", ["--context", "default", ...args], {
     env,
     input,
     timeout: args[0] === "pull" ? 180_000 : 60_000,
@@ -63,7 +73,7 @@ async function cluster(run) {
       ],
       undefined,
       {
-        ...process.env,
+        ...dockerEnv,
         POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
       }
     )
@@ -81,8 +91,17 @@ async function cluster(run) {
           "postgres" &&
         spawnSync(
           "docker",
-          ["exec", id, "pg_isready", "-q", "-U", "postgres"],
-          { timeout: 5000 }
+          [
+            "--context",
+            "default",
+            "exec",
+            id,
+            "pg_isready",
+            "-q",
+            "-U",
+            "postgres",
+          ],
+          { env: dockerEnv, timeout: 5000 }
         ).status === 0
       ) {
         ready = true;
@@ -132,7 +151,11 @@ async function cluster(run) {
   }
 }
 
-function archive(id) {
+function archiveContext(stage, sha = release) {
+  return Buffer.from(JSON.stringify(["settings-pg17", sha, stage]));
+}
+
+function archive(id, stage) {
   const raw = docker([
     "exec",
     id,
@@ -146,34 +169,34 @@ function archive(id) {
   const key = randomBytes(32);
   const iv = randomBytes(12);
   const box = createCipheriv("aes-256-gcm", key, iv);
+  box.setAAD(archiveContext(stage));
   const encrypted = Buffer.concat([box.update(raw), box.final()]);
   raw.fill(0);
   return { key, iv, encrypted, tag: box.getAuthTag() };
 }
 
-function open({ key, iv, encrypted, tag }) {
+function open({ key, iv, encrypted, tag }, context) {
   const box = createDecipheriv("aes-256-gcm", key, iv);
+  box.setAAD(context);
   box.setAuthTag(tag);
   return Buffer.concat([box.update(encrypted), box.final()]);
 }
 
-function restore(id, saved) {
+function restore(id, saved, stage) {
+  const start = performance.now();
+  const context = archiveContext(stage);
   const damaged = Buffer.from(saved.tag);
   damaged[0] ^= 1;
-  let rejected = false;
-  try {
-    open({ ...saved, tag: damaged });
-  } catch (error) {
-    if (!(error instanceof Error && error.message.includes("authenticate"))) {
-      throw error;
-    }
-    rejected = true;
-  }
-  if (!rejected) {
-    throw new Error("Unauthenticated archive accepted");
-  }
+  assert.throws(
+    () => open({ ...saved, tag: damaged }, context),
+    /authenticate/
+  );
+  assert.throws(
+    () => open(saved, archiveContext(stage, "0".repeat(40))),
+    /authenticate/
+  );
   // Authenticate the entire archive before passing any bytes to PostgreSQL.
-  const bytes = open(saved);
+  const bytes = open(saved, context);
   try {
     docker(
       [
@@ -190,6 +213,7 @@ function restore(id, saved) {
       ],
       bytes
     );
+    restoreMs[stage] = Math.round(performance.now() - start);
   } finally {
     bytes.fill(0);
     saved.key.fill(0);
@@ -286,6 +310,18 @@ async function verifyPersonalConnections(sql) {
   }
 }
 
+requireMatch(
+  docker([
+    "context",
+    "inspect",
+    "default",
+    "--format",
+    "{{.Endpoints.docker.Host}}",
+  ])
+    .toString()
+    .trim(),
+  "unix:///var/run/docker.sock"
+);
 docker(["pull", image]);
 const before = await cluster(async ({ id, sql }) => {
   await sql`CREATE TABLE public."User" (id uuid PRIMARY KEY, password text)`;
@@ -294,11 +330,11 @@ const before = await cluster(async ({ id, sql }) => {
   await sql`GRANT SELECT (id, password) ON public."User" TO zooka_service`;
   await sql`INSERT INTO public."User" (id) VALUES (${actors[0]}), (${actors[1]})`;
   await seedMembership(sql);
-  return archive(id);
+  return archive(id, "before");
 });
 
 const after = await cluster(async ({ id, sql }) => {
-  restore(id, before);
+  restore(id, before, "before");
   const users = await sql`SELECT id FROM public."User" ORDER BY id`;
   requireMatch(
     Array.from(users, (row) => row.id),
@@ -323,11 +359,11 @@ const after = await cluster(async ({ id, sql }) => {
     (${actors[0]}, 'fixture-a', 'test-only', 41), (${actors[1]}, 'fixture-b', 'test-only', 42)`;
   await migrate(sql, "verified");
   await verify(sql);
-  return archive(id);
+  return archive(id, "after");
 });
 
 await cluster(async ({ id, sql }) => {
-  restore(id, after);
+  restore(id, after, "after");
   await verifyPersonalConnections(sql);
   await sql.begin((tx) => tx.unsafe(connectorMigration));
   await verifyPersonalConnections(sql);
@@ -335,5 +371,12 @@ await cluster(async ({ id, sql }) => {
   await verify(sql);
 });
 console.log(
-  "PostgreSQL 17 synthetic recovery passed: 2 authenticated restores, tamper rejection, settings and personal connector replay, grants and actor isolation."
+  JSON.stringify({
+    status: "PASS",
+    release,
+    engine: "PostgreSQL 17 disposable",
+    restoreMs,
+    verified:
+      "authenticated restores, tamper and cross-SHA rejection, settings and personal connector replay, grants and actor isolation",
+  })
 );

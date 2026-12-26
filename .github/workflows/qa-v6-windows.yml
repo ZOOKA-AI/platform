@@ -1,0 +1,56 @@
+name: V6 Windows QA
+run-name: "Windows QA on ${{ github.sha }}"
+
+on:
+  push:
+    branches: [codex/zooka-v6-ci-only-20261225]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Chromium, agent, Computer and security
+    if: >-
+      github.repository == 'ZOOKA-AI/platform' &&
+      github.event.repository.visibility == 'public' &&
+      !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      PAID_GENERATION_ENABLED: "false"
+      COMPUTER_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        env:
+          # Preserve the exact bytes of the patches hashed in pnpm-lock.yaml.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify the pushed commit
+        env:
+          PUSH_SHA: ${{ github.event.after }}
+        run: |
+          $head = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA -or $head -cne $env:PUSH_SHA) {
+            throw "Checkout does not match the push"
+          }
+          Write-Host "Testing $head on $env:RUNNER_OS"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      # Corepack uses the pnpm version pinned by package.json.
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - run: corepack pnpm exec playwright install --only-shell chromium
+      - name: Run all required suites with local Chromium
+        run: corepack pnpm exec vitest run --config scripts/qa/v6-windows/vitest.config.mjs

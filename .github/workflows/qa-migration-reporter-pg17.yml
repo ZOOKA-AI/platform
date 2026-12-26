@@ -1,29 +1,21 @@
 name: QA migration and reporter PG17
-run-name: "PostgreSQL 17 disposable migration and reporting role review"
+run-name: "Disposable PG17 migrations, recovery and rollback | ${{ github.sha }}"
 
 on:
   push:
     branches: [codex/zooka-v6-ci-only-20261225]
-    paths:
-      - ".github/workflows/qa-migration-reporter-pg17.yml"
-      - "lib/db/migrations/pending/0093_approval_alert_monitor.sql"
-      - "lib/db/approval-reporter-client.ts"
-      - "lib/ops/approval-alert-store.ts"
-      - "lib/ops/owner-alerts.ts"
-      - "scripts/qa/approval-reporter/**"
-      - "tests/unit/approval-alert-monitor-pg.test.ts"
 
 permissions:
   contents: read
 
 concurrency:
-  group: qa-migration-reporter-pg17-${{ github.ref }}
+  group: qa-migration-reporter-pg17-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   migrations:
     name: Real PG17 migration transaction and replay
-    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
@@ -47,28 +39,25 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Verify pushed commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Testing $GITHUB_SHA"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.sha }}
-          path: qa-harness
-          persist-credentials: false
-          sparse-checkout: scripts/qa/settings-migrations-pg17
-      - name: Rehearse exact migration sources with and without synthetic service role
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
-          node qa-harness/scripts/qa/settings-migrations-pg17/dry-run.mjs
+      - name: Rehearse migrations and prior Commander code on the expanded schema
+        run: node --conditions=react-server scripts/qa/settings-migrations-pg17/dry-run.mjs
 
   reporter:
     name: Real PG17 dedicated approval-reporting role fixture
-    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
@@ -95,22 +84,24 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify pushed commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Testing $GITHUB_SHA"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Validate least privilege and rollback on isolated PG17 only
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          node scripts/qa/approval-reporter/dry-run-pg17.mjs
+        run: node scripts/qa/approval-reporter/dry-run-pg17.mjs
       - name: Exercise the runtime monitor with separate logins and a local receiver
         run: pnpm exec vitest run tests/unit/approval-alert-monitor-pg.test.ts
 
   recovery:
     name: Exact candidate synthetic PG17 encrypted Settings recovery
-    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -118,8 +109,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify pushed commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Testing $GITHUB_SHA"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -127,7 +123,4 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Rehearse authenticated synthetic recovery only
         timeout-minutes: 6
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
-          node scripts/ci/settings-pg17-recovery.mjs
+        run: node scripts/ci/settings-pg17-recovery.mjs

@@ -1,28 +1,24 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import postgres from 'postgres';
+import { candidateSha } from './candidate.mjs';
+import { rehearseRollback, rollbackRevision } from './rollback.mjs';
 
 const url = 'postgresql://ci:ci@127.0.0.1:5432/settings_migrations_qa';
-assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.GITHUB_REPOSITORY?.toLowerCase(), 'zooka-ai/platform');
-assert.equal(process.env.GITHUB_WORKFLOW, 'QA migration and reporter PG17');
-assert.equal(process.env.GITHUB_JOB, 'migrations');
-assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
-assert.match(process.env.GITHUB_RUN_ID ?? '', /^\d+$/);
+const release = candidateSha('migrations');
 assert.equal(process.env.ZOOKA_SETTINGS_MIGRATIONS_DISPOSABLE, '1');
-assert.equal(process.env.ZOOKA_SETTINGS_MIGRATIONS_DATABASE_URL, url);
-for (const name of ['PGHOST','PGHOSTADDR','PGPORT','PGDATABASE','PGUSER','PGPASSWORD','PGOPTIONS','PGSERVICE','PGSERVICEFILE','PGSSLMODE','PGSSLROOTCERT','PGSSLCERT','PGSSLKEY']) assert.equal(process.env[name] ?? '', '');
-assert.ok(process.env.GITHUB_WORKSPACE);
-assert.equal(realpathSync(process.cwd()),realpathSync(process.env.GITHUB_WORKSPACE));
+assert.ok(process.env.ZOOKA_SETTINGS_MIGRATIONS_DATABASE_URL === url);
+for (const name of ['PGHOST','PGHOSTADDR','PGPORT','PGDATABASE','PGUSER','PGPASSWORD','PGOPTIONS','PGSERVICE','PGSERVICEFILE','PGSSLMODE','PGSSLROOTCERT','PGSSLCERT','PGSSLKEY']) assert.ok(!process.env[name], 'Ambient PostgreSQL setting refused');
 const root = resolve(process.cwd());
 const files = [
   ['lib/db/migrations/pending/0082_personal_integration_connections.sql','089d4b8a6ef5c33b82f27a33c42e42d89f2247a4'],
   ['lib/db/migrations/pending/0092_account_profile.sql','ccaad02798e7731ada816af71361b74b00e9bcbd'],
   ['scripts/release/settings-migration.mjs','311d57fb06d0807b9ced2e2903108b7d30a841ed'],
   ['lib/db/settings-scope.mjs','25a7b31fd019096eb8339bbe93679a6cec7ae064'],
+  ['lib/db/migrations/pending/0062_policy_subject_membership.sql','172b83e2f8853b58a1ea8fe1119f5d772c27c1b7'],
 ];
 const source = files.map(([p, expected]) => {
   const b = readFileSync(resolve(root,p));
@@ -30,7 +26,7 @@ const source = files.map(([p, expected]) => {
   return b.toString('utf8');
 });
 const {applySettingsMigration} = await import(pathToFileURL(resolve(root,files[2][0])).href);
-const membership = readFileSync(resolve(root,'lib/db/migrations/pending/0062_policy_subject_membership.sql'),'utf8');
+const membership = source[4];
 const sql=postgres(url,{host:'127.0.0.1',port:5432,database:'settings_migrations_qa',username:'ci',password:'ci',ssl:false,prepare:false,max:1,onnotice:()=>{},connect_timeout:5});
 const stages=[];
 const pass=(name)=>{stages.push(name);console.log('PASS '+name)};
@@ -42,7 +38,7 @@ const rollback=new Error('intentional_disposable_rollback');
 const columnNames={account_profile:['user_id','display_name','photo'], personal_integration_connection:['organization_id','user_id','provider_id','connection_id','source','encrypted_tokens','account_id','account_email','display_name','avatar_url','scopes','expires_at','status','last_used_at','last_error','revoked_at','created_at','updated_at']};
 const indexNames=['account_profile_pkey','personal_integration_connection_actor_idx','personal_integration_connection_pkey'];
 async function checkFresh(db){
- const [info]=await db`select current_database() as db,current_user as role,current_setting('server_version_num')::int/10000 as major, (select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','S','v','m','f')) as objects,(select count(*)::int from pg_roles where rolname in ('zooka_app','zooka_runtime','zooka_service','engineer_ro','anon','authenticated','service_role')) as roles,(select count(*)::int from pg_database where not datistemplate and datname not in ('postgres','settings_migrations_qa')) as other_databases`;
+ const [info]=await db`select current_database() as db,current_user as role,current_setting('server_version_num')::int/10000 as major, (select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','S','v','m','f')) as objects,(select count(*)::int from pg_roles where rolname in ('zooka_app','zooka_runtime','zooka_service','zooka_approval_reporter','zooka_platform','engineer_ro','anon','authenticated','service_role')) as roles,(select count(*)::int from pg_database where not datistemplate and datname not in ('postgres','settings_migrations_qa')) as other_databases`;
  assert.deepEqual({...info},{db:'settings_migrations_qa',role:'ci',major:17,objects:0,roles:0,other_databases:0});
 }
 async function setup(tx,withService){
@@ -108,5 +104,8 @@ try {
   })}catch(e){if(e!==rollback)throw e}
   await checkFresh(sql);pass(`transactional rollback restored empty synthetic database (service=${withService})`);
  }
- console.log(JSON.stringify({passed:stages.length,failed:0,source:'6c7d1db41c1bd221987a6b689dce300ebb2dc8ed',engine:'PostgreSQL 17 disposable',decision:'NO-GO hosted'}));
+ await rehearseRollback(sql, release);
+ await checkFresh(sql);
+ pass('prior Commander scoped decisions on 0093, single audit, cooldown retained and fixture rolled back');
+ console.log(JSON.stringify({passed:stages.length,failed:0,source:release,rollbackRevision,engine:'PostgreSQL 17 disposable',decision:'NO-GO hosted'}));
 }finally{await sql.end({timeout:3})}

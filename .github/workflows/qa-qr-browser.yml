@@ -1,11 +1,9 @@
 name: QA QR browser capture
-run-name: "QR camera and generation on pinned f5efaf8b (synthetic browser fixture)"
+run-name: "QR camera and generation on ${{ github.sha }} (synthetic browser fixture)"
 
 on:
   push:
     branches: [codex/zooka-v6-ci-only-20261225]
-    paths:
-      - ".github/workflows/qa-qr-browser.yml"
 
 permissions:
   contents: read
@@ -16,7 +14,7 @@ concurrency:
 jobs:
   browser_fixture:
     name: First-party QR scanner and local generation
-    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
@@ -24,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -36,7 +34,7 @@ jobs:
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = f5efaf8b79abaaddce01d3bb6ed4376d8ab7ee08
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           fixture="$(mktemp -d "${RUNNER_TEMP}/zooka-qr.XXXXXX")"
           for f in next.config.ts components/qr/workspace-qr-center.tsx components/qr/qr-link.tsx lib/qr/capture.ts lib/qr/workspace-links.ts components/workspace-view-home-panel.tsx components/workspace-view-mode-selector.tsx lib/navigation.ts lib/navigation/workspace-modes.ts lib/navigation/workspace-view-preference.ts lib/i18n.ts; do
             mkdir -p "$fixture/$(dirname "$f")"

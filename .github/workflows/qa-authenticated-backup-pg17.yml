@@ -1,18 +1,17 @@
 name: QA authenticated full backup PG17
-run-name: Isolated authenticated database and synthetic object archive rehearsal
+run-name: "Authenticated PG17 and synthetic storage restore | ${{ github.sha }}"
 on:
   push:
     branches: [codex/zooka-v6-ci-only-20261225]
-    paths:
-      - '.github/workflows/qa-authenticated-backup-pg17.yml'
+
 permissions:
   contents: read
 concurrency:
-  group: qa-authenticated-backup-pg17-${{ github.ref }}
+  group: qa-authenticated-backup-pg17-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   backup:
-    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' }}
+    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -20,10 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify pushed commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Testing $GITHUB_SHA"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - name: Test push identity and checkout guards
+        run: node --test scripts/qa/settings-migrations-pg17/candidate.test.mjs
       - run: node --check scripts/qa/authenticated-backup-pg17.mjs
       - run: node scripts/qa/authenticated-backup-pg17.mjs
