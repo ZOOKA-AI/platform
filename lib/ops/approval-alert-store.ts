@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  APPROVAL_DELIVERY_OK,
+  readVerifiedAggregate,
+} from "@/lib/db/approval-aggregate.mjs";
 import { withApprovalReporterClient } from "@/lib/db/approval-reporter-client";
 import { sameDatabaseTarget } from "@/lib/db/connection-policy";
 import {
@@ -14,6 +18,13 @@ export async function countOverdueApprovals(
   cutoff: Date
 ): Promise<number | null> {
   return withApprovalReporterClient(async (tx) => {
+    const reviewed = process.env.APPROVAL_REPORTER_POLICY_SHA256;
+    const restrictedPreview =
+      process.env.VERCEL_ENV === "preview" &&
+      process.env.VERCEL_GIT_COMMIT_REF === "codex/zooka-v6-qa";
+    if (restrictedPreview || reviewed !== undefined) {
+      return reviewed ? readVerifiedAggregate(tx, reviewed) : null;
+    }
     const [row] = await tx<{ count: number | null }[]>`
         SELECT CASE WHEN EXISTS (
           SELECT 1 FROM pg_roles r
@@ -97,7 +108,8 @@ export async function claimApprovalAlert(): Promise<boolean> {
       WITH caller AS (
         SELECT current_user = 'zooka_platform'
           AND session_user = current_user
-          AND row_security_active('public.approval_alert_delivery'::regclass) AS allowed
+          AND row_security_active('public.approval_alert_delivery'::regclass)
+          AND ${sql.unsafe(APPROVAL_DELIVERY_OK)} AS allowed
       ), claim AS (
         INSERT INTO public.approval_alert_delivery AS delivery (alert_key, next_attempt_at)
         SELECT ${APPROVAL_AGE_EVENT}, statement_timestamp() + interval '30 minutes'

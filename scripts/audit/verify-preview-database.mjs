@@ -10,6 +10,7 @@ import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import postgres from "postgres";
+import { verifyAggregateReader } from "../../lib/db/approval-aggregate.mjs";
 import {
   SETTINGS_BOOTSTRAP_ACCESS,
   SETTINGS_PREDICATE,
@@ -297,24 +298,13 @@ async function runProbe() {
         "unsafe_application_role"
       );
       if (channels[i].role === "zooka_approval_reporter") {
-        const [acl] = await bounded(clients[i]`
-          SELECT current_user=session_user
-            AND row_security_active('public."AgentApproval"'::regclass)
-            AND (SELECT relforcerowsecurity FROM pg_class WHERE oid='public."AgentApproval"'::regclass)
-            AND (SELECT relforcerowsecurity FROM pg_class WHERE oid='public.approval_alert_delivery'::regclass)
-            AND NOT has_table_privilege(current_user,'public."AgentApproval"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-            AND NOT has_any_column_privilege(current_user,'public."AgentApproval"','INSERT,UPDATE,REFERENCES')
-            AND (SELECT array_agg(attname::text ORDER BY attname::text COLLATE "C")
-              FROM pg_attribute WHERE attrelid='public."AgentApproval"'::regclass
-                AND attnum>0 AND NOT attisdropped AND has_column_privilege(current_user,attrelid,attnum,'SELECT'))
-              = ARRAY['createdAt','id','organizationId','status','taskId']
-            AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
-              AND tablename='AgentApproval' AND policyname='approval_reporter_select'
-              AND cmd='SELECT' AND roles=ARRAY['zooka_approval_reporter']::name[] AND qual='true')
-            AS reporter_ok
-        `);
         requireCondition(
-          acl?.reporter_ok === true,
+          await bounded(
+            verifyAggregateReader(
+              clients[i],
+              process.env.APPROVAL_REPORTER_POLICY_SHA256
+            )
+          ),
           "unexpected_preview_reporter"
         );
       }
