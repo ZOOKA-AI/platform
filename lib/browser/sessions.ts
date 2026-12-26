@@ -6,6 +6,7 @@ import {
   browserEvidence as schemaBrowserEvidence,
   browserSession as schemaBrowserSession,
 } from "@/lib/db/schema";
+import { commanderActiveDb, runWithCommanderDb } from "@/lib/db/tenant-context";
 import { ensureLiveBrowser } from "./resume";
 
 /**
@@ -42,6 +43,7 @@ const TRANSITIONS: Record<ControlAction, SessionStatus[]> = {
   take_over: ["ready", "running", "paused"],
   return_control: ["taken_over"],
   stop: [
+    "stopping",
     "created",
     "starting",
     "ready",
@@ -72,7 +74,70 @@ export interface Caller {
 // Streamed tools supply an authenticated transaction for each storage phase.
 // Ordinary request-owned callers keep their existing scope.
 type BrowserDbPhase = <T>(work: () => Promise<T>) => Promise<T>;
-const currentDbPhase: BrowserDbPhase = (work) => work();
+const currentDbPhase: BrowserDbPhase = (work) =>
+  commanderActiveDb()
+    ? work()
+    : db.transaction((tx) => runWithCommanderDb(tx, work));
+
+async function lockSession(organizationId: string, sessionId: string) {
+  const [row] = await db
+    .select()
+    .from(schemaBrowserSession)
+    .where(
+      and(
+        eq(schemaBrowserSession.organizationId, organizationId),
+        eq(schemaBrowserSession.id, sessionId)
+      )
+    )
+    .for("update");
+  if (!row) {
+    throw new BrowserControlError("session_not_found");
+  }
+  return row;
+}
+
+// Agent tools cannot keep a tenant transaction open during a browser call.
+// Reserve the tab in the event log while holding the same lock as takeover.
+// An interrupted call stays blocked until explicit shutdown.
+async function assertIdle(organizationId: string, sessionId: string) {
+  const [event] = await db
+    .select({ kind: schemaBrowserEvent.kind })
+    .from(schemaBrowserEvent)
+    .where(
+      and(
+        eq(schemaBrowserEvent.organizationId, organizationId),
+        eq(schemaBrowserEvent.sessionId, sessionId),
+        inArray(schemaBrowserEvent.kind, ["agent_dispatch", "agent_settled"])
+      )
+    )
+    .orderBy(desc(schemaBrowserEvent.seq))
+    .limit(1);
+  if (event?.kind === "agent_dispatch") {
+    throw new BrowserControlError("action_in_progress");
+  }
+}
+
+export async function reserveBrowserStep(caller: Caller, sessionId: string) {
+  const org = caller.organizationId;
+  const row = await lockSession(org, sessionId);
+  if (
+    row.ownerId !== caller.userId ||
+    !agentMayAct(row).ok ||
+    !browserRuntime().has(sessionId, org, await sessionTarget(org, sessionId))
+  ) {
+    throw new BrowserControlError("session_changed");
+  }
+  await assertIdle(org, sessionId);
+  await appendEvent({ organizationId: org, sessionId, kind: "agent_dispatch" });
+}
+
+export async function finishBrowserStep(
+  organizationId: string,
+  sessionId: string
+) {
+  await lockSession(organizationId, sessionId);
+  await appendEvent({ organizationId, sessionId, kind: "agent_settled" });
+}
 
 export function canControl(
   session: { ownerId: string },
@@ -192,6 +257,7 @@ export async function sessionTarget(organizationId: string, sessionId: string) {
         inArray(schemaBrowserEvent.kind, [
           "session_started",
           "session_recovered",
+          "navigation_refused",
         ])
       )
     )
@@ -378,21 +444,36 @@ export async function controlSession(input: {
   const events: string[] = [input.action];
 
   if (input.action === "start") {
+    // Commit the claim before opening Chromium. A concurrent request must
+    // lose the transition before it can allocate a second browser.
+    await runDb(() =>
+      update(
+        input.caller.organizationId,
+        input.sessionId,
+        { status: "starting" },
+        status
+      )
+    );
     const opened = await browserRuntime().open(
       input.sessionId,
       input.caller.organizationId
     );
     if (!("ok" in opened) || opened.ok !== true) {
       await runDb(async () => {
-        await update(input.caller.organizationId, input.sessionId, {
-          status: "failed",
-          // Keep the engine's own words next to the code so the panel and the operator see a reason
-          // rather than a bare "unavailable".
-          lastError:
-            "code" in opened
-              ? `${opened.code}: ${opened.message ?? ""}`.trim()
-              : "launch_failed",
-        });
+        await update(
+          input.caller.organizationId,
+          input.sessionId,
+          {
+            status: "failed",
+            // Keep the engine's own words next to the code so the panel and the operator see a reason
+            // rather than a bare "unavailable".
+            lastError:
+              "code" in opened
+                ? `${opened.code}: ${opened.message ?? ""}`.trim()
+                : "launch_failed",
+          },
+          "starting"
+        );
         await appendEvent({
           organizationId: input.caller.organizationId,
           sessionId: input.sessionId,
@@ -413,17 +494,26 @@ export async function controlSession(input: {
       );
       if (!("ok" in navigated) || navigated.ok !== true) {
         const code = "code" in navigated ? navigated.code : "navigation_failed";
+        const closed = await browserRuntime().close(input.sessionId);
         await runDb(async () => {
-          await update(input.caller.organizationId, input.sessionId, {
-            status: "failed",
-            lastError: code,
-          });
+          await update(
+            input.caller.organizationId,
+            input.sessionId,
+            {
+              status: closed ? "failed" : "stopping",
+              lastError: closed ? code : "termination_unconfirmed",
+            },
+            "starting"
+          );
           await appendEvent({
             organizationId: input.caller.organizationId,
             sessionId: input.sessionId,
             kind: "navigation_refused",
             actor: "system",
-            detail: { reason: code },
+            detail: {
+              reason: code,
+              targetBinding: closed ? undefined : opened.targetBinding,
+            },
           });
         });
         throw new BrowserControlError(
@@ -447,7 +537,7 @@ export async function controlSession(input: {
           currentTitle: title,
           lastError: null,
         },
-        status
+        "starting"
       );
       await appendEvent({
         organizationId: input.caller.organizationId,
@@ -457,36 +547,77 @@ export async function controlSession(input: {
         detail: { url, targetBinding: opened.targetBinding },
       });
       return row;
+    }).catch(async (error) => {
+      // Failed settlement cannot leave an unattached tab accepting commands.
+      const closed = await browserRuntime().close(input.sessionId);
+      await runDb(() =>
+        update(
+          input.caller.organizationId,
+          input.sessionId,
+          closed
+            ? { status }
+            : { status: "stopping", lastError: "termination_unconfirmed" },
+          "starting"
+        )
+      ).catch(() => undefined);
+      throw error;
     });
     return { session: started ?? session, events };
   }
 
   if (input.action === "stop") {
-    if (!browserRuntime().has(input.sessionId, input.caller.organizationId)) {
-      await ensureLiveBrowser({
-        sessionId: input.sessionId,
-        organizationId: input.caller.organizationId,
+    const { organizationId } = input.caller;
+    const { sessionId } = input;
+    // Revoke admission before attempting any remote cleanup. A failed
+    // connection is not proof that Chromium actually terminated.
+    await runDb(() =>
+      update(
+        organizationId,
+        sessionId,
+        {
+          status: "stopping",
+          controlHolder: "agent",
+          lastError: "termination_unconfirmed",
+        },
+        status
+      )
+    );
+    const confirmed = await (async () => {
+      if (
+        status === "created" &&
+        !session.startedAt &&
+        !browserRuntime().has(sessionId, organizationId)
+      ) {
+        return true;
+      }
+      const attached = await ensureLiveBrowser({
+        sessionId,
+        organizationId,
         lookupBinding: () =>
-          runDb(() =>
-            sessionTarget(input.caller.organizationId, input.sessionId)
-          ),
+          runDb(() => sessionTarget(organizationId, sessionId)),
       });
-    }
-    await browserRuntime().close(input.sessionId);
+      return attached.ok && (await browserRuntime().close(sessionId)) === true;
+    })().catch(() => false);
     const stopped = await runDb(async () => {
-      const row = await update(input.caller.organizationId, input.sessionId, {
-        status: "stopped",
-        endedAt: new Date(),
-        controlHolder: "agent",
-      });
+      const row = await update(
+        organizationId,
+        sessionId,
+        confirmed
+          ? { status: "stopped", endedAt: new Date(), lastError: null }
+          : { status: "stopping", lastError: "termination_unconfirmed" },
+        "stopping"
+      );
       await appendEvent({
-        organizationId: input.caller.organizationId,
-        sessionId: input.sessionId,
-        kind: "session_stopped",
+        organizationId,
+        sessionId,
+        kind: confirmed ? "session_stopped" : "cleanup_pending",
         actor: "human",
       });
       return row;
     });
+    if (!confirmed) {
+      throw new BrowserControlError("termination_unconfirmed");
+    }
     return { session: stopped ?? session, events };
   }
 
@@ -507,6 +638,8 @@ export async function controlSession(input: {
     stop: "session_stopped",
   };
   const updated = await runDb(async () => {
+    await lockSession(input.caller.organizationId, input.sessionId);
+    await assertIdle(input.caller.organizationId, input.sessionId);
     const row = await update(
       input.caller.organizationId,
       input.sessionId,
@@ -576,102 +709,123 @@ export async function applyInput(input: {
   if (resumed.ok === false) {
     throw new BrowserControlError(resumed.code);
   }
-  const health = browserRuntime().health(
-    input.sessionId,
-    input.caller.organizationId
-  );
-  if (!health.live) {
-    throw new BrowserControlError(health.crashed ?? "session_not_running");
-  }
-
-  const runtime = browserRuntime();
-  let url = session.currentUrl ?? "";
-  let title = session.currentTitle ?? "";
-
-  if (input.command.kind === "click") {
-    const result = await runtime.clickPoint(
-      input.sessionId,
+  // Reattach may have taken seconds. Lock and re-authorize after it,
+  // then serialize the actual command with return_control and recovery.
+  return currentDbPhase(async () => {
+    const current = await lockSession(
       input.caller.organizationId,
-      input.command
+      input.sessionId
     );
-    if (result.ok === false) {
-      throw new BrowserControlError(result.code);
+    if (
+      !canControl(current, input.caller) ||
+      current.status !== "taken_over" ||
+      current.controlHolder !== "human" ||
+      new Date(current.expiresAt).getTime() <= Date.now() ||
+      !browserRuntime().has(
+        input.sessionId,
+        input.caller.organizationId,
+        await sessionTarget(input.caller.organizationId, input.sessionId)
+      )
+    ) {
+      throw new BrowserControlError("session_changed");
     }
-    url = result.url;
-  } else if (input.command.kind === "type") {
-    const result = await runtime.typeKeys(
+    const health = browserRuntime().health(
       input.sessionId,
-      input.caller.organizationId,
-      input.command.text,
-      {
-        submit: input.command.submit,
+      input.caller.organizationId
+    );
+    if (!health.live) {
+      throw new BrowserControlError(health.crashed ?? "session_not_running");
+    }
+
+    const runtime = browserRuntime();
+    let url = current.currentUrl ?? "";
+    let title = current.currentTitle ?? "";
+
+    if (input.command.kind === "click") {
+      const result = await runtime.clickPoint(
+        input.sessionId,
+        input.caller.organizationId,
+        input.command
+      );
+      if (result.ok === false) {
+        throw new BrowserControlError(result.code);
       }
-    );
-    if (result.ok === false) {
-      throw new BrowserControlError(result.code);
+      url = result.url;
+    } else if (input.command.kind === "type") {
+      const result = await runtime.typeKeys(
+        input.sessionId,
+        input.caller.organizationId,
+        input.command.text,
+        {
+          submit: input.command.submit,
+        }
+      );
+      if (result.ok === false) {
+        throw new BrowserControlError(result.code);
+      }
+      url = result.url;
+    } else if (input.command.kind === "scroll") {
+      const result = await runtime.scroll(
+        input.sessionId,
+        input.caller.organizationId,
+        input.command.deltaY
+      );
+      if (result.ok === false) {
+        throw new BrowserControlError(result.code);
+      }
+    } else if (input.command.kind === "viewport") {
+      const result = await runtime.viewport(
+        input.sessionId,
+        input.caller.organizationId,
+        input.command.mode
+      );
+      if (!result.ok) {
+        throw new BrowserControlError(result.code);
+      }
+    } else if (input.command.kind === "key") {
+      throw new BrowserControlError("unsupported_key");
+    } else {
+      const result = await runtime.navigate(
+        input.sessionId,
+        input.caller.organizationId,
+        input.command.url
+      );
+      if (result.ok === false) {
+        throw new BrowserControlError(result.code);
+      }
+      url = result.url;
+      title = result.title;
     }
-    url = result.url;
-  } else if (input.command.kind === "scroll") {
-    const result = await runtime.scroll(
-      input.sessionId,
-      input.caller.organizationId,
-      input.command.deltaY
-    );
-    if (result.ok === false) {
-      throw new BrowserControlError(result.code);
-    }
-  } else if (input.command.kind === "viewport") {
-    const result = await runtime.viewport(
-      input.sessionId,
-      input.caller.organizationId,
-      input.command.mode
-    );
-    if (!result.ok) {
-      throw new BrowserControlError(result.code);
-    }
-  } else if (input.command.kind === "key") {
-    throw new BrowserControlError("unsupported_key");
-  } else {
-    const result = await runtime.navigate(
-      input.sessionId,
-      input.caller.organizationId,
-      input.command.url
-    );
-    if (result.ok === false) {
-      throw new BrowserControlError(result.code);
-    }
-    url = result.url;
-    title = result.title;
-  }
 
-  const updated = await update(
-    input.caller.organizationId,
-    input.sessionId,
-    {
-      currentUrl: url,
-      currentTitle: title,
-    },
-    "taken_over"
-  );
-  await appendEvent({
-    organizationId: input.caller.organizationId,
-    sessionId: input.sessionId,
-    kind: `human_${input.command.kind}`,
-    actor: "human",
-    // Never the typed text: a person may be typing a password.
-    detail:
-      input.command.kind === "type"
-        ? {
-            characters: input.command.text.length,
-            submit: Boolean(input.command.submit),
-          }
-        : input.command.kind === "click"
-          ? { x: input.command.x, y: input.command.y }
-          : input.command.kind === "navigate"
-            ? { url }
-            : {},
+    const updated = await update(
+      input.caller.organizationId,
+      input.sessionId,
+      {
+        currentUrl: url,
+        currentTitle: title,
+      },
+      "taken_over"
+    );
+    await appendEvent({
+      organizationId: input.caller.organizationId,
+      sessionId: input.sessionId,
+      kind: `human_${input.command.kind}`,
+      actor: "human",
+      // Never the typed text: a person may be typing a password.
+      detail:
+        input.command.kind === "type"
+          ? {
+              characters: input.command.text.length,
+              submit: Boolean(input.command.submit),
+            }
+          : input.command.kind === "click"
+            ? { x: input.command.x, y: input.command.y }
+            : input.command.kind === "navigate"
+              ? { url }
+              : {},
+    });
+    return { session: updated ?? session, executed: input.command.kind };
   });
-  return { session: updated ?? session, executed: input.command.kind };
 }
 
 /** Sessions that claim to be alive but have no live browser, and crashes Chromium already reported. */
@@ -735,35 +889,47 @@ export async function recoverSession(input: {
 
   const expected = session.status;
   if (
-    ![
-      "ready",
-      "running",
-      "paused",
-      "taken_over",
-      "starting",
-      "failed",
-    ].includes(expected)
+    !["ready", "running", "paused", "taken_over", "failed"].includes(expected)
   ) {
     throw new BrowserControlError(`cannot_recover_from_${expected}`);
   }
 
   // Claim the transition first: whoever sets 'starting' from the expected status owns the recovery.
-  const [claimed] = await db
-    .update(schemaBrowserSession)
-    .set({ status: "starting", lastSeenAt: new Date() })
-    .where(
-      and(
-        eq(schemaBrowserSession.id, input.sessionId),
-        eq(schemaBrowserSession.organizationId, input.caller.organizationId),
-        eq(schemaBrowserSession.status, expected)
+  const claimed = await currentDbPhase(async () => {
+    await lockSession(input.caller.organizationId, input.sessionId);
+    await assertIdle(input.caller.organizationId, input.sessionId);
+    const [row] = await db
+      .update(schemaBrowserSession)
+      .set({ status: "starting", lastSeenAt: new Date() })
+      .where(
+        and(
+          eq(schemaBrowserSession.id, input.sessionId),
+          eq(schemaBrowserSession.organizationId, input.caller.organizationId),
+          eq(schemaBrowserSession.status, expected)
+        )
       )
-    )
-    .returning();
+      .returning();
+    return row;
+  });
   if (!claimed) {
     throw new BrowserControlError("recovery_in_progress");
   }
 
-  await browserRuntime().close(input.sessionId);
+  const prior = await ensureLiveBrowser({
+    sessionId: input.sessionId,
+    organizationId: input.caller.organizationId,
+    lookupBinding: () =>
+      sessionTarget(input.caller.organizationId, input.sessionId),
+  });
+  if (prior.ok && !(await browserRuntime().close(input.sessionId))) {
+    await update(
+      input.caller.organizationId,
+      input.sessionId,
+      { status: "stopping", lastError: "termination_unconfirmed" },
+      "starting"
+    );
+    throw new BrowserControlError("termination_unconfirmed");
+  }
   const opened = await browserRuntime().open(
     input.sessionId,
     input.caller.organizationId
@@ -881,7 +1047,7 @@ export async function expireDueSessions(
       and(
         eq(schemaBrowserSession.organizationId, organizationId),
         lt(schemaBrowserSession.expiresAt, new Date()),
-        sql`${schemaBrowserSession.status} NOT IN ('stopped','expired','failed')`
+        sql`${schemaBrowserSession.status} NOT IN ('stopped','stopping','expired','failed')`
       )
     )
     .limit(20);

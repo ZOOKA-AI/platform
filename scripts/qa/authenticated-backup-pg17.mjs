@@ -115,6 +115,7 @@ try{
   });
   console.log(JSON.stringify({
     status: 'PASS', run, githubRun: E.GITHUB_RUN_ID, release, pgVersion,
+    syntheticEncryptedSha256: { database: hash(valid.database), storage: hash(valid.storage) },
     tests: evidence, passed: evidence.length, failed: 0, restores,
     restoreAndVerifyMs: Math.round(performance.now() - start),
     dbRows: 2, storageObjects: fixtureKeys.length, scope: meta.source, network: 'none',

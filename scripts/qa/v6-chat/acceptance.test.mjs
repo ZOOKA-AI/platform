@@ -300,6 +300,28 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     )
   ).toMatchObject({ ok: true, adopted: "existing_tab" });
   expect((await alternate.read(id, organizationId)).url).toBe(`${url}second`);
+  const { recoverSession } = await import("@/lib/browser/sessions");
+  const { ensureLiveBrowser } = await import("@/lib/browser/resume");
+  const beforeRecovery = await lookup();
+  await recoverSession({ caller: owner, sessionId: id });
+  expect(await lookup()).not.toEqual(beforeRecovery);
+  expect(
+    await ensureLiveBrowser(
+      { sessionId: id, organizationId, lookupBinding: lookup },
+      alternate
+    )
+  ).toMatchObject({ ok: false, code: "session_changed" });
+  expect(alternate.has(id, organizationId)).toBe(false);
+  expect(
+    await ensureLiveBrowser(
+      { sessionId: id, organizationId, lookupBinding: lookup },
+      alternate
+    )
+  ).toMatchObject({ ok: true, adopted: "existing_tab" });
+  // Recovery reopens the last URL. Only the persisted new target is valid.
+  expect(alternate.has(id, organizationId, beforeRecovery)).toBe(false);
+  expect(alternate.has(id, organizationId, await lookup())).toBe(true);
+  expect((await alternate.read(id, organizationId)).url).toBe(`${url}second`);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${origin}/?lang=en&id=${id}`);
   await next("Take control");

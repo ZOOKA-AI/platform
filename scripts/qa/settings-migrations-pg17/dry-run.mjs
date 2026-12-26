@@ -106,6 +106,8 @@ try {
  }
  await rehearseRollback(sql, release);
  await checkFresh(sql);
- pass('prior Commander scoped decisions on 0093, single audit, cooldown retained and fixture rolled back');
+ pass('0093 refused PUBLIC membership helper, then replayed with restricted grants');
+ pass('prior Commander with authenticated 0062 membership denied mismatched workspace reads, decisions and audit writes');
+ pass('prior Commander scoped decisions on 0093, duplicate and conflicting retries refused, single audit, cooldown retained and fixture rolled back');
  console.log(JSON.stringify({passed:stages.length,failed:0,source:release,rollbackRevision,engine:'PostgreSQL 17 disposable',decision:'NO-GO hosted'}));
 }finally{await sql.end({timeout:3})}

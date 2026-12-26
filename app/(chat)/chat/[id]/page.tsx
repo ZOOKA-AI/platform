@@ -43,20 +43,42 @@ async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
     redirect("/");
   }
 
-  if (chat.visibility === "private") {
-    if (!session.user) {
-      return notFound();
-    }
-
-    if (session.user.id !== chat.userId) {
-      return notFound();
-    }
+  const isReadonly = session.user?.id !== chat.userId;
+  if (isReadonly && chat.visibility !== "public") {
+    return notFound();
   }
 
   const messagesFromDb = await getMessagesByChatId({
     id,
     organizationId: context.organizationId,
   });
+
+  // Inspect the exact snapshot being sent, even if the owner edits or
+  // deletes messages between the metadata reads.
+  if (isReadonly) {
+    const hasBrowserData = messagesFromDb.some(
+      ({ parts }) =>
+        !Array.isArray(parts) ||
+        parts.some(
+          (part) =>
+            (typeof part?.type === "string" &&
+              part.type.startsWith("tool-browser")) ||
+            (typeof part?.toolName === "string" &&
+              part.toolName.startsWith("browser"))
+        )
+    );
+    if (hasBrowserData) {
+      return notFound();
+    }
+    // Also catch a newly private chat or a binding with no saved result yet.
+    const current = await getChatById({
+      id,
+      organizationId: context.organizationId,
+    });
+    if (current?.visibility !== "public") {
+      return notFound();
+    }
+  }
 
   const uiMessages = convertToUIMessages(messagesFromDb);
 
@@ -72,7 +94,7 @@ async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
           initialChatModel={DEFAULT_CHAT_MODEL}
           initialMessages={uiMessages}
           initialVisibilityType={chat.visibility}
-          isReadonly={session?.user?.id !== chat.userId}
+          isReadonly={isReadonly}
         />
         <DataStreamHandler />
       </>
@@ -87,7 +109,7 @@ async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
         initialChatModel={chatModelFromCookie.value}
         initialMessages={uiMessages}
         initialVisibilityType={chat.visibility}
-        isReadonly={session?.user?.id !== chat.userId}
+        isReadonly={isReadonly}
       />
       <DataStreamHandler />
     </>

@@ -59,7 +59,7 @@ const STATUS_LABELS: Record<string, string> = {
   running: "يعمل",
   paused: "متوقف مؤقتًا",
   taken_over: "بيدك الآن",
-  stopping: "يُغلق",
+  stopping: "بانتظار تأكيد الإغلاق",
   stopped: "مغلق",
   expired: "انتهت",
   failed: "فشل",
@@ -74,6 +74,7 @@ const CONTROL_LABELS: Record<string, string> = {
 };
 
 const ACTIONABLE: Record<string, string[]> = {
+  stopping: ["stop"],
   created: ["start"],
   failed: ["start"],
   ready: ["pause", "take_over", "stop"],

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -244,7 +244,7 @@ class BrowserRuntime {
               organizationId,
               sessionId
             )
-          : undefined;
+          : randomUUID();
       const handle: SessionHandle = {
         organizationId,
         context,
@@ -275,13 +275,27 @@ class BrowserRuntime {
     }
   }
 
-  async close(sessionId: string): Promise<void> {
+  async close(sessionId: string): Promise<boolean> {
     const handle = this.sessions.get(sessionId);
-    this.sessions.delete(sessionId);
-    if (handle?.adopted) {
-      await handle.page.close().catch(() => undefined);
-    } else if (handle) {
-      await handle.context.close().catch(() => undefined);
+    if (!handle) {
+      return false;
+    }
+    try {
+      if (handle.adopted) {
+        await handle.page.close();
+      } else {
+        await handle.context.close();
+      }
+      if (!handle.page.isClosed()) {
+        return false;
+      }
+      if (this.sessions.get(sessionId) === handle) {
+        this.sessions.delete(sessionId);
+      }
+      return true;
+    } catch {
+      // Keep the handle available for an explicit cleanup retry.
+      return false;
     }
   }
 
@@ -295,9 +309,17 @@ class BrowserRuntime {
     }
   }
 
-  has(sessionId: string, organizationId: string): boolean {
+  has(
+    sessionId: string,
+    organizationId: string,
+    binding?: string | null
+  ): boolean {
     const handle = this.sessions.get(sessionId);
-    return Boolean(handle && handle.organizationId === organizationId);
+    return Boolean(
+      handle &&
+        handle.organizationId === organizationId &&
+        (binding === undefined || (binding && binding === handle.targetBinding))
+    );
   }
 
   /**
@@ -319,7 +341,9 @@ class BrowserRuntime {
   > {
     const existing = this.sessions.get(sessionId);
     if (existing) {
-      return existing.organizationId === organizationId
+      return existing.organizationId === organizationId &&
+        existing.targetBinding &&
+        existing.targetBinding === (await lookupBinding?.())
         ? { ok: true, adopted: "existing_tab" }
         : {
             ok: false,

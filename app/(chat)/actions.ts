@@ -5,7 +5,6 @@ import type { VisibilityType } from "@/components/visibility-selector";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   deleteMessagesByChatIdAfterTimestamp,
-  getChatById,
   getMessageById,
   updateChatVisibilityById,
 } from "@/lib/db/queries";
@@ -46,19 +45,13 @@ async function updateChatVisibilityImpl({
   visibility: VisibilityType;
 }) {
   const context = await getWorkspaceContext();
-  if (!context) {
-    return;
-  }
-  const chat = await getChatById({
-    id: chatId,
-    organizationId: context.organizationId,
-  });
-  if (!chat || chat.userId !== context.user.id) {
+  if (!context || (visibility !== "private" && visibility !== "public")) {
     return;
   }
   await updateChatVisibilityById({
     chatId,
     visibility,
+    userId: context.user.id,
     organizationId: context.organizationId,
   });
 }

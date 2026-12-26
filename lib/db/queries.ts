@@ -8,6 +8,7 @@ import {
   count,
   desc,
   eq,
+  getTableColumns,
   getTableName,
   gt,
   gte,
@@ -44,6 +45,7 @@ import {
   agentMessage,
   agentSchedule,
   agentTask,
+  browserEvent,
   browserSession,
   type Chat,
   chat,
@@ -1175,6 +1177,30 @@ export async function deleteAllChatsByOrganizationId({
   }
 }
 
+// A binding can precede the first saved tool result. Conversely, saved calls
+// (including pending approvals) can outlive the browser session and its events.
+// Never expose even the title or a pagination cursor for such a chat.
+function shareableChat() {
+  return sql`not exists (
+    select 1 from ${browserEvent}
+    where ${browserEvent.organizationId} = ${chat.organizationId}::text
+      and ${browserEvent.kind} = 'chat_bound'
+      and ${browserEvent.detail}->>'chatId' = ${chat.id}::text
+  ) and not exists (
+    select 1 from ${message}
+    where ${message.chatId} = ${chat.id}
+      and exists (
+        select 1 from json_array_elements(${message.parts}) as part
+        where part->>'type' like 'tool-browser%'
+           or part->>'toolName' like 'browser%'
+      )
+  )`;
+}
+
+function publicChat() {
+  return and(eq(chat.visibility, "public"), shareableChat());
+}
+
 export async function getChatsByOrganizationId({
   organizationId,
   userId,
@@ -1191,7 +1217,7 @@ export async function getChatsByOrganizationId({
   try {
     const extendedLimit = limit + 1;
     const visibleToUser = and(
-      or(eq(chat.userId, userId), eq(chat.visibility, "public")),
+      or(eq(chat.userId, userId), publicChat()),
       isNull(chat.deletedAt)
     );
 
@@ -1298,7 +1324,13 @@ export async function getChatById({
 }) {
   try {
     const [selectedChat] = await db
-      .select()
+      .select({
+        ...getTableColumns(chat),
+        // Also protect existing public rows for all readers of this chat.
+        visibility: sql<
+          Chat["visibility"]
+        >`case when ${publicChat()} then 'public' else 'private' end`,
+      })
       .from(chat)
       .where(and(eq(chat.id, id), eq(chat.organizationId, organizationId)));
     if (!selectedChat) {
@@ -1987,16 +2019,39 @@ export async function updateChatVisibilityById({
   chatId,
   visibility,
   organizationId,
+  userId,
 }: {
   chatId: string;
   visibility: "private" | "public";
   organizationId: string;
+  userId: string;
 }) {
+  const owned = and(
+    eq(chat.id, chatId),
+    eq(chat.organizationId, organizationId),
+    eq(chat.userId, userId),
+    isNull(chat.deletedAt)
+  );
   try {
-    return await db
-      .update(chat)
-      .set({ visibility })
-      .where(and(eq(chat.id, chatId), eq(chat.organizationId, organizationId)));
+    if (visibility === "private") {
+      return await db.update(chat).set({ visibility }).where(owned);
+    }
+    // Serialize with chatBrowserSession. Check in a second statement so a
+    // binding committed while waiting for the row lock is visible.
+    return await db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ id: chat.id })
+        .from(chat)
+        .where(owned)
+        .for("update");
+      if (!row) {
+        return;
+      }
+      await tx
+        .update(chat)
+        .set({ visibility })
+        .where(and(owned, shareableChat()));
+    });
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",

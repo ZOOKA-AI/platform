@@ -33,6 +33,9 @@ async function GETHandler(
   if (!session || session.ownerId !== caller.userId) {
     return json({ error: "not_found" }, 404);
   }
+  if (session.status === "stopping") {
+    return json({ error: "termination_unconfirmed" }, 423);
+  }
   if (
     !["ready", "running", "paused", "taken_over"].includes(session.status) ||
     !(new Date(session.expiresAt).getTime() > Date.now())
@@ -51,6 +54,21 @@ async function GETHandler(
   const frame = await browserRuntime().frame(id, organizationId);
   if (frame.ok === false) {
     return json({ error: "frame_unavailable", reason: frame.code }, 409);
+  }
+  const latest = await getSession(organizationId, id);
+  if (
+    !latest ||
+    latest.ownerId !== caller.userId ||
+    latest.status !== session.status ||
+    latest.controlHolder !== session.controlHolder ||
+    new Date(latest.expiresAt).getTime() <= Date.now() ||
+    !browserRuntime().has(
+      id,
+      organizationId,
+      await sessionTarget(organizationId, id)
+    )
+  ) {
+    return json({ error: "session_changed" }, 409);
   }
   return new Response(new Uint8Array(frame.data), {
     status: 200,

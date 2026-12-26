@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-
 import {
   callerOrganizationId,
   json,
@@ -7,6 +6,7 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { mayReadBrowserEvidence } from "@/lib/browser/evidence-access";
 import { getSession, listEvidence } from "@/lib/browser/sessions";
 
 /**
@@ -29,7 +29,7 @@ async function GETHandler(
   const { id, evidenceId } = await context.params;
 
   const session = await getSession(organizationId, id);
-  if (!session || session.ownerId !== caller.userId) {
+  if (!session || !(await mayReadBrowserEvidence(caller, session))) {
     return json({ error: "not_found" }, 404);
   }
   const rows = await listEvidence(organizationId, id, 100);

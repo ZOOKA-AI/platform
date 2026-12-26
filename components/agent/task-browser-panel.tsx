@@ -23,6 +23,7 @@ type State =
   | "taken_over"
   | "paused"
   | "ended"
+  | "stopping"
   | "unavailable";
 type Action = "pause" | "resume" | "take_over" | "return_control" | "stop";
 type Command =
@@ -96,6 +97,12 @@ export function TaskBrowserPanel({
           ]),
         });
         if (controller.signal.aborted) {
+          return;
+        }
+        if (response.status === 423) {
+          setState("stopping");
+          setFrame(null);
+          setError(false);
           return;
         }
         if ([401, 403, 404, 410].includes(response.status)) {
@@ -196,6 +203,7 @@ export function TaskBrowserPanel({
         taken_over: "أنت المتحكم",
         paused: "متوقف مؤقتًا",
         ended: "انتهت الجلسة أو تعذّر الوصول",
+        stopping: "توقّف الوصول والإغلاق غير مؤكّد",
         unavailable: "تعذّر جلب الصورة",
       }
     : {
@@ -205,6 +213,7 @@ export function TaskBrowserPanel({
         taken_over: "You have control",
         paused: "Paused",
         ended: "Session ended or inaccessible",
+        stopping: "Access revoked, closure unconfirmed",
         unavailable: "Frame unavailable",
       };
   return (
@@ -255,7 +264,13 @@ export function TaskBrowserPanel({
             </div>
           ) : (
             <div className="bg-muted text-muted-foreground grid min-h-28 place-items-center rounded-xl text-xs">
-              {state === "unavailable" && !busy ? (
+              {state === "stopping" && !busy ? (
+                ar ? (
+                  "أعد محاولة إغلاق التبويب"
+                ) : (
+                  "Retry closing this tab"
+                )
+              ) : state === "unavailable" && !busy ? (
                 <button
                   className={button}
                   onClick={() => setRetry(retry + 1)}
@@ -320,7 +335,13 @@ export function TaskBrowserPanel({
               type="button"
             >
               <Square size={13} />
-              {ar ? "إنهاء" : "End"}
+              {state === "stopping"
+                ? ar
+                  ? "إعادة الإغلاق"
+                  : "Retry close"
+                : ar
+                  ? "إنهاء"
+                  : "End"}
             </button>
           </div>
           {frame && human && !busy && (

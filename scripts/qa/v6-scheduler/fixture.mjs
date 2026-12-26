@@ -7,10 +7,23 @@ import {
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import postgres from "postgres";
 import tenant from "../../../lib/db/tenant.ts";
 import tenantClient from "../../../lib/db/tenant-client.ts";
+import {
+  requireHostedJob,
+  serviceIdentity,
+  verifyCluster,
+} from "./disposable.mjs";
 
-export const url = "postgresql://ci:ci@127.0.0.1:5432/ci";
+const job = requireHostedJob(process.env, process.argv);
+const systemId = serviceIdentity(job);
+export const { head, url } = job;
+export const db = postgres(url, {
+  max: 1,
+  connect_timeout: 5,
+  onnotice: () => undefined,
+});
 // tsx initializes its local IPC socket first. Install the guard before product code.
 export const nodeArgs = [
   "--require",
@@ -21,25 +34,8 @@ export const nodeArgs = [
   "./scripts/qa/v6-scheduler/db-only.cjs",
 ];
 
-export async function prepare(db) {
-  // Refuse before any DDL, including the self-host migration runner.
-  const [meta] = await db`
-    select current_database() as db, current_user as role,
-      current_setting('server_version_num')::int / 10000 as major,
-      inet_server_addr() is not null as tcp,
-      (select count(*)::int from pg_roles where rolname like 'zooka%') as roles,
-      (select count(*)::int from pg_tables where schemaname = 'public') as tables`;
-  deepStrictEqual(
-    { ...meta },
-    {
-      db: "ci",
-      role: "ci",
-      major: 17,
-      tcp: true,
-      roles: 0,
-      tables: 0,
-    }
-  );
+export async function prepare() {
+  await verifyCluster(db, job.database, systemId);
   execFileSync(process.execPath, [...nodeArgs, "scripts/selfhost/migrate.ts"], {
     env: {
       PATH: process.env.PATH,
@@ -49,6 +45,14 @@ export async function prepare(db) {
     stdio: "inherit",
     timeout: 180_000,
   });
+
+  const [policy] = await db`
+    select exists (select from "_selfhost_migrations"
+      where name='pending/0062_policy_subject_membership.sql') and
+      exists (select from pg_policies where schemaname='public' and tablename='AgentTask'
+        and cmd='ALL' and qual like '%app_is_org_member%'
+        and with_check like '%app_is_org_member%') as guarded`;
+  strictEqual(policy.guarded, true, "AgentTask must use migration 0062");
 
   // The generic migrator deliberately omits the dedicated reporter ACL.
   // Only provision the logins in this fresh disposable instance.
@@ -89,9 +93,7 @@ export async function prepare(db) {
   ]) {
     const password = randomUUID().replaceAll("-", "");
     match(password, /^[0-9a-f]{32}$/);
-    if (process.env.GITHUB_ACTIONS) {
-      console.log(`::add-mask::${password}`);
-    }
+    console.log(`::add-mask::${password}`);
     await db.unsafe(`alter role ${role} login password '${password}'`);
     const address = new URL(url);
     address.username = role;
@@ -129,6 +131,8 @@ export async function seed(db) {
     { ...initial },
     { tasks: 0, runs: 0, executions: 0, approvals: 0 }
   );
+  const sharedUser = randomUUID();
+  await db`insert into "User" (id,email) values (${sharedUser},'qa-switch@zooka.test')`;
   const principals = [];
   for (const i of [0, 1]) {
     const user = randomUUID();
@@ -138,7 +142,7 @@ export async function seed(db) {
     const marker = `synthetic-skill-${randomUUID()}`;
     await db`insert into "User" (id,email) values (${user},${`qa-${i}@zooka.test`})`;
     await db`insert into "Organization" (id,name) values (${org},${`Synthetic QA workspace ${i}`})`;
-    await db`insert into "OrganizationMember" ("organizationId","userId",role) values (${org},${user},'owner')`;
+    await db`insert into "OrganizationMember" ("organizationId","userId",role) values (${org},${user},'owner'), (${org},${sharedUser},'member')`;
     await db`insert into "WorkspaceSkill" ("organizationId",name,description,instructions)
       values (${org},'qa-scope','Synthetic',${marker})`;
     await db`insert into "AgentIdentity" (id,"organizationId",slug,"displayName",role,"keyHash","allowedTools",scopes)
@@ -164,39 +168,78 @@ export async function seed(db) {
       values (${id},${principal.org},${`QA hold ${tool}`},'pending',now()-make_interval(hours=>${age}))`;
     holds.push({ id, org: principal.org, tool });
   }
-  return { principals, holds };
+  return { principals, holds, sharedUser };
 }
 
 // Use the app's session resolver and transaction-local subject claims. A
 // session can be denied by membership even when the org setting is forged.
-export async function verifyIsolation({ principals, holds }, completed) {
+export async function verifyIsolation(
+  { principals, holds, sharedUser },
+  completed
+) {
   const runner = tenantClient.tenantRunner();
-  const evidence = [];
-  for (const [i, own] of principals.entries()) {
+  const distinct = [];
+  const switches = [];
+  // Run A -> B -> A on the same tenant pool, with one unchanged subject.
+  for (const [i, user] of [
+    [0, principals[0].user],
+    [1, principals[1].user],
+    [0, sharedUser],
+    [1, sharedUser],
+    [0, sharedUser],
+  ]) {
+    const own = principals[i];
     const other = principals[1 - i];
     const context = tenant.resolveTenantContext({
-      user: { id: own.user, organizationId: own.org },
+      user: { id: user, organizationId: own.org },
     });
-    deepStrictEqual(context, { userId: own.user, organizationId: own.org });
+    deepStrictEqual(context, { userId: user, organizationId: own.org });
     const visible = await tenant.withTenantScope(
       runner,
       context,
       async (tx) => {
         const {
           rows: [identity],
-        } = await tx.query(`
+        } = await tx.query(
+          `
         select current_user as role, app_tenant_subject() as subject,
-          row_security_active('"AgentTask"') as rls`);
+          row_security_active('"AgentTask"') as rls,
+          app_is_org_member(current_setting('app.organization_id')) as member,
+          app_is_org_member($1) as other_member`,
+          [other.org]
+        );
         deepStrictEqual(
           { ...identity },
-          { role: "zooka_runtime", subject: own.user, rls: true }
+          {
+            role: "zooka_runtime",
+            subject: user,
+            rls: true,
+            member: true,
+            other_member: user === sharedUser,
+          }
         );
         const { rows: memberships } = await tx.query(
           'select "userId","organizationId",role from "OrganizationMember"'
         );
+        // 0047 permits the selected roster plus the subject's own
+        // memberships. 0062 also requires membership in the current org.
+        const expected = [
+          { userId: own.user, organizationId: own.org, role: "owner" },
+          { userId: sharedUser, organizationId: own.org, role: "member" },
+        ];
+        if (user === sharedUser) {
+          expected.push({
+            userId: user,
+            organizationId: other.org,
+            role: "member",
+          });
+        }
+        const byMembership = (a, b) =>
+          a.organizationId.localeCompare(b.organizationId) ||
+          a.userId.localeCompare(b.userId);
         deepStrictEqual(
-          [...memberships],
-          [{ userId: own.user, organizationId: own.org, role: "owner" }]
+          [...memberships].sort(byMembership),
+          expected.sort(byMembership)
         );
         const { rows: tasks } = await tx.query('select id from "AgentTask"');
         const ownHolds = holds
@@ -221,6 +264,11 @@ export async function verifyIsolation({ principals, holds }, completed) {
           executions.map((e) => e.taskId),
           completed ? [own.task] : []
         );
+        const { rows: allowed } = await tx.query(
+          'update "AgentTask" set title=title where id=$1 returning id',
+          [own.task]
+        );
+        deepStrictEqual([...allowed], [{ id: own.task }]);
         const { rows: changed } = await tx.query(
           'update "AgentTask" set title=title where id=$1 returning id',
           [other.task]
@@ -233,13 +281,41 @@ export async function verifyIsolation({ principals, holds }, completed) {
         return {
           role: identity.role,
           user_id: identity.subject,
-          workspace_id: memberships[0].organizationId,
+          workspace_id: context.organizationId,
+          other_workspace_id: other.org,
+          own_update_rows: allowed.length,
           task_id: own.task,
           cross_read_rows: tasks.filter((t) => t.id === other.task).length,
           cross_update_rows: changed.length,
         };
       }
     );
+    await rejects(
+      tenant.withTenantScope(runner, context, (tx) =>
+        tx.query('update "AgentTask" set "organizationId"=$1 where id=$2', [
+          other.org,
+          own.task,
+        ])
+      ),
+      { code: "42501", message: /row-level security policy.*AgentTask/ },
+      "WITH CHECK must reject moving a task to a foreign workspace"
+    );
+    await rejects(
+      tenant.withTenantScope(runner, context, (tx) =>
+        tx.query(
+          `insert into "AgentTask" ("organizationId",title,instruction)
+          values ($1,'Cross-workspace probe','Must be denied')`,
+          [other.org]
+        )
+      ),
+      { code: "42501", message: /row-level security policy.*AgentTask/ },
+      "WITH CHECK must reject inserting into another workspace"
+    );
+    const evidence = { ...visible, move_denied: true, insert_denied: true };
+    if (user === sharedUser) {
+      switches.push(evidence);
+      continue;
+    }
     const mismatched = await tenant.withTenantScope(
       runner,
       { ...context, organizationId: other.org },
@@ -253,21 +329,7 @@ export async function verifyIsolation({ principals, holds }, completed) {
         return rows.length;
       }
     );
-    await rejects(
-      tenant.withTenantScope(runner, context, (tx) =>
-        tx.query('update "AgentTask" set "organizationId"=$1 where id=$2', [
-          other.org,
-          own.task,
-        ])
-      ),
-      { code: "42501" },
-      "WITH CHECK must reject moving a task to a foreign workspace"
-    );
-    evidence.push({
-      ...visible,
-      foreign_workspace_task_rows: mismatched,
-      move_denied: true,
-    });
+    distinct.push({ ...evidence, foreign_workspace_task_rows: mismatched });
   }
-  return evidence;
+  return { distinct, switches };
 }

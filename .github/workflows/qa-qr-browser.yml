@@ -182,7 +182,7 @@ jobs:
           node node_modules/next/dist/bin/next dev --webpack -H 127.0.0.1 -p 3219 > server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 40); do
+          for _ in $(seq 1 40); do
             if curl -fsS --max-time 3 'http://127.0.0.1:3219/workspace/home' >/dev/null 2>&1; then break; fi
             sleep 1
           done

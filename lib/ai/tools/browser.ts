@@ -11,9 +11,11 @@ import {
   appendEvent,
   controlSession,
   createSession,
+  finishBrowserStep,
   getSession,
   listSessions,
   recordEvidence,
+  reserveBrowserStep,
   sessionTarget,
 } from "@/lib/browser/sessions";
 import { runInTenantPhase } from "@/lib/db/tenant-client";
@@ -165,10 +167,33 @@ export function createBrowserTools({
       };
     }
 
-    const result = await run(session.id);
-    await runDb(() =>
-      appendEvent({ organizationId, sessionId: session.id, kind, detail })
-    );
+    if (chat) {
+      try {
+        await runDb(() => reserveBrowserStep(caller, session.id));
+      } catch {
+        return {
+          ok: false,
+          reason: "session_busy_or_changed",
+          sessionId: session.id,
+        };
+      }
+    }
+    let result: Awaited<ReturnType<typeof run>>;
+    try {
+      result = await run(session.id);
+    } finally {
+      await runDb(async () => {
+        if (chat) {
+          await finishBrowserStep(organizationId, session.id);
+        }
+        await appendEvent({
+          organizationId,
+          sessionId: session.id,
+          kind,
+          detail,
+        });
+      });
+    }
     return typeof result === "object" && result !== null
       ? ({ sessionId: session.id, ...result } as { ok: boolean } & Record<
           string,
@@ -342,7 +367,11 @@ export function createBrowserTools({
               live.status
             ) &&
             new Date(live.expiresAt).getTime() > Date.now() &&
-            browserRuntime().has(live.id, organizationId),
+            browserRuntime().has(
+              live.id,
+              organizationId,
+              await runDb(() => sessionTarget(organizationId, live.id))
+            ),
           status: live.status,
           sessionId: live.id,
           url: live.currentUrl,

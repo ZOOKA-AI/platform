@@ -64,6 +64,7 @@ vi.mock("@/lib/browser/sessions", async () => {
   );
   return {
     ...actual,
+    sessionTarget: async () => "fixture-generation",
     listSessions: vi.fn(),
     getSession: vi.fn(),
     createSession: vi.fn(),

@@ -11,7 +11,7 @@ permissions:
 jobs:
   automatic_cycles:
     name: Synthetic PostgreSQL 17 and actual scheduler process
-    if: ${{ github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' && !github.event.deleted }}
+    if: ${{ github.repository == 'ZOOKA-AI/platform' && github.ref == 'refs/heads/codex/zooka-v6-ci-only-20261225' && !github.event.deleted }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -20,16 +20,17 @@ jobs:
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
-          POSTGRES_DB: ci
+          POSTGRES_DB: scheduler_${{ github.run_id }}_${{ github.run_attempt }}
         ports:
           - "127.0.0.1:5432:5432"
         options: >-
-          --health-cmd "pg_isready -U ci -d ci"
+          --tmpfs /var/lib/postgresql/data:rw
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci -d scheduler_${{ github.run_id }}_${{ github.run_attempt }}"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
     env:
-      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/scheduler_${{ github.run_id }}_${{ github.run_attempt }}
       NEXT_TELEMETRY_DISABLED: "1"
       PAID_GENERATION_ENABLED: "false"
     steps:
@@ -47,14 +48,22 @@ jobs:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check scheduler guard refusals without a database
+        run: node --test scripts/qa/v6-scheduler/disposable.test.mjs
       - name: Migrate disposable PG17 and verify automatic passes, isolation, debits and cost
         timeout-minutes: 5
+        env:
+          SCHEDULER_PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$DATABASE_URL" = postgresql://ci:ci@127.0.0.1:5432/ci
+          test "$DATABASE_URL" = postgresql://ci:ci@127.0.0.1:5432/scheduler_${{ github.run_id }}_${{ github.run_attempt }}
           env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" \
             NEXT_TELEMETRY_DISABLED="$NEXT_TELEMETRY_DISABLED" PAID_GENERATION_ENABLED="$PAID_GENERATION_ENABLED" \
+            RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" SCHEDULER_PG_CONTAINER="$SCHEDULER_PG_CONTAINER" \
+            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_REF="$GITHUB_REF" \
+            GITHUB_JOB="$GITHUB_JOB" GITHUB_WORKFLOW="$GITHUB_WORKFLOW" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
+            GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
             GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
             GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" \
             node --require ./scripts/selfhost/preload.cjs --import tsx scripts/qa/v6-scheduler/run.mjs
@@ -63,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$DATABASE_URL" = postgresql://ci:ci@127.0.0.1:5432/ci
+          test "$DATABASE_URL" = postgresql://ci:ci@127.0.0.1:5432/scheduler_${{ github.run_id }}_${{ github.run_attempt }}
           # The concurrency suite creates its own temporary DB on this service.
           env -i PATH="$PATH" HOME="$HOME" QUOTA_PG_URL="$DATABASE_URL" \
             NEXT_TELEMETRY_DISABLED=1 PAID_GENERATION_ENABLED=false \

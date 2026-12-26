@@ -185,7 +185,9 @@ export function ToolExecutionCard({
   const { lang } = useBilling();
   const reconnect = reauthorizeUrlOf(part.output);
   const googleAccess = reconnect && googleWorkspaceAccess(reconnect);
-  const download = status === "SUCCESS" ? downloadOf(part.output) : null;
+  // Computer files have a separate, owner-only delivery path below.
+  const download =
+    status === "SUCCESS" && name !== "runCode" ? downloadOf(part.output) : null;
   const approvalId = part.approval?.id;
   const action = browserAction(part.type, lang);
   const ar = lang === "ar";
@@ -193,14 +195,49 @@ export function ToolExecutionCard({
     | { selector?: unknown; text?: unknown }
     | undefined;
   const machine =
-    !isReadonly && status === "SUCCESS" && name === "runCode"
+    !isReadonly &&
+    name === "runCode" &&
+    part.state === "output-available" &&
+    part.output &&
+    typeof part.output === "object"
       ? (part.output as {
           files?: unknown;
           durationMs?: unknown;
           creditsCharged?: unknown;
           billingStatus?: unknown;
+          billingReference?: unknown;
+          creditReservation?: { reference?: unknown };
+          success?: unknown;
+          exitCode?: unknown;
+          executionId?: unknown;
         })
       : null;
+  const settled =
+    machine?.billingStatus === "settled" ||
+    machine?.billingStatus === "already_settled";
+  const charged =
+    (settled || machine?.billingStatus === "internal_budget") &&
+    typeof machine.creditsCharged === "number" &&
+    Number.isFinite(machine.creditsCharged) &&
+    machine.creditsCharged >= 0
+      ? machine.creditsCharged
+      : null;
+  const unconfirmed =
+    machine?.billingStatus === "unconfirmed" || (settled && charged === null);
+  // Settled runs omit the reservation object. The meter keys customer holds by tool call.
+  const reference =
+    machine?.billingReference ??
+    machine?.creditReservation?.reference ??
+    (settled ? `computer:${part.toolCallId}` : null);
+  const canDownload =
+    status === "SUCCESS" &&
+    machine?.success === true &&
+    machine.exitCode === 0 &&
+    entry?.tool === "runCode" &&
+    entry.approved === true &&
+    part.approval?.approved !== false &&
+    (machine.executionId === undefined ||
+      machine.executionId === entry.executionId);
   if (action && (status === "SUCCESS" || status === "EXECUTING")) {
     return (
       <div
@@ -284,13 +321,20 @@ export function ToolExecutionCard({
             {ar ? "كمبيوتر زوكا المعزول" : "ZOOKA isolated computer"}
             {typeof machine.durationMs === "number" &&
               ` · ${machine.durationMs} ms`}
-            {typeof machine.creditsCharged === "number" &&
-              ` · ${machine.creditsCharged} ${ar ? "رصيد" : "credits"}`}
+            {charged !== null && ` · ${charged} ${ar ? "رصيد" : "credits"}`}
           </p>
-          {machine.billingStatus === "unconfirmed" && (
+          {unconfirmed && (
             <p>{ar ? "التسوية غير مؤكدة" : "Settlement unconfirmed"}</p>
           )}
-          {Array.isArray(machine.files) &&
+          {typeof reference === "string" &&
+            /^[A-Za-z0-9:_-]{1,128}$/.test(reference) && (
+              <p className="break-all">
+                {ar ? "مرجع الفوترة" : "Billing reference"}{" "}
+                <code dir="ltr">{reference}</code>
+              </p>
+            )}
+          {canDownload &&
+            Array.isArray(machine.files) &&
             machine.files.slice(0, 10).map((file) => {
               if (
                 !file ||

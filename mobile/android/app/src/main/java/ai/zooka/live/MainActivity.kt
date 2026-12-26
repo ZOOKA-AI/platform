@@ -14,6 +14,7 @@ import android.os.Build
 import android.provider.Settings
 import android.text.format.Formatter
 import android.os.Bundle
+import android.view.WindowManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -51,6 +52,11 @@ class MainActivity : AppCompatActivity() {
     private var deviceDialog: AlertDialog? = null
     private var replyProxy: JavaScriptReplyProxy? = null
     private var pendingScreen: Pair<String, String>? = null
+    // Keep the slot until the outstanding Android result or connection drains,
+    // even when stop has already discarded its credentials.
+    private var screenRequestPending = false
+    private val screenBusy: Boolean
+        get() = screenRequestPending || screenSession.isActive
     private var pendingWebPermission: PermissionRequest? = null
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
 
@@ -59,18 +65,28 @@ class MainActivity : AppCompatActivity() {
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val target = pendingScreen
-            pendingScreen = null
             val data = result.data
-            if (result.resultCode != Activity.RESULT_OK || data == null || target == null) {
+            if (result.resultCode != Activity.RESULT_OK || data == null || target == null ||
+                deviceDialog?.isShowing == true) {
+                pendingScreen = null
+                screenRequestPending = false
                 send("screen", "state" to "stopped", "reason" to "denied")
                 return@registerForActivityResult
             }
             lifecycleScope.launch {
                 try {
+                    if (pendingScreen == null || deviceDialog?.isShowing == true) return@launch
                     screenSession.start(target.first, target.second, data)
-                    send("screen", "state" to "started")
+                    if (pendingScreen != null && screenSession.isActive) {
+                        send("screen", "state" to "started")
+                    }
                 } catch (error: Throwable) {
-                    send("screen", "state" to "error", "message" to (error.message ?: "screen_share_failed"))
+                    if (pendingScreen != null) {
+                        send("screen", "state" to "error", "message" to (error.message ?: "screen_share_failed"))
+                    }
+                } finally {
+                    pendingScreen = null
+                    screenRequestPending = false
                 }
             }
         }
@@ -175,6 +191,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingScreen = null
         deviceDialog?.dismiss()
         screenSession.stop()
         webView.destroy()
@@ -203,6 +220,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 "screen:start" -> startScreen(payload.optString("url"), payload.optString("token"))
                 "screen:stop" -> {
+                    pendingScreen = null
                     screenSession.stop()
                     send("screen", "state" to "stopped", "reason" to "requested")
                 }
@@ -210,10 +228,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun AlertDialog.Builder.showSecurely(): AlertDialog {
+        val dialog = create()
+        val window = checkNotNull(dialog.window)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.show()
+        return dialog
+    }
+
     // No device information is returned to JavaScript or sent to the model.
     // The only Intent is fixed to this app. The user controls changes in Android.
     private fun showDeviceCheck(ar: Boolean) {
-        if (deviceDialog?.isShowing == true) return
+        if (screenBusy || deviceDialog?.isShowing == true) return
         fun label(arabic: String, english: String) = if (ar) arabic else english
         fun permission(key: String) = if (hasPermission(key)) label("مسموح", "Allowed")
             else label("غير مسموح", "Not allowed")
@@ -223,6 +249,7 @@ class MainActivity : AppCompatActivity() {
                 "Show battery, available storage and ZOOKA permissions on this device only?"))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(label("فحص", "Check")) { _, _ ->
+                if (screenBusy || isFinishing || isDestroyed) return@setPositiveButton
                 val level = getSystemService(BatteryManager::class.java)
                     ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 val battery = if (level != null && level in 0..100) "$level%" else "—"
@@ -248,15 +275,20 @@ class MainActivity : AppCompatActivity() {
                                 label("تعذّر فتح الإعدادات", "Settings unavailable"),
                                 android.widget.Toast.LENGTH_SHORT).show()
                         }
-                    }.show()
-            }.show()
+                    }.showSecurely()
+            }.showSecurely()
     }
 
     private fun startScreen(url: String, token: String) {
+        if (screenBusy || deviceDialog?.isShowing == true) {
+            send("screen", "state" to "error", "message" to "screen_unavailable")
+            return
+        }
         if (!url.startsWith("wss://") || token.isBlank() || token.length > 4096) {
             send("screen", "state" to "error", "message" to "invalid_token")
             return
         }
+        screenRequestPending = true
         pendingScreen = url to token
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
             // The capture notification is how the user stops sharing; ask, but proceed either way.
@@ -267,7 +299,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchProjection() {
-        if (pendingScreen == null) return
+        if (pendingScreen == null || deviceDialog?.isShowing == true) {
+            pendingScreen = null
+            screenRequestPending = false
+            return
+        }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(manager.createScreenCaptureIntent())
     }

@@ -84,6 +84,7 @@ vi.mock("@/lib/agents/launch-store", () => ({
 }));
 vi.mock("@/lib/browser/sessions", async (original) => ({
   ...(await original<typeof import("@/lib/browser/sessions")>()),
+  sessionTarget: async () => "fixture-generation",
   listSessions: m.listSessions,
   createSession: m.createSession,
   getSession: m.getSession,
@@ -364,7 +365,8 @@ it("stores a streamed screenshot after browser work, with separate evidence and 
       "/api/workspace/browser/sessions/session-a/evidence/evidence-a",
   });
   expect(m.screenshot).toHaveBeenCalledOnce();
-  expect(m.phases).toHaveLength(3);
+  // Session lookup, generation check, evidence and event are distinct phases.
+  expect(m.phases).toHaveLength(4);
 });
 
 it("does not navigate if the session read cannot commit", async () => {

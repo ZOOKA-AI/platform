@@ -1,36 +1,14 @@
 import "./db-only.cjs";
-import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { appendFileSync } from "node:fs";
-import postgres from "postgres";
 import tenantClient from "../../../lib/db/tenant-client.ts";
 import { automaticPasses, verifyRuns, verifyTasks } from "./cycles.mjs";
 import { checkNoSpend, verifyDebit } from "./debit.mjs";
-import { prepare, seed, url, verifyIsolation } from "./fixture.mjs";
+import { db, head, prepare, seed, verifyIsolation } from "./fixture.mjs";
 
-const head = execFileSync("git", ["rev-parse", "HEAD"], {
-  encoding: "utf8",
-}).trim();
-const local = process.argv[2] === "--local" && !process.env.GITHUB_ACTIONS;
-if (!local) {
-  strictEqual(process.env.GITHUB_ACTIONS, "true");
-  strictEqual(head, process.env.GITHUB_SHA);
-  match(process.env.GITHUB_RUN_ID ?? "", /^[1-9]\d*$/);
-}
-ok(
-  process.env.DATABASE_URL === url,
-  "Only the disposable loopback CI database is permitted"
-);
-strictEqual(process.env.PAID_GENERATION_ENABLED, "false");
-
-const db = postgres(url, {
-  max: 1,
-  connect_timeout: 5,
-  onnotice: () => undefined,
-});
 const approvals = () => db`select * from "AgentApproval" order by id`;
 try {
-  const connections = await prepare(db);
+  const connections = await prepare();
   process.env.DATABASE_URL_TENANT = connections.DATABASE_URL_TENANT;
   process.env.TENANT_RLS_ENABLED = connections.TENANT_RLS_ENABLED;
   const fixture = await seed(db);
@@ -82,16 +60,16 @@ try {
   deepStrictEqual(await checkNoSpend(db, principals), noSpend);
 
   const report = {
-    ...(local
-      ? { scope: "local_working_tree", base_sha: head }
-      : {
-          scope: "disposable_pg17_ci",
-          product_commit: head,
-          workflow_run_id: process.env.GITHUB_RUN_ID,
-          workflow_run_attempt: process.env.GITHUB_RUN_ATTEMPT,
-        }),
+    scope: "disposable_pg17_ci",
+    product_commit: head,
+    workflow_run_id: process.env.GITHUB_RUN_ID,
+    workflow_run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+    disposable_service_identity_verified: true,
     synthetic_workspace_ids: principals.map((p) => p.org),
-    tenant_isolation: isolation,
+    tenant_isolation: isolation.distinct,
+    same_account_workspace_switching: isolation.switches,
+    tenant_policy: "0062_policy_subject_membership",
+    tenant_scope: "synthetic_runtime_role",
     approval_holds: initial.map((a) => ({
       approval_id: a.id,
       task_id: a.taskId,
@@ -115,14 +93,12 @@ try {
     separate_synthetic_debit: debit,
   };
   console.log("SCHEDULER_ACCEPTANCE_EVIDENCE", JSON.stringify(report));
-  if (!local) {
-    appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      "## Disposable PG17 scheduler and separate synthetic credit test\n\n```json\n" +
-        JSON.stringify(report, null, 2) +
-        "\n```\n"
-    );
-  }
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    "## Disposable PG17 scheduler and separate synthetic credit test\n\n```json\n" +
+      JSON.stringify(report, null, 2) +
+      "\n```\n"
+  );
 } finally {
   await tenantClient.closeTenantClient();
   await db.end({ timeout: 3 });
