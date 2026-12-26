@@ -32,13 +32,11 @@ export function candidateSha(job) {
     throw new Error("PG17 disposable CI guard refused");
   }
   const head = git("rev-parse", "--verify", "HEAD").trim();
-  if (env.GITHUB_ACTIONS === "true" || env.GITHUB_SHA !== undefined) {
-    if (
-      !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? "") ||
-      head !== env.GITHUB_SHA
-    ) {
-      throw new Error("PG17 checkout does not match GITHUB_SHA");
-    }
+  if (
+    (env.GITHUB_ACTIONS === "true" || env.GITHUB_SHA !== undefined) &&
+    (!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? "") || head !== env.GITHUB_SHA)
+  ) {
+    throw new Error("PG17 checkout does not match GITHUB_SHA");
   }
   return head;
 }
