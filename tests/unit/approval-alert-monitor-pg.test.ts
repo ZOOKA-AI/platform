@@ -393,8 +393,8 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
             WITH CHECK ("taskId" IS NULL OR EXISTS (SELECT 1 FROM public."AgentTask" t
               WHERE t.id="AgentApproval"."taskId" AND t."organizationId"="AgentApproval"."organizationId"));
           CREATE POLICY preview_personal_role_boundary ON public."AgentApproval" AS RESTRICTIVE FOR ALL TO PUBLIC
-            USING (CURRENT_USER::text = ANY (ARRAY['zooka_app','zooka_runtime','zooka_primary','zooka_service']::text[]))
-            WITH CHECK (CURRENT_USER::text = ANY (ARRAY['zooka_app','zooka_runtime','zooka_primary','zooka_service']::text[]));
+            USING (CURRENT_USER::text = ANY ('{zooka_app,zooka_runtime,zooka_primary,zooka_service}'::text[]))
+            WITH CHECK (CURRENT_USER::text = ANY ('{zooka_app,zooka_runtime,zooka_primary,zooka_service}'::text[]));
           ALTER TABLE public."AgentApproval" OWNER TO approval_fixture_migrator;
           INSERT INTO public."AgentTask" VALUES
             ('30000000-0000-4000-8000-000000000001','${ORG_A}'),
@@ -447,9 +447,23 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
         // own independently approved digest and identical read and write rules.
         const names =
           "'zooka_app','zooka_runtime','zooka_primary','zooka_service'";
+        const literal =
+          "'{zooka_app,zooka_runtime,zooka_primary,zooka_service}'::text[]";
         for (const [predicate, accepted] of [
           [`CURRENT_USER IN (${names})`, true],
+          [`CURRENT_USER::text IN (${names})`, true],
           [`CURRENT_USER = ANY(ARRAY[${names}]::text[])`, true],
+          [`CURRENT_USER = ANY(${literal})`, true],
+          [`CURRENT_USER::text = ANY(${literal})`, true],
+          [
+            "CURRENT_USER::text = ANY('{zooka_app,zooka_runtime,zooka_primary,zooka_service,zooka_approval_reporter}'::text[])",
+            false,
+          ],
+          [
+            "CURRENT_USER::text = ANY('{zooka_app,zooka_runtime,zooka_primary}'::text[])",
+            false,
+          ],
+          [`CURRENT_USER::text = ANY(${literal}) OR true`, false],
           [`CURRENT_USER::text IN (${names},'zooka_approval_reporter')`, false],
           [`CURRENT_USER::text IN (${names}) OR true`, false],
           ["false", false],
@@ -499,6 +513,33 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
         expect(await snapshot()).toEqual(approved);
         expect(await visibility()).toEqual(original);
         expect(await verifyAggregateReader(reader, approved.digest)).toBe(true);
+        // A different allowed spelling must not inherit a reviewed digest.
+        // Even equivalent forms must match on both sides of a single policy.
+        for (const sameForm of [false, true]) {
+          await expect(
+            db.begin(async (tx) => {
+              await tx.unsafe(
+                `ALTER POLICY preview_personal_role_boundary ON public."AgentApproval"
+                  USING (CURRENT_USER = ANY(${literal}))
+                  WITH CHECK (CURRENT_USER${sameForm ? "" : "::text"} = ANY(${literal}))`
+              );
+              const [state] = await tx.unsafe(
+                `SELECT ${APPROVAL_SOURCE_OK} AS compatible,
+                  ${APPROVAL_POLICY_DIGEST} AS digest`
+              );
+              expect(state.compatible).toBe(sameForm);
+              expect(state.digest).not.toBe(approved.digest);
+              await tx`SET LOCAL SESSION AUTHORIZATION zooka_approval_reporter`;
+              expect(await verifyAggregateReader(tx, approved.digest)).toBe(
+                false
+              );
+              const [result] =
+                await tx`SELECT zooka_monitor.overdue_approvals_24h() AS total`;
+              expect(result.total).toBeNull();
+              throw new Error("rollback_literal_change");
+            })
+          ).rejects.toThrow("rollback_literal_change");
+        }
         const [ownership] = await db`SELECT
           has_schema_privilege('zooka_service','zooka_monitor','CREATE') AS retained,
           (SELECT relforcerowsecurity FROM pg_class WHERE oid='public."AgentApproval"'::regclass) AS forced`;
