@@ -12,6 +12,7 @@ import {
 } from "vitest";
 import {
   APPROVAL_POLICY_DIGEST,
+  APPROVAL_SOURCE_OK,
   verifyAggregateReader,
 } from "@/lib/db/approval-aggregate.mjs";
 import {
@@ -392,8 +393,8 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
             WITH CHECK ("taskId" IS NULL OR EXISTS (SELECT 1 FROM public."AgentTask" t
               WHERE t.id="AgentApproval"."taskId" AND t."organizationId"="AgentApproval"."organizationId"));
           CREATE POLICY preview_personal_role_boundary ON public."AgentApproval" AS RESTRICTIVE FOR ALL TO PUBLIC
-            USING (CURRENT_USER IN ('zooka_app','zooka_runtime','zooka_primary','zooka_service'))
-            WITH CHECK (CURRENT_USER IN ('zooka_app','zooka_runtime','zooka_primary','zooka_service'));
+            USING (CURRENT_USER::text = ANY (ARRAY['zooka_app','zooka_runtime','zooka_primary','zooka_service']::text[]))
+            WITH CHECK (CURRENT_USER::text = ANY (ARRAY['zooka_app','zooka_runtime','zooka_primary','zooka_service']::text[]));
           ALTER TABLE public."AgentApproval" OWNER TO approval_fixture_migrator;
           INSERT INTO public."AgentTask" VALUES
             ('30000000-0000-4000-8000-000000000001','${ORG_A}'),
@@ -423,6 +424,49 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
         await expect(draft("0".repeat(64))).rejects.toThrow(
           "unverified_approval_source"
         );
+        // The legacy test created a cluster-wide login. Isolate it inside a
+        // reversible fixture transaction to exercise creation of a fresh role.
+        await expect(
+          db.begin(async (tx) => {
+            await tx`ALTER ROLE zooka_approval_reporter RENAME TO legacy_fixture_reader`;
+            await tx`SET LOCAL ROLE approval_fixture_migrator`;
+            await tx.unsafe(previewAggregateDraft(approved.digest)).simple();
+            const [fresh] =
+              await tx`SELECT NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolinherit OR
+            rolcreatedb OR rolcreaterole OR rolreplication) AS restricted
+            FROM pg_roles WHERE rolname='zooka_approval_reporter'`;
+            expect(fresh?.restricted).toBe(true);
+            throw new Error("rollback_fresh_install");
+          })
+        ).rejects.toThrow("rollback_fresh_install");
+        const [rolledBack] =
+          await db`SELECT to_regnamespace('zooka_monitor') IS NULL
+          AND to_regclass('public.approval_alert_delivery') IS NULL AS clean`;
+        expect(rolledBack.clean).toBe(true);
+        // Only these PG17 deparses are accepted. Every variant still needs its
+        // own independently approved digest and identical read and write rules.
+        const names =
+          "'zooka_app','zooka_runtime','zooka_primary','zooka_service'";
+        for (const [predicate, accepted] of [
+          [`CURRENT_USER IN (${names})`, true],
+          [`CURRENT_USER = ANY(ARRAY[${names}]::text[])`, true],
+          [`CURRENT_USER::text IN (${names},'zooka_approval_reporter')`, false],
+          [`CURRENT_USER::text IN (${names}) OR true`, false],
+          ["false", false],
+        ] as const) {
+          await expect(
+            db.begin(async (tx) => {
+              await tx.unsafe(
+                `ALTER POLICY preview_personal_role_boundary ON public."AgentApproval" USING (${predicate}) WITH CHECK (${predicate})`
+              );
+              const [verdict] = await tx.unsafe(
+                `SELECT ${APPROVAL_SOURCE_OK} AS permitted`
+              );
+              expect(verdict.permitted).toBe(accepted);
+              throw new Error("rollback_expression");
+            })
+          ).rejects.toThrow("rollback_expression");
+        }
         const oldRoles = [
           "zooka_app",
           "zooka_runtime",
@@ -545,6 +589,9 @@ describe.skipIf(process.env.ZOOKA_TEST_APPROVAL_MONITOR_PG17 !== "1")(
           "ALTER TABLE public.approval_alert_delivery SET UNLOGGED",
           "GRANT EXECUTE ON FUNCTION zooka_monitor.overdue_approvals_24h() TO PUBLIC",
           "GRANT USAGE ON SCHEMA zooka_monitor TO zooka_runtime",
+          "GRANT CREATE ON SCHEMA zooka_monitor TO zooka_service",
+          "ALTER SCHEMA zooka_monitor OWNER TO zooka_service",
+          "ALTER SCHEMA zooka_monitor OWNER TO zooka_runtime",
           'REVOKE SELECT("createdAt") ON public."AgentApproval" FROM zooka_service',
           "ALTER FUNCTION zooka_monitor.overdue_approvals_24h() SECURITY INVOKER",
         ]) {

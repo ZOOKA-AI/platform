@@ -57,7 +57,8 @@ BEGIN
       NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
   END IF;
   IF to_regnamespace('zooka_monitor') IS NULL THEN
-    IF NOT pg_has_role(current_user,'zooka_service','SET')
+    IF current_user::regrole<>(SELECT relowner FROM pg_catalog.pg_class WHERE oid='public."AgentApproval"'::regclass)
+      OR NOT pg_has_role(current_user,'zooka_service','SET')
       OR NOT has_database_privilege(current_user,current_database(),'CREATE') THEN
       RAISE EXCEPTION 'unverified_approval_installer';
     END IF;
