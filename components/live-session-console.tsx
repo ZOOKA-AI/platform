@@ -32,7 +32,6 @@ import {
 } from "@/components/ui/tooltip";
 import {
   createLiveSessionClient,
-  fetchLiveToken,
   type LiveSessionClient,
 } from "@/lib/live/client";
 import {
@@ -401,6 +400,7 @@ export function LiveSessionConsole({
     setAvailability({ status: "loading" });
     setActionError(null);
     setConnected(false);
+    setConnecting(false);
     setParticipants([]);
     setMicEnabled(false);
     setCameraEnabled(false);
@@ -429,6 +429,7 @@ export function LiveSessionConsole({
       if (!active) {
         return;
       }
+      client.reset();
       setConnected(false);
       setParticipants([]);
       releaseLocalCapture();
@@ -436,8 +437,19 @@ export function LiveSessionConsole({
     const updateConnectionState = (state: ConnectionState) => {
       if (active && state === ConnectionState.Disconnected) {
         handleDisconnected();
+      } else if (
+        active &&
+        (state === ConnectionState.Reconnecting ||
+          state === ConnectionState.SignalReconnecting)
+      ) {
+        nativeBridgeRef.current?.stop();
       }
     };
+    const handleMoved = () => {
+      handleDisconnected();
+      client.disconnect().catch(() => undefined);
+    };
+    client.room.on(RoomEvent.Moved, handleMoved);
     client.room.on(RoomEvent.ParticipantConnected, updateParticipants);
     client.room.on(RoomEvent.ParticipantDisconnected, updateParticipants);
     client.room.on(RoomEvent.TrackSubscribed, updateParticipants);
@@ -468,6 +480,7 @@ export function LiveSessionConsole({
 
     return () => {
       active = false;
+      client.room.off(RoomEvent.Moved, handleMoved);
       client.room.off(RoomEvent.ParticipantConnected, updateParticipants);
       client.room.off(RoomEvent.ParticipantDisconnected, updateParticipants);
       client.room.off(RoomEvent.TrackSubscribed, updateParticipants);
@@ -662,21 +675,14 @@ export function LiveSessionConsole({
         bridge.stop();
         return;
       }
-      await bridge.start(async () => {
-        const response = await fetchLiveToken(slug);
-        if (!response.configured) {
-          throw new Error(
-            isArabic
-              ? "الجلسة المباشرة غير مهيأة حاليًا."
-              : "Live sessions are not configured right now."
-          );
-        }
-        return response;
-      });
+      const client = clientRef.current;
+      if (client) {
+        await bridge.start(() => client.nativeScreenTarget(slug));
+      }
     } catch (error) {
       setActionError(errorMessage(error));
     }
-  }, [isArabic, nativeScreenState, slug]);
+  }, [nativeScreenState, slug]);
 
   const toggleScreenShare = useCallback(async () => {
     setActionError(null);
@@ -763,13 +769,19 @@ export function LiveSessionConsole({
 
   const joinRoom = useCallback(async () => {
     const client = clientRef.current;
-    if (!client) {
+    if (!client || connected || connecting) {
       return;
     }
+    const epoch = captureEpoch.current;
+    const current = () =>
+      clientRef.current === client && epoch === captureEpoch.current;
     setConnecting(true);
     setActionError(null);
     try {
       await client.connect(slug);
+      if (!current()) {
+        return;
+      }
       const publications: Promise<unknown>[] = [];
       const cameraTrack = cameraStreamRef.current?.getVideoTracks()[0];
       const microphoneTrack = microphoneStreamRef.current?.getAudioTracks()[0];
@@ -784,16 +796,26 @@ export function LiveSessionConsole({
         publications.push(client.startScreenShare(screenTrack));
       }
       await Promise.all(publications);
+      if (!current()) {
+        return;
+      }
       setConnected(true);
       refreshParticipants();
     } catch (error) {
-      await client.disconnect().catch(() => undefined);
+      if (!current()) {
+        return;
+      }
       releaseLocalCapture();
-      setAvailability({ status: "error", message: errorMessage(error) });
+      await client.disconnect().catch(() => undefined);
+      if (clientRef.current === client) {
+        setAvailability({ status: "error", message: errorMessage(error) });
+      }
     } finally {
-      setConnecting(false);
+      if (clientRef.current === client) {
+        setConnecting(false);
+      }
     }
-  }, [refreshParticipants, releaseLocalCapture, slug]);
+  }, [connected, connecting, refreshParticipants, releaseLocalCapture, slug]);
 
   const disconnectRoom = useCallback(async () => {
     const client = clientRef.current;
@@ -856,12 +878,14 @@ export function LiveSessionConsole({
           </DialogHeader>
 
           <div className="grid gap-4">
-            <LiveSessionStatus
-              availability={availability}
-              connecting={connecting}
-              lang={lang}
-              onJoin={joinRoom}
-            />
+            {!connected && (
+              <LiveSessionStatus
+                availability={availability}
+                connecting={connecting}
+                lang={lang}
+                onJoin={joinRoom}
+              />
+            )}
 
             {connected && (
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -945,7 +969,9 @@ export function LiveSessionConsole({
                 data-testid="live-screen-button"
                 disabled={
                   screenUnavailable ||
-                  (connecting && nativeScreenState === "idle")
+                  (nativeScreenState === "idle" &&
+                    (connecting ||
+                      (useNativeScreen && availability.status !== "ready")))
                 }
                 onClick={
                   useNativeScreen ? toggleNativeScreenShare : toggleScreenShare

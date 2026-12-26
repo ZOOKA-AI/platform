@@ -331,6 +331,17 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
       document.body.append(el);
     }
   });
+  await sample.evaluate(async () => {
+    const child = document.createElement("iframe");
+    child.style.cssText =
+      "position:fixed;top:250px;left:20px;width:150px;height:125px;z-index:9999;border:0";
+    child.srcdoc =
+      '<style>body{margin:0}input{display:block;width:100px;height:40px;box-sizing:border-box}</style><input type="password"><input autocomplete="one-time-code"><input autocomplete="billing cc-number">';
+    await new Promise((resolve) => {
+      child.onload = () => resolve();
+      document.body.append(child);
+    });
+  });
   const live = await evidenceRuntime.frame(second.sessionId, organizationId);
   const saved = await evidenceRuntime.screenshot(
     second.sessionId,
@@ -346,11 +357,11 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
         })
       );
       const canvas = document.createElement("canvas");
-      canvas.height = 250;
+      canvas.height = 400;
       const context = canvas.getContext("2d");
       context.drawImage(image, 0, 0);
       image.close();
-      return [130, 170, 210].every(
+      return [130, 170, 210, 260, 300, 340].every(
         (y) =>
           context.getImageData(30, y, 1, 1).data.join(",") === "255,0,255,255"
       );
@@ -389,10 +400,21 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     )
   ).toMatchObject({ ok: true });
   await disconnected.browser.close();
+  expect(disconnected.has(id, organizationId)).toBe(false);
   expect(await disconnected.close(id)).toBe(false);
   expect((await runtime.read(id, organizationId)).url).toBe(`${url}second`);
   const { recoverSession } = await import("@/lib/browser/sessions");
   const { ensureLiveBrowser } = await import("@/lib/browser/resume");
+  onTestFinished(() => disconnected.closeAll());
+  expect(
+    await ensureLiveBrowser(
+      { sessionId: id, organizationId, lookupBinding: lookup },
+      disconnected
+    )
+  ).toMatchObject({ ok: true, adopted: "existing_tab" });
+  expect((await disconnected.read(id, organizationId)).url).toBe(
+    `${url}second`
+  );
   const beforeRecovery = await lookup();
   const secondPage = await recoverSession({
     caller: owner,
@@ -406,7 +428,27 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     { sessionId: id, organizationId, lookupBinding: () => staleLookup.promise },
     runtime
   );
-  await recoverSession({ caller: owner, sessionId: id });
+  // A lookup that starts AFTER open but BEFORE the recovery commit still
+  // sees the old database binding. It must reject without closing anything.
+  const navigate = runtime.navigate.bind(runtime);
+  const duringOpen = vi
+    .spyOn(runtime, "navigate")
+    .mockImplementationOnce(async (...args) => {
+      expect(await lookup()).toBe(beforeRecovery);
+      expect(
+        await ensureLiveBrowser(
+          { sessionId: id, organizationId, lookupBinding: lookup },
+          runtime
+        )
+      ).toMatchObject({ ok: false, code: "session_changed" });
+      return navigate(...args);
+    });
+  try {
+    await recoverSession({ caller: owner, sessionId: id });
+    expect(duringOpen).toHaveBeenCalledOnce();
+  } finally {
+    duringOpen.mockRestore();
+  }
   const fresh = await lookup();
   expect(fresh).not.toEqual(beforeRecovery);
   expect((await command(control, { action: "take_over" })).status).toBe(200);

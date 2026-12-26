@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
   deleteTrailingMessages,
+  readChatVisibility,
   updateChatVisibility,
 } from "@/app/(chat)/actions";
 import { ToolExecutionCard } from "@/components/agent/tool-execution-card";
@@ -113,6 +114,10 @@ it.each([
       expect((await history(peer)).chats).toEqual([]);
       await expect(history(peer, id)).rejects.toThrow();
       expect((await history(owner)).chats[0].visibility).toBe("private");
+      expect(await readChatVisibility(id)).toBe("private");
+      actor = peer;
+      expect(await readChatVisibility(id)).toBeNull();
+      actor = owner;
       if (part) {
         actor = peer;
         expect(await getMessagesByChatId({ id, organizationId })).toEqual([]);

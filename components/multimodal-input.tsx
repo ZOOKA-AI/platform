@@ -995,7 +995,15 @@ function PureMultimodalInput({
             >
               <AudioLines className="size-4" />
             </Button>
-            <LiveSessionConsole lang={lang} slug={chatId} />
+            <LiveSessionConsole
+              key={JSON.stringify([
+                organizationId,
+                chatId,
+                selectedVisibilityType,
+              ])}
+              lang={lang}
+              slug={chatId}
+            />
             <RealtimeVoiceControl lang={lang} />
           </PromptInputTools>
 

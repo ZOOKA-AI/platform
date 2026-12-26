@@ -6,8 +6,7 @@ import { DefaultChatTransport } from "ai";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import useSWR, { useSWRConfig } from "swr";
-import { unstable_serialize } from "swr/infinite";
+import useSWR from "swr";
 import { useBilling } from "@/components/billing-provider";
 import { ChatHeader } from "@/components/chat-header";
 import { GuestPaywallDialog } from "@/components/guest-paywall-dialog";
@@ -69,7 +68,6 @@ import { Artifact } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { Messages } from "./messages";
 import { MultimodalInput } from "./multimodal-input";
-import { getChatHistoryPaginationKey } from "./sidebar-history";
 import { toast } from "./toast";
 import type { VisibilityType } from "./visibility-selector";
 
@@ -97,12 +95,10 @@ export function Chat({
     sessionUserIdRef.current = sessionUserId;
   }, [sessionUserId]);
 
-  const { visibilityType } = useChatVisibility({
+  const { visibilityType, refreshChatHistory } = useChatVisibility({
     chatId: id,
     initialVisibilityType,
   });
-
-  const { mutate } = useSWRConfig();
 
   // Handle browser back/forward navigation
   useEffect(() => {
@@ -408,7 +404,7 @@ export function Chat({
         }
         return;
       }
-      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      refreshChatHistory().catch(() => undefined);
     },
     onError: (error) => {
       noRecovery.current =
@@ -681,7 +677,7 @@ export function Chat({
       );
       clearError();
       setResponseStopped(false);
-      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      refreshChatHistory().catch(() => undefined);
       toast({
         type: "success",
         description:

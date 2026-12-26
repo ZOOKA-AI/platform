@@ -3,7 +3,7 @@
 import { toast } from "sonner";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
-import { updateChatVisibility } from "@/app/(chat)/actions";
+import { readChatVisibility, updateChatVisibility } from "@/app/(chat)/actions";
 import { useBilling } from "@/components/billing-provider";
 import {
   type ChatHistory,
@@ -25,8 +25,31 @@ export function useChatVisibility({
     fallbackData: initialVisibilityType,
   });
 
+  const historyKey = unstable_serialize(getChatHistoryPaginationKey);
+  const refreshChatHistory = async () => {
+    // Let SWR discard a late refresh if a newer visibility change won.
+    await mutate<VisibilityType>(
+      key,
+      async (current) => {
+        const previous = cache.get(historyKey)?.data;
+        const pages = await mutate<ChatHistory[]>(historyKey).catch(
+          () => undefined
+        );
+        const saved = pages?.[0]?.chats.find(
+          (chat) => chat.id === chatId && chat.organizationId === organizationId
+        );
+        // SWR Infinite can reuse cached later pages (or stale data on error).
+        const visibility =
+          saved && pages !== previous && !cache.get(historyKey)?.error
+            ? saved.visibility
+            : await readChatVisibility(chatId).catch(() => null);
+        return visibility ?? current ?? initialVisibilityType;
+      },
+      false
+    );
+  };
+
   const setVisibilityType = async (visibility: VisibilityType) => {
-    const historyKey = unstable_serialize(getChatHistoryPaginationKey);
     const pages: ChatHistory[] | undefined = cache.get(historyKey)?.data;
     // The new chat on / has no row until its first message. The sidebar
     // can also be open there, so saved conversations still need confirmation.
@@ -63,5 +86,6 @@ export function useChatVisibility({
   return {
     visibilityType: visibilityType ?? initialVisibilityType,
     setVisibilityType,
+    refreshChatHistory,
   };
 }

@@ -34,7 +34,6 @@ export async function ensureLiveBrowser(
   const stillCurrent = runtime.observe(input.sessionId, input.organizationId);
   if (stillCurrent) {
     const expected = await input.lookupBinding?.();
-    // No yield between this identity check and close() capturing the handle.
     // A slow read of the old binding must never take down a replacement.
     if (!stillCurrent()) {
       return {
@@ -46,15 +45,9 @@ export async function ensureLiveBrowser(
     if (runtime.has(input.sessionId, input.organizationId, expected ?? null)) {
       return { ok: true, adopted: "already_live" };
     }
-    // Another instance recovered this row. An old tab can never supply
-    // input, screenshots or a closure receipt for the new generation.
-    if (!(await runtime.close(input.sessionId))) {
-      return {
-        ok: false,
-        code: "termination_unconfirmed",
-        message: "Prior browser cleanup not confirmed",
-      };
-    }
+    // An uncommitted recovery may already own the in-memory handle.
+    // A stale database snapshot cannot authorize destructive cleanup.
+    runtime.forgetClosed(input.sessionId, input.organizationId);
     return {
       ok: false,
       code: "session_changed",

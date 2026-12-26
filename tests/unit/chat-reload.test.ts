@@ -128,7 +128,10 @@ vi.mock("@/components/sidebar-history", () => ({
 vi.mock("@/components/toast", () => ({ toast: fixture.notice }));
 vi.mock("@/hooks/use-artifact", () => ({ useArtifactSelector: () => false }));
 vi.mock("@/hooks/use-chat-visibility", () => ({
-  useChatVisibility: () => ({ visibilityType: "private" }),
+  useChatVisibility: () => ({
+    visibilityType: "private",
+    refreshChatHistory: vi.fn(async () => undefined),
+  }),
 }));
 vi.mock("@/hooks/use-guest-quota", () => ({ useGuestQuota: () => ({}) }));
 vi.mock("@/hooks/use-voice-mode", () => ({

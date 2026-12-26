@@ -121,7 +121,10 @@ export function BrowserConsole({
     Record<string, string>
   >({});
   const [decisionBusy, setDecisionBusy] = useState(false);
-  const [typed, setTyped] = useState("");
+  const [draft, setDraft] = useState<{
+    generation: string;
+    text: string;
+  } | null>(null);
   const [startUrl, setStartUrl] = useState(initialUrl);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -194,7 +197,7 @@ export function BrowserConsole({
 
   useEffect(() => {
     setFrame(null);
-    setTyped("");
+    setDraft(null);
     if (!activeId || !showLive) {
       return;
     }
@@ -254,10 +257,11 @@ export function BrowserConsole({
     [frame]
   );
   const generation = currentFrame?.generation;
+  const typed = draft && draft.generation === generation ? draft.text : "";
   useEffect(() => {
-    if (!generation) {
-      setTyped("");
-    }
+    setDraft((previous) =>
+      previous?.generation === generation ? previous : null
+    );
   }, [generation]);
 
   const createSession = async () => {
@@ -279,7 +283,7 @@ export function BrowserConsole({
       return;
     }
     setNotice("أُنشئت الجلسة. اضغط «تشغيل» ليُفتح المتصفح الحقيقي.");
-    setTyped("");
+    setDraft(null);
     setActiveId(data.session.id);
     await loadSessions();
   };
@@ -308,6 +312,9 @@ export function BrowserConsole({
     if (
       !activeId ||
       !currentFrame ||
+      (command.kind === "type" &&
+        draft !== null &&
+        draft.generation !== currentFrame.generation) ||
       !detail?.runtime.live ||
       detail.runtime.broken ||
       detail.session.controlHolder !== "human"
@@ -479,7 +486,7 @@ export function BrowserConsole({
               key={row.id}
               onClick={() => {
                 if (row.id !== activeId) {
-                  setTyped("");
+                  setDraft(null);
                   setActiveId(row.id);
                 }
               }}
@@ -610,7 +617,12 @@ export function BrowserConsole({
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <input
                           className="flex-1 rounded border border-white/20 bg-transparent px-2 py-1 text-xs"
-                          onChange={(event) => setTyped(event.target.value)}
+                          onChange={(event) =>
+                            setDraft({
+                              generation: currentFrame.generation,
+                              text: event.target.value,
+                            })
+                          }
                           placeholder="اكتب هنا ثم أرسل إلى الصفحة"
                           value={typed}
                         />
@@ -618,7 +630,7 @@ export function BrowserConsole({
                           className="rounded border border-white/25 px-2 py-1 text-xs"
                           onClick={() => {
                             sendInput({ kind: "type", text: typed });
-                            setTyped("");
+                            setDraft(null);
                           }}
                           type="button"
                         >
@@ -632,7 +644,7 @@ export function BrowserConsole({
                               text: typed,
                               submit: true,
                             });
-                            setTyped("");
+                            setDraft(null);
                           }}
                           type="button"
                         >

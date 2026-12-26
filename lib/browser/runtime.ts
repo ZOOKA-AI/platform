@@ -55,6 +55,7 @@ interface AnyPage {
   title(): Promise<string>;
   waitForTimeout(ms: number): Promise<void>;
   locator(selector: string): import("playwright-core").Locator;
+  frames(): import("playwright-core").Frame[];
   isClosed(): boolean;
   on(event: string, handler: (...args: unknown[]) => void): void;
   mouse: { click(x: number, y: number, options?: unknown): Promise<void> };
@@ -337,7 +338,22 @@ class BrowserRuntime {
     if (!handle || handle.organizationId !== organizationId) {
       return null;
     }
+    if (handle.peer && !handle.peer.isConnected()) {
+      // Drop only the unusable transport. A retry must independently verify
+      // the durable target through a new connection before attempting close.
+      this.sessions.delete(sessionId);
+      return null;
+    }
     return () => this.sessions.get(sessionId) === handle;
+  }
+
+  // A read never closes a tab. Only forget handles already known to be
+  // closed locally. This does not issue or stand in for a closure receipt.
+  forgetClosed(sessionId: string, organizationId: string) {
+    const handle = this.sessions.get(sessionId);
+    if (handle?.organizationId === organizationId && handle.page.isClosed()) {
+      this.sessions.delete(sessionId);
+    }
   }
 
   async close(sessionId: string): Promise<boolean> {
@@ -397,6 +413,7 @@ class BrowserRuntime {
     const handle = this.sessions.get(sessionId);
     return Boolean(
       handle &&
+        (!handle.peer || handle.peer.isConnected()) &&
         handle.organizationId === organizationId &&
         (binding === undefined || (binding && binding === handle.targetBinding))
     );
@@ -842,11 +859,13 @@ class BrowserRuntime {
       fullPage: false,
       scale: "css",
       timeout: 5000,
-      mask: [
-        page.locator(
-          'input[type=password], input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete*="cc-" i]'
+      mask: page
+        .frames()
+        .map((frame) =>
+          frame.locator(
+            'input[type=password], input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete*="cc-" i]'
+          )
         ),
-      ],
     });
   }
 

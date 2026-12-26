@@ -79,6 +79,7 @@ vi.mock("@/lib/browser/runtime", () => ({
       return fakeRuntime.closeConfirmed;
     },
     reattach: () => fakeRuntime.reattach?.(),
+    forgetClosed: () => undefined,
     observe: () => (fakeRuntime.live ? () => true : null),
     has: (_id: string, _org: string, binding?: string) =>
       fakeRuntime.live && !(binding && fakeRuntime.mismatch),
