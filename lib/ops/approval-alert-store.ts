@@ -4,12 +4,21 @@ import {
   APPROVAL_DELIVERY_OK,
   readVerifiedAggregate,
 } from "@/lib/db/approval-aggregate.mjs";
+import {
+  approvalReminderBody,
+  REMINDER_BATCH_SIZE,
+  REMINDER_ROUTINE_OK,
+  reminderMode,
+  V2_ACTIVE,
+} from "@/lib/db/approval-reminder.mjs";
 import { withApprovalReporterClient } from "@/lib/db/approval-reporter-client";
 import { sameDatabaseTarget } from "@/lib/db/connection-policy";
 import {
   platformDatabaseUrl,
   withPlatformClient,
 } from "@/lib/db/platform-client";
+
+import { verifiedUndeliveredReceipt } from "./approval-reminder-relay";
 
 export const APPROVAL_AGE_EVENT = "agent_approvals_pending_24h";
 
@@ -22,7 +31,11 @@ export async function countOverdueApprovals(
     const restrictedPreview =
       process.env.VERCEL_ENV === "preview" &&
       process.env.VERCEL_GIT_COMMIT_REF === "codex/zooka-v6-qa";
-    if (restrictedPreview || reviewed !== undefined) {
+    if (
+      restrictedPreview ||
+      reviewed !== undefined ||
+      reminderMode() === "v2"
+    ) {
       return reviewed ? readVerifiedAggregate(tx, reviewed) : null;
     }
     const [row] = await tx<{ count: number | null }[]>`
@@ -125,6 +138,65 @@ export async function claimApprovalAlert(): Promise<boolean> {
       }
       return row.claimed;
     },
+    { connectSeconds: 5, statementMs: 4000, lockMs: 1000 }
+  );
+}
+
+/** Null leases a bounded batch. Acknowledging receipts makes them terminal. */
+export async function approvalReminderReceipts(
+  accepted: string[] | null
+): Promise<{ receipts: string[]; more: boolean }> {
+  return reminderOperation(accepted, null);
+}
+
+export async function reconcileUndeliveredReminder(key: string): Promise<void> {
+  const receipt = await verifiedUndeliveredReceipt(key);
+  const batch = await reminderOperation(null, receipt);
+  if (batch.receipts.length !== 1 || batch.receipts[0] !== receipt) {
+    throw new Error("approval_reminder_retirement_ineligible");
+  }
+}
+
+async function reminderOperation(
+  accepted: string[] | null,
+  retire: string | null
+) {
+  const body = approvalReminderBody(
+    process.env.APPROVAL_REPORTER_POLICY_SHA256
+  );
+  const reporter = process.env.DATABASE_URL_APPROVAL_REPORTER;
+  const scheduler = platformDatabaseUrl();
+  if (!reporter || !scheduler || !sameDatabaseTarget(reporter, scheduler)) {
+    throw new Error("approval_alert_delivery_database_mismatch");
+  }
+
+  return withPlatformClient(
+    (sql) =>
+      sql.begin(retire ? "isolation level serializable" : "", async (tx) => {
+        await tx`SET LOCAL search_path=pg_catalog,pg_temp`;
+        const [row] = await tx.unsafe<
+          { batch: { receipts: string[]; more: boolean } | null }[]
+        >(
+          `SELECT CASE WHEN session_user=current_user AND current_user='zooka_platform'
+            AND ${V2_ACTIVE} AND ${APPROVAL_DELIVERY_OK} AND ${REMINDER_ROUTINE_OK}
+          THEN zooka_reminder.reminders($2::uuid[], $3::uuid) END AS batch`,
+          [body, accepted === null ? null : tx.array(accepted, 2950), retire]
+        );
+        const batch = row?.batch;
+        if (
+          !batch ||
+          typeof batch.more !== "boolean" ||
+          !Array.isArray(batch.receipts) ||
+          batch.receipts.length > REMINDER_BATCH_SIZE ||
+          // A concurrent tenant erasure can remove an acknowledged mapping.
+          // Commit the others and never recreate the erased approval.
+          (accepted &&
+            batch.receipts.some((receipt) => !accepted.includes(receipt)))
+        ) {
+          throw new Error("approval_alert_delivery_scope_unverified");
+        }
+        return batch;
+      }),
     { connectSeconds: 5, statementMs: 4000, lockMs: 1000 }
   );
 }

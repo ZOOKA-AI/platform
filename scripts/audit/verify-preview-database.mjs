@@ -12,6 +12,10 @@ import { pathToFileURL } from "node:url";
 import postgres from "postgres";
 import { verifyAggregateReader } from "../../lib/db/approval-aggregate.mjs";
 import {
+  reminderMode,
+  verifyPreviewReminderMode,
+} from "../../lib/db/approval-reminder.mjs";
+import {
   SETTINGS_BOOTSTRAP_ACCESS,
   SETTINGS_PREDICATE,
 } from "../../lib/db/settings-scope.mjs";
@@ -248,6 +252,7 @@ async function runProbe() {
       "primary_alias_mismatch"
     );
     // Validate every destination before any client is created.
+    const approvalReminderMode = stage === "--v6" ? reminderMode() : undefined;
     const channels =
       stage === "--v6"
         ? [
@@ -308,6 +313,21 @@ async function runProbe() {
           "unexpected_preview_reporter"
         );
       }
+      if (
+        approvalReminderMode !== undefined &&
+        channels[i].role === "zooka_platform"
+      ) {
+        requireCondition(
+          await bounded(
+            verifyPreviewReminderMode(
+              clients[i],
+              approvalReminderMode,
+              process.env.APPROVAL_REPORTER_POLICY_SHA256
+            )
+          ),
+          "unexpected_preview_reminder_mode"
+        );
+      }
       roleResults.push({
         role: identity.role,
         authenticated: true,
@@ -354,6 +374,7 @@ async function runProbe() {
         result: "passed",
         project: PROJECT,
         schemaStage: stage.slice(2),
+        approvalReminderMode,
         primaryAliasMatches: true,
         roles: roleResults,
         sessionLock: { exclusive: true, sameBackend: true, released: true },

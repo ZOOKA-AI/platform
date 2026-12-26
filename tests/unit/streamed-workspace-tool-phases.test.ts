@@ -273,7 +273,7 @@ beforeEach(({ expect }) => {
   });
   m.evidence.mockImplementation(async (input: { organizationId: string }) => {
     activeFor(expect, input.organizationId);
-    return { id: "evidence-a" };
+    return { ...input, id: "evidence-a" };
   });
   m.screenshot.mockImplementation(async () => {
     expect(commanderActiveDb()).toBeNull();

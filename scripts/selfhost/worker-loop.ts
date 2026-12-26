@@ -10,6 +10,7 @@
 
 import postgres from "postgres";
 import { workerConfig } from "../../lib/platform/config";
+import { selfhostDatabaseConnection } from "./database-connection";
 import { candidateReader, executeWorkerTask } from "./execute-worker-task";
 
 const config = workerConfig();
@@ -24,7 +25,9 @@ const log = (event: string, detail: Record<string, unknown> = {}) =>
     })
   );
 
-const sql = postgres(config.database.url, {
+const { url, tls } = selfhostDatabaseConnection();
+const sql = postgres(url, {
+  ...tls,
   max: config.worker.concurrency + 1,
   onnotice: () => undefined,
 });

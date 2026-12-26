@@ -90,8 +90,8 @@ const DRAFTS: TemplateDraft[] = [
       en: "Repository health report",
     },
     description: {
-      ar: "يقرأ الفروع وآخر الالتزامات وطلبات الدمج المفتوحة في مستودع مصرّح به، ثم يعيد ملخصًا لما يحتاج انتباهك. قراءة فقط ولا يغيّر شيئًا.",
-      en: "Reads branches, recent commits and open pull requests in a repository you have authorised, then summarises what needs attention. Read-only; it changes nothing.",
+      ar: "يعرض الفرع الافتراضي للمستودع المصرّح به وحجمه وحالة ظهوره وتاريخ آخر دفع إليه.",
+      en: "Shows the default branch, size, visibility and last push time for an authorised repository.",
     },
     inputs: [
       {
@@ -117,8 +117,8 @@ const DRAFTS: TemplateDraft[] = [
         en: "Confirm the repository is on the authorised list",
       },
       {
-        ar: "قراءة الفروع وآخر الالتزامات وطلبات الدمج المفتوحة",
-        en: "Read branches, recent commits and open pull requests",
+        ar: "قراءة بيانات المستودع والفرع الافتراضي وتاريخ آخر دفع",
+        en: "Read the repository metadata, default branch and last push time",
       },
       {
         ar: "حفظ القراءة كدليل تنفيذ في قاعدة البيانات",

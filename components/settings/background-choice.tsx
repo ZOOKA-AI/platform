@@ -15,7 +15,11 @@ import {
   BACKGROUND_STILL_ONLY_KEY,
   parseStillOnlyPreference,
 } from "@/lib/brand/background-motion";
-import { BACKGROUND_SCENES, sceneMedia } from "@/lib/brand/background-scenes";
+import {
+  BACKGROUND_SCENE_KEY,
+  BACKGROUND_SCENES,
+  sceneMedia,
+} from "@/lib/brand/background-scenes";
 
 /** Settings → Appearance: pick the workspace background. Saved in this browser only. */
 export function BackgroundChoice({ lang }: { lang: "ar" | "en" }) {
@@ -27,6 +31,9 @@ export function BackgroundChoice({ lang }: { lang: "ar" | "en" }) {
     const onChange = (event: Event) =>
       setStillOnly((event as CustomEvent<boolean>).detail === true);
     const onStorage = (event: StorageEvent) => {
+      if (event.key === BACKGROUND_SCENE_KEY) {
+        setCurrent(readSavedScene());
+      }
       if (event.key === BACKGROUND_STILL_ONLY_KEY) {
         setStillOnly(parseStillOnlyPreference(event.newValue));
       }

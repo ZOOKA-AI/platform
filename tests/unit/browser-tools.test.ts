@@ -106,7 +106,11 @@ beforeEach(() => {
     status: "created",
   } as never);
   mocked.appendEvent.mockResolvedValue({} as never);
-  mocked.recordEvidence.mockResolvedValue({ id: "ev-1" } as never);
+  mocked.recordEvidence.mockResolvedValue({
+    id: "ev-1",
+    organizationId: "org-1",
+    sessionId: "sess-1",
+  } as never);
 });
 
 describe("browser tools", () => {
@@ -164,6 +168,37 @@ describe("browser tools", () => {
         bytes: 2048,
       })
     );
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", { id: " ", organizationId: "org-1", sessionId: "sess-1" }],
+    [
+      "other workspace",
+      { id: "ev-2", organizationId: "org-2", sessionId: "sess-1" },
+    ],
+    [
+      "other session",
+      { id: "ev-3", organizationId: "org-1", sessionId: "sess-2" },
+    ],
+  ] as const)("rejects a screenshot with a %s receipt", async (_, row) => {
+    mocked.recordEvidence.mockResolvedValueOnce(row as never);
+    const result = await run("browserScreenshot", {});
+    expect(result).toMatchObject({ ok: false, code: "evidence_unavailable" });
+    expect(result).not.toHaveProperty("evidenceUrl");
+    expect(result).not.toHaveProperty("path");
+    expect(mocked.appendEvent).toHaveBeenCalledOnce();
+  });
+
+  it("does not send storage errors or local file paths to the model", async () => {
+    mocked.recordEvidence.mockRejectedValueOnce(
+      new Error("fixture-private-path")
+    );
+    const result = await run("browserScreenshot", {});
+    expect(result).toMatchObject({ ok: false, code: "evidence_unavailable" });
+    expect(JSON.stringify(result)).not.toContain("fixture-private-path");
+    expect(result).not.toHaveProperty("evidenceUrl");
+    expect(result).not.toHaveProperty("path");
   });
 
   it("returns the browser state without opening anything", async () => {

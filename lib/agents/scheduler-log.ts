@@ -1,4 +1,5 @@
 import "server-only";
+import type { StaleApprovalCheck } from "@/lib/ops/owner-alerts";
 
 /**
  * One structured line per run, so the outcome of the daily cycle can be verified from runtime
@@ -64,10 +65,7 @@ export interface SchedulerRunLog {
   /** Whether the owner-alert stuck-task query completed or failed without stopping the pass. */
   stuckCheck?: "ok" | "failed";
   /** General approval age monitoring is read-only and may not have verified coverage. */
-  approvalCheck?: {
-    status: "ok" | "throttled" | "logged" | "sent" | "failed" | "skipped";
-    count: number | null;
-  };
+  approvalCheck?: StaleApprovalCheck;
   /**
    * What the ordinary queue pass did, as counts only. platformPass alone said true for an empty
    * queue, a skipped task and a failed one alike, so a log could not show whether work moved.

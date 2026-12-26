@@ -123,7 +123,13 @@ async function POSTHandler(request: Request) {
       pass: passCounts(result),
     });
     return Response.json(
-      { result, evolution, evolutionRecovery, evolutionRuns },
+      {
+        result,
+        evolution,
+        evolutionRecovery,
+        evolutionRuns,
+        ...(approvalCheck.status === "incomplete" && { approvalCheck }),
+      },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

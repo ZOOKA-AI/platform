@@ -35,12 +35,22 @@ vi.mock("@/lib/db/approval-reporter-client", () => ({
     return read(fixtureQuery);
   },
 }));
+// The PG17 suite exercises the reviewed definer and its database clock. This
+// PGlite fixture uses the actual legacy count and isolates the v2 transport.
+vi.mock("@/lib/db/approval-aggregate.mjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db/approval-aggregate.mjs")>()),
+  readVerifiedAggregate: vi.fn(async () => 2),
+}));
 vi.mock("@/lib/ops/approval-alert-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ops/approval-alert-store")>()),
-  claimApprovalAlert: vi.fn(async () => true),
+  approvalReminderReceipts: vi.fn(async (accepted: string[] | null) => ({
+    receipts: accepted ?? ["opaque-a", "opaque-b"],
+    more: false,
+  })),
 }));
 
 import { workerCandidates } from "@/lib/agents/command-center";
+import { approvalReminderReceipts } from "@/lib/ops/approval-alert-store";
 import {
   checkStaleApprovals,
   resetOwnerAlertsForTest,
@@ -53,7 +63,16 @@ const AGENT_A = "30000000-0000-4000-8000-000000000003";
 const T0 = Date.parse("2026-12-26T12:00:00Z");
 const PRIVATE_TEXT = "synthetic-fixture-only-request-detail";
 const pg = new PGlite();
-const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+const fetchMock = vi.fn(
+  async (_url: string, request: RequestInit) =>
+    new Response(null, {
+      status: 200,
+      headers: {
+        "X-Zooka-Durably-Accepted":
+          new Headers(request.headers).get("Idempotency-Key") ?? "",
+      },
+    })
+);
 const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
 async function fixtureQuery(
@@ -150,7 +169,13 @@ async function asReportingRole() {
 }
 async function snapshot() {
   return (
-    await pg.query(
+    await pg.query<{
+      id: string;
+      status: string;
+      decidedBy: string | null;
+      decidedAt: Date | null;
+      createdAt: Date;
+    }>(
       'SELECT id,status,"decidedBy","decidedAt","createdAt" FROM "AgentApproval" ORDER BY id'
     )
   ).rows;
@@ -194,21 +219,36 @@ test("only effective pending requests count and the alert contains no task or te
   await request(ORG_B, T0 - 100);
   const original = await snapshot();
   await asReportingRole();
+  expect(await checkStaleApprovals(new Date(T0), 0)).toEqual({
+    status: "logged",
+    count: 2,
+  });
   vi.stubEnv("ALERT_WEBHOOK_URL", "https://fixture.invalid/alert");
+  vi.stubEnv("APPROVAL_REPORTER_POLICY_SHA256", "a".repeat(64));
+  vi.stubEnv("APPROVAL_REMINDER_MODE", "v2");
+  vi.stubEnv("APPROVAL_REMINDER_RELAY_IDEMPOTENT", "on");
+  vi.stubEnv("ALERT_WEBHOOK_AUTH_HEADER", "x-fixture-auth");
+  vi.stubEnv("ALERT_WEBHOOK_AUTH_VALUE", "fixture");
   expect(await checkStaleApprovals(new Date(T0), 0)).toEqual({
     status: "sent",
     count: 2,
   });
-  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
   const fetchCall = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
   expect(JSON.parse(String(fetchCall[1].body))).toEqual({
     event: "agent_approvals_pending_24h",
-    count: 2,
+    count: 1,
     thresholdHours: 24,
-    text: "ZOOKA: 2 approval request(s) have been pending for at least 24 hours. They remain blocked; review them explicitly.",
+    text: expect.stringContaining("last check"),
   });
-  const output = JSON.stringify([fetchCall, errorLog.mock.calls]);
-  for (const item of [PRIVATE_TEXT, ORG_A, ORG_B, taskA]) {
+  const output = JSON.stringify([fetchMock.mock.calls, errorLog.mock.calls]);
+  for (const item of [
+    PRIVATE_TEXT,
+    ORG_A,
+    ORG_B,
+    taskA,
+    ...original.map((row) => row.id),
+  ]) {
     expect(output).not.toContain(item);
   }
   // The reporting role is not allowed to change the decision.
@@ -217,6 +257,31 @@ test("only effective pending requests count and the alert contains no task or te
   ).rejects.toThrow();
   await pg.exec("SET SESSION AUTHORIZATION postgres");
   expect(await snapshot()).toEqual(original);
+});
+
+test("a partially rejected batch acknowledges only the accepted receipt", async () => {
+  await request(ORG_A, T0 - STALE_APPROVAL_AFTER_MS);
+  await request(ORG_B, T0 - STALE_APPROVAL_AFTER_MS);
+  await asReportingRole();
+  vi.stubEnv("ALERT_WEBHOOK_URL", "https://fixture.invalid/alert");
+  vi.stubEnv("APPROVAL_REPORTER_POLICY_SHA256", "a".repeat(64));
+  vi.stubEnv("APPROVAL_REMINDER_MODE", "v2");
+  vi.stubEnv("APPROVAL_REMINDER_RELAY_IDEMPOTENT", "on");
+  vi.stubEnv("ALERT_WEBHOOK_AUTH_HEADER", "x-fixture-auth");
+  vi.stubEnv("ALERT_WEBHOOK_AUTH_VALUE", "fixture");
+  fetchMock.mockRejectedValueOnce(new Error("private relay error"));
+  vi.mocked(approvalReminderReceipts).mockClear();
+  expect(await checkStaleApprovals(new Date(T0), 0)).toEqual({
+    status: "failed",
+    count: 2,
+  });
+  expect(vi.mocked(approvalReminderReceipts).mock.calls).toEqual([
+    [null],
+    [["opaque-b"]],
+  ]);
+  expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
+    "private relay error"
+  );
 });
 
 test("a reporting role cannot be replaced by a tenant runtime role or privileged connection", async () => {

@@ -1,13 +1,16 @@
 import { and, count, eq, lt } from "drizzle-orm";
+import { reminderMode } from "@/lib/db/approval-reminder.mjs";
 import { adminDb } from "@/lib/db/queries";
 import { agentTask } from "@/lib/db/schema";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { alertWebhookHeaders } from "@/lib/db/write-incident";
 import {
   APPROVAL_AGE_EVENT,
+  approvalReminderReceipts,
   claimApprovalAlert,
   countOverdueApprovals,
 } from "@/lib/ops/approval-alert-store";
+import { verifiedReminderRelay } from "@/lib/ops/approval-reminder-relay";
 
 /**
  * Owner alerts for the two failures that stopped the agent silently on 2026-12-12: execution
@@ -36,7 +39,9 @@ async function deliverOwnerAlert(
   url: string | undefined,
   key: string,
   event: Record<string, unknown>,
-  text: string
+  text: string,
+  headers = alertWebhookHeaders(),
+  durableKey?: string
 ): Promise<"sent" | "logged" | "failed"> {
   console.error(String(event.event ?? key), event);
   if (!url) {
@@ -45,13 +50,21 @@ async function deliverOwnerAlert(
   try {
     const result = await fetch(url, {
       method: "POST",
-      headers: alertWebhookHeaders(),
+      headers,
       body: JSON.stringify({ ...event, text }),
       redirect: "error",
       signal: AbortSignal.timeout(2000),
     });
     if (!result.ok) {
       console.error("Owner alert rejected", { status: result.status });
+      return "failed";
+    }
+    if (
+      durableKey &&
+      (result.headers.get("X-Zooka-Durably-Accepted") !== durableKey ||
+        result.headers.has("X-Zooka-Final-Non-Delivery"))
+    ) {
+      console.error("approval_reminder_acceptance_unverified");
       return "failed";
     }
     return "sent";
@@ -104,8 +117,16 @@ export async function checkStuckTasks(
 export const STALE_APPROVAL_AFTER_MS = 24 * 60 * 60_000;
 
 export interface StaleApprovalCheck {
-  status: "ok" | "throttled" | "logged" | "sent" | "failed" | "skipped";
+  status:
+    | "incomplete"
+    | "ok"
+    | "throttled"
+    | "logged"
+    | "sent"
+    | "failed"
+    | "skipped";
   count: number | null;
+  failed?: boolean;
 }
 
 let lastApprovalCheck: number | null = null;
@@ -135,6 +156,9 @@ export async function checkStaleApprovals(
     if (!Number.isSafeInteger(stale) || stale < 0) {
       throw new Error("invalid_approval_count");
     }
+    if (reminderMode() === "v2") {
+      return await sendApprovalReminders(stale);
+    }
     if (stale === 0) {
       return { status: "ok", count: 0 };
     }
@@ -158,6 +182,51 @@ export async function checkStaleApprovals(
     console.error("agent_approval_age_check_failed");
     return { status: "failed", count: null };
   }
+}
+
+// At most 32 deliveries per pass, with up to eight concurrent requests.
+async function sendApprovalReminders(
+  stale: number
+): Promise<StaleApprovalCheck> {
+  const { endpoint, headers } = verifiedReminderRelay();
+  let failed = false;
+  let sent = false;
+  for (let batchNumber = 0; batchNumber < 4; batchNumber++) {
+    const { receipts, more } = await approvalReminderReceipts(null);
+    const results = await Promise.all(
+      receipts.map(async (receipt) => {
+        const key = `approval-24h-${receipt}`;
+        const result = await deliverOwnerAlert(
+          endpoint.href,
+          APPROVAL_AGE_EVENT,
+          { event: APPROVAL_AGE_EVENT, count: 1, thresholdHours: 24 },
+          "ZOOKA: An approval was pending for at least 24 hours at the last check. Review it in the workspace.",
+          { ...headers, "Idempotency-Key": key },
+          key
+        );
+        return result === "sent" ? receipt : null;
+      })
+    );
+    const accepted = results.filter(
+      (receipt): receipt is string => receipt !== null
+    );
+    if (accepted.length) {
+      await approvalReminderReceipts(accepted);
+      sent = true;
+    }
+    failed ||= accepted.length !== receipts.length;
+    if (!more) {
+      const status = failed
+        ? "failed"
+        : sent
+          ? "sent"
+          : stale
+            ? "throttled"
+            : "ok";
+      return { status, count: stale };
+    }
+  }
+  return { status: "incomplete", count: stale, failed };
 }
 
 /** Model request outcomes in the last hour, per server instance. */

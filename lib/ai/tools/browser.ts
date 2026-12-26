@@ -272,13 +272,25 @@ export function createBrowserTools({
               path: shot.path,
               bytes: shot.bytes,
             })
-          );
+          ).catch(() => null);
+          // An image on disk alone is not a receipt the customer can open.
+          if (
+            !evidence?.id?.trim() ||
+            evidence.organizationId !== organizationId ||
+            evidence.sessionId !== sessionId
+          ) {
+            return {
+              ok: false as const,
+              code: "evidence_unavailable",
+              message: "تعذّر تأكيد حفظ الصورة في هذه الجلسة.",
+            };
+          }
           return {
             ok: true,
             url: shot.url,
             title: shot.title,
             bytes: shot.bytes,
-            evidenceUrl: `/api/workspace/browser/sessions/${sessionId}/evidence/${evidence?.id ?? ""}`,
+            evidenceUrl: `/api/workspace/browser/sessions/${sessionId}/evidence/${evidence.id}`,
           };
         }),
     }),

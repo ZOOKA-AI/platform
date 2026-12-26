@@ -32,6 +32,14 @@ x-app-env: &app-env
   S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
   S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-}
 
+x-approval-alert-env: &approval-alert-env
+  APPROVAL_REMINDER_MODE: ${APPROVAL_REMINDER_MODE:-legacy}
+  APPROVAL_REMINDER_RELAY_IDEMPOTENT: ${APPROVAL_REMINDER_RELAY_IDEMPOTENT:-}
+  # Preserve an absent digest for legacy binaries using the 0093 reader.
+  APPROVAL_REPORTER_POLICY_SHA256:
+  ALERT_WEBHOOK_AUTH_HEADER: ${ALERT_WEBHOOK_AUTH_HEADER:-}
+  ALERT_WEBHOOK_AUTH_VALUE: ${ALERT_WEBHOOK_AUTH_VALUE:-}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -70,7 +78,7 @@ services:
       target: web
     restart: unless-stopped
     environment:
-      <<: *app-env
+      <<: [*app-env, *approval-alert-env]
       NODE_ENV: production
       PORT: "3000"
     expose:
@@ -110,7 +118,7 @@ services:
       target: scheduler
     restart: unless-stopped
     environment:
-      <<: *app-env
+      <<: [*app-env, *approval-alert-env]
       SCHEDULER_INTERVAL_MS: ${SCHEDULER_INTERVAL_MS:-30000}
       SCHEDULER_GLOBAL_LIMIT: ${SCHEDULER_GLOBAL_LIMIT:-10}
       SCHEDULER_PER_ORG_LIMIT: ${SCHEDULER_PER_ORG_LIMIT:-5}
