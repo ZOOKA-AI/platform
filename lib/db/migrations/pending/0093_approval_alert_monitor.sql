@@ -1,5 +1,5 @@
--- DESIGN ONLY: prove in disposable DB; not an approved production migration.
--- Must be executed inside one operator-owned transaction. No credentials.
+-- Apply separately from the application release, in one operator-owned transaction.
+-- The reporting login is provisioned separately, after the ACL is verified.
 DO $reporter$
 DECLARE
   reporter_oid oid;
@@ -19,15 +19,16 @@ BEGIN
   SELECT oid INTO reporter_oid
     FROM pg_roles
     WHERE rolname = 'zooka_approval_reporter'
-      AND NOT rolcanlogin AND NOT rolinherit
+      AND NOT rolinherit
       AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb
       AND NOT rolcreaterole AND NOT rolreplication;
   IF reporter_oid IS NULL THEN
     RAISE EXCEPTION 'approval_reporter_unverified_existing_role';
   END IF;
   IF EXISTS (
-    SELECT 1 FROM pg_auth_members
-    WHERE member = reporter_oid OR roleid = reporter_oid
+    SELECT 1 FROM pg_auth_members m
+    WHERE m.member = reporter_oid
+      OR (m.roleid = reporter_oid AND (m.set_option OR m.inherit_option OR NOT m.admin_option))
   ) THEN
     RAISE EXCEPTION 'approval_reporter_has_membership';
   END IF;
@@ -78,6 +79,8 @@ BEGIN
     OR has_table_privilege('zooka_approval_reporter', 'public."AgentApproval"', 'TRUNCATE')
     OR has_any_column_privilege('zooka_approval_reporter', 'public."AgentApproval"', 'REFERENCES')
     OR has_table_privilege('zooka_approval_reporter', 'public."AgentApproval"', 'TRIGGER')
+    OR (CASE WHEN current_setting('server_version_num')::int >= 170000
+      THEN has_table_privilege('zooka_approval_reporter', 'public."AgentApproval"', 'MAINTAIN') ELSE false END)
   THEN
     RAISE EXCEPTION 'approval_reporter_excess_approval_privilege';
   END IF;
@@ -99,6 +102,8 @@ BEGIN
         OR has_table_privilege('zooka_approval_reporter', c.oid, 'DELETE')
         OR has_table_privilege('zooka_approval_reporter', c.oid, 'TRUNCATE')
         OR has_table_privilege('zooka_approval_reporter', c.oid, 'TRIGGER')
+        OR CASE WHEN current_setting('server_version_num')::int >= 170000
+          THEN has_table_privilege('zooka_approval_reporter', c.oid, 'MAINTAIN') ELSE false END
       )
   ) THEN
     RAISE EXCEPTION 'approval_reporter_excess_relation_privilege';
@@ -113,9 +118,58 @@ BEGIN
       AND n.nspname !~ '^pg_(temp|toast_temp)_'
       AND has_schema_privilege('zooka_approval_reporter', n.oid, 'USAGE')
       AND has_function_privilege('zooka_approval_reporter', p.oid, 'EXECUTE')
-      AND (p.prosecdef OR p.provolatile = 'v' OR p.prokind = 'p')
+      AND (p.prosecdef OR p.prokind = 'p' OR
+        (p.provolatile = 'v' AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)))
   ) THEN
     RAISE EXCEPTION 'approval_reporter_unreviewed_callable_routine';
   END IF;
 END
 $policy$;
+
+-- One global cooldown, containing no approval, user or tenant identifiers.
+CREATE TABLE IF NOT EXISTS public.approval_alert_delivery (
+  alert_key text PRIMARY KEY CHECK (alert_key = 'agent_approvals_pending_24h'),
+  next_attempt_at timestamptz NOT NULL
+);
+ALTER TABLE public.approval_alert_delivery ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.approval_alert_delivery FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON public.approval_alert_delivery FROM PUBLIC;
+
+DO $delivery$
+BEGIN
+  IF to_regrole('anon') IS NOT NULL THEN
+    REVOKE ALL ON public.approval_alert_delivery FROM anon;
+  END IF;
+  IF to_regrole('authenticated') IS NOT NULL THEN
+    REVOKE ALL ON public.approval_alert_delivery FROM authenticated;
+  END IF;
+  IF to_regrole('service_role') IS NOT NULL THEN
+    REVOKE ALL ON public.approval_alert_delivery FROM service_role;
+  END IF;
+  -- An install without the restricted scheduler role may run without monitoring.
+  -- Reapply this ACL before enabling the monitor if that role is added later.
+  IF to_regrole('zooka_platform') IS NOT NULL THEN
+    GRANT SELECT (alert_key, next_attempt_at), INSERT (alert_key, next_attempt_at),
+      UPDATE (next_attempt_at) ON public.approval_alert_delivery TO zooka_platform;
+    DROP POLICY IF EXISTS approval_alert_delivery_platform ON public.approval_alert_delivery;
+    CREATE POLICY approval_alert_delivery_platform ON public.approval_alert_delivery
+      TO zooka_platform USING (alert_key = 'agent_approvals_pending_24h')
+      WITH CHECK (alert_key = 'agent_approvals_pending_24h');
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'
+    AND tablename = 'approval_alert_delivery' AND policyname <> 'approval_alert_delivery_platform')
+    OR EXISTS (
+      SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) acl
+      WHERE c.oid = 'public.approval_alert_delivery'::regclass AND acl.grantee <> c.relowner
+    ) OR EXISTS (
+      SELECT 1 FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+      CROSS JOIN LATERAL aclexplode(a.attacl) acl
+      WHERE c.oid = 'public.approval_alert_delivery'::regclass AND acl.grantee <> c.relowner
+        AND (acl.grantee IS DISTINCT FROM to_regrole('zooka_platform')::oid OR acl.is_grantable OR
+          NOT ((acl.privilege_type IN ('SELECT', 'INSERT') AND a.attname IN ('alert_key', 'next_attempt_at'))
+            OR (acl.privilege_type = 'UPDATE' AND a.attname = 'next_attempt_at')))
+    ) THEN
+    RAISE EXCEPTION 'approval_alert_delivery_unverified_acl';
+  END IF;
+END
+$delivery$;

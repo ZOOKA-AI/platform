@@ -14,7 +14,7 @@ export const SUPABASE_DATABASE_PROJECTS = {
 
 type DatabaseEnvironment = Readonly<Record<string, string | undefined>>;
 export type DatabaseChannel =
-  "main" | "alias" | "tenant" | "service" | "platform";
+  "main" | "alias" | "tenant" | "service" | "platform" | "approval_reporter";
 
 export class DatabaseBindingError extends Error {
   constructor(channel: DatabaseChannel, reason: string) {
@@ -75,10 +75,40 @@ function connectionIdentity(url: string, channel: DatabaseChannel) {
     const overridesIdentity = [...parsed.searchParams.keys()].some((key) =>
       IDENTITY_OPTIONS.has(key.toLowerCase())
     );
-    return { project, role, database, port: parsed.port, overridesIdentity };
+    return {
+      project,
+      role,
+      hostname,
+      database,
+      port: parsed.port,
+      overridesIdentity,
+    };
   } catch {
     throw new DatabaseBindingError(channel, "invalid_url");
   }
+}
+
+/** The approval observer and its delivery ledger must describe the same database. */
+export function sameDatabaseTarget(left: string, right: string): boolean {
+  const a = connectionIdentity(left, "approval_reporter");
+  const b = connectionIdentity(right, "platform");
+  if (
+    !a.database ||
+    a.database === "/" ||
+    a.database !== b.database ||
+    a.overridesIdentity ||
+    b.overridesIdentity
+  ) {
+    return false;
+  }
+  if (a.project || b.project) {
+    return a.project === b.project;
+  }
+  return (
+    a.hostname === b.hostname &&
+    (a.port || process.env.PGPORT || "5432") ===
+      (b.port || process.env.PGPORT || "5432")
+  );
 }
 
 /** Validate before constructing any deployed postgres.js client. */

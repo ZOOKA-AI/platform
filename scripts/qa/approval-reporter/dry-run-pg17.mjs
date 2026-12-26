@@ -38,7 +38,7 @@ try {
 }
 
 const root = realpathSync(process.cwd());
-const sqlDraft = readFileSync(new URL("./role-bootstrap.draft.sql", import.meta.url), "utf8");
+const sqlMigration = readFileSync(join(root, "lib/db/migrations/pending/0093_approval_alert_monitor.sql"), "utf8");
 const evidence = [];
 let stage = "fresh_disposable_pg17_identity";
 const record = (test, detail = null) => {
@@ -94,7 +94,7 @@ async function apply(name) {
 }
 async function transactionDraft() {
   await pg.begin(async (tx) => {
-    await tx.unsafe(sqlDraft, [], { prepare: false }).simple();
+    await tx.unsafe(sqlMigration, [], { prepare: false }).simple();
   });
 }
 const runSql = (statement) => pg.unsafe(statement, [], { prepare: false }).simple();

@@ -25,6 +25,20 @@ vi.mock("@/lib/db/queries", () => ({
     return state.db;
   },
 }));
+vi.mock("@/lib/db/approval-reporter-client", () => ({
+  withApprovalReporterClient: async (
+    read: (sql: typeof fixtureQuery) => Promise<unknown>
+  ) => {
+    if (state.failRead) {
+      throw new Error("synthetic-private-connection-detail");
+    }
+    return read(fixtureQuery);
+  },
+}));
+vi.mock("@/lib/ops/approval-alert-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ops/approval-alert-store")>()),
+  claimApprovalAlert: vi.fn(async () => true),
+}));
 
 import { workerCandidates } from "@/lib/agents/command-center";
 import {
@@ -42,6 +56,16 @@ const pg = new PGlite();
 const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
 const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
+async function fixtureQuery(
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) {
+  const text = strings
+    .map((part, index) => (index ? `$${index}${part}` : part))
+    .join("");
+  return (await pg.query(text, values)).rows;
+}
+
 beforeAll(async () => {
   state.db = drizzle(pg);
   for (const name of [
@@ -51,6 +75,7 @@ beforeAll(async () => {
     "pending/0031_tenant_runtime_role.sql",
     "pending/0034_agent_execution.sql",
     "pending/0038_schedule_and_agent_model.sql",
+    "pending/0093_approval_alert_monitor.sql",
   ]) {
     const migration = readFileSync(
       join(process.cwd(), "lib/db/migrations", name),
@@ -62,21 +87,11 @@ beforeAll(async () => {
       }
     }
   }
-  // Disposable test role mirrors the existing reporting policy for AgentApproval,
-  // with a narrower, count-only column grant. Not a deployment or role migration.
-  await pg.exec(`
-    CREATE ROLE zooka_service NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-    GRANT USAGE ON SCHEMA public TO zooka_service;
-    GRANT SELECT (id, "taskId", "organizationId", status, "createdAt")
-      ON public."AgentApproval" TO zooka_service;
-    CREATE POLICY service_server_select ON public."AgentApproval"
-      FOR SELECT TO zooka_service USING (true);
-  `);
 });
 
 beforeEach(async () => {
   await pg.exec(
-    'RESET ROLE; DELETE FROM "AgentApproval"; DELETE FROM "AgentTask"; DELETE FROM "AgentIdentity"'
+    'SET SESSION AUTHORIZATION postgres; RESET ROLE; DELETE FROM "AgentApproval"; DELETE FROM "AgentTask"; DELETE FROM "AgentIdentity"'
   );
   state.failRead = false;
   resetOwnerAlertsForTest();
@@ -91,7 +106,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await pg.exec("RESET ROLE; RESET app.organization_id");
+  await pg.exec(
+    "SET SESSION AUTHORIZATION postgres; RESET ROLE; RESET app.organization_id"
+  );
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -129,7 +146,7 @@ async function task(organizationId: string) {
   return result.rows[0].id;
 }
 async function asReportingRole() {
-  await pg.exec("SET ROLE zooka_service");
+  await pg.exec("SET SESSION AUTHORIZATION zooka_approval_reporter");
 }
 async function snapshot() {
   return (
@@ -153,11 +170,11 @@ test("24-hour boundary is inclusive and never mutates a general approval", async
     count: 1,
   });
   expect(await checkStaleApprovals(new Date(T0 + 1), 0)).toEqual({
-    status: "throttled",
+    status: "logged",
     count: 1,
   });
   expect(fetchMock).not.toHaveBeenCalled();
-  await pg.exec("RESET ROLE");
+  await pg.exec("SET SESSION AUTHORIZATION postgres");
   expect(await snapshot()).toEqual(original);
   expect(original[0]).toMatchObject({
     status: "pending",
@@ -198,7 +215,7 @@ test("only effective pending requests count and the alert contains no task or te
   await expect(
     pg.exec("UPDATE \"AgentApproval\" SET status='approved'")
   ).rejects.toThrow();
-  await pg.exec("RESET ROLE");
+  await pg.exec("SET SESSION AUTHORIZATION postgres");
   expect(await snapshot()).toEqual(original);
 });
 
@@ -235,7 +252,7 @@ test("old pending approval still blocks its task but does not block unrelated wo
     status: "logged",
     count: 1,
   });
-  await pg.exec("RESET ROLE; SET ROLE zooka_runtime");
+  await pg.exec("SET SESSION AUTHORIZATION postgres; SET ROLE zooka_runtime");
   await pg.query("SELECT set_config('app.organization_id',$1,false)", [ORG_A]);
   const agent = {
     id: AGENT_A,

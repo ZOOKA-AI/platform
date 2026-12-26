@@ -1,8 +1,13 @@
-import { and, count, eq, lt, lte, sql } from "drizzle-orm";
+import { and, count, eq, lt } from "drizzle-orm";
 import { adminDb } from "@/lib/db/queries";
-import { agentApproval, agentTask } from "@/lib/db/schema";
+import { agentTask } from "@/lib/db/schema";
 import { tenantScopeEnabled } from "@/lib/db/tenant";
 import { alertWebhookHeaders } from "@/lib/db/write-incident";
+import {
+  APPROVAL_AGE_EVENT,
+  claimApprovalAlert,
+  countOverdueApprovals,
+} from "@/lib/ops/approval-alert-store";
 
 /**
  * Owner alerts for the two failures that stopped the agent silently on 2026-12-12: execution
@@ -24,8 +29,16 @@ export async function sendOwnerAlert(
     return "throttled";
   }
   lastSent.set(key, now);
+  return deliverOwnerAlert(process.env.ALERT_WEBHOOK_URL, key, event, text);
+}
+
+async function deliverOwnerAlert(
+  url: string | undefined,
+  key: string,
+  event: Record<string, unknown>,
+  text: string
+): Promise<"sent" | "logged" | "failed"> {
   console.error(String(event.event ?? key), event);
-  const url = process.env.ALERT_WEBHOOK_URL;
   if (!url) {
     return "logged";
   }
@@ -95,18 +108,6 @@ export interface StaleApprovalCheck {
   count: number | null;
 }
 
-// A superseded pending row is not the effective request for its task. Match
-// claimTask's newest-first ordering and include standalone approvals separately.
-// No task payload, text, identifier or tenant information crosses the alert.
-const effectiveApprovalPending = sql<boolean>`
-  (${agentApproval.taskId} is null or not exists (
-    select 1 from public."AgentApproval" newer
-     where newer."organizationId" = ${agentApproval.organizationId}
-       and newer."taskId" = ${agentApproval.taskId}
-       and (newer."createdAt", newer.id) >
-           (${agentApproval.createdAt}, ${agentApproval.id})
-  ))`;
-
 let lastApprovalCheck: number | null = null;
 
 export async function checkStaleApprovals(
@@ -122,66 +123,34 @@ export async function checkStaleApprovals(
   lastApprovalCheck = now.getTime();
   try {
     const cutoff = new Date(now.getTime() - STALE_APPROVAL_AFTER_MS);
-    // Do not mistake a zero-row tenant-scoped view for platform-wide health.
-    // The existing hosted reporting role is SELECT-only for this table, with
-    // an explicit RLS policy. No role or grant is created here.
-    // adminDb would fall back to the shared connection with enforcement off.
-    // Do not perform even the reporting query through that fallback.
     if (!tenantScopeEnabled()) {
       console.error("agent_approval_age_check_unverified_scope");
       return { status: "failed", count: null };
     }
-    const reporting = sql<boolean>`
-        current_user = 'zooka_service'
-        and row_security_active('public."AgentApproval"'::regclass)
-        and exists (
-          select 1 from pg_policies
-          where schemaname = 'public' and tablename = 'AgentApproval'
-            and policyname = 'service_server_select' and cmd = 'SELECT'
-            and permissive = 'PERMISSIVE'
-            and 'zooka_service'::name = any(roles) and qual = 'true'
-        )
-        and not exists (
-          select 1 from pg_policies
-          where schemaname = 'public' and tablename = 'AgentApproval'
-            and permissive = 'RESTRICTIVE'
-        )
-        and not has_any_column_privilege(current_user, 'public."AgentApproval"', 'INSERT')
-        and not has_any_column_privilege(current_user, 'public."AgentApproval"', 'UPDATE')
-        and not has_table_privilege(current_user, 'public."AgentApproval"', 'DELETE')
-        and not has_table_privilege(current_user, 'public."AgentApproval"', 'TRUNCATE')
-      `;
-    const [row] = await adminDb()
-      .select({ value: count(), reporting })
-      .from(agentApproval)
-      .where(
-        and(
-          eq(agentApproval.status, "pending"),
-          lte(agentApproval.createdAt, cutoff),
-          effectiveApprovalPending
-        )
-      );
-    if (row?.reporting !== true) {
+    const stale = await countOverdueApprovals(cutoff);
+    if (stale === null) {
       console.error("agent_approval_age_check_unverified_scope");
       return { status: "failed", count: null };
     }
-    const stale = Number(row.value);
     if (!Number.isSafeInteger(stale) || stale < 0) {
       throw new Error("invalid_approval_count");
     }
     if (stale === 0) {
       return { status: "ok", count: 0 };
     }
-    const status = await sendOwnerAlert(
-      "stale_approvals",
+    const url = process.env.ALERT_WEBHOOK_URL;
+    if (url && !(await claimApprovalAlert())) {
+      return { status: "throttled", count: stale };
+    }
+    const status = await deliverOwnerAlert(
+      url,
+      APPROVAL_AGE_EVENT,
       {
-        event: "agent_approvals_pending_24h",
+        event: APPROVAL_AGE_EVENT,
         count: stale,
         thresholdHours: 24,
       },
-      `ZOOKA: ${stale} approval request(s) have been pending for at least 24 hours. They remain blocked; review them explicitly.`,
-      30 * 60_000,
-      now.getTime()
+      `ZOOKA: ${stale} approval request(s) have been pending for at least 24 hours. They remain blocked; review them explicitly.`
     );
     return { status, count: stale };
   } catch {

@@ -6,6 +6,12 @@ on:
     branches: [codex/zooka-v6-ci-only-20261225]
     paths:
       - ".github/workflows/qa-migration-reporter-pg17.yml"
+      - "lib/db/migrations/pending/0093_approval_alert_monitor.sql"
+      - "lib/db/approval-reporter-client.ts"
+      - "lib/ops/approval-alert-store.ts"
+      - "lib/ops/owner-alerts.ts"
+      - "scripts/qa/approval-reporter/**"
+      - "tests/unit/approval-alert-monitor-pg.test.ts"
 
 permissions:
   contents: read
@@ -82,28 +88,25 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       ZOOKA_APPROVAL_REPORTER_DISPOSABLE: "1"
+      ZOOKA_TEST_APPROVAL_MONITOR_PG17: "1"
       ZOOKA_APPROVAL_REPORTER_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/approval_reporter_qa
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.sha }}
-          path: qa-harness
-          persist-credentials: false
-          sparse-checkout: scripts/qa/approval-reporter
       - name: Validate least privilege and rollback on isolated PG17 only
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 6c7d1db41c1bd221987a6b689dce300ebb2dc8ed
-          node qa-harness/scripts/qa/approval-reporter/dry-run-pg17.mjs
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/qa/approval-reporter/dry-run-pg17.mjs
+      - name: Exercise the runtime monitor with separate logins and a local receiver
+        run: pnpm exec vitest run tests/unit/approval-alert-monitor-pg.test.ts
 
   recovery:
     name: Exact candidate synthetic PG17 encrypted Settings recovery
