@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import useSWR, { useSWRConfig } from "swr";
 import { unstable_serialize } from "swr/infinite";
@@ -105,14 +105,35 @@ export function useActiveChatVisibility({
   const result = useChatVisibility({ chatId, initialVisibilityType });
   const { organizationId } = useBilling();
   const { mutate } = useSWRConfig();
+  const applied = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (saved) {
-      mutate(
-        [organizationId, chatId, "visibility"],
-        initialVisibilityType,
-        false
-      );
+    if (!saved) {
+      applied.current = null;
+      return;
     }
+    const key = [organizationId, chatId, "visibility"] as const;
+    const snapshot = JSON.stringify([
+      organizationId,
+      chatId,
+      initialVisibilityType,
+    ]);
+    if (applied.current !== snapshot) {
+      applied.current = snapshot;
+      mutate(key, initialVisibilityType, false);
+      return;
+    }
+
+    // A hidden Next.js page keeps its original props. When its effects
+    // reconnect, preserve confirmed changes and fetch the owner's latest
+    // state. SWR discards a late read if a newer mutation won the race.
+    mutate<VisibilityType>(
+      key,
+      async (current) =>
+        (await readChatVisibility(chatId).catch(() => null)) ??
+        current ??
+        initialVisibilityType,
+      false
+    );
   }, [saved, organizationId, chatId, initialVisibilityType, mutate]);
   return result;
 }
