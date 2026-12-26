@@ -3,12 +3,16 @@ package ai.zooka.live
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
+import android.provider.Settings
+import android.text.format.Formatter
 import android.os.Bundle
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -44,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var screenSession: ScreenShareSession
 
+    private var deviceDialog: AlertDialog? = null
     private var replyProxy: JavaScriptReplyProxy? = null
     private var pendingScreen: Pair<String, String>? = null
     private var pendingWebPermission: PermissionRequest? = null
@@ -170,6 +175,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        deviceDialog?.dismiss()
         screenSession.stop()
         webView.destroy()
         super.onDestroy()
@@ -187,7 +193,14 @@ class MainActivity : AppCompatActivity() {
                 return@addWebMessageListener
             }
             when (payload.optString("type")) {
-                "hello" -> send("hello", "screen" to true, "version" to BuildConfig.VERSION_NAME)
+                "hello" -> send("hello", "screen" to true, "version" to BuildConfig.VERSION_NAME,
+                    "deviceCheck" to (sourceOrigin.toString().trimEnd('/') == BuildConfig.ZOOKA_ORIGIN))
+                "task:device" -> {
+                    if (sourceOrigin.toString().trimEnd('/') == BuildConfig.ZOOKA_ORIGIN &&
+                        webView.hasWindowFocus() && !isFinishing && !isDestroyed) {
+                        showDeviceCheck(payload.optString("lang") == "ar")
+                    }
+                }
                 "screen:start" -> startScreen(payload.optString("url"), payload.optString("token"))
                 "screen:stop" -> {
                     screenSession.stop()
@@ -195,6 +208,48 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    // No device information is returned to JavaScript or sent to the model.
+    // The only Intent is fixed to this app. The user controls changes in Android.
+    private fun showDeviceCheck(ar: Boolean) {
+        if (deviceDialog?.isShowing == true) return
+        fun label(arabic: String, english: String) = if (ar) arabic else english
+        fun permission(key: String) = if (hasPermission(key)) label("مسموح", "Allowed")
+            else label("غير مسموح", "Not allowed")
+        deviceDialog = AlertDialog.Builder(this)
+            .setTitle(label("فحص هذا الهاتف", "Check this phone"))
+            .setMessage(label("عرض حالة البطارية والتخزين وأذونات زوكا على الجهاز فقط؟",
+                "Show battery, available storage and ZOOKA permissions on this device only?"))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(label("فحص", "Check")) { _, _ ->
+                val level = getSystemService(BatteryManager::class.java)
+                    ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                val battery = if (level != null && level in 0..100) "$level%" else "—"
+                val storage = Formatter.formatShortFileSize(this, filesDir.usableSpace)
+                val report = listOf(
+                    "Android ${Build.VERSION.RELEASE}",
+                    label("البطارية", "Battery") + "  " + battery,
+                    label("المساحة المتاحة", "Available storage") + "  " + storage,
+                    label("الكاميرا", "Camera") + "  " + permission(Manifest.permission.CAMERA),
+                    label("الميكروفون", "Microphone") + "  " + permission(Manifest.permission.RECORD_AUDIO),
+                ).joinToString("\n")
+                deviceDialog = AlertDialog.Builder(this)
+                    .setTitle(label("حالة الجهاز", "Device status"))
+                    .setMessage(report)
+                    .setNegativeButton(label("إغلاق", "Close"), null)
+                    .setPositiveButton(label("إعدادات زوكا", "ZOOKA settings")) { _, _ ->
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", packageName, null))
+                        try {
+                            startActivity(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            android.widget.Toast.makeText(this,
+                                label("تعذّر فتح الإعدادات", "Settings unavailable"),
+                                android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.show()
+            }.show()
     }
 
     private fun startScreen(url: String, token: String) {

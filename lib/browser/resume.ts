@@ -26,7 +26,7 @@ export type ResumeOutcome =
 export async function ensureLiveBrowser(input: {
   sessionId: string;
   organizationId: string;
-  preferredUrl?: string;
+  lookupBinding?: () => Promise<string | null>;
 }): Promise<ResumeOutcome> {
   const runtime = browserRuntime();
   if (runtime.has(input.sessionId, input.organizationId)) {
@@ -45,7 +45,7 @@ export async function ensureLiveBrowser(input: {
     input.sessionId,
     input.organizationId,
     endpoint,
-    input.preferredUrl
+    input.lookupBinding
   );
   if (result.ok === false) {
     return { ok: false, code: result.code, message: result.message };

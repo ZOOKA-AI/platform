@@ -34,7 +34,11 @@ async function GETHandler(request: Request) {
     return unauthorized();
   }
   await expireDueSessions(callerOrganizationId(caller));
-  const sessions = await listSessions(callerOrganizationId(caller), 20);
+  const sessions = await listSessions(
+    callerOrganizationId(caller),
+    20,
+    caller.userId
+  );
   return json({ sessions });
 }
 

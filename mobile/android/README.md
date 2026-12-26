@@ -33,3 +33,13 @@ Locally: `gradle assembleDebug` in this folder (JDK 17, Android SDK 35, Gradle 8
   inside the app.
 - The APK is signed with a CI-held development key. Before a Play Store release, add a release
   keystore as a repository secret and sign `assembleRelease` with it.
+
+## Local phone check in Agent mode
+
+The official app advertises the phone check only on the main frame of its
+exact configured origin. When the user taps the check in chat, Android
+asks for confirmation and displays the OS version, battery, available app
+storage and microphone and camera permission states locally. A second
+explicit action opens this app's system settings. No result is posted to the
+web page or agent. No Accessibility service, remote input permission or
+background device access is requested.

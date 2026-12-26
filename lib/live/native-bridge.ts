@@ -12,7 +12,7 @@ export const ANDROID_APP_URL =
   "https://github.com/ZOOKA-AI/platform/releases/download/android-latest/zooka-live.apk";
 
 export type NativeMessage =
-  | { type: "hello"; screen: boolean; version?: string }
+  | { type: "hello"; screen: boolean; version?: string; deviceCheck?: true }
   | {
       type: "screen";
       state: "started" | "stopped" | "error";
@@ -63,6 +63,7 @@ export function parseNativeMessage(data: unknown): NativeMessage | null {
     return {
       type: "hello",
       screen: message.screen === true,
+      ...(message.deviceCheck === true ? { deviceCheck: true as const } : {}),
       ...(typeof message.version === "string"
         ? { version: message.version }
         : {}),

@@ -29,6 +29,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useLocalStorage, useWindowSize } from "usehooks-ts";
+import { DeviceCheck } from "@/components/agent/device-check";
 import { useAgentStarter } from "@/components/agent-starter";
 import {
   ModelSelector,
@@ -1089,6 +1090,7 @@ function PureMultimodalInput({
             {agentModeUnavailableMessage}
           </p>
         )}
+        {agentModeAllowed && agentMode && <DeviceCheck lang={lang} />}
         {agentMode && messages.length === 0 ? (
           <p
             className="text-muted-foreground px-2 pt-1 text-xs"

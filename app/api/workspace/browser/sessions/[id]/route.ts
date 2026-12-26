@@ -28,7 +28,7 @@ async function GETHandler(
   const { id } = await context.params;
 
   const session = await getSession(organizationId, id);
-  if (!session) {
+  if (!session || session.ownerId !== caller.userId) {
     return json({ error: "not_found" }, 404);
   }
 

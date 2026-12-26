@@ -54,6 +54,21 @@ describe("detecting the app", () => {
 });
 
 describe("messages from the app", () => {
+  test("exposes device diagnostics only after an explicit native capability", () => {
+    assert.deepEqual(parseNativeMessage({ type: "hello", deviceCheck: true }), {
+      type: "hello",
+      screen: false,
+      deviceCheck: true,
+    });
+    assert.deepEqual(
+      parseNativeMessage({ type: "hello", deviceCheck: "true" }),
+      { type: "hello", screen: false }
+    );
+    assert.equal(
+      parseNativeMessage({ type: "task:device", details: "private" }),
+      null
+    );
+  });
   test("only known shapes are accepted, from strings or objects", () => {
     assert.deepEqual(
       parseNativeMessage('{"type":"hello","screen":true,"version":"1.0.3"}'),

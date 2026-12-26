@@ -927,12 +927,19 @@ async function POSTImpl(
           )
         )
       : {};
-    const browserTools = agentAccessAuthorized
-      ? createBrowserTools({
-          organizationId: workspaceContext.organizationId,
-          userId: session.user.id,
-        })
-      : {};
+    const browserTools =
+      agentAccessAuthorized &&
+      (chat?.visibility ?? selectedVisibilityType) === "private"
+        ? createBrowserTools({
+            chat: {
+              chatId: id,
+              turnId: uiMessages.findLast((item) => item.role === "user")?.id,
+              newTurn: chargesNewUserTurn,
+            },
+            organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
+          })
+        : {};
 
     const requestHints: RequestHints = {
       longitude,

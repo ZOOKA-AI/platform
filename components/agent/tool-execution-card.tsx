@@ -14,6 +14,7 @@ import {
   STATUS_LABELS,
 } from "@/lib/ai/execution-status";
 import { safeCallbackPath } from "@/lib/auth/safe-callback";
+import { browserAction } from "@/lib/browser/task-view";
 import type { ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -186,6 +187,47 @@ export function ToolExecutionCard({
   const googleAccess = reconnect && googleWorkspaceAccess(reconnect);
   const download = status === "SUCCESS" ? downloadOf(part.output) : null;
   const approvalId = part.approval?.id;
+  const action = browserAction(part.type, lang);
+  const ar = lang === "ar";
+  const command = part.input as
+    | { selector?: unknown; text?: unknown }
+    | undefined;
+  const machine =
+    !isReadonly && status === "SUCCESS" && name === "runCode"
+      ? (part.output as {
+          files?: unknown;
+          durationMs?: unknown;
+          creditsCharged?: unknown;
+          billingStatus?: unknown;
+        })
+      : null;
+  if (action && (status === "SUCCESS" || status === "EXECUTING")) {
+    return (
+      <div
+        className="text-muted-foreground flex min-w-0 items-center gap-2 py-1 text-xs"
+        data-testid="tool-execution-card"
+        data-tool={name}
+        dir={ar ? "rtl" : "ltr"}
+      >
+        <span
+          aria-hidden
+          className={
+            status === "SUCCESS"
+              ? "size-2 rounded-full bg-emerald-500"
+              : "size-2 animate-pulse rounded-full bg-blue-500"
+          }
+        />
+        <span>{action}</span>
+        <span
+          className="ms-auto"
+          data-status={status}
+          data-testid="tool-status"
+        >
+          {STATUS_LABELS[status][lang]}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -195,7 +237,7 @@ export function ToolExecutionCard({
     >
       <div className="flex items-center justify-between gap-2">
         <code className="truncate font-mono text-xs" dir="ltr">
-          {name}
+          {action ?? name}
         </code>
         <ExecutionStatusBadge status={status} />
       </div>
@@ -220,6 +262,60 @@ export function ToolExecutionCard({
           {entry.httpStatus ? ` · HTTP ${entry.httpStatus}` : ""}
           {entry.connectorState ? ` · ${entry.connectorState}` : ""}
         </p>
+      )}
+      {!isReadonly &&
+        status === "NEEDS_APPROVAL" &&
+        (name === "browserClick" || name === "browserType") && (
+          <div className="bg-muted my-2 space-y-1 rounded-md p-2 text-xs break-all">
+            <p>
+              {ar ? "الهدف في الصفحة الحالية" : "Target on the current page"}
+            </p>
+            <code dir="ltr">
+              {typeof command?.selector === "string" ? command.selector : "—"}
+            </code>
+            {name === "browserType" && typeof command?.text === "string" && (
+              <p dir="auto">{command.text}</p>
+            )}
+          </div>
+        )}
+      {machine && (
+        <div className="mt-2 space-y-2 text-xs" dir={ar ? "rtl" : "ltr"}>
+          <p>
+            {ar ? "كمبيوتر زوكا المعزول" : "ZOOKA isolated computer"}
+            {typeof machine.durationMs === "number" &&
+              ` · ${machine.durationMs} ms`}
+            {typeof machine.creditsCharged === "number" &&
+              ` · ${machine.creditsCharged} ${ar ? "رصيد" : "credits"}`}
+          </p>
+          {machine.billingStatus === "unconfirmed" && (
+            <p>{ar ? "التسوية غير مؤكدة" : "Settlement unconfirmed"}</p>
+          )}
+          {Array.isArray(machine.files) &&
+            machine.files.slice(0, 10).map((file) => {
+              if (
+                !file ||
+                typeof file !== "object" ||
+                typeof file.path !== "string" ||
+                typeof file.name !== "string"
+              ) {
+                return null;
+              }
+              const artifact = downloadOf({
+                path: file.path,
+                filename: file.name,
+              });
+              return artifact ? (
+                <a
+                  className="block break-all underline"
+                  download={artifact.filename}
+                  href={artifact.url}
+                  key={artifact.url}
+                >
+                  {ar ? "تنزيل" : "Download"} {artifact.filename}
+                </a>
+              ) : null;
+            })}
+        </div>
       )}
       {status === "NEEDS_APPROVAL" && name === "runCode" && (
         <RunCodeApprovalDetails input={part.input} />

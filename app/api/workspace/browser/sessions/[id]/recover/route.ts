@@ -5,9 +5,11 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
+import { acceptsBrowserAction } from "@/lib/browser/session-request";
 import {
   BrowserControlError,
   type Caller,
+  getSession,
   recoverSession,
 } from "@/lib/browser/sessions";
 
@@ -22,12 +24,19 @@ async function POSTHandler(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!acceptsBrowserAction(request)) {
+    return json({ error: "invalid_origin_or_content" }, 403);
+  }
   const caller = await resolveCaller(request);
   if (!caller || caller.kind !== "owner") {
     return unauthorized();
   }
 
   const { id } = await context.params;
+  const session = await getSession(callerOrganizationId(caller), id);
+  if (!session || session.ownerId !== caller.userId) {
+    return json({ error: "not_found" }, 404);
+  }
   const scoped: Caller = {
     userId: caller.userId,
     organizationId: callerOrganizationId(caller),

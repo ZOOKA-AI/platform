@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { browserRuntime } from "@/lib/browser/runtime";
 import { db } from "@/lib/db/queries";
 import {
@@ -181,11 +181,43 @@ export async function getSession(organizationId: string, sessionId: string) {
   return row ?? null;
 }
 
-export async function listSessions(organizationId: string, limit = 20) {
+export async function sessionTarget(organizationId: string, sessionId: string) {
+  const [event] = await db
+    .select({ detail: schemaBrowserEvent.detail })
+    .from(schemaBrowserEvent)
+    .where(
+      and(
+        eq(schemaBrowserEvent.organizationId, organizationId),
+        eq(schemaBrowserEvent.sessionId, sessionId),
+        inArray(schemaBrowserEvent.kind, [
+          "session_started",
+          "session_recovered",
+        ])
+      )
+    )
+    .orderBy(desc(schemaBrowserEvent.seq))
+    .limit(1);
+  const binding = (event?.detail as { targetBinding?: unknown } | undefined)
+    ?.targetBinding;
+  return typeof binding === "string" ? binding : null;
+}
+
+export async function listSessions(
+  organizationId: string,
+  limit = 20,
+  ownerId?: string
+) {
   return db
     .select()
     .from(schemaBrowserSession)
-    .where(eq(schemaBrowserSession.organizationId, organizationId))
+    .where(
+      and(
+        eq(schemaBrowserSession.organizationId, organizationId),
+        ownerId === undefined
+          ? undefined
+          : eq(schemaBrowserSession.ownerId, ownerId)
+      )
+    )
     .orderBy(desc(schemaBrowserSession.createdAt))
     .limit(Math.min(Math.max(limit, 1), 50));
 }
@@ -280,7 +312,8 @@ export async function listEvidence(
 async function update(
   organizationId: string,
   sessionId: string,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  expectedStatus?: string
 ) {
   const [row] = await db
     .update(schemaBrowserSession)
@@ -288,10 +321,16 @@ async function update(
     .where(
       and(
         eq(schemaBrowserSession.id, sessionId),
-        eq(schemaBrowserSession.organizationId, organizationId)
+        eq(schemaBrowserSession.organizationId, organizationId),
+        expectedStatus
+          ? eq(schemaBrowserSession.status, expectedStatus)
+          : undefined
       )
     )
     .returning();
+  if (!row && expectedStatus) {
+    throw new BrowserControlError("session_changed");
+  }
   return row ?? null;
 }
 
@@ -398,19 +437,24 @@ export async function controlSession(input: {
       events.push("navigated");
     }
     const started = await runDb(async () => {
-      const row = await update(input.caller.organizationId, input.sessionId, {
-        status: target,
-        startedAt: new Date(),
-        currentUrl: url,
-        currentTitle: title,
-        lastError: null,
-      });
+      const row = await update(
+        input.caller.organizationId,
+        input.sessionId,
+        {
+          status: target,
+          startedAt: new Date(),
+          currentUrl: url,
+          currentTitle: title,
+          lastError: null,
+        },
+        status
+      );
       await appendEvent({
         organizationId: input.caller.organizationId,
         sessionId: input.sessionId,
         kind: "session_started",
         actor: "human",
-        detail: { url },
+        detail: { url, targetBinding: opened.targetBinding },
       });
       return row;
     });
@@ -418,6 +462,16 @@ export async function controlSession(input: {
   }
 
   if (input.action === "stop") {
+    if (!browserRuntime().has(input.sessionId, input.caller.organizationId)) {
+      await ensureLiveBrowser({
+        sessionId: input.sessionId,
+        organizationId: input.caller.organizationId,
+        lookupBinding: () =>
+          runDb(() =>
+            sessionTarget(input.caller.organizationId, input.sessionId)
+          ),
+      });
+    }
     await browserRuntime().close(input.sessionId);
     const stopped = await runDb(async () => {
       const row = await update(input.caller.organizationId, input.sessionId, {
@@ -456,7 +510,8 @@ export async function controlSession(input: {
     const row = await update(
       input.caller.organizationId,
       input.sessionId,
-      patch
+      patch,
+      status
     );
     await appendEvent({
       organizationId: input.caller.organizationId,
@@ -473,6 +528,7 @@ export type InputCommand =
   | { kind: "click"; x: number; y: number }
   | { kind: "type"; text: string; submit?: boolean }
   | { kind: "key"; key: string }
+  | { kind: "viewport"; mode: "phone" | "desktop" }
   | { kind: "scroll"; deltaY: number }
   | { kind: "navigate"; url: string };
 
@@ -507,14 +563,15 @@ export async function applyInput(input: {
   if (new Date(session.expiresAt).getTime() < Date.now()) {
     throw new BrowserControlError("session_expired");
   }
-  if (session.controlHolder !== "human") {
+  if (session.controlHolder !== "human" || session.status !== "taken_over") {
     throw new BrowserControlError("agent_has_control");
   }
   // The browser may be alive in another process; adopt it before declaring the session dead.
   const resumed = await ensureLiveBrowser({
     sessionId: input.sessionId,
     organizationId: input.caller.organizationId,
-    preferredUrl: session.currentUrl ?? undefined,
+    lookupBinding: () =>
+      sessionTarget(input.caller.organizationId, input.sessionId),
   });
   if (resumed.ok === false) {
     throw new BrowserControlError(resumed.code);
@@ -563,6 +620,15 @@ export async function applyInput(input: {
     if (result.ok === false) {
       throw new BrowserControlError(result.code);
     }
+  } else if (input.command.kind === "viewport") {
+    const result = await runtime.viewport(
+      input.sessionId,
+      input.caller.organizationId,
+      input.command.mode
+    );
+    if (!result.ok) {
+      throw new BrowserControlError(result.code);
+    }
   } else if (input.command.kind === "key") {
     throw new BrowserControlError("unsupported_key");
   } else {
@@ -578,11 +644,15 @@ export async function applyInput(input: {
     title = result.title;
   }
 
-  const updated = await update(input.caller.organizationId, input.sessionId, {
-    currentUrl: url,
-    currentTitle: title,
-    status: session.status === "ready" ? "running" : session.status,
-  });
+  const updated = await update(
+    input.caller.organizationId,
+    input.sessionId,
+    {
+      currentUrl: url,
+      currentTitle: title,
+    },
+    "taken_over"
+  );
   await appendEvent({
     organizationId: input.caller.organizationId,
     sessionId: input.sessionId,
@@ -730,17 +800,31 @@ export async function recoverSession(input: {
     navigatedTo = navigated.url;
   }
 
-  const recovered = await update(input.caller.organizationId, input.sessionId, {
-    status: session.controlHolder === "human" ? "taken_over" : "ready",
-    lastError: null,
-    lastSeenAt: new Date(),
-  });
+  const recovered = await update(
+    input.caller.organizationId,
+    input.sessionId,
+    {
+      status:
+        session.controlHolder === "human"
+          ? "taken_over"
+          : expected === "paused"
+            ? "paused"
+            : "ready",
+      lastError: null,
+      lastSeenAt: new Date(),
+    },
+    "starting"
+  );
   await appendEvent({
     organizationId: input.caller.organizationId,
     sessionId: input.sessionId,
     kind: "session_recovered",
     actor: "human",
-    detail: { from: expected, navigatedTo },
+    detail: {
+      from: expected,
+      navigatedTo,
+      targetBinding: opened.targetBinding,
+    },
   });
   return { session: recovered ?? claimed, navigatedTo };
 }

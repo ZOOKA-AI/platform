@@ -37,7 +37,9 @@ function fakeSandbox(
         calls.push(`run ${cmd} ${args.join(" ")}`);
         if (
           cmd === "sh" &&
-          /^(python3|node) main\.(py|mjs) >/.test(args[1] ?? "")
+          /^(python3|node|node --experimental-strip-types) main\.(py|mjs|mts) >/.test(
+            args[1] ?? ""
+          )
         ) {
           if (opts.throwOnRun) {
             throw opts.throwOnRun;
@@ -90,6 +92,26 @@ const store: ArtifactStore = async (pathname) => {
 };
 
 describe("ZOOKA Computer runtime (C1)", () => {
+  it("runs erasable TypeScript inside the metered VM with networking denied by default", async () => {
+    const vm = fakeSandbox({});
+    const result = await runInComputer(
+      {
+        organizationId: ORG,
+        language: "typescript",
+        code: "const n: number = 42; console.log(n)",
+      },
+      { createSandbox: vm.factory, store, enabled: true }
+    );
+    expect(result).toMatchObject({ ok: true, exitCode: 0 });
+    expect(
+      vm.calls.some((c) =>
+        c.includes("node --experimental-strip-types main.mts >")
+      )
+    ).toBe(true);
+    expect(vm.created[0].allowedDomains).toEqual([]);
+    expect(vm.stopped()).toBe(1);
+  });
+
   it("is off unless COMPUTER_ENABLED is exactly true, and costs nothing when off", async () => {
     expect(computerEnabled(undefined)).toBe(false);
     expect(computerEnabled("TRUE")).toBe(false);

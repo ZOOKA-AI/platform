@@ -7,7 +7,7 @@ import {
   unauthorized,
 } from "@/lib/agents/auth";
 import { withCommanderTenant } from "@/lib/agents/commander-scope";
-import { listEvidence } from "@/lib/browser/sessions";
+import { getSession, listEvidence } from "@/lib/browser/sessions";
 
 /**
  * A stored screenshot, served only to its own workspace.
@@ -28,6 +28,10 @@ async function GETHandler(
   const organizationId = callerOrganizationId(caller);
   const { id, evidenceId } = await context.params;
 
+  const session = await getSession(organizationId, id);
+  if (!session || session.ownerId !== caller.userId) {
+    return json({ error: "not_found" }, 404);
+  }
   const rows = await listEvidence(organizationId, id, 100);
   const row = rows.find((candidate) => candidate.id === evidenceId);
   if (!row) {
