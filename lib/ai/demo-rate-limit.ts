@@ -1,6 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { LanguageModelMiddleware } from "ai";
 
+import { billingRefusalError, isBillingRefusal } from "./provider-billing";
+
 const DEFAULT_RETRY_SECONDS = 60;
 const MAX_RETRY_DELAY_MS = 3000;
 
@@ -49,6 +51,9 @@ export const demoRetryMiddleware: LanguageModelMiddleware = {
     try {
       return await doStream();
     } catch (error) {
+      if (isBillingRefusal(error)) {
+        throw billingRefusalError();
+      }
       const seconds = rateLimitRetrySeconds(error);
       if (seconds === null) {
         throw error;
@@ -58,6 +63,9 @@ export const demoRetryMiddleware: LanguageModelMiddleware = {
         try {
           return await doStream();
         } catch (retryError) {
+          if (isBillingRefusal(retryError)) {
+            throw billingRefusalError();
+          }
           if (rateLimitRetrySeconds(retryError) === null) {
             throw retryError;
           }

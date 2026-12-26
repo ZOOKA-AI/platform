@@ -235,3 +235,34 @@ describe("public demo gateway limits", () => {
     ).toBe(60);
   });
 });
+
+test("a billing refusal inside a rate limit never retries the demo or prints the provider response", async () => {
+  const marker = "synthetic-private-demo-detail";
+  state.fetch.mockImplementation(async () =>
+    Response.json(
+      {
+        error: {
+          type: "rate_limit_exceeded",
+          message: `insufficient_quota ${marker}`,
+        },
+      },
+      { status: 429, headers: { "retry-after": "1" } }
+    )
+  );
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const body = await (await POST(request())).text();
+    expect(state.fetch).toHaveBeenCalledOnce();
+    expect(state.release).toHaveBeenCalledOnce();
+    expect(state.commit).not.toHaveBeenCalled();
+    expect(body).not.toContain(marker);
+    expect(body).not.toContain("demo_busy:");
+    expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(marker);
+    expect(log).toHaveBeenCalledWith({
+      code: "provider_billing",
+      surface: "demo",
+    });
+  } finally {
+    log.mockRestore();
+  }
+});

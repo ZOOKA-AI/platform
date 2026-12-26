@@ -12,6 +12,7 @@ import {
   rateLimitRetrySeconds,
 } from "@/lib/ai/demo-rate-limit";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
+import { isBillingRefusal } from "@/lib/ai/provider-billing";
 import { getLanguageModel } from "@/lib/ai/providers";
 import { ChatbotError } from "@/lib/errors";
 import {
@@ -117,6 +118,22 @@ export async function POST(request: Request) {
     );
   }
 
+  const reportStreamFailure = (error: unknown) => {
+    releaseOnce();
+    const billing = isBillingRefusal(error);
+    const retrySeconds = billing ? null : rateLimitRetrySeconds(error);
+    if (retrySeconds !== null) {
+      return `demo_busy:${retrySeconds}:${demoBusyMessage(retrySeconds, lang)}`;
+    }
+    console.error({
+      code: billing ? "provider_billing" : "offline:chat",
+      surface: "demo",
+    });
+    return lang === "ar"
+      ? "تعذّر إكمال الرد. حاول لاحقًا."
+      : "Could not finish the reply. Please try again later.";
+  };
+
   const history = (body.history ?? [])
     .filter((entry) => entry.role === "user" || entry.role === "assistant")
     .slice(-6);
@@ -143,49 +160,22 @@ export async function POST(request: Request) {
           abortSignal: request.signal,
           experimental_activeTools: [],
           onChunk: commit,
+          // reportStreamFailure logs a bounded category at the UI boundary.
+          onError: () => undefined,
         });
         writer.merge(
-          result.toUIMessageStream({
-            onError: (error) => {
-              releaseOnce();
-              const retrySeconds = rateLimitRetrySeconds(error);
-              if (retrySeconds !== null) {
-                return `demo_busy:${retrySeconds}:${demoBusyMessage(retrySeconds, lang)}`;
-              }
-              console.error({
-                code: "offline:chat",
-                surface: "demo",
-                cause: String(error).slice(0, 200),
-              });
-              return lang === "ar"
-                ? "انقطع الرد قبل ما يكتمل. أعد المحاولة، ولن يُحسب من رصيدك."
-                : "The reply stopped early. Try again — it will not use one of your messages.";
-            },
-          })
+          result.toUIMessageStream({ onError: reportStreamFailure })
         );
       },
       generateId: generateUUID,
-      onError: (error) => {
-        releaseOnce();
-        const retrySeconds = rateLimitRetrySeconds(error);
-        if (retrySeconds !== null) {
-          return `demo_busy:${retrySeconds}:${demoBusyMessage(retrySeconds, lang)}`;
-        }
-        console.error({
-          code: "offline:chat",
-          surface: "demo",
-          cause: String(error).slice(0, 200),
-        });
-        return lang === "ar"
-          ? "تعذّر إكمال الرد. أعد المحاولة."
-          : "Could not finish the reply. Please try again.";
-      },
+      onError: reportStreamFailure,
     });
 
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
     releaseOnce();
-    const retrySeconds = rateLimitRetrySeconds(error);
+    const billing = isBillingRefusal(error);
+    const retrySeconds = billing ? null : rateLimitRetrySeconds(error);
     if (retrySeconds !== null) {
       return Response.json(
         {
@@ -197,9 +187,8 @@ export async function POST(request: Request) {
       );
     }
     console.error({
-      code: "offline:chat",
+      code: billing ? "provider_billing" : "offline:chat",
       surface: "demo",
-      cause: String(error).slice(0, 200),
     });
     return new ChatbotError("offline:chat").toResponse();
   }

@@ -1093,3 +1093,75 @@ describe("chat provider admission ordering", () => {
     }
   );
 });
+
+it.each([false, true])(
+  "redacts a billing refusal after stream start and settles output=%s once",
+  async (hasOutput) => {
+    const { POST } = await import("@/app/(chat)/api/chat/route");
+    const { recordChatFailure } = await import("@/lib/saas/chat-failure");
+    const marker = "synthetic-private-provider-detail";
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.metered = true;
+      mocks.tenantOn = true;
+      mocks.reserve.mockImplementation(async ({ event }) => ({
+        allowed: true,
+        reservationId: event,
+        used: 0,
+      }));
+      const chunks: LanguageModelV3StreamPart[] = [];
+      if (hasOutput) {
+        chunks.push(
+          { type: "text-start", id: "part" },
+          { type: "text-delta", id: "part", delta: "visible content" },
+          { type: "text-end", id: "part" }
+        );
+      }
+      chunks.push({
+        type: "error",
+        error: Object.assign(new Error(marker), {
+          statusCode: 503,
+          cause: { status: 402, code: "insufficient_quota" },
+        }),
+      });
+      const model = new MockLanguageModelV3({
+        doStream: async () => ({ stream: simulateReadableStream({ chunks }) }),
+      });
+      mocks.language.mockReturnValue(model);
+      mocks.model.mockImplementation((options) => streamText(options));
+      const response = await POST(
+        post({
+          agentMode: true,
+          message: {
+            id,
+            role: "user",
+            parts: [{ type: "text", text: "test" }],
+          },
+        })
+      );
+      const body = await response.text();
+      expect(body).not.toContain(marker);
+      expect(body.includes("visible content")).toBe(hasOutput);
+      expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(marker);
+      expect(model.doStreamCalls).toHaveLength(1);
+      expect(recordChatFailure).toHaveBeenCalledOnce();
+      const err = vi.mocked(recordChatFailure).mock.calls[0][0].error;
+      expect(err).toMatchObject({ statusCode: 402, isRetryable: false });
+      expect(err).not.toHaveProperty("cause");
+      expect(mocks.settle).toHaveBeenCalledTimes(2);
+      for (const [event, failure] of [
+        ["chat_message", "failed"],
+        ["agent_run", "void"],
+      ]) {
+        expect(mocks.settle).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reservationId: event,
+            outcome: hasOutput ? "keep" : failure,
+          })
+        );
+      }
+    } finally {
+      log.mockRestore();
+    }
+  }
+);

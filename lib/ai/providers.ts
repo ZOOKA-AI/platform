@@ -16,6 +16,7 @@ import {
   openAIToolHistory,
   toolFreeGptOssHistory,
 } from "./openai-tool-history";
+import { billingRefusalError, isBillingRefusal } from "./provider-billing";
 import {
   CREDIT_PROBE_MODEL,
   type GatewayCreditProbe,
@@ -325,52 +326,6 @@ export function isHistoryShapeError(error: unknown): boolean {
   return false;
 }
 
-/** Gateway and SDK wrappers can put a billing refusal below a retryable 429/5xx. */
-function isBillingRefusal(error: unknown): boolean {
-  const pending = [error];
-  const seen = new Set<unknown>();
-  while (pending.length) {
-    const value = pending.pop();
-    if (typeof value === "string") {
-      if (
-        /\b(?:quota_for_entity_exceeded|insufficient_quota|insufficient_credits|payment_required)\b/i.test(
-          value
-        )
-      ) {
-        return true;
-      }
-      continue;
-    }
-    if (!value || typeof value !== "object" || seen.has(value)) {
-      continue;
-    }
-    seen.add(value);
-    const record = value as Record<string, unknown>;
-    if (
-      [record.statusCode, record.status].some((v) => v === 402 || v === "402")
-    ) {
-      return true;
-    }
-    pending.push(
-      record.cause,
-      record.lastError,
-      record.error,
-      record.data,
-      record.response,
-      record.code,
-      record.type,
-      record.message,
-      record.responseBody
-    );
-    if (Array.isArray(record.errors)) {
-      for (const item of record.errors) {
-        pending.push(item);
-      }
-    }
-  }
-  return false;
-}
-
 /** True for an abort or timeout anywhere in the error's cause chain. */
 export function isAbortError(error: unknown): boolean {
   const seen = new Set<unknown>();
@@ -451,14 +406,7 @@ export function restrictedModelFallbackMiddleware(
         throw error;
       }
       if (isBillingRefusal(error)) {
-        // Do not pass a retryable SDK wrapper or provider response to the caller.
-        throw Object.assign(
-          new Error("Provider billing refused the request."),
-          {
-            statusCode: 402,
-            isRetryable: false,
-          }
-        );
+        throw billingRefusalError();
       }
     };
     let error: unknown;
