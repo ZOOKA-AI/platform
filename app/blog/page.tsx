@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PublicContentDirectory } from "@/components/marketing/public-content-directory";
+import {
+  formatReleaseDate,
+  listReleaseArticles,
+} from "@/lib/blog/release-articles";
 import { listPublishedPosts } from "@/lib/blog/store";
 import { dirOf, fontOf, getLang } from "@/lib/i18n";
 import { jsonLd } from "@/lib/seo/json-ld";
@@ -37,6 +41,7 @@ async function BlogIndexContent() {
   const lang = await getLang();
   const ar = lang === "ar";
   const posts = await listPublishedPosts(60);
+  const releases = listReleaseArticles(lang);
 
   const blogLd = {
     "@context": "https://schema.org",
@@ -102,9 +107,49 @@ async function BlogIndexContent() {
         </p>
       </header>
 
+      <section
+        aria-labelledby="release-heading"
+        className="bg-card scroll-mt-20 rounded-2xl border p-5"
+        id="releases"
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold" id="release-heading">
+            {ar ? "أرشيف الإصدارات" : "Release archive"}
+          </h2>
+          <Link
+            className="text-sm underline underline-offset-4"
+            href="/changelog"
+          >
+            {ar ? "ما الجديد؟" : "What's new?"}
+          </Link>
+        </div>
+        <ol className="divide-y">
+          {releases.map((item) => (
+            <li key={item.slug}>
+              <Link
+                className="group flex flex-col gap-1 py-4"
+                href={`/blog/releases/${item.slug}`}
+              >
+                <time
+                  className="text-muted-foreground text-xs"
+                  dateTime={item.published}
+                >
+                  {formatReleaseDate(item.published, lang)}
+                </time>
+                <h3 className="font-semibold group-hover:underline">
+                  {item.title}
+                </h3>
+                <p className="text-muted-foreground text-sm leading-6">
+                  {item.summary}
+                </p>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </section>
       {posts.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          {ar ? "لا توجد مقالات منشورة بعد." : "No published posts yet."}
+          {ar ? "لا توجد مقالات أخرى حاليًا." : "There are no other posts yet."}
         </p>
       ) : (
         <ul className="flex flex-col divide-y">

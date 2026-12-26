@@ -170,6 +170,11 @@ export function SiteHeader({ lang }: { lang: Lang }) {
           hint: t("مقالات وتحديثات", "Articles and updates"),
         },
         {
+          label: t("أرشيف الإصدارات", "Release archive"),
+          href: "/blog#releases",
+          hint: t("اقرأ قصص التحديثات السابقة", "Read past release articles"),
+        },
+        {
           label: t("الحسابات الرسمية", "Official accounts"),
           href: "/social",
           hint: t("كل قنوات ZOOKA الموثّقة", "Every verified ZOOKA channel"),

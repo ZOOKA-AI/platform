@@ -23,6 +23,7 @@ export function PwaUpdateClient({
   version: string | null;
 }) {
   const [available, setAvailable] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   useEffect(() => {
@@ -83,7 +84,11 @@ export function PwaUpdateClient({
         });
         if (response.ok) {
           const data = (await response.json()) as { version?: unknown } | null;
-          if (!disposed && typeof data?.version === "string" && data.version) {
+          if (
+            !disposed &&
+            typeof data?.version === "string" &&
+            /^[a-zA-Z0-9._-]{1,100}$/.test(data.version)
+          ) {
             setAvailable(data.version === version ? null : data.version);
           }
         }
@@ -125,27 +130,61 @@ export function PwaUpdateClient({
     return null;
   }
   const ar = lang === "ar";
+  const checking = confirming === available;
   return (
     <aside className="bg-background text-foreground fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto flex max-w-lg flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 text-sm shadow-lg">
       <p className="font-medium" role="status">
-        {ar ? "تحديث جديد متاح" : "An update is available"}
+        {checking
+          ? ar
+            ? "احفظ المسودات وأي عمل مفتوح أولًا. هل تريد إعادة تحميل الصفحة؟"
+            : "Save any drafts and work in progress first. Reload this page?"
+          : ar
+            ? "تحديث جديد متاح"
+            : "An update is available"}
       </p>
-      <Link className="rounded underline underline-offset-4" href="/changelog">
+      <Link
+        className="rounded underline underline-offset-4"
+        href="/changelog"
+        rel="noopener noreferrer"
+        target="_blank"
+      >
         {ar ? "ما الجديد" : "What's new"}
       </Link>
       <div className="ms-auto flex items-center gap-1">
         <button
           className="hover:bg-muted inline-flex min-h-11 items-center gap-2 rounded-md px-3 font-medium"
-          onClick={() => window.location.reload()}
+          onClick={() => {
+            if (checking) {
+              window.location.reload();
+            } else {
+              setConfirming(available);
+            }
+          }}
           type="button"
         >
           <RefreshCw aria-hidden="true" className="size-4" />
-          {ar ? "حدّث الصفحة" : "Refresh"}
+          {checking
+            ? ar
+              ? "تأكيد التحديث"
+              : "Confirm refresh"
+            : ar
+              ? "حدّث الصفحة"
+              : "Refresh"}
         </button>
         <button
-          aria-label={ar ? "إخفاء تنبيه التحديث" : "Dismiss update notice"}
+          aria-label={
+            checking
+              ? ar
+                ? "إلغاء التحديث"
+                : "Cancel refresh"
+              : ar
+                ? "إخفاء تنبيه التحديث"
+                : "Dismiss update notice"
+          }
           className="hover:bg-muted grid size-11 place-items-center rounded-md"
-          onClick={() => setDismissed(available)}
+          onClick={() =>
+            checking ? setConfirming(null) : setDismissed(available)
+          }
           type="button"
         >
           <X aria-hidden="true" className="size-4" />

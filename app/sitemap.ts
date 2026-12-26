@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { listReleaseArticles } from "@/lib/blog/release-articles";
 import { listPublishedPosts } from "@/lib/blog/store";
 import { SITE_URL } from "@/lib/site";
 
@@ -6,6 +7,7 @@ const PUBLIC_PAGES = [
   { changeFrequency: "weekly", path: "/", priority: 1 },
   { changeFrequency: "weekly", path: "/ar", priority: 0.9 },
   { changeFrequency: "weekly", path: "/explore", priority: 0.8 },
+  { changeFrequency: "weekly", path: "/changelog", priority: 0.7 },
   { changeFrequency: "weekly", path: "/blog", priority: 0.8 },
   { changeFrequency: "weekly", path: "/pricing", priority: 0.8 },
   { changeFrequency: "monthly", path: "/about", priority: 0.6 },
@@ -46,5 +48,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.6,
   }));
 
-  return [...staticEntries, ...postEntries];
+  const releaseEntries: MetadataRoute.Sitemap = listReleaseArticles("ar").map(
+    ({ slug }) => ({
+      url: `${SITE_URL}/blog/releases/${slug}`,
+      changeFrequency: "monthly",
+      priority: 0.6,
+    })
+  );
+  return [...staticEntries, ...releaseEntries, ...postEntries];
 }
