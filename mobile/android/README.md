@@ -8,12 +8,23 @@ captures it with MediaProjection and publishes it into the same LiveKit room.
 
 1. The live session page detects `window.ZookaNative` (injected by the app as a WebMessageListener
    that the WebView scopes to `https://zooka-ai.com`) and sends `{"type":"hello"}`.
-2. The app answers `{"type":"hello","screen":true}`, so the page enables its Screen button.
+2. The app answers with `screen: true` and a fresh `screenDocument` ID for the main document.
+   Older apps without this ID show an update notice and keep native sharing disabled.
 3. On tap, the page mints a fresh single-room token at `/api/live/token` with the member's own
-   session and posts `{"type":"screen:start","url","token"}`.
+   session and posts `screen:start` with the URL, token and a request ID formed from the
+   document ID and an increasing sequence number. Stops and replies carry the same request ID.
 4. The app asks Android for screen-capture consent, joins the room as a second participant
    (LiveKit Android SDK) and publishes only the screen track, with the system's capture
-   notification as the way to stop. It reports `{"type":"screen","state":"started|stopped|error"}`.
+   notification as another way to stop. It reports `started`, `stopped` or `error`.
+   Changing rooms or replacing the document cancels pending requests and ends capture.
+
+The standalone request lifecycle test runs with JDK 17 from `mobile/android`.
+
+```sh
+classes="$(mktemp -d)"
+javac -d "$classes" app/src/main/java/ai/zooka/live/ScreenRequests.java app/src/test/java/ai/zooka/live/ScreenRequestsTest.java
+java -cp "$classes" ai.zooka.live.ScreenRequestsTest
+```
 
 The app stores no credential. Only zooka-ai.com pages load inside it; every other link opens in
 the system browser.

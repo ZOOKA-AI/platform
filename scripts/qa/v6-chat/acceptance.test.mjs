@@ -302,6 +302,61 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
       e.code === "ENOENT" ? [] : null
     )
   ).toEqual([]);
+  // Only explicit evidence requests may write a PNG. Check actual pixels
+  // on the other tab for all three sensitive field types, with empty values.
+  const evidenceRuntime = new runtime.constructor({
+    ...runtime.config,
+    evidenceDir: join(temp, "evidence"),
+  });
+  onTestFinished(() => evidenceRuntime.closeAll());
+  expect(
+    await evidenceRuntime.reattach(
+      second.sessionId,
+      organizationId,
+      process.env.BROWSER_CDP_URL,
+      () => sessionTarget(organizationId, second.sessionId)
+    )
+  ).toMatchObject({ ok: true });
+  const sample = evidenceRuntime.sessions.get(second.sessionId).page;
+  await sample.evaluate(() => {
+    for (const [index, autocomplete] of [
+      "current-password",
+      "one-time-code",
+      "billing cc-number",
+    ].entries()) {
+      const el = document.createElement("input");
+      el.type = index === 0 ? "password" : "text";
+      el.autocomplete = autocomplete;
+      el.style.cssText = `position:fixed;top:${120 + index * 40}px;left:20px;width:90px;height:25px;z-index:9999`;
+      document.body.append(el);
+    }
+  });
+  const live = await evidenceRuntime.frame(second.sessionId, organizationId);
+  const saved = await evidenceRuntime.screenshot(
+    second.sessionId,
+    organizationId,
+    "masked"
+  );
+  expect(live.ok && saved.ok).toBe(true);
+  for (const png of [live.data, await readFile(saved.path)]) {
+    const masked = await page.evaluate(async (data) => {
+      const image = await createImageBitmap(
+        new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
+          type: "image/png",
+        })
+      );
+      const canvas = document.createElement("canvas");
+      canvas.height = 250;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      image.close();
+      return [130, 170, 210].every(
+        (y) =>
+          context.getImageData(30, y, 1, 1).data.join(",") === "255,0,255,255"
+      );
+    }, png.toString("base64"));
+    expect(masked).toBe(true);
+  }
   const alternate = new runtime.constructor();
   onTestFinished(() => alternate.closeAll());
   const lookup = () => sessionTarget(organizationId, id);
@@ -344,8 +399,39 @@ test("chat tools and both layouts control only their bound Chromium tab", async 
     sessionId: second.sessionId,
   });
   expect(secondPage.navigatedTo).toBe(url);
+  // Hold the old lookup across the entire replacement in the same process.
+  // It must reject the stale request and leave the new tab usable.
+  const staleLookup = Promise.withResolvers();
+  const delayed = ensureLiveBrowser(
+    { sessionId: id, organizationId, lookupBinding: () => staleLookup.promise },
+    runtime
+  );
   await recoverSession({ caller: owner, sessionId: id });
-  expect(await lookup()).not.toEqual(beforeRecovery);
+  const fresh = await lookup();
+  expect(fresh).not.toEqual(beforeRecovery);
+  expect((await command(control, { action: "take_over" })).status).toBe(200);
+  expect((await GET(new Request(origin), ctx)).status).toBe(200);
+  staleLookup.resolve(beforeRecovery);
+  expect(await delayed).toMatchObject({ ok: false, code: "session_changed" });
+  expect(runtime.has(id, organizationId, fresh)).toBe(true);
+  const scroll = (generation) =>
+    input(
+      new Request(origin, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-browser-generation": generation,
+        },
+        body: JSON.stringify({ kind: "scroll", deltaY: 20 }),
+      }),
+      ctx
+    );
+  expect((await scroll(beforeRecovery)).status).toBe(409);
+  expect((await scroll(fresh)).status).toBe(200);
+  expect((await GET(new Request(origin), ctx)).status).toBe(200);
+  expect((await command(control, { action: "return_control" })).status).toBe(
+    200
+  );
   expect(
     await ensureLiveBrowser(
       { sessionId: id, organizationId, lookupBinding: lookup },

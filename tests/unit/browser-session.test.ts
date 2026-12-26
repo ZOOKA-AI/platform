@@ -79,6 +79,7 @@ vi.mock("@/lib/browser/runtime", () => ({
       return fakeRuntime.closeConfirmed;
     },
     reattach: () => fakeRuntime.reattach?.(),
+    observe: () => (fakeRuntime.live ? () => true : null),
     has: (_id: string, _org: string, binding?: string) =>
       fakeRuntime.live && !(binding && fakeRuntime.mismatch),
     health: () => ({ live: fakeRuntime.live, crashed: fakeRuntime.crashed }),
@@ -979,4 +980,38 @@ test("resuming a human session requires a new takeover and rejects input from it
     /session_changed/
   );
   assert.equal(fakeRuntime.clicks, 0);
+});
+
+test("expiry blocks access and retries cleanup before recording an ended session", async () => {
+  const row = await createSession({ organizationId: ORG_A, ownerId: OWNER });
+  await controlSession({ caller: ownerA, sessionId: row.id, action: "start" });
+  await pg.query(
+    `update "BrowserSession" set "expiresAt" = now() - interval '1 minute' where id = $1`,
+    [row.id]
+  );
+  fakeRuntime.closeConfirmed = false;
+  try {
+    assert.equal(await expireDueSessions(ORG_A), 0);
+    const waiting = await getSession(ORG_A, row.id);
+    assert.equal(waiting?.status, "stopping");
+    assert.equal(waiting?.endedAt, null);
+    assert.equal(
+      (await listEvents(ORG_A, row.id)).at(-1)?.kind,
+      "cleanup_pending"
+    );
+    assert.equal(await expireDueSessions(ORG_A), 0);
+    fakeRuntime.closeConfirmed = true;
+    await pg.query(
+      `update "BrowserSession" set "lastSeenAt" = now() - interval '2 minutes' where id = $1`,
+      [row.id]
+    );
+    assert.equal(await expireDueSessions(ORG_A), 1);
+    assert.equal((await getSession(ORG_A, row.id))?.status, "expired");
+    assert.equal(
+      (await listEvents(ORG_A, row.id)).at(-1)?.kind,
+      "session_expired"
+    );
+  } finally {
+    fakeRuntime.closeConfirmed = true;
+  }
 });

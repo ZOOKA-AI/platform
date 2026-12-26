@@ -279,8 +279,13 @@ export function LiveSessionConsole({
     typeof createNativeScreenSession
   > | null>(null);
   const [nativeScreen, setNativeScreen] = useState(false);
-  const [nativeScreenState, setNativeScreenState] =
-    useState<NativeScreenState>("idle");
+  const [needsAndroidUpdate, setNeedsAndroidUpdate] = useState(false);
+  const [nativeShare, setNativeShare] = useState<{
+    slug: string;
+    state: NativeScreenState;
+  }>({ slug, state: "idle" });
+  const nativeScreenState =
+    nativeShare.slug === slug ? nativeShare.state : "idle";
   const nativeScreenEnabled = nativeScreenState === "active";
   useEffect(() => {
     const port = getNativePort(window as unknown as { ZookaNative?: unknown });
@@ -292,28 +297,38 @@ export function LiveSessionConsole({
       (message) => {
         if (message.type === "hello") {
           setNativeScreen(message.screen);
+          setNeedsAndroidUpdate(!message.screenDocument);
         } else if (message.state === "error") {
           setActionError(message.message ?? "screen_share_failed");
         }
       },
-      setNativeScreenState
+      (state) => setNativeShare({ slug, state })
     );
     nativeBridgeRef.current = bridge;
+    setNativeShare({ slug, state: "idle" });
     bridge.hello();
+    window.addEventListener("pagehide", bridge.stop);
+    window.addEventListener("pageshow", bridge.hello);
     return () => {
-      bridge.stop();
-      bridge.dispose();
+      window.removeEventListener("pagehide", bridge.stop);
+      window.removeEventListener("pageshow", bridge.hello);
       nativeBridgeRef.current = null;
+      bridge.dispose();
     };
-  }, []);
+  }, [slug]);
   const useNativeScreen = nativeScreen && support !== null && !support.screen;
   const screenUnavailable =
     support !== null && !support.screen && !nativeScreen;
   const userMediaUnavailable =
     support !== null && (!support.camera || !support.microphone);
-  const notice = support
-    ? supportNotice(support, isArabic ? "ar" : "en", { nativeScreen })
-    : null;
+  const notice =
+    needsAndroidUpdate && screenUnavailable
+      ? isArabic
+        ? "حدّث تطبيق ZOOKA-AI لأندرويد لتفعيل مشاركة الشاشة بأمان."
+        : "Update the ZOOKA-AI Android app to enable secure screen sharing."
+      : support
+        ? supportNotice(support, isArabic ? "ar" : "en", { nativeScreen })
+        : null;
   const offerAndroidApp =
     support !== null &&
     support.platform === "android" &&

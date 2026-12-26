@@ -24,6 +24,13 @@ jobs:
         with:
           gradle-version: "8.10.2"
           cache-disabled: true
+      - name: Verify screen capture ownership on document changes and duplicate requests
+        working-directory: mobile/android/app
+        run: |
+          set -euo pipefail
+          classes="$(mktemp -d "$RUNNER_TEMP/screen-requests.XXXXXX")"
+          javac -d "$classes" src/main/java/ai/zooka/live/ScreenRequests.java src/test/java/ai/zooka/live/ScreenRequestsTest.java
+          java -ea -cp "$classes" ai.zooka.live.ScreenRequestsTest
       - name: Build without a release signing key or publication
         working-directory: mobile/android
         run: |

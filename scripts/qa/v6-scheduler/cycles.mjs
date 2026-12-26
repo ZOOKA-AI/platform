@@ -2,11 +2,15 @@ import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { nodeArgs } from "./fixture.mjs";
 
 // Only the real long-running process may initiate a pass. Never pass the
 // fixture admin connection, provider credentials or webhook destinations.
 export async function automaticPasses(connections, count) {
+  const { nodeArgs } = await import("./fixture.mjs");
+  // PostgreSQL timestamp columns have no offset. postgres.js reads them in
+  // local time, so require UTC on the runner as well as the disposable DB.
+  const launchedAt = new Date();
+  strictEqual(launchedAt.getTimezoneOffset(), 0, "Expected a UTC runner");
   const child = spawn(
     process.execPath,
     [...nodeArgs, "scripts/selfhost/scheduler-loop.ts"],
@@ -67,7 +71,7 @@ export async function automaticPasses(connections, count) {
       failed = true;
     }
     if (value.event === "pass") {
-      passes.push(value);
+      passes.push({ ...value, launchedAt, observedAt: new Date() });
     }
     if (
       value.event === "pass_failed" ||
@@ -84,11 +88,38 @@ export async function automaticPasses(connections, count) {
   return passes;
 }
 
+function orderedDates(...dates) {
+  return dates.every(
+    (at, i) =>
+      at instanceof Date &&
+      Number.isFinite(at.getTime()) &&
+      (i === 0 || dates[i - 1] <= at)
+  );
+}
+
+export function verifyRunWindow(run, executions, { launchedAt, observedAt }) {
+  const { started_at: start, finished_at: finish } = run;
+  ok(
+    orderedDates(launchedAt, start, finish, observedAt),
+    "Persisted run must fall within the runner's observation window"
+  );
+  for (const taskId of run.executed_task_ids) {
+    const execution = executions.find((e) => e.taskId === taskId);
+    ok(execution, "Run must reference a verified execution");
+    const { startedAt, claimedAt, reportedAt, finishedAt } = execution;
+    ok(
+      orderedDates(start, startedAt, claimedAt, reportedAt, finishedAt, finish),
+      "Execution start, claim, report and finish must be ordered within their run"
+    );
+  }
+}
+
 export async function verifyRuns(
   db,
   passes,
   { principals, holds },
-  recoveryTaskId
+  recoveryTaskId,
+  executions
 ) {
   const records =
     await db`select id,"startedAt","finishedAt",status,"claimedCount","succeededCount",
@@ -115,7 +146,6 @@ export async function verifyRuns(
         : { status: "skipped", count: null }
     );
     strictEqual(r.status, "finished");
-    ok(r.finishedAt && r.startedAt && r.finishedAt >= r.startedAt);
     if (i > 0) {
       ok(r.startedAt >= records[i - 1].finishedAt);
     }
@@ -153,6 +183,8 @@ export async function verifyRuns(
       run_id: r.id,
       workflow_run_id: process.env.GITHUB_RUN_ID,
       cycle: i + 1,
+      runner_launched_at: p.launchedAt,
+      runner_observed_at: p.observedAt,
       started_at: r.startedAt,
       finished_at: r.finishedAt,
       status: r.status,
@@ -172,6 +204,7 @@ export async function verifyRuns(
       },
       idle_reason: reason ?? null,
     };
+    verifyRunWindow(item, executions, p);
     console.log("PERSISTED_SCHEDULER_RUN", JSON.stringify(item));
     return item;
   });
@@ -212,16 +245,8 @@ export async function verifyTasks(
     // claimedAt and writes reportedAt before closing the execution.
     const { claimedAt, reportedAt } = task;
     ok(
-      [startedAt, claimedAt, reportedAt, finishedAt].every(
-        (at) => at instanceof Date && Number.isFinite(at.getTime())
-      ),
-      "Completed task must have valid task and execution timestamps"
-    );
-    ok(
-      startedAt <= claimedAt &&
-        claimedAt <= reportedAt &&
-        reportedAt <= finishedAt,
-      "Expected execution start, claim, report and finish in order"
+      orderedDates(startedAt, claimedAt, reportedAt, finishedAt),
+      "Expected valid execution start, claim, report and finish in order"
     );
     return { ...execution, claimedAt, reportedAt };
   });

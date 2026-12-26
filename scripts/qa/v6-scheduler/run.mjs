@@ -48,7 +48,8 @@ try {
     db,
     [...passes, ...restart],
     fixture,
-    debit.task_id
+    debit.task_id,
+    executions
   );
   deepStrictEqual(
     await approvals(),

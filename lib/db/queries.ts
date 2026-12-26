@@ -72,7 +72,7 @@ import {
   voteDeprecated,
 } from "./schema";
 import { serviceConnectionAvailable, serviceDb } from "./service-client";
-import { tenantScopeEnabled } from "./tenant";
+import { TENANT_USER_SETTING, tenantScopeEnabled } from "./tenant";
 import { commanderActiveDb, commanderContextEnded } from "./tenant-context";
 import { postgresTlsOptions } from "./tls-options.mjs";
 import { generateHashedPassword } from "./utils";
@@ -1124,7 +1124,10 @@ export async function deleteChatById({
     // Soft delete: the row and its messages stay, so a mistake is reversible.
     const [chatsDeleted] = await db
       .update(chat)
-      .set({ deletedAt: new Date() })
+      .set({
+        deletedAt: new Date(),
+        visibility: sql`case when ${shareableChat()} then ${chat.visibility} else 'private' end`,
+      })
       .where(
         and(
           eq(chat.id, id),
@@ -1148,27 +1151,32 @@ export async function deleteAllChatsByOrganizationId({
   organizationId: string;
 }) {
   try {
-    const userChats = await db
-      .select({ id: chat.id })
-      .from(chat)
-      .where(eq(chat.organizationId, organizationId));
-
-    if (userChats.length === 0) {
-      return { deletedCount: 0 };
-    }
-
-    const chatIds = userChats.map((c) => c.id);
-
-    await db.delete(vote).where(inArray(vote.chatId, chatIds));
-    await db.delete(message).where(inArray(message.chatId, chatIds));
-    await db.delete(stream).where(inArray(stream.chatId, chatIds));
-
-    const deletedChats = await db
-      .delete(chat)
-      .where(eq(chat.organizationId, organizationId))
-      .returning();
-
-    return { deletedCount: deletedChats.length };
+    // Removing the messages and their parent chats must be a single commit.
+    return await db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ id: chat.id })
+        .from(chat)
+        .where(eq(chat.organizationId, organizationId))
+        .orderBy(asc(chat.id))
+        .for("update");
+      const chatIds = rows.map((row) => row.id);
+      if (!chatIds.length) {
+        return { deletedCount: 0 };
+      }
+      await tx.delete(vote).where(inArray(vote.chatId, chatIds));
+      await tx.delete(message).where(inArray(message.chatId, chatIds));
+      await tx.delete(stream).where(inArray(stream.chatId, chatIds));
+      const deleted = await tx
+        .delete(chat)
+        .where(
+          and(
+            eq(chat.organizationId, organizationId),
+            inArray(chat.id, chatIds)
+          )
+        )
+        .returning({ id: chat.id });
+      return { deletedCount: deleted.length };
+    });
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",
@@ -1205,6 +1213,50 @@ function shareableChat() {
 
 function publicChat() {
   return and(eq(chat.visibility, "public"), shareableChat());
+}
+
+type MessageTransaction = Pick<
+  typeof db,
+  "select" | "insert" | "update" | "delete"
+>;
+
+// Serialize with publication and browser binding. Check the old contents before
+// an edit can erase a legacy restriction, then check what the write actually
+// stored. Only explicit owner sharing may move visibility back to public.
+function withMessageWrite<T>(
+  organizationId: string,
+  filter: SQL | undefined,
+  write: (tx: MessageTransaction, ids: string[]) => Promise<T>,
+  database: Pick<typeof db, "transaction"> = db
+) {
+  return database.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: chat.id, visibility: chat.visibility })
+      .from(chat)
+      .where(and(eq(chat.organizationId, organizationId), filter))
+      .orderBy(asc(chat.id))
+      .for("update");
+    const ids = rows.map((row) => row.id);
+    if (!rows.some((row) => row.visibility === "public")) {
+      return write(tx, ids);
+    }
+    const persistPrivate = () =>
+      tx
+        .update(chat)
+        .set({ visibility: "private" })
+        .where(
+          and(
+            eq(chat.organizationId, organizationId),
+            inArray(chat.id, ids),
+            eq(chat.visibility, "public"),
+            sql`not (${shareableChat()})`
+          )
+        );
+    await persistPrivate();
+    const result = await write(tx, ids);
+    await persistPrivate();
+    return result;
+  });
 }
 
 // Legacy public rows may contain private tool data. Show the same effective
@@ -1365,34 +1417,31 @@ interface ApprovalSnapshot {
  * The same comparison protects the final receipt against a newer update. */
 export async function claimToolApproval(
   input: ApprovalSnapshot & { organizationId: string; userId: string },
-  database: Pick<typeof db, "select" | "update"> = db
+  database: Pick<typeof db, "transaction"> = db
 ) {
-  const [claimed] = await database
-    .update(message)
-    .set({ parts: input.claimed })
-    .where(
-      and(
-        eq(message.id, input.messageId),
-        eq(message.chatId, input.chatId),
-        eq(message.role, "assistant"),
-        inArray(
-          message.chatId,
-          database
-            .select({ id: chat.id })
-            .from(chat)
-            .where(
-              and(
-                eq(chat.id, input.chatId),
-                eq(chat.organizationId, input.organizationId),
-                eq(chat.userId, input.userId)
-              )
-            )
-        ),
-        sql`${message.parts}::jsonb = ${JSON.stringify(input.expected)}::jsonb`
-      )
-    )
-    .returning({ id: message.id });
-  return Boolean(claimed);
+  return withMessageWrite(
+    input.organizationId,
+    and(eq(chat.id, input.chatId), eq(chat.userId, input.userId)),
+    async (tx, ids) => {
+      if (!ids.length) {
+        return false;
+      }
+      const [claimed] = await tx
+        .update(message)
+        .set({ parts: input.claimed })
+        .where(
+          and(
+            eq(message.id, input.messageId),
+            eq(message.chatId, input.chatId),
+            eq(message.role, "assistant"),
+            sql`${message.parts}::jsonb = ${JSON.stringify(input.expected)}::jsonb`
+          )
+        )
+        .returning({ id: message.id });
+      return Boolean(claimed);
+    },
+    database
+  );
 }
 
 export const claimDocumentEdit = claimToolApproval;
@@ -1411,21 +1460,29 @@ export async function saveMessages({
   }
 
   const chatIds = [...new Set(messages.map(({ chatId }) => chatId))];
-  const tenantChats = await db
-    .select({ id: chat.id })
-    .from(chat)
-    .where(
-      and(inArray(chat.id, chatIds), eq(chat.organizationId, organizationId))
-    );
-  if (tenantChats.length !== chatIds.length) {
-    throw new ChatbotError("forbidden:chat");
-  }
+  return withMessageWrite(
+    organizationId,
+    inArray(chat.id, chatIds),
+    (tx, ids) => {
+      if (ids.length !== chatIds.length) {
+        throw new ChatbotError("forbidden:chat");
+      }
+      return writeMessages(tx, messages, chatIds, insertOnce);
+    }
+  );
+}
 
+async function writeMessages(
+  tx: MessageTransaction,
+  messages: DBMessage[],
+  chatIds: string[],
+  insertOnce?: boolean
+) {
   if (insertOnce) {
     if (messages.length !== 1 || messages[0].role !== "user") {
       throw new ChatbotError("bad_request:chat");
     }
-    const [inserted] = await db
+    const [inserted] = await tx
       .insert(message)
       .values(messages[0])
       .onConflictDoNothing({ target: message.id })
@@ -1442,7 +1499,7 @@ export async function saveMessages({
   // فقط إذا كانت الرسالة القائمة في نفس المحادثة وبنفس الدور، وإلا يُرفض الطلب
   // بدل الكتابة فوق رسالة تنتمي إلى محادثة أو مساحة عمل أخرى.
   const incomingIds = [...new Set(messages.map(({ id }) => id))];
-  const existingRows = await db
+  const existingRows = await tx
     .select({ id: message.id, chatId: message.chatId, role: message.role })
     .from(message)
     .where(inArray(message.id, incomingIds));
@@ -1463,7 +1520,7 @@ export async function saveMessages({
 
   try {
     for (let index = 0; index < uniqueMessages.length; index += 50) {
-      await db
+      await tx
         .insert(message)
         .values(uniqueMessages.slice(index, index + 50))
         .onConflictDoUpdate({
@@ -1505,26 +1562,33 @@ export async function updateMessage({
   organizationId: string;
 }) {
   try {
-    const [updated] = await db
-      .update(message)
-      .set({ parts })
-      .where(
-        and(
-          sql`xmin::text = ${expectedVersion}`,
-          inArray(
-            message.id,
-            db
-              .select({ id: message.id })
-              .from(message)
-              .innerJoin(chat, eq(message.chatId, chat.id))
-              .where(
-                and(eq(message.id, id), eq(chat.organizationId, organizationId))
-              )
+    return await withMessageWrite(
+      organizationId,
+      inArray(
+        chat.id,
+        db
+          .select({ id: message.chatId })
+          .from(message)
+          .where(eq(message.id, id))
+      ),
+      async (tx, [chatId]) => {
+        if (!chatId) {
+          return false;
+        }
+        const [updated] = await tx
+          .update(message)
+          .set({ parts })
+          .where(
+            and(
+              eq(message.id, id),
+              eq(message.chatId, chatId),
+              sql`xmin::text = ${expectedVersion}`
+            )
           )
-        )
-      )
-      .returning({ id: message.id });
-    return Boolean(updated);
+          .returning({ id: message.id });
+        return Boolean(updated);
+      }
+    );
   } catch (_error) {
     throw new ChatbotError("bad_request:database", "Failed to update message");
   }
@@ -1540,14 +1604,25 @@ export async function getMessagesByChatId({
   latestOnly?: boolean;
 }) {
   try {
+    // Authorize the same snapshot as the messages, even if a private tool
+    // appeared or was edited away since the caller read the chat metadata.
+    let viewerId: string | SQL;
+    if (tenantScopeEnabled() && commanderActiveDb()) {
+      viewerId = sql`nullif(current_setting(${TENANT_USER_SETTING}, true), '')::uuid`;
+    } else {
+      const { getWorkspaceContext } = await import("@/lib/auth/workspace");
+      const viewer = await getWorkspaceContext();
+      if (viewer?.organizationId !== organizationId) {
+        return [];
+      }
+      viewerId = viewer.user.id;
+    }
     const query = db
       .select({
         id: message.id,
         chatId: message.chatId,
         role: message.role,
         parts: message.parts,
-        chatOwnerId: chat.userId,
-        privateTool: hasPrivateToolPart(),
         // A short-lived concurrency token for redaction, so the original
         // unredacted text is never passed back as a query parameter.
         rowVersion: sql<string>`${message}.xmin::text`,
@@ -1557,25 +1632,14 @@ export async function getMessagesByChatId({
       .from(message)
       .innerJoin(chat, eq(message.chatId, chat.id))
       .where(
-        and(eq(message.chatId, id), eq(chat.organizationId, organizationId))
+        and(
+          eq(message.chatId, id),
+          eq(chat.organizationId, organizationId),
+          or(eq(chat.userId, viewerId), publicChat())
+        )
       )
       .orderBy(latestOnly ? desc(message.createdAt) : asc(message.createdAt));
-    const rows = await (latestOnly ? query.limit(1) : query);
-    // A tool result can arrive after a public metadata read and disappear
-    // before the next one. Authorize the actual snapshot before returning it.
-    if (rows.some((row) => row.privateTool)) {
-      const { getWorkspaceContext } = await import("@/lib/auth/workspace");
-      const viewer = await getWorkspaceContext();
-      if (
-        viewer?.organizationId !== organizationId ||
-        viewer.user.id !== rows[0].chatOwnerId
-      ) {
-        return [];
-      }
-    }
-    return rows.map(
-      ({ chatOwnerId: _owner, privateTool: _private, ...row }) => row
-    );
+    return await (latestOnly ? query.limit(1) : query);
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",
@@ -2000,41 +2064,37 @@ export async function deleteMessagesByChatIdAfterTimestamp({
   chatId,
   timestamp,
   organizationId,
+  userId,
 }: {
   chatId: string;
   timestamp: Date;
   organizationId: string;
+  userId: string;
 }) {
   try {
-    const messagesToDelete = await db
-      .select({ id: message.id })
-      .from(message)
-      .innerJoin(chat, eq(message.chatId, chat.id))
-      .where(
-        and(
+    return await withMessageWrite(
+      organizationId,
+      and(eq(chat.id, chatId), eq(chat.userId, userId), isNull(chat.deletedAt)),
+      async (tx, ids) => {
+        if (!ids.length) {
+          return;
+        }
+        const trailing = and(
           eq(message.chatId, chatId),
-          eq(chat.organizationId, organizationId),
           gte(message.createdAt, timestamp)
-        )
-      );
-
-    const messageIds = messagesToDelete.map(
-      (currentMessage) => currentMessage.id
+        );
+        const messageIds = tx
+          .select({ id: message.id })
+          .from(message)
+          .where(trailing);
+        await tx
+          .delete(vote)
+          .where(
+            and(eq(vote.chatId, chatId), inArray(vote.messageId, messageIds))
+          );
+        return tx.delete(message).where(trailing);
+      }
     );
-
-    if (messageIds.length > 0) {
-      await db
-        .delete(vote)
-        .where(
-          and(eq(vote.chatId, chatId), inArray(vote.messageId, messageIds))
-        );
-
-      return await db
-        .delete(message)
-        .where(
-          and(eq(message.chatId, chatId), inArray(message.id, messageIds))
-        );
-    }
   } catch (_error) {
     throw new ChatbotError(
       "bad_request:database",

@@ -28,6 +28,7 @@ const live = {
 };
 
 const runtime = {
+  observe: () => (runtime.has() ? () => true : null),
   has: vi.fn(() => true),
   engine: vi.fn(() => "local_chromium"),
   navigate: vi.fn(async () => ({

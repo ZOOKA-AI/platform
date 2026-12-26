@@ -29,7 +29,11 @@ vi.mock("@/lib/agents/auth", () => ({
   json: (data: unknown, status = 200) => Response.json(data, { status }),
 }));
 vi.mock("@/lib/browser/runtime", () => ({
-  browserRuntime: () => ({ has: () => true, close: async () => true }),
+  browserRuntime: () => ({
+    observe: () => () => true,
+    has: () => true,
+    close: async () => true,
+  }),
 }));
 
 const manager = { userId: randomUUID(), role: "admin", organizationId: "A" };

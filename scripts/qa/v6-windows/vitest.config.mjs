@@ -21,6 +21,8 @@ const required = [
   "tests/unit/browser-task-view.test.ts",
   "tests/unit/browser-tools.test.ts",
   "tests/unit/chat-browser-sharing.test.ts",
+  "tests/unit/chat-tenant-render.test.ts",
+  "tests/unit/chat-visibility-confirmation.test.ts",
   "tests/unit/tool-execution-card.test.ts",
   "tests/unit/code-document.test.ts",
   "tests/unit/code-import.test.ts",
@@ -29,9 +31,11 @@ const required = [
   "tests/unit/computer-runtime.test.ts",
   "tests/unit/file-download-links.test.ts",
   "tests/unit/files-route.test.ts",
+  "tests/unit/live-native-bridge.test.ts",
   "tests/unit/outbound-guard.test.ts",
   "tests/unit/outbound-surfaces.test.ts",
   "tests/unit/run-code-settlement.test.ts",
+  "tests/unit/streamed-workspace-tool-phases.test.ts",
   "tests/unit/uploads.test.ts",
 ];
 

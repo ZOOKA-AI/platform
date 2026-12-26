@@ -31,8 +31,18 @@ export async function ensureLiveBrowser(
   },
   runtime = browserRuntime()
 ): Promise<ResumeOutcome> {
-  if (runtime.has(input.sessionId, input.organizationId)) {
+  const stillCurrent = runtime.observe(input.sessionId, input.organizationId);
+  if (stillCurrent) {
     const expected = await input.lookupBinding?.();
+    // No yield between this identity check and close() capturing the handle.
+    // A slow read of the old binding must never take down a replacement.
+    if (!stillCurrent()) {
+      return {
+        ok: false,
+        code: "session_changed",
+        message: "Browser replaced during lookup",
+      };
+    }
     if (runtime.has(input.sessionId, input.organizationId, expected ?? null)) {
       return { ok: true, adopted: "already_live" };
     }

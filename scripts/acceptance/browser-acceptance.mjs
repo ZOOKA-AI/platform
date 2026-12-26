@@ -167,9 +167,23 @@ try {
     takeover2.body.session?.controlHolder === "human",
     String(takeover2.body.session?.controlHolder)
   );
+  const heldFrame = await context.request.get(
+    `${BASE}/api/workspace/browser/sessions/${sessionId}/frame`,
+    { maxRedirects: 0 }
+  );
+  const generation = heldFrame.headers()["x-browser-generation"];
+  check(
+    "input is tied to a live frame",
+    heldFrame.status() === 200 && Boolean(generation)
+  );
+  const frameHeaders = { "x-browser-generation": generation ?? "" };
   const click = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "click", x: 100, y: 30 } }
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "click", x: 100, y: 30 },
+    }
   );
   check(
     "a click at a coordinate reaches the live page",
@@ -179,7 +193,11 @@ try {
   );
   const typed = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "type", text: "مرحبا" } }
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "type", text: "مرحبا" },
+    }
   );
   check(
     "keystrokes reach the live page",
@@ -188,7 +206,11 @@ try {
   );
   const scrolled = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "scroll", deltaY: 400 } }
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "scroll", deltaY: 400 },
+    }
   );
   check(
     "scrolling reaches the live page",
@@ -197,7 +219,11 @@ try {
   );
   const navigated = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "navigate", url: SITE } }
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "navigate", url: SITE },
+    }
   );
   check(
     "navigation by the person reaches the live page",
@@ -213,7 +239,7 @@ try {
   });
   const refusedInput = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "type", text: "x" } }
+    { method: "POST", headers: frameHeaders, data: { kind: "type", text: "x" } }
   );
   check(
     "human input is refused while the agent holds control",
@@ -238,9 +264,10 @@ try {
     { method: "POST", data: {} }
   );
   check(
-    "a recovery request relaunches a browser on the same record",
+    "recovery pauses the fresh browser until explicit takeover",
     recovered.status === 200 &&
-      String(recovered.body.session?.status ?? "").includes("taken_over"),
+      recovered.body.session?.status === "paused" &&
+      recovered.body.session?.controlHolder === "agent",
     `${recovered.status} ${recovered.body.error ?? recovered.body.session?.status}`
   );
   const afterRecovery = await api(

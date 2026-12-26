@@ -1,6 +1,7 @@
 import { rejects, strictEqual, throws } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
+import { verifyRunWindow } from "./cycles.mjs";
 import { requireHostedJob, verifyCluster } from "./disposable.mjs";
 
 const ref = "refs/heads/codex/zooka-v6-ci-only-20261225";
@@ -87,4 +88,47 @@ test("read-only preflight rejects a different cluster, extra databases or prior 
     /inventory/
   );
   await rejects(check({ empty: false }), /empty/);
+});
+
+test("task timestamps must fall inside the matching run and UTC runner window", () => {
+  const at = (ms) => new Date(Date.UTC(2026, 0, 1, 0, 0, 0, ms));
+  const runner = { launchedAt: at(0), observedAt: at(7) };
+  const run = {
+    started_at: at(1),
+    finished_at: at(6),
+    executed_task_ids: ["task"],
+  };
+  const execution = {
+    taskId: "task",
+    startedAt: at(2),
+    claimedAt: at(3),
+    reportedAt: at(4),
+    finishedAt: at(5),
+  };
+  const check = (patch) =>
+    verifyRunWindow(run, [{ ...execution, ...patch }], runner);
+  check({});
+  check({ startedAt: at(1), reportedAt: at(3), finishedAt: at(6) });
+  check({ reportedAt: at(6), finishedAt: at(6) });
+  for (const patch of [
+    { startedAt: at(0) },
+    { reportedAt: at(2) },
+    { reportedAt: at(7), finishedAt: at(7) },
+    { finishedAt: at(7) },
+    { claimedAt: null },
+    { reportedAt: new Date(Number.NaN) },
+  ]) {
+    throws(() => check(patch), /ordered within their run/);
+  }
+  throws(() => check({ taskId: "another" }), /verified execution/);
+  const idle = { ...run, executed_task_ids: [] };
+  verifyRunWindow(idle, [], runner);
+  throws(
+    () => verifyRunWindow({ ...idle, started_at: at(-1) }, [], runner),
+    /observation window/
+  );
+  throws(
+    () => verifyRunWindow({ ...idle, finished_at: at(8) }, [], runner),
+    /observation window/
+  );
 });

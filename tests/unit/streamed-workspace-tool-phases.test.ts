@@ -94,6 +94,7 @@ vi.mock("@/lib/browser/sessions", async (original) => ({
 }));
 vi.mock("@/lib/browser/runtime", () => ({
   browserRuntime: () => ({
+    observe: () => () => true,
     has: () => true,
     engine: () => "fixture",
     screenshot: m.screenshot,

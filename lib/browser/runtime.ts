@@ -330,6 +330,16 @@ class BrowserRuntime {
     }
   }
 
+  // Capture the actual in-process handle, not just the logical session.
+  // A recover or reattach may replace it while storage is being queried.
+  observe(sessionId: string, organizationId: string) {
+    const handle = this.sessions.get(sessionId);
+    if (!handle || handle.organizationId !== organizationId) {
+      return null;
+    }
+    return () => this.sessions.get(sessionId) === handle;
+  }
+
   async close(sessionId: string): Promise<boolean> {
     const handle = this.sessions.get(sessionId);
     if (!handle) {
@@ -825,6 +835,21 @@ class BrowserRuntime {
     }
   }
 
+  // Apply one capture policy to live frames and persisted evidence.
+  private capture(page: AnyPage) {
+    return page.screenshot({
+      type: "png",
+      fullPage: false,
+      scale: "css",
+      timeout: 5000,
+      mask: [
+        page.locator(
+          'input[type=password], input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete*="cc-" i]'
+        ),
+      ],
+    });
+  }
+
   // Live frames stay in memory. Only explicit evidence requests write files.
   async frame(sessionId: string, organizationId: string) {
     const handle = this.handle(sessionId, organizationId);
@@ -832,17 +857,7 @@ class BrowserRuntime {
       return handle;
     }
     try {
-      const data = await handle.page.screenshot({
-        type: "png",
-        fullPage: false,
-        scale: "css",
-        timeout: 5000,
-        mask: [
-          handle.page.locator(
-            'input[type=password], input[autocomplete="one-time-code"], input[autocomplete^="cc-"]'
-          ),
-        ],
-      });
+      const data = await this.capture(handle.page);
       return { ok: true as const, data };
     } catch {
       return { ok: false as const, code: "frame_unavailable" };
@@ -873,7 +888,7 @@ class BrowserRuntime {
         directory,
         `${sessionId}-${Date.now()}-${safeLabel}.png`
       );
-      const buffer = await handle.page.screenshot({ fullPage: false });
+      const buffer = await this.capture(handle.page);
       await writeFile(path, buffer);
       return {
         ok: true,

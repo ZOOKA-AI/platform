@@ -89,6 +89,7 @@ export async function verifyCluster(db, database, systemId) {
     select current_database() = ${database} and current_user = 'ci'
       and session_user = 'ci' and current_setting('is_superuser') = 'on'
       and current_setting('server_version_num')::int / 10000 = 17
+      and extract(timezone from now()) = 0
       and inet_server_addr() is not null and inet_server_port() = 5432
       and pg_postmaster_start_time() > now() - interval '15 minutes'
       and not exists (select from pg_database where datdba <> current_user::regrole)

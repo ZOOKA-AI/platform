@@ -361,7 +361,7 @@ export function ToolExecutionCard({
             })}
         </div>
       )}
-      {status === "NEEDS_APPROVAL" && name === "runCode" && (
+      {!isReadonly && status === "NEEDS_APPROVAL" && name === "runCode" && (
         <RunCodeApprovalDetails input={part.input} />
       )}
       {!isReadonly && status === "NEEDS_APPROVAL" && approvalId && (

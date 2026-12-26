@@ -12,9 +12,16 @@ export const ANDROID_APP_URL =
   "https://github.com/ZOOKA-AI/platform/releases/download/android-latest/zooka-live.apk";
 
 export type NativeMessage =
-  | { type: "hello"; screen: boolean; version?: string; deviceCheck?: true }
+  | {
+      type: "hello";
+      screen: boolean;
+      screenDocument?: string;
+      version?: string;
+      deviceCheck?: true;
+    }
   | {
       type: "screen";
+      requestId?: string;
       state: "started" | "stopped" | "error";
       reason?: string;
       message?: string;
@@ -63,6 +70,9 @@ export function parseNativeMessage(data: unknown): NativeMessage | null {
     return {
       type: "hello",
       screen: message.screen === true,
+      ...(typeof message.screenDocument === "string"
+        ? { screenDocument: message.screenDocument }
+        : {}),
       ...(message.deviceCheck === true ? { deviceCheck: true as const } : {}),
       ...(typeof message.version === "string"
         ? { version: message.version }
@@ -78,6 +88,9 @@ export function parseNativeMessage(data: unknown): NativeMessage | null {
     return {
       type: "screen",
       state: message.state,
+      ...(typeof message.requestId === "string"
+        ? { requestId: message.requestId }
+        : {}),
       ...(typeof message.reason === "string" ? { reason: message.reason } : {}),
       ...(typeof message.message === "string"
         ? { message: message.message }
@@ -89,8 +102,8 @@ export function parseNativeMessage(data: unknown): NativeMessage | null {
 
 export interface NativeScreenBridge {
   hello(): void;
-  start(url: string, token: string): void;
-  stop(): void;
+  start(url: string, token: string, requestId: string): void;
+  stop(requestId: string): void;
   dispose(): void;
 }
 
@@ -113,8 +126,9 @@ export function createNativeScreenBridge(
     port.postMessage(JSON.stringify(payload));
   return {
     hello: () => post({ type: "hello" }),
-    start: (url, token) => post({ type: "screen:start", url, token }),
-    stop: () => post({ type: "screen:stop" }),
+    start: (url, token, requestId) =>
+      post({ type: "screen:start", url, token, requestId }),
+    stop: (requestId) => post({ type: "screen:stop", requestId }),
     dispose: () => {
       if (typeof port.removeEventListener === "function") {
         port.removeEventListener("message", listener);
@@ -127,62 +141,110 @@ export function createNativeScreenBridge(
 
 export type NativeScreenState = "idle" | "starting" | "active";
 
-/** One capture request, from token lookup through Android's final reply. */
+// Shared by every console mounted in this document, including client-side room changes.
+let nextRequest = 0;
+
+/** A console owns one room. Only Android's reply to its current request can enable stop. */
 export function createNativeScreenSession(
   port: NativePort,
   onMessage: (message: NativeMessage) => void,
   onState: (state: NativeScreenState) => void
 ) {
+  let documentId: string | undefined;
+  let current: string | undefined;
+  let sent = false;
+  let stopping = false;
+  let disposed = false;
   let state: NativeScreenState = "idle";
-  let generation = 0;
 
   function transition(next: NativeScreenState) {
-    generation++;
-    state = next;
-    onState(next);
+    if (next === "idle") {
+      current = undefined;
+      sent = false;
+      stopping = false;
+    }
+    if (next !== state) {
+      state = next;
+      onState(next);
+    }
   }
 
   const bridge = createNativeScreenBridge(port, (message) => {
-    if (message.type === "screen") {
-      if (message.state === "started") {
-        transition("active");
-      } else if (message.state === "stopped" || state !== "active") {
-        // An error can reject a duplicate start while capture continues.
+    if (message.type === "hello") {
+      if (documentId !== message.screenDocument) {
         transition("idle");
+        documentId = message.screenDocument;
       }
+      // Older apps cannot bind a reply to this document and room.
+      onMessage({ ...message, screen: message.screen && Boolean(documentId) });
+      return;
+    }
+    if (!sent || !current || message.requestId !== current) {
+      return;
+    }
+    if (message.state === "stopped") {
+      transition("idle");
+    } else if (stopping) {
+      return;
+    } else if (message.state === "started") {
+      transition("active");
+    } else if (state !== "active") {
+      transition("idle");
     }
     onMessage(message);
   });
 
+  function stop() {
+    if (!current || stopping) {
+      return;
+    }
+    if (!sent) {
+      // No Android work exists yet. A delayed token no longer owns this request.
+      transition("idle");
+      return;
+    }
+    stopping = true;
+    try {
+      bridge.stop(current);
+    } catch (error) {
+      stopping = false;
+      throw error;
+    }
+  }
+
   return {
     hello: bridge.hello,
     async start(load: () => Promise<{ url: string; token: string }>) {
-      if (state !== "idle") {
+      if (disposed || !documentId || current) {
         return;
       }
+      const request = `${documentId}:${++nextRequest}`;
+      current = request;
       transition("starting");
-      const request = generation;
       try {
         const target = await load();
-        if (generation === request) {
-          bridge.start(target.url, target.token);
+        if (current === request) {
+          sent = true;
+          bridge.start(target.url, target.token, request);
         }
       } catch (error) {
-        if (generation === request) {
+        if (current === request) {
           transition("idle");
           throw error;
         }
       }
     },
-    stop() {
-      // Invalidate both late successes and failures. Keep the stop control
-      // available until Android confirms capture has actually ended.
-      generation++;
-      bridge.stop();
-    },
+    stop,
     dispose() {
-      generation++;
-      bridge.dispose();
+      disposed = true;
+      try {
+        if (sent) {
+          stop();
+        }
+      } finally {
+        current = undefined;
+        bridge.dispose();
+      }
     },
   };
 }

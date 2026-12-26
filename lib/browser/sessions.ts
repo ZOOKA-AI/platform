@@ -586,55 +586,11 @@ export async function controlSession(input: {
   }
 
   if (input.action === "stop") {
-    const { organizationId } = input.caller;
-    const { sessionId } = input;
-    // Revoke admission before attempting any remote cleanup. A failed
-    // connection is not proof that Chromium actually terminated.
-    await runDb(() =>
-      update(
-        organizationId,
-        sessionId,
-        {
-          status: "stopping",
-          controlHolder: "agent",
-          lastError: "termination_unconfirmed",
-        },
-        status
-      )
+    const { confirmed, stopped } = await terminateSession(
+      session,
+      "stopped",
+      runDb
     );
-    const confirmed = await (async () => {
-      if (
-        status === "created" &&
-        !session.startedAt &&
-        !browserRuntime().has(sessionId, organizationId)
-      ) {
-        return true;
-      }
-      const attached = await ensureLiveBrowser({
-        sessionId,
-        organizationId,
-        lookupBinding: () =>
-          runDb(() => sessionTarget(organizationId, sessionId)),
-      });
-      return attached.ok && (await browserRuntime().close(sessionId)) === true;
-    })().catch(() => false);
-    const stopped = await runDb(async () => {
-      const row = await update(
-        organizationId,
-        sessionId,
-        confirmed
-          ? { status: "stopped", endedAt: new Date(), lastError: null }
-          : { status: "stopping", lastError: "termination_unconfirmed" },
-        "stopping"
-      );
-      await appendEvent({
-        organizationId,
-        sessionId,
-        kind: confirmed ? "session_stopped" : "cleanup_pending",
-        actor: "human",
-      });
-      return row;
-    });
     if (!confirmed) {
       throw new BrowserControlError("termination_unconfirmed");
     }
@@ -1083,25 +1039,80 @@ export async function markBroken(
   return updated;
 }
 
+async function terminateSession(
+  session: typeof schemaBrowserSession.$inferSelect,
+  endState: "expired" | "stopped",
+  runDb: BrowserDbPhase
+) {
+  const { organizationId, id: sessionId, status } = session;
+  // Revoke admission before attempting any remote cleanup. A failed
+  // connection is not proof that Chromium actually terminated.
+  await runDb(() =>
+    update(
+      organizationId,
+      sessionId,
+      {
+        status: "stopping",
+        controlHolder: "agent",
+        lastError: "termination_unconfirmed",
+      },
+      status
+    )
+  );
+  const confirmed = await (async () => {
+    if (
+      status === "created" &&
+      !session.startedAt &&
+      !browserRuntime().has(sessionId, organizationId)
+    ) {
+      return true;
+    }
+    const attached = await ensureLiveBrowser({
+      sessionId,
+      organizationId,
+      lookupBinding: () =>
+        runDb(() => sessionTarget(organizationId, sessionId)),
+    });
+    return attached.ok && (await browserRuntime().close(sessionId)) === true;
+  })().catch(() => false);
+  const stopped = await runDb(async () => {
+    const row = await update(
+      organizationId,
+      sessionId,
+      confirmed
+        ? { status: endState, endedAt: new Date(), lastError: null }
+        : { status: "stopping", lastError: "termination_unconfirmed" },
+      "stopping"
+    );
+    await appendEvent({
+      organizationId,
+      sessionId,
+      kind: confirmed
+        ? endState === "expired"
+          ? "session_expired"
+          : "session_stopped"
+        : "cleanup_pending",
+      actor: endState === "expired" ? "system" : "human",
+    });
+    return row;
+  });
+  return { confirmed, stopped };
+}
+
 export async function expireSession(
   organizationId: string,
   sessionId: string,
   runDb: BrowserDbPhase = currentDbPhase
 ) {
-  await browserRuntime().close(sessionId);
-  return runDb(async () => {
-    const expired = await update(organizationId, sessionId, {
-      status: "expired",
-      endedAt: new Date(),
-    });
-    await appendEvent({
-      organizationId,
-      sessionId,
-      kind: "session_expired",
-      actor: "system",
-    });
-    return expired;
-  });
+  const session = await runDb(() => getSession(organizationId, sessionId));
+  if (
+    !session ||
+    isTerminal(session.status) ||
+    new Date(session.expiresAt).getTime() > Date.now()
+  ) {
+    return session;
+  }
+  return (await terminateSession(session, "expired", runDb)).stopped;
 }
 
 /** Sweep sessions whose time is up. Called by the worker tick and by the console load. */
@@ -1115,12 +1126,28 @@ export async function expireDueSessions(
       and(
         eq(schemaBrowserSession.organizationId, organizationId),
         lt(schemaBrowserSession.expiresAt, new Date()),
-        sql`${schemaBrowserSession.status} NOT IN ('stopped','stopping','expired','failed')`
+        sql`${schemaBrowserSession.status} NOT IN ('stopped','expired','failed')`,
+        sql`(${schemaBrowserSession.status} <> 'stopping' OR ${schemaBrowserSession.lastSeenAt} < now() - interval '30 seconds')`
       )
     )
+    .orderBy(asc(schemaBrowserSession.lastSeenAt))
     .limit(20);
+  let expired = 0;
   for (const row of due) {
-    await expireSession(organizationId, row.id);
+    try {
+      if ((await expireSession(organizationId, row.id))?.status === "expired") {
+        expired++;
+      }
+    } catch (error) {
+      if (
+        !(
+          error instanceof BrowserControlError &&
+          error.code === "session_changed"
+        )
+      ) {
+        throw error;
+      }
+    }
   }
-  return due.length;
+  return expired;
 }

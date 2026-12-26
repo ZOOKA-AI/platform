@@ -34,6 +34,7 @@ async function deleteTrailingMessagesImpl({ id }: { id: string }) {
     chatId: message.chatId,
     timestamp: message.createdAt,
     organizationId: context.organizationId,
+    userId: context.user.id,
   });
 }
 
