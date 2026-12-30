@@ -13,16 +13,17 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { parseEnv } from "node:util";
 
 const root = new URL("../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
 
-function readKey() {
+async function readKey() {
   const envFile = new URL(".env.local", root);
   let encoded = process.env.BRAND_SEAL_KEY;
   if (encoded === undefined && existsSync(envFile)) {
-    encoded = parseEnv(read(".env.local")).BRAND_SEAL_KEY;
+    const { parseEnv } = await import("node:util");
+    const parse = parseEnv ?? (await import("dotenv")).parse;
+    encoded = parse(read(".env.local")).BRAND_SEAL_KEY;
   }
   const key = decode(encoded?.trim());
   if (key?.length !== 32) {
@@ -100,7 +101,7 @@ function readIdentity(key) {
 }
 
 try {
-  const key = readKey();
+  const key = await readKey();
   let identity;
   try {
     identity = readIdentity(key);
