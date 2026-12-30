@@ -46,6 +46,15 @@ export async function POST(
   if (!context || context.user.type !== "regular") {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (
+    request.headers.get("x-displayed-organization-id") !==
+    context.organizationId
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409 }
+    );
+  }
   const runDb = integrationDbPhases({ organizationId: context.organizationId, userId: context.user.id });
   const entitlements = await getWorkspaceEntitlements(context.organizationId, runDb);
   if (!entitlements.canConnectIntegrations) {

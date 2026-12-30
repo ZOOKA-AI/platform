@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireWorkspaceRole } from "@/lib/auth/workspace";
@@ -7,6 +8,7 @@ import { WORKSPACE_NAME_MAX, WORKSPACE_NAME_MIN } from "@/lib/workspace-name";
 
 const renameSchema = z.object({
   name: z.string().trim().min(WORKSPACE_NAME_MIN).max(WORKSPACE_NAME_MAX),
+  displayedOrganizationId: z.string().optional(),
 });
 
 async function PATCHImpl(request: Request) {
@@ -32,6 +34,20 @@ async function PATCHImpl(request: Request) {
         error: `Name must be between ${WORKSPACE_NAME_MIN} and ${WORKSPACE_NAME_MAX} characters`,
       },
       { status: 400 }
+    );
+  }
+
+  // The displayed workspace is a precondition, not an authorization source.
+  // Never silently fall back to another membership after a stale selection.
+  const selectedWorkspace = (await cookies()).get("active-workspace")?.value;
+  if (
+    parsed.data.displayedOrganizationId !== context.organizationId ||
+    (selectedWorkspace !== undefined &&
+      selectedWorkspace !== context.organizationId)
+  ) {
+    return NextResponse.json(
+      { error: "workspace_selection_changed" },
+      { status: 409, headers: { "Cache-Control": "no-store" } }
     );
   }
 

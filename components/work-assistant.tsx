@@ -79,6 +79,29 @@ export function WorkAssistantOverview({
             : "Choose a starting point or write your own request. Actual tool results and sources appear in the conversation."}
         </p>
       </div>
+      <nav className="flex flex-wrap gap-3 text-sm">
+        <Link
+          className="underline"
+          href="/workspace/home#super-agent"
+          prefetch={false}
+        >
+          {isArabic ? "خريطة الوكيل" : "Agent workspace"}
+        </Link>
+        <Link
+          className="underline"
+          href="/workspace/agent-browser-planner"
+          prefetch={false}
+        >
+          {isArabic ? "المتصفح وخطة العمل" : "Browser and plan"}
+        </Link>
+        <Link
+          className="underline"
+          href="/workspace/commander"
+          prefetch={false}
+        >
+          {isArabic ? "مراجعة المهام" : "Review tasks"}
+        </Link>
+      </nav>
       <div className="grid gap-3 sm:grid-cols-3">
         {presets[lang].map((preset, index) => (
           <Button

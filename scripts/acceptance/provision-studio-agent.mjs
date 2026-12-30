@@ -45,6 +45,7 @@ const created = await context.request.post(`${BASE}/api/workspace/projects`, {
   data: {
     name: `Studio proof ${Date.now().toString().slice(-6)}`,
     summary: "Studio customer path",
+    displayedOrganizationId: orgId,
   },
 });
 const body = await created.json().catch(() => ({}));

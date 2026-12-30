@@ -47,6 +47,10 @@ async function GETHandler(request: Request) {
   if (!caller) {
     return unauthorized();
   }
+  const displayed = request.headers.get("x-displayed-workspace");
+  if (displayed !== null && displayed !== callerOrganizationId(caller)) {
+    return json({ error: "workspace_changed" }, 409);
+  }
 
   const query = validateQuery(
     request,
@@ -86,6 +90,10 @@ async function POSTHandler(request: Request) {
   const caller = await resolveCaller(request);
   if (!caller) {
     return unauthorized();
+  }
+  const displayed = request.headers.get("x-displayed-workspace");
+  if (displayed !== null && displayed !== callerOrganizationId(caller)) {
+    return json({ error: "workspace_changed" }, 409);
   }
 
   if (!canManage(caller)) {

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   billing: vi.fn(),
   retrieve: vi.fn(),
   create: vi.fn(),
+  selectedWorkspace: vi.fn(),
 }));
 
 vi.mock("@/lib/saas/commercial-launch", () => ({
@@ -26,7 +27,7 @@ vi.mock("@/lib/affiliate", () => ({
   normalizeCode: () => null,
 }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined }),
+  cookies: async () => ({ get: () => mocks.selectedWorkspace() }),
 }));
 vi.mock("@/lib/saas/stripe-setup", () => ({
   resolveWebhookSecret: mocks.secret,
@@ -40,11 +41,16 @@ vi.mock("@/lib/saas/stripe", () => ({
 
 import { POST } from "@/app/(chat)/api/billing/checkout/route";
 
-const checkout = () =>
+const checkout = (displayedOrganizationId: string | null = "org-test") =>
   POST(
     new Request("https://example.test/api/billing/checkout", {
       method: "POST",
-      body: JSON.stringify({ plan: "pro" }),
+      body: JSON.stringify({
+        plan: "pro",
+        ...(displayedOrganizationId === null
+          ? {}
+          : { displayedOrganizationId }),
+      }),
     })
   );
 
@@ -89,4 +95,25 @@ test("confirmed stale subscription permits a new checkout", async () => {
   });
   expect((await checkout()).status).toBe(200);
   expect(mocks.create).toHaveBeenCalledOnce();
+});
+
+test.each(["other-org", null])(
+  "refuses mismatched or missing displayed workspace before setup and checkout (%s)",
+  async (displayedOrganizationId) => {
+    const response = await checkout(displayedOrganizationId);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: "workspace_selection_changed",
+    });
+    expect(mocks.secret).not.toHaveBeenCalled();
+    expect(mocks.billing).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  }
+);
+test("refuses an expired explicit workspace before setup or checkout", async () => {
+  mocks.selectedWorkspace.mockReturnValue({ value: "expired-org" });
+  expect((await checkout()).status).toBe(409);
+  expect(mocks.secret).not.toHaveBeenCalled();
+  expect(mocks.billing).not.toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
 });

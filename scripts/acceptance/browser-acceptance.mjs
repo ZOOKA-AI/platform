@@ -16,7 +16,17 @@ const check = (label, ok, detail = "") => {
   );
 };
 
-const site = await startTestSite(4517);
+const observed = new Set();
+const site = await startTestSite(4517, observed);
+async function effect(signal) {
+  for (let retry = 0; retry < 30; retry++) {
+    if (observed.has(signal)) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
 const browser = await chromium.launch();
 const context = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await context.newPage();
@@ -167,9 +177,23 @@ try {
     takeover2.body.session?.controlHolder === "human",
     String(takeover2.body.session?.controlHolder)
   );
+  const heldFrame = await context.request.get(
+    `${BASE}/api/workspace/browser/sessions/${sessionId}/frame`,
+    { maxRedirects: 0 }
+  );
+  const generation = heldFrame.headers()["x-browser-generation"];
+  check(
+    "input is tied to a live frame",
+    heldFrame.status() === 200 && Boolean(generation)
+  );
+  const frameHeaders = { "x-browser-generation": generation ?? "" };
   const click = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "click", x: 100, y: 30 } }
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "click", x: 100, y: 30 },
+    }
   );
   check(
     "a click at a coordinate reaches the live page",
@@ -177,27 +201,13 @@ try {
       String(click.body.session?.currentUrl ?? "").includes("/second"),
     `${click.status} ${click.body.session?.currentUrl ?? click.body.error}`
   );
-  const typed = await api(
-    `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "type", text: "مرحبا" } }
-  );
-  check(
-    "keystrokes reach the live page",
-    typed.status === 200 && typed.body.executed === "type",
-    `${typed.status} ${typed.body.error ?? "ok"}`
-  );
-  const scrolled = await api(
-    `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "scroll", deltaY: 400 } }
-  );
-  check(
-    "scrolling reaches the live page",
-    scrolled.status === 200,
-    `${scrolled.status} ${scrolled.body.error ?? "ok"}`
-  );
   const navigated = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "navigate", url: SITE } }
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "navigate", url: SITE },
+    }
   );
   check(
     "navigation by the person reaches the live page",
@@ -206,6 +216,34 @@ try {
     `${navigated.status}`
   );
 
+  const typed = await api(
+    `/api/workspace/browser/sessions/${sessionId}/input`,
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "type", text: "مرحبا" },
+    }
+  );
+  check(
+    "keystrokes reach the live page",
+    typed.status === 200 &&
+      typed.body.executed === "type" &&
+      (await effect("/fixture-typed")),
+    `${typed.status} ${typed.body.error ?? "ok"}`
+  );
+  const scrolled = await api(
+    `/api/workspace/browser/sessions/${sessionId}/input`,
+    {
+      method: "POST",
+      headers: frameHeaders,
+      data: { kind: "scroll", deltaY: 400 },
+    }
+  );
+  check(
+    "scrolling reaches the live page",
+    scrolled.status === 200 && (await effect("/fixture-scrolled")),
+    `${scrolled.status} ${scrolled.body.error ?? "ok"}`
+  );
   // 6c. while the agent holds control, human input is refused rather than interleaved
   await api(`/api/workspace/browser/sessions/${sessionId}/control`, {
     method: "POST",
@@ -213,7 +251,7 @@ try {
   });
   const refusedInput = await api(
     `/api/workspace/browser/sessions/${sessionId}/input`,
-    { method: "POST", data: { kind: "type", text: "x" } }
+    { method: "POST", headers: frameHeaders, data: { kind: "type", text: "x" } }
   );
   check(
     "human input is refused while the agent holds control",
@@ -222,7 +260,8 @@ try {
     `${refusedInput.status} ${refusedInput.body.error}`
   );
 
-  // 6d. a row that claims to be alive with no browser is reported broken, then recovered for real
+  // 6d. Replace a running tab on explicit recovery. The isolated CDP test
+  // separately interrupts an actual connection and verifies reattachment.
   const broke = await api(
     `/api/workspace/browser/sessions/${sessionId}/control`,
     { method: "POST", data: { action: "take_over" } }
@@ -232,15 +271,15 @@ try {
     broke.status === 200,
     String(broke.body.session?.status ?? broke.body.error)
   );
-  await fetch("http://127.0.0.1:4517/").catch(() => undefined);
   const recovered = await api(
     `/api/workspace/browser/sessions/${sessionId}/recover`,
     { method: "POST", data: {} }
   );
   check(
-    "a recovery request relaunches a browser on the same record",
+    "recovery pauses the fresh browser until explicit takeover",
     recovered.status === 200 &&
-      String(recovered.body.session?.status ?? "").includes("taken_over"),
+      recovered.body.session?.status === "paused" &&
+      recovered.body.session?.controlHolder === "agent",
     `${recovered.status} ${recovered.body.error ?? recovered.body.session?.status}`
   );
   const afterRecovery = await api(
@@ -250,6 +289,17 @@ try {
     "the recovered session is live again, not a stale frame",
     afterRecovery.body.runtime?.live === true,
     `live=${afterRecovery.body.runtime?.live}`
+  );
+
+  const newFrame = await context.request.get(
+    `${BASE}/api/workspace/browser/sessions/${sessionId}/frame`,
+    { maxRedirects: 0 }
+  );
+  check(
+    "the recovered tab serves a distinct generation",
+    newFrame.status() === 200 &&
+      Boolean(newFrame.headers()["x-browser-generation"]) &&
+      newFrame.headers()["x-browser-generation"] !== generation
   );
 
   // 7. stop: the browser really closes
@@ -268,7 +318,8 @@ try {
   );
   check(
     "after stop no frame is served, so no stale live view",
-    frameAfterStop.status() === 409,
+    frameAfterStop.status() === 410 &&
+      (await frameAfterStop.json()).error === "session_ended",
     `status ${frameAfterStop.status()}`
   );
 
@@ -344,12 +395,8 @@ try {
     anonymous.status() === 307 || anonymous.status() === 401,
     `status ${anonymous.status()}`
   );
-} catch (error) {
-  check(
-    "browser acceptance run completed without throwing",
-    false,
-    String(error).slice(0, 240)
-  );
+} catch {
+  check("browser acceptance run completed without throwing", false);
 } finally {
   await browser.close();
   site.close();
@@ -357,3 +404,6 @@ try {
 
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY ${passed}/${results.length} passed`);
+if (!results.length || passed !== results.length) {
+  process.exitCode = 1;
+}

@@ -1,8 +1,11 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { ArrowDownIcon } from "lucide-react";
+import { Fragment } from "react";
 import { useMessages } from "@/hooks/use-messages";
+import { lastBrowserTask } from "@/lib/browser/task-view";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
+import { TaskBrowserPanel } from "./agent/task-browser-panel";
 import { useDataStream } from "./data-stream-provider";
 import { Greeting } from "./greeting";
 import { PreviewMessage, ThinkingMessage } from "./message";
@@ -57,6 +60,7 @@ function PureMessages({
   });
 
   useDataStream();
+  const browser = isReadonly ? null : lastBrowserTask(messages);
 
   return (
     <div className="relative min-h-0 flex-1 bg-transparent">
@@ -87,29 +91,40 @@ function PureMessages({
           )}
 
           {messages.map((message, index) => (
-            <PreviewMessage
-              addToolApprovalResponse={addToolApprovalResponse}
-              chatId={chatId}
-              isLoading={
-                status === "streaming" && messages.length - 1 === index
-              }
-              isReadonly={isReadonly}
-              key={message.id}
-              message={message}
-              onRetryDraft={
-                status === "ready" && !isReadonly ? onRetryDraft : undefined
-              }
-              regenerate={regenerate}
-              requiresScrollPadding={
-                hasSentMessage && index === messages.length - 1
-              }
-              setMessages={setMessages}
-              vote={
-                votes
-                  ? votes.find((vote) => vote.messageId === message.id)
-                  : undefined
-              }
-            />
+            <Fragment key={message.id}>
+              <PreviewMessage
+                addToolApprovalResponse={addToolApprovalResponse}
+                chatId={chatId}
+                isLoading={
+                  status === "streaming" && messages.length - 1 === index
+                }
+                isReadonly={isReadonly}
+                message={message}
+                onRetryDraft={
+                  status === "ready" && !isReadonly ? onRetryDraft : undefined
+                }
+                regenerate={regenerate}
+                requiresScrollPadding={
+                  hasSentMessage && index === messages.length - 1
+                }
+                setMessages={setMessages}
+                vote={
+                  votes
+                    ? votes.find((vote) => vote.messageId === message.id)
+                    : undefined
+                }
+              />
+              {browser?.messageId === message.id && (
+                <TaskBrowserPanel
+                  key={browser.sessionId}
+                  lang={lang}
+                  sessionId={browser.sessionId}
+                  streaming={
+                    status === "streaming" && index === messages.length - 1
+                  }
+                />
+              )}
+            </Fragment>
           ))}
 
           {status === "submitted" &&

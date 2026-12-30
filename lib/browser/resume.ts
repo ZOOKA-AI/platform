@@ -23,14 +23,36 @@ export type ResumeOutcome =
   | { ok: false; code: string; message: string };
 
 /** Make sure this session has a live browser in the current process. */
-export async function ensureLiveBrowser(input: {
-  sessionId: string;
-  organizationId: string;
-  preferredUrl?: string;
-}): Promise<ResumeOutcome> {
-  const runtime = browserRuntime();
-  if (runtime.has(input.sessionId, input.organizationId)) {
-    return { ok: true, adopted: "already_live" };
+export async function ensureLiveBrowser(
+  input: {
+    sessionId: string;
+    organizationId: string;
+    lookupBinding?: () => Promise<string | null>;
+  },
+  runtime = browserRuntime()
+): Promise<ResumeOutcome> {
+  const stillCurrent = runtime.observe(input.sessionId, input.organizationId);
+  if (stillCurrent) {
+    const expected = await input.lookupBinding?.();
+    // A slow read of the old binding must never take down a replacement.
+    if (!stillCurrent()) {
+      return {
+        ok: false,
+        code: "session_changed",
+        message: "Browser replaced during lookup",
+      };
+    }
+    if (runtime.has(input.sessionId, input.organizationId, expected ?? null)) {
+      return { ok: true, adopted: "already_live" };
+    }
+    // An uncommitted recovery may already own the in-memory handle.
+    // A stale database snapshot cannot authorize destructive cleanup.
+    runtime.forgetClosed(input.sessionId, input.organizationId);
+    return {
+      ok: false,
+      code: "session_changed",
+      message: "Browser session changed",
+    };
   }
   const endpoint = resumableEndpoint();
   if (!endpoint) {
@@ -45,7 +67,7 @@ export async function ensureLiveBrowser(input: {
     input.sessionId,
     input.organizationId,
     endpoint,
-    input.preferredUrl
+    input.lookupBinding
   );
   if (result.ok === false) {
     return { ok: false, code: result.code, message: result.message };

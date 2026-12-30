@@ -15,6 +15,7 @@ interface Status {
 
 export function OAuthConnectionControl({
   provider,
+  displayedOrganizationId,
   label,
   tokenHint,
   canManage,
@@ -22,6 +23,7 @@ export function OAuthConnectionControl({
   allowToken = true,
 }: {
   provider: "github" | "vercel" | "x" | "meta" | "linkedin";
+  displayedOrganizationId: string;
   label: string;
   tokenHint: string;
   canManage: boolean;
@@ -65,6 +67,7 @@ export function OAuthConnectionControl({
         status?.credentialSource === "workspace" ? "?credential=workspace" : "";
       const response = await fetch(`/api/integrations/${provider}${target}`, {
         method: "DELETE",
+        headers: { "x-displayed-organization-id": displayedOrganizationId },
       });
       if (!response.ok) {
         setError(
@@ -97,7 +100,10 @@ export function OAuthConnectionControl({
     try {
       const response = await fetch(`/api/integrations/${provider}/token`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "x-displayed-organization-id": displayedOrganizationId,
+        },
         body: JSON.stringify({ token }),
       });
       const data = (await response.json()) as {
@@ -108,6 +114,10 @@ export function OAuthConnectionControl({
       };
       if (!response.ok) {
         const messages: Record<string, { ar: string; en: string }> = {
+          workspace_selection_changed: {
+            ar: "تغيرت مساحة العمل. حدّث الصفحة قبل المتابعة.",
+            en: "Workspace changed. Refresh before continuing.",
+          },
           token_rejected: {
             ar: "التوكن مرفوض من المزوّد. تأكد من الصلاحيات.",
             en: "The provider rejected the token. Check its scopes.",

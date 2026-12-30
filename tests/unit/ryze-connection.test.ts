@@ -61,11 +61,20 @@ function probe() {
 }
 
 function connect(provider = "ryze") {
-  return POST(new Request(`https://app.example.test/api/integrations/${provider}/token`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ token: original, workspaceId: "untrusted-other-workspace" }),
-  }), { params: Promise.resolve({ provider }) });
+  return POST(
+    new Request(`https://app.example.test/api/integrations/${provider}/token`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-displayed-organization-id": workspaceId,
+      },
+      body: JSON.stringify({
+        token: original,
+        workspaceId: "untrusted-other-workspace",
+      }),
+    }),
+    { params: Promise.resolve({ provider }) }
+  );
 }
 
 function expectNoCredentials(payload: unknown) {

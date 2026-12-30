@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { GlobalSiteComponents } from "@/components/global-site-components";
+import { PwaInstallProvider } from "@/components/pwa-install";
 import { PwaRegister } from "@/components/pwa-register";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -137,7 +138,9 @@ export default async function RootLayout({
         >
           <TooltipProvider>
             <Toaster position="top-center" />
-            <SessionProvider>{children}</SessionProvider>
+            <PwaInstallProvider>
+              <SessionProvider>{children}</SessionProvider>
+            </PwaInstallProvider>
             <PwaRegister />
             <GlobalSiteComponents year={SITE_YEAR} />
           </TooltipProvider>

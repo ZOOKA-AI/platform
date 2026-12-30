@@ -21,6 +21,7 @@ import {
 } from "@/components/marketing/showcase";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { TaskTemplates } from "@/components/marketing/task-templates";
+import { AppOptions } from "@/components/pwa-install";
 import { SocialIconRow } from "@/components/social-icon-row";
 import { VideoStream } from "@/components/tv/video-stream";
 import { planFeatures } from "@/lib/billing/entitlements";
@@ -291,6 +292,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
                 "Write a real task from your work. Try it free, no sign-up."
               )}
             </p>
+            <AppOptions lang={lang} />
           </div>
 
           <div className="relative mx-auto w-full max-w-6xl px-5 pb-6">

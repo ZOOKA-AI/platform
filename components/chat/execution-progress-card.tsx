@@ -10,6 +10,7 @@ import {
   TaskStatusHttpError,
   type TaskStatusPollState,
 } from "@/lib/agents/task-status-polling";
+import { executionStagePresentation } from "@/lib/chat/status-presentation";
 
 const STAGES: ReadonlySet<string> = new Set([
   "queued",
@@ -86,7 +87,7 @@ export function ExecutionProgressCard({
 
   const detailsLink = (
     <a
-      className="text-muted-foreground text-[11px] underline"
+      className="text-muted-foreground inline-flex min-h-11 w-fit items-center text-xs underline underline-offset-2"
       href={`/workspace/commander?task=${encodeURIComponent(taskId)}`}
     >
       {t === "ar"
@@ -109,11 +110,14 @@ export function ExecutionProgressCard({
             ? "تعذّر قراءة حالة المهمة. حالة التنفيذ غير مؤكدة."
             : "Could not read the task state. Execution status is unverified.";
     return (
-      <div className="text-muted-foreground flex flex-col gap-1 rounded-md border p-2 text-xs">
+      <div
+        className="text-muted-foreground flex min-w-0 flex-col gap-1 rounded-xl border p-3 text-xs"
+        dir={t === "ar" ? "rtl" : "ltr"}
+      >
         <span role="status">{message}</span>
         {state.kind === "unavailable" && (
           <button
-            className="w-fit rounded border px-2 py-1 underline"
+            className="min-h-11 w-fit rounded-md border px-3 underline"
             onClick={() => setAttempt((n) => n + 1)}
             type="button"
           >
@@ -126,22 +130,29 @@ export function ExecutionProgressCard({
   }
 
   const detail = state.value;
-  const live = !isTerminalStage(detail.progress.stage);
+  const stage = detail.progress.stage;
+  const live = !isTerminalStage(stage);
+  const label = executionStagePresentation(
+    stage,
+    detail.progress.evidenceVerified === true,
+    t
+  );
 
   return (
-    <div className="flex flex-col gap-1 rounded-md border p-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge
-          variant={
-            detail.progress.stage === "failed" ? "destructive" : "secondary"
-          }
-        >
-          {detail.progress.stage}
+    <div
+      className="flex min-w-0 flex-col gap-2 rounded-xl border p-3 text-xs"
+      dir={t === "ar" ? "rtl" : "ltr"}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-2" role="status">
+        <Badge variant={stage === "failed" ? "destructive" : "secondary"}>
+          {label}
         </Badge>
-        <span>{detail.line}</span>
+        <span className="min-w-0 break-words" dir="auto">
+          {detail.line}
+        </span>
         {live ? (
           <span className="text-muted-foreground">
-            {t === "ar" ? "(يُحدَّث)" : "(live)"}
+            {t === "ar" ? "متابعة الحالة" : "Status updates"}
           </span>
         ) : null}
       </div>

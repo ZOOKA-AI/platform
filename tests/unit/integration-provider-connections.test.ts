@@ -47,7 +47,9 @@ const workspace = {
 
 function call(handler: typeof GET | typeof DELETE, provider: string) {
   return handler(
-    new Request(`https://app.example.test/api/integrations/${provider}`),
+    new Request(`https://app.example.test/api/integrations/${provider}`, {
+      headers: { "x-displayed-organization-id": workspace.organizationId },
+    }),
     {
       params: Promise.resolve({ provider }),
     }
@@ -161,7 +163,10 @@ describe("personal integration provider status and disconnection", () => {
     const response = await DELETE(
       new Request(
         "https://app.example.test/api/integrations/vercel?credential=workspace",
-        { method: "DELETE" }
+        {
+          method: "DELETE",
+          headers: { "x-displayed-organization-id": workspace.organizationId },
+        }
       ),
       { params: Promise.resolve({ provider: "vercel" }) }
     );
@@ -179,7 +184,12 @@ describe("personal integration provider status and disconnection", () => {
       DELETE(
         new Request(
           "https://app.example.test/api/integrations/vercel?credential=workspace",
-          { method: "DELETE" }
+          {
+            method: "DELETE",
+            headers: {
+              "x-displayed-organization-id": workspace.organizationId,
+            },
+          }
         ),
         { params: Promise.resolve({ provider: "vercel" }) }
       );
@@ -332,4 +342,27 @@ describe("personal integration provider status and disconnection", () => {
       );
     }
   });
+});
+
+test("wrong or missing displayed workspace refuses disconnect without changing either store", async () => {
+  for (const displayed of [undefined, "workspace-b"]) {
+    const headers = new Headers();
+    if (displayed) {
+      headers.set("x-displayed-organization-id", displayed);
+    }
+    const result = await DELETE(
+      new Request("https://app.example.test/api/integrations/vercel", {
+        method: "DELETE",
+        headers,
+      }),
+      { params: Promise.resolve({ provider: "vercel" }) }
+    );
+    expect(result.status).toBe(409);
+    expect(await result.json()).toEqual({
+      error: "workspace_selection_changed",
+    });
+  }
+  expect(disconnectIntegration).not.toHaveBeenCalled();
+  expect(deleteOAuthConnection).not.toHaveBeenCalled();
+  expect(transaction).not.toHaveBeenCalled();
 });

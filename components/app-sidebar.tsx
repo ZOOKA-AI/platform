@@ -20,6 +20,7 @@ import { useBilling } from "@/components/billing-provider";
 import { ZookaLogoV2 } from "@/components/brand/zooka-logo";
 import { PlusIcon, TrashIcon } from "@/components/icons";
 import { ManageAccountButton } from "@/components/manage-account-button";
+import { AppOptions } from "@/components/pwa-install";
 import { RenameWorkspaceDialog } from "@/components/rename-workspace-dialog";
 import {
   getChatHistoryPaginationKey,
@@ -455,6 +456,7 @@ export function AppSidebar({
               onNavigate={() => setOpenMobile(false)}
             />
             <ManageAccountButton className="w-full" />
+            <AppOptions lang={lang} />
           </div>
           <SidebarHistory isArabic={lang === "ar"} user={user} />
         </SidebarContent>

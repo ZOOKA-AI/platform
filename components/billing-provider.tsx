@@ -14,6 +14,7 @@ export interface BillingState {
   lang: Lang;
   isGuest: boolean;
   organizationId: string | null;
+  userId?: string;
   workspaceRole?: WorkspaceNavigationRole;
   isSubscribed: boolean;
   canConnectIntegrations: boolean;

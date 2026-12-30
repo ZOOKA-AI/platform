@@ -94,20 +94,34 @@ describe("named GitHub probe task propagation", () => {
       instruction: "Check access to the repository",
       payload,
     };
-    expect((await POST(request(body))).status).toBe(201);
+    expect(
+      (await POST(request({ ...body, displayedOrganizationId: "org-a" })))
+        .status
+    ).toBe(201);
     expect(state.created.at(-1)).toMatchObject({
       organizationId: ORG,
       actorUserId: USER,
       payload,
     });
     expect(
-      (await POST(request({ ...body, payload: { ...payload, token: "x" } })))
-        .status
+      (
+        await POST(
+          request({
+            ...body,
+            displayedOrganizationId: "org-a",
+            payload: { ...payload, token: "x" },
+          })
+        )
+      ).status
     ).toBe(400);
     expect(
       (
         await POST(
-          request({ ...body, payload: { ...payload, secretName: "bad-name" } })
+          request({
+            ...body,
+            displayedOrganizationId: "org-a",
+            payload: { ...payload, secretName: "bad-name" },
+          })
         )
       ).status
     ).toBe(400);

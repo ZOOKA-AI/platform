@@ -140,6 +140,7 @@ export async function GET(request: Request) {
   );
   return NextResponse.json(
     {
+      displayedOrganizationId: context.organizationId,
       canTest: true,
       scope: "user",
       stored: {

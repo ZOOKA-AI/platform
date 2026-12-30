@@ -11,6 +11,7 @@ const RECOVERY_ID = "00000000-0000-4000-8000-000000000003";
 const CRON_TEST_TOKEN = "test-only-cron-secret-value";
 
 const {
+  checkStaleApprovals,
   checkStuckTasks,
   enqueueDailyEvolution,
   evolutionWorkspaces,
@@ -18,6 +19,7 @@ const {
   runOwnedTask,
   runScheduler,
 } = vi.hoisted(() => ({
+  checkStaleApprovals: vi.fn(),
   checkStuckTasks: vi.fn(),
   enqueueDailyEvolution: vi.fn(),
   evolutionWorkspaces: vi.fn(),
@@ -33,7 +35,10 @@ vi.mock("@/lib/evolution/daily-trigger", () => ({
   findPreviousPendingEvolution,
 }));
 // The stuck-task owner alert has its own tests; here it must not add log lines.
-vi.mock("@/lib/ops/owner-alerts", () => ({ checkStuckTasks }));
+vi.mock("@/lib/ops/owner-alerts", () => ({
+  checkStaleApprovals,
+  checkStuckTasks,
+}));
 vi.mock("@/lib/agents/scheduler", () => ({
   runScheduler,
   schedulerConfig: () => ({ batchSize: 5 }),
@@ -57,6 +62,7 @@ beforeEach(() => {
   evolutionWorkspaces.mockReturnValue([ORGANIZATION_ID]);
   enqueueDailyEvolution.mockResolvedValue([]);
   findPreviousPendingEvolution.mockResolvedValue([]);
+  checkStaleApprovals.mockResolvedValue({ status: "ok", count: 0 });
   checkStuckTasks.mockResolvedValue(0);
   runScheduler.mockResolvedValue({ ran: true });
 });
@@ -146,6 +152,16 @@ describe("scheduler run log", () => {
       outcome: "error",
       error: "scheduler_failed",
       phase: "queue_pass",
+    });
+  });
+
+  it("reports unverified approval monitoring without failing unrelated work", async () => {
+    checkStaleApprovals.mockResolvedValue({ status: "failed", count: null });
+    const response = await GET(cronRequest());
+    expect(response.status).toBe(200);
+    expect(runScheduler).toHaveBeenCalledOnce();
+    expect(JSON.parse(logs[0])).toMatchObject({
+      approvalCheck: { status: "failed", count: null },
     });
   });
 

@@ -48,19 +48,25 @@ async function main() {
         perOrganizationLimit: config.scheduler.perWorkspaceLimit,
         tool: process.env.SCHEDULER_TOOL || undefined,
       });
+      const { checkStaleApprovals } = await import(
+        "../../lib/ops/owner-alerts"
+      );
+      const approvalCheck = await checkStaleApprovals();
       // Logged as one line per pass so `docker compose logs` doubles as an audit trail.
       log("pass", {
+        run_id: result.schedulerRunId ?? null,
         ran: result.ran,
         reason: result.reason,
         reclaimed: result.reclaimed,
         attempted: result.attempted,
         succeeded: result.succeeded,
         failed: result.failed,
+        approval_check: approvalCheck,
       });
-    } catch (error) {
-      log("pass_failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+    } catch {
+      // Raw exceptions can contain tenant information or credentials. The
+      // persisted SchedulerRun uses a fixed error category for investigation.
+      log("pass_failed", { error: "scheduler_pass_failed" });
     }
     await new Promise((resolve) =>
       setTimeout(

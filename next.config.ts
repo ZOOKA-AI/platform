@@ -4,7 +4,7 @@ const mediaPermissions = {
   key: "Permissions-Policy",
   value: "camera=(), microphone=(self), display-capture=(self), geolocation=()",
 };
-const chatMediaPermissions = {
+const firstPartyCameraPermissions = {
   ...mediaPermissions,
   value:
     "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
@@ -65,10 +65,12 @@ const nextConfig: NextConfig = {
           mediaPermissions,
         ],
       },
-      // Next.js uses the last matching header value. Only chat pages with
-      // the live console may ask for the user's camera; /embed stays denied.
-      { source: "/", headers: [chatMediaPermissions] },
-      { source: "/chat/:id", headers: [chatMediaPermissions] },
+      // Next.js uses the last matching header value. Only the live chat console
+      // and the authenticated workspace QR scanner may request the camera;
+      // /embed and other workspace routes stay denied.
+      { source: "/", headers: [firstPartyCameraPermissions] },
+      { source: "/chat/:id", headers: [firstPartyCameraPermissions] },
+      { source: "/workspace/agents", headers: [firstPartyCameraPermissions] },
     ];
   },
   async redirects() {

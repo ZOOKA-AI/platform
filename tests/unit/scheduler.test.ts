@@ -21,6 +21,7 @@ vi.mock("@/lib/evolution/daily-trigger", () => ({
   findPreviousPendingEvolution: async () => [],
 }));
 vi.mock("@/lib/ops/owner-alerts", () => ({
+  checkStaleApprovals: async () => ({ status: "ok", count: 0 }),
   checkStuckTasks: async () => null,
 }));
 vi.mock("@/lib/agents/auth", () => ({ resolveCaller: async () => null }));

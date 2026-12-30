@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { z } from "zod";
 import {
   guardLastActiveAgent,
@@ -33,6 +34,17 @@ async function GETHandler(request: Request) {
   const caller = await resolveCaller(request);
   if (!caller) {
     return unauthorized();
+  }
+  const displayed = request.headers.get("x-zooka-workspace-id");
+  if (caller.kind === "owner" && displayed !== null) {
+    const selectedWorkspace = (await cookies()).get("active-workspace")?.value;
+    if (
+      displayed !== caller.organizationId ||
+      (selectedWorkspace !== undefined &&
+        selectedWorkspace !== caller.organizationId)
+    ) {
+      return json({ error: "workspace_selection_changed" }, 409);
+    }
   }
   const agents = await listAgents(callerOrganizationId(caller));
 

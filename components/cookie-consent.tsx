@@ -8,6 +8,7 @@ import { type ComponentProps, useEffect, useRef, useState } from "react";
 import type { Lang } from "@/lib/i18n";
 
 import { consentKey, read, save, watch } from "@/lib/settings/preferences";
+import { cn } from "@/lib/utils";
 
 // GA4 measurement ID. Override with NEXT_PUBLIC_GA_MEASUREMENT_ID so a new
 // owner can point the site at their own property without a code change.
@@ -32,7 +33,13 @@ const publicPerformanceOnly: NonNullable<
   return { ...event, url: `${url.origin}${url.pathname}`, route: url.pathname };
 };
 
-export function CookieConsent({ lang }: { lang: Lang }) {
+export function CookieConsent({
+  inline = false,
+  lang,
+}: {
+  inline?: boolean;
+  lang: Lang;
+}) {
   const [consent, setConsent] = useState<"accepted" | "rejected" | null>(null);
 
   const loaded = useRef(false);
@@ -81,7 +88,12 @@ gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: true });`}
           aria-label={
             lang === "ar" ? "إعدادات ملفات الارتباط" : "Cookie preferences"
           }
-          className="bg-background fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-3xl flex-col gap-3 rounded-xl border p-4 shadow-xl sm:flex-row sm:items-center sm:justify-between md:bottom-3"
+          className={cn(
+            "bg-background mx-auto flex max-w-3xl flex-col gap-3 rounded-xl border p-4 shadow-xl sm:flex-row sm:items-center sm:justify-between",
+            inline
+              ? "my-4 w-[calc(100%-1.5rem)]"
+              : "fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 md:bottom-3"
+          )}
           dir={lang === "ar" ? "rtl" : "ltr"}
           lang={lang}
           role="dialog"
@@ -94,7 +106,7 @@ gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: true });`}
               {lang === "ar" ? "التفاصيل" : "Details"}
             </Link>
           </p>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
             <button
               className="min-h-11 rounded-md border px-4 py-2.5 text-sm"
               onClick={() => saveConsent("rejected")}

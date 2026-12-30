@@ -46,7 +46,29 @@ export interface RegistryModel {
 
 export const REGISTRY_SNAPSHOT_DATE = "2026-12-11";
 
+/** Cataloged at the gateway; account access remains unverified. */
+export const QWEN_GATEWAY_MODEL_ID = "alibaba/qwen3.8-27b";
+
 export const MODEL_REGISTRY: RegistryModel[] = [
+  // Gateway catalog checked 2026-12-25; the six listed endpoints have
+  // different rates and context limits. The upper price and minimum context
+  // below are conservative catalog estimates, not a free-tier/access proof.
+  {
+    id: QWEN_GATEWAY_MODEL_ID,
+    provider: "alibaba",
+    listed: true,
+    tools: true,
+    vision: true,
+    reasoning: true,
+    contextWindow: 131_072,
+    inUsdPerMTok: 0.99,
+    outUsdPerMTok: 3,
+    tier: "balanced",
+    quality: 3,
+    paid: true,
+    gatewayAccess: "credit",
+    awaitingAccessVerification: true,
+  },
   {
     id: "google/gemini-2.5-flash-lite",
     provider: "google",
@@ -251,6 +273,21 @@ export const MODEL_REGISTRY: RegistryModel[] = [
 
 export function registryModel(id: string): RegistryModel | undefined {
   return MODEL_REGISTRY.find((model) => model.id === id);
+}
+
+/**
+ * Defense in depth for the newly catalogued Qwen model. Explicit account
+ * verification is required before the factory can construct this model; missing
+ * or stale registry metadata must not enable it. Other model paths keep their
+ * existing admission checks.
+ */
+export function assertQwenGatewayAccess(modelId: string): void {
+  if (
+    modelId === QWEN_GATEWAY_MODEL_ID &&
+    registryModel(modelId)?.awaitingAccessVerification !== false
+  ) {
+    throw new Error("Qwen gateway model access unverified");
+  }
 }
 
 /** A generic credit probe never establishes access to unverified models. */

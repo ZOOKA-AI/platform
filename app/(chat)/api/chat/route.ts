@@ -41,6 +41,10 @@ import {
 import { resolvePrivateImageMessages } from "@/lib/ai/private-image-messages";
 import { type RequestHints, systemPrompt } from "@/lib/ai/prompts";
 import {
+  billingRefusalError,
+  isBillingRefusal,
+} from "@/lib/ai/provider-billing";
+import {
   describeModelProviderFailure,
   getMissingModelProviderMessage,
   logModelProviderFailure,
@@ -948,12 +952,19 @@ async function POSTImpl(
           )
         )
       : {};
-    const browserTools = agentAccessAuthorized
-      ? createBrowserTools({
-          organizationId: workspaceContext.organizationId,
-          userId: session.user.id,
-        })
-      : {};
+    const browserTools =
+      agentAccessAuthorized &&
+      (chat?.visibility ?? selectedVisibilityType) === "private"
+        ? createBrowserTools({
+            chat: {
+              chatId: id,
+              turnId: uiMessages.findLast((item) => item.role === "user")?.id,
+              newTurn: chargesNewUserTurn,
+            },
+            organizationId: workspaceContext.organizationId,
+            userId: session.user.id,
+          })
+        : {};
 
     const requestHints: RequestHints = {
       longitude,
@@ -1050,7 +1061,14 @@ async function POSTImpl(
 
     // One handler for both layers: model errors arrive as stream chunks through
     // toUIMessageStream, and errors thrown in execute through createUIMessageStream.
-    const handleModelError = (error: unknown): string => {
+    const handleModelError = (failure: unknown): string => {
+      // The outer UI stream replays a handled error as new Error(chunk.errorText).
+      // Preserve the original diagnosis and count that failure only once.
+      if (failure instanceof Error && failure.message === modelErrorText) {
+        return failure.message;
+      }
+      // A provider can start an HTTP 200 stream and then emit a billing error.
+      const error = isBillingRefusal(failure) ? billingRefusalError() : failure;
       if (!modelFallback || modelFallback.to === selectedChatModel) {
         turnHealth.streamError(error);
       }
@@ -1084,7 +1102,7 @@ async function POSTImpl(
           ? 'المهمة خدت وقت أطول من الحد المسموح لرد واحد. الجزء اللي وصل محفوظ — اطلب "كمّل" وأنا أكمل من نفس النقطة.'
           : 'The task ran past the time allowed for a single reply. The part that arrived is kept — say "continue" and I will pick up from there.';
       }
-      return describeModelProviderFailure(error, lang);
+      return modelErrorText;
     };
 
     // Atomic quota (#331): reserve the chat message and the agent run before
@@ -1431,6 +1449,9 @@ async function POSTImpl(
         let continuationRound = 0;
         const runRound = (roundMessages: typeof modelMessages) =>
           tracing.streamText({
+            // The UI stream reports failures through handleModelError. The
+            // SDK default also prints the original provider payload to stderr.
+            onError: () => undefined,
             model: getLanguageModel(selectedChatModel, {
               admittedModels: routeDecision?.candidates,
               onFallback: (event) => {

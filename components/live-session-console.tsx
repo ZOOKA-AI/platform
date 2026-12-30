@@ -32,7 +32,6 @@ import {
 } from "@/components/ui/tooltip";
 import {
   createLiveSessionClient,
-  fetchLiveToken,
   type LiveSessionClient,
 } from "@/lib/live/client";
 import {
@@ -44,9 +43,9 @@ import {
 } from "@/lib/live/media-support";
 import {
   ANDROID_APP_URL,
-  createNativeScreenBridge,
+  createNativeScreenSession,
   getNativePort,
-  type NativeScreenBridge,
+  type NativeScreenState,
 } from "@/lib/live/native-bridge";
 import { cn } from "@/lib/utils";
 
@@ -275,44 +274,60 @@ export function LiveSessionConsole({
     setSupport(detectMediaSupport(navigator, window.isSecureContext));
   }, []);
   // Inside the ZOOKA-AI Android app, the app captures the screen natively for this room.
-  const nativeBridgeRef = useRef<NativeScreenBridge | null>(null);
+  const nativeBridgeRef = useRef<ReturnType<
+    typeof createNativeScreenSession
+  > | null>(null);
   const [nativeScreen, setNativeScreen] = useState(false);
-  const [nativeScreenEnabled, setNativeScreenEnabled] = useState(false);
+  const [needsAndroidUpdate, setNeedsAndroidUpdate] = useState(false);
+  const [nativeShare, setNativeShare] = useState<{
+    slug: string;
+    state: NativeScreenState;
+  }>({ slug, state: "idle" });
+  const nativeScreenState =
+    nativeShare.slug === slug ? nativeShare.state : "idle";
+  const nativeScreenEnabled = nativeScreenState === "active";
   useEffect(() => {
     const port = getNativePort(window as unknown as { ZookaNative?: unknown });
     if (!port) {
       return;
     }
-    const bridge = createNativeScreenBridge(port, (message) => {
-      if (message.type === "hello") {
-        setNativeScreen(message.screen);
-        return;
-      }
-      if (message.state === "started") {
-        setNativeScreenEnabled(true);
-        return;
-      }
-      setNativeScreenEnabled(false);
-      if (message.state === "error") {
-        setActionError(message.message ?? "screen_share_failed");
-      }
-    });
+    const bridge = createNativeScreenSession(
+      port,
+      (message) => {
+        if (message.type === "hello") {
+          setNativeScreen(message.screen);
+          setNeedsAndroidUpdate(!message.screenDocument);
+        } else if (message.state === "error") {
+          setActionError(message.message ?? "screen_share_failed");
+        }
+      },
+      (state) => setNativeShare({ slug, state })
+    );
     nativeBridgeRef.current = bridge;
+    setNativeShare({ slug, state: "idle" });
     bridge.hello();
+    window.addEventListener("pagehide", bridge.stop);
+    window.addEventListener("pageshow", bridge.hello);
     return () => {
-      bridge.stop();
-      bridge.dispose();
+      window.removeEventListener("pagehide", bridge.stop);
+      window.removeEventListener("pageshow", bridge.hello);
       nativeBridgeRef.current = null;
+      bridge.dispose();
     };
-  }, []);
+  }, [slug]);
   const useNativeScreen = nativeScreen && support !== null && !support.screen;
   const screenUnavailable =
     support !== null && !support.screen && !nativeScreen;
   const userMediaUnavailable =
     support !== null && (!support.camera || !support.microphone);
-  const notice = support
-    ? supportNotice(support, isArabic ? "ar" : "en", { nativeScreen })
-    : null;
+  const notice =
+    needsAndroidUpdate && screenUnavailable
+      ? isArabic
+        ? "حدّث تطبيق ZOOKA-AI لأندرويد لتفعيل مشاركة الشاشة بأمان."
+        : "Update the ZOOKA-AI Android app to enable secure screen sharing."
+      : support
+        ? supportNotice(support, isArabic ? "ar" : "en", { nativeScreen })
+        : null;
   const offerAndroidApp =
     support !== null &&
     support.platform === "android" &&
@@ -385,6 +400,7 @@ export function LiveSessionConsole({
     setAvailability({ status: "loading" });
     setActionError(null);
     setConnected(false);
+    setConnecting(false);
     setParticipants([]);
     setMicEnabled(false);
     setCameraEnabled(false);
@@ -413,6 +429,7 @@ export function LiveSessionConsole({
       if (!active) {
         return;
       }
+      client.reset();
       setConnected(false);
       setParticipants([]);
       releaseLocalCapture();
@@ -420,8 +437,19 @@ export function LiveSessionConsole({
     const updateConnectionState = (state: ConnectionState) => {
       if (active && state === ConnectionState.Disconnected) {
         handleDisconnected();
+      } else if (
+        active &&
+        (state === ConnectionState.Reconnecting ||
+          state === ConnectionState.SignalReconnecting)
+      ) {
+        nativeBridgeRef.current?.stop();
       }
     };
+    const handleMoved = () => {
+      handleDisconnected();
+      client.disconnect().catch(() => undefined);
+    };
+    client.room.on(RoomEvent.Moved, handleMoved);
     client.room.on(RoomEvent.ParticipantConnected, updateParticipants);
     client.room.on(RoomEvent.ParticipantDisconnected, updateParticipants);
     client.room.on(RoomEvent.TrackSubscribed, updateParticipants);
@@ -452,6 +480,7 @@ export function LiveSessionConsole({
 
     return () => {
       active = false;
+      client.room.off(RoomEvent.Moved, handleMoved);
       client.room.off(RoomEvent.ParticipantConnected, updateParticipants);
       client.room.off(RoomEvent.ParticipantDisconnected, updateParticipants);
       client.room.off(RoomEvent.TrackSubscribed, updateParticipants);
@@ -641,30 +670,19 @@ export function LiveSessionConsole({
     if (!bridge) {
       return;
     }
-    if (nativeScreenEnabled) {
-      bridge.stop();
-      return;
-    }
-    const epoch = captureEpoch.current;
     try {
-      // A fresh token for the app's own participant; the page's connection keeps its own.
-      const response = await fetchLiveToken(slug);
-      if (captureEpoch.current !== epoch) {
+      if (nativeScreenState !== "idle") {
+        bridge.stop();
         return;
       }
-      if (!response.configured) {
-        setActionError(
-          isArabic
-            ? "الجلسة المباشرة غير مهيأة حاليًا."
-            : "Live sessions are not configured right now."
-        );
-        return;
+      const client = clientRef.current;
+      if (client) {
+        await bridge.start(() => client.nativeScreenTarget(slug));
       }
-      bridge.start(response.url, response.token);
     } catch (error) {
       setActionError(errorMessage(error));
     }
-  }, [isArabic, nativeScreenEnabled, slug]);
+  }, [nativeScreenState, slug]);
 
   const toggleScreenShare = useCallback(async () => {
     setActionError(null);
@@ -751,13 +769,19 @@ export function LiveSessionConsole({
 
   const joinRoom = useCallback(async () => {
     const client = clientRef.current;
-    if (!client) {
+    if (!client || connected || connecting) {
       return;
     }
+    const epoch = captureEpoch.current;
+    const current = () =>
+      clientRef.current === client && epoch === captureEpoch.current;
     setConnecting(true);
     setActionError(null);
     try {
       await client.connect(slug);
+      if (!current()) {
+        return;
+      }
       const publications: Promise<unknown>[] = [];
       const cameraTrack = cameraStreamRef.current?.getVideoTracks()[0];
       const microphoneTrack = microphoneStreamRef.current?.getAudioTracks()[0];
@@ -772,16 +796,26 @@ export function LiveSessionConsole({
         publications.push(client.startScreenShare(screenTrack));
       }
       await Promise.all(publications);
+      if (!current()) {
+        return;
+      }
       setConnected(true);
       refreshParticipants();
     } catch (error) {
-      await client.disconnect().catch(() => undefined);
+      if (!current()) {
+        return;
+      }
       releaseLocalCapture();
-      setAvailability({ status: "error", message: errorMessage(error) });
+      await client.disconnect().catch(() => undefined);
+      if (clientRef.current === client) {
+        setAvailability({ status: "error", message: errorMessage(error) });
+      }
     } finally {
-      setConnecting(false);
+      if (clientRef.current === client) {
+        setConnecting(false);
+      }
     }
-  }, [refreshParticipants, releaseLocalCapture, slug]);
+  }, [connected, connecting, refreshParticipants, releaseLocalCapture, slug]);
 
   const disconnectRoom = useCallback(async () => {
     const client = clientRef.current;
@@ -844,12 +878,14 @@ export function LiveSessionConsole({
           </DialogHeader>
 
           <div className="grid gap-4">
-            <LiveSessionStatus
-              availability={availability}
-              connecting={connecting}
-              lang={lang}
-              onJoin={joinRoom}
-            />
+            {!connected && (
+              <LiveSessionStatus
+                availability={availability}
+                connecting={connecting}
+                lang={lang}
+                onJoin={joinRoom}
+              />
+            )}
 
             {connected && (
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -931,7 +967,12 @@ export function LiveSessionConsole({
                   useNativeScreen ? nativeScreenEnabled : screenEnabled
                 }
                 data-testid="live-screen-button"
-                disabled={connecting || screenUnavailable}
+                disabled={
+                  screenUnavailable ||
+                  (nativeScreenState === "idle" &&
+                    (connecting ||
+                      (useNativeScreen && availability.status !== "ready")))
+                }
                 onClick={
                   useNativeScreen ? toggleNativeScreenShare : toggleScreenShare
                 }
@@ -944,7 +985,17 @@ export function LiveSessionConsole({
                 }
               >
                 <MonitorUp className="size-4" />
-                {isArabic ? "شاشة" : "Screen"}
+                {useNativeScreen && nativeScreenState === "starting"
+                  ? isArabic
+                    ? "إلغاء طلب المشاركة"
+                    : "Cancel sharing request"
+                  : useNativeScreen && nativeScreenEnabled
+                    ? isArabic
+                      ? "إيقاف المشاركة"
+                      : "Stop sharing"
+                    : isArabic
+                      ? "شاشة"
+                      : "Screen"}
               </Button>
             </div>
 

@@ -13,13 +13,21 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 describe("sealed licensed identity", () => {
   it("keeps the identity source free of plaintext names and addresses", () => {
     const source = read("lib/legal-entity.ts");
-    expect(source).not.toMatch(/Royal Haroon|رويال هارون|Compass Building|كومباس|\+971\d{6,}/);
+    expect(source).not.toMatch(
+      /Royal Haroon|رويال هارون|Compass Building|كومباس|\+971\d{6,}/
+    );
     expect(source).toContain('from "./brand-identity.generated"');
   });
 
   it("stores only an AES-256-GCM envelope", () => {
     const sealed = JSON.parse(read("lib/brand-sealed.json"));
-    expect(Object.keys(sealed).sort()).toEqual(["alg", "data", "iv", "tag", "v"]);
+    expect(Object.keys(sealed).sort()).toEqual([
+      "alg",
+      "data",
+      "iv",
+      "tag",
+      "v",
+    ]);
     expect(sealed.alg).toBe("aes-256-gcm");
   });
 
@@ -28,7 +36,9 @@ describe("sealed licensed identity", () => {
   });
 
   it("unseals before the build and before CI typechecks", () => {
-    expect(JSON.parse(read("package.json")).scripts.prebuild).toMatch(/^node scripts\/unseal-identity\.mjs && /);
+    expect(JSON.parse(read("package.json")).scripts.prebuild).toMatch(
+      /^node scripts\/unseal-identity\.mjs && /
+    );
     const gate = read(".github/workflows/gate.yml");
     const unseal = gate.indexOf("node scripts/unseal-identity.mjs");
     expect(unseal).toBeGreaterThan(-1);

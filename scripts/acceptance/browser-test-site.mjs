@@ -27,9 +27,31 @@ const routes = {
   ),
 };
 
-export function startTestSite(port = 4517) {
+export function startTestSite(port = 4517, observed = null) {
+  // The authenticated acceptance runner checks actual effects in the fixture.
+  // Only fixed signals reach the loopback listener, never field contents.
+  const probes = observed
+    ? `<script>
+    document.getElementById('name').addEventListener('input',event=>{
+      if(event.target.value==='مرحبا')fetch('/fixture-typed');
+    });
+    addEventListener('scroll',()=>{
+      if(scrollY>=400)fetch('/fixture-scrolled');
+    });
+  </script>`
+    : "";
   const server = createServer((request, response) => {
-    const body = routes[request.url ?? "/"] ?? routes["/"];
+    if (
+      observed &&
+      ["/fixture-typed", "/fixture-scrolled"].includes(request.url)
+    ) {
+      observed.add(request.url);
+      response.writeHead(204);
+      response.end();
+      return;
+    }
+    const body =
+      request.url === "/second" ? routes["/second"] : routes["/"] + probes;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(body);
   });

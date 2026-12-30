@@ -10,6 +10,11 @@ import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import postgres from "postgres";
+import { verifyAggregateReader } from "../../lib/db/approval-aggregate.mjs";
+import {
+  reminderMode,
+  verifyPreviewReminderMode,
+} from "../../lib/db/approval-reminder.mjs";
 import {
   SETTINGS_BOOTSTRAP_ACCESS,
   SETTINGS_PREDICATE,
@@ -18,7 +23,8 @@ import { postgresTlsOptions } from "../../lib/db/tls-options.mjs";
 
 const PROJECT = "bylfizytgayoefuyliix";
 const POOLER = "aws-1-eu-west-1.pooler.supabase.com";
-const channels = [
+const v6Ref = "codex/zooka-v6-qa";
+const baseChannels = [
   { key: "DATABASE_URL", role: "zooka_primary", port: "6543" },
   { key: "DATABASE_URL_TENANT", role: "zooka_runtime", port: "6543" },
   { key: "DATABASE_URL_SERVICE", role: "zooka_service", port: "6543" },
@@ -68,7 +74,8 @@ function validatedUrl(channel) {
   requireCondition(
     url.protocol === "postgresql:" &&
       url.hostname === POOLER &&
-      url.port === channel.port &&
+      (url.port === channel.port ||
+        (channel.role === "zooka_approval_reporter" && url.port === "5432")) &&
       url.username === `${channel.role}.${PROJECT}` &&
       Boolean(url.password) &&
       url.pathname === "/postgres" &&
@@ -124,7 +131,13 @@ function expectedTables(stage) {
   if (stage === "--pre-settings") {
     return tables;
   }
-  requireCondition(stage === "--post-settings", "invalid_schema_stage");
+  requireCondition(
+    stage === "--post-settings" || stage === "--v6",
+    "invalid_schema_stage"
+  );
+  if (stage === "--v6") {
+    tables.add("approval_alert_delivery");
+  }
   tables.add("account_password_factor");
   tables.add("account_profile");
   return tables;
@@ -197,7 +210,15 @@ async function runProbe() {
   let stage = process.argv[2] ?? "--post-settings";
   try {
     requireCondition(process.argv.length <= 3, "invalid_schema_stage");
-    if (stage === "--release-build") {
+    if (
+      stage === "--release-build" &&
+      process.env.VERCEL_ENV === "preview" &&
+      process.env.VERCEL_GIT_COMMIT_REF === v6Ref
+    ) {
+      // V6 cannot inherit an older stage selection. Validate every connection
+      // before opening the first one, including the independent read-only role.
+      stage = "--v6";
+    } else if (stage === "--release-build") {
       if (
         process.env.VERCEL_ENV !== "preview" ||
         process.env.VERCEL_GIT_COMMIT_REF !== "codex/zooka-cleanup-v5-ci-only"
@@ -231,6 +252,18 @@ async function runProbe() {
       "primary_alias_mismatch"
     );
     // Validate every destination before any client is created.
+    const approvalReminderMode = stage === "--v6" ? reminderMode() : undefined;
+    const channels =
+      stage === "--v6"
+        ? [
+            ...baseChannels,
+            {
+              key: "DATABASE_URL_APPROVAL_REPORTER",
+              role: "zooka_approval_reporter",
+              port: "6543",
+            },
+          ]
+        : baseChannels;
     const urls = channels.map(validatedUrl);
     for (let i = 0; i < channels.length; i++) {
       clients.push(clientFor(urls[i], channels[i].role));
@@ -269,6 +302,32 @@ async function runProbe() {
           !identity.member_of_role,
         "unsafe_application_role"
       );
+      if (channels[i].role === "zooka_approval_reporter") {
+        requireCondition(
+          await bounded(
+            verifyAggregateReader(
+              clients[i],
+              process.env.APPROVAL_REPORTER_POLICY_SHA256
+            )
+          ),
+          "unexpected_preview_reporter"
+        );
+      }
+      if (
+        approvalReminderMode !== undefined &&
+        channels[i].role === "zooka_platform"
+      ) {
+        requireCondition(
+          await bounded(
+            verifyPreviewReminderMode(
+              clients[i],
+              approvalReminderMode,
+              process.env.APPROVAL_REPORTER_POLICY_SHA256
+            )
+          ),
+          "unexpected_preview_reminder_mode"
+        );
+      }
       roleResults.push({
         role: identity.role,
         authenticated: true,
@@ -315,6 +374,7 @@ async function runProbe() {
         result: "passed",
         project: PROJECT,
         schemaStage: stage.slice(2),
+        approvalReminderMode,
         primaryAliasMatches: true,
         roles: roleResults,
         sessionLock: { exclusive: true, sameBackend: true, released: true },

@@ -138,7 +138,10 @@ const request = (path: string, body?: unknown) =>
       ? undefined
       : {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            "x-displayed-organization-id": m.context?.organizationId ?? context.organizationId,
+          },
           body: JSON.stringify(body),
         }
   );

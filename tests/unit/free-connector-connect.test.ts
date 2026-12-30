@@ -86,7 +86,10 @@ const request = (path: string, body?: object) =>
     ...(body
       ? {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            "x-displayed-organization-id": workspace.organizationId,
+          },
           body: JSON.stringify(body),
         }
       : {}),

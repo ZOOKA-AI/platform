@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ModelUsage } from "@/components/workspace/model-usage";
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import {
   billingDateFormatter,
@@ -9,7 +10,10 @@ import {
 } from "@/lib/billing/presentation";
 import { getWorkspaceBilling, getWorkspaceUsageDetail } from "@/lib/db/queries";
 import { withTenantPage } from "@/lib/db/request-tenant";
+import { readWallet } from "@/lib/db/token-wallets";
+import { creditsRate } from "@/lib/db/wallet-charge";
 import { getLang } from "@/lib/i18n";
+import { creditBalance } from "@/lib/saas/credits";
 import { getWorkspaceEntitlements } from "@/lib/saas/entitlements";
 
 const EVENT_LABELS: Record<string, { ar: string; en: string }> = {
@@ -30,12 +34,25 @@ async function UsageReportPageImpl() {
 
   const lang = await getLang();
   const isArabic = lang === "ar";
-  const [billing, detail, entitlements] = await Promise.all([
+  const member = context.user.type === "regular";
+  const manager =
+    member && (context.role === "owner" || context.role === "admin");
+  const [billing, detail, entitlements, wallet, balance] = await Promise.all([
     getWorkspaceBilling(context.organizationId),
     getWorkspaceUsageDetail(context.organizationId),
     getWorkspaceEntitlements(context.organizationId),
+    member
+      ? readWallet(context.organizationId).catch(() => undefined)
+      : undefined,
+    manager ? creditBalance(context.organizationId).catch(() => null) : null,
   ]);
 
+  const unavailable = isArabic ? "غير متاح" : "Unavailable";
+  const format = (value: number | null | undefined) =>
+    value != null && Number.isSafeInteger(value)
+      ? value.toLocaleString(isArabic ? "ar-AE" : "en-GB")
+      : unavailable;
+  const rate = manager ? creditsRate() : null;
   const plan = entitlements.plan;
   const status = subscriptionStatusLabel(billing.subscription?.status, lang);
   const periodEnd = billing.subscription?.periodEnd;
@@ -118,6 +135,82 @@ async function UsageReportPageImpl() {
         </div>
       </section>
 
+      {member && (
+        <>
+          <section className="mb-6 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border p-4">
+              <h2 className="mb-3 font-medium">
+                {isArabic ? "المتبقي من الخطة" : "Plan remaining"}
+              </h2>
+              <p className="text-sm">
+                {isArabic ? "وحدات الرسائل" : "Message units"} ·{" "}
+                {format(
+                  Math.max(
+                    0,
+                    entitlements.messagesLimit - billing.usage.messages
+                  )
+                )}{" "}
+                / {format(entitlements.messagesLimit)}
+              </p>
+              <p className="text-sm">
+                {isArabic ? "تشغيلات الوكيل" : "Agent runs"} ·{" "}
+                {format(entitlements.agentRunsRemaining)}
+              </p>
+            </div>
+            <div className="rounded-xl border p-4">
+              <h2 className="mb-3 font-medium">
+                {isArabic ? "المحفظة" : "Wallet"}
+              </h2>
+              <p className="text-sm">
+                {isArabic
+                  ? "التوكنز الموزونة المسجّلة"
+                  : "Recorded weighted tokens"}{" "}
+                ·{" "}
+                {wallet === null
+                  ? isArabic
+                    ? "لا توجد محفظة"
+                    : "No wallet"
+                  : format(
+                      wallet?.weighted_remaining == null
+                        ? null
+                        : Number(wallet.weighted_remaining)
+                    )}
+              </p>
+              {wallet?.period_end && (
+                <p className="text-muted-foreground text-xs">
+                  {isArabic ? "نهاية فترة المحفظة" : "Wallet period ends"} ·{" "}
+                  {formatter.format(new Date(wallet.period_end))}
+                </p>
+              )}
+              {manager && (
+                <>
+                  <p className="mt-2 text-sm">
+                    {isArabic ? "رصيد سجل الائتمانات" : "Credit ledger balance"}{" "}
+                    · {format(balance)}
+                  </p>
+                  <p className="text-muted-foreground my-2 text-xs">
+                    {rate === null
+                      ? isArabic
+                        ? "تحويل التوكنز الموزونة إلى ائتمانات غير مفعّل."
+                        : "Weighted-token to credit conversion is disabled."
+                      : `${isArabic ? "ائتمانات لكل مليون توكن موزون" : "Credits per million weighted tokens"} · ${rate}`}
+                  </p>
+                  <Link
+                    className="text-sm underline"
+                    href="/workspace/billing/credits"
+                    prefetch={false}
+                  >
+                    {isArabic
+                      ? "إعدادات الشحن التجريبي"
+                      : "Test credit checkout settings"}
+                  </Link>
+                </>
+              )}
+            </div>
+          </section>
+          <ModelUsage ar={isArabic} plan={plan} />
+        </>
+      )}
       {accessNotice ? (
         <p className="text-muted-foreground mb-6 rounded-md border p-3 text-sm">
           {accessNotice}

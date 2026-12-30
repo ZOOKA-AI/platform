@@ -2,6 +2,7 @@ import postgres from "postgres";
 import {
   assertDatabaseBinding,
   DatabaseBindingError,
+  hasDatabaseTimeoutOptions,
   primaryDatabaseUrl,
 } from "./connection-policy";
 import { postgresTlsOptions } from "./tls-options.mjs";
@@ -70,11 +71,15 @@ export function platformDatabaseUrl(): string | null {
  * be taken and released on the same socket.
  */
 export async function withPlatformClient<T>(
-  fn: (sql: ReturnType<typeof postgres>) => Promise<T>
+  fn: (sql: ReturnType<typeof postgres>) => Promise<T>,
+  timeouts?: { connectSeconds: number; statementMs: number; lockMs: number }
 ): Promise<T> {
   const url = platformDatabaseUrl();
   if (!url) {
     throw new PlatformUnavailable("platform_connection_required");
+  }
+  if (timeouts && hasDatabaseTimeoutOptions(url)) {
+    throw new PlatformUnavailable("platform_timeout_options_not_allowed");
   }
   const client = postgres(url, {
     max: 1,
@@ -82,6 +87,13 @@ export async function withPlatformClient<T>(
     // The finally block below closes this dedicated client after the pass.
     idle_timeout: 0,
     max_lifetime: 0,
+    ...(timeouts && {
+      connect_timeout: timeouts.connectSeconds,
+      connection: {
+        statement_timeout: timeouts.statementMs,
+        lock_timeout: timeouts.lockMs,
+      },
+    }),
     ...postgresTlsOptions(url),
   });
   try {

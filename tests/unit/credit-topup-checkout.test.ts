@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   balance: vi.fn(),
   create: vi.fn(),
   workspace: vi.fn(),
+  selectedWorkspace: vi.fn(),
 }));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: mocks.workspace,
@@ -15,6 +16,9 @@ vi.mock("@/lib/auth/workspace", () => ({
 vi.mock("@/lib/db/request-tenant", () => ({
   withRequestTenantHandler: (handler: unknown) => handler,
   withTenantPage: (page: unknown) => page,
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => mocks.selectedWorkspace() }),
 }));
 vi.mock("@/lib/saas/credits", () => ({ creditBalance: mocks.balance }));
 vi.mock("@/lib/saas/credit-topup", async (original) => ({
@@ -31,12 +35,21 @@ const admin = {
   role: "admin",
   user: { type: "regular", id: "user-a" },
 };
-function checkout(id?: string, pack = "mini") {
+function checkout(
+  id?: string,
+  pack = "mini",
+  displayedOrganizationId: string | null = admin.organizationId
+) {
   return POST(
     new Request("https://example.test/api/credits/topup", {
       method: "POST",
       headers: id === undefined ? {} : { "Idempotency-Key": id },
-      body: JSON.stringify({ pack }),
+      body: JSON.stringify({
+        pack,
+        ...(displayedOrganizationId === null
+          ? {}
+          : { displayedOrganizationId }),
+      }),
     })
   );
 }
@@ -102,13 +115,13 @@ it("reuses the provider key after an ambiguous failure and isolates each new att
     ...admin,
     organizationId: "workspace-b",
   });
-  await checkout(id);
+  await checkout(id, "mini", "workspace-b");
   const [failedKey, retryKey, ...otherKeys] = providerKeys();
   expect(failedKey).toBe(retryKey);
   expect(new Set([retryKey, ...otherKeys]).size).toBe(5);
 });
 
-it("treats pack-only requests as new purchases and returns the identifier for retries", async () => {
+it("treats requests without an idempotency key as new purchases and returns the identifier for retries", async () => {
   mocks.create.mockRejectedValueOnce(new Error("lost session response"));
   const failed = await checkout();
   const retryId = failed.headers.get("Idempotency-Key");
@@ -122,5 +135,25 @@ it("treats pack-only requests as new purchases and returns the identifier for re
 
 it("rejects malformed caller keys before creating a session", async () => {
   expect((await checkout("invalid")).status).toBe(400);
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it.each(["workspace-b", null])(
+  "refuses a mismatched or missing displayed workspace before ledger/provider calls (%s)",
+  async (displayedOrganizationId) => {
+    const response = await checkout(undefined, "mini", displayedOrganizationId);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: "workspace_selection_changed",
+    });
+    expect(mocks.balance).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  }
+);
+it("refuses a stale explicit workspace selection before ledger/provider calls", async () => {
+  mocks.selectedWorkspace.mockReturnValue({ value: "expired-workspace" });
+  const response = await checkout();
+  expect(response.status).toBe(409);
+  expect(mocks.balance).not.toHaveBeenCalled();
   expect(mocks.create).not.toHaveBeenCalled();
 });

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
 /**
- * ZOOKA Computer, step C1: run a short Python or Node program in an isolated micro-VM and hand
+ * ZOOKA Computer, step C1: run a short Python, Node or TypeScript program in an isolated micro-VM and hand
  * the files it writes back to the workspace, privately.
  *
  * Isolation comes from the runtime (Vercel Sandbox: one Firecracker micro-VM per run, its own
@@ -15,7 +15,7 @@ import path from "node:path";
  * - the switch is off unless COMPUTER_ENABLED is exactly "true" (usage-billed; owner decision).
  */
 
-export type ComputerLanguage = "python" | "node";
+export type ComputerLanguage = "python" | "node" | "typescript";
 
 export const COMPUTER_LIMITS = {
   maxCodeBytes: 64 * 1024,
@@ -119,7 +119,11 @@ function clip(text: string): string {
 
 /** Program and input files are validated before any VM is created, so bad input costs nothing. */
 export function validateRun(input: ComputerRunInput): string | null {
-  if (input.language !== "python" && input.language !== "node") {
+  if (
+    input.language !== "python" &&
+    input.language !== "node" &&
+    input.language !== "typescript"
+  ) {
     return "unsupported_language";
   }
   if (!input.code.trim()) {
@@ -174,7 +178,12 @@ export async function runInComputer(
     Math.max(input.timeoutMs ?? COMPUTER_LIMITS.defaultTimeoutMs, 1000),
     COMPUTER_LIMITS.maxTimeoutMs
   );
-  const program = input.language === "python" ? "main.py" : "main.mjs";
+  const program =
+    input.language === "python"
+      ? "main.py"
+      : input.language === "typescript"
+        ? "main.mts"
+        : "main.mjs";
   let sandbox: SandboxSession | null = null;
   try {
     // The VM lives a little longer than the program, so a hung program is killed, not the VM first.
@@ -196,7 +205,12 @@ export async function runInComputer(
     await sandbox.run("mkdir", ["-p", OUT_DIR, LOG_DIR], 10_000);
     // Output goes to files inside the VM and only a bounded head comes back, so a program that
     // prints without end cannot fill this server's memory.
-    const interpreter = input.language === "python" ? "python3" : "node";
+    const interpreter =
+      input.language === "python"
+        ? "python3"
+        : input.language === "typescript"
+          ? "node --experimental-strip-types"
+          : "node";
     const run = await sandbox.run(
       "sh",
       [
@@ -219,7 +233,7 @@ export async function runInComputer(
     // Anything still running (a background writer) is stopped before files are collected.
     await sandbox.run(
       "sh",
-      ["-c", "pkill -KILL -u \"$(id -u)\" -f 'main\\.(py|mjs)' || true"],
+      ["-c", "pkill -KILL -u \"$(id -u)\" -f 'main\\.(py|mjs|mts)' || true"],
       10_000
     );
 

@@ -5,9 +5,14 @@ import { captureException } from "@sentry/nextjs";
 import { DefaultChatTransport } from "ai";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import useSWR, { useSWRConfig } from "swr";
-import { unstable_serialize } from "swr/infinite";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import useSWR from "swr";
 import { useBilling } from "@/components/billing-provider";
 import { ChatHeader } from "@/components/chat-header";
 import { GuestPaywallDialog } from "@/components/guest-paywall-dialog";
@@ -24,7 +29,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useArtifactSelector } from "@/hooks/use-artifact";
 import { useAutoResume } from "@/hooks/use-auto-resume";
-import { useChatVisibility } from "@/hooks/use-chat-visibility";
+import { useActiveChatVisibility } from "@/hooks/use-chat-visibility";
 import { useGuestQuota } from "@/hooks/use-guest-quota";
 import { speakText, useVoiceMode } from "@/hooks/use-voice-mode";
 import {
@@ -70,7 +75,6 @@ import { Artifact } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { Messages } from "./messages";
 import { MultimodalInput } from "./multimodal-input";
-import { getChatHistoryPaginationKey } from "./sidebar-history";
 import { toast } from "./toast";
 import type { VisibilityType } from "./visibility-selector";
 
@@ -98,12 +102,16 @@ export function Chat({
     sessionUserIdRef.current = sessionUserId;
   }, [sessionUserId]);
 
-  const { visibilityType } = useChatVisibility({
+  const { visibilityType, refreshChatHistory } = useActiveChatVisibility({
     chatId: id,
     initialVisibilityType,
+    saved: autoResume,
   });
-
-  const { mutate } = useSWRConfig();
+  // The SDK retains its first transport across renders of the same chat.
+  const visibilityRef = useRef(visibilityType);
+  useLayoutEffect(() => {
+    visibilityRef.current = visibilityType;
+  }, [visibilityType]);
 
   // Handle browser back/forward navigation
   useEffect(() => {
@@ -316,7 +324,7 @@ export function Chat({
               ? { history: request.messages.slice(0, -1) }
               : {}),
             selectedChatModel: currentModelIdRef.current,
-            selectedVisibilityType: visibilityType,
+            selectedVisibilityType: visibilityRef.current,
             agentMode: agentModeRef.current,
             ...request.body,
           },
@@ -409,7 +417,7 @@ export function Chat({
         }
         return;
       }
-      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      refreshChatHistory().catch(() => undefined);
     },
     onError: (error) => {
       noRecovery.current =
@@ -692,7 +700,7 @@ export function Chat({
       );
       clearError();
       setResponseStopped(false);
-      mutate(unstable_serialize(getChatHistoryPaginationKey));
+      refreshChatHistory().catch(() => undefined);
       toast({
         type: "success",
         description:
@@ -891,7 +899,7 @@ export function Chat({
         <ChatHeader
           chatId={id}
           isReadonly={isReadonly}
-          selectedVisibilityType={initialVisibilityType}
+          selectedVisibilityType={visibilityType}
         />
 
         <Messages

@@ -35,7 +35,23 @@ async function deleteTrailingMessagesImpl({ id }: { id: string }) {
     chatId: message.chatId,
     timestamp: message.createdAt,
     organizationId: context.organizationId,
+    userId: context.user.id,
   });
+}
+
+// Older conversations may be outside the refreshed first history page.
+async function readChatVisibilityImpl(chatId: string) {
+  const context = await getWorkspaceContext();
+  if (!context) {
+    return null;
+  }
+  const chat = await getChatById({
+    id: chatId,
+    organizationId: context.organizationId,
+  });
+  return chat && !chat.deletedAt && chat.userId === context.user.id
+    ? chat.visibility
+    : null;
 }
 
 async function updateChatVisibilityImpl({
@@ -46,19 +62,13 @@ async function updateChatVisibilityImpl({
   visibility: VisibilityType;
 }) {
   const context = await getWorkspaceContext();
-  if (!context) {
-    return;
+  if (!context || (visibility !== "private" && visibility !== "public")) {
+    return null;
   }
-  const chat = await getChatById({
-    id: chatId,
-    organizationId: context.organizationId,
-  });
-  if (!chat || chat.userId !== context.user.id) {
-    return;
-  }
-  await updateChatVisibilityById({
+  return updateChatVisibilityById({
     chatId,
     visibility,
+    userId: context.user.id,
     organizationId: context.organizationId,
   });
 }
@@ -69,6 +79,9 @@ export const saveChatModelAsCookie = withRequestTenantAction(
 );
 export const deleteTrailingMessages = withRequestTenantAction(
   deleteTrailingMessagesImpl
+);
+export const readChatVisibility = withRequestTenantAction(
+  readChatVisibilityImpl
 );
 export const updateChatVisibility = withRequestTenantAction(
   updateChatVisibilityImpl

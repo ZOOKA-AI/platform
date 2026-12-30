@@ -33,6 +33,7 @@ const fixture = vi.hoisted(() => ({
     options?: { headers: Record<string, string> }
   ) => Promise<void>,
   status: "",
+  visibility: "private",
 }));
 vi.mock("@/lib/auth/workspace", () => ({
   getWorkspaceContext: async () => ({
@@ -133,7 +134,10 @@ vi.mock("@/components/sidebar-history", () => ({
 vi.mock("@/components/toast", () => ({ toast: fixture.notice }));
 vi.mock("@/hooks/use-artifact", () => ({ useArtifactSelector: () => false }));
 vi.mock("@/hooks/use-chat-visibility", () => ({
-  useChatVisibility: () => ({ visibilityType: "private" }),
+  useActiveChatVisibility: () => ({
+    visibilityType: fixture.visibility,
+    refreshChatHistory: vi.fn(async () => undefined),
+  }),
 }));
 vi.mock("@/hooks/use-guest-quota", () => ({ useGuestQuota: () => ({}) }));
 vi.mock("@/hooks/use-voice-mode", () => ({
@@ -185,7 +189,7 @@ function getReply(path: string) {
     params: Promise.resolve({ id: chatId }),
   });
 }
-async function mount(history: unknown[] = [user]) {
+async function mount(history: unknown[] = [user], autoResume = true) {
   await root.render(
     createElement(
       StrictMode,
@@ -195,7 +199,7 @@ async function mount(history: unknown[] = [user]) {
         initialMessages: history as ChatMessage[],
         initialChatModel: "test",
         initialVisibilityType: "private",
-        autoResume: true,
+        autoResume,
         isReadonly: false,
       })
     )
@@ -209,6 +213,7 @@ async function advance(ms: number) {
 beforeEach(async () => {
   vi.clearAllMocks();
   fetchMock.mockReset();
+  fixture.visibility = "private";
   vi.stubEnv("REDIS_URL", "");
   fixture.headers.mockResolvedValue({ "X-Zooka-Push": "test-ticket" });
   fixture.owner.mockResolvedValue({ userId: "actor" });
@@ -246,6 +251,28 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it("sends the confirmed visibility chosen after mounting the new chat", async () => {
+  await mount([], false);
+  fixture.visibility = "public";
+  await mount([], false);
+  fetchMock.mockResolvedValueOnce(
+    Response.json({ code: "rate_limit:chat" }, { status: 429 })
+  );
+  await act(async () => {
+    await fixture.send({
+      role: "user",
+      parts: [{ type: "text", text: "First message" }],
+    });
+  });
+  const request = fetchMock.mock.calls.find(
+    ([, init]) => init?.method === "POST"
+  );
+  expect(request).toBeDefined();
+  expect(JSON.parse(String(request?.[1]?.body)).selectedVisibilityType).toBe(
+    "public"
+  );
 });
 
 it("resumes after a reload mid-run through HTTP 204 and a late DB commit without repeating the POST", async () => {

@@ -132,6 +132,7 @@ const project = await req.post(`${BASE}/api/workspace/projects`, {
   data: {
     name: `RC lifecycle ${Date.now().toString(36)}`,
     summary: "release candidate lifecycle",
+    displayedOrganizationId: session?.user?.organizationId,
   },
 });
 const projectBody = project.ok() ? await project.json() : {};
