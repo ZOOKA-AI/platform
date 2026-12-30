@@ -71,7 +71,7 @@ describe("GPT-5 Mini to GPT-6 Luna migration (gateway catalog 2026-12-12)", () =
   });
 
   test("the chat route still reads the alias before routing and enforces the paid gate after it", () => {
-    const route = readFileSync("app/(chat)/api/chat/route.ts", "utf8");
+    const route = readFileSync("app/api/chat/route.ts", "utf8");
     const alias = route.indexOf(
       "selectedChatModel = normalizeModelId(selectedChatModel)"
     );

@@ -73,9 +73,9 @@ beforeEach(() => {
 });
 
 describe("workspace skills", () => {
-  test("chat offers skills to all tool-capable models, not only agent mode", () => {
-    const source = readFileSync("app/(chat)/api/chat/route.ts", "utf8");
-    expect(source).toMatch(/const skillsPrompt = supportsTools\s*\?/);
+  test("private owner chats offer workspace skills to tool-capable models, including outside Agent mode", () => {
+    const source = readFileSync("app/api/chat/route.ts", "utf8");
+    expect(source).toMatch(/skillsPrompt\s*=\s*privateOwnerChat\s*&&\s*supportsTools\s*\?\s*await workspaceSkillsPrompt\(workspaceContext\.organizationId\)/);
     expect(source).toMatch(/\.\.\.\(supportsTools\s*\?\s*\{\s*load_skill:/);
     expect(source).toMatch(/\$\{skillsPrompt\}/);
   });

@@ -8,9 +8,9 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 - Ad-network connector specs: **10**
 - Pasted-token connect paths: **10**
 - OAuth clients configured: **5**
-- Chat tool definitions: **105** in **40** files
+- Chat tool definitions: **112** in **40** files
 - Staged tool definitions (not registered in the chat route): **7**
-- Non-staged tool definitions: **98** (availability remains subject to auth and entitlements)
+- Non-staged tool definitions: **105** (availability remains subject to auth and entitlements)
 
 ## Providers
 
@@ -26,7 +26,7 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `telegram_ads` | Telegram Ads | ads | available | token | 2 |
 | `tiktok_ads` | TikTok Ads | ads | available | ads connector | 0 |
 | `x_ads` | X Ads | ads | available | ads connector | 0 |
-| `n8n` | n8n Automation | automation | available | — | 2 |
+| `n8n` | n8n Automation | automation | available | — | 1 |
 | `shopify` | Shopify | commerce | available | connector | 0 |
 | `agora` | Agora / Daily | communication | coming_soon | — | 0 |
 | `gmail` | Gmail | communication | available | platform-managed | 4 |
@@ -74,16 +74,15 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 
 | file | tools | registration |
 | --- | --- | --- |
+| `account-records` | 2 | non-staged |
 | `browser` | 7 | non-staged |
 | `commander` | 3 | non-staged |
 | `connectors` | 5 | non-staged |
 | `create-document` | 1 | non-staged |
 | `document-tools` | 1 | non-staged |
 | `email-routing` | 2 | non-staged |
-| `exclusions` | 0 | helper |
 | `export-document` | 1 | non-staged |
 | `facebook` | 3 | non-staged |
-| `focus` | 0 | helper |
 | `generate-image` | 1 | non-staged |
 | `generate-video` | 4 | non-staged |
 | `get-weather` | 1 | non-staged |
@@ -92,25 +91,26 @@ Do not edit by hand: `pnpm integrations:registry --check` fails when this file d
 | `google-calendar` | 2 | non-staged |
 | `google-drive` | 3 | non-staged |
 | `google-gmail` | 4 | non-staged |
-| `index` | 0 | helper |
+| `index` | 1 | non-staged |
 | `instagram` | 3 | non-staged |
 | `integration-setup` | 4 | non-staged |
+| `knowledge-base-search` | 1 | non-staged |
 | `launch` | 2 | non-staged |
 | `linkedin` | 2 | non-staged |
 | `load-skill` | 1 | non-staged |
-| `n8n` | 2 | non-staged |
+| `n8n` | 1 | non-staged |
 | `platform` | 13 | non-staged |
 | `read-url` | 1 | non-staged |
 | `request-suggestions` | 1 | non-staged |
 | `run-code` | 1 | non-staged |
 | `save-memory` | 1 | non-staged |
-| `scoped-contracts` | 0 | helper |
 | `scoped-services` | 7 | staged |
 | `snapchat` | 3 | non-staged |
 | `task-plan` | 1 | non-staged |
 | `telegram-ads` | 2 | non-staged |
 | `telegram-bot` | 3 | non-staged |
 | `update-document` | 1 | non-staged |
-| `verified-partner-source` | 0 | helper |
+| `verified-sources` | 1 | non-staged |
 | `web-search` | 1 | non-staged |
+| `workflow-automation` | 3 | non-staged |
 | `x` | 2 | non-staged |

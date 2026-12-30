@@ -198,7 +198,7 @@ describe("EXECUTABLE needs a live read AND a successful tool run", () => {
 
   it("the chat route records successes and Smart Connect reads them per workspace", () => {
     const route = readFileSync(
-      join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+      join(process.cwd(), "app/api/chat/route.ts"),
       "utf8"
     );
     expect(route).toMatch(

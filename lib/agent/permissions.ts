@@ -49,6 +49,14 @@ const ROLE_RANK: Record<WorkspaceRole, number> = {
 
 /** Explicit classes for tools whose names do not follow the verb convention. */
 const EXPLICIT: Record<string, AgentAction> = {
+  query_supabase_records: "READ",
+  search_knowledge_base: "READ",
+  retrieve_verified_sources: "READ",
+  list_approved_n8n_workflows: "READ",
+  present_structured_summary: "READ",
+  create_or_update_booking: "UPDATE",
+  trigger_n8n_workflow: "EXECUTE",
+  mcp_client: "READ",
   searchWeb: "READ",
   readUrl: "READ",
   getWeather: "READ",

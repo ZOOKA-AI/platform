@@ -1,23 +1,31 @@
+import { randomUUID } from "node:crypto";
 import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 
 import { getWorkspaceContext } from "@/lib/auth/workspace";
 import { blobPathToUrl } from "@/lib/blob-path";
 import {
+  knowledgeUploadUrl,
+  saveKnowledgeUpload,
+} from "@/lib/db/knowledge-uploads";
+import { runInTenantPhase } from "@/lib/db/tenant-client";
+import {
   detectImageType,
+  decodeKnowledgeText,
   INLINE_FALLBACK_MAX_BYTES,
+  MAX_KNOWLEDGE_UPLOAD_BYTES,
   MAX_UPLOAD_BYTES,
   safeUploadName,
   uploadErrorMessage,
 } from "@/lib/uploads";
 
 /**
- * Chat image upload.
+ * Private image upload and workspace knowledge document ingestion.
  *
  * Security:
  * - Only signed-in workspace members may upload.
- * - The file type is decided from the file's own bytes (magic numbers), never
- *   from the browser-supplied MIME type or extension.
+ * - Images require matching magic bytes; TXT and Markdown require valid UTF-8.
+ * - Text is saved under the signed-in workspace, with a server-generated document id.
  * - The stored name is sanitised (no path separators, no traversal) and the
  *   blob gets a random suffix so one upload can never overwrite another.
  *
@@ -60,6 +68,66 @@ export async function POST(request: Request) {
 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const detected = detectImageType(bytes);
+  if (!detected && /\.(txt|md)$/i.test(file.name)) {
+    if (file.size > MAX_KNOWLEDGE_UPLOAD_BYTES) {
+      return NextResponse.json(
+        { error: uploadErrorMessage("text_too_large", request) },
+        { status: 413 }
+      );
+    }
+    const mediaType = file.type.toLowerCase().split(";")[0].trim();
+    if (
+      mediaType &&
+      ![
+        "text/plain",
+        "text/markdown",
+        "text/x-markdown",
+        "application/octet-stream",
+      ].includes(mediaType)
+    ) {
+      return NextResponse.json(
+        { error: uploadErrorMessage("invalid_text", request) },
+        { status: 400 }
+      );
+    }
+    const content = decodeKnowledgeText(bytes);
+    if (content === null) {
+      return NextResponse.json(
+        { error: uploadErrorMessage("invalid_text", request) },
+        { status: 400 }
+      );
+    }
+    const markdown = /\.md$/i.test(file.name);
+    const contentType = markdown ? "text/markdown" : "text/plain";
+    const pathname = safeUploadName(file.name, markdown ? "md" : "txt");
+    const caller = {
+      organizationId: context.organizationId,
+      userId: context.user.id,
+    };
+    const documentId = randomUUID();
+    try {
+      await runInTenantPhase(caller, () =>
+        saveKnowledgeUpload({
+          ...caller,
+          id: documentId,
+          title: pathname,
+          content,
+          contentType,
+        })
+      );
+    } catch {
+      return NextResponse.json(
+        { error: uploadErrorMessage("document_unavailable", request) },
+        { status: 503 }
+      );
+    }
+    return NextResponse.json({
+      documentId,
+      pathname,
+      url: knowledgeUploadUrl(documentId),
+      contentType,
+    });
+  }
   if (!detected) {
     return NextResponse.json(
       { error: uploadErrorMessage("unsupported_type", request) },

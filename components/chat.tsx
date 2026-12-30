@@ -323,6 +323,7 @@ export function Chat({
             ...(isGuest && !isToolApprovalContinuation
               ? { history: request.messages.slice(0, -1) }
               : {}),
+            routePath: "/",
             selectedChatModel: currentModelIdRef.current,
             selectedVisibilityType: visibilityRef.current,
             agentMode: agentModeRef.current,
@@ -933,6 +934,7 @@ export function Chat({
           chatId={id}
           input={input}
           isReadonly={isReadonly}
+          lang={lang}
           messages={messages}
           onAgentModeChange={changeAgentMode}
           onRetry={retryResponse}

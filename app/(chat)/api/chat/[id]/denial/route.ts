@@ -66,7 +66,11 @@ async function deny(
   // A sibling can be declined simultaneously. Re-read once on a conflict,
   // never overwrite or reverse a completed or in-flight decision.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const [row] = await getMessagesByChatId({ ...scope, latestOnly: true });
+    const [row] = await getMessagesByChatId({
+      ...scope,
+      viewerId: userId,
+      latestOnly: true,
+    });
     if (
       row?.role !== "assistant" ||
       row.id !== messageId ||

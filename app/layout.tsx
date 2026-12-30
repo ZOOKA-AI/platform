@@ -1,10 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Toaster } from "sonner";
-import { GlobalSiteComponents } from "@/components/global-site-components";
-import { PwaInstallProvider } from "@/components/pwa-install";
-import { PwaRegister } from "@/components/pwa-register";
+import { SiteShell } from "@/components/site-shell";
 import { ThemeProvider } from "@/components/theme-provider";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { dirOf, getLang } from "@/lib/i18n";
 import { jsonLd } from "@/lib/seo/json-ld";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
@@ -12,7 +8,6 @@ import { SITE_YEAR } from "@/lib/site-year";
 
 import "./globals.css";
 import "@/styles/zooka-tokens-v2.css";
-import { SessionProvider } from "next-auth/react";
 import { OFFICIAL_SAME_AS } from "@/lib/social-accounts";
 
 export const metadata: Metadata = {
@@ -136,14 +131,7 @@ export default async function RootLayout({
           disableTransitionOnChange
           enableSystem
         >
-          <TooltipProvider>
-            <Toaster position="top-center" />
-            <PwaInstallProvider>
-              <SessionProvider>{children}</SessionProvider>
-            </PwaInstallProvider>
-            <PwaRegister />
-            <GlobalSiteComponents year={SITE_YEAR} />
-          </TooltipProvider>
+          <SiteShell lang={lang} year={SITE_YEAR}>{children}</SiteShell>
         </ThemeProvider>
       </body>
     </html>

@@ -361,7 +361,12 @@ export const PLATFORM_SECTIONS: PlatformSection[] = [
     en: "n8n admin · read-only",
     path: "/workspace/admin/n8n",
     api: ["/api/integrations/n8n/admin/overview"],
-    agentTools: ["testConnectorConnection", "runN8nWorkflow"],
+    agentTools: [
+      "testConnectorConnection",
+      "listN8nWorkflows",
+      "list_approved_n8n_workflows",
+      "trigger_n8n_workflow",
+    ],
     agentActions: ["READ", "EXECUTE"],
     access: "workspace_admin",
   },

@@ -12,7 +12,7 @@ import { test } from "vitest";
  * disconnected stream and a retry button with no explanation.
  */
 const source = readFileSync(
-  join(process.cwd(), "app/(chat)/api/chat/route.ts"),
+  join(process.cwd(), "app/api/chat/route.ts"),
   "utf8"
 );
 

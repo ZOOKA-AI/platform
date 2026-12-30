@@ -34,6 +34,10 @@ import {
 import type { Attribution } from "@/lib/growth/attribution";
 import { ChatbotError } from "../errors";
 import { defaultWorkspaceNameForEmail } from "../workspace-name";
+import {
+  type ChatApprovalTransition,
+  chatApprovalTransition,
+} from "./chat-approval-transition";
 import { primaryDatabaseUrl } from "./connection-policy";
 import { accountDatabaseError } from "./diagnostics";
 import { pgError } from "./errors";
@@ -1229,7 +1233,7 @@ function hasPrivateToolPart() {
 }
 
 function shareableChat() {
-  return sql`not exists (
+  return sql`not coalesce((to_jsonb(${chat})->>'privateSources')::boolean, false) and not exists (
     select 1 from ${browserEvent}
     where ${browserEvent.organizationId} = ${chat.organizationId}::text
       and ${browserEvent.kind} = 'chat_bound'
@@ -1624,13 +1628,22 @@ export async function updateMessage({
   }
 }
 
+export async function replaceChatApprovalPart(args: ChatApprovalTransition) {
+  const [row] = await db.execute<{ parts: unknown[] }>(
+    chatApprovalTransition(args)
+  );
+  return row?.parts ?? null;
+}
+
 export async function getMessagesByChatId({
   id,
   organizationId,
+  viewerId,
   latestOnly = false,
 }: {
   id: string;
   organizationId: string;
+  viewerId: string;
   latestOnly?: boolean;
 }) {
   try {
@@ -1665,6 +1678,7 @@ export async function getMessagesByChatId({
         and(
           eq(message.chatId, id),
           eq(chat.organizationId, organizationId),
+          isNull(chat.deletedAt),
           or(eq(chat.userId, viewerId), publicChat())
         )
       )

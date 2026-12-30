@@ -73,6 +73,7 @@ interface CustomUIDataMap {
   "document-error": string;
   "chat-title": string;
   "redacted-messages": Array<{ id: string; parts: unknown[] }>;
+  "chat-approval": { messageId: string; toolCallId: string; approvalId: string; approved: boolean };
   "run-report": RunReport;
   /** Transient: the server stopped a long run at its limit and the client may continue it once. */
   continuation: NonNullable<RunReport["continuation"]>;
