@@ -357,12 +357,15 @@ describe.skipIf(!ready)("execution worker", () => {
     // Provider work runs outside a transaction; an independent authenticated
     // cancellation can commit while the provider is still working.
     tool.run = async () => {
-      await cancelTask({
-        organizationId: ORG_A,
-        taskId: task.id,
-        reason: "owner cancelled",
-        by: "owner",
-      });
+      await withCommanderScope(ORG_A, () =>
+        cancelTask({
+          organizationId: ORG_A,
+          taskId: task.id,
+          reason: "owner cancelled",
+          by: "owner",
+          viewerUserId: nativeTaskUser(ORG_A),
+        })
+      );
       return {
         ok: true,
         summary: "read succeeded",

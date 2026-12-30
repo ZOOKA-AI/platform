@@ -864,7 +864,7 @@ describe.skipIf(!ready)("scheduler", () => {
   test("an unauthorised tool is refused for every task and the pass still finishes", async () => {
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentTask"`;
-    await queue(ORG_A, 1);
+    await queue(ORG_A, 1, { tool: "sql_execute" });
     const result = await runScheduler({
       batchSize: 2,
       globalLimit: 2,
@@ -903,7 +903,7 @@ describe.skipIf(!ready)("scheduler", () => {
           ...(await queue(ORG_A, 8)),
           ...(await queue(ORG_B, 8)),
         ];
-        await admin`update "AgentTask" set payload = '{"repo":"zooka-ai/chatbot"}', "createdAt" = now() - interval '15 minutes'`;
+        await admin`update "AgentTask" set "createdAt" = now() - interval '15 minutes'`;
         const observed = new Set<string>();
         const config = {
           batchSize: 1,

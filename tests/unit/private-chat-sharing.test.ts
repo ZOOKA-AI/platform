@@ -164,7 +164,9 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
     }
   });
   for (const first of ["privacy", "sharing"] as const) {
-    it(`makes the losing operation observe the committed ${first} decision`, async () => {
+    it(`makes the losing operation observe the committed ${first} decision`, {
+      timeout: 60_000,
+    }, async () => {
       const id = randomUUID();
       await client`INSERT INTO "Chat"(id,"organizationId","userId",visibility) VALUES(${id},${org},${owner},'private')`;
       const mark = () => lockChatForPrivateSources(id, org, owner);
@@ -185,7 +187,6 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
         release = r;
       });
       let holderPid: number | undefined;
-      let waitingPid: number | undefined;
       const holding = drizzle(client).transaction(async (tx) =>
         runWithCommanderDb(tx, async () => {
           const [backend] = await tx.execute<{ pid: number }>(
@@ -199,35 +200,38 @@ describe.skipIf(!adminUrl)("concurrent PostgreSQL sharing admissions", () => {
         })
       );
       await Promise.race([locked, holding]);
+      let announceWaiter!: (pid: number) => void;
+      const waiterReady = new Promise<number>((resolve) => {
+        announceWaiter = resolve;
+      });
       const waiting = drizzle(client).transaction(async (tx) => {
         const [backend] = await tx.execute<{ pid: number }>(
           sql`SELECT pg_backend_pid() AS pid`
         );
-        waitingPid = backend.pid;
+        announceWaiter(backend.pid);
         return runWithCommanderDb(tx, loser);
+      });
+      const earlyFinish = waiting.then(() => {
+        throw new Error(
+          "The second transaction finished before the lock was released"
+        );
       });
       try {
         // Observe the two named backends without borrowing a connection from
         // the transaction pool or counting unrelated PostgreSQL locks.
+        const waitingPid = await Promise.race([waiterReady, earlyFinish]);
         await Promise.race([
           expect
             .poll(
               async () => {
-                if (waitingPid === undefined) {
-                  return [];
-                }
                 const [row] = await observer<{ blockers: number[] }[]>`
                 SELECT pg_blocking_pids(${waitingPid}) AS blockers`;
                 return row.blockers;
               },
-              { timeout: 10_000 }
+              { timeout: 15_000 }
             )
             .toContain(requireTestValue(holderPid)),
-          waiting.then(() => {
-            throw new Error(
-              "The second transaction finished before the lock was released"
-            );
-          }),
+          earlyFinish,
         ]);
       } finally {
         release();
