@@ -98,8 +98,11 @@ describe("named GitHub probe task propagation", () => {
       payload,
     };
     expect(
-      (await POST(request({ ...body, displayedOrganizationId: "org-a" })))
+      (await POST(request({ ...body, displayedOrganizationId: OTHER_ORG })))
         .status
+    ).toBe(409);
+    expect(
+      (await POST(request({ ...body, displayedOrganizationId: ORG }))).status
     ).toBe(201);
     expect(state.created.at(-1)).toMatchObject({
       organizationId: ORG,
@@ -111,7 +114,7 @@ describe("named GitHub probe task propagation", () => {
         await POST(
           request({
             ...body,
-            displayedOrganizationId: "org-a",
+            displayedOrganizationId: ORG,
             payload: { ...payload, token: "x" },
           })
         )
@@ -122,7 +125,7 @@ describe("named GitHub probe task propagation", () => {
         await POST(
           request({
             ...body,
-            displayedOrganizationId: "org-a",
+            displayedOrganizationId: ORG,
             payload: { ...payload, secretName: "bad-name" },
           })
         )
