@@ -135,7 +135,11 @@ const request = (path: string, body?: unknown) =>
   new Request(
     `https://preview.example/api/integrations/${path}`,
     body === undefined
-      ? undefined
+      ? {
+          headers: {
+            "x-displayed-organization-id": m.context?.organizationId ?? context.organizationId,
+          },
+        }
       : {
           method: "POST",
           headers: {

@@ -136,7 +136,7 @@ vi.mock("ai", async (original) => ({
   convertToModelMessages: async (messages: unknown) => messages,
 }));
 
-import { POST } from "@/app/(chat)/api/chat/route";
+import { POST } from "@/app/api/chat/route";
 
 const organizationId = "4fd32150-d2df-4ef7-a36b-14ed5ac89267";
 const userId = "e7fe5ec9-0730-454b-9aa2-ec17fd97d2a7";
