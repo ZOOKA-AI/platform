@@ -458,8 +458,8 @@ test.each([
       status: "failed",
       evidence: `Rejected before claim: ${error}`,
     });
-    // One scope for the queue read, one for the dispatch and one for the failure.
-    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A]);
+    // The queue reads legacy tasks and the stored actor's tasks in separate scopes.
+    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A, ORG_A]);
     expect(state.runTask).not.toHaveBeenCalled();
   }
 );
@@ -477,7 +477,7 @@ test.each([
     evidence: `Rejected before claim: ${error}`,
   });
   // The run itself opens its own short scope per step, so it adds no outer scope here.
-  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A]);
+  expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A, ORG_A]);
   const [, input] = state.runTask.mock.calls[0] as [
     unknown,
     { step?: unknown; admission?: unknown },
@@ -507,7 +507,7 @@ test.each([
       status: "pending",
       evidence: null,
     });
-    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A]);
+    expect(state.scopes).toEqual([ORG_A, ORG_A, ORG_A, ORG_A]);
   }
 );
 

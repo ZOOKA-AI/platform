@@ -12,7 +12,11 @@ import {
   vi,
 } from "vitest";
 
-const state = vi.hoisted(() => ({ db: null as unknown, failRead: false }));
+const state = vi.hoisted(() => ({
+  db: null as unknown,
+  dispatchReady: false,
+  failRead: false,
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db/queries", () => ({
   adminDb: () => {
@@ -24,6 +28,10 @@ vi.mock("@/lib/db/queries", () => ({
   get db() {
     return state.db;
   },
+}));
+vi.mock("@/lib/db/service-client", () => ({
+  serviceConnectionAvailable: () => state.dispatchReady,
+  serviceDb: () => state.db,
 }));
 vi.mock("@/lib/db/approval-reporter-client", () => ({
   withApprovalReporterClient: async (
@@ -60,6 +68,7 @@ import {
 const ORG_A = "10000000-0000-4000-8000-000000000001";
 const ORG_B = "20000000-0000-4000-8000-000000000002";
 const AGENT_A = "30000000-0000-4000-8000-000000000003";
+const ACTOR_A = "40000000-0000-4000-8000-000000000004";
 const T0 = Date.parse("2026-12-26T12:00:00Z");
 const PRIVATE_TEXT = "synthetic-fixture-only-request-detail";
 const pg = new PGlite();
@@ -106,6 +115,8 @@ beforeAll(async () => {
       }
     }
   }
+  // The dispatch reader projects the stored actor without loading task contents.
+  await pg.exec('ALTER TABLE "AgentTask" ADD COLUMN "actorUserId" uuid');
 });
 
 beforeEach(async () => {
@@ -113,6 +124,7 @@ beforeEach(async () => {
     'SET SESSION AUTHORIZATION postgres; RESET ROLE; DELETE FROM "AgentApproval"; DELETE FROM "AgentTask"; DELETE FROM "AgentIdentity"'
   );
   state.failRead = false;
+  state.dispatchReady = false;
   resetOwnerAlertsForTest();
   fetchMock.mockClear();
   errorLog.mockClear();
@@ -310,26 +322,40 @@ test("a reporting role cannot be replaced by a tenant runtime role or privileged
 test("old pending approval still blocks its task but does not block unrelated work", async () => {
   const held = await task(ORG_A);
   const runnable = await task(ORG_A);
-  await task(ORG_B);
+  const foreign = await task(ORG_B);
+  await pg.query('UPDATE "AgentTask" SET "actorUserId"=$1 WHERE id=$2', [
+    ACTOR_A,
+    runnable,
+  ]);
   await request(ORG_A, T0 - STALE_APPROVAL_AFTER_MS * 2, held);
   await asReportingRole();
   expect(await checkStaleApprovals(new Date(T0), 0)).toEqual({
     status: "logged",
     count: 1,
   });
-  await pg.exec("SET SESSION AUTHORIZATION postgres; SET ROLE zooka_runtime");
-  await pg.query("SELECT set_config('app.organization_id',$1,false)", [ORG_A]);
   const agent = {
     id: AGENT_A,
     organizationId: ORG_A,
     environment: "production",
   } as Parameters<typeof workerCandidates>[0];
+  expect(() => workerCandidates(agent, "workspace_readiness_inspect")).toThrow(
+    "task_dispatch_context_unavailable"
+  );
+  // The service reader can see both fixture workspaces. Its worker query must
+  // still restrict the result to the authenticated agent's workspace.
+  await pg.exec("SET SESSION AUTHORIZATION postgres; RESET ROLE");
+  state.dispatchReady = true;
   expect(await workerCandidates(agent, "workspace_readiness_inspect")).toEqual([
-    { id: runnable },
+    { id: runnable, actorUserId: ACTOR_A },
   ]);
   expect(
     await workerCandidates(agent, "workspace_readiness_inspect", held)
   ).toEqual([]);
+  expect(
+    await workerCandidates(agent, "workspace_readiness_inspect", foreign)
+  ).toEqual([]);
+  await pg.exec("SET ROLE zooka_runtime");
+  await pg.query("SELECT set_config('app.organization_id',$1,false)", [ORG_A]);
   expect((await pg.query('SELECT status FROM "AgentApproval"')).rows).toEqual([
     { status: "pending" },
   ]);
