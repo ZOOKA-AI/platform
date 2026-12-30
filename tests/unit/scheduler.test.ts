@@ -135,6 +135,7 @@ describe("skill arguments in task text", () => {
 });
 
 let admin: ReturnType<typeof postgres>;
+let fixtureReady = false;
 
 const okFetch = (async (url: string) => {
   if (
@@ -204,6 +205,7 @@ describe.skipIf(!ready)("scheduler", () => {
     await admin.unsafe("select pg_advisory_lock(727272)");
 
     await assertNativeFixtureIntegrity(admin);
+    fixtureReady = true;
     await admin`delete from "SchedulerRun"`;
     await admin`delete from "AgentExecution"`;
     await admin`delete from "AgentDecision"`;
@@ -221,10 +223,20 @@ describe.skipIf(!ready)("scheduler", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await admin
-      .unsafe("select pg_advisory_unlock(727272)")
-      .catch(() => undefined);
-    await admin?.end({ timeout: 5 });
+    if (!admin) {
+      return;
+    }
+    try {
+      if (fixtureReady) {
+        // The self-host worker scans every workspace on this server.
+        await admin`delete from "AgentExecution" where "organizationId" in (${ORG_A}, ${ORG_B})`;
+        await admin`delete from "AgentApproval" where "organizationId" in (${ORG_A}, ${ORG_B})`;
+        await admin`delete from "AgentTask" where "organizationId" in (${ORG_A}, ${ORG_B})`;
+      }
+    } finally {
+      await admin.unsafe("select pg_advisory_unlock(727272)");
+      await admin.end({ timeout: 5 });
+    }
   }, 30_000);
 
   test("a second scheduler cannot run while the first holds the lock", async () => {
@@ -887,6 +899,11 @@ describe.skipIf(!ready)("scheduler", () => {
       await admin`delete from "AgentDecision"`;
       await admin`delete from "AgentApproval"`;
       await admin`delete from "AgentTask"`;
+      const scheduleId = randomUUID();
+      await admin`insert into "AgentSchedule"
+        (id, "organizationId", "actorUserId", title, instruction, tool, "cronExpression", "nextRunAt")
+        values (${scheduleId}, ${ORG_A}, ${nativeTaskUser(ORG_A)},
+          'due schedule', 'inspect', 'workspace_readiness_inspect', '0 * * * *', now() - interval '2 minutes')`;
       const schedules = await import("@/lib/agents/schedule");
       const materialise = vi.spyOn(schedules, "materialiseDueSchedules");
       if (failure) {
@@ -920,6 +937,12 @@ describe.skipIf(!ready)("scheduler", () => {
           observed.add(id);
         }
         assert.equal((await runScheduler(config)).attempted, 0);
+        assert.equal(
+          materialise.mock.calls.filter(
+            ([args]) => args?.scheduleId === scheduleId
+          ).length,
+          17
+        );
         const rows = await admin`select t.id,t.status,count(e.id)::int n,
         count(e.id) filter (where e."organizationId"=t."organizationId" and e.status='succeeded')::int ok
         from "AgentTask" t left join "AgentExecution" e on e."taskId"=t.id group by t.id`;
@@ -943,6 +966,7 @@ describe.skipIf(!ready)("scheduler", () => {
         }
       } finally {
         materialise.mockRestore();
+        await admin`delete from "AgentSchedule" where id=${scheduleId}`;
       }
     },
     90_000

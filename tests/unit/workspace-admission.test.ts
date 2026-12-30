@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
@@ -124,7 +125,7 @@ async function runningCount() {
   return row.n as number;
 }
 
-/** Three distinct tasks try to start at once; the first admitted holds its claim open for a moment. */
+/** Three tasks contend for admission while the first keeps its claim open. */
 async function raceThree(limit: number) {
   const ids = await pending(3);
   const step = admittedStep(ORG, OWNER);
@@ -133,29 +134,61 @@ async function raceThree(limit: number) {
     release = resolve;
   });
   const starts: boolean[] = [];
-  const attempts = ids.map((taskId) =>
-    step(async () => {
-      if (!(await admitWorkspaceRun(ORG, limit))) {
-        return false;
-      }
-      const started = await startExecution({
-        organizationId: ORG,
-        taskId,
-        agentId: AGENT,
-        tool: "workspace_readiness_inspect",
-        attempt: 1,
-        leaseDurationMs: 300_000,
-      });
-      starts.push(started.ok);
-      await gate;
-      return true;
-    })
+  const attempts = Promise.allSettled(
+    ids.map((taskId) =>
+      step(async () => {
+        if (!(await admitWorkspaceRun(ORG, limit))) {
+          return false;
+        }
+        const started = await startExecution({
+          organizationId: ORG,
+          taskId,
+          agentId: AGENT,
+          tool: "workspace_readiness_inspect",
+          attempt: 1,
+          leaseDurationMs: 300_000,
+        });
+        starts.push(started.ok);
+        await gate;
+        return true;
+      })
+    )
   );
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const whileHeld = starts.length;
-  release();
-  const results = await Promise.all(attempts);
-  return { whileHeld, admitted: results.filter(Boolean).length, starts };
+  let waiting = 0;
+  let heldStarts: boolean[];
+  try {
+    const deadline = Date.now() + 15_000;
+    do {
+      const [row] = await admin<{ waiting: number }[]>`
+        with admission as (select hashtextextended(${`zooka:agent-admission:${ORG}`}, 0) as key)
+        select count(*)::int as waiting from pg_locks, admission
+        where locktype='advisory' and not granted and objsubid=1
+          and database=(select oid from pg_database where datname=current_database())
+          and classid::bigint=((key >> 32) & 4294967295)
+          and objid::bigint=(key & 4294967295)`;
+      waiting = row.waiting;
+      if (waiting === 2 && starts.length > 0) {
+        break;
+      }
+      await delay(25);
+    } while (Date.now() < deadline);
+    heldStarts = [...starts];
+  } finally {
+    release();
+    await attempts;
+  }
+  const results = (await attempts).map((result) => {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    return result.value;
+  });
+  return {
+    admitted: results.filter(Boolean).length,
+    starts,
+    waiting,
+    heldStarts,
+  };
 }
 
 describe.skipIf(!ready)("workspace admission", () => {
@@ -197,13 +230,10 @@ describe.skipIf(!ready)("workspace admission", () => {
     process.env.TENANT_RLS_ENABLED = "on";
     shared.db = null;
     await seedRunning(1);
-    const { whileHeld, admitted, starts } = await raceThree(2);
+    const { admitted, starts, waiting, heldStarts } = await raceThree(2);
+    assert.equal(waiting, 2, "both contenders wait on the admission lock");
+    assert.deepEqual(heldStarts, [true], "the first claim is open");
     assert.deepEqual(starts, [true]);
-    assert.equal(
-      whileHeld,
-      1,
-      "the others wait for the first claim to commit, they do not count around it"
-    );
     assert.equal(admitted, 1);
     assert.equal(await runningCount(), 2);
   });
@@ -213,9 +243,10 @@ describe.skipIf(!ready)("workspace admission", () => {
     configureSharedPool();
     try {
       await seedRunning(1);
-      const { whileHeld, admitted, starts } = await raceThree(2);
+      const { admitted, starts, waiting, heldStarts } = await raceThree(2);
+      assert.equal(waiting, 2, "both contenders wait on the admission lock");
+      assert.deepEqual(heldStarts, [true], "the first claim is open");
       assert.deepEqual(starts, [true]);
-      assert.equal(whileHeld, 1);
       assert.equal(admitted, 1);
       assert.equal(await runningCount(), 2);
     } finally {
