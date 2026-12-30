@@ -17,7 +17,8 @@ const state = vi.hoisted(() => ({
   readFile: vi.fn(),
   runtime: vi.fn(),
   health: vi.fn(),
-  screenshot: vi.fn(),
+  frame: vi.fn(),
+  sessionTarget: vi.fn(),
 }));
 vi.mock("@/lib/agents/auth", () => ({
   resolveCaller: async () => state.caller,
@@ -46,11 +47,13 @@ const A = "aaaaaaaa-1111-4111-8111-111111111111";
 const B = "bbbbbbbb-1111-4111-8111-111111111111";
 const SESSION = "cccccccc-1111-4111-8111-111111111111";
 const EVIDENCE = "dddddddd-1111-4111-8111-111111111111";
+const GENERATION = "synthetic-generation";
 const row = {
   id: SESSION,
   organizationId: ORG,
   ownerId: A,
   status: "running",
+  controlHolder: "agent",
   currentUrl: "https://synthetic.invalid/private",
 };
 const context = {
@@ -67,9 +70,14 @@ beforeEach(() => {
     userId: B,
     role: "member",
   };
+  const live = { ...row, expiresAt: new Date(Date.now() + 120_000) };
   state.getSession.mockImplementation(
     async (org: string, id: string, owner: string) =>
-      org === ORG && id === SESSION && owner === A ? row : null
+      org === ORG && id === SESSION && owner === A ? live : null
+  );
+  state.sessionTarget.mockImplementation(
+    async (org: string, id: string, owner: string) =>
+      org === ORG && id === SESSION && owner === A ? GENERATION : null
   );
   state.listSessions.mockImplementation(async (org: string, owner: string) =>
     org === ORG && owner === A ? [row] : []
@@ -87,12 +95,15 @@ beforeEach(() => {
     async (input: Record<string, unknown>) => ({ id: SESSION, ...input })
   );
   state.health.mockReturnValue({ live: true, crashed: null });
-  state.screenshot.mockResolvedValue({ ok: true, path: "/synthetic/live.png" });
+  state.frame.mockResolvedValue({ ok: true, data: new Uint8Array([4, 5, 6]) });
   state.runtime.mockReturnValue({
     health: state.health,
-    screenshot: state.screenshot,
-    has: () => true,
+    frame: state.frame,
     version: () => "synthetic",
+    observe: (id: string, org: string) =>
+      id === SESSION && org === ORG ? () => true : null,
+    has: (id: string, org: string, generation: string) =>
+      id === SESSION && org === ORG && generation === GENERATION,
   });
   state.readFile.mockResolvedValue(new Uint8Array([1, 2, 3]));
 });
@@ -128,8 +139,11 @@ describe("browser route privacy before runtime and file access", () => {
     expect(stored.status).toBe(200);
     expect(stored.headers.get("cache-control")).toContain("no-store");
     expect(state.readFile).toHaveBeenCalledWith("/synthetic/private.png");
-    expect((await frameGET(request(), context)).status).toBe(200);
-    expect(state.screenshot).toHaveBeenCalledWith(SESSION, ORG, "live");
+    const live = await frameGET(request(), context);
+    expect(live.status).toBe(200);
+    expect(live.headers.get("x-browser-generation")).toBe(GENERATION);
+    expect(state.sessionTarget).toHaveBeenCalledWith(ORG, SESSION, A);
+    expect(state.frame).toHaveBeenCalledWith(SESSION, ORG);
   });
 
   it("does not use an actor or workspace supplied in a creation body", async () => {

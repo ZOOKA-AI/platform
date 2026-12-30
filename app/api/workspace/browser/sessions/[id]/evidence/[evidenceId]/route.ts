@@ -43,7 +43,7 @@ async function GETHandler(
       status: 200,
       headers: {
         "content-type": "image/png",
-        "cache-control": "private, max-age=60",
+        "cache-control": "private, no-store",
       },
     });
   } catch {
